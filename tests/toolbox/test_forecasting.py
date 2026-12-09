@@ -1,0 +1,256 @@
+"""Forecasting, `eda_helper/forecasting.py`: the weekly series and its groups, the methods
+compared by rolling-origin forecasts over the week Split's Validation weeks, seasonal naive
+kept unless a method beats it, the kept one scored once on Confirmation, the empirical
+intervals and their coverage, and the sentence a person reads; on synthetic series this file
+makes."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from eda_helper import forecasting
+from eda_helper.refusals import Refused
+from scaling import ROWS, check_peak_flat, check_time_scales
+
+FIRST_MONDAY = "2021-01-04"
+WEEKS_PER_YEAR = 365.25 / 7
+INTERVAL_COLUMNS = ["forecast", "lower_80", "upper_80", "lower_95", "upper_95"]
+MODEL_COLUMNS = ["model_lower_80", "model_upper_80", "model_lower_95", "model_upper_95"]
+SEASONAL_SEEDS = (1, 2, 3)
+
+
+def weeks_from(values: np.ndarray, first_monday: str = FIRST_MONDAY) -> pd.Series:
+    """A weekly series as `weekly_series` gives one: indexed by each week's Monday."""
+    return pd.Series(values, index=pd.date_range(first_monday, periods=len(values),
+                                                 freq="W-MON"), name="orders")
+
+
+def seasonal_weeks(seed: int, years: int = 4) -> pd.Series:
+    """Weekly orders with a yearly shape, a slight rise and noise."""
+    rng = np.random.default_rng(seed)
+    week = np.arange(int(years * WEEKS_PER_YEAR))
+    shape = 300 * np.sin(2 * np.pi * week / WEEKS_PER_YEAR) + 120 * np.cos(
+        4 * np.pi * week / WEEKS_PER_YEAR)
+    return weeks_from(2000 + shape + 0.5 * week + rng.normal(0, 60, len(week)))
+
+
+def white_noise_weeks(seed: int = 7, years: int = 3) -> pd.Series:
+    rng = np.random.default_rng(seed)
+    return weeks_from(rng.normal(500, 50, int(years * WEEKS_PER_YEAR)))
+
+
+@pytest.fixture(scope="module")
+def seasonal_forecasts() -> list[forecasting.Forecast]:
+    return [forecasting.forecast_of(seasonal_weeks(seed), measure="orders")
+            for seed in SEASONAL_SEEDS]
+
+
+@pytest.fixture(scope="module")
+def white_noise_forecast() -> forecasting.Forecast:
+    return forecasting.forecast_of(white_noise_weeks(), measure="orders")
+
+
+def order_rows(rows: int, seed: int = 0, levels: int = 12) -> dict[str, pd.Series]:
+    """Rows of orders over about three years: a date, a value and a site, the sites' shares
+    falling off so the top ones are clear."""
+    rng = np.random.default_rng(seed)
+    days = rng.integers(0, 3 * 365, rows)
+    shares = 1 / np.arange(1, levels + 1)
+    sites = rng.choice([f"site {number:02d}" for number in range(levels)], size=rows,
+                       p=shares / shares.sum())
+    return {"date": pd.Series(pd.Timestamp(FIRST_MONDAY) + pd.to_timedelta(days, unit="D"),
+                              name="date"),
+            "value": pd.Series(rng.gamma(2.0, 50.0, rows), name="value"),
+            "site": pd.Series(sites, name="site")}
+
+
+def expected_weeks(rows: dict[str, pd.Series], how: str) -> pd.Series:
+    """What the weekly series should be, by pandas: weeks Monday to Sunday, labelled by their
+    Monday."""
+    mondays = rows["date"].dt.to_period("W-SUN").dt.start_time
+    grouped = rows["value"].groupby(mondays)
+    return {"sum": grouped.sum, "mean": grouped.mean, "count": grouped.size}[how]()
+
+
+# The weekly series.
+
+@pytest.mark.parametrize("how", ["sum", "mean", "count"])
+def test_a_weekly_series_is_the_sum_mean_or_count_of_each_weeks_rows(how: str) -> None:
+    rows = order_rows(5000)
+    series = forecasting.weekly_series(rows["date"], rows["value"], how)
+    assert len(series) == 1
+    (weekly,) = series.values()
+    expected = expected_weeks(rows, how)
+    assert list(weekly.index) == list(expected.index)
+    assert np.allclose(weekly.to_numpy(dtype=float), expected.to_numpy(dtype=float))
+
+
+def test_a_grouping_column_makes_one_series_for_each_of_the_top_seven_and_other() -> None:
+    rows = order_rows(20000, levels=12)
+    series = forecasting.weekly_series(rows["date"], rows["value"], "count", rows["site"])
+    names = list(series)
+    assert len(names) == 8
+    assert [name for name in names if name.startswith("site")] == [
+        f"site {number:02d}" for number in range(7)]
+    assert sum(name.startswith("Other") for name in names) == 1
+    total = sum(weekly.reindex(expected_weeks(rows, "count").index, fill_value=0)
+                for weekly in series.values())
+    assert np.array_equal(total.to_numpy(), expected_weeks(rows, "count").to_numpy())
+
+
+def test_a_grouping_column_with_few_levels_keeps_each_level() -> None:
+    rows = order_rows(3000, levels=3)
+    series = forecasting.weekly_series(rows["date"], rows["value"], "sum", rows["site"])
+    assert sorted(series) == ["site 00", "site 01", "site 02"]
+
+
+def test_an_unknown_way_of_making_a_week_is_refused() -> None:
+    rows = order_rows(100)
+    with pytest.raises(Refused):
+        forecasting.weekly_series(rows["date"], rows["value"], "median")
+
+
+# The methods, judged on the week Split.
+
+def test_on_a_seasonal_series_ets_or_stl_beats_seasonal_naive(
+        seasonal_forecasts: list[forecasting.Forecast]) -> None:
+    for forecast in seasonal_forecasts:
+        assert {"seasonal naive", "ETS", "ARIMA", "STL"} <= set(forecast.methods.index)
+        beating = forecast.methods.loc[["ETS", "STL"], "mae"].min()
+        assert beating < forecast.methods.loc["seasonal naive", "mae"]
+        assert forecast.kept != "seasonal naive"
+        assert forecast.methods.loc[forecast.kept, "mase"] < 1
+
+
+def test_the_80_percent_intervals_cover_about_80_percent_of_held_out_weeks(
+        seasonal_forecasts: list[forecasting.Forecast]) -> None:
+    held_out = sum(forecast.held_out_weeks for forecast in seasonal_forecasts)
+    inside_80 = sum(forecast.coverage[80] for forecast in seasonal_forecasts)
+    inside_95 = sum(forecast.coverage[95] for forecast in seasonal_forecasts)
+    assert held_out == forecasting.HORIZON_WEEKS * len(SEASONAL_SEEDS)
+    assert 0.6 <= inside_80 / held_out <= 0.95
+    assert inside_95 >= inside_80
+
+
+def test_on_white_noise_seasonal_naive_is_kept_and_the_report_says_so(
+        white_noise_forecast: forecasting.Forecast) -> None:
+    assert white_noise_forecast.kept == "seasonal naive"
+    assert any("seasonal naive" in line and "beat" in line
+               for line in white_noise_forecast.lines)
+
+
+def test_the_kept_method_is_scored_once_on_confirmation(
+        seasonal_forecasts: list[forecasting.Forecast]) -> None:
+    for forecast in seasonal_forecasts:
+        assert forecast.confirmation_mae > 0
+        assert np.isfinite(forecast.confirmation_mase)
+
+
+def test_a_series_repeating_each_year_is_forecast_by_the_same_week_last_year() -> None:
+    year = np.random.default_rng(4).normal(1000, 100, 52)
+    series = weeks_from(np.tile(year, 3))
+    forecast = forecasting.forecast_of(series, measure="orders")
+    assert forecast.kept == "seasonal naive"
+    following = np.tile(year, 4)[len(series):len(series) + forecasting.HORIZON_WEEKS]
+    assert np.allclose(forecast.forward["forecast"].to_numpy(), following)
+
+
+def test_under_two_years_the_seasonal_methods_are_skipped_with_a_warning() -> None:
+    forecast = forecasting.forecast_of(seasonal_weeks(5, years=1.5), measure="orders")
+    assert "STL" not in forecast.methods.index
+    assert {"seasonal naive", "ETS", "ARIMA"} <= set(forecast.methods.index)
+    assert any("2 years" in warning for warning in forecast.warnings)
+
+
+def test_holidays_are_known_future_inputs() -> None:
+    weeks = pd.date_range("2023-01-02", periods=80, freq="W-MON")
+    holidays = tuple(str(monday.date() + pd.Timedelta(days=2)) for monday in weeks[3::6])
+    holidays += (str((weeks[-1] + pd.Timedelta(weeks=5, days=2)).date()),)
+    rng = np.random.default_rng(6)
+    values = 1000 + rng.normal(0, 20, len(weeks))
+    values[3::6] += 500
+    forecast = forecasting.forecast_of(pd.Series(values, index=weeks, name="orders"),
+                                       measure="orders", holidays=holidays)
+    forward = forecast.forward["forecast"]
+    holiday_week = weeks[-1] + pd.Timedelta(weeks=5)
+    assert forward[holiday_week] > forward.drop(holiday_week).median() + 250
+
+
+# The forward forecast, its intervals and its words.
+
+def test_the_forecast_runs_the_horizon_forward_from_the_last_week(
+        seasonal_forecasts: list[forecasting.Forecast]) -> None:
+    series = seasonal_weeks(SEASONAL_SEEDS[0])
+    forward = seasonal_forecasts[0].forward
+    assert len(forward) == forecasting.HORIZON_WEEKS
+    assert forward.index[0] == series.index[-1] + pd.Timedelta(weeks=1)
+    assert list(forward.columns[:5]) == INTERVAL_COLUMNS
+    assert set(MODEL_COLUMNS) <= set(forward.columns)
+
+
+def test_a_longer_horizon_holds_out_and_forecasts_more_weeks() -> None:
+    forecast = forecasting.forecast_of(seasonal_weeks(8), measure="orders", horizon=26)
+    assert len(forecast.forward) == 26
+    assert forecast.held_out_weeks == 26
+
+
+def test_the_intervals_nest_around_the_forecast_with_the_models_own_beside_them(
+        seasonal_forecasts: list[forecasting.Forecast]) -> None:
+    for forecast in seasonal_forecasts:
+        forward = forecast.forward
+        assert (forward["lower_95"] <= forward["lower_80"]).all()
+        assert (forward["lower_80"] <= forward["forecast"]).all()
+        assert (forward["forecast"] <= forward["upper_80"]).all()
+        assert (forward["upper_80"] <= forward["upper_95"]).all()
+        assert np.isfinite(forward[MODEL_COLUMNS].to_numpy()).all()
+        assert (forward["model_lower_80"] < forward["model_upper_80"]).all()
+
+
+def test_the_coverage_and_the_forecast_are_said_as_expected_never_will(
+        seasonal_forecasts: list[forecasting.Forecast]) -> None:
+    lines = seasonal_forecasts[0].lines
+    assert any(line.endswith(f"of {forecasting.HORIZON_WEEKS} held-out weeks fell inside "
+                             "the 80% interval.") for line in lines)
+    said = [line for line in lines if line.startswith("If the weekly pattern of the last ")]
+    assert len(said) == 1
+    assert "continues, orders in the week of " in said[0]
+    assert " are expected between " in said[0]
+    assert said[0].endswith("(80%).")
+    assert not any(" will " in f" {line} " for line in lines)
+
+
+# Scaling.
+
+def _series_job(rows: int) -> Callable[[], object]:
+    data = order_rows(rows)
+    return lambda: forecasting.weekly_series(data["date"], data["value"], "sum", data["site"])
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_building_the_series_time_scales_and_peak_stays_flat_as_rows_double() -> None:
+    check_time_scales(_series_job, ROWS)
+    check_peak_flat(_series_job, ROWS)
+
+
+def _forecasts_job(count: int) -> Callable[[], object]:
+    many = {f"site {number}": seasonal_weeks(number, years=1.5) for number in range(count)}
+    return lambda: forecasting.forecasts_of(many, measure="orders", horizon=4)
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_forecasting_time_scales_and_peak_stays_flat_as_series_double() -> None:
+    check_time_scales(_forecasts_job, (2, 4))
+    check_peak_flat(_forecasts_job, (2, 4))
+
+
+def test_each_series_gets_its_own_forecast() -> None:
+    many = {name: seasonal_weeks(seed, years=1.5) for seed, name in enumerate(["a", "b"])}
+    forecasts = forecasting.forecasts_of(many, measure="orders", horizon=4)
+    assert list(forecasts) == ["a", "b"]
+    assert all(len(forecast.forward) == 4 for forecast in forecasts.values())

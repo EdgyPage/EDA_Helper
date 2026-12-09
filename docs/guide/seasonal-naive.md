@@ -1,0 +1,56 @@
+# Seasonal naive, the same week a year before
+
+Level: Green Belt
+Kind: Method
+Runs as: `forecasting.forecast_of`
+Source checked: no
+
+## What it is
+
+Seasonal naive forecasts each coming week as the same week a year before: the forecast for
+the week of 6 January is what happened in the week 52 weeks earlier. It fits nothing. It is
+the yardstick every forecasting method in the Toolbox has to beat: a method that can't
+forecast better than last year's weeks adds nothing a person couldn't read off last year's
+chart.
+
+## When the Toolbox runs or proposes it
+
+The forecast Workflow runs it on every weekly series, beside ETS, ARIMA and STL, and scores
+them all the same way: rolling-origin forecasts over the Validation weeks of the forecast's
+own Split. Another method is kept only where its MAE over those weeks is lower than seasonal
+naive's and the weeks show a pattern to carry forward. Otherwise seasonal naive is kept, and
+the Report says why.
+
+The weeks show a pattern to carry forward where either of two tests finds one at 5%, each
+p-value multiplied by the number of tests run (Bonferroni): an F test of whether the
+calendar terms (the year's waves and the holidays) explain some of the weeks, where there
+are any, and a Ljung-Box test of whether the weeks left after them still follow each other,
+at lags up to a year. Both read the weeks before Confirmation. A p-value at or above 5% means no evidence of a pattern was
+found, not that there is none.
+
+## What it assumes, and how the Toolbox checks
+
+That this year's weeks follow last year's, level and shape. It needs at least a year of weeks
+before the first week it forecasts, so the Toolbox refuses a series without a year to fit on
+before its two held-out parts. A year is 52.18 weeks, not 52, so its weeks drift by a day a
+year against the calendar; a holiday that moves between weeks is better carried by the
+holiday table, which ARIMA reads.
+
+## Its effect size, and how to read it
+
+Its own MAE, in the measure's units, is the yardstick for the others: "Seasonal naive missed
+by 100 orders a week over the Validation weeks; ARIMA by 58." MASE divides every method's
+MAE by the same number, seasonal naive's misses over the weeks before Confirmation, so a
+method beats seasonal naive where its MASE is below seasonal naive's own, which need not
+be 1.
+
+## What it can't tell you
+
+Why the weeks moved. Seasonal naive repeats last year's surprises as well as its pattern: a
+one-off week last year comes back as a one-off forecast this year.
+
+## Sources
+
+- Hyndman, R. J. and Athanasopoulos, G., Forecasting: Principles and Practice, 3rd edition,
+  section 5.2, otexts.com/fpp3/simple-methods.html: the seasonal naive method, each forecast
+  the last value from the same season, and its use as the method to beat.

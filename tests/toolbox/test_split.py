@@ -805,3 +805,17 @@ def test_every_record_here_is_frozen_and_built_by_name() -> None:
              or not all(field.kw_only for field in dataclasses.fields(record))]
     assert records
     assert loose == []
+
+
+def test_the_week_split_holds_out_the_last_weeks_by_the_horizon() -> None:
+    parts = split_module.week_split(60, 13)
+    assert list(parts) == ([split_module.TRAINING] * 34 + [split_module.VALIDATION] * 13
+                           + [split_module.CONFIRMATION] * 13)
+
+
+def test_the_week_split_follows_a_shorter_horizon() -> None:
+    parts = split_module.week_split(30, 4)
+    assert list(parts[-4:]) == [split_module.CONFIRMATION] * 4
+    assert list(parts[-8:-4]) == [split_module.VALIDATION] * 4
+    assert (parts[:-8] == split_module.TRAINING).all()
+    assert len(parts) == 30
