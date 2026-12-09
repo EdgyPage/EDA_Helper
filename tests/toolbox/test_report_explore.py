@@ -73,8 +73,6 @@ from test_steps_explore import (
 )
 
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
-# G9: the example Study's Report stays under this many bytes.
-MOST_BYTES = 5 * 1024 * 1024
 # The Report's sections, in the article's order.
 SECTIONS = ["summary", "run-plan", "unusual-rows-and-drift", "targets",
             "target-order_5f_value", "target-late", "target-priority", "lineage",
@@ -251,8 +249,8 @@ def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Wri
     assert report_contract_problems_in(example.text) == []
 
 
-def test_the_example_report_is_under_5_mb(example_full: Written) -> None:
-    assert len(example_full.text.encode("utf-8")) < MOST_BYTES
+def test_the_example_report_stays_under_its_size_bound(example_full: Written) -> None:
+    assert len(example_full.text.encode("utf-8")) < report_checks.MOST_REPORT_BYTES
 
 
 def test_every_model_s_report_card_reads_its_validation_importance(example: Written) -> None:

@@ -42,8 +42,6 @@ from test_steps_explore import edit_run_file, fewer_resamples, prepared_example,
 # The run's confidence level: not the default, so a level of 95% shows.
 LEVEL = 0.9
 LEVEL_TEXT = "90.0%"
-# The example Study's Report stays under this many bytes.
-MOST_BYTES = 5 * 1024 * 1024
 # The pairs ranked first, shown with intervals and measured again on the Confirmation part.
 TOP_PAIRS = 30
 # describe's own parts, each by what its heading says, in the order the steps find them, then
@@ -249,8 +247,8 @@ def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Wri
     assert report_contract_problems_in(example.text) == []
 
 
-def test_the_example_report_is_under_5_mb(example: Written) -> None:
-    assert len(example.text.encode("utf-8")) < MOST_BYTES
+def test_the_example_report_stays_under_its_size_bound(example: Written) -> None:
+    assert len(example.text.encode("utf-8")) < report_checks.MOST_REPORT_BYTES
 
 
 def test_example_shows_the_adjusted_graph_or_explains_why_it_could_not_fit(

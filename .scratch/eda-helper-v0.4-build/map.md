@@ -250,6 +250,14 @@ queue on `segments.py`.
 - **CI's 30-minute job budget** (0.2's D09 Q8): the last hosted run's oldest-version jobs
   were cancelled at 30 minutes, after the scaling and memory tests had already moved to their
   own jobs. Raising the budget or splitting the jobs further is the user's.
+- **A compact Report beside the full one** (the user, 2026-12-09, raising the Report bound to
+  8 MB: "Maybe you want to make a compact and fuller version of the report"). Open: what the
+  compact one keeps (the Summary, the winner and family bests, the Segment and hypothesis
+  claims?) and drops (every model's card, the Test ledger's rows, the searched models'
+  evidence?); whether every run writes both or the Run file chooses; whether the compact one
+  cites into the full one or straight into the Data packet. Ticket it once the user has
+  answered; it touches every Workflow's Report assembly, so it lands after 35's release check
+  or as its own stage.
 
 ## Out of scope
 
