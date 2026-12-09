@@ -14,7 +14,9 @@ export const meta = {
 
 // args: { tip, python, scratch, workers, build: '.scratch/eda-helper-v0.2-build',
 //         decisions: '.scratch/eda-helper-v0.2/issues', tag: '0.2-build',
-//         tickets: [{ n, file, worktree, full, userFacing }], checkpoints }
+//         tickets: [{ n, file, worktree, full, userFacing, from }], checkpoints }
+// from: the phase a ticket resumes at ('implement', 'nearby', 'review', 'reader' or 'finish'),
+// when a stopped build's earlier phases are already in its worktree; omitted, it starts at 'tests'.
 // checkpoints: true where the build map runs the repo-wide suites only at its checkpoints, so a
 // ticket finishes on the tests near its change instead of the whole plain suite.
 const { tip, python, scratch, workers, build, decisions, tag, checkpoints } = args
@@ -179,10 +181,13 @@ ${result.failures.map(f => `- ${f.test}: ${f.error}`).join('\n')}`,
   }
 }
 
+const PHASES = ['tests', 'implement', 'nearby', 'review', 'reader', 'finish']
+const runs = (t, phase) => PHASES.indexOf(t.from ?? 'tests') <= PHASES.indexOf(phase)
+
 const results = await pipeline(
   args.tickets,
 
-  t => agent(`${RULES(t)}
+  t => !runs(t, 'tests') ? { summary: "written earlier: see the ticket's Comments" } : agent(`${RULES(t)}
 
 PHASE: TESTS. Read the ticket, the build map's Notes it needs
 (\`${build}/map.md\`), and the \`## Answer\` and \`## Comments\` of each
@@ -194,7 +199,7 @@ the tests and the seam they test. Write no implementation. Last, save the tests'
 phases: \`git diff ${tip} > "${scratch}/t${t.n}/tests-phase.diff"\`.`,
     { label: `tests ${t.n}`, phase: 'Tests', schema: NOTE, agentType: 'builder' }),
 
-  (tests, t) => agent(`${RULES(t)}
+  (tests, t) => !runs(t, 'implement') ? tests : agent(`${RULES(t)}
 
 PHASE: IMPLEMENT. The tests phase wrote failing tests (its note: ${tests?.summary ?? 'see Comments'}).
 Implement the ticket so they pass, following \`docs/agents/standards.md\` (read only the sections
@@ -203,9 +208,10 @@ you need). Rerun only the tests the tests phase wrote (their node ids, from
 ticket's Comments on what you built and any choice the ticket left open.`,
     { label: `implement ${t.n}`, phase: 'Implement', schema: NOTE, agentType: 'builder' }),
 
-  async (_, t) => ({ nearby: await suiteUntilGreen(t, 'nearby') }),
+  async (_, t) => ({ nearby: runs(t, 'nearby') ? await suiteUntilGreen(t, 'nearby') : null }),
 
   async (suites, t) => {
+    if (!runs(t, 'review')) return { suites }
     const diff = `\`git -C "${t.worktree}" diff ${tip}\` (the ticket's whole change; new files show via git add -N)`
     const [standards, spec] = await parallel([
       () => agent(`Review the change ${diff} against this repo's standards:
@@ -237,7 +243,7 @@ ${spec ?? '(no report)'}`, { label: `review fixes ${t.n}`, phase: 'Review', sche
   },
 
   async (prior, t) => {
-    if (!t.userFacing) return prior
+    if (!t.userFacing || !runs(t, 'reader')) return prior
     const report = await agent(`Read what a user sees that build ticket ${t.n} (\`${t.worktree}/${t.file}\`)
 changes, in the worktree \`${t.worktree}\`: the diff is \`git -C "${t.worktree}" diff ${tip}\`.
 Read the changed docstrings, printouts, refusals, Report sentences and guide or Copilot text as
