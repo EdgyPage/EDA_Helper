@@ -31,3 +31,4 @@ D37 Q8 to Q12; D48.
 
 ## Comments
 
+- Checkpoint 2 (fix/checkpoint-2): `workflows.BUILT_WORKFLOWS` is every Workflow but those whose Report is `_refuse_not_built`; `runtime_growth`, the cost tests (`test_costs.py`'s `WORKFLOW_STEPS`) and the growth measurement (`test_workflow_growth.py`) read it, so experiment joins them on its own once this ticket replaces `_refuse_experiment_run` and the Report stub. Then: add experiment to `test_workflows.py`'s `test_the_built_workflows_are_all_but_the_two_whose_steps_are_still_to_come`, state each new step's cost in rules.json's `costs.steps` (ticket 11's section), add experiment to `RUN_ORDER` in `test_workflow_growth.py` and to the runtime profile, and import `steps_experiment`/`report_experiment` from `workflows.py`.

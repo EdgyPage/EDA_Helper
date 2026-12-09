@@ -77,9 +77,13 @@ SCAN_TOP = 10
 # sample they are found on before every row is placed in one.
 CLUSTERS = 5
 CLUSTER_SAMPLE_ROWS = 100_000
-# The modules that each add columns and Report lines to every Segment beyond its error
-# measures: the detectable difference, the best level and time to event.
+# The modules that each add Report lines to every Segment beyond its error measures: the
+# detectable difference, the best level and time to event.
 READINGS = (segments_detectable, segments_best_level, segments_survival)
+# Those of `READINGS` whose columns `segment_table_of` adds, read from its table alone. The
+# best level's columns need the Target's `better` direction, so its caller adds them
+# (`segments_best_level.columns_of`).
+TABLE_READINGS = (segments_detectable, segments_survival)
 CONTRAST_COLUMNS = ["column", "group median", "rest median", "description"]
 WHOLE_GROUP_TEXT = "The group contains every row in the comparison."
 # What the row of a Segment found by clustering says, in place of a rank.
@@ -552,7 +556,8 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     `worst_looking` marks the ranked Segment with the largest gap, which
     `winners_curse_sentence` cautions about. The overall row comes first, then the ranked
     Segments by `gap`, largest first, then those under the floors, then those found by
-    clustering. Each of `READINGS` then adds its columns, read from the finished table."""
+    clustering. Each of `TABLE_READINGS` then adds its columns, read from the finished
+    table."""
     overall_p90 = p90_miss_of(actual - predicted)
     period_codes = None
     if periods is not None:
@@ -572,7 +577,8 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     table = table.sort_values(["order", "gap"], ascending=[True, False], na_position="last",
                               kind="stable")
     table = table.drop(columns="order").reset_index(drop=True)
-    return pd.concat([table, *(reading.columns_of(table) for reading in READINGS)], axis=1)
+    return pd.concat([table, *(reading.columns_of(table) for reading in TABLE_READINGS)],
+                     axis=1)
 
 
 def reading_lines_of(table: pd.DataFrame) -> list[str]:
@@ -595,7 +601,7 @@ def interaction_misses_of(segments: list[Segment], actual: np.ndarray, plain: np
     overall = Segment(name="overall", kind="overall", columns=[], rows=np.arange(len(actual)))
     rows = []
     for segment in [overall, *_first_of_each_name(segments)]:
-        positions = segment.rows
+        positions = segment.positions
         if not len(positions):
             continue
         local_before = before[positions]
@@ -1241,7 +1247,10 @@ def leaderboard_of(scores: pd.DataFrame, *, size: int, yes_no: bool) -> pd.DataF
     where its interval of the leading measure (the median error, or the AUC for a yes/no
     Target) overlaps the winner's (never the winner's own row); `family_best`, the best of each
     family, wherever it ranks; and `checked_on_confirmation`, the winner and the best of each
-    other family in the top `size` slots, the ones the Confirmation part scores."""
+    other family in the top `size` slots, the ones the Confirmation part scores. Where
+    `scores` has a `plain_fit` column, marking the plain fit's models among the search's
+    candidates, the best plain fit is checked too, wherever it ranks, so the search's gain
+    over it is measured on the Confirmation part."""
     keys = [_ranking_key_of(row, yes_no) for row in scores.to_dict("records")]
     order = sorted(range(len(scores)), key=lambda position: keys[position])
     board = scores.iloc[order].reset_index(drop=True)
@@ -1252,6 +1261,10 @@ def leaderboard_of(scores: pd.DataFrame, *, size: int, yes_no: bool) -> pd.DataF
     board["tied_with_winner"] = tied & (board["slot"] > 1)
     board["family_best"] = ~board["family"].duplicated()
     board["checked_on_confirmation"] = board["family_best"] & (board["slot"] <= size)
+    if "plain_fit" in board:
+        plain = board.index[board["plain_fit"].astype(bool)]
+        if len(plain):
+            board.loc[plain[0], "checked_on_confirmation"] = True
     return board
 
 

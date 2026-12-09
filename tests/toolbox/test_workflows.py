@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
+import re
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
@@ -98,12 +99,18 @@ def functions_in_file_order(modules: tuple[ModuleType, ...]) -> list[Callable[..
     return in_order
 
 
-def test_there_are_the_five_workflows_each_under_its_own_name() -> None:
+def test_there_are_the_seven_workflows_each_under_its_own_name() -> None:
     assert list(workflows.WORKFLOWS) == ["prepare", "explore", "effects", "periods",
-                                         "describe"]
+                                         "describe", "experiment", "forecast"]
     assert tuple(workflows.WORKFLOWS) == run_file.WORKFLOWS
     for name, workflow in workflows.WORKFLOWS.items():
         assert workflow.name == name
+
+
+def test_the_built_workflows_are_all_but_the_two_whose_steps_are_still_to_come() -> None:
+    # 0.4's 23 adds forecast here when it builds its steps, and 27 adds experiment.
+    assert list(workflows.BUILT_WORKFLOWS) == ["prepare", "explore", "effects", "periods",
+                                               "describe"]
 
 
 def test_describe_s_steps_are_named_in_order_and_none_waits_for_a_decision() -> None:
@@ -193,9 +200,9 @@ def test_explore_s_model_choices_are_read_from_its_models_step_on() -> None:
 
 
 @pytest.mark.parametrize(("workflow", "section", "key", "value", "first_step"), [
-    ("explore", "suite", "search", "off", "models"),
+    ("explore", "suite", "search", "off", "run_plan_proposal"),
     ("explore", "suite", "pin", {"logit": {"weights": "balanced"}}, "models"),
-    ("explore", "suite", "budget", "90 minutes", "models"),
+    ("explore", "suite", "budget", "90 minutes", "run_plan_proposal"),
     ("explore", "suite", "fit_weights", "stratum", "models"),
     ("explore", "suite", "interactions", 25, "models"),
     ("explore", "suite", "coverage", 0.95, "models"),
@@ -320,3 +327,49 @@ def is_decision_row(line: str) -> bool:
 def test_the_committed_overview_is_what_workflows_draws() -> None:
     assert OVERVIEW.read_text(encoding="utf-8") == workflows.overview_text(), (
         "docs/workflows.md is out of date: run the line at its top to write it again.")
+
+
+# --- The 0.4 Workflows and keys ---------------------------------------------------------------
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+@pytest.mark.parametrize("name", ["experiment", "forecast"])
+def test_each_new_workflow_has_steps_a_report_and_reads_its_own_section(name: str) -> None:
+    workflow = workflows.WORKFLOWS[name]
+    assert workflow.steps
+    assert workflow.report is not None
+    reads = set(workflow.report_reads)
+    for step in workflow.steps:
+        reads |= {read.partition(".")[0] for read in step.reads}
+    other = "forecast" if name == "experiment" else "experiment"
+    assert name in reads
+    assert other not in reads
+    assert workflow.start_materials and workflow.end_goal.strip()
+
+
+@pytest.mark.parametrize("name", ["prepare", "explore", "effects", "periods", "describe"])
+def test_no_earlier_workflow_reads_the_new_workflows_sections(name: str) -> None:
+    workflow = workflows.WORKFLOWS[name]
+    reads = {read.partition(".")[0] for read in workflow.report_reads}
+    for step in workflow.steps:
+        reads |= {read.partition(".")[0] for read in step.reads}
+    assert not {"experiment", "forecast"} & reads
+
+
+def test_explore_s_run_plan_reads_the_search_and_its_budget() -> None:
+    first = workflows.WORKFLOWS["explore"].steps[0]
+    assert first.function.__name__ == "run_plan_proposal"
+    assert {"suite.search", "suite.budget"} <= set(first.reads)
+    assert "suite" not in first.reads
+
+
+def test_no_text_a_person_reads_still_counts_five_workflows() -> None:
+    texts = {path: path.read_text(encoding="utf-8")
+             for path in [*sorted((REPO / "eda_helper").glob("*.py")),
+                          REPO / "docs" / "main-readme.md", OVERVIEW]}
+    counted = [str(path.relative_to(REPO)) for path, text in texts.items()
+               if re.search(r"five Workflows|There are five:", text)]
+    assert counted == []
+    assert "experiment" in OVERVIEW.read_text(encoding="utf-8")
+    assert "forecast" in OVERVIEW.read_text(encoding="utf-8")

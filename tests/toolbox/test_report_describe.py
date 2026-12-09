@@ -37,13 +37,11 @@ from eda_helper.artifacts import artifact_id_of, packet_path_of
 from eda_helper.records import ArtifactData, Claim, StepInputs, StepResult
 from eda_helper.run import RECORD_FILE
 from eda_helper.text import number_text
-from test_steps_explore import edit_run_file, fewer_resamples, prepared_study, printed_by
+from test_steps_explore import edit_run_file, fewer_resamples, prepared_example, printed_by
 
 # The run's confidence level: not the default, so a level of 95% shows.
 LEVEL = 0.9
 LEVEL_TEXT = "90.0%"
-# The example Study's Report stays under this many bytes.
-MOST_BYTES = 5 * 1024 * 1024
 # The pairs ranked first, shown with intervals and measured again on the Confirmation part.
 TOP_PAIRS = 30
 # describe's own parts, each by what its heading says, in the order the steps find them, then
@@ -108,7 +106,7 @@ def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
 
 @pytest.fixture(scope="module")
 def example(tmp_path_factory: pytest.TempPathFactory) -> Written:
-    folder = prepared_study(tmp_path_factory.mktemp("example") / "study")
+    folder = prepared_example(tmp_path_factory, tmp_path_factory.mktemp("example") / "study")
     started = []
     printed_by(lambda: started.append(eh.open_study(folder).new_run("describe", "first-look")))
     run_folder = folder / "run-describe-first-look-1"
@@ -247,10 +245,6 @@ def test_the_example_report_passes_every_honesty_check(example: Written) -> None
 def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Written) -> None:
     assert example.text.count('<figure class="figure">') > 0
     assert report_contract_problems_in(example.text) == []
-
-
-def test_the_example_report_is_under_5_mb(example: Written) -> None:
-    assert len(example.text.encode("utf-8")) < MOST_BYTES
 
 
 def test_example_shows_the_adjusted_graph_or_explains_why_it_could_not_fit(

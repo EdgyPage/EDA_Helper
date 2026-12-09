@@ -22,6 +22,27 @@ The Report shows the top 10 slots, or as many as the Run file's `suite.leaderboa
 model. A model a Decision adds joins the
 ranking when the models step runs again.
 
+With the Run file's `suite.search` at "default", the board ranks two kinds of model together.
+Each model's **plain fit** is that model fitted on the Run file's choices and the Proposals you
+accepted, as with the search "off"; its `fit` column says "plain fit". The guided search's
+**candidates**, marked "search", are the same models with choices the search made on the
+Validation part; each candidate is a Variant of its model's plain fit. Each candidate's row
+gives its choice at each stage of the search, one column each: the rote column, the columns
+the plain fit made from its Predictors, such as a category's counts (on or off);
+`interactions` (0, or the top 10 or the top 25 the interaction screen kept and you didn't
+reject); `predictors`, the Predictor list (`full` for every one offered, `pruned` for the
+pruned list, or `elastic_net` for the ones elastic net keeps); and, for a Target with a class
+under 20% of the rows, `class balance` (none, or the oversampling `suite.add` names; "smote"
+runs as SMOTE-NC when the list holds a category). Its `missing values` are filled as the plain
+fit's are. The search then tries each model's settings by successive halving within the Run
+file's `suite.budget`. The board doesn't show those settings, so a candidate whose stage
+columns match its plain fit's can still score differently. A candidate's name ends in
+"(searched N)" where its Predictor list is new: N numbers that list, which other models may
+share, as "(full)" or "(pruned)" names a list. A model pinned with `suite.pin` skips the
+stages and is fitted at its pinned choices. A pinned choice the search can't fit, such as a
+reduction, an encoding or a class balance the stage doesn't offer, keeps the plain fit's
+choice there, with a warning.
+
 The order is the one the best model is chosen by. For a number Target, the smallest median
 miss comes first, and a tie goes to the smaller 90th-percentile miss. For a yes/no Target, the
 largest AUC comes first, then the calibration nearest 0 (the share of yes less the mean
@@ -49,6 +70,14 @@ The Confirmation part, rows no choice has seen, then checks the winner and the b
 other family in the top slots, once, all on the same resamples, each marked "Checked on
 Confirmation". The winner stays the one chosen on the Validation part: the Confirmation part
 shows how each holds up, never picks again.
+
+The best plain fit is checked on the Confirmation part too, wherever it ranks. The winner and
+the plain fit are scored there on the same resamples, so their difference has a paired
+interval. When a search candidate wins and that interval includes 0, the Report says "the
+search's gain wasn't confirmed: the plain fit does about as well on the Confirmation part".
+The plain fit is then just as good a choice, and it is the simpler one to explain. The
+coefficients the Report shows always come from the plain fit. For a Target of several
+classes the Report gives no gain.
 
 ## Its effect size, and how to read it
 

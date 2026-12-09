@@ -1,6 +1,6 @@
 # Workflows
 
-The five Workflows, drawn from `eda_helper/workflows.py`, where each is defined once: what it
+The Workflows, drawn from `eda_helper/workflows.py`, where each is defined once: what it
 starts from, its end goal, and its steps in order. **To change this page, change
 `workflows.py` and run the line below**, from the repo's top folder, which writes the page
 again. A test holds the page to what `workflows.py` draws.
@@ -115,7 +115,7 @@ flowchart TD
 
 | # | Step | Function | Reads from the Run file | Decision |
 |---|---|---|---|---|
-| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_explore_run_plan.run_plan_proposal` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, columns.grouping_columns, columns.period_columns, columns.kinds, columns.features | ◆ |
+| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_explore_run_plan.run_plan_proposal` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, columns.grouping_columns, columns.period_columns, columns.kinds, columns.features, suite.search, suite.budget | ◆ |
 | 2 | Read the Clean dataset and the Objective | `steps_explore_dataset.clean_dataset_and_objective` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, decisions.leave_out: |  |
 | 3 | Show each Predictor's whole distribution, with fits before and after its transform | `steps_explore_distributions.distributions` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, suite.add |  |
 | 4 | Find unusual rows and measure drift | `steps_explore_drift.unusual_rows_and_drift` | objective.confidence, objective.targets, inputs, suite.add |  |
@@ -263,3 +263,57 @@ flowchart TD
 | 7 | Chart each column week by week (control charts), when the data has a date | `steps_describe.weekly_charts` | columns.period_columns, inputs |  |
 | 8 | Measure the strongest pairs, found on the Training part, once on the Confirmation part | `steps_describe.confirmation` | objective.confidence |  |
 | 9 | Write the Report | `report_describe.describe_report` | objective, inputs, graphs, compare_with |  |
+
+## experiment
+
+Starts from:
+
+- a Clean dataset of a planned experiment
+- the experiment's factors and its design, in the Run file's experiment section
+
+End goal: how much each factor changes each Target, with the experiment's checks, in a Report.
+
+```mermaid
+flowchart TD
+    m0(["a Clean dataset of a planned experiment"])
+    m1(["the experiment's factors and its design, in the Run file's experiment section"])
+    s1["1. Read the Clean dataset and the experiment's design"]
+    s2["2. Write the Report"]
+    goal(["how much each factor changes each Target, with the experiment's checks, in a Report"])
+    m0 --> s1
+    m1 --> s1
+    s1 --> s2
+    s2 --> goal
+```
+
+| # | Step | Function | Reads from the Run file | Decision |
+|---|---|---|---|---|
+| 1 | Read the Clean dataset and the experiment's design | `workflows._refuse_experiment_run` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, columns, experiment |  |
+| 2 | Write the Report | `workflows._refuse_not_built` | objective, inputs, experiment, compare_with, decisions |  |
+
+## forecast
+
+Starts from:
+
+- a dated Clean dataset
+- the measures to forecast, in the Run file's forecast section
+
+End goal: each measure's forecast for the weeks ahead, with its intervals, in a Report.
+
+```mermaid
+flowchart TD
+    m0(["a dated Clean dataset"])
+    m1(["the measures to forecast, in the Run file's forecast section"])
+    s1["1. Read the dated Clean dataset and the measures to forecast"]
+    s2["2. Write the Report"]
+    goal(["each measure's forecast for the weeks ahead, with its intervals, in a Report"])
+    m0 --> s1
+    m1 --> s1
+    s1 --> s2
+    s2 --> goal
+```
+
+| # | Step | Function | Reads from the Run file | Decision |
+|---|---|---|---|---|
+| 1 | Read the dated Clean dataset and the measures to forecast | `workflows._refuse_forecast_run` | objective.confidence, inputs, columns, forecast |  |
+| 2 | Write the Report | `workflows._refuse_not_built` | objective, inputs, forecast, compare_with, decisions |  |

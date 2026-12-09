@@ -25,8 +25,8 @@ from .records import ArtifactData, Claim, StepInputs, StepResult
 from .run_plan import add_result
 from .run_summary import gathered_sizes, segment_sizes_of
 from .segments import (
-    Segment, leaderboard_of, naive_segments_of, rows_meeting, segment_table_of,
-    segment_tests_of,
+    Segment, leaderboard_of, naive_segments_of, ranking_measures_of, rows_meeting,
+    segment_table_of, segment_tests_of,
 )
 from .steps_explore import (
     CONFIRMATION, MODELS_PROFILE, NOT_COMPARED_ROWS, SEED, SEGMENTS_PROFILE, VALIDATION,
@@ -46,13 +46,15 @@ from .steps_explore_segments import (
 )
 from .suite_models import (
     CLASS_TYPES, NUMBER_TYPES, ModelRows, ModelScores, complete_rows_sentence,
-    confirmation_scores_of, model_name_of,
+    confirmation_scores_of, model_name_of, search_gain_of,
 )
 from .text import number_text
 from .winner_checks import PartPredictions, checks_of
 from .wording import count_of, joined_as_list
 
 
+# The Artifact of the search's gain over the plain fit on the Confirmation part, by Target.
+SEARCH_GAIN = "table:search-gain"
 MOST_LEAD_PREDICTORS = 5
 LEAD_PREDICTOR_BINS = 5
 # What the Confirmation part's scores say of its openings, which a step can't count: the
@@ -87,6 +89,7 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     scores = confirmation_scores_of(fits.fits, scored, held_out, SEED, keep_ranking_draws=True)
     result = _confirmation_scores_result(target, held_out, scores, chosen, persistence,
                                           unavailable=unavailable)
+    result.artifacts.extend(_search_gain_artifacts(held_out, scores, boards))
     met = [{"chosen_fits": len(scored), "K": max(1, len(rows.classes))}]
     segment_profile = artifact_of(earlier, artifact_id_of(SEGMENTS_PROFILE, target)).data
     grouping = segment_profile["grouping"]
@@ -392,6 +395,43 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
         if row["model"] in chosen:
             result.claims.append(_confirmation_claim(target, row, scores_id, rows.level))
     return result
+
+
+def _search_gain_artifacts(rows: ModelRows, scores: ModelScores,
+                           boards: list[pd.DataFrame]) -> list[ArtifactData]:
+    """The search's gain on the Confirmation part (`suite_models.search_gain_of`): for each
+    view whose leaderboard's winner is a search's candidate, how much better it scores than
+    the best plain fit, both chosen on the Validation part and scored here on the same
+    resamples; none where every winner is a plain fit or the Target has several classes."""
+    if rows.target_type not in (*NUMBER_TYPES, "boolean"):
+        return []
+    measure = ranking_measures_of(rows.target_type == "boolean")[0]
+    gains = []
+    for board in boards:
+        if "plain_fit" not in board or bool(board["plain_fit"].iloc[0]):
+            continue
+        winner = str(board["model"].iloc[0])
+        plain = str(board.loc[board["plain_fit"].astype(bool), "model"].iloc[0])
+        if winner not in scores.ranking_draws or plain not in scores.ranking_draws:
+            continue
+        gain, (low, high) = search_gain_of(scores, winner, plain, rows.target_type)
+        gains.append({"winner": winner, "plain_fit": plain, "measure": measure, "gain": gain,
+                      "gain_low": low, "gain_high": high})
+    if not gains:
+        return []
+    better = ("how far its median error is below" if measure == "median_error"
+              else "how far its AUC is above")
+    return [ArtifactData(
+        id=artifact_id_of(SEARCH_GAIN, rows.target), kind="table",
+        title=f"The search's gain over the plain fit for {rows.target}, on the Confirmation "
+              "part",
+        caption=(f"The leaderboard's winner, a candidate of the search, against the best plain "
+                 f"fit, both chosen on the Validation part: the gain is {better} the plain "
+                 f"fit's, above 0 where the winner does better, with its "
+                 f"{intervals.level_text(rows.level)} interval from the paired difference on "
+                 "each of the Confirmation part's Unit resamples, which scored both together. "
+                 "Where the interval holds 0, the search's gain wasn't confirmed."),
+        n=len(scores.positions), data=pd.DataFrame(gains))]
 
 
 def _confirmation_claim(target: str, row: dict[str, object], scores_id: str,

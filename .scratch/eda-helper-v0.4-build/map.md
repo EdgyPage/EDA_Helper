@@ -33,7 +33,7 @@ for an unknown name, a wrong type or a shape that can't be read.
 **When it starts** (G1, changed by the user on 2026-12-08). Ticket 01, explore's split, runs
 first, before 0.3's ticket 35, since 0.3's remaining explore tickets gain from it too. Tickets 02 and
 04 to 10 (the contract and the new modules, on files no open 0.3 ticket owns) fill free builder
-slots while 0.3 runs, as the 0.3 map's Reworked schedule lays out; 03 waits for 0.3's 36 and 38,
+slots while 0.3 runs, as the 0.3 map's Reworked schedule lays out; 03 waits for 0.3's 36 (38 dropped on 2026-12-09: it edits neither file),
 and the rest wait for 0.3's release check (`v03b-48`). Each ticket's Files names modules as 0.3 and ticket 01
 leave them.
 
@@ -100,6 +100,11 @@ verification and of `AGENTS.md`'s default checks.
   1. 0.3's release check (`v03b-48`). The 0.4 explore split proves the Example Report unchanged
      against this green tree.
   2. After 0.4's stage 3 (the contract, the Run file's keys and the first modules).
+     Run 2026-12-09 at 4919421: 25 failures, fixed on `fix/checkpoint-2` (merged as bffb8b9):
+     the not-yet-built experiment and forecast Workflows broke the runtime profile and the
+     cost tests (`workflows.BUILT_WORKFLOWS`), effects linked a guide entry 35 hasn't built,
+     and four stale tests; the threshold-cost timing was a flake under load. The failing files
+     and `tests/repo` reran at 2,965 passed. The Report bound was raised to 8 MB (f4b4150).
   3. After 0.4's stage 6 (most of the wiring).
   4. 0.4's release check (35), with the simulated Copilot rounds.
 - Record each checkpoint's commit and results in this map, as 0.3's stage checks were recorded.
@@ -184,7 +189,8 @@ the merges into dev both stop paying past five.
 - **Stage 4**: 11 each 0.4 method's stated cost, and the cox row; 12 capability and Pareto
   charts; 13 the detectable difference in Reports; 14 text in prepare and explore; 15 experiment
   designs and checks; 17 the best level across explore's Segments; 18 charts of time and place;
-  22 the best level in effects.
+  22 the best level in effects; 36 interaction fits for the top models (the user's
+  2026-12-09 decision; after 03 and 0.3's 38).
 - **Stage 5**: 16 describe's capability, Pareto and top terms; 19 capability in explore; 20
   experiment charts; 21 time to event in explore's grid and Segments; 23 the forecast Workflow;
   24 location in prepare and explore.
@@ -258,3 +264,7 @@ queue on `segments.py`.
   surfaces, mixtures, Taguchi, sequential tests and making a design; a season of 52 inside
   SARIMA or ETS; repeated events; language models, embeddings, stemming and the hashing
   vectorizer; counting the dataset's own rows within a radius, geocoding and basemaps).
+- **Report kinds** (the user, 2026-12-09): the Report is split into several deliverables (a
+  compact one beside the full one among them) in a later version, once 0.4's sections are
+  written, since it refactors every Workflow's Report assembly. Until then a Report's size has
+  no bound; the size tests are removed.

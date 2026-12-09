@@ -68,7 +68,7 @@ def _study_at(folder: Path, scale: float) -> tuple[eh.Study, Path]:
 def _step_work(done: end_to_end.Ran) -> list[dict[str, object]]:
     """Keep measured times and stated operation estimates from the Run summary."""
     lines = end_to_end.packet_rows(done, "table/run-summary.csv")
-    planned = workflows.WORKFLOWS[done.workflow].steps
+    planned = workflows.BUILT_WORKFLOWS[done.workflow].steps
     planned_steps = {step.function.__name__ for step in planned}
     assert {line["step"] for line in lines} == planned_steps
     return [{"step": line["step"], "piece": line["piece"], "rows": int(line["rows"]),
@@ -203,7 +203,7 @@ def _sample_at(folder: Path, scale: float, *,
     print(f"Measuring {rows:,} orders with {len(columns)} Raw columns", flush=True)
     observations = [_run_named(study, name, accept_explore_additions=accept_explore_additions)
                     for name in RUN_ORDER]
-    seconds = dict.fromkeys(workflows.WORKFLOWS, 0.0)
+    seconds = dict.fromkeys(workflows.BUILT_WORKFLOWS, 0.0)
     for observation in observations:
         seconds[observation["workflow"]] += observation["seconds"]
     assert all(value > 0 for value in seconds.values()), seconds
@@ -245,7 +245,7 @@ def _growth_bounds(specs: list[str]) -> dict[str, float]:
     bounds = {}
     for spec in specs:
         name, separator, value = spec.partition("=")
-        if not separator or name not in workflows.WORKFLOWS or name in bounds:
+        if not separator or name not in workflows.BUILT_WORKFLOWS or name in bounds:
             raise ValueError(f"Pass one WORKFLOW=RATIO bound per Workflow: {spec!r}.")
         limit = float(value)
         if not math.isfinite(limit) or limit <= 0:
@@ -280,7 +280,7 @@ def _check_growth(doublings: list[dict[str, object]], bounds: dict[str, float]) 
 
 
 def test_doubling_bounds_compare_ratios_and_identify_misses() -> None:
-    baseline = dict.fromkeys(workflows.WORKFLOWS, 1.0) | {"prepare": 2, "explore": 5}
+    baseline = dict.fromkeys(workflows.BUILT_WORKFLOWS, 1.0) | {"prepare": 2, "explore": 5}
     doubled = baseline | {"prepare": 4, "explore": 14}
     measured = _measured_doublings({10: baseline, 20: doubled})
     assert measured[0]["sweep_ratio"] == pytest.approx(21 / 10)

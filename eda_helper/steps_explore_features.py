@@ -239,7 +239,8 @@ def _rote_inputs(study_folder: Path, profile: dict[str, object],
         profile = profile | {"raw_columns": profile["raw_columns"] | origins}
     eligible = raw[PART_COLUMN].notna().to_numpy()
     if LEFT_OUT_COLUMN in raw:
-        eligible &= ~raw[LEFT_OUT_COLUMN].isin([True]).to_numpy()
+        # Not &=: pandas 3 hands back a read-only array.
+        eligible = eligible & ~raw[LEFT_OUT_COLUMN].isin([True]).to_numpy()
     training = eligible & (raw[PART_COLUMN] == TRAINING).to_numpy()
     units, bin_units = _rote_unit_codes(folder, profile, raw, unit, len(training))
     return _RoteInputs(columns=raw, profile=profile, training=training, eligible=eligible,

@@ -6,6 +6,8 @@ run waits on.
 as one Proposal, `run-plan`, and its Artifacts: `table:run-plan`, one row per section of the
 Report, and, once a Clean dataset is named, `table:run-plan-groups`, each group of each
 Grouping column with its rows and Units, and `table:run-plan-estimate`, the time estimate.
+An explore plan whose leakage audit finds a Predictor adds `table:run-plan-leakage`, each
+finding, which its leave-out Proposals cite.
 
 **The sections** follow the Report's own contents: each Target, then that Target by each
 Grouping column, by each Period column, and by each Grouping column within each Period column.
@@ -115,11 +117,12 @@ from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
 from .costs import model_cost_of, settings_to_lower
 from .halving import RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS
-from .run_file import OUT, models_fitted_by, read_run_file
+from .run_file import OUT, models_fitted_by, read_run_file, target_name
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
                           earlier_rates, estimate_text, gathered_sizes, operations_text,
                           projected_work_of, sizes_of, step_operations_of)
+from .segments import leaderboard_slots_of
 from .split import unit_codes_for
 from .steps_prepare import DUPLICATES_ID, SPLIT_PROPOSAL_ID, WAS_MISSING_SHARE, _is_going_ahead
 from .suite_models import (CHANCE_TYPES, EXPLANATORY_ROWS, MODELS, MOST_LEVELS, TARGET_TYPES,
@@ -141,6 +144,8 @@ FEATURE_COUNTS_ID = "table:run-plan-features"
 GROUPS_ARTIFACT_ID = "table:run-plan-groups"
 ESTIMATE_ARTIFACT_ID = "table:run-plan-estimate"
 SEARCH_PLAN_ID = "table:run-plan-search"
+# The leakage audit's findings, which each leave-out Proposal cites.
+LEAKAGE_ARTIFACT_ID = "table:run-plan-leakage"
 SEARCH_OFF = "off"
 # The Search plan's row for successive halving over the models, after the stages.
 MODELS_STAGE = "models"
@@ -517,7 +522,7 @@ def _roles_of(run_file: dict[str, object]) -> _Roles:
     columns = run_file["columns"]
     predictors = {}
     for target in objective["targets"]:
-        predictors[target["target"]] = list(target["predictors"])
+        predictors[target_name(target["target"])] = list(target["predictors"])
     kinds = {}
     for tagged in columns["kinds"]:
         kinds[tagged["column"]] = tagged["kind"]
@@ -1719,6 +1724,7 @@ def _explore_leakage(roles: _Roles, datasets: list[_Dataset], level: float) -> S
     """Measure blankets and collect one leave-out Proposal per Target and Predictor."""
     result = StepResult()
     split_units: dict[str, np.ndarray | None] = {}
+    found: list[Finding] = []
     for target, predictors in roles.predictors.items():
         holding = _holding(datasets, target)
         findings = []
@@ -1752,7 +1758,23 @@ def _explore_leakage(roles: _Roles, datasets: list[_Dataset], level: float) -> S
         for finding in findings:
             by_column.setdefault(finding.column, []).append(finding)
         result.proposals.extend(_leave_out_proposal(group) for group in by_column.values())
+        found += findings
+    if found:
+        result.artifacts.append(_leakage_table(found))
     return result
+
+
+def _leakage_table(findings: list[Finding]) -> ArtifactData:
+    """The leakage audit's findings, one row each, that the leave-out Proposals cite."""
+    rows = [{"Target": finding.target, "Column": finding.column, "Problem": finding.problem,
+             "Finding": finding.sentence} for finding in findings]
+    return ArtifactData(
+        id=LEAKAGE_ARTIFACT_ID, kind="table", title="Predictors that may give a Target away",
+        caption=("Each Predictor the leakage audit found may give its Target away, and what "
+                 "it measured. The Run plan proposes leaving each one out of its Target's "
+                 "Predictors."),
+        n=len(rows), data=pd.DataFrame(rows, columns=["Target", "Column", "Problem",
+                                                      "Finding"]))
 
 
 def _blanket_units_of(dataset: _Dataset) -> np.ndarray | None:
@@ -1907,7 +1929,7 @@ def _leave_out_proposal(findings: list[Finding]) -> Proposal:
                     change={"target": target, "leave_out": column},
                     evidence=(f"{evidence} Accepting leaves {column} out of {target}'s "
                               "Predictors in this run."),
-                    warn=warn)
+                    artifact_ids=[LEAKAGE_ARTIFACT_ID], warn=warn)
 
 
 # suite.only "best": the models of the latest finished run
@@ -1958,6 +1980,7 @@ def best_of_latest_run(run_file: dict[str, object], study_folder: Path) -> BestO
                "run's, or set suite.only to a list of models, or to null for every model the "
                "run fits by default.")
     targets = list(_roles_of(run_file).predictors)
+    size = leaderboard_slots_of(earlier)
     models = {}
     for target in targets:
         boards = _leaderboard_files_of(folder / PACKET_FOLDER, target, targets)
@@ -1968,7 +1991,7 @@ def best_of_latest_run(run_file: dict[str, object], study_folder: Path) -> BestO
                    "null, or name the models in a list.")
         best = []
         for board in boards:
-            best += _family_bests_in(board)
+            best += _family_bests_in(board, size)
         models[target] = list(dict.fromkeys(best))
     return BestOfEarlierRun(run=folder.name, models=models)
 
@@ -2034,14 +2057,14 @@ def _leaderboard_files_of(packet_folder: Path, target: str, targets: list[str]) 
     return found
 
 
-def _family_bests_in(board_file: Path) -> list[str]:
-    """The best of each family in the top slots of the leaderboard written at `board_file`,
-    as its run set them, by their Run file names, best first, all but the baseline: the
-    models its `checked_on_confirmation` column marks (`segments.leaderboard_of`)."""
+def _family_bests_in(board_file: Path, size: int) -> list[str]:
+    """The best of each family in the top `size` slots of the leaderboard written at
+    `board_file`, by their Run file names, best first, all but the baseline: the models its
+    `family_best` column marks (`segments.leaderboard_of`) in those slots."""
     with board_file.open(encoding="utf-8", newline="") as handle:
         marked = [FITTED_MODEL_NAME.match(line["model"])["row"]
                   for line in csv.DictReader(handle)
-                  if line["checked_on_confirmation"] == "True"]
+                  if line["family_best"] == "True" and int(line["slot"]) <= size]
     return [row for row in marked if row != BASELINE_ROW]
 
 

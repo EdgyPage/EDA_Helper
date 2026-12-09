@@ -184,14 +184,25 @@ WINNER_SHARES = ("winner_min_first_share", "winner_max_lead_share", "winner_smal
 WINNER_COUNTS = ("winner_min_distinct",)
 EFFECTS_KEYS = SECTION_KEYS["effects"]
 PERIODS_KEYS = SECTION_KEYS["periods"]
+EXPERIMENT_KEYS = SECTION_KEYS["experiment"]
+FORECAST_KEYS = SECTION_KEYS["forecast"]
 # The keys of each object inside a section, in their fixed order.
 TARGET_KEYS = tuple(KEYS["target"])
-# The keys of a Target that may be left out: its units, where the person names none.
+# The keys of a Target that may be left out: its units, which way is better, the smallest
+# difference that matters and the column its spread is compared by, where the person names
+# none.
 OPTIONAL_TARGET_KEYS = tuple(KEYS["optional_target"])
+# A time-to-event Target's two shapes, read by the keys it holds: its start and end dates
+# (with an optional censor date), or its duration and whether the event happened.
+START_END_KEYS = tuple(KEYS["start_end"])
+DURATION_EVENT_KEYS = tuple(KEYS["duration_event"])
 HYPOTHESIS_KEYS = tuple(KEYS["hypothesis"])
 GRAPH_REQUEST_KEYS = tuple(KEYS["graph_request"])
 FEATURE_KEYS = tuple(KEYS["features"])
 WHAT_IF_KEYS = tuple(KEYS["what_if"])
+# A location's name and its latitude and longitude columns.
+LOCATION_KEYS = tuple(KEYS["location"])
+FORECAST_MEASURE_KEYS = tuple(KEYS["forecast_measure"])
 QUALITY_RULE_KEYS = tuple(KEYS["quality_rule"])
 KIND_KEYS = tuple(KEYS["kind"])
 COMBINATION_KEYS = tuple(KEYS["combination"])
@@ -229,6 +240,9 @@ MODEL_PREDICTOR_SETS = tuple(ALLOWED_VALUES["model_predictor_sets"])
 # the second.
 TWO_COLUMN_OPERATIONS = tuple(ALLOWED_VALUES["two_column_operations"])
 GRAINS = tuple(ALLOWED_VALUES["grains"])
+# Which way of a Target is better, and how a forecast totals each measure over a week.
+BETTER = tuple(ALLOWED_VALUES["better"])
+FORECAST_HOW = tuple(ALLOWED_VALUES["forecast_how"])
 ANSWERS = tuple(ALLOWED_VALUES["answers"])
 # Which way a declared hypothesis says its Predictor moves its Target, "two-sided" for either.
 DIRECTIONS = tuple(ALLOWED_VALUES["directions"])
@@ -261,6 +275,8 @@ EXAMPLES = RUN_FILE_RULES["examples"]
 RANGES = RUN_FILE_RULES["ranges"]
 # The most Graph requests a Report draws; past it, a warning, and the rest are listed.
 MOST_GRAPHS = RUN_FILE_RULES["most_graphs"]
+# The most levels of a column the best-level comparison keeps; past it, the rest fold into one.
+MOST_KEPT_LEVELS = RUN_FILE_RULES["most_kept_levels"]
 # The keys a Run file gained after its first release, each with its default: a Run file
 # written before them is read with each at its default. By where each sits: whole sections,
 # keys of a section, and a declared hypothesis's keys.
@@ -573,8 +589,25 @@ def hash_of(run_file: dict[str, object]) -> str:
 def target_units_of(objective: dict[str, object]) -> dict[str, str]:
     """The units the Objective names for each Target that names them, such as
     {"order_value": "dollars"}; a Target that names none is left out."""
-    return {str(entry["target"]): str(entry["units"]) for entry in objective["targets"]
+    return {target_name(entry["target"]): str(entry["units"]) for entry in objective["targets"]
             if "units" in entry}
+
+
+def is_time_to_event(target: object) -> bool:
+    """Whether a Target's `target` is a time-to-event Target, an object of its columns, not
+    one column's name."""
+    return isinstance(target, dict)
+
+
+def target_name(target: str | dict[str, str]) -> str:
+    """A valid Target's name, as the Run plan and the Report name it: its column, or a
+    time-to-event Target's two columns, such as "signup_date to churn_date" or "days_open
+    until churned"."""
+    if not is_time_to_event(target):
+        return target
+    if "start" in target:
+        return f"{target['start']} to {target['end']}"
+    return f"{target['duration']} until {target['event']}"
 
 
 def read_edit(edit_path: Path, run_path: Path) -> dict[str, object]:
@@ -719,14 +752,18 @@ def _in_fixed_order(run_file: dict[str, object]) -> dict[str, object]:
             value = _keys_in_order(value, SECTION_KEYS[section])
         ordered[section] = value
     objective = ordered["objective"]
-    objective["targets"] = [_keys_in_order(target, TARGET_KEYS)
-                            for target in objective["targets"]]
+    objective["targets"] = [_ordered_target(target) for target in objective["targets"]]
     objective["hypotheses"] = [_keys_in_order(hypothesis, HYPOTHESIS_KEYS)
                                for hypothesis in objective["hypotheses"]]
     ordered["columns"]["kinds"] = [_keys_in_order(kind, KIND_KEYS)
                                    for kind in ordered["columns"]["kinds"]]
     columns = ordered["columns"]
     columns["features"] = _keys_in_order(columns["features"], FEATURE_KEYS)
+    columns["locations"] = [_keys_in_order(location, LOCATION_KEYS)
+                            for location in columns["locations"]]
+    forecast = ordered["forecast"]
+    forecast["measures"] = [_keys_in_order(measure, FORECAST_MEASURE_KEYS)
+                            for measure in forecast["measures"]]
     ordered["effects"]["what_if"] = [_keys_in_order(item, WHAT_IF_KEYS)
                                      for item in ordered["effects"]["what_if"]]
     stages = tuple(ALLOWED_VALUES["pin"])
@@ -748,6 +785,15 @@ def _in_fixed_order(run_file: dict[str, object]) -> dict[str, object]:
                             for proposal in ordered["proposals"]]
     ordered["decisions"] = {proposal_id: _keys_in_order(decision, DECISION_KEYS)
                             for proposal_id, decision in ordered["decisions"].items()}
+    return ordered
+
+
+def _ordered_target(target: dict[str, object]) -> dict[str, object]:
+    """A Target with its keys in order, and a time-to-event Target's columns in its shape's."""
+    ordered = _keys_in_order(target, TARGET_KEYS)
+    if is_time_to_event(ordered["target"]):
+        ordered["target"] = _keys_in_order(ordered["target"],
+                                           (*START_END_KEYS, *DURATION_EVENT_KEYS))
     return ordered
 
 
@@ -845,6 +891,7 @@ def problems_in_run_file(run_file: object) -> list[str]:
         "inputs": _inputs_problems, "columns": _columns_problems, "split": _split_problems,
         "suite": _suite_problems, "combinations": _combinations_problems,
         "effects": _effects_problems, "periods": _periods_problems,
+        "experiment": _experiment_problems, "forecast": _forecast_problems,
         "cleaning_scripts": _cleaning_scripts_problems,
         "quality_rules": _quality_rules_problems, "graphs": _graphs_problems,
         "compare_with": _compare_with_problems, "proposals": _proposals_problems,
@@ -890,11 +937,74 @@ def warnings_in_run_file(run_file: object) -> list[str]:
     warnings += _settings_warnings(suite)
     warnings += _search_warnings(suite)
     warnings += _costs_warnings(run_file["objective"]["costs"])
+    warnings += [_sentence("capability_limits", name=_json_of(name))
+                 for name in suite["add"] if _limits_crossed(name)]
+    warnings += _targets_warnings(run_file["objective"]["targets"])
+    warnings += _columns_warnings(run_file["columns"])
+    warnings += _experiment_warnings(run_file["experiment"])
+    warnings += _outside_range_warnings("forecast.horizon", run_file["forecast"]["horizon"],
+                                        "setting_outside")
     if run_file["workflow"] == "prepare":
         warnings += [_sentence("training_combination", name=item["name"],
                                operation=item["operation"]) for item in run_file["combinations"]
                      if combination_needs_training(item)]
     return warnings + _graphs_warnings(run_file["graphs"])
+
+
+def _limits_crossed(name: str) -> bool:
+    """Whether `name` is a capability request with its lower limit above its upper."""
+    if not name.startswith("capability:"):
+        return False
+    lower, upper, _ = capability_limits(name)
+    return lower is not None and upper is not None and lower > upper
+
+
+def _targets_warnings(targets: list[dict[str, object]]) -> list[str]:
+    """Warn about a smallest difference that matters of 0 or less."""
+    return [_sentence("smallest_difference_at_most_zero",
+                      label=f"objective.targets item {number}",
+                      value=_json_of(target["smallest_difference"]))
+            for number, target in enumerate(targets, start=1)
+            if "smallest_difference" in target and target["smallest_difference"] <= 0]
+
+
+def _columns_warnings(columns: dict[str, object]) -> list[str]:
+    """Warn about a location named twice, more levels kept than a comparison keeps, and text
+    and location settings outside their ranges or naming no location."""
+    names = [location["name"] for location in columns["locations"]]
+    warnings = [_sentence("location_twice", name=name) for name in _repeated(names)]
+    warnings += [_sentence("keep_levels_most", column=column, count=len(levels),
+                           most=MOST_KEPT_LEVELS)
+                 for column, levels in columns["keep_levels"].items()
+                 if len(levels) > MOST_KEPT_LEVELS]
+    features = columns["features"]
+    if "terms" in features:
+        warnings += _outside_range_warnings("columns.features.terms", features["terms"],
+                                            "setting_outside")
+    if "radius_km" in features and features["radius_km"] <= 0:
+        warnings.append(_sentence("radius_at_most_zero", value=_json_of(features["radius_km"])))
+    label = "columns.features.location_clusters"
+    for name, count in features.get("location_clusters", {}).items():
+        if name not in names:
+            warnings.append(_sentence("clusters_location", name=name))
+        low, high = RANGES[label]
+        if not low <= count <= high:
+            warnings.append(_sentence("setting_outside", label=f"{label}.{name}",
+                                      value=_json_of(count), low=low, high=high))
+    return warnings
+
+
+def _experiment_warnings(experiment: dict[str, object]) -> list[str]:
+    """Warn about planned shares that don't add to 1."""
+    shares = experiment["planned_shares"]
+    if shares is None:
+        return []
+    total = 0
+    for share in shares.values():
+        total += share  # added in order, as the Dashboard adds them
+    if abs(total - 1) <= SHARES_TOLERANCE:
+        return []
+    return [_sentence("planned_shares_sum")]
 
 
 def _search_warnings(suite: dict[str, object]) -> list[str]:
@@ -1071,10 +1181,15 @@ def _target_problems(label: str, target: object) -> list[str]:
     problems = _object_problems(label, target, TARGET_KEYS, optional=OPTIONAL_TARGET_KEYS)
     if problems:
         return problems
-    if not _is_text(target["target"]):
+    if is_time_to_event(target["target"]):
+        problems = _time_to_event_problems(label, target["target"])
+    elif not _is_text(target["target"]):
         return [_sentence("target_column", label=label, value=_json_of(target["target"]))]
     if "units" in target and not _is_text(target["units"]):
         return [_sentence("units", label=label, value=_json_of(target["units"]))]
+    problems += _target_option_problems(label, target)
+    if problems:
+        return problems
     problems = _names_problems(f"{label}.predictors", target["predictors"],
                                EXAMPLES["objective.targets.predictors"])
     if not problems and not target["predictors"]:
@@ -1082,6 +1197,36 @@ def _target_problems(label: str, target: object) -> list[str]:
     if not problems and target["target"] in target["predictors"]:
         problems.append(_sentence("predictor_of_itself", label=label, target=target["target"]))
     return problems
+
+
+def _target_option_problems(label: str, target: dict[str, object]) -> list[str]:
+    """Why a Target's optional `better`, `smallest_difference` or `spread_by` is of the
+    wrong type."""
+    problems = []
+    if "better" in target:
+        problems += _one_of_problems(f"{label}.better", target["better"], BETTER)
+    if "smallest_difference" in target:
+        problems += _number_problems(f"{label}.smallest_difference",
+                                     target["smallest_difference"])
+    if "spread_by" in target:
+        problems += _column_name_problems(f"{label}.spread_by", target["spread_by"])
+    return problems
+
+
+def _time_to_event_problems(label: str, target: dict[str, object]) -> list[str]:
+    """Why a Target's `target` object isn't a time-to-event Target of either shape: its start
+    and end date columns, with an optional censor date, or its duration and event columns."""
+    shape = DURATION_EVENT_KEYS
+    if "start" in target:
+        shape = START_END_KEYS
+    columns = [key for key in shape if key != "censor_date"]
+    if (set(target) - {"censor_date"} != set(columns)
+            or set(target) - set(shape)
+            or not all(_is_text(target[key]) for key in columns)):
+        return [_sentence("time_to_event", label=label, value=_json_of(target))]
+    if "censor_date" in target and not _is_date(target["censor_date"]):
+        return [_sentence("censor_date", label=label, value=_json_of(target["censor_date"]))]
+    return []
 
 
 def _costs_problems(costs: object, targets: list[str]) -> list[str]:
@@ -1181,7 +1326,41 @@ def _columns_problems(columns: object) -> list[str]:
     tagged = _values_under("column", columns["kinds"])
     problems += [_sentence("tagged_twice", name=name) for name in _repeated(tagged)]
     problems += _fills_problems(columns["fills"])
-    return problems + _features_problems(columns["features"])
+    problems += _features_problems(columns["features"])
+    problems += _locations_problems(columns["locations"])
+    return problems + _keep_levels_problems(columns["keep_levels"])
+
+
+def _locations_problems(locations: object) -> list[str]:
+    """Why `locations` doesn't pair each location's latitude and longitude columns."""
+    label = "columns.locations"
+    problems = _items_problems(label, locations, EXAMPLES[label])
+    if problems:
+        return problems
+    for number, location in enumerate(locations, start=1):
+        item = f"{label} item {number}"
+        found = _object_problems(item, location, LOCATION_KEYS)
+        if not found:
+            if not _is_text(location["name"]):
+                found.append(_sentence("location_name", label=item,
+                                       value=_json_of(location["name"])))
+            for key in ("lat", "lon"):
+                found += _column_name_problems(f"{item}.{key}", location[key])
+        problems += found
+    return problems
+
+
+def _keep_levels_problems(keep_levels: object) -> list[str]:
+    """Why `keep_levels` isn't an object of columns, each with the levels to keep."""
+    label = "columns.keep_levels"
+    if not isinstance(keep_levels, dict):
+        return [_sentence("keep_levels", label=label, value=_json_of(keep_levels))]
+    problems = []
+    for column, levels in keep_levels.items():
+        if not (isinstance(levels, list) and all(map(_is_text, levels))):
+            problems.append(_sentence("keep_levels", label=f"{label}.{column}",
+                                      value=_json_of(levels)))
+    return problems
 
 
 def _features_problems(features: object) -> list[str]:
@@ -1196,9 +1375,28 @@ def _features_problems(features: object) -> list[str]:
         holidays = features["holidays"]
         if not (_is_text(holidays) and HOLIDAY_FILE_PATTERN.fullmatch(holidays)):
             problems.append(_sentence("holiday_file", value=_json_of(holidays)))
-    if "lags" in features:
-        path = f"{label}.lags"
-        problems += _names_problems(path, features["lags"], EXAMPLES[path])
+    for key in ("lags", "word_pairs", "tfidf"):
+        if key in features:
+            path = f"{label}.{key}"
+            problems += _names_problems(path, features[key], EXAMPLES[path])
+    if "terms" in features:
+        path = f"{label}.terms"
+        problems += _whole_number_problems(path, features["terms"], LEAST[path])
+    if "radius_km" in features:
+        problems += _number_problems(f"{label}.radius_km", features["radius_km"])
+    if "location_clusters" in features:
+        problems += _location_clusters_problems(features["location_clusters"])
+    return problems
+
+
+def _location_clusters_problems(clusters: object) -> list[str]:
+    """Why `clusters` isn't an object of locations, each with its number of clusters."""
+    label = "columns.features.location_clusters"
+    if not isinstance(clusters, dict):
+        return [_sentence("location_clusters", value=_json_of(clusters))]
+    problems = []
+    for name, count in clusters.items():
+        problems += _whole_number_problems(f"{label}.{name}", count, LEAST[label])
     return problems
 
 
@@ -1463,6 +1661,9 @@ def suite_add_name_problems(name: str) -> list[str]:
         request += "".join(f":<{column}>" for column in form["columns"])
         if "number" in form:
             request += f':<{form["number"]}>'
+        request += "".join(f":<{limit}>" for limit in form.get("limits", ()))
+        if "optional_number" in form:
+            request += f'[:<{form["optional_number"]}>]'
         if "option" in form:
             request += f'[:{form["option"]}]'
         requests.append(request)
@@ -1480,13 +1681,36 @@ def _takes_suite_arguments(parts: list[str], form: dict[str, object]) -> bool:
     if len(columns) != count or not all(_is_text(column) for column in columns):
         return False
     if "number" in form:
-        if len(rest) != 1:
-            return False
-        try:
-            return math.isfinite(float(rest[0]))
-        except ValueError:
-            return False
+        return len(rest) == 1 and _is_number_text(rest[0])
+    if "limits" in form:
+        limits, rest = rest[:2], rest[2:]
+        return (len(limits) == 2 and limits != ["", ""]
+                and all(limit == "" or _is_number_text(limit) for limit in limits)
+                and len(rest) <= 1 and all(map(_is_number_text, rest)))
     return not rest or ("option" in form and rest == [form["option"]])
+
+
+def _is_number_text(text: str) -> bool:
+    """Whether `text` spells a finite number, as `suite.add`'s requests write one."""
+    try:
+        return math.isfinite(float(text))
+    except ValueError:
+        return False
+
+
+def capability_limits(name: str) -> tuple[float | None, float | None, float | None]:
+    """A valid `capability:<column>:<LSL>:<USL>[:<target>]` request's lower and upper
+    specification limits and its target, each None where it names none."""
+    _, _, lower, upper, *rest = name.split(":")
+    target = rest[0] if rest else ""
+    return _number_or_none(lower), _number_or_none(upper), _number_or_none(target)
+
+
+def _number_or_none(text: str) -> float | None:
+    """The number `text` spells, or None where it is empty."""
+    if not text:
+        return None
+    return float(text)
 
 
 def _only_problems(only: object) -> list[str]:
@@ -1770,6 +1994,53 @@ def _periods_problems(periods: object) -> list[str]:
     return _one_of_problems("periods.grain", periods["grain"], GRAINS)
 
 
+def _experiment_problems(experiment: object) -> list[str]:
+    """Why `experiment` isn't the experiment Workflow's options: its factors, the planned
+    share of each group, the columns to check balance on, the column the groups were drawn
+    by, the column saying whether a Unit took its treatment, and the three-way interactions."""
+    problems = _object_problems("experiment", experiment, EXPERIMENT_KEYS)
+    if problems:
+        return problems
+    for key in ("factors", "balance_columns"):
+        label = f"experiment.{key}"
+        problems += _names_problems(label, experiment[key], EXAMPLES[label])
+    shares = experiment["planned_shares"]
+    if shares is not None and not (isinstance(shares, dict) and all(
+            _is_round_trip_number(share) for share in shares.values())):
+        problems.append(_sentence("planned_shares", value=_json_of(shares)))
+    for key in ("randomized_by", "compliance"):
+        problems += _name_or_null_problems(f"experiment.{key}", experiment[key])
+    three_way = experiment["three_way"]
+    if not (isinstance(three_way, list) and all(
+            isinstance(item, list) and len(item) == 3 and all(map(_is_text, item))
+            for item in three_way)):
+        problems.append(_sentence("three_way", value=_json_of(three_way)))
+    return problems
+
+
+def _forecast_problems(forecast: object) -> list[str]:
+    """Why `forecast` isn't the forecast Workflow's options: its date column, each measure
+    with how a week totals it, the column to forecast each group of, and the weeks ahead."""
+    problems = _object_problems("forecast", forecast, FORECAST_KEYS)
+    if problems:
+        return problems
+    for key in ("date", "group"):
+        problems += _name_or_null_problems(f"forecast.{key}", forecast[key])
+    label = "forecast.measures"
+    found = _items_problems(label, forecast["measures"], EXAMPLES[label])
+    if not found:
+        for number, measure in enumerate(forecast["measures"], start=1):
+            item = f"{label} item {number}"
+            checked = _object_problems(item, measure, FORECAST_MEASURE_KEYS)
+            if not checked:
+                checked += _column_name_problems(f"{item}.measure", measure["measure"])
+                checked += _one_of_problems(f"{item}.how", measure["how"], FORECAST_HOW)
+            found += checked
+    problems += found
+    label = "forecast.horizon"
+    return problems + _whole_number_problems(label, forecast["horizon"], LEAST[label])
+
+
 def _cleaning_scripts_problems(cleaning_scripts: object) -> list[str]:
     """Why `cleaning_scripts` aren't the Cleaning scripts' file names, one per Raw data
     source."""
@@ -2025,6 +2296,20 @@ def _name_or_null_problems(label: str, value: object) -> list[str]:
     if value is None or _is_text(value):
         return []
     return [_sentence("name_or_null", label=label, value=_json_of(value))]
+
+
+def _column_name_problems(label: str, value: object) -> list[str]:
+    """Why `value` isn't a column name."""
+    if _is_text(value):
+        return []
+    return [_sentence("column_name", label=label, value=_json_of(value))]
+
+
+def _number_problems(label: str, value: object) -> list[str]:
+    """Why `value` isn't a number."""
+    if _is_round_trip_number(value):
+        return []
+    return [_sentence("number", label=label, value=_json_of(value))]
 
 
 def _json_value_problems(label: str, value: object) -> list[str]:

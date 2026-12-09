@@ -361,3 +361,17 @@ def test_the_overview_says_a_prepare_run_uses_no_target(tmp_path: Path) -> None:
     study = eh.new_study(tmp_path)
     study.new_run("prepare", "orders")
     assert overview_rows(tmp_path)[1][3] == "not used by prepare"
+
+
+@pytest.mark.parametrize("workflow", ["experiment", "forecast"])
+def test_a_new_run_of_a_0_4_workflow_starts_with_its_notebook_and_run_file(
+        tmp_path: Path, workflow: str) -> None:
+    study = eh.new_study(tmp_path)
+    study.new_run(workflow, "first-look")
+    run_folder = tmp_path / f"run-{workflow}-first-look-1"
+    assert sorted(path.name for path in run_folder.iterdir()) == [
+        f"dashboard-run-{workflow}-first-look-1.html", f"run-{workflow}-first-look-1.ipynb",
+        "run.json"]
+    assert run_file.read_run_file(run_folder / "run.json") == run_file.starting_run_file(
+        workflow)
+    assert workflow in (study.new_run.__doc__ or "")

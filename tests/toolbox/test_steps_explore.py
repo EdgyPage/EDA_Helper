@@ -2,14 +2,16 @@
 (ticket 37) as a person runs them: `go`, then `accept_all` or `decide`, then `go` again, until
 the Report is written.
 
-Most tests read one explore run of the example Study (`eh.example_study`), prepared to its
-Clean dataset and then explored with three Targets (a number, a yes/no and an ordered
-category), made once for the file. explore's Report is ticket 45's, so each run here writes a
-stub Report in its place, which keeps every step's result for the tests to read. The suite's
+Most tests read one explore run of the example Study (`eh.example_study`), prepared to its Clean
+dataset and then explored with three Targets (a number, a yes/no and an ordered category), made
+once for the file. Most read it at a tenth of the example's orders fitting SMALL_SUITE
+(`explored`); the tests that need what the full example plants found read it at its full size
+and suite (`explored_full`). explore's Report is ticket 45's, so each run here writes a stub
+Report in its place, which keeps every step's result for the tests to read. The suite's
 bootstraps draw `RESAMPLES` resamples here rather than 2,000, so the file runs in minutes; the
-steps are the real ones. One test explores three years of small synthetic orders, where a
-Lead's persistence can be tested on the Confirmation part. The fills' tests run the models step
-again with more of the example's values made missing as the Clean dataset is opened.
+steps are the real ones. One test explores three years of small synthetic orders, where a Lead's
+persistence can be tested on the Confirmation part. The fills' tests run the models step again
+with more of the example's values made missing as the Clean dataset is opened.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ import re
 import shutil
 import tracemalloc
 import warnings
+from collections import Counter
 from collections.abc import Callable, Iterator
 from functools import cache
 from pathlib import Path
@@ -36,16 +39,17 @@ from statsmodels.regression.quantile_regression import QuantReg
 
 import eda_helper as eh
 from eda_helper import cache as column_cache
+from eda_helper import example as example_data
 from eda_helper import (clean_dataset, intervals, leads, model_cards, report, report_explore,
                         report_explore_models, run_file, steps_explore_interactions)
-from eda_helper import conformal, run_plan, segments
+from eda_helper import conformal, run_plan, search, segments
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_distributions, steps_explore_drift,
                         steps_explore_features, steps_explore_grid, steps_explore_model_rows,
                         steps_explore_models, steps_explore_run_plan, steps_explore_segments,
                         suite_models, understanding)
 from eda_helper import wording, workflows
-from eda_helper.artifacts import artifact_id_of, id_name_of
+from eda_helper.artifacts import artifact_id_of, artifact_of, id_name_of
 from eda_helper.clean_dataset import open_clean_dataset, write_derived_set
 from eda_helper.lineage import lineage_json_of
 from eda_helper.missing_data import MEAN_DIFFERENCE, MissingDifference
@@ -64,6 +68,7 @@ from eda_helper.refusals import Refused
 from eda_helper.run import Run, step_fingerprints_of
 
 import scaling
+import walked_runs
 from test_run_plan import explore_run_file, prepare_run_file, write_clean_dataset
 from test_run_summary import recorded_lines, stated_work_not_counted
 from test_suite_models import SETS as MODEL_SETS
@@ -166,6 +171,8 @@ SUITE_ADD = ["western_electric_2", "two_way_anova:site:channel", "one_proportion
 # The Targets and Predictors with 1% of their rows missing or more, whose missingness is
 # measured against the Target.
 MISSINGNESS_FOUND = {("order_value", "distance_km"), ("late", "distance_km_log")}
+# The models the small explore run fits: a regression for each Target's type and one tree.
+SMALL_SUITE = ["baseline", "ols", "logit", "ordered_logit", "shallow_tree"]
 # Each stop of the explore run, in order: the Run plan, then the pruning Proposals.
 STOPS = ["Step 1 of 9: Propose the Run plan", "Step 6 of 9: Measure how much the Predictors",
          "Step 7 of 9: Fit the models"]
@@ -280,6 +287,26 @@ def prepared_study(folder: Path, raw: dict[str, pd.DataFrame] | None = None,
     return folder
 
 
+def prepared_example(factory: pytest.TempPathFactory, folder: Path) -> Path:
+    """`prepared_study(folder)` for the example Study, its prepare run walked once per test
+    session (`walked_runs`) and copied into `folder`."""
+    return walked_runs.copied_build(factory, "prepared-example", prepared_study, folder)
+
+
+def prepared_small_example(factory: pytest.TempPathFactory, folder: Path) -> Path:
+    """`prepared_example`, of an example Study whose sites take a tenth of the orders (about
+    5,000): the same columns, problems and Split, prepared once per test session."""
+
+    def prepared_small(tree: Path) -> Path:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(example_data, "QUIET_DAY_ORDERS",
+                          {site: orders / 10 for site, orders in
+                           example_data.QUIET_DAY_ORDERS.items()})
+            return prepared_study(tree)
+
+    return walked_runs.copied_build(factory, "prepared-small-example", prepared_small, folder)
+
+
 def _opened_run(folder: Path, slug: str) -> Run:
     """The run `slug` of the Study in `folder`, opened quietly."""
     opened = []
@@ -293,7 +320,8 @@ def new_explore_run(folder: Path, targets: dict[str, list[str]], *, slug: str = 
                     suite_add: list[str] | None = None,
                     units: dict[str, str] | None = None) -> Run:
     """A new explore run of the Study in `folder`, reading its Clean dataset, with `targets`
-    and their Predictors, and the `units` named for some of them."""
+    and their Predictors, and the `units` named for some of them. Its `suite.search` is "off":
+    a test of the search turns it on in a run of its own, so no walk repeats the search."""
     if units is None:
         units = {}
     printed_by(lambda: _study(folder).new_run("explore", slug))
@@ -313,6 +341,7 @@ def new_explore_run(folder: Path, targets: dict[str, list[str]], *, slug: str = 
         content["inputs"]["clean_datasets"] = [clean_folder.name]
         content["columns"]["grouping_columns"] = grouping or []
         content["suite"]["add"] = suite_add or []
+        content["suite"]["search"] = "off"
 
     edit_run_file(run_folder, write_objective)
     return _opened_run(folder, slug)
@@ -348,10 +377,51 @@ def packet_files(run_folder: Path) -> list[str]:
 
 
 @pytest.fixture(scope="module")
+def explored_full(tmp_path_factory: pytest.TempPathFactory) -> Explored:
+    """The example Study's explore run, at its full size and suite: for the tests that need
+    what it plants found."""
+    folder = prepared_example(tmp_path_factory, tmp_path_factory.mktemp("example") / "study")
+    return explored_to_the_end(folder)
+
+
+@pytest.fixture(scope="module")
 def explored(tmp_path_factory: pytest.TempPathFactory) -> Explored:
-    folder = prepared_study(tmp_path_factory.mktemp("example") / "study")
+    """The same explore run of a smaller example (`prepared_small_example`) fitting only
+    SMALL_SUITE: for the tests that read the run's shape (its stops, files, ids and wording),
+    not what it finds."""
+    folder = prepared_small_example(tmp_path_factory,
+                                    tmp_path_factory.mktemp("example-small") / "study")
+    return explored_to_the_end(folder, only=SMALL_SUITE, decide=keep_hypotheses_predictors)
+
+
+def keep_hypotheses_predictors(run: Run) -> None:
+    """`decide_warned`, but rejecting each Proposal to leave a Predictor out: on the smaller
+    example the Run plan offers to leave out items, which a declared hypothesis names."""
+    content = read_content(run._folder)
+    for proposal in content["proposals"]:
+        if proposal["id"].startswith("leave_out:") and proposal["id"] not in (
+                content["decisions"]):
+            run.decide(proposal["id"], "reject", reason="A declared hypothesis names it.")
+    decide_warned(run)
+
+
+def example_explore_run(folder: Path, *, only: list[str] | None = None) -> Run:
+    """A new explore run of the prepared Study in `folder` with TARGETS, HYPOTHESES and
+    SUITE_ADD, fitting `only` those models where named: the one place the shared walks'
+    suite settings are written."""
     run = new_explore_run(folder, TARGETS, slug="first-look-explore", hypotheses=HYPOTHESES,
                           grouping=["site"], suite_add=SUITE_ADD, units=UNITS)
+    if only is not None:
+        edit_run_file(run._folder, lambda content: content["suite"].update(only=only))
+    return run
+
+
+def explored_to_the_end(folder: Path, *, only: list[str] | None = None,
+                        decide: Callable[[Run], None] = decide_warned) -> Explored:
+    """The explore run of the prepared Study in `folder` with TARGETS, HYPOTHESES and
+    SUITE_ADD, fitting `only` those models where named, run to its end with a stub Report,
+    `decide` deciding what `accept_all` leaves at each stop."""
+    run = example_explore_run(folder, only=only)
     results: list[dict[str, StepResult]] = []
     printed = []
     packet_at_stops = []
@@ -373,7 +443,7 @@ def explored(tmp_path_factory: pytest.TempPathFactory) -> Explored:
             if "The run is done" in printed[-1]:
                 break
             printed_by(run.accept_all)
-            printed_by(lambda: decide_warned(run))
+            printed_by(lambda: decide(run))
     return Explored(study_folder=folder, run_folder=run._folder, printed=printed,
                     packet_at_stops=packet_at_stops, results=results[-1],
                     confirmed=confirmed)
@@ -929,13 +999,20 @@ def test_each_view_s_leaderboard_ranks_every_compared_model_with_its_family(
 
 @pytest.mark.parametrize(("target", "label"), LEADERBOARD_VIEWS)
 def test_confirmation_checks_the_winner_and_each_other_family_s_best_in_the_top_slots(
-        explored: Explored, target: str, label: str) -> None:
-    board = leaderboard(explored, target, label)
-    top = board[board["slot"] <= leaderboard_size(explored)]
+        explored_full: Explored, target: str, label: str) -> None:
+    board = leaderboard(explored_full, target, label)
+    top = board[board["slot"] <= leaderboard_size(explored_full)]
     winner = top.iloc[0]
     others = top[top["family"] != winner["family"]].drop_duplicates("family")
+    # Each kept model with interactions is also checked, beside its plain full fit, and the
+    # best plain fit, so the search's gain over it is measured.
+    augmented = f"({steps_explore.WITH_INTERACTIONS})"
+    kept = [model for model in board["model"] if model.endswith(augmented)]
+    plain = board.loc[board["plain_fit"].astype(bool), "model"].iloc[0]
+    chosen = {winner["model"], *others["model"], *kept,
+              *(model.replace(augmented, "(full)") for model in kept), plain}
     checked = board.loc[board["checked_on_confirmation"].astype(bool), "model"].tolist()
-    assert checked == [winner["model"], *others["model"]]
+    assert checked == [model for model in board["model"] if model in chosen]
 
 
 @pytest.mark.parametrize("target", TARGETS)
@@ -1265,12 +1342,12 @@ def test_a_model_the_suite_names_is_fitted_and_never_proposed() -> None:
 
 
 def test_each_quantile_model_is_fitted_once_by_the_models_step_and_only_predicted_after(
-        explored: Explored) -> None:
+        explored_full: Explored) -> None:
     # The Segments and the Confirmation part's steps rebuild each quantile model from the
     # coefficients the models step fitted: its fits took most of explore's model time at a
     # million rows, three times over.
-    inputs = StepInputs(run_file=read_content(explored.run_folder), earlier=explored.results,
-                        study_folder=explored.study_folder)
+    inputs = StepInputs(run_file=read_content(explored_full.run_folder),
+                        earlier=explored_full.results, study_folder=explored_full.study_folder)
     quantiles = []
     real_fit = QuantReg.fit
 
@@ -1278,17 +1355,21 @@ def test_each_quantile_model_is_fitted_once_by_the_models_step_and_only_predicte
         quantiles.append(kwargs["q"])
         return real_fit(model, *args, **kwargs)
 
+    plain = json.loads(json.dumps(inputs.run_file))
+    plain["suite"]["search"] = "off"
     with fewer_resamples(), pytest.MonkeyPatch.context() as patch:
         patch.setattr(QuantReg, "fit", counted_fit)
-        steps_explore_models.models(inputs)
-        # order_value is the one number Target, its models on the full and pruned Predictors.
-        assert sorted(quantiles) == [0.5, 0.5, 0.9, 0.9]
+        steps_explore_models.models(dataclasses.replace(inputs, run_file=plain))
+        # order_value is the one number Target, its plain fit's models on the full and pruned
+        # Predictors and with the accepted interactions.
+        assert sorted(quantiles) == [0.5, 0.5, 0.5, 0.9, 0.9, 0.9]
         quantiles.clear()
-        later = {step: getattr(steps_explore, step)(inputs)
-                 for step in ("segments_and_leads", "confirmation")}
+        later = {step.__name__: step(inputs)
+                 for step in (steps_explore_segments.segments_and_leads,
+                              steps_explore_confirmation.confirmation)}
     assert quantiles == []
     for step, result in later.items():
-        check_same_artifacts(result.artifacts, explored.results[step].artifacts)
+        check_same_artifacts(result.artifacts, explored_full.results[step].artifacts)
 
 
 PERIOD_LEVELS = ("Period 1 (2025-01-06 to 2025-03-30)",
@@ -1297,27 +1378,28 @@ PERIOD_SET_NAME = "periods-for-segments-1"
 
 
 @pytest.fixture(scope="module")
-def period_set(explored: Explored) -> str:
+def period_set(explored_full: Explored) -> str:
     """A saved Period set with rows of every level on both parts of the Split."""
-    (clean,) = explored.study_folder.glob("clean-*")
+    (clean,) = explored_full.study_folder.glob("clean-*")
     dates = open_clean_dataset(clean, ["order_date"])["order_date"]
     # Give the saved levels rows in both parts so this test can exercise re-forming
     # without depending on which dates the example's Split happened to hold out.
     values = np.resize(PERIOD_LEVELS, len(dates))
-    write_derived_set(explored.study_folder / PERIOD_SET_NAME, clean,
+    write_derived_set(explored_full.study_folder / PERIOD_SET_NAME, clean,
                       {"period": pd.Series(pd.Categorical(values))}, lineage={})
     return PERIOD_SET_NAME
 
 
-def test_explore_scores_period_levels_as_separate_segments(explored: Explored,
+def test_explore_scores_period_levels_as_separate_segments(explored_full: Explored,
                                                           period_set: str) -> None:
-    content = read_content(explored.run_folder)
+    content = read_content(explored_full.run_folder)
     content["inputs"]["derived_sets"] = [period_set]
     content["columns"]["period_columns"] = ["period", "order_date"]
     content["objective"]["targets"] = [
         entry for entry in content["objective"]["targets"] if entry["target"] == "order_value"]
-    earlier = dict(explored.results)
-    inputs = StepInputs(run_file=content, earlier=earlier, study_folder=explored.study_folder)
+    earlier = dict(explored_full.results)
+    inputs = StepInputs(run_file=content, earlier=earlier,
+                        study_folder=explored_full.study_folder)
     earlier["clean_dataset_and_objective"] = (
         steps_explore_dataset.clean_dataset_and_objective(inputs))
     with fewer_resamples():
@@ -1344,9 +1426,9 @@ def test_explore_scores_period_levels_as_separate_segments(explored: Explored,
 
 
 def test_explore_forms_segments_when_the_only_predictor_is_a_period_column(
-        explored: Explored, period_set: str, tmp_path: Path) -> None:
+        explored_full: Explored, period_set: str, tmp_path: Path) -> None:
     study_folder = tmp_path / "study"
-    shutil.copytree(explored.study_folder, study_folder)
+    shutil.copytree(explored_full.study_folder, study_folder)
     run = new_explore_run(study_folder, {"order_value": ["period"]}, slug="period-only")
 
     def use_period(content: dict[str, object]) -> None:
@@ -1516,13 +1598,13 @@ def best_of_each_family(explored: Explored, target: str) -> set[str]:
 
 
 def test_a_best_run_fits_each_family_s_best_from_the_latest_finished_run_s_top_slots(
-        explored: Explored) -> None:
+        explored_full: Explored) -> None:
     # The example's explore run is the Study's one finished explore run: "best" reads its
     # leaderboards.
     with fewer_resamples():
-        result = steps_explore_models.models(narrowed_inputs(explored, "best"))
+        result = steps_explore_models.models(narrowed_inputs(explored_full, "best"))
     for target in TARGETS:
-        expected = best_of_each_family(explored, target)
+        expected = best_of_each_family(explored_full, target)
         assert len(expected) >= 2, target
         assert fitted_rows_of(result, target) == expected, target
 
@@ -1612,17 +1694,17 @@ def order_value_models_planted(explored: Explored,
 
 
 @pytest.fixture(scope="module")
-def planted_models(explored: Explored) -> StepResult:
-    return order_value_models_planted(explored)
+def planted_models(explored_full: Explored) -> StepResult:
+    return order_value_models_planted(explored_full)
 
 
 @pytest.fixture(scope="module")
-def filled_models(explored: Explored) -> StepResult:
+def filled_models(explored_full: Explored) -> StepResult:
 
     def accept_the_fill(content: dict[str, object]) -> None:
         content["decisions"]["fill:order_value"] = dict(ACCEPTED)
 
-    return order_value_models_planted(explored, accept_the_fill)
+    return order_value_models_planted(explored_full, accept_the_fill)
 
 
 def fill_proposals(result: StepResult) -> list[Proposal]:
@@ -1631,8 +1713,8 @@ def fill_proposals(result: StepResult) -> list[Proposal]:
 
 
 def test_a_fill_is_proposed_past_10_percent_ranked_by_the_rows_each_column_costs(
-        explored: Explored, planted_models: StepResult) -> None:
-    assert fill_proposals(explored.results["models"]) == [], "the example drops under 10%"
+        explored_full: Explored, planted_models: StepResult) -> None:
+    assert fill_proposals(explored_full.results["models"]) == [], "the example drops under 10%"
     (proposal,) = fill_proposals(planted_models)
     assert proposal.id == "fill:order_value"
     assert proposal.columns[:2] == ["distance_km", "travel_minutes"]
@@ -1934,11 +2016,16 @@ def test_the_number_graph_explains_when_legacy_units_cannot_be_recovered(
 # --- Rote features after the Split -----------------------------------------------------------
 
 
+# How many days `_rote_feature_rows` dates its rows over before its dates start again.
+DATE_DAYS = 40_000
+
+
 def _rote_feature_rows(rows_per_part: int, width: int) -> pd.DataFrame:
-    """Each Split part has the same Predictor range and four rows per Unit."""
+    """Each Split part has the same Predictor range and four rows per Unit. A row's date is a
+    day after the one before, starting again past DATE_DAYS rows: pandas dates end in 2262."""
     row = np.arange(3 * rows_per_part)
     position = row % rows_per_part
-    dates = pd.Timestamp("2022-01-01") + pd.to_timedelta(row, unit="D")
+    dates = pd.Timestamp("2022-01-01") + pd.to_timedelta(row % DATE_DAYS, unit="D")
     rng = np.random.default_rng(85)
     table = pd.DataFrame({
         "value": 20.0 * (position >= rows_per_part // 2) + rng.normal(0, 0.2, len(row)),
@@ -1960,11 +2047,16 @@ def _rote_feature_rows(rows_per_part: int, width: int) -> pd.DataFrame:
 def _rote_feature_inputs(folder: Path, table: pd.DataFrame, predictors: list[str], *,
                          named: bool = False, grouping: bool = False,
                          part: pd.Series | None = None,
-                         split_date: str | None = "order_date") -> StepInputs:
-    """Write a synthetic Clean dataset with known parts, then run Explore's read step."""
+                         split_date: str | None = "order_date",
+                         kinds: dict[str, str] | None = None) -> StepInputs:
+    """Write a synthetic Clean dataset with known parts, then run Explore's read step. Every
+    column is a number but those named below and in `kinds`, by their type. The search is
+    "off": a test of the search turns it on (`searched`, `through_confirmation`)."""
     types = {name: {"type": "numeric"} for name in table}
     for name in ("site", "vendor"):
         types[name] = {"type": "categorical"}
+    for name, kind in (kinds or {}).items():
+        types[name] = {"type": kind}
     for name in ("order_date", "ship_date"):
         types[name] = {"type": "date"}
     types["unit_id"] = {"type": "identifier"}
@@ -1985,6 +2077,7 @@ def _rote_feature_inputs(folder: Path, table: pd.DataFrame, predictors: list[str
     content = explore_run_file(targets={"value": predictors}, grouping=groups, periods=[],
                                clean_datasets=[clean_folder.name])
     content["suite"]["only"] = ["ols"]
+    content["suite"]["search"] = "off"
     if named:
         content["columns"]["features"] = {"date_pairs": [["order_date", "ship_date"]],
                                           "holidays": "dates.csv", "lags": ["amount"]}
@@ -2144,6 +2237,37 @@ def test_accept_all_saves_and_replays_a_fitted_interaction(tmp_path: Path) -> No
     assert set(after["decisions"]) == {entry["id"] for entry in after["proposals"]}
 
 
+def test_accepting_features_and_interactions_together_screens_no_new_pair(
+        tmp_path: Path) -> None:
+    # The screen reads the offered Predictors, so the features and interactions accepted at
+    # the models stop can't make new interaction Proposals and a second models stop.
+    folder = tmp_path / "study"
+    eh.new_study(folder)
+    interaction_study(folder)
+    run = new_explore_run(folder, {"value": ["staff", "site"]}, grouping=["site"],
+                          units={"value": "dollars"})
+
+    def configure(content: dict[str, object]) -> None:
+        content["suite"]["only"] = ["ols"]
+        content["suite"]["interactions"] = 5
+
+    edit_run_file(run._folder, configure)
+    with fewer_resamples():
+        printed = go_to_the_end(run, decide_warned)
+    content = read_content(run._folder)
+    decided = [name for name, decision in content["decisions"].items()
+               if decision["answer"] == "accept"]
+    assert any(name.startswith("feature:value:") for name in decided)
+    accepted = {name for name in decided if name.startswith("interaction:")}
+    assert accepted
+    models_stops = [line for text in printed for line in text.splitlines()
+                    if line.startswith("Step 7 of 9") and "waits here" in line]
+    assert len(models_stops) == 1
+    proposed = {item["id"] for item in content["proposals"]
+                if item["id"].startswith("interaction:")}
+    assert proposed == accepted
+
+
 def test_two_targets_accept_the_same_interaction_with_a_median_fill(tmp_path: Path) -> None:
     run = _fitted_interaction_run(tmp_path / "study", two_targets=True, with_fill=True)
     content = read_content(run._folder)
@@ -2266,14 +2390,17 @@ def test_model_cards_and_curves_share_the_permutation_work(
             if (len(current) == len(original)
                     and not np.array_equal(current, original)
                     and np.array_equal(np.sort(current), sorted_original)):
-                shuffles.append(current.copy())
+                shuffles.append(fit.name)
         return real_predictions(fit, rows, positions)
 
     monkeypatch.setattr(suite_models, "predictions_of", spy)
     with fewer_resamples():
         steps_explore_models.models(inputs)
 
-    assert len(shuffles) == understanding.IMPORTANCE_REPEATS
+    # Each ols fit, the plain fit's and the search's, shuffles its Validation rows once for
+    # its card and its curves together.
+    assert shuffles
+    assert set(Counter(shuffles).values()) == {understanding.IMPORTANCE_REPEATS}
 
 
 @pytest.mark.scaling
@@ -2902,9 +3029,9 @@ def test_a_card_of_a_model_with_no_formula_holds_its_importances_and_versions(
     assert card["importances"]["sample"]["size"] <= understanding.IMPORTANCE_ROWS
 
 
-def test_a_default_run_s_cards_say_suite_only_chose_none(explored: Explored) -> None:
+def test_a_default_run_s_cards_say_suite_only_chose_none(explored_full: Explored) -> None:
     for target in TARGETS:
-        cards = model_cards_in(explored.results["models"], target)
+        cards = model_cards_in(explored_full.results["models"], target)
         assert cards, target
         for card in cards.values():
             assert card.data["chosen_by_only"] is False, card.id
@@ -3007,6 +3134,7 @@ def _kept_copy_inputs(folder: Path, table: pd.DataFrame, unit: str | None,
     content = explore_run_file(targets={"value": ["vendor"]}, grouping=[], periods=[],
                                clean_datasets=[clean_folder.name])
     content["suite"]["only"] = ["ols"]
+    content["suite"]["search"] = "off"
     inputs = StepInputs(run_file=content, study_folder=folder)
     return dataclasses.replace(inputs, earlier={
         steps_explore.STEP_TWO: steps_explore_dataset.clean_dataset_and_objective(inputs),
@@ -3036,8 +3164,8 @@ def test_rote_target_encoding_excludes_kept_copies_by_the_saved_split_unit(
     scores = []
     for inputs in (before, after):
         profile = steps_explore._profile_of(inputs.earlier, "value")
-        columns = steps_explore_models._replay_model_columns(inputs.study_folder, profile,
-                                                             saved)
+        columns = steps_explore_models._replay_model_columns(
+            inputs.study_folder, profile, saved, level=intervals.confidence_of(inputs.run_file))
         scores.append(columns["vendor_target_mean"].to_numpy())
     assert np.isfinite(scores[0][units == units[0]]).all()
     np.testing.assert_array_equal(scores[0][units == units[0]], scores[1][units == units[0]])
@@ -3060,7 +3188,8 @@ def test_rote_target_encoding_replays_the_saved_known_missing_and_unseen_levels(
     payload = mapping["level_values"]
     known = dict(zip(payload["levels"], payload["values"], strict=True))
     profile = steps_explore._profile_of(inputs.earlier, "value")
-    replayed = steps_explore_models._replay_model_columns(inputs.study_folder, profile, saved)
+    replayed = steps_explore_models._replay_model_columns(
+        inputs.study_folder, profile, saved, level=intervals.confidence_of(inputs.run_file))
     expected = [known["1"], payload["missing"], mapping["unseen level fallback"]]
     assert replayed["vendor_target_mean"].iloc[rows:rows + 3].tolist() == expected
 
@@ -3145,7 +3274,8 @@ def test_rote_numeric_group_counts_replay_on_numeric_labels(tmp_path: Path) -> N
     setup = next(item.data for item in result.artifacts if item.id == setup_id)
     saved = json.loads(json.dumps(setup))
     profile = steps_explore._profile_of(inputs.earlier, "value")
-    replayed = steps_explore_models._replay_model_columns(inputs.study_folder, profile, saved)
+    replayed = steps_explore_models._replay_model_columns(
+        inputs.study_folder, profile, saved, level=intervals.confidence_of(inputs.run_file))
     counts = table.loc[:415, "group_number"].value_counts()
     expected = table["group_number"].map(counts).to_numpy()
     np.testing.assert_array_equal(replayed["group_number_count"], expected)
@@ -3273,3 +3403,180 @@ def test_rote_derived_predictor_retains_the_supplied_column_and_checks_its_linea
     item_id = artifact_id_of("table:model-rows", "value")
     (rows,) = [item.data for item in result.artifacts if item.id == item_id]
     assert rows.set_index("part").at["training", "complete"] == 416
+
+
+# --- The guided search: the plain fit beside the search's candidates --------------------------
+
+# The Artifact comparing the winner with the plain fit on the Confirmation part: one row per
+# view, its `winner`, its `plain_fit`, and the winner's `gain` on the leaderboard's leading
+# measure (larger is better) with its interval `gain_low` to `gain_high`, paired on the shared
+# Unit resamples.
+SEARCH_GAIN = "table:search-gain"
+# How many fits the search's allowance buys in the scaling tests, and twice that.
+SEARCH_FITS = (8, 16)
+# The small budget the search's tests spend where they don't read the budget: 6 fits a model.
+SMALL_BUDGET = "2 minutes"
+
+
+def searched(inputs: StepInputs, setting: str = "default") -> StepResult:
+    """The models step of `inputs` at the Run file's `suite.search` `setting`, within
+    SMALL_BUDGET."""
+    inputs.run_file["suite"].update(search=setting, budget=SMALL_BUDGET)
+    with fewer_resamples():
+        return steps_explore_models.models(inputs)
+
+
+def board_in(result: StepResult, target: str = "value") -> pd.DataFrame:
+    """The models step's leaderboard of `target`: every candidate ranked."""
+    return artifact_of(result, artifact_id_of("table:leaderboard", target)).data
+
+
+def plain_rows(board: pd.DataFrame) -> pd.Series:
+    """Which of a leaderboard's rows are the plain fit's."""
+    return board["plain_fit"].astype(bool)
+
+
+def through_confirmation(inputs: StepInputs) -> dict[str, StepResult]:
+    """The models, Segments and Confirmation steps of `inputs`, run one after another, with the
+    default search within SMALL_BUDGET."""
+    inputs.run_file["suite"].update(search="default", budget=SMALL_BUDGET)
+    with fewer_resamples():
+        inputs.earlier["models"] = steps_explore_models.models(inputs)
+        inputs.earlier["segments_and_leads"] = steps_explore_segments.segments_and_leads(inputs)
+        inputs.earlier["confirmation"] = steps_explore_confirmation.confirmation(inputs)
+    return inputs.earlier
+
+
+def test_the_search_off_ranks_only_the_plain_fit(tmp_path: Path) -> None:
+    board = board_in(searched(interaction_study(tmp_path), "off"))
+    assert plain_rows(board).all()
+
+
+def test_the_default_search_ranks_its_candidates_beside_the_plain_fit_with_their_choices(
+        tmp_path: Path) -> None:
+    (tmp_path / "off").mkdir()
+    (tmp_path / "default").mkdir()
+    off = board_in(searched(interaction_study(tmp_path / "off"), "off"))
+    board = board_in(searched(interaction_study(tmp_path / "default")))
+    plain = board[plain_rows(board)]
+    assert sorted(plain["model"]) == sorted(off["model"]), "the plain fit, always beside"
+    found = board[~plain_rows(board)]
+    assert len(found), "the search's candidates, every one in the Data packet table"
+    assert board["model"].is_unique
+    assert board["slot"].tolist() == list(range(1, len(board) + 1))
+    for stage, options in search.stage_options_of("numeric").items():
+        assert set(found[stage].astype(str)) <= set(options), stage
+
+
+def test_a_planted_variant_that_helps_wins_the_search_and_is_confirmed(tmp_path: Path) -> None:
+    # The site slopes differ, so the screened interaction helps the straight-line stand-in;
+    # the plain fit, with no interaction accepted, misses it.
+    earlier = through_confirmation(interaction_study(tmp_path))
+    board = board_in(earlier["models"])
+    winner = board.iloc[0]
+    assert not winner["plain_fit"], "a searched variant wins on the Validation part"
+    assert str(winner["interactions"]) != "0", "the planted slope by site, found"
+    gain = artifact_of(earlier["confirmation"],
+                       artifact_id_of(SEARCH_GAIN, "value")).data.iloc[0]
+    assert gain["winner"] == winner["model"], "the winner stays the one chosen on Validation"
+    assert gain["plain_fit"] == board.loc[plain_rows(board), "model"].iloc[0]
+    assert gain["gain_low"] > 0, "confirmed: the gain's interval leaves out 0"
+
+
+def test_confirmation_scores_the_winner_each_family_s_best_and_the_plain_fit_once(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    original = steps_explore_confirmation.confirmation_scores_of
+
+    def counted(fits: list[suite_models.FittedModel], chosen: list[str],
+                rows: suite_models.ModelRows, seed: int, **options: object
+                ) -> suite_models.ModelScores:
+        calls.append(list(chosen))
+        return original(fits, chosen, rows, seed, **options)
+
+    monkeypatch.setattr(steps_explore_confirmation, "confirmation_scores_of", counted)
+    inputs = interaction_study(tmp_path)
+    inputs.run_file["suite"]["only"] = ["ols", "gradient_boosting"]
+    earlier = through_confirmation(inputs)
+    board = board_in(earlier["models"])
+    top = board[board["slot"] <= inputs.run_file["suite"]["leaderboard"]]
+    winner = top.iloc[0]
+    others = top[top["family"] != winner["family"]].drop_duplicates("family")
+    plain = board.loc[plain_rows(board), "model"].iloc[0]
+    expected = list(dict.fromkeys([winner["model"], *others["model"], plain]))
+    checked = board.loc[board["checked_on_confirmation"].astype(bool), "model"].tolist()
+    assert sorted(checked) == sorted(expected)
+    assert len(calls) == 1, "one opening, one set of Unit resamples for every candidate"
+    assert set(expected) <= set(calls[0])
+
+
+def test_a_pinned_model_skips_every_stage(tmp_path: Path) -> None:
+    inputs = interaction_study(tmp_path)
+    inputs.run_file["suite"]["pin"] = {"ols": {"interactions": 0}}
+    board = board_in(searched(inputs))
+    pinned = board[~plain_rows(board)]
+    assert len(pinned), "the pinned model, fitted at its pinned choices"
+    assert set(pinned["interactions"].astype(str)) == {"0"}
+
+
+def rare_class_inputs(folder: Path) -> StepInputs:
+    """A yes/no Target whose yes is under 10% of each part, rising with `staff`."""
+    table = _rote_feature_rows(320, 0)
+    rng = np.random.default_rng(91)
+    staff = rng.normal(size=len(table))
+    table["staff"] = staff
+    table["value"] = np.where(staff + rng.normal(scale=0.5, size=len(table)) > 1.6, "true",
+                              "false")
+    return _rote_feature_inputs(folder, table, ["staff", "site"], split_date=None,
+                                kinds={"value": "boolean"})
+
+
+def test_a_smote_run_counts_real_rows_only_in_every_n(tmp_path: Path) -> None:
+    inputs = rare_class_inputs(tmp_path)
+    inputs.run_file["suite"]["add"] = ["smote"]
+    inputs.run_file["suite"]["pin"] = {"logit": {"weights": "smote"}}
+    result = searched(inputs)
+    board = board_in(result)
+    assert "smote" in set(board["class_balance"].astype(str)), "a fit on synthetic rows"
+    item_id = artifact_id_of("table:model-rows", "value")
+    (rows,) = [item.data for item in result.artifacts if item.id == item_id]
+    assert rows.set_index("part").at["training", "complete"] == 320, "real Training rows"
+    real_part = 320
+    assert all(item.n <= real_part for item in result.artifacts if item.n is not None)
+    assert all(claim.n <= real_part for claim in result.claims if claim.n is not None)
+    assert all(entry.n <= real_part for entry in result.ledger_entries if entry.n is not None)
+
+
+def search_with_fits_at(inputs: StepInputs, fits: int) -> Callable[[], object]:
+    """The models step of `inputs` with an allowance of `fits` fits: a first run's budget,
+    read as fits in proportion to the default's."""
+    content = json.loads(json.dumps(inputs.run_file))
+    minutes = search.DEFAULT_BUDGET_MINUTES * fits / search.FIRST_RUN_FITS
+    content["suite"]["budget"] = f"{minutes:g} minutes"
+    content["suite"]["search"] = "default"
+    changed = dataclasses.replace(inputs, run_file=content)
+    return lambda: steps_explore_models.models(changed)
+
+
+def search_scale_inputs(folder: Path) -> StepInputs:
+    """A number Target of `scaling.ROWS[0]` rows, read by explore, with two models to search."""
+    inputs = _rote_feature_inputs(folder, _rote_feature_rows(scaling.ROWS[0] // 3, 0),
+                                  ["amount", "site"], split_date=None)
+    inputs.run_file["suite"]["only"] = ["ols", "gradient_boosting"]
+    return inputs
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_the_search_at_most_2_5_times_as_long_doubling_its_candidates(tmp_path: Path) -> None:
+    inputs = search_scale_inputs(tmp_path)
+    with fewer_resamples():
+        scaling.check_time_scales(lambda fits: search_with_fits_at(inputs, fits), SEARCH_FITS)
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_the_search_holds_memory_flat_as_its_candidates_double(tmp_path: Path) -> None:
+    inputs = search_scale_inputs(tmp_path)
+    with fewer_resamples():
+        scaling.check_peak_flat(lambda fits: search_with_fits_at(inputs, fits), SEARCH_FITS)

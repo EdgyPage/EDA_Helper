@@ -24,6 +24,7 @@ from .steps_explore import (
     NOT_COMPARED_ROWS, SEED, TRAINING, VALIDATION, WITH_INTERACTIONS, _opened_columns,
     _raw_columns_of,
 )
+from .steps_explore_features import _feature_proposal_id
 from .steps_explore_model_rows import (
     _ExploreNetwork, _fit_model_rows, _model_rows_from, _saved_feature_names,
 )
@@ -48,7 +49,7 @@ def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
                            ) -> tuple[ModelRows, ModelFits]:
     """Fit the suite once on shared rows and keep only improved interaction models."""
     named = _saved_interactions_for(inputs.run_file, rows.target)
-    plain_sets = setup["predictor_sets"]
+    offered = setup["predictor_sets"]["full"]
     expanded, entries, warnings = rows, [], []
     if named:
         _read_interaction_sources(inputs.study_folder, profile, columns, named)
@@ -56,9 +57,13 @@ def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
             columns, profile, rows, setup, named)
     scored, fits = _fit_model_rows(expanded, setup["added"], setup["only"], None, network)
     if inputs.run_file["suite"].get("interactions", interactions.DEFAULT_INTERACTIONS):
-        screen_fits = _interaction_screen_fits(rows, expanded, fits)
+        made = _proposed_feature_names(rows.target, setup["features"], result.proposals)
+        screened = rows if not made else replace(rows, predictor_sets={
+            name: _without(listed, made) for name, listed in rows.predictor_sets.items()})
+        screen_fits = _interaction_screen_fits(screened, expanded, fits)
         add_result(result, _interaction_evidence_of(
-            inputs, profile, columns, rows, screen_fits, plain_sets))
+            inputs, profile, columns, screened, screen_fits,
+            _without(offered, made)))
     if named:
         lineage = [*read_lineage(inputs.study_folder / str(profile["dataset"]))[0],
                    *result.lineage_entries]
@@ -72,6 +77,11 @@ def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
         setup["interaction_models"] = [fit.name for fit in kept]
     return scored, _keep_interaction_models(
         replace(fits, warnings=[*fits.warnings, *warnings]), setup)
+
+
+def _without(names: list[str], made: set[str]) -> list[str]:
+    """`names` in order, less those in `made`."""
+    return [name for name in names if name not in made]
 
 
 def _expanded_interaction_rows(
@@ -110,11 +120,23 @@ def _interaction_screen_fits(plain: ModelRows, expanded: ModelRows, fits: ModelF
                      and plain.levels.get(name) == expanded.levels.get(name)
                      and np.array_equal(values, expanded.predictors[name], equal_nan=True)
                      for name, values in plain.predictors.items())))
-    if same:
-        return replace(fits, fits=trees)
-    refitted = [fit_with_warnings(model_row(fit.row), plain, fit.predictor_set)[0]
+    refitted = [fit if same and list(fit.predictors) == plain.predictor_sets[fit.predictor_set]
+                else fit_with_warnings(model_row(fit.row), plain, fit.predictor_set)[0]
                 for fit in trees]
     return replace(fits, fits=[fit for fit in refitted if fit is not None])
+
+
+def _proposed_feature_names(target: str, features: list[dict[str, object]],
+                            proposals: list[Proposal]) -> set[str]:
+    """The columns of the features accepted from a Proposal, which the interaction screen
+    leaves out: it reads the offered Predictors and default features alone, so accepting
+    Proposals can't make new interaction Proposals."""
+    ids = {proposal.id for proposal in proposals}
+    made = set()
+    for feature in features:
+        if _feature_proposal_id(target, feature["kind"], tuple(feature["sources"])) in ids:
+            made.update(feature["names"])
+    return made
 
 
 def _interaction_lineage(entries: list[LineageEntry], lineage: list[LineageEntry],
@@ -292,7 +314,7 @@ def _check_plain_alongside(leaderboard: ArtifactData, names: list[str]) -> Artif
 
 def _interaction_evidence_of(inputs: StepInputs, profile: dict[str, object],
                              columns: dict[str, pd.Series], rows: ModelRows,
-                             fits: ModelFits, sets: dict[str, list[str]]) -> StepResult:
+                             fits: ModelFits, names: list[str]) -> StepResult:
     """Screen eligible Training rows and audit the whole tested family on Validation."""
     suite = inputs.run_file["suite"]
     keep = suite.get("interactions", interactions.DEFAULT_INTERACTIONS)
@@ -300,7 +322,6 @@ def _interaction_evidence_of(inputs: StepInputs, profile: dict[str, object],
         return StepResult()
     training = eligible_part_rows(columns, TRAINING)
     validation = eligible_part_rows(columns, VALIDATION)
-    names = sets["full"]
     main = _interaction_main_effects(columns, rows, profile["predictors"], training,
                                      profile["unit_key"])
     screen = interactions.screen_of(

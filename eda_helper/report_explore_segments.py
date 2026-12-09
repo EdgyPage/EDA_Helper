@@ -15,10 +15,10 @@ from .charts_distributions import Chart
 from .charts_findings import segment_gaps_chart
 from .records import ArtifactData, Claim
 from .report_explore_shared import (
-    NOT_COMPARED_ROWS, VALIDATION_PART, _View, _figure_drawn_from, _guide_links, _number_of,
-    _table_html,
+    VALIDATION_PART, _View, _figure_drawn_from, _guide_links, _number_of, _table_html,
 )
-from .segments import FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS, UNUSUAL_SEGMENT, found_note_of
+from .segments import (FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS, UNUSUAL_SEGMENT, found_note_of,
+                       reading_lines_of)
 from .steps_explore import MODELS_PROFILE, SEGMENTS_PROFILE
 from .steps_explore_segments import INTERACTION_SEGMENTS
 from .text import number_text
@@ -74,6 +74,7 @@ def _segments_html(links: report.ReportLinks, profile: dict[str, object], views:
                      "here.</p>")
         shown.append(_figure_drawn_from(_gaps_chart(table, view, VALIDATION_PART, links), table,
                                         links))
+        shown += [f"<p>{page.escaped_text(line)}</p>" for line in reading_lines_of(table.data)]
         shown.append(_best_models_html(best, overall, links))
         shown.append(_segment_evidence_html(links, target, view, claims_by_table))
     return "\n".join(shown)
@@ -126,11 +127,10 @@ def _best_models_html(best: ArtifactData, overall: str, links: report.ReportLink
 
 def _segment_evidence_html(links: report.ReportLinks, target: str, view: _View,
                            claims_by_table: dict[str, list[Claim]]) -> str:
-    """Each compared model's Segment table and the claims about its tested found Segments."""
-    scores = links.artifacts[artifact_id_of("table:model-scores", target)].data
-    compared = scores[(scores["class"].astype(str) == view.label)
-                      & ~scores["row"].isin(NOT_COMPARED_ROWS)]
-    models = compared["model"].astype(str).tolist()
+    """Each compared model's Segment table and the claims about its tested found Segments:
+    the models the Segments step wrote a table for, as its profile lists them."""
+    profile = links.artifacts[artifact_id_of(SEGMENTS_PROFILE, target)].data
+    models = profile["compared_models"][view.label]
     ids = [artifact_id_of("table:segments", target, view.label, model) for model in models]
     shown = (f"<p>Each compared model's misses in every Segment of "
              f"{page.escaped_text(view.whose)}: {report.citation_chips(ids, links)}</p>")
@@ -143,9 +143,7 @@ def _unusual_segment_comparison(links: report.ReportLinks, ids: list[str]) -> st
     """Say whether each model's observed large misses gather in the marked Segment."""
     gaps = []
     for artifact_id in ids:
-        artifact = links.artifacts.get(artifact_id)
-        if artifact is None:
-            continue
+        artifact = links.artifacts[artifact_id]
         selected = artifact.data.loc[artifact.data["segment"].eq(UNUSUAL_SEGMENT)]
         if selected.empty:
             continue

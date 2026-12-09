@@ -43,6 +43,8 @@ any item is open.
 - [x] D27 | 2605e3f | copilot | `copilot/02-writing-a-run-file.md` R8 and R10 direct all `combinations` to Prepare. The Run file now accepts `slope by level`, `deviation from group` and `combined` and warns that Prepare skips them and Explore takes them. Distinguish the Prepare combinations from the Training combinations in both rules. - closed by dbd4baf
 - [x] D28 | 36be8c4 | standing-docs | `docs/main-readme.md` line 601 promises how long the run should take. Where the Run plan names projected work, its time estimate covers counted operations only, and a zero total has no time estimate. State those limits here and in `CONTEXT.md`'s Run plan entry. - closed by dbd4baf
 - [x] D29 | 9278e99 | copilot | `copilot/05-reading-a-report.md` lines 30 and 119–124 teach the old tested Summary format. A tested claim now uses `interval` in place of `CI`, ends its parenthesis with n and the p-values that apply, and links to the Test ledger row. Update the section description and the tested-claim example to follow that wording and quote the Report's p-values where relevant. - closed by dbd4baf
+- [x] D30 | 51b9031 | standing-docs | `docs/agents/standards.md` line 161 names `steps_explore._chosen_models_of`; the split moved it to `steps_explore_models._chosen_models_of`. Change the module name. - fixed by 9141c18
+- [x] D31 | 8d8026d | glossary | "process capability" (Cpk/Pp, `capability.capability_of`, `docs/guide/process-capability.md`) and "detectable difference" (2a5a3e7: `intervals`, `wording`, `docs/guide/detectable-difference.md`) are new domain words that `CONTEXT.md` has no entry for. Define both, or settle which ticket writes them (the 0.4 map reserves `CONTEXT.md` to ticket 02). - closed by 9141c18 (No-drift)
 
 ## Reviewed commits
 
@@ -379,3 +381,37 @@ any item is open.
 - d02df7f: clean
 - b41c563: clean
 - 9a0b6ae: clean
+- fcfa0a0: clean
+- 1657ed4: clean
+- 4b26962: clean
+- fccfdd2: clean
+- 59c581d: clean
+- 249d8ed: clean
+- 08c557c: clean
+- e6222a7: clean
+- 275ca95: clean
+- 8d8026d: D31
+- 2a5a3e7: clean
+- e0130fc: clean
+- d5f6e81: clean
+- 8eee406: clean
+- c75d7f7: clean
+- d6821bb: clean
+- 4c46af9: clean
+- cb53926: clean
+- 3974a63: clean
+- 4afeff6: clean
+- 8424cab: clean
+- db05c65: clean
+- 8f3c88b: clean
+- 51b9031: D30
+- b4a4bad: clean
+- d9891cf: clean
+- bd80db8: clean
+- 05f0bc6: clean
+- 65fb665: clean
+- 631aec9: clean
+- ba2e32c: clean
+- f4b4150: clean
+- bffb8b9: clean
+- 9141c18: clean

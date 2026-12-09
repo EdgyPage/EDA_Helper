@@ -117,7 +117,7 @@ from .outliers import UnusualRows, unusual_rows_of
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
 from .records import ArtifactData, Decision, LineageEntry, Proposal, StepInputs, StepResult
 from .refusals import Refused, refuse
-from .run_file import suite_add_name_problems
+from .run_file import is_time_to_event, suite_add_name_problems, target_name
 from .run_plan import LEAVE_OUT_PREFIX, add_result, column_types_of
 from .run_summary import DRIFT_READ_ID, gathered_sizes
 from .split import unit_codes_for
@@ -173,8 +173,16 @@ def _for_each_target(inputs: StepInputs,
 
 
 def _targets_of(inputs: StepInputs) -> list[str]:
-    """The Targets this call of a step reads."""
-    return [entry["target"] for entry in inputs.run_file["objective"]["targets"]]
+    """The Targets this call of a step reads, each read by its kind: a column, or a
+    time-to-event Target, which explore doesn't read yet."""
+    targets = []
+    for entry in inputs.run_file["objective"]["targets"]:
+        if is_time_to_event(entry["target"]):
+            refuse(f"{target_name(entry['target'])} is a time-to-event Target, which explore "
+                   "doesn't read in this version of the Toolbox yet. Take it out of "
+                   "objective.targets for this run.")
+        targets.append(entry["target"])
+    return targets
 
 
 def _left_out_of(run_file: dict[str, object], target: str) -> set[str]:
@@ -388,8 +396,8 @@ def add_drift_findings(result: StepResult, columns: dict[str, pd.Series], predic
         result.artifacts.append(ArtifactData(
             id=artifact_id_of(PSI_YEARS_ID, dataset), kind="table",
             title="Population stability index by year",
-            caption=f"Calendar years in {date} compared with the earliest year. "
-                    + " ".join(by_year.sentences),
+            caption=" ".join([f"Calendar years in {date} compared with the earliest year.",
+                              *by_year.sentences]),
             n=int(dates.notna().sum()), data=by_year.table,
         ))
         if not by_year.table.empty:
