@@ -1001,6 +1001,20 @@ def test_a_too_good_predictor_is_proposed_out_with_a_warning(tmp_path: Path) -> 
     assert result.proposals[0].id == run_plan.PROPOSAL_ID
 
 
+def test_each_leave_out_proposal_cites_the_plan_s_table_of_its_findings(tmp_path: Path) -> None:
+    result = leaky_plan(tmp_path, ["staff", "unit_id", "revenue_echo"])
+    proposals = [*left_out_proposals(result, "revenue_echo"),
+                 *left_out_proposals(result, "unit_id")]
+    assert len(proposals) == 2
+    (table,) = [artifact for artifact in result.artifacts
+                if artifact.id == run_plan.LEAKAGE_ARTIFACT_ID]
+    for proposal in proposals:
+        assert proposal.artifact_ids == [run_plan.LEAKAGE_ARTIFACT_ID]
+        (column,) = proposal.columns
+        (row,) = table.data[table.data["Column"] == column].to_dict("records")
+        assert row["Target"] == "revenue" and row["Finding"] in proposal.evidence
+
+
 def leave_out_decided(answer: str) -> dict[str, object]:
     """A Decision with `answer` on a `leave_out:` Proposal, as the Run file keeps it."""
     return {"answer": answer, "reason": "", "date": "2026-12-03", "new_value": None,

@@ -3,8 +3,9 @@ steps and their Artifacts.
 
 Its own sections, between the shell's Summary and its Lineage:
 
-- **The Run plan**: its Proposal, with any warning and the reason its Decision gave, and its
-  tables (`table:run-plan`, `table:run-plan-groups`).
+- **The Run plan**: its Proposals, its own and each leave-out citing the leakage audit's
+  findings (`table:run-plan-leakage`), with any warning and the reason its Decision gave,
+  and its tables (`table:run-plan`, `table:run-plan-groups`).
 - **One section per Target**, after an index of them, each in this order:
   - *What explore read*: the Clean dataset, the Target's type, its Predictors (each linking
     its Lineage), the Unit key, the date and its years of history, the transforms prepare
