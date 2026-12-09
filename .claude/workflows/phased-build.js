@@ -97,21 +97,44 @@ const nearbyTests = (t) =>
 // unless the map runs it only at checkpoints), 'slow' (--full over the nearby files, at
 // the end, for a ticket that changes memory, run time, Report size or a whole Workflow's run).
 // The whole --full suite runs once on dev after merges, not per ticket.
+// 'failed' reruns only the tests the last run failed, by node id, after a fix round; 'slow' runs
+// only the slow tests near the change (--slow-only), since its plain tests have just passed.
 const suiteCommand = (t, scope) => {
   const pytest = `"${python}" -m pytest -n ${workers} -q -p no:cacheprovider -rfE`
   if (scope === 'whole') return pytest
+  if (scope === 'failed') return `${pytest} $(cat "${scratch}/t${t.n}/failed.txt")`
   const files = `$(cat "${scratch}/t${t.n}/nearby.txt")`
-  return `${nearbyTests(t)} && ${pytest}${scope === 'slow' ? ' --full' : ''} ${files}${scope === 'nearby' ? ' tests/repo' : ''}`
+  return `${nearbyTests(t)} && ${pytest}${scope === 'slow' ? ' --full --slow-only' : ''} ${files}${scope === 'nearby' ? ' tests/repo' : ''}`
+}
+
+// A fingerprint of the ticket's code and tests (the change, leaving out the ticket's own notes),
+// so a run is skipped when nothing it tests has changed since it last passed.
+const fingerprint = (t) =>
+  `git -C "${t.worktree}" diff ${tip} -- . ':!.scratch' | sha1sum | cut -c1-40`
+
+// The shell line a suite phase runs: skips a scope whose last green run saw this same code,
+// and records the code's fingerprint on each green run.
+const runCommand = (t, scope) => {
+  const dir = `${scratch}/t${t.n}`
+  const green = `${dir}/green-${scope}.txt`
+  const run = `${suiteCommand(t, scope)} > "${dir}/suite.txt" 2>&1; code=$?; echo "exit $code" >> "${dir}/suite.txt"; ` +
+    `[ $code = 0 ] && ${fingerprint(t)} > "${green}"`
+  return `cd "${t.worktree}" && mkdir -p "${dir}" && ` +
+    `if [ -f "${green}" ] && [ "$(${fingerprint(t)})" = "$(cat "${green}")" ]; then ` +
+    `echo "unchanged since this scope last passed: skipped" > "${dir}/suite.txt"; echo "exit 0" >> "${dir}/suite.txt"; ` +
+    `else ${run}; fi; true`
 }
 
 async function runSuite(t, scope) {
   return agent(`${RULES(t)}
 
 This phase only runs tests and reports; change nothing. Run, with a 40-minute timeout:
-\`cd "${t.worktree}" && mkdir -p "${scratch}/t${t.n}" && ${suiteCommand(t, scope)} > "${scratch}/t${t.n}/suite.txt" 2>&1; echo "exit $?" >> "${scratch}/t${t.n}/suite.txt"\`
-The last line holds pytest's exit code: 0 is a pass, whatever else the output shows or lacks.
+\`${runCommand(t, scope)}\`
+The last line holds pytest's exit code: 0 is a pass, whatever else the output shows or lacks
+(a run skipped because nothing it tests changed since it passed says so, and exits 0).
 On a fail, list the FAILED and ERROR lines (\`grep -E "^(FAILED|ERROR)"\`) and read each one's
-assertion. Report every failing test.`,
+assertion. Report every failing test, and write their node ids, one per line, to
+\`${scratch}/t${t.n}/failed.txt\`.`,
     { label: `${scope} ${t.n}`, phase: 'Suite', schema: SUITE, effort: 'low', agentType: 'builder' })
 }
 
@@ -126,9 +149,13 @@ const words = (text) => (text ?? '').split(/\s+/).filter(Boolean).length
 const MAX_FIX_ROUNDS = 3
 const blocked = {}
 
+// Runs the scope once; after each fix round only the tests that failed rerun. The finish's run
+// of the tests near the change then catches anything a fix broke elsewhere.
 async function suiteUntilGreen(t, scope) {
+  let first = true
   for (;;) {
-    const result = await runSuite(t, scope)
+    const result = await runSuite(t, first ? scope : 'failed')
+    first = false
     if (!result || result.passed || blocked[t.n] || statsOf(t).fixRounds >= MAX_FIX_ROUNDS) return result
     statsOf(t).fixRounds += 1
     const round = statsOf(t).fixRounds
@@ -197,7 +224,7 @@ versions. Under 400 words.`,
     const fixed = await agent(`${RULES(t)}
 
 PHASE: REVIEW FIXES. Two reviewers read the ticket's change. Fix each finding that holds; answer
-each you decline, in one line under the ticket's Comments with why. Rerun the test files you touch.
+each you decline, in one line under the ticket's Comments with why. Rerun only the tests you touch, by node id.
 
 ## Standards
 ${standards ?? '(no report)'}
@@ -222,7 +249,7 @@ your agent definition describes, and report every place you had to stop and stud
 PHASE: WORDING. Save the beginner reader's report below verbatim as
 \`${build}/reports/${t.n}-beginner-reader.md\` and link it from the ticket.
 Fix its small wording stops yourself. A fix that would change what a sentence claims you leave
-undone and list in outsideFiles as "for the user: ...". Rerun the test files you touch.
+undone and list in outsideFiles as "for the user: ...". Rerun only the tests you touch, by node id.
 
 ${report ?? '(no report)'}`, { label: `wording ${t.n}`, phase: 'Reader', schema: NOTE, agentType: 'builder' })
     return { ...prior, reader: fixed }

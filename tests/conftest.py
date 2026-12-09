@@ -73,6 +73,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     """`--full` runs the slow tests too."""
     parser.addoption("--full", action="store_true",
                      help="run the slow tests too (SLOW_FILES and tests marked slow)")
+    parser.addoption("--slow-only", action="store_true",
+                     help="with --full, run only the slow tests (the plain ones have passed)")
     parser.addoption("--workflow-growth-out", metavar="PROFILE.json",
                      help="with --full -n 0, write a serial Workflow growth profile")
     parser.addoption("--workflow-growth-revision", metavar="COMMIT",
@@ -106,14 +108,15 @@ def pytest_report_header(config: pytest.Config) -> str | None:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Leave out every slow test without `--full`, and the memory test where peak memory can't
-    be read, reporting them as deselected."""
+    """Leave out every slow test without `--full`, every plain one with `--slow-only`, and the
+    memory test where peak memory can't be read, reporting them as deselected."""
     full = config.getoption("--full")
+    slow_only = config.getoption("--slow-only")
     kept = []
     slow = []
     for item in items:
         left_out_here = item.path.name == MEMORY_FILE and not PEAK_READABLE
-        if left_out_here or (is_slow(item) and not full):
+        if left_out_here or (is_slow(item) and not full) or (slow_only and not is_slow(item)):
             slow.append(item)
         else:
             kept.append(item)
