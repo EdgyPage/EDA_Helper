@@ -388,8 +388,8 @@ def add_drift_findings(result: StepResult, columns: dict[str, pd.Series], predic
         result.artifacts.append(ArtifactData(
             id=artifact_id_of(PSI_YEARS_ID, dataset), kind="table",
             title="Population stability index by year",
-            caption=f"Calendar years in {date} compared with the earliest year. "
-                    + " ".join(by_year.sentences),
+            caption=" ".join([f"Calendar years in {date} compared with the earliest year.",
+                              *by_year.sentences]),
             n=int(dates.notna().sum()), data=by_year.table,
         ))
         if not by_year.table.empty:
