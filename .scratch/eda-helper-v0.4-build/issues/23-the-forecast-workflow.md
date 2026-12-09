@@ -29,3 +29,4 @@ D38 Q13 to Q16.
 
 ## Comments
 
+- Checkpoint 2 (fix/checkpoint-2): `workflows.BUILT_WORKFLOWS` is every Workflow but those whose Report is `_refuse_not_built`; `runtime_growth`, the cost tests (`test_costs.py`'s `WORKFLOW_STEPS`) and the growth measurement (`test_workflow_growth.py`) read it, so forecast joins them on its own once this ticket replaces `_refuse_forecast_run` and the Report stub. Then: add forecast to `test_workflows.py`'s `test_the_built_workflows_are_all_but_the_two_whose_steps_are_still_to_come`, state each new step's cost in rules.json's `costs.steps` (ticket 11's section), add forecast to `RUN_ORDER` in `test_workflow_growth.py` and to the runtime profile, and import `steps_forecast`/`report_forecast` from `workflows.py`.
