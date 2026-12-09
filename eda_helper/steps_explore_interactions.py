@@ -59,12 +59,11 @@ def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
     if inputs.run_file["suite"].get("interactions", interactions.DEFAULT_INTERACTIONS):
         made = _proposed_feature_names(rows.target, setup["features"], result.proposals)
         screened = rows if not made else replace(rows, predictor_sets={
-            name: [item for item in listed if item not in made]
-            for name, listed in rows.predictor_sets.items()})
+            name: _without(listed, made) for name, listed in rows.predictor_sets.items()})
         screen_fits = _interaction_screen_fits(screened, expanded, fits)
         add_result(result, _interaction_evidence_of(
             inputs, profile, columns, screened, screen_fits,
-            [name for name in offered if name not in made]))
+            _without(offered, made)))
     if named:
         lineage = [*read_lineage(inputs.study_folder / str(profile["dataset"]))[0],
                    *result.lineage_entries]
@@ -78,6 +77,11 @@ def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
         setup["interaction_models"] = [fit.name for fit in kept]
     return scored, _keep_interaction_models(
         replace(fits, warnings=[*fits.warnings, *warnings]), setup)
+
+
+def _without(names: list[str], made: set[str]) -> list[str]:
+    """`names` in order, less those in `made`."""
+    return [name for name in names if name not in made]
 
 
 def _expanded_interaction_rows(
