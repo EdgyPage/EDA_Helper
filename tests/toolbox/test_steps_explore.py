@@ -934,8 +934,13 @@ def test_confirmation_checks_the_winner_and_each_other_family_s_best_in_the_top_
     top = board[board["slot"] <= leaderboard_size(explored)]
     winner = top.iloc[0]
     others = top[top["family"] != winner["family"]].drop_duplicates("family")
+    # Each kept model with interactions is also checked, beside its plain full fit.
+    augmented = f"({steps_explore.WITH_INTERACTIONS})"
+    kept = [model for model in board["model"] if model.endswith(augmented)]
+    chosen = {winner["model"], *others["model"], *kept,
+              *(model.replace(augmented, "(full)") for model in kept)}
     checked = board.loc[board["checked_on_confirmation"].astype(bool), "model"].tolist()
-    assert checked == [winner["model"], *others["model"]]
+    assert checked == [model for model in board["model"] if model in chosen]
 
 
 @pytest.mark.parametrize("target", TARGETS)
@@ -1138,8 +1143,9 @@ def test_each_quantile_model_is_fitted_once_by_the_models_step_and_only_predicte
     with fewer_resamples(), pytest.MonkeyPatch.context() as patch:
         patch.setattr(QuantReg, "fit", counted_fit)
         steps_explore_models.models(inputs)
-        # order_value is the one number Target, its models on the full and pruned Predictors.
-        assert sorted(quantiles) == [0.5, 0.5, 0.9, 0.9]
+        # order_value is the one number Target, its models on the full and pruned Predictors
+        # and with the accepted interactions.
+        assert sorted(quantiles) == [0.5, 0.5, 0.5, 0.9, 0.9, 0.9]
         quantiles.clear()
         later = {step: getattr(steps_explore, step)(inputs)
                  for step in ("segments_and_leads", "confirmation")}
