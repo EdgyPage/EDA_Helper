@@ -49,6 +49,7 @@ def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
                            ) -> tuple[ModelRows, ModelFits]:
     """Fit the suite once on shared rows and keep only improved interaction models."""
     named = _saved_interactions_for(inputs.run_file, rows.target)
+    offered = setup["predictor_sets"]["full"]
     expanded, entries, warnings = rows, [], []
     if named:
         _read_interaction_sources(inputs.study_folder, profile, columns, named)
@@ -56,10 +57,14 @@ def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
             columns, profile, rows, setup, named)
     scored, fits = _fit_model_rows(expanded, setup["added"], setup["only"], None, network)
     if inputs.run_file["suite"].get("interactions", interactions.DEFAULT_INTERACTIONS):
-        screened = _screened_rows_of(rows, setup["features"], result.proposals)
+        made = _proposed_feature_names(rows.target, setup["features"], result.proposals)
+        screened = rows if not made else replace(rows, predictor_sets={
+            name: [item for item in listed if item not in made]
+            for name, listed in rows.predictor_sets.items()})
         screen_fits = _interaction_screen_fits(screened, expanded, fits)
         add_result(result, _interaction_evidence_of(
-            inputs, profile, columns, screened, screen_fits))
+            inputs, profile, columns, screened, screen_fits,
+            [name for name in offered if name not in made]))
     if named:
         lineage = [*read_lineage(inputs.study_folder / str(profile["dataset"]))[0],
                    *result.lineage_entries]
@@ -117,21 +122,17 @@ def _interaction_screen_fits(plain: ModelRows, expanded: ModelRows, fits: ModelF
     return replace(fits, fits=[fit for fit in refitted if fit is not None])
 
 
-def _screened_rows_of(rows: ModelRows, features: list[dict[str, object]],
-                      proposals: list[Proposal]) -> ModelRows:
-    """The rows' Predictor lists without the features accepted from a Proposal, so the
-    interaction screen reads the offered Predictors and default features alone, and
-    accepting Proposals can't make new interaction Proposals."""
+def _proposed_feature_names(target: str, features: list[dict[str, object]],
+                            proposals: list[Proposal]) -> set[str]:
+    """The columns of the features accepted from a Proposal, which the interaction screen
+    leaves out: it reads the offered Predictors and default features alone, so accepting
+    Proposals can't make new interaction Proposals."""
     ids = {proposal.id for proposal in proposals}
     made = set()
     for feature in features:
-        if _feature_proposal_id(rows.target, feature["kind"], tuple(feature["sources"])) in ids:
+        if _feature_proposal_id(target, feature["kind"], tuple(feature["sources"])) in ids:
             made.update(feature["names"])
-    if not made:
-        return rows
-    return replace(rows, predictor_sets={
-        name: [item for item in listed if item not in made]
-        for name, listed in rows.predictor_sets.items()})
+    return made
 
 
 def _interaction_lineage(entries: list[LineageEntry], lineage: list[LineageEntry],
@@ -309,7 +310,7 @@ def _check_plain_alongside(leaderboard: ArtifactData, names: list[str]) -> Artif
 
 def _interaction_evidence_of(inputs: StepInputs, profile: dict[str, object],
                              columns: dict[str, pd.Series], rows: ModelRows,
-                             fits: ModelFits) -> StepResult:
+                             fits: ModelFits, names: list[str]) -> StepResult:
     """Screen eligible Training rows and audit the whole tested family on Validation."""
     suite = inputs.run_file["suite"]
     keep = suite.get("interactions", interactions.DEFAULT_INTERACTIONS)
@@ -317,7 +318,6 @@ def _interaction_evidence_of(inputs: StepInputs, profile: dict[str, object],
         return StepResult()
     training = eligible_part_rows(columns, TRAINING)
     validation = eligible_part_rows(columns, VALIDATION)
-    names = rows.predictor_sets["full"]
     main = _interaction_main_effects(columns, rows, profile["predictors"], training,
                                      profile["unit_key"])
     screen = interactions.screen_of(
