@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 03, 07, 13, 17, 18
+Blocked by: 03, 07, 13, 18 (widened by the user, 2026-12-08)
 
 ## What to build
 
@@ -16,8 +16,8 @@ D39 Q18 and Q19 in explore, for a time-to-event Target:
 
 ## Files
 
-- explore's grid, Segments and shared modules and their Report sections (from 01)
-- eda_helper/segments.py
+- explore's grid and shared modules and their Report sections (from 01)
+- eda_helper/segments_survival.py (stubbed and called by 02)
 - tests for each
 
 ## Implements

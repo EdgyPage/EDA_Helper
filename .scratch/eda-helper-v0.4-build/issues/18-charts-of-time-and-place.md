@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 07, 09, 10, 12
+Blocked by: 07, 09, 10 (widened by the user, 2026-12-08)
 
 ## What to build
 
@@ -19,7 +19,7 @@ The fixed charts of D39, D38 and D41:
 - eda_helper/charts_time.py
 - eda_helper/charts_place.py
 - tests/toolbox/test_charts_time.py, tests/toolbox/test_charts_place.py (new)
-- tests/toolbox/test_chart_contract.py
+- (the contract test finds this module by itself: 02)
 
 ## Implements
 

@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 15, 18
+Blocked by: 15 (widened by the user, 2026-12-08)
 
 ## What to build
 
@@ -14,7 +14,7 @@ design, and the residuals' Q-Q and against-fitted plots.
 
 - eda_helper/charts_experiment.py
 - tests/toolbox/test_charts_experiment.py (new)
-- tests/toolbox/test_chart_contract.py
+- (the contract test finds this module by itself: 02)
 
 ## Implements
 

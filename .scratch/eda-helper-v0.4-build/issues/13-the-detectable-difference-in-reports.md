@@ -19,7 +19,7 @@ D36 Q5 to Q7 wired through the Reports that make claims:
 ## Files
 
 - eda_helper/run_plan.py
-- eda_helper/segments.py
+- eda_helper/segments_detectable.py (stubbed and called by 02)
 - explore's grid and claims modules (from 01)
 - eda_helper/report.py (if the shared claim table lives there)
 - tests for each

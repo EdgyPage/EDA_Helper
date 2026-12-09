@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 06, 13
+Blocked by: 03, 06 (widened by the user, 2026-12-08)
 
 ## What to build
 
@@ -12,8 +12,8 @@ model, in words with no causal clause ("ran 3.3 points above the best Segment's"
 
 ## Files
 
-- eda_helper/segments.py
-- explore's Segments module and Report section (from 01)
+- eda_helper/segments_best_level.py (stubbed by 02, whose calls in `segments.py`, explore's
+  Segments step and its Report section reach it)
 - tests for each
 
 ## Implements

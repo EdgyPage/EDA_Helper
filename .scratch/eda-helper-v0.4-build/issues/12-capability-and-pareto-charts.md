@@ -18,7 +18,7 @@ The fixed charts of D35, in `charts_quality.py`:
 
 - eda_helper/charts_quality.py
 - tests/toolbox/test_charts_quality.py (new)
-- tests/toolbox/test_chart_contract.py
+- (the contract test finds this module by itself: 02)
 
 ## Implements
 

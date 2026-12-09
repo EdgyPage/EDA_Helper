@@ -69,10 +69,10 @@ only by 33.
   every Copilot file 0.3 and 0.4 changed. 0.3 is not exported on its own before then, since the
   export gate needs those rounds.
 - The chains, each ticket blocked by the one before it:
-  - `wording.py`: 05, 22, 27. `segments.py`: 13, 17, 21. `split.py`: 10, 15.
-  - `features.py` and `steps_prepare.py`: 14, 24. `tests/toolbox/test_chart_contract.py`: 12,
-    18, 20.
-  - Explore's modules (from 01): grid and claims 13, 21; features 14, 24; Segments 17, 21;
+  - `wording.py`: 05, 22, 27. `segments.py`: 02 only (its three readings' modules: 13, 17, 21). `split.py`: 10, 15.
+  - `features.py` and `steps_prepare.py`: 14, 24. `tests/toolbox/test_chart_contract.py`: 02
+    only (it finds the chart modules).
+  - Explore's modules (from 01): grid and claims 13, 21; features 14, 24; Segments 02;
     shared and type check 03, 14, 21; models 26; control charts 19.
   - `suite_models.py`: 26. `model_cards.py` and `predictions.py`: 29. `steps_describe.py` and
     `report_describe.py`: 01, 16. effects' files: 22.
@@ -171,32 +171,36 @@ comes in a later one.
 
 ### Stages: which tickets can run at the same time
 
-A ticket starts when everything it is blocked by is resolved. Within a stage no two tickets
-share a file, and no stage runs more than six.
+A ticket starts when everything it is blocked by is resolved; a stage is the earliest it can
+run. Within a stage no two tickets share a file. Five builders run at once (the user,
+2026-12-08), so a stage wider than five spills into the next slot; this machine's cores and
+the merges into dev both stop paying past five.
 
 - **Stage 1**: 01 split explore's steps and Report by step.
-- **Stage 2**: 02 the 0.4 contract.
-- **Stage 3**: 03 the Run file's 0.4 keys; 04 process capability; 05 the detectable
-  difference; 06 comparison with the best level; 07 time to event's methods; 08 text features.
-- **Stage 4**: 09 location features; 10 forecasting methods and the week Split; 11 stated
-  costs and the cox row; 12 capability and Pareto charts; 13 the detectable difference in
-  Reports; 14 text in prepare and explore.
-- **Stage 5**: 15 experiment designs and checks; 16 describe's capability, Pareto and top
-  terms; 17 the best level across explore's Segments; 18 charts of time and place; 19
-  capability in explore.
-- **Stage 6**: 20 experiment charts; 21 time to event in explore; 22 the best level in
-  effects; 23 the forecast Workflow; 24 location in prepare and explore.
-- **Stage 7**: 25 the 0.4 Graph menu kinds; 26 cox in explore's models; 27 the experiment
+- **Stage 2**: 02 the 0.4 contract: registry rows, stubs and the glossary.
+- **Stage 3**: 03 the Run file's 0.4 keys; 04 process capability; 05 the detectable difference;
+  06 comparison with the best level; 07 time to event's methods; 08 text features; 09 location
+  features; 10 forecasting methods and the week Split.
+- **Stage 4**: 11 each 0.4 method's stated cost, and the cox row; 12 capability and Pareto
+  charts; 13 the detectable difference in Reports; 14 text in prepare and explore; 15 experiment
+  designs and checks; 17 the best level across explore's Segments; 18 charts of time and place;
+  22 the best level in effects.
+- **Stage 5**: 16 describe's capability, Pareto and top terms; 19 capability in explore; 20
+  experiment charts; 21 time to event in explore's grid and Segments; 23 the forecast Workflow;
+  24 location in prepare and explore.
+- **Stage 6**: 25 the 0.4 Graph menu kinds; 26 cox in explore's models; 27 the experiment
   Workflow.
-- **Stage 8**: 28 notebooks and the Dashboard for experiment and forecast; 29 Model cards and
+- **Stage 7**: 28 notebooks and the Dashboard for experiment and forecast; 29 model cards and
   prediction for 0.4.
-- **Stage 9**: 30 Copilot file: an experiment run; 31 Copilot file: a forecast run; 32
-  Copilot files 02, 05 and 08.
-- **Stage 10**: 33 performance at size; 34 Copilot file 00 and the pointers.
-- **Stage 11**: 35 the 0.4 release check.
+- **Stage 8**: 30 copilot file: an experiment run; 31 copilot file: a forecast run; 32 copilot
+  files 02, 05 and 08 for 0.4; 33 performance at size for 0.4.
+- **Stage 9**: 34 copilot file 00 and the pointers.
+- **Stage 10**: 35 the 0.4 release check.
 
-The critical path: v03b-48 → 01 → 02 → 03 → 13 → 17 → 21 → 26 → 29 → 32 → 34 → 35, eleven
-stages against 0.3's sixteen, because explore's wiring no longer shares one file.
+The critical path: 01 → 02 → 10 → 15 → 20 → 27 → 28 → 30 → 34 → 35, ten stages. Widened on
+2026-12-08 (the user): the chart contract test finds the chart modules itself, so 12, 18 and 20
+no longer queue on it, and each Segment reading has its own module, so 13, 17 and 21 no longer
+queue on `segments.py`.
 
 ## Tickets
 
