@@ -34,7 +34,7 @@ from test_chart_contract import report_contract_problems_in
 import eda_helper as eh
 from eda_helper import (intervals, page, report, report_explore, report_explore_grid,
                         report_explore_models, report_explore_segments, report_explore_shared,
-                        run_file, segments, steps_explore, steps_explore_model_rows,
+                        run_file, search, segments, steps_explore, steps_explore_model_rows,
                         steps_explore_models, suite_models, suite_tests, text, wording)
 from eda_helper import workflows
 from eda_helper.artifacts import artifact_id_of, write_artifact
@@ -54,6 +54,7 @@ from test_steps_explore import (
     TARGETS,
     UNITS,
     RESAMPLES,
+    SEARCH_GAIN,
     card_id_of,
     decide_warned,
     edit_run_file,
@@ -293,7 +294,10 @@ def understanding_report(inputs: StepInputs) -> report.ReportPage:
                                                          (7, False, 5)])
 def test_default_model_curves_draw_up_to_five_important_predictors_of_the_best_model(
         tmp_path: Path, width: int, calendar: bool, count: int) -> None:
-    page = understanding_report(understanding_inputs(tmp_path, width, calendar=calendar))
+    inputs = understanding_inputs(tmp_path, width, calendar=calendar)
+    # The plain fit's ols is the best model here: a search would drop the unused Predictor.
+    inputs.run_file["suite"]["search"] = "off"
+    page = understanding_report(inputs)
     curves = [chart.artifact for chart in page.charts
               if chart.artifact.title.startswith("Predicted value by ")]
     required = [f"Predicted value by reading_{index} for ols (full)"
@@ -830,6 +834,93 @@ def test_the_leaderboard_shows_as_many_slots_as_the_run_file_names(
     assert "boosted 6" not in models, "slot 6, past the 5 the Run file names"
     assert re.search(r"slots 2 to 5[^.]*the only one of its family in the top 5", models)
 
+
+
+# --- The search beside the plain fit ----------------------------------------------------------
+
+# What the Report says where the winner's gain over the plain fit has an interval holding 0.
+NOT_CONFIRMED = ("the search's gain wasn't confirmed: the plain fit does about as well on the "
+                 "Confirmation part")
+
+
+def with_search_gain(inputs: StepInputs, low: float, high: float) -> StepInputs:
+    """A copy of `inputs` whose Confirmation step compares order_value's leaderboard winner
+    with its best plain fit at a gain from `low` to `high`."""
+    planted = copy.deepcopy(inputs)
+    board = artifact_of(planted, artifact_id_of("table:leaderboard", "order_value")).data
+    plain = board.loc[board["plain_fit"].astype(bool), "model"].iloc[0]
+    gain_id = artifact_id_of(SEARCH_GAIN, "order_value")
+    gain = ArtifactData(id=gain_id, kind="table", title="The search's gain over the plain fit",
+                        caption="The winner's gain over the plain fit on Confirmation.",
+                        n=100, data=pd.DataFrame([{
+                            "winner": board["model"].iloc[0], "plain_fit": plain,
+                            "measure": "median_error", "gain": (low + high) / 2,
+                            "gain_low": low, "gain_high": high}]))
+    confirmation = planted.earlier["confirmation"]
+    kept = [item for item in confirmation.artifacts if item.id != gain_id]
+    planted.earlier["confirmation"] = dataclasses.replace(confirmation,
+                                                          artifacts=[*kept, gain])
+    return planted
+
+
+def written_with_search_gain(example: Written, low: float, high: float, folder: Path
+                            ) -> Written:
+    """The Report written in `folder` from `with_search_gain(example.inputs, low, high)`,
+    beside a copy of the example's Data packet holding the planted gain: the walks run with
+    the search off, so their Confirmation writes no gain of its own."""
+    planted = with_search_gain(example.inputs, low, high)
+    packet = folder / PACKET_FOLDER
+    shutil.copytree(example.report_file.parent / PACKET_FOLDER, packet)
+    write_artifact(artifact_of(planted, artifact_id_of(SEARCH_GAIN, "order_value")), packet)
+    report_file = folder / "report.html"
+    text = report_explore.explore_report(planted).text
+    report_file.write_text(text, encoding="utf-8")
+    return Written(report_file=report_file, text=text, inputs=planted)
+
+
+def test_a_search_gain_whose_interval_includes_0_is_said_not_confirmed(
+        example: Written, tmp_path: Path) -> None:
+    written = written_with_search_gain(example, -0.4, 0.9, tmp_path)
+    assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
+    confirmation = shown(part_of(written.text, "order_value", "confirmation"))
+    assert NOT_CONFIRMED in confirmation
+    assert "Checked on Confirmation" in confirmation
+
+
+def test_a_confirmed_search_gain_says_nothing_of_the_plain_fit_doing_as_well(
+        example: Written) -> None:
+    written = written_again(example, with_search_gain(example.inputs, 0.2, 0.9),
+                            "gain-confirmed.html")
+    assert NOT_CONFIRMED not in shown(written.text)
+
+
+def test_the_leaderboard_shows_each_candidate_s_stage_choices_and_the_plain_fit(
+        example: Written) -> None:
+    candidates = number_candidates(LONE_WINNER)
+    candidates["plain_fit"] = candidates["model"] == "ols (full)"
+    for stage in search.stage_options_of("numeric"):
+        candidates[stage] = "plain fit's"
+    candidates["interactions"] = ["0" if plain else "10" for plain in candidates["plain_fit"]]
+    board = segments.leaderboard_of(candidates, size=10, yes_no=False)
+    planted = with_leaderboard(example.inputs, artifact_id_of("table:leaderboard",
+                                                               "order_value"), board)
+    written = written_again(example, planted, "stage-choices.html")
+    assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
+    models = part_of(written.text, "order_value", "models")
+    after = models[models.index("The leaderboard of"):]
+    top = after[after.index("<table"):after.index("</table>")]
+    assert re.search(r"<th[^>]*>\s*interactions\s*</th>", top), "a stage's choice"
+    assert "plain fit" in shown(top), "the plain fit's row, marked"
+
+
+@pytest.mark.slow
+def test_the_example_report_at_search_off_passes_every_honesty_check(
+        example_full: Written) -> None:
+    # The walks run with the search off (`example_explore_run`), so the full one is this run.
+    assert read_content(example_full.report_file.parent)["suite"]["search"] == "off"
+    report_file = example_full.report_file
+    assert report_checks.problems_in_report(report_file, is_effects=False) == []
+    assert NOT_CONFIRMED not in report_file.read_text(encoding="utf-8")
 
 def test_segment_gaps_are_drawn_as_dots_for_every_view(example: Written) -> None:
     for target, views in (("order_value", 1), ("late", 1), ("priority", 3)):

@@ -1,15 +1,19 @@
 """The *Confirmation part* of each Target's section in explore's Report: how many times it
 was opened, the chosen models' scores there (drawn), their confusion matrices or error
-distributions, their claims, and the found Segments scored again.
+distributions, the search's gain over the plain fit, their claims, and the found Segments
+scored again.
 """
 
 from __future__ import annotations
 
 from . import page, report
 from .artifacts import artifact_id_of
-from .records import Claim, StepInputs
+from .records import ArtifactData, Claim, StepInputs
 from .report_explore_models import _chosen_models_of, _errors_figure, _score_details_html
 from .report_explore_segments import _gaps_chart, _segment_comparisons_html
+from .steps_explore_confirmation import SEARCH_GAIN
+from .text import number_text
+from .wording import level_words
 from .report_explore_shared import (
     CONFIRMATION, CONFIRMATION_PART, _View, _artifacts_from, _figure_drawn_from,
     _openings_count_of, _openings_sentence, _table_html,
@@ -33,6 +37,9 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
         shown.append(_table_html(scores))
         chosen = _chosen_models_of(links, target, views)
         shown += _score_details_html(links, target, CONFIRMATION_PART, chosen, chosen)
+    gain = links.artifacts.get(artifact_id_of(SEARCH_GAIN, target))
+    if gain is not None:
+        shown.append(_search_gain_html(gain, links))
     claims = claims_by_table.get(scores.id, ()) if scores is not None else ()
     if claims:
         shown.append("<p>Each chosen model's score on the Confirmation part: a fair score, "
@@ -55,6 +62,29 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
         shown.append(report.how_computed("".join(report.artifact_table_html(artifact)
                                                  for artifact in calibration)))
     return "\n".join(shown)
+
+
+def _search_gain_html(gain: ArtifactData, links: report.ReportLinks) -> str:
+    """How much better each view's winner, a search's candidate, scored than the best plain
+    fit on the Confirmation part, with its paired interval; where that holds 0, that the
+    search's gain wasn't confirmed."""
+    sentences = []
+    for row in gain.data.to_dict("records"):
+        measure = "median error" if row["measure"] == "median_error" else "AUC"
+        lower = row["measure"] == "median_error"
+        better = "lower" if lower == (row["gain"] >= 0) else "higher"
+        sentence = (f"On the Confirmation part, the winner, {row['winner']}, a candidate of "
+                    f"the guided search, scored {number_text(abs(row['gain']))} {better} in "
+                    f"{measure} than the best plain fit, {row['plain_fit']} "
+                    f"({level_words(links.level, 'interval')} "
+                    f"{number_text(row['gain_low'])} to {number_text(row['gain_high'])}, from "
+                    "the paired difference on the same Unit resamples).")
+        if row["gain_low"] <= 0 <= row["gain_high"]:
+            sentence += (" Its interval includes 0, so the search's gain wasn't confirmed: "
+                         "the plain fit does about as well on the Confirmation part.")
+        sentences.append(page.escaped_text(sentence))
+    return (f"<p>{' '.join(sentences)} {report.citation_chips([gain.id], links)} "
+            f'(<span class="n">n = {number_text(gain.n)}</span> Confirmation rows).</p>')
 
 
 def _openings_html(links: report.ReportLinks, target: str) -> str:
