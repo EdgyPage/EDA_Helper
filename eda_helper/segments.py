@@ -595,7 +595,7 @@ def interaction_misses_of(segments: list[Segment], actual: np.ndarray, plain: np
     overall = Segment(name="overall", kind="overall", columns=[], rows=np.arange(len(actual)))
     rows = []
     for segment in [overall, *_first_of_each_name(segments)]:
-        positions = segment.rows
+        positions = segment.positions
         if not len(positions):
             continue
         local_before = before[positions]

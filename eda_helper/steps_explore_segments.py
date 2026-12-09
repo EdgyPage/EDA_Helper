@@ -111,6 +111,7 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
                                          validation.periods, yes_no=view.yes_no, seed=SEED,
                                          level=rows.level)
                   for name, predicted in view.predicted.items()}
+        discovery.data["compared_models"][view.label] = list(tables)
         interaction = _interaction_segments_of(
             setup, view, found, validation, interaction_best, rows.level)
         if interaction is not None:
@@ -145,8 +146,10 @@ def _validation_segment_rows_of(inputs: StepInputs, profile: dict[str, object], 
 
 def _segment_profile_of(target: str, grouping: list[str], period_columns: dict[str, str], n: int
                         ) -> ArtifactData:
-    """Record the columns and discovery models Confirmation reuses to form Segments."""
-    data: dict[str, object] = {"target": target, "grouping": grouping, "discovery_models": {}}
+    """Record the columns and discovery models Confirmation reuses to form Segments, and
+    the models each view's Segment tables were written for, which the Report cites."""
+    data: dict[str, object] = {"target": target, "grouping": grouping, "discovery_models": {},
+                               "compared_models": {}}
     title = f"The Grouping columns {target}'s Segments read"
     caption = ("The Grouping columns the naive Segments were formed on, which the last step "
                "reads to form them again.")

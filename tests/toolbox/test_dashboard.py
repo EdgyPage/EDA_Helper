@@ -145,7 +145,8 @@ def test_the_page_offers_the_values_the_check_allows() -> None:
         "run_rules": run_file.RUN_RULE_NAMES,
         "suite_add_arguments": run_file.SUITE_ADD_ARGUMENTS,
         "search": run_file.ALLOWED_VALUES["search"], "pin": run_file.ALLOWED_VALUES["pin"],
-        "fit_weights": run_file.ALLOWED_VALUES["fit_weights"]}))
+        "fit_weights": run_file.ALLOWED_VALUES["fit_weights"], "better": run_file.BETTER,
+        "forecast_how": run_file.FORECAST_HOW}))
 
 
 def test_the_page_checks_with_the_run_file_s_own_rules() -> None:
@@ -342,8 +343,8 @@ def edited_run_file() -> dict[str, object]:
 # What the page's script printed in Node 22 for `opened_run_file` and its edit: the hash it
 # computed of the opened Run file, the hash of the Run file it saved, and the Decision its
 # `decisionOf` wrote for "change" to a date read as day first, on 2026-12-03.
-NODE_BASE_HASH = "994acfdacca39029a953a0eb577e6f286ddb9371a435b8aa9665c0a34d00fd1c"
-NODE_PROPOSED_HASH = "d39c81567ae55752f1e8d6cb44d72d0ac8cf9909560601f5fdd36471ff36ef2f"
+NODE_BASE_HASH = "4596d36a627b92c0e1c1fa99e326cc0897652a19267c78c889e6873fdef4a7f3"
+NODE_PROPOSED_HASH = "6b887d37ab718dd4c5df05e03a3d85217ecf52a21014b7783016a1d187f34b68"
 NODE_DECISION = {"answer": "change", "reason": "The site writes days first.",
                  "date": "2026-12-03", "new_value": {"type": "date", "format": "%d/%m/%Y"},
                  "made_in_bulk": False, "stale": False}
@@ -370,7 +371,7 @@ def test_an_edit_the_page_saves_applies_with_its_base_hash(tmp_path: Path) -> No
 
 # What the page's script printed in Node 22 for `edited_run_file` with its Target's units,
 # "dollars", named (its keys given out of order), and for units of 7 (0.2 ticket 19 Q16).
-NODE_UNITS_HASH = "1bf5244204f345933331c62f9c637b2c345159e15d25c916edbe956d02fe3f5b"
+NODE_UNITS_HASH = "216a9c08584eb8f401f4d8448374907bd0fcd832625677426e9d7b6f2ed5c24a"
 NODE_UNITS_PROBLEMS = [
     "objective.targets item 1.units: needs the Target's units in words, such as \"dollars\" "
     "or \"minutes\", not 7; leave units out where it has none."]
@@ -530,8 +531,8 @@ def with_new_keys_set() -> dict[str, object]:
 # `with_new_keys_set`, every problem it named in `with_new_keys_broken`, every problem it named
 # in a prepare Run file holding a fill and a Graph request (and an earlier run to compare with,
 # which any Workflow may name), and every warning it gave on `with_warnings`.
-NODE_EARLIER_HASH = "d39c81567ae55752f1e8d6cb44d72d0ac8cf9909560601f5fdd36471ff36ef2f"
-NODE_NEW_KEYS_HASH = "e2dd80fcc09614cff08a0d8ccdf3627c7d5e0fb0250d40a6d9b5da65141cf242"
+NODE_EARLIER_HASH = "6b887d37ab718dd4c5df05e03a3d85217ecf52a21014b7783016a1d187f34b68"
+NODE_NEW_KEYS_HASH = "5a9dc0ab52f251440c86dc9d4e0a731af404a29983b8d96b7bda308efdae8a5a"
 NODE_NEW_KEYS_PROBLEMS = [
     'objective.hypotheses item 1.direction: "up" isn\'t one of "two-sided", "greater" or '
     '"less".',
@@ -909,7 +910,7 @@ def test_a_take_away_carries_the_run_plan_s_counts(take_aways: TakeAways) -> Non
 # move first; the hash the page's script must print for it in Node 22, as the Toolbox does (the
 # script of 2026-12-05, before the take-away, printed
 # 5a26f2325b5b5f3d910e0b3242e3a5b7d211b80fd015dbc44176193b7cbe856d, the keys reordered).
-NODE_DIGITS_KEY_HASH = "14086746be548497a1d90f2d771429b64c46dc476df9788598b078a90ed00e26"
+NODE_DIGITS_KEY_HASH = "54c138b9dd8176eda0f55b208673a831f462fba400d6cc5939207315b701be56"
 
 
 def with_a_digits_key() -> dict[str, object]:
@@ -1497,3 +1498,297 @@ def test_a_take_away_offers_only_the_run_tables_the_graph_menu_draws_from_that_i
         assert isinstance(table["title"], str) and table["title"]
         assert table["title"] != table["id"]
     assert "0.123457" not in text
+
+
+# --- The 0.4 keys (0.4 build ticket 03) ------------------------------------------------------
+# Every 0.4 shape is checked twice, by `run_file` and by the page's script, and the two must
+# name the same problems and warnings and hash the Run file alike. What the script printed in
+# Node 22 for each Run file below is held here, as the earlier keys' results are above:
+# `checked_in_python`'s shape, one entry per Run file.
+NODE_0_4_SHAPES: list[dict[str, object]] = [
+    {
+        "problems": [],
+        "warnings": [
+            "suite.add: \"capability:width:10.5:9.5\" has its lower limit above its upper "
+            "limit. The run uses them as written.",
+            "objective.targets item 3.smallest_difference: 0 is 0 or less, so any difference "
+            "at all counts as one that matters. The run uses it as written.",
+            "columns.locations: \"store\" names more than one location; the run reads the "
+            "first.",
+            "columns.keep_levels.site: names 9 levels, more than the 7 a comparison keeps; "
+            "the run keeps the first 7 and folds the rest into \"Other\".",
+            "columns.features.terms: 400 is outside 10 to 200, the range it is made for. The "
+            "run uses it as written.",
+            "columns.features.location_clusters.store: 30 is outside 2 to 20, the range it "
+            "is made for. The run uses it as written.",
+            "columns.features.location_clusters: \"depot\" isn't a location named in "
+            "columns.locations, so the run makes no clusters for it.",
+        ],
+        "hash": "81050adf0c67245b44e34079f6e20342ddc2a62624a2506712de72dd4448a389",
+    },
+    {
+        "problems": [],
+        "warnings": [
+            "experiment.planned_shares: the planned shares don't add to 1. The run checks "
+            "each group's share against them as written.",
+        ],
+        "hash": "a5410f7e5960db8d1e31728552615ed6c9400cab758d04fee9be720a2a67d7bf",
+    },
+    {
+        "problems": [],
+        "warnings": [
+            "forecast.horizon: 60 is outside 4 to 52, the range it is made for. The run uses "
+            "it as written.",
+        ],
+        "hash": "e82af718d740dee7317eb8a57b96147baa92a26b6e36e2a2e37891ad06d6cba9",
+    },
+    {
+        "problems": [],
+        "warnings": [],
+        "hash": "6b887d37ab718dd4c5df05e03a3d85217ecf52a21014b7783016a1d187f34b68",
+    },
+    {
+        "problems": [],
+        "warnings": [],
+        "hash": "cf5805a15b601ddb844dfe5c76bfd75f60f780a7e70fc6a3397688412101bb24",
+    },
+    {
+        "problems": [],
+        "warnings": [],
+        "hash": "7af58fffa7ce998c93421ae7db73ef964ed84d0a2b5eeb4db81523779e948e91",
+    },
+]
+NODE_0_4_PROBLEMS: list[dict[str, object]] = [
+    {
+        "problems": [
+            "objective.targets item 1.target: a time-to-event Target is an object of two "
+            "columns, each a column name in quotes: either {\"start\": ..., \"end\": ...}, "
+            "the dates it starts and ends, with an optional \"censor_date\" when follow-up "
+            "stops, or {\"duration\": ..., \"event\": ...}, how long until the event and "
+            "whether it happened. Found {\"start\": \"signup_date\"}.",
+            "objective.targets item 2.target.censor_date: needs the day follow-up stops, "
+            "such as \"2026-06-30\", not \"June\".",
+            "objective.targets item 3.better: \"up\" isn't one of \"higher\" or \"lower\".",
+            "objective.targets item 3.smallest_difference: needs a number, such as 0.9. "
+            "Found \"0.5 days\".",
+            "objective.targets item 3.spread_by: needs a column name in quotes, not 7.",
+            "columns.features.tfidf: needs a list, even of one, such as [\"comment\"], not "
+            "\"comment\".",
+            "columns.features.terms: needs a whole number, 1 or more, not 50.5.",
+            "columns.features.radius_km: needs a number, such as 0.9. Found \"5 km\".",
+            "columns.features.location_clusters: needs an object of locations from "
+            "columns.locations, each with its number of clusters, such as {\"store\": 8}, "
+            "not 8.",
+            "columns.locations item 1: missing \"lon\".",
+            "columns.keep_levels.site: needs an object of columns, each with the list of its "
+            "levels to keep, such as {\"site\": [\"north\", \"south\"]}, not \"north\".",
+            "suite.add: \"capability:width::\" needs to be a model (\"baseline\", \"ols\", "
+            "\"logit\", \"multinomial_logit\", \"ordered_logit\", \"poisson\", "
+            "\"gradient_boosting\", \"shallow_tree\", \"quantile_median\", \"quantile_p90\", "
+            "\"gamma_regression\", \"log_ols\", \"negative_binomial_regression\", "
+            "\"robust_regression\", \"elastic_net\", \"random_forest\", \"naive_bayes\", "
+            "\"lda\", \"qda\", \"knn\", \"linear_svm\", \"linear_svr\", "
+            "\"approximate_kernel_svm\", \"kernel_svm\", \"uncapped_random_forest\", "
+            "\"hierarchical_clustering\", \"deep_learning\", \"bayesian_network\", "
+            "\"energy_based_models\", \"hidden_markov_models\" or \"markov_random_fields\"), "
+            "a run rule (\"western_electric_1\", \"western_electric_2\", "
+            "\"western_electric_3\" or \"western_electric_4\"), a technique (\"smote\", "
+            "\"smote_nc\", \"random_oversampling\", \"mahalanobis\" or "
+            "\"without_unusual_rows\"), or a request of the form \"without_years:<years>\", "
+            "\"learning_curve:<model>\", \"control_chart:<column>\", "
+            "\"one_proportion:<Target>:<share>\", \"one_variance:<Target>:<standard "
+            "deviation>\", \"two_way_anova:<first>:<second>[:interaction]\" or "
+            "\"capability:<column>:<LSL>:<USL>[:<target>]\".",
+            "suite.add: \"capability:width:low:10.5\" needs to be a model (\"baseline\", "
+            "\"ols\", \"logit\", \"multinomial_logit\", \"ordered_logit\", \"poisson\", "
+            "\"gradient_boosting\", \"shallow_tree\", \"quantile_median\", \"quantile_p90\", "
+            "\"gamma_regression\", \"log_ols\", \"negative_binomial_regression\", "
+            "\"robust_regression\", \"elastic_net\", \"random_forest\", \"naive_bayes\", "
+            "\"lda\", \"qda\", \"knn\", \"linear_svm\", \"linear_svr\", "
+            "\"approximate_kernel_svm\", \"kernel_svm\", \"uncapped_random_forest\", "
+            "\"hierarchical_clustering\", \"deep_learning\", \"bayesian_network\", "
+            "\"energy_based_models\", \"hidden_markov_models\" or \"markov_random_fields\"), "
+            "a run rule (\"western_electric_1\", \"western_electric_2\", "
+            "\"western_electric_3\" or \"western_electric_4\"), a technique (\"smote\", "
+            "\"smote_nc\", \"random_oversampling\", \"mahalanobis\" or "
+            "\"without_unusual_rows\"), or a request of the form \"without_years:<years>\", "
+            "\"learning_curve:<model>\", \"control_chart:<column>\", "
+            "\"one_proportion:<Target>:<share>\", \"one_variance:<Target>:<standard "
+            "deviation>\", \"two_way_anova:<first>:<second>[:interaction]\" or "
+            "\"capability:<column>:<LSL>:<USL>[:<target>]\".",
+            "experiment: only \"experiment\" runs read it, so leave it {\"factors\": [], "
+            "\"planned_shares\": null, \"balance_columns\": [], \"randomized_by\": null, "
+            "\"compliance\": null, \"three_way\": [], \"notes\": \"\"} in this explore run's "
+            "Run file.",
+        ],
+        "warnings": [],
+        "hash": None,
+    },
+    {
+        "problems": [
+            "experiment.factors: needs a list, even of one, such as [\"staff\", \"site\"], "
+            "not \"staff\".",
+            "experiment.balance_columns: 7 isn't a name; each item is a name in quotes.",
+            "experiment.planned_shares: needs null, or an object of each group with the "
+            "share of Units planned for it, each a number, such as {\"north\": 0.5, "
+            "\"south\": 0.5}, not {\"north\": \"half\"}.",
+            "experiment.randomized_by: needs a column name in quotes, or null, not 7.",
+            "experiment.compliance: needs a column name in quotes, or null, not "
+            "[\"treated\"].",
+            "experiment.three_way: needs a list of three-way interactions, each a list of "
+            "three column names, such as [[\"staff\", \"site\", \"orders\"]], not "
+            "[\"staff\", \"site\"].",
+        ],
+        "warnings": [],
+        "hash": None,
+    },
+    {
+        "problems": [
+            "forecast.date: needs a column name in quotes, or null, not 7.",
+            "forecast.group: needs a column name in quotes, or null, not [\"site\"].",
+            "forecast.measures item 1.how: \"total\" isn't one of \"sum\", \"mean\" or "
+            "\"count\".",
+            "forecast.measures item 2: missing \"measure\".",
+            "forecast.horizon: needs a whole number, 1 or more, not 13.5.",
+        ],
+        "warnings": [],
+        "hash": None,
+    },
+]
+
+
+def checked_in_python(run_files: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Each of `run_files` as `run_file` checks it: its problems, its warnings where it has no
+    problem, and its hash where it has none."""
+    checked = []
+    for written in run_files:
+        problems = run_file.problems_in_run_file(written)
+        checked.append({
+            "problems": problems,
+            "warnings": [] if problems else run_file.warnings_in_run_file(written),
+            "hash": None if problems else run_file.hash_of(written)})
+    return checked
+
+
+def run_of(workflow: str) -> dict[str, object]:
+    """`edited_run_file` as a run of `workflow`."""
+    written = edited_run_file()
+    written["workflow"] = workflow
+    return written
+
+
+def every_0_4_shape() -> list[dict[str, object]]:
+    """A valid Run file of every 0.4 shape, some giving warnings, keys given out of order."""
+    explore = run_of("explore")
+    explore["objective"]["targets"] = [
+        {"notes": "", "spread_by": "site", "smallest_difference": 250, "better": "higher",
+         "units": "dollars", "predictors": ["site", "staff"], "target": "revenue"},
+        {"target": {"censor_date": "2026-06-30", "end": "churn_date", "start": "signup_date"},
+         "predictors": ["site"], "better": "lower", "notes": ""},
+        {"target": {"event": "churned", "duration": "days_open"}, "predictors": ["site"],
+         "smallest_difference": 0, "notes": ""}]
+    explore["columns"]["locations"] = [
+        {"lon": "store_lon", "lat": "store_lat", "name": "store"},
+        {"name": "store", "lat": "home_lat", "lon": "home_lon"}]
+    explore["columns"]["keep_levels"] = {"site": [f"site {number}" for number in range(9)]}
+    explore["columns"]["features"] = {"terms": 400, "word_pairs": ["comment"],
+                                      "tfidf": ["comment"], "radius_km": 5,
+                                      "location_clusters": {"store": 30, "depot": 4}}
+    explore["suite"]["add"] = ["capability:width:9.5:10.5:10", "capability:delivery_days::5",
+                               "capability:yield:0.9:", "capability:width:10.5:9.5"]
+    experiment = run_of("experiment")
+    experiment["experiment"] = {
+        "notes": "", "three_way": [["staff", "site", "orders"]], "compliance": "treated",
+        "randomized_by": "site", "balance_columns": ["orders"],
+        "planned_shares": {"north": 0.5, "south": 0.4}, "factors": ["staff", "site"]}
+    forecast = run_of("forecast")
+    forecast["forecast"] = {"horizon": 60, "group": "site",
+                            "measures": [{"how": "sum", "measure": "revenue"},
+                                         {"measure": "orders", "how": "count"}],
+                            "date": "order_date", "notes": ""}
+    earlier = run_of("explore")
+    del earlier["experiment"], earlier["forecast"]
+    del earlier["columns"]["locations"], earlier["columns"]["keep_levels"]
+    return [explore, experiment, forecast, earlier, run_file.starting_run_file("experiment"),
+            run_file.starting_run_file("forecast")]
+
+
+def every_0_4_shape_broken() -> list[dict[str, object]]:
+    """Run files breaking each 0.4 key in a way both checks must name alike."""
+    explore = run_of("explore")
+    explore["objective"]["targets"] = [
+        {"target": {"start": "signup_date"}, "predictors": ["site"], "notes": ""},
+        {"target": {"start": "signup_date", "end": "churn_date", "censor_date": "June"},
+         "predictors": ["site"], "notes": ""},
+        {"target": "revenue", "predictors": ["site"], "better": "up",
+         "smallest_difference": "0.5 days", "spread_by": 7, "notes": ""}]
+    explore["columns"]["locations"] = [{"name": "store", "lat": "store_lat"}]
+    explore["columns"]["keep_levels"] = {"site": "north"}
+    explore["columns"]["features"] = {"terms": 50.5, "tfidf": "comment", "radius_km": "5 km",
+                                      "location_clusters": 8}
+    explore["suite"]["add"] = ["capability:width::", "capability:width:low:10.5"]
+    explore["experiment"] = {**explore["experiment"], "factors": ["staff"]}
+    experiment = run_of("experiment")
+    experiment["experiment"] = {
+        "factors": "staff", "planned_shares": {"north": "half"}, "balance_columns": [7],
+        "randomized_by": 7, "compliance": ["treated"], "three_way": ["staff", "site"],
+        "notes": ""}
+    forecast = run_of("forecast")
+    forecast["forecast"] = {"date": 7, "measures": [{"measure": "revenue", "how": "total"},
+                                                    {"how": "sum"}],
+                            "group": ["site"], "horizon": 13.5, "notes": ""}
+    return [explore, experiment, forecast]
+
+
+def test_the_page_checks_and_hashes_every_0_4_shape_as_the_toolbox_does() -> None:
+    shapes = every_0_4_shape()
+    python = checked_in_python(shapes)
+    assert all(checked["problems"] == [] for checked in python), python
+    assert all(checked["warnings"] for checked in python[:3]), python
+    assert python[3]["hash"] == run_file.hash_of(run_of("explore"))
+    assert python == NODE_0_4_SHAPES
+
+
+def test_the_page_names_every_problem_of_the_0_4_keys_as_the_toolbox_does() -> None:
+    broken = every_0_4_shape_broken()
+    python = checked_in_python(broken)
+    named = [" ".join(checked["problems"]) for checked in python]
+    for word in ('"start"', "censor_date", "better", "smallest_difference", "spread_by",
+                 "columns.locations", "columns.keep_levels", "terms", "tfidf", "radius_km",
+                 "location_clusters", "capability:width::", "capability:width:low:10.5",
+                 "experiment:"):
+        assert word in named[0], word
+    for word in ("factors", "planned_shares", "balance_columns", "randomized_by", "compliance",
+                 "three_way"):
+        assert f"experiment.{word}" in named[1], word
+    for word in ("date", "measures item 1.how", "measures item 2", "group", "horizon"):
+        assert f"forecast.{word}" in named[2], word
+    assert python == NODE_0_4_PROBLEMS
+
+
+def test_a_target_row_has_a_field_for_each_new_key() -> None:
+    targets = fields_by_key(panels_by_section()["objective"])["targets"]
+    keys = [field["key"] for field in targets["fields"]]
+    assert keys == ["target", "predictors", "units", "better", "smallest_difference",
+                    "spread_by", "notes"]
+    assert run_file.ALLOWED_VALUES["better"] == ["higher", "lower"]
+    assert targets["new"] == {"target": "", "predictors": [], "notes": ""}
+
+
+def test_the_columns_panel_has_fields_for_locations_and_the_levels_to_keep() -> None:
+    columns = fields_by_key(panels_by_section()["columns"])
+    assert {"locations", "keep_levels"} <= set(columns)
+    assert list(columns)[-1] == "notes"
+
+
+@pytest.mark.parametrize(("section", "keys"), [
+    ("experiment", ["factors", "planned_shares", "balance_columns", "randomized_by",
+                    "compliance", "three_way", "notes"]),
+    ("forecast", ["date", "measures", "group", "horizon", "notes"]),
+])
+def test_each_new_workflow_s_section_has_its_panel_shown_only_in_its_runs(
+        section: str, keys: list[str]) -> None:
+    assert list(fields_by_key(panels_by_section()[section])) == keys
+    shown = page_data()["sections_of_workflows"]
+    assert [workflow for workflow, sections in shown.items() if section in sections] == [
+        section]

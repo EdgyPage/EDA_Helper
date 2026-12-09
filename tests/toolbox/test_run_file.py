@@ -58,8 +58,8 @@ def a_run_file() -> dict[str, object]:
 # Q57-Q59, v1-14 Q93 and Q96, v1-23 Q45 and Q46, v1-16 Q106, v1-17 Q85 and Q87, v1-20 Q63,
 # v1-21 Q70, Q71 and Q108, v1-31 Q126 and Q127, gap G2.
 SECTIONS = ["workflow", "objective", "inputs", "columns", "split", "suite", "combinations",
-            "effects", "periods", "cleaning_scripts", "quality_rules", "graphs",
-            "compare_with", "proposals", "decisions"]
+            "effects", "periods", "experiment", "forecast", "cleaning_scripts",
+            "quality_rules", "graphs", "compare_with", "proposals", "decisions"]
 # Each section's keys, where it is an object; `notes` wherever a comment would go.
 SECTION_KEYS = {
     "objective": ["question", "targets", "hypotheses", "confidence", "notes"],
@@ -104,7 +104,7 @@ def test_every_section_an_answer_names_has_its_keys_in_order() -> None:
 
 ADDED_DEFAULTS = {
     "objective": {"costs": {}},
-    "columns": {"features": {}},
+    "columns": {"features": {}, "locations": [], "keep_levels": {}},
     "suite": {"search": "default", "pin": {}, "budget": None, "fit_weights": None,
               "interactions": 10, "coverage": 0.9},
     "effects": {"what_if": []},
@@ -459,6 +459,8 @@ def broken_run_file() -> dict[str, object]:
     broken["combinations"][0]["operation"] = "quotient"
     broken["effects"]["keyless_lag_days"] = -1
     broken["periods"]["grain"] = "month"
+    broken["experiment"] = {**broken["experiment"], "factors": "staff"}
+    broken["forecast"] = {**broken["forecast"], "horizon": 13.5}
     broken["cleaning_scripts"] = ["fix_orders.py"]
     broken["quality_rules"] = [{"rule": "end_date >= start_date", "if_failing": "drop",
                                 "notes": ""}]
@@ -479,7 +481,7 @@ def test_the_check_names_every_invalid_section() -> None:
 def test_each_reason_is_a_plain_sentence_that_says_what_to_write() -> None:
     problems = run_file.problems_in_run_file(broken_run_file())
     assert problems[0] == ('workflow: "explor" isn\'t one of "prepare", "explore", "effects", '
-                           '"periods" or "describe".')
+                           '"periods", "describe", "experiment" or "forecast".')
     assert ('objective.targets item 1.predictors: "revenue" is offered as a Predictor of '
             "itself; take it out of its own list.") in problems
     assert ('inputs.clean_datasets: "clean-orders-latest" doesn\'t name an exact version; '
@@ -508,7 +510,8 @@ def test_a_run_file_holds_column_names_and_roles_never_rows_of_data() -> None:
     problems = run_file.problems_in_run_file(written)
     assert problems == [
         'columns: "rows" isn\'t part of it; it holds only "grouping_columns", '
-        '"period_columns", "kinds", "fills", "features" and "notes".']
+        '"period_columns", "kinds", "fills", "features", "locations", "keep_levels" and '
+        '"notes".']
     del written["columns"]["rows"]
     assert run_file.problems_in_run_file(written) == [
         'columns.kinds item 1: "examples" isn\'t part of it; it holds only "column" and '
@@ -1559,3 +1562,406 @@ def test_a_planted_run_file_shows_every_refusal_at_once() -> None:
     assert [problem.split(":", 1)[0] for problem in problems] == [
         "suite.settings.lasso", "suite.settings.knn.k",
         "suite.settings.gradient_boosting.iterations"]
+
+
+# --- The 0.4 keys ---------------------------------------------------------------------------
+# Every 0.4 key's shape, default and check, drafted for the user to check once (0.4's gaps G3
+# to G6): a time-to-event Target written `{"start", "end"}` (with an optional `censor_date`)
+# or `{"duration", "event"}`, read by its shape; each Target's optional `better`,
+# `smallest_difference` and `spread_by`; the `experiment` and `forecast` sections, each read
+# only in its own Workflow's runs; `columns.locations` and `columns.keep_levels`; the text and
+# location feature settings; and `suite.add`'s `capability:<column>:<LSL>:<USL>[:<target>]`.
+# Refused only for an unknown name, a wrong type or a shape that can't be read; anything else
+# warns.
+
+NEW_WORKFLOWS = ["experiment", "forecast"]
+EXPERIMENT_DEFAULTS = {"factors": [], "planned_shares": None, "balance_columns": [],
+                       "randomized_by": None, "compliance": None, "three_way": [],
+                       "notes": ""}
+FORECAST_DEFAULTS = {"date": None, "measures": [], "group": None, "horizon": 13, "notes": ""}
+NEW_COLUMNS_DEFAULTS = {"locations": [], "keep_levels": {}}
+NEW_TARGET_KEYS = ["better", "smallest_difference", "spread_by"]
+
+
+def a_run_of(workflow: str) -> dict[str, object]:
+    """`a_run_file` as a run of `workflow`, with no declared hypothesis."""
+    written = a_run_file()
+    written["workflow"] = workflow
+    written["objective"]["hypotheses"] = []
+    return written
+
+
+def problems_naming(written: dict[str, object], *words: str) -> list[str]:
+    """The problems of `written` that hold every one of `words`."""
+    return [problem for problem in run_file.problems_in_run_file(written)
+            if all(word in problem for word in words)]
+
+
+def warnings_naming(written: dict[str, object], *words: str) -> list[str]:
+    """The warnings of `written` that hold every one of `words`."""
+    return [warning for warning in run_file.warnings_in_run_file(written)
+            if all(word in warning for word in words)]
+
+
+def test_experiment_and_forecast_are_workflows_with_a_valid_starting_run_file() -> None:
+    assert run_file.WORKFLOWS == ("prepare", "explore", "effects", "periods", "describe",
+                                  "experiment", "forecast")
+    for workflow in NEW_WORKFLOWS:
+        starting = run_file.starting_run_file(workflow)
+        assert starting["workflow"] == workflow
+        assert run_file.problems_in_run_file(starting) == []
+        assert run_file.warnings_in_run_file(starting) == []
+
+
+def test_the_experiment_and_forecast_sections_start_at_their_defaults_after_periods() -> None:
+    starting = run_file.starting_run_file("explore")
+    sections = list(starting)
+    assert sections[sections.index("periods") + 1:sections.index("periods") + 3] == [
+        "experiment", "forecast"]
+    assert starting["experiment"] == EXPERIMENT_DEFAULTS
+    assert list(starting["experiment"]) == list(EXPERIMENT_DEFAULTS)
+    assert starting["forecast"] == FORECAST_DEFAULTS
+    assert list(starting["forecast"]) == list(FORECAST_DEFAULTS)
+    assert {key: starting["columns"][key] for key in NEW_COLUMNS_DEFAULTS} == (
+        NEW_COLUMNS_DEFAULTS)
+    assert list(starting["columns"])[-1] == "notes"
+
+
+@pytest.mark.parametrize("workflow", WORKFLOWS + NEW_WORKFLOWS)
+def test_a_run_file_written_before_0_4_reads_with_the_0_4_defaults(
+        workflow: str, tmp_path: Path) -> None:
+    starting = run_file.starting_run_file(workflow)
+    earlier = json.loads(json.dumps(starting))
+    del earlier["experiment"], earlier["forecast"]
+    for key in NEW_COLUMNS_DEFAULTS:
+        del earlier["columns"][key]
+    assert run_file.problems_in_run_file(earlier) == []
+    path = tmp_path / "run.json"
+    path.write_text(json.dumps(earlier), encoding="utf-8")
+    read = run_file.read_run_file(path)
+    assert read["experiment"] == EXPERIMENT_DEFAULTS
+    assert read["forecast"] == FORECAST_DEFAULTS
+    assert list(read) == list(starting)
+    assert run_file.hash_of(earlier) == run_file.hash_of(starting)
+
+
+@pytest.mark.parametrize(("section", "value", "workflow"), [
+    ("experiment", {**EXPERIMENT_DEFAULTS, "factors": ["staff"]}, "experiment"),
+    ("forecast", {**FORECAST_DEFAULTS, "date": "order_date",
+                  "measures": [{"measure": "revenue", "how": "sum"}]}, "forecast"),
+])
+def test_each_new_workflow_s_section_is_read_only_in_its_runs(
+        section: str, value: dict[str, object], workflow: str) -> None:
+    own = a_run_of(workflow)
+    own[section] = value
+    assert run_file.problems_in_run_file(own) == []
+    assert run_file.READ_IN[section] == [workflow]
+    for other in ("explore", "effects", "describe"):
+        elsewhere = a_run_of(other)
+        elsewhere[section] = value
+        assert problems_naming(elsewhere, f"{section}:", f'"{workflow}"'), other
+
+
+def test_a_filled_experiment_section_is_valid() -> None:
+    written = a_run_of("experiment")
+    written["experiment"] = {
+        "factors": ["staff", "site"], "planned_shares": {"north": 0.5, "south": 0.5},
+        "balance_columns": ["orders"], "randomized_by": "site", "compliance": "treated",
+        "three_way": [["staff", "site", "orders"]], "notes": ""}
+    assert run_file.problems_in_run_file(written) == []
+    assert run_file.warnings_in_run_file(written) == []
+
+
+def test_a_filled_forecast_section_is_valid() -> None:
+    written = a_run_of("forecast")
+    written["forecast"] = {"date": "order_date",
+                           "measures": [{"measure": "revenue", "how": "sum"},
+                                        {"measure": "orders", "how": "mean"},
+                                        {"measure": "orders", "how": "count"}],
+                           "group": "site", "horizon": 26, "notes": ""}
+    assert run_file.problems_in_run_file(written) == []
+    assert run_file.warnings_in_run_file(written) == []
+
+
+@pytest.mark.parametrize(("section", "key", "value", "label", "allowed"), [
+    ("experiment", "factors", "staff", "experiment.factors", "list"),
+    ("experiment", "planned_shares", ["north", 0.5], "experiment.planned_shares", "number"),
+    ("experiment", "planned_shares", {"north": "half"}, "experiment.planned_shares", "number"),
+    ("experiment", "balance_columns", [7], "experiment.balance_columns", "column"),
+    ("experiment", "randomized_by", 7, "experiment.randomized_by", "column"),
+    ("experiment", "compliance", ["treated"], "experiment.compliance", "column"),
+    ("experiment", "three_way", ["staff", "site", "orders"], "experiment.three_way", "list"),
+    ("forecast", "date", 7, "forecast.date", "column"),
+    ("forecast", "measures", "revenue", "forecast.measures", "list"),
+    ("forecast", "measures", [{"measure": "revenue", "how": "total"}],
+     "forecast.measures item 1.how", '"count"'),
+    ("forecast", "measures", [{"how": "sum"}], "forecast.measures item 1", "measure"),
+    ("forecast", "group", ["site"], "forecast.group", "column"),
+    ("forecast", "horizon", 13.5, "forecast.horizon", "whole number"),
+    ("forecast", "horizon", "13 weeks", "forecast.horizon", "whole number"),
+])
+def test_a_new_workflow_s_key_of_the_wrong_type_is_named_with_what_it_accepts(
+        section: str, key: str, value: object, label: str, allowed: str) -> None:
+    written = a_run_of(section)
+    written[section][key] = value
+    assert problems_naming(written, label, allowed), run_file.problems_in_run_file(written)
+
+
+def test_planned_shares_that_don_t_add_to_one_warn_and_still_run() -> None:
+    written = a_run_of("experiment")
+    written["experiment"]["factors"] = ["site"]
+    written["experiment"]["planned_shares"] = {"north": 0.5, "south": 0.4}
+    assert run_file.problems_in_run_file(written) == []
+    assert warnings_naming(written, "experiment.planned_shares")
+
+
+@pytest.mark.parametrize("horizon", [2, 60])
+def test_a_forecast_horizon_outside_4_to_52_weeks_warns_and_still_runs(horizon: int) -> None:
+    written = a_run_of("forecast")
+    written["forecast"]["horizon"] = horizon
+    assert run_file.problems_in_run_file(written) == []
+    assert warnings_naming(written, "forecast.horizon", "4", "52")
+
+
+# A time-to-event Target, read by its shape (0.4's gap G3, D39 Q17).
+
+@pytest.mark.parametrize("target", [
+    {"start": "signup_date", "end": "churn_date"},
+    {"start": "signup_date", "end": "churn_date", "censor_date": "2026-06-30"},
+    {"duration": "days_open", "event": "churned"},
+])
+def test_a_time_to_event_target_is_read_by_its_shape(target: dict[str, str]) -> None:
+    written = a_run_of("explore")
+    written["objective"]["targets"] = [{"target": target, "predictors": ["site"],
+                                        "notes": ""}]
+    assert run_file.problems_in_run_file(written) == []
+
+
+@pytest.mark.parametrize("target", [
+    {"start": "signup_date"},
+    {"duration": "days_open"},
+    {"start": "signup_date", "event": "churned"},
+    {"start": "signup_date", "end": "churn_date", "kind": "time_to_event"},
+    {"duration": "days_open", "event": "churned", "censor_date": "2026-06-30"},
+    {},
+    {"start": 7, "end": "churn_date"},
+])
+def test_a_target_object_of_neither_shape_is_refused_naming_both(
+        target: dict[str, object]) -> None:
+    written = a_run_of("explore")
+    written["objective"]["targets"] = [{"target": target, "predictors": ["site"],
+                                        "notes": ""}]
+    assert problems_naming(written, "objective.targets item 1", '"start"', '"end"',
+                           '"duration"', '"event"'), run_file.problems_in_run_file(written)
+
+
+@pytest.mark.parametrize("censor_date", ["June 2026", "2026-6-30", 20260630, None])
+def test_a_censor_date_that_isn_t_a_date_is_refused(censor_date: object) -> None:
+    written = a_run_of("explore")
+    target = {"start": "signup_date", "end": "churn_date", "censor_date": "2026-06-30"}
+    written["objective"]["targets"] = [{"target": target, "predictors": ["site"], "notes": ""}]
+    assert run_file.problems_in_run_file(written) == []
+    target["censor_date"] = censor_date
+    [problem] = run_file.problems_in_run_file(written)
+    assert "objective.targets item 1" in problem and "censor_date" in problem
+
+
+def test_a_time_to_event_target_is_written_in_its_shape_s_order(tmp_path: Path) -> None:
+    written = a_run_of("explore")
+    written["objective"]["targets"] = [
+        {"target": {"censor_date": "2026-06-30", "end": "churn_date", "start": "signup_date"},
+         "predictors": ["site"], "notes": ""},
+        {"target": {"event": "churned", "duration": "days_open"}, "predictors": ["site"],
+         "notes": ""}]
+    path = tmp_path / "run.json"
+    run_file.write_run_file(written, path)
+    targets = run_file.read_run_file(path)["objective"]["targets"]
+    assert [list(target["target"]) for target in targets] == [
+        ["start", "end", "censor_date"], ["duration", "event"]]
+
+
+# Each Target's optional `better`, `smallest_difference` and `spread_by` (D48, D36 Q6, G4).
+
+def test_a_target_may_name_better_smallest_difference_and_spread_by() -> None:
+    written = a_run_of("explore")
+    written["objective"]["targets"][0].update(
+        {"better": "higher", "smallest_difference": 250, "spread_by": "site"})
+    written["objective"]["targets"].append({"target": "late_rate", "predictors": ["site"],
+                                            "better": "lower", "smallest_difference": 0.02,
+                                            "notes": ""})
+    assert run_file.problems_in_run_file(written) == []
+    assert set(NEW_TARGET_KEYS) <= set(run_file.OPTIONAL_TARGET_KEYS)
+
+
+def test_a_target_s_new_keys_are_written_in_order_and_left_out_when_unset(
+        tmp_path: Path) -> None:
+    written = a_run_of("explore")
+    written["objective"]["targets"] = [
+        {"notes": "", "spread_by": "site", "smallest_difference": 250, "better": "higher",
+         "units": "dollars", "predictors": ["site"], "target": "revenue"},
+        {"target": "orders", "predictors": ["site"], "notes": ""}]
+    path = tmp_path / "run.json"
+    run_file.write_run_file(written, path)
+    targets = run_file.read_run_file(path)["objective"]["targets"]
+    assert [list(target) for target in targets] == [
+        ["target", "predictors", "units", "better", "smallest_difference", "spread_by",
+         "notes"],
+        ["target", "predictors", "notes"]]
+
+
+@pytest.mark.parametrize(("key", "value", "allowed"), [
+    ("better", "up", '"higher"'),
+    ("better", "up", '"lower"'),
+    ("better", None, '"higher"'),
+    ("smallest_difference", "0.5 days", "number"),
+    ("smallest_difference", True, "number"),
+    ("spread_by", 7, "column"),
+    ("spread_by", ["site"], "column"),
+])
+def test_a_target_s_new_key_of_the_wrong_type_is_refused_with_what_it_accepts(
+        key: str, value: object, allowed: str) -> None:
+    written = a_run_of("explore")
+    written["objective"]["targets"][0][key] = value
+    assert problems_naming(written, f"objective.targets item 1.{key}", allowed), (
+        run_file.problems_in_run_file(written))
+
+
+@pytest.mark.parametrize("value", [0, -3])
+def test_a_smallest_difference_of_zero_or_less_warns_and_still_runs(value: int) -> None:
+    written = a_run_of("explore")
+    written["objective"]["targets"][0]["smallest_difference"] = value
+    assert run_file.problems_in_run_file(written) == []
+    assert warnings_naming(written, "objective.targets item 1.smallest_difference")
+
+
+# Locations, the levels to keep, and the text and location feature settings (D41 Q23, D48,
+# D40 Q21, D41 Q24).
+
+def test_columns_pair_each_location_s_latitude_and_longitude() -> None:
+    written = a_run_of("explore")
+    written["columns"]["locations"] = [
+        {"name": "store", "lat": "store_lat", "lon": "store_lon"},
+        {"name": "home", "lat": "home_lat", "lon": "home_lon"}]
+    assert run_file.problems_in_run_file(written) == []
+
+
+@pytest.mark.parametrize(("locations", "label", "allowed"), [
+    ({"name": "store", "lat": "store_lat", "lon": "store_lon"}, "columns.locations", "list"),
+    ([{"name": "store", "lat": "store_lat"}], "columns.locations item 1", '"lon"'),
+    ([{"name": "store", "lat": "store_lat", "lon": 7}], "columns.locations item 1.lon",
+     "column"),
+    ([{"name": "store", "lat": "store_lat", "lon": "store_lon", "zoom": 3}],
+     "columns.locations item 1", "zoom"),
+])
+def test_a_location_of_the_wrong_shape_is_refused_with_what_it_accepts(
+        locations: object, label: str, allowed: str) -> None:
+    written = a_run_of("explore")
+    written["columns"]["locations"] = locations
+    assert problems_naming(written, label, allowed), run_file.problems_in_run_file(written)
+
+
+def test_two_locations_of_one_name_warn() -> None:
+    written = a_run_of("explore")
+    store = {"name": "store", "lat": "store_lat", "lon": "store_lon"}
+    written["columns"]["locations"] = [store, {**store, "lat": "home_lat", "lon": "home_lon"}]
+    assert run_file.problems_in_run_file(written) == []
+    assert warnings_naming(written, "columns.locations", '"store"')
+
+
+def test_the_levels_to_keep_are_listed_by_column() -> None:
+    written = a_run_of("explore")
+    written["columns"]["keep_levels"] = {"site": ["north", "south"]}
+    assert run_file.problems_in_run_file(written) == []
+    for wrong in (["north"], {"site": "north"}, {"site": [1, 2]}):
+        written["columns"]["keep_levels"] = wrong
+        assert problems_naming(written, "columns.keep_levels"), wrong
+
+
+def test_more_than_seven_levels_to_keep_warns_that_the_rest_fold_into_other() -> None:
+    written = a_run_of("explore")
+    written["columns"]["keep_levels"] = {"site": [f"site {number}" for number in range(9)]}
+    assert run_file.problems_in_run_file(written) == []
+    assert warnings_naming(written, "columns.keep_levels", "7")
+
+
+def test_explore_accepts_the_text_and_location_feature_settings() -> None:
+    written = a_run_of("explore")
+    written["columns"]["locations"] = [{"name": "store", "lat": "store_lat",
+                                        "lon": "store_lon"}]
+    written["columns"]["features"] = {"terms": 80, "word_pairs": ["comment"],
+                                      "tfidf": ["comment"], "radius_km": 5,
+                                      "location_clusters": {"store": 8}}
+    assert run_file.problems_in_run_file(written) == []
+    assert run_file.warnings_in_run_file(written) == []
+
+
+@pytest.mark.parametrize(("features", "allowed"), [
+    ({"terms": 50.5}, "whole number"),
+    ({"terms": "fifty"}, "whole number"),
+    ({"word_pairs": "comment"}, "list"),
+    ({"tfidf": "comment"}, "list"),
+    ({"radius_km": "5 km"}, "number"),
+    ({"location_clusters": 8}, "store"),
+    ({"location_clusters": {"store": 8.5}}, "whole number"),
+])
+def test_a_text_or_location_setting_of_the_wrong_type_is_refused(
+        features: dict[str, object], allowed: str) -> None:
+    written = a_run_of("explore")
+    written["columns"]["features"] = features
+    assert problems_naming(written, "columns.features", allowed), (
+        run_file.problems_in_run_file(written))
+
+
+@pytest.mark.parametrize(("features", "words"), [
+    ({"terms": 5}, ("terms", "10", "200")),
+    ({"terms": 400}, ("terms", "10", "200")),
+    ({"location_clusters": {"store": 30}}, ("location_clusters", "20")),
+    ({"radius_km": 0}, ("radius_km",)),
+])
+def test_a_text_or_location_setting_out_of_its_range_warns_and_still_runs(
+        features: dict[str, object], words: tuple[str, ...]) -> None:
+    written = a_run_of("explore")
+    written["columns"]["locations"] = [{"name": "store", "lat": "store_lat",
+                                        "lon": "store_lon"}]
+    written["columns"]["features"] = features
+    assert run_file.problems_in_run_file(written) == []
+    assert warnings_naming(written, "columns.features", *words)
+
+
+def test_clusters_named_for_a_location_the_run_file_doesn_t_pair_warn() -> None:
+    written = a_run_of("explore")
+    written["columns"]["features"] = {"location_clusters": {"store": 8}}
+    assert run_file.problems_in_run_file(written) == []
+    assert warnings_naming(written, "location_clusters", '"store"', "columns.locations")
+
+
+# `suite.add`'s capability name (D35 Q1).
+
+def test_suite_add_names_a_capability_with_either_limit_empty_and_an_optional_target() -> None:
+    written = a_run_of("explore")
+    written["suite"]["add"] = ["capability:width:9.5:10.5", "capability:width:9.5:10.5:10",
+                               "capability:delivery_days::5", "capability:yield:0.9:",
+                               "capability:delivery_days::5:2"]
+    assert run_file.problems_in_run_file(written) == []
+    assert "capability" in run_file.SUITE_ADD_ARGUMENTS
+
+
+@pytest.mark.parametrize("name", [
+    "capability", "capability:", "capability:width", "capability:width:9.5",
+    "capability:width::", "capability:width:low:10.5", "capability:width:9.5:high",
+    "capability:width:9.5:10.5:middle", "capability:width:9.5:10.5:10:11",
+    "capability::9.5:10.5",
+])
+def test_a_capability_name_that_can_t_be_read_is_refused_with_its_form(name: str) -> None:
+    written = a_run_of("explore")
+    written["suite"]["add"] = [name]
+    [problem] = run_file.problems_in_run_file(written)
+    assert all(word in problem for word in ("suite.add", name,
+                                            "capability:<column>:<LSL>:<USL>[:<target>]"))
+
+
+def test_a_lower_limit_above_the_upper_warns_and_still_runs() -> None:
+    written = a_run_of("explore")
+    written["suite"]["add"] = ["capability:width:10.5:9.5"]
+    assert run_file.problems_in_run_file(written) == []
+    assert warnings_naming(written, "suite.add", "capability:width:10.5:9.5")

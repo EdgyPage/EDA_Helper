@@ -36,7 +36,7 @@ from eda_helper.text import number_text
 
 import scaling
 from test_run_summary import recorded_lines, stated_work_not_counted
-from test_steps_explore import edit_run_file, fewer_resamples, printed_by, prepared_study
+from test_steps_explore import edit_run_file, fewer_resamples, prepared_example, printed_by
 
 # The columns described, or the measures among them, filled in as 0 in a line's big O.
 COLUMNS_DESCRIBED_AS_0 = re.compile(r"(?<![A-Za-z_])p(_m)? = 0(?![\d.,])")
@@ -92,7 +92,7 @@ def stub_describe_report(results: list[dict[str, StepResult]]) -> Iterator[None]
 
 @pytest.fixture(scope="module")
 def described(tmp_path_factory: pytest.TempPathFactory) -> Described:
-    folder = prepared_study(tmp_path_factory.mktemp("example") / "study")
+    folder = prepared_example(tmp_path_factory, tmp_path_factory.mktemp("example") / "study")
     started = []
     printed_by(lambda: started.append(eh.open_study(folder).new_run("describe", "first-look")))
     run_folder = folder / "run-describe-first-look-1"

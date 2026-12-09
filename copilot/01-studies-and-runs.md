@@ -10,13 +10,13 @@ and write a Clean dataset out as a CSV file. Load this file alone, in a new chat
 
 - **Toolbox**: the folder `eda_helper/`, imported as `import eda_helper as eh`.
 - **Study**: the folder for one business problem, holding its data and every run.
-- **Raw data**: the data as it left the database, in the Study's `raw/` folder.
+- **Raw data**: the data as it left the database, in `raw/`.
 - **Workflow**: an ordered list of steps to one end goal: `"prepare"`, `"explore"`,
   `"effects"`, `"periods"` or `"describe"`. A **run** is one run of a Workflow, in a folder
   of its own.
 - **Run file**: `run.json` in a run's folder, which says what the run reads and does.
-- **Workflow notebook**: the Jupyter notebook in a run's folder that the run is run from.
-- **Dashboard**: a page, opened in a browser, that edits a Run file.
+- **Workflow notebook**: the Jupyter notebook in a run's folder that runs it.
+- **Dashboard**: a browser page that edits a Run file.
 - **Proposal**: a change the Toolbox offers, with its evidence; a **Decision** answers it.
 - **Clean dataset**: the typed data a prepare run writes.
 
@@ -67,9 +67,9 @@ and write a Clean dataset out as a CSV file. Load this file alone, in a new chat
   If Python says there is no module named `eda_helper`, move the notebook into that folder.
 - **R2** Write each folder as a path from the notebook's folder, with forward slashes:
   `"q3-review"`, or `"studies/q3-review"` for a Study in a subfolder (R6).
-- **R3** `workflow` is exactly `"prepare"`, `"explore"`, `"effects"`, `"periods"` or
-  `"describe"`. `name` is the person's own: lowercase letters, digits and hyphens, ending in a letter, or in digits
-  after letters (`"first-look"`, `"2025-review"`; `"review-2025"` is refused).
+- **R3** `workflow` is exactly `"prepare"`, `"explore"`, `"effects"`, `"periods"`,
+  `"describe"`, `"experiment"` or `"forecast"`. `name` is the person's own: lowercase
+  letters, digits and hyphens, ending in a letter, or in digits after letters (`"first-look"`, `"2025-review"`; `"review-2025"` is refused).
 - **R4** `study.new_run` always starts a new run: a second `new_run("explore", "first-look")`
   makes `run-explore-first-look-2/`. To come back, `study.open_run("first-look")` opens the
   latest of that name. If runs of two Workflows share the name, or for an earlier run, give

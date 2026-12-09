@@ -416,7 +416,8 @@ def _replay_model_columns(study_folder: Path, profile: dict[str, object],
         replay = _replayed_interactions(columns, plain, named)
         missing = set(setup["interaction_names"]).difference(replay.columns)
         if missing:
-            refuse("The fitted interactions could not be rebuilt. " + " ".join(replay.warnings))
+            refuse(" ".join(["The fitted interactions could not be rebuilt.",
+                             *replay.warnings]))
         columns.update(replay.columns)
     return columns
 

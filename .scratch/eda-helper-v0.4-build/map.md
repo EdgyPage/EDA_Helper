@@ -184,7 +184,8 @@ the merges into dev both stop paying past five.
 - **Stage 4**: 11 each 0.4 method's stated cost, and the cox row; 12 capability and Pareto
   charts; 13 the detectable difference in Reports; 14 text in prepare and explore; 15 experiment
   designs and checks; 17 the best level across explore's Segments; 18 charts of time and place;
-  22 the best level in effects.
+  22 the best level in effects; 36 interaction fits for the top models (the user's
+  2026-12-09 decision; after 03 and 0.3's 38).
 - **Stage 5**: 16 describe's capability, Pareto and top terms; 19 capability in explore; 20
   experiment charts; 21 time to event in explore's grid and Segments; 23 the forecast Workflow;
   24 location in prepare and explore.

@@ -150,9 +150,10 @@ LIBRARIES = ("numpy", "pandas", "scipy", "statsmodels", "sklearn", "pyarrow", "m
 TOOLBOX = ("eda_helper",)
 USER_COPIED = ("copilot",)
 # Folders never read: the tracker's notes, and what tools and Pythons leave behind, the dev
-# virtual environment's installed libraries among them.
+# virtual environment's installed libraries among them, and `Prototype/`, the git-ignored
+# demo Studies made from the example data, which hold a run's generated files.
 NOT_READ = frozenset({".git", ".scratch", "__pycache__", ".pytest_cache", ".ruff_cache",
-                      ".mypy_cache", ".venv", "node_modules"})
+                      ".mypy_cache", ".venv", "node_modules", "Prototype"})
 # A `.pyw` is a Python file that Windows runs without a console, and imports like a `.py`.
 PYTHON_FILES = (".py", ".pyw")
 PAGE_FILES = (".html", ".htm", ".js", ".mjs")

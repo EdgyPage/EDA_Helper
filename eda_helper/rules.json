@@ -10,6 +10,8 @@
    "combinations",
    "effects",
    "periods",
+   "experiment",
+   "forecast",
    "cleaning_scripts",
    "quality_rules",
    "graphs",
@@ -40,6 +42,8 @@
     "kinds",
     "fills",
     "features",
+    "locations",
+    "keep_levels",
     "notes"
    ],
    "split": [
@@ -91,6 +95,22 @@
    "periods": [
     "grain",
     "notes"
+   ],
+   "experiment": [
+    "factors",
+    "planned_shares",
+    "balance_columns",
+    "randomized_by",
+    "compliance",
+    "three_way",
+    "notes"
+   ],
+   "forecast": [
+    "date",
+    "measures",
+    "group",
+    "horizon",
+    "notes"
    ]
   },
   "keys": {
@@ -105,10 +125,16 @@
     "target",
     "predictors",
     "units",
+    "better",
+    "smallest_difference",
+    "spread_by",
     "notes"
    ],
    "optional_target": [
-    "units"
+    "units",
+    "better",
+    "smallest_difference",
+    "spread_by"
    ],
    "hypothesis": [
     "target",
@@ -176,7 +202,12 @@
    "features": [
     "date_pairs",
     "holidays",
-    "lags"
+    "lags",
+    "terms",
+    "word_pairs",
+    "tfidf",
+    "radius_km",
+    "location_clusters"
    ],
    "what_if": [
     "node",
@@ -186,6 +217,24 @@
     "rule",
     "if_failing",
     "notes"
+   ],
+   "start_end": [
+    "start",
+    "end",
+    "censor_date"
+   ],
+   "duration_event": [
+    "duration",
+    "event"
+   ],
+   "location": [
+    "name",
+    "lat",
+    "lon"
+   ],
+   "forecast_measure": [
+    "measure",
+    "how"
    ]
   },
   "allowed_values": {
@@ -194,7 +243,9 @@
     "explore",
     "effects",
     "periods",
-    "describe"
+    "describe",
+    "experiment",
+    "forecast"
    ],
    "split_methods": [
     "auto",
@@ -365,6 +416,16 @@
       "second"
      ],
      "option": "interaction"
+    },
+    "capability": {
+     "columns": [
+      "column"
+     ],
+     "limits": [
+      "LSL",
+      "USL"
+     ],
+     "optional_number": "target"
     }
    },
    "if_failing": [
@@ -403,6 +464,15 @@
     "energy_based_models",
     "hidden_markov_models",
     "markov_random_fields"
+   ],
+   "better": [
+    "higher",
+    "lower"
+   ],
+   "forecast_how": [
+    "sum",
+    "mean",
+    "count"
    ]
   },
   "largest_whole_number": 9007199254740991,
@@ -420,7 +490,10 @@
    "effects.follow_up_days": 1,
    "effects.keyless_lag_days": 0,
    "suite.leaderboard": 1,
-   "suite.winner_min_distinct": 1
+   "suite.winner_min_distinct": 1,
+   "forecast.horizon": 1,
+   "columns.features.terms": 1,
+   "columns.features.location_clusters": 1
   },
   "ranges": {
    "suite.interactions": [
@@ -454,6 +527,18 @@
    "suite.winner_min_distinct": [
     1,
     100
+   ],
+   "forecast.horizon": [
+    4,
+    52
+   ],
+   "columns.features.terms": [
+    10,
+    200
+   ],
+   "columns.features.location_clusters": [
+    2,
+    20
    ]
   },
   "most_graphs": 50,
@@ -472,7 +557,23 @@
    "sections": {
     "quality_rules": [],
     "graphs": [],
-    "compare_with": null
+    "compare_with": null,
+    "experiment": {
+     "factors": [],
+     "planned_shares": null,
+     "balance_columns": [],
+     "randomized_by": null,
+     "compliance": null,
+     "three_way": [],
+     "notes": ""
+    },
+    "forecast": {
+     "date": null,
+     "measures": [],
+     "group": null,
+     "horizon": 13,
+     "notes": ""
+    }
    },
    "section_keys": {
     "objective": {
@@ -481,7 +582,9 @@
     },
     "columns": {
      "fills": {},
-     "features": {}
+     "features": {},
+     "locations": [],
+     "keep_levels": {}
     },
     "suite": {
      "only": null,
@@ -533,6 +636,12 @@
     "effects",
     "periods",
     "describe"
+   ],
+   "experiment": [
+    "experiment"
+   ],
+   "forecast": [
+    "forecast"
    ]
   },
   "version_names": {
@@ -573,7 +682,13 @@
    "suite.only": "[\"ols\", \"gradient_boosting\"]",
    "graphs": "[{\"kind\": \"box\", \"y\": \"delivery_days\", \"x\": \"site\", \"group\": null, \"parts\": [\"training\", \"validation\"], \"table\": null}]",
    "graphs.parts": "[\"training\", \"validation\"]",
-   "quality_rules": "[{\"rule\": \"end_date >= start_date\", \"if_failing\": \"leave_out\", \"notes\": \"\"}]"
+   "quality_rules": "[{\"rule\": \"end_date >= start_date\", \"if_failing\": \"leave_out\", \"notes\": \"\"}]",
+   "columns.locations": "[{\"name\": \"store\", \"lat\": \"store_lat\", \"lon\": \"store_lon\"}]",
+   "columns.features.word_pairs": "[\"comment\"]",
+   "columns.features.tfidf": "[\"comment\"]",
+   "experiment.factors": "[\"staff\", \"site\"]",
+   "experiment.balance_columns": "[\"orders\"]",
+   "forecast.measures": "[{\"measure\": \"revenue\", \"how\": \"sum\"}]"
   },
   "sentences": {
    "budget_minutes": "suite.budget: use a positive number of minutes. In the Dashboard, type 90 minutes or clear the field for the default. In JSON, write \"90 minutes\" or use null for the default. Found {value}.",
@@ -686,8 +801,25 @@
    "past_most_graphs": "graphs: {count} Graph requests, past the {most} a Report draws; the run draws the first {most} and lists the rest by name.",
    "compare_with": "compare_with: needs the folder name of an earlier run in this Study, such as \"run-explore-orders-1\", or null to compare with none, not {value}.",
    "quality_rule": "{label}.rule: needs the rule in quotes, comparing columns or numbers, such as \"end_date >= start_date\" or \"0 <= discount <= 1\".",
-   "only_in": "{label}: only {workflows} runs read it, so leave it {empty} in this {workflow} run's Run file."
-  }
+   "only_in": "{label}: only {workflows} runs read it, so leave it {empty} in this {workflow} run's Run file.",
+   "column_name": "{label}: needs a column name in quotes, not {value}.",
+   "time_to_event": "{label}.target: a time-to-event Target is an object of two columns, each a column name in quotes: either {{\"start\": ..., \"end\": ...}}, the dates it starts and ends, with an optional \"censor_date\" when follow-up stops, or {{\"duration\": ..., \"event\": ...}}, how long until the event and whether it happened. Found {value}.",
+   "censor_date": "{label}.target.censor_date: needs the day follow-up stops, such as \"2026-06-30\", not {value}.",
+   "smallest_difference_at_most_zero": "{label}.smallest_difference: {value} is 0 or less, so any difference at all counts as one that matters. The run uses it as written.",
+   "planned_shares": "experiment.planned_shares: needs null, or an object of each group with the share of Units planned for it, each a number, such as {{\"north\": 0.5, \"south\": 0.5}}, not {value}.",
+   "planned_shares_sum": "experiment.planned_shares: the planned shares don't add to 1. The run checks each group's share against them as written.",
+   "three_way": "experiment.three_way: needs a list of three-way interactions, each a list of three column names, such as [[\"staff\", \"site\", \"orders\"]], not {value}.",
+   "setting_outside": "{label}: {value} is outside {low} to {high}, the range it is made for. The run uses it as written.",
+   "radius_at_most_zero": "columns.features.radius_km: {value} is 0 or less, so no other row is near enough to count. The run uses it as written.",
+   "location_clusters": "columns.features.location_clusters: needs an object of locations from columns.locations, each with its number of clusters, such as {{\"store\": 8}}, not {value}.",
+   "clusters_location": "columns.features.location_clusters: \"{name}\" isn't a location named in columns.locations, so the run makes no clusters for it.",
+   "location_twice": "columns.locations: \"{name}\" names more than one location; the run reads the first.",
+   "keep_levels": "{label}: needs an object of columns, each with the list of its levels to keep, such as {{\"site\": [\"north\", \"south\"]}}, not {value}.",
+   "keep_levels_most": "columns.keep_levels.{column}: names {count} levels, more than the {most} a comparison keeps; the run keeps the first {most} and folds the rest into \"Other\".",
+   "capability_limits": "suite.add: {name} has its lower limit above its upper limit. The run uses them as written.",
+   "location_name": "{label}.name: needs the location's name in quotes, such as \"store\", not {value}."
+  },
+  "most_kept_levels": 7
  },
  "graph": {
   "version_pattern": "causal-graph-[1-9][0-9]*",
