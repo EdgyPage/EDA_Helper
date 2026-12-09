@@ -444,6 +444,30 @@ def test_a_second_opening_of_the_confirmation_part_is_said_everywhere(
     assert "The Confirmation part was opened once for order_value" in summary
 
 
+@pytest.mark.parametrize("target", TARGETS)
+def test_each_confirmation_part_states_prediction_interval_coverage_per_segment(
+        example: Written, target: str) -> None:
+    coverage = artifact_of(example.inputs,
+                           artifact_id_of("table:confirmation-coverage", target)).data
+    part = part_of(example.text, target, "confirmation")
+    read = shown(part)
+    for segment in set(coverage["segment"]):
+        assert segment in read, segment
+    for row in coverage[coverage["segment"] == "All rows"].itertuples():
+        assert text.percent_text(row.coverage) in read, row.model
+        if math.isfinite(row.lower):
+            low = text.percent_text(row.lower).removesuffix("%")
+            high = text.percent_text(row.upper).removesuffix("%")
+            assert f"{low} to {high}" in read, row.model
+    # These are prediction intervals, not a coefficient's confidence interval: the headers
+    # say so, and the configured share is named as the coverage target.
+    assert re.search(r"<(th|h4)\b[^>]*>(?:(?!</\1>).)*prediction (interval|set)", part,
+                     re.IGNORECASE | re.DOTALL)
+    assert re.search(r"not (a|the) [a-z' ]*confidence interval", read)
+    assert "coverage target" in read
+    assert "Validation" in read and "new rows" in read
+
+
 def test_each_declared_direction_shows_its_one_sided_claim_warning_or_other_way(
         example: Written) -> None:
     order_value = shown(section_of(example.text, report.target_anchor_of("order_value")))
