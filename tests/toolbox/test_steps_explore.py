@@ -1147,8 +1147,9 @@ def test_each_quantile_model_is_fitted_once_by_the_models_step_and_only_predicte
         # and with the accepted interactions.
         assert sorted(quantiles) == [0.5, 0.5, 0.5, 0.9, 0.9, 0.9]
         quantiles.clear()
-        later = {step: getattr(steps_explore, step)(inputs)
-                 for step in ("segments_and_leads", "confirmation")}
+        later = {step.__name__: step(inputs)
+                 for step in (steps_explore_segments.segments_and_leads,
+                              steps_explore_confirmation.confirmation)}
     assert quantiles == []
     for step, result in later.items():
         check_same_artifacts(result.artifacts, explored.results[step].artifacts)
