@@ -11,6 +11,7 @@ import re
 import tracemalloc
 from collections.abc import Callable
 from functools import cache
+from types import ModuleType
 
 import numpy as np
 import pandas as pd
@@ -1015,3 +1016,58 @@ def test_row_group_contrast_names_a_tiny_numeric_cut() -> None:
 
     assert description.iloc[0]["description"] == (
         "price above about 0.0005 in 100.0% of the group, against 0.0% of the other rows.")
+
+
+# --- The three Segment readings: the detectable difference, the best level, time to event ---
+
+
+def _reading_modules() -> list[ModuleType]:
+    from eda_helper import segments_best_level, segments_detectable, segments_survival
+    return [segments_detectable, segments_best_level, segments_survival]
+
+
+def _small_segment_table() -> pd.DataFrame:
+    actual = np.r_[np.zeros(900), np.full(100, 10.0)]
+    units = np.arange(1000) % 100
+    harbour = segments.Segment(name="harbour", kind="naive", columns=["site"],
+                               rows=np.arange(900, 1000))
+    north = segments.Segment(name="north", kind="naive", columns=["site"],
+                             rows=np.arange(0, 300))
+    return segments.segment_table_of([harbour, north], actual, np.zeros(1000), units, None,
+                                     yes_no=False, seed=1, level=0.95)
+
+
+@pytest.mark.parametrize("position", range(3))
+def test_each_segment_reading_gives_columns_row_for_row_with_the_table(position: int) -> None:
+    reading = _reading_modules()[position]
+    table = _small_segment_table()
+    added = reading.columns_of(table)
+    assert isinstance(added, pd.DataFrame)
+    assert added.index.equals(table.index)
+    assert not set(added.columns) & set(table.columns)
+
+
+@pytest.mark.parametrize("position", range(3))
+def test_each_segment_reading_gives_its_report_section_as_lines(position: int) -> None:
+    reading = _reading_modules()[position]
+    lines = reading.report_lines_of(_small_segment_table())
+    assert isinstance(lines, list)
+    assert all(isinstance(line, str) for line in lines)
+
+
+@pytest.mark.parametrize("position", range(3))
+def test_the_segment_table_carries_each_reading_s_columns(
+        position: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    reading = _reading_modules()[position]
+    column = f"planted_{reading.__name__.rsplit('.', 1)[-1]}"
+
+    def planted(table: pd.DataFrame) -> pd.DataFrame:
+        return pd.DataFrame({column: "read " + table["segment"].astype(str)},
+                            index=table.index)
+
+    monkeypatch.setattr(reading, "columns_of", planted)
+    table = _small_segment_table()
+    assert column in table.columns
+    assert (table[column] == "read " + table["segment"]).all()
+    # The reading reads the finished table: the overall row first, then the ranked Segments.
+    assert table["segment"].iloc[0] == "overall"

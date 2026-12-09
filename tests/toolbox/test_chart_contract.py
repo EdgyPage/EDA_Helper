@@ -9,21 +9,33 @@ a Graph request, on synthetic data, and check each SVG with `contract_problems_o
 `report_contract_problems_in` reads a whole Report the same way, and each Workflow's Report
 test runs it on its example run. A planted chart with no Source line, no axis title, or two
 series and no legend fails the check, and `report.add_figure` refuses the first and last.
+
+The contract finds its chart modules by itself: every `charts_*.py` file of the Toolbox, and
+every public function of one that returns a Chart (`chart_function_names_in`, read from the
+file's text). The four held here draw each of their chart functions in the graphs above. Any
+other is held by its own test file, which draws each of its chart functions and checks them
+with `chart_functions_not_drawn` and `contract_problems_of`, so a new chart module joins the
+contract without this file changing.
 """
 
 from __future__ import annotations
 
+import ast
 import dataclasses
+import functools
 import html
 import re
+import sys
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 import pytest
 
 from eda_helper import charts_distributions as charts
-from eda_helper import charts_findings, graph_menu, page, report
+from eda_helper import charts_findings, charts_models, charts_winner, graph_menu, page, report
 from eda_helper.associations import association_matrix
 from eda_helper.cache import histogram_of
 from eda_helper.records import GRAPH_REQUEST, SourceLine, source_line_text
@@ -39,9 +51,11 @@ from test_charts_findings import (
     repaired_calibration,
     segment_table,
     undirected_graph,
+    yes_no_rows,
 )
 from test_charts_models import MODEL, MODEL_GRAPHS
 from test_graph_menu import KINDS, a_request, chart_of_kind
+from test_winner_checks import looked_at, predicted_part
 
 DRAWN_FOR = charts.DrawnFor(run="run-explore-orders-2", datasets=["clean-orders-3"],
                             made_by="distributions", units={"minutes": "minutes"}, level=0.95)
@@ -264,6 +278,55 @@ def test_new_fixed_graphs_have_a_source_line_under_them_and_keep_the_palette(
     assert page.problems_in_page(document) == []
 
 
+# --- The graphs a Report draws only for some runs ---------------------------------------------
+
+
+def _no_values() -> list[charts.Chart]:
+    levels = ["north", "south"]
+    values = np.full(200, np.nan)
+    return [charts.box_plot_chart(values, coded(levels, [100, 95], seed=4), levels, "minutes",
+                                  "site", "graph:box-minutes", drawn_for=DRAWN_FOR)]
+
+
+def _raw_and_transformed() -> list[charts.Chart]:
+    raw = skewed(2_000, seed=26)
+    return [charts.raw_and_transformed_chart(raw, np.log(raw), "minutes", "minutes_log",
+                                             "the log", "graph:minutes-raw-and-log",
+                                             drawn_for=DRAWN_FOR)]
+
+
+def _calibration() -> list[charts.Chart]:
+    actual, chances = yes_no_rows()
+    return [charts_findings.calibration_chart(actual, chances, "late", "graph:calibration",
+                                              drawn_for=DRAWN_FOR)]
+
+
+def _winner() -> list[charts.Chart]:
+    actual = np.arange(40, dtype=float)
+    scored = predicted_part(actual, actual + 1, actual + 2)
+    checks = looked_at(scored, scored, [("Predictor", "low", np.arange(20)),
+                                        ("Period", "January", np.arange(20, 40))],
+                       target_type="numeric")
+    return charts_winner.charts_of(checks, scored, "minutes", target_type="numeric",
+                                   drawn_for=DRAWN_FOR)
+
+
+# Each graph a Report draws only where its run calls for it: a column with no values, a
+# transformed Predictor, a yes/no Target's models, the winning model's checks.
+SOME_RUNS_GRAPHS: dict[str, Callable[[], list[charts.Chart]]] = {
+    "a graph with no values to draw": _no_values,
+    "explore: a transformed Predictor's raw view": _raw_and_transformed,
+    "explore: each model's calibration": _calibration,
+    "explore: the winning model's checks": _winner,
+}
+
+
+@pytest.mark.parametrize("name", SOME_RUNS_GRAPHS)
+def test_every_graph_drawn_for_some_runs_keeps_the_chart_contract(name: str) -> None:
+    for chart in SOME_RUNS_GRAPHS[name]():
+        assert contract_problems_of(chart) == [], chart.artifact.id
+
+
 # --- Every kind of the Graph menu ------------------------------------------------------------
 
 
@@ -440,3 +503,126 @@ def test_a_figure_whose_desc_differs_from_the_line_under_it_fails_the_check() ->
     figure = report.add_figure(_levels(), links())
     planted = figure.replace("<desc>Source: ", "<desc>Source: another run; ", 1)
     assert report_contract_problems_in(planted) != []
+
+
+# --- Every chart module, found by itself ------------------------------------------------------
+
+
+TOOLBOX = Path(charts.__file__).resolve().parent
+TESTS = Path(__file__).resolve().parent
+# The chart modules whose graphs this file draws; every other is held by its own test file.
+HELD_HERE: dict[str, ModuleType] = {
+    "charts_distributions": charts, "charts_findings": charts_findings,
+    "charts_models": charts_models, "charts_winner": charts_winner}
+# What a chart module's own test file calls to hold its charts to the contract.
+HOLDERS = ("chart_functions_not_drawn", "contract_problems_of")
+
+
+def chart_module_names(toolbox: Path = TOOLBOX) -> list[str]:
+    """Every chart module of the Toolbox folder `toolbox`: each `charts_*.py` file, by name."""
+    return sorted(path.stem for path in toolbox.glob("charts_*.py"))
+
+
+def chart_function_names_in(path: Path) -> list[str]:
+    """The public functions the module at `path` defines that return a Chart, or several, read
+    from its text."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return [node.name for node in tree.body
+            if isinstance(node, ast.FunctionDef) and not node.name.startswith("_")
+            and node.returns is not None
+            and re.search(r"\bChart\b", ast.unparse(node.returns))]
+
+
+def chart_functions_not_drawn(module: ModuleType,
+                              graphs: list[Callable[[], object]]) -> list[str]:
+    """The chart functions of the chart module `module` that none of `graphs` draws, however
+    the module calling one imported it: while they draw, each name the Toolbox's modules and
+    the tests' bind to a chart function records the call."""
+    if module.__file__ is None:
+        raise ValueError(f"{module.__name__} has no file to read its chart functions from")
+    functions = {name: getattr(module, name)
+                 for name in chart_function_names_in(Path(module.__file__))}
+    drawn: set[str] = set()
+
+    def recording(name: str, function: Callable[..., object]) -> Callable[..., object]:
+        @functools.wraps(function)
+        def record(*arguments: object, **keywords: object) -> object:
+            drawn.add(name)
+            return function(*arguments, **keywords)
+        return record
+
+    bound = [loaded for key, loaded in list(sys.modules.items())
+             if key.startswith(("eda_helper.", "test_"))]
+    with pytest.MonkeyPatch.context() as patch:
+        for loaded in bound:
+            for attribute, value in list(vars(loaded).items()):
+                for name, function in functions.items():
+                    if value is function:
+                        patch.setattr(loaded, attribute, recording(name, function))
+        for draw in graphs:
+            draw()
+    return sorted(set(functions) - drawn)
+
+
+def modules_not_held(toolbox: Path, tests: Path) -> list[str]:
+    """The chart modules of `toolbox`, other than those held here, with a chart function and no
+    test file in `tests` that holds it to the contract."""
+    missing = []
+    for name in chart_module_names(toolbox):
+        if name in HELD_HERE or not chart_function_names_in(toolbox / f"{name}.py"):
+            continue
+        test_file = tests / f"test_{name}.py"
+        text = test_file.read_text(encoding="utf-8") if test_file.exists() else ""
+        if not all(holder in text for holder in HOLDERS):
+            missing.append(name)
+    return missing
+
+
+def contract_graphs() -> list[Callable[[], object]]:
+    """Every graph this file draws: the fixed graphs, those drawn for some runs and each kind
+    of the Graph menu."""
+    menu = [functools.partial(requested_chart, kind) for kind in MENU_KINDS]
+    return [*FIXED_GRAPHS.values(), *SOME_RUNS_GRAPHS.values(), *menu]
+
+
+def test_the_contract_finds_every_chart_module_by_itself() -> None:
+    found = set(chart_module_names())
+    assert set(HELD_HERE) <= found
+    assert {"charts_quality", "charts_time", "charts_place", "charts_experiment"} <= found
+
+
+def test_a_chart_function_is_a_public_one_that_returns_a_chart(tmp_path: Path) -> None:
+    module = tmp_path / "charts_planted.py"
+    module.write_text(
+        "from __future__ import annotations\n"
+        "def one_chart(x: int) -> Chart:\n    pass\n"
+        "def several_charts() -> list[Chart]:\n    pass\n"
+        "def a_helper() -> str:\n    pass\n"
+        "def _private_chart() -> Chart:\n    pass\n"
+        "def no_annotation():\n    pass\n", encoding="utf-8")
+    assert chart_function_names_in(module) == ["one_chart", "several_charts"]
+
+
+def test_a_chart_module_with_charts_and_no_test_holding_them_is_found(tmp_path: Path) -> None:
+    toolbox, tests = tmp_path / "toolbox", tmp_path / "tests"
+    toolbox.mkdir()
+    tests.mkdir()
+    (toolbox / "charts_held.py").write_text("def a_chart() -> Chart:\n    pass\n",
+                                            encoding="utf-8")
+    (toolbox / "charts_loose.py").write_text("def a_chart() -> Chart:\n    pass\n",
+                                             encoding="utf-8")
+    (toolbox / "charts_stub.py").write_text("SOME_CONSTANT = 20\n", encoding="utf-8")
+    (tests / "test_charts_held.py").write_text(
+        "assert chart_functions_not_drawn(module, graphs) == []\n"
+        "assert contract_problems_of(chart) == []\n", encoding="utf-8")
+    assert modules_not_held(toolbox, tests) == ["charts_loose"]
+
+
+def test_every_chart_module_not_held_here_is_held_by_its_own_test_file() -> None:
+    assert modules_not_held(TOOLBOX, TESTS) == []
+
+
+@pytest.mark.parametrize("name", HELD_HERE)
+def test_every_chart_function_of_the_modules_held_here_is_drawn_for_the_contract(
+        name: str) -> None:
+    assert chart_functions_not_drawn(HELD_HERE[name], contract_graphs()) == []

@@ -43,6 +43,7 @@ from scipy import stats
 from sklearn.cluster import MiniBatchKMeans
 from sklearn.tree import DecisionTreeRegressor
 
+from . import segments_best_level, segments_detectable, segments_survival
 from .artifacts import json_number_of
 from .cache import exact_quantiles, stated_sample
 from .intervals import (benjamini_hochberg_adjusted, check_weights,
@@ -76,6 +77,9 @@ SCAN_TOP = 10
 # sample they are found on before every row is placed in one.
 CLUSTERS = 5
 CLUSTER_SAMPLE_ROWS = 100_000
+# The modules that each add columns and Report lines to every Segment beyond its error
+# measures: the detectable difference, the best level and time to event.
+READINGS = (segments_detectable, segments_best_level, segments_survival)
 CONTRAST_COLUMNS = ["column", "group median", "rest median", "description"]
 WHOLE_GROUP_TEXT = "The group contains every row in the comparison."
 # What the row of a Segment found by clustering says, in place of a rank.
@@ -548,7 +552,7 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     `worst_looking` marks the ranked Segment with the largest gap, which
     `winners_curse_sentence` cautions about. The overall row comes first, then the ranked
     Segments by `gap`, largest first, then those under the floors, then those found by
-    clustering."""
+    clustering. Each of `READINGS` then adds its columns, read from the finished table."""
     overall_p90 = p90_miss_of(actual - predicted)
     period_codes = None
     if periods is not None:
@@ -567,7 +571,17 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     table.loc[0, "order"] = 0
     table = table.sort_values(["order", "gap"], ascending=[True, False], na_position="last",
                               kind="stable")
-    return table.drop(columns="order").reset_index(drop=True)
+    table = table.drop(columns="order").reset_index(drop=True)
+    return pd.concat([table, *(reading.columns_of(table) for reading in READINGS)], axis=1)
+
+
+def reading_lines_of(table: pd.DataFrame) -> list[str]:
+    """The lines each of `READINGS` adds to the Report's Segments section, read from the
+    Segment table `table` (`segment_table_of`), in turn."""
+    lines: list[str] = []
+    for reading in READINGS:
+        lines += reading.report_lines_of(table)
+    return lines
 
 
 def interaction_misses_of(segments: list[Segment], actual: np.ndarray, plain: np.ndarray,
