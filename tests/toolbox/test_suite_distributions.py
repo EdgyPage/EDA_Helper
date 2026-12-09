@@ -167,6 +167,15 @@ def test_a_count_fit_s_anderson_darling_sums_the_definition_over_its_cells() -> 
     assert fit.anderson_darling == pytest.approx(6 * terms.sum())
 
 
+@pytest.mark.parametrize("name", list(SAMPLES))
+def test_shape_of_is_the_scipy_distribution_each_fit_fitted(name: str) -> None:
+    values, _, _ = SAMPLES[name]
+    fit = _row(name).function(values)
+    shape = suite_distributions.shape_of(fit)
+    assert shape.ppf(suite_distributions.QQ_PROBABILITIES) == pytest.approx(fit.qq_fitted,
+                                                                            rel=1e-9)
+
+
 def test_the_q_q_points_are_the_fitted_and_observed_quantiles_at_100_probabilities() -> None:
     values, _, _ = SAMPLES["gamma"]
     fit = _row("gamma").function(values)

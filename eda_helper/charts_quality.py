@@ -30,17 +30,17 @@ from . import page
 from .cache import SLICE_ROWS, Histogram, histogram_of
 from .capability import QQ_CORRELATION_FLOOR, Capability
 from .charts_distributions import (BARS_CSS, FRAME_CSS, WIDTH, Chart, DrawnFor, Frame,
-                                   axis_title_of, cut_text, groups_of, in_units_of,
-                                   left_out_sentence, legend_marks, line_mark, nice_range,
-                                   no_values_chart, px, side_title, source_line_of, svg_start,
-                                   text_mark, x_axis, x_of, y_axis, y_of)
-from .charts_distributions import _rows_per_level
+                                   axis_title_of, cut_text, groups_of, histogram_bar_marks,
+                                   in_units_of, left_out_sentence, legend_marks, line_mark,
+                                   nice_range, no_values_chart, px, rows_per_level,
+                                   side_title, source_line_of, svg_start, text_mark, x_axis,
+                                   x_of, y_axis, y_of)
 from .charts_findings import _wilson_interval
 from .intervals import level_text
 from .page import escaped_text
 from .records import ArtifactData
 from .refusals import refuse
-from .suite_distributions import DISTRIBUTIONS, Fit, fit_normal, fits_of
+from .suite_distributions import DISTRIBUTIONS, Fit, fit_normal, fits_of, shape_of
 from .text import number_text, percent_text
 from .wording import count_of
 
@@ -90,7 +90,7 @@ def capability_chart(values: np.ndarray, reading: Capability, column: str, artif
     present = np.asarray(values, dtype=np.float64)
     present = present[~np.isnan(present)]
     fit = _shape_fit_of(present, reading)
-    shape = _frozen_shape_of(fit)
+    shape = shape_of(fit)
     x_title = axis_title_of(column, drawn_for)
     title = f"Capability of {column} against its spec limits"
     source = source_line_of(drawn_for, [column], histogram.n, rows - histogram.n, artifact_id)
@@ -135,24 +135,6 @@ def _shape_fit_of(present: np.ndarray, reading: Capability) -> Fit:
                 if not fit.discrete and fits.aic_ranks[fit.distribution] == 1)
 
 
-def _frozen_shape_of(fit: Fit) -> stats.rv_continuous:
-    """SciPy's distribution of the continuous family `fit`, from its fitted parameters by the
-    names the distributions suite gives them."""
-    parameters = fit.parameters
-    if fit.distribution == "normal":
-        return stats.norm(parameters["mean"], parameters["standard deviation"])
-    if fit.distribution == "lognormal":
-        return stats.lognorm(parameters["standard deviation of the log"],
-                             scale=math.exp(parameters["mean of the log"]))
-    if fit.distribution == "gamma":
-        return stats.gamma(parameters["shape"], scale=parameters["scale"])
-    if fit.distribution == "weibull":
-        return stats.weibull_min(parameters["shape"], scale=parameters["scale"])
-    if fit.distribution == "exponential":
-        return stats.expon(scale=parameters["scale"])
-    return stats.beta(parameters["a"], parameters["b"])
-
-
 def _capability_marks(histogram: Histogram, shape: stats.rv_continuous, reading: Capability,
                       x_title: str, place: Frame) -> list[str]:
     """The histogram's bars, the fitted shape over them and the spec limits and target, at
@@ -169,18 +151,8 @@ def _capability_marks(histogram: Histogram, shape: stats.rv_continuous, reading:
                                              float(np.nanmax(curve))))
     frame = Frame(left=place.left, top=place.top, width=place.width, height=place.height,
                   x_low=x_low, x_high=x_high, y_low=0.0, y_high=y_high)
-    parts = y_axis(frame, y_ticks, "rows")
+    parts = y_axis(frame, y_ticks, "rows") + histogram_bar_marks(histogram, frame)
     baseline = y_of(frame, 0.0)
-    for low, high, count in zip(edges[:-1], edges[1:], histogram.counts, strict=True):
-        left = x_of(frame, float(low))
-        bar_width = x_of(frame, float(high)) - left
-        gap = min(1.0, bar_width / 4)
-        height = baseline - y_of(frame, float(count))
-        parts.append(f'<rect class="bar" x="{px(left + gap / 2)}" '
-                     f'y="{px(baseline - height)}" width="{px(bar_width - gap)}" '
-                     f'height="{px(height)}"><title>{number_text(float(low))} to '
-                     f"{number_text(float(high))}: {count_of(int(count), 'row')}"
-                     "</title></rect>")
     points = " ".join(f"{px(x_of(frame, float(x)))},{px(y_of(frame, float(y)))}"
                       for x, y in zip(shape_x, curve, strict=True) if np.isfinite(y))
     parts.append(f'<polyline class="fitted-shape" points="{points}"><title>The fitted shape, '
@@ -302,7 +274,7 @@ def _tally_of(codes: np.ndarray, level_count: int, weights: np.ndarray | None,
               weight_column: str) -> _Tally:
     """The Pareto's `_Tally` of `codes`, with `weights` where given, each pass a slice of
     rows at a time."""
-    per_level = _rows_per_level(codes, level_count, weights)
+    per_level = rows_per_level(codes, level_count, weights)
     rows = per_level[1:]
     if weights is None:
         as_float = rows.astype(np.float64)

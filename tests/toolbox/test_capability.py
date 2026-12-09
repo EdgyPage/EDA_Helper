@@ -15,7 +15,7 @@ from scipy import stats
 from eda_helper import capability
 from eda_helper.refusals import Refused
 from eda_helper.suite_control_charts import c4
-from eda_helper.suite_distributions import QQ_PROBABILITIES, fits_of
+from eda_helper.suite_distributions import fits_of
 
 FIRST_MONDAY = np.datetime64("2024-01-01")
 LEVEL = 0.95
@@ -254,20 +254,6 @@ def test_a_skewed_measure_of_10_000_values_or_more_takes_data_percentiles() -> N
     assert found.percentile.high_percentile == pytest.approx(high, rel=1e-2)
     assert found.percentile.indices["Pp"].estimate == pytest.approx(
         (upper - lower) / (high - low), rel=1e-2)
-
-
-def test_each_continuous_family_s_percentiles_match_its_fit() -> None:
-    # Values inside (0, 1), so every continuous family the distributions suite has is fitted.
-    values = np.random.default_rng(24).beta(2.0, 5.0, 3_000)
-
-    fits = fits_of(values, "numeric", seed=3)
-
-    continuous = [fit for fit in fits.fits if not fit.discrete]
-    assert {fit.distribution for fit in continuous} >= {
-        "normal", "lognormal", "gamma", "weibull", "exponential", "beta"}
-    for fit in continuous:
-        found = capability._percentiles_of(fit, list(QQ_PROBABILITIES))
-        assert found == pytest.approx(fit.qq_fitted, rel=1e-9), fit.distribution
 
 
 # The wording

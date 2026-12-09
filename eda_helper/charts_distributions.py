@@ -345,9 +345,20 @@ def _histogram_marks(histogram: Histogram, place: Frame, x_title: str) -> list[s
     frame = Frame(left=place.left, top=place.top, width=place.width, height=place.height,
                    x_low=float(histogram.edges[0]), x_high=float(histogram.edges[-1]),
                    y_low=0.0, y_high=ticks[-1])
-    parts = y_axis(frame, ticks, "rows")
+    baseline = y_of(frame, 0.0)
+    parts = y_axis(frame, ticks, "rows") + histogram_bar_marks(histogram, frame)
+    parts.append(line_mark("baseline", frame.left, baseline, frame.left + frame.width,
+                           baseline))
+    parts += x_axis(frame, ticks_of(frame.x_low, frame.x_high), x_title)
+    return parts
+
+
+def histogram_bar_marks(histogram: Histogram, frame: Frame) -> list[str]:
+    """A histogram's bars in `frame`: one from the zero line for each bin, a hair narrower
+    than the bin so neighbours stay apart, each with its range and rows as its tooltip."""
     baseline = y_of(frame, 0.0)
     edges = histogram.edges
+    parts = []
     for low, high, count in zip(edges[:-1], edges[1:], histogram.counts, strict=True):
         left = x_of(frame, float(low))
         width = x_of(frame, float(high)) - left
@@ -358,9 +369,6 @@ def _histogram_marks(histogram: Histogram, place: Frame, x_title: str) -> list[s
                      f'height="{px(height)}"><title>{number_text(float(low))} to '
                      f"{number_text(float(high))}: {count_of(int(count), 'row')}"
                      "</title></rect>")
-    parts.append(line_mark("baseline", frame.left, baseline, frame.left + frame.width,
-                           baseline))
-    parts += x_axis(frame, _ticks_of(frame.x_low, frame.x_high), x_title)
     return parts
 
 
@@ -391,7 +399,7 @@ def level_counts_chart(codes: np.ndarray, levels: list[str], column: str, artifa
     the rest is one level. `codes` are the column's codes into `levels`, -1 for a missing
     value, as the column cache stores them; an `ordered` column's levels are shown in their own
     order instead. `level_counts_chart_of_counts` draws the same from counts."""
-    per_level = _rows_per_level(codes, len(levels), None)
+    per_level = rows_per_level(codes, len(levels), None)
     return level_counts_chart_of_counts([int(rows) for rows in per_level[1:]], levels,
                                         int(per_level[0]), column, artifact_id,
                                         drawn_for=drawn_for, ordered=ordered)
@@ -461,8 +469,8 @@ def _level_rows_svg(names: list[str], rows: list[int], artifact_id: str, title: 
     return "".join(parts)
 
 
-def _rows_per_level(codes: np.ndarray, level_count: int, values: np.ndarray | None
-                    ) -> np.ndarray:
+def rows_per_level(codes: np.ndarray, level_count: int, values: np.ndarray | None
+                   ) -> np.ndarray:
     """The rows at each level of a category, counted a slice of rows at a time: at [0] the
     rows left out (a missing code, or a missing value of `values` where it is given), at
     [code + 1] the rows of each level."""
@@ -549,10 +557,10 @@ def hexbin_chart(x_values: np.ndarray, y_values: np.ndarray, x_column: str, y_co
     label = f"Dots: {number_text(len(points[0]))} of {number_text(rows)} rows, drawn at random"
     parts = [svg_start("hexbin", WIDTH, 34 + 300 + 52, artifact_id, title, source),
              text_mark(frame.left, 16, label, "label")]
-    parts += y_axis(frame, _ticks_of(frame.y_low, frame.y_high), y_title)
+    parts += y_axis(frame, ticks_of(frame.y_low, frame.y_high), y_title)
     parts += _hexagon_paths(centre_x, centre_y, counts, frame)
     parts += _point_marks(points, frame, x_column, y_column)
-    parts += x_axis(frame, _ticks_of(frame.x_low, frame.x_high), x_title)
+    parts += x_axis(frame, ticks_of(frame.x_low, frame.x_high), x_title)
     parts.append("</svg>")
     caption = (f"Each hexagon is shaded by how many of the {number_text(rows)} rows with both "
                "values fall in it, darker for more; the dots over it are "
@@ -655,9 +663,9 @@ def _hexagon_paths(centre_x: np.ndarray, centre_y: np.ndarray, counts: np.ndarra
     """The hexagons as one path per shade, each with a tooltip of its rows in each hexagon,
     and the shades' key to the right of the plot."""
     fullest = int(counts.max())
-    lowest_of_step = _count_steps(fullest)
+    lowest_of_step = count_steps(fullest)
     step_of_cell = np.searchsorted(lowest_of_step, counts, side="right") - 1
-    shades = _spread_steps(len(lowest_of_step))
+    shades = spread_steps(len(lowest_of_step))
     width = SQUARE_ROOT_OF_3 * HEX_RADIUS / 2
     sides = (f"l{px(width)} {px(HEX_RADIUS / 2)}l0 {px(HEX_RADIUS)}"
              f"l-{px(width)} {px(HEX_RADIUS / 2)}l-{px(width)} -{px(HEX_RADIUS / 2)}"
@@ -671,23 +679,23 @@ def _hexagon_paths(centre_x: np.ndarray, centre_y: np.ndarray, counts: np.ndarra
             parts.append(f'<path class="hexagons {scale_class_of(shades[step])}" '
                          f'd="{corners}"><title>{reach} rows in each hexagon: '
                          f"{number_text(int(shown.sum()))} hexagons</title></path>")
-    return parts + _count_key(frame.left + frame.width + 24, frame.top, lowest_of_step,
-                              fullest, "Rows in each hexagon")
+    return parts + count_key(frame.left + frame.width + 24, frame.top, lowest_of_step,
+                             fullest, "Rows in each hexagon")
 
 
 def _step_reaches(lowest_of_step: list[int], fullest: int) -> list[str]:
     """The counts each shade of a count scale reaches, as its key says them, from the lowest
-    count of each shade (`_count_steps`) and the fullest mark's count."""
+    count of each shade (`count_steps`) and the fullest mark's count."""
     highests = [lowest - 1 for lowest in lowest_of_step[1:]] + [fullest]
     return [_count_range_text(lowest, highest)
             for lowest, highest in zip(lowest_of_step, highests, strict=True)]
 
 
-def _count_key(left: float, top: float, lowest_of_step: list[int], fullest: int,
-               title: str) -> list[str]:
+def count_key(left: float, top: float, lowest_of_step: list[int], fullest: int,
+              title: str) -> list[str]:
     """The key of a graph shaded by counts, from (`left`, `top`): its `title`, then a swatch
     for each shade with the counts it reaches."""
-    shades = _spread_steps(len(lowest_of_step))
+    shades = spread_steps(len(lowest_of_step))
     parts = [text_mark(left, top + 4, title, "label")]
     for step, reach in enumerate(_step_reaches(lowest_of_step, fullest)):
         down = top + 14 + 18 * step
@@ -697,17 +705,18 @@ def _count_key(left: float, top: float, lowest_of_step: list[int], fullest: int,
     return parts
 
 
-def _count_steps(highest: int) -> list[int]:
-    """The lowest count of each shade of a hexbin whose fullest hexagon holds `highest`
-    rows: one shade a count up to SCALE_STEPS, and past that SCALE_STEPS runs of counts,
-    evenly spaced on a log scale, so a few full hexagons don't wash out the rest."""
+def count_steps(highest: int) -> list[int]:
+    """The lowest count of each shade of a graph shaded by counts (a hexbin's hexagons, a
+    heatmap's cells) whose fullest mark holds `highest` rows: one shade a count up to
+    SCALE_STEPS, and past that SCALE_STEPS runs of counts, evenly spaced on a log scale, so a
+    few full marks don't wash out the rest."""
     if highest <= SCALE_STEPS:
         return list(range(1, highest + 1))
     bounds = np.geomspace(1, highest + 1, SCALE_STEPS + 1)[:-1]
     return sorted({math.ceil(bound - 1e-9) for bound in bounds})
 
 
-def _spread_steps(count: int) -> list[int]:
+def spread_steps(count: int) -> list[int]:
     """The scale's steps for `count` shades, lightest to darkest, spread as far apart as
     the scale allows."""
     if count == 1:
@@ -873,7 +882,7 @@ def _bands_svg(data: pd.DataFrame, artifact_id: str, title: str, source: str,
                      "</title>"
                      "</rect>")
         parts.append(line_mark("median", left, y_of(frame, middle), right, y_of(frame, middle)))
-    parts += x_axis(frame, _ticks_of(frame.x_low, frame.x_high), axis_titles[0])
+    parts += x_axis(frame, ticks_of(frame.x_low, frame.x_high), axis_titles[0])
     parts.append("</svg>")
     return "".join(parts)
 
@@ -891,7 +900,7 @@ def box_plot_chart(values: np.ndarray, codes: np.ndarray, levels: list[str], col
     1.5 interquartile ranges of the box, and a circle marks the lowest or highest value
     beyond them, with how many rows lie beyond. The quartiles are exact: one copy of the
     present values is held while they are found."""
-    per_level = _rows_per_level(codes, len(levels), values)
+    per_level = rows_per_level(codes, len(levels), values)
     names, group_of_level = groups_of(levels, per_level[1:], ordered)
     group_of_code = np.concatenate([[-1], group_of_level])
     groups = [[] for _ in names]
@@ -1308,7 +1317,7 @@ def _category_heatmap_svg(counts: np.ndarray, names: tuple[list[str], list[str]]
     grid_right = left + cell_width * len(x_names)
     grid_bottom = top + cell_height * len(y_names)
     fullest = int(counts.max())
-    lowest_of_step = _count_steps(fullest)
+    lowest_of_step = count_steps(fullest)
     width = max(WIDTH, grid_right + 0.8 * top_label, grid_right + 160)
     height = max(grid_bottom + 40, top + 24 + 18 * len(lowest_of_step))
     parts = [svg_start("category-heatmap", width, height, artifact_id, title, source),
@@ -1322,7 +1331,7 @@ def _category_heatmap_svg(counts: np.ndarray, names: tuple[list[str], list[str]]
                      f'rotate(-40)">{_short_text(name)}<title>{escaped_text(name)}</title>'
                      "</text>")
     step_of_count = np.searchsorted(lowest_of_step, counts, side="right") - 1
-    shades = _spread_steps(len(lowest_of_step))
+    shades = spread_steps(len(lowest_of_step))
     for row, first in enumerate(y_names):
         down = top + row * cell_height
         parts.append(row_label(first, left - 8, down + cell_height / 2 + 4))
@@ -1343,7 +1352,7 @@ def _category_heatmap_svg(counts: np.ndarray, names: tuple[list[str], list[str]]
                          "</rect>")
             parts.append(text_mark(across + cell_width / 2, down + cell_height / 2 + 4,
                                    number_text(count), f"cell-value {ink}", anchor="middle"))
-    parts += _count_key(grid_right + 24, top, lowest_of_step, fullest, "Rows in each cell")
+    parts += count_key(grid_right + 24, top, lowest_of_step, fullest, "Rows in each cell")
     parts.append("</svg>")
     return "".join(parts)
 
@@ -1574,7 +1583,7 @@ def _spread(low: float, high: float) -> tuple[float, float]:
     return low - 0.5, high + 0.5
 
 
-def _ticks_of(low: float, high: float) -> list[float]:
+def ticks_of(low: float, high: float) -> list[float]:
     """About five round numbers from `low` to `high`, inside them, for an axis's labels."""
     low, high = _spread(low, high)
     step = _label_step(low, high)

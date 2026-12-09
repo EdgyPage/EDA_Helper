@@ -300,6 +300,31 @@ def _negative_binomial_minus_log_likelihood(log_size: float, counts: np.ndarray,
     return -float(np.sum(occurrences * each))
 
 
+def shape_of(fit: Fit) -> stats.rv_continuous | stats.rv_discrete:
+    """SciPy's frozen distribution of `fit`, from its fitted parameters by the names its guide
+    entry gives them: the one way back from a `Fit` to the distribution it describes, for its
+    density, percentiles and chances."""
+    parameters = fit.parameters
+    if fit.distribution == "normal":
+        shape = stats.norm(parameters["mean"], parameters["standard deviation"])
+    elif fit.distribution == "lognormal":
+        shape = stats.lognorm(parameters["standard deviation of the log"],
+                              scale=math.exp(parameters["mean of the log"]))
+    elif fit.distribution == "gamma":
+        shape = stats.gamma(parameters["shape"], scale=parameters["scale"])
+    elif fit.distribution == "weibull":
+        shape = stats.weibull_min(parameters["shape"], scale=parameters["scale"])
+    elif fit.distribution == "exponential":
+        shape = stats.expon(scale=parameters["scale"])
+    elif fit.distribution == "beta":
+        shape = stats.beta(parameters["a"], parameters["b"])
+    elif fit.distribution == "poisson":
+        shape = stats.poisson(parameters["mean"])
+    else:
+        shape = stats.nbinom(parameters["size"], parameters["probability"])
+    return shape
+
+
 def _fit_of(name: str, distribution: stats.rv_continuous | stats.rv_discrete,
             scipy_arguments: dict[str, float], parameters: dict[str, float],
             values: np.ndarray) -> Fit:
