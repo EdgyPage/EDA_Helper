@@ -20,8 +20,9 @@ import pandas as pd
 import pytest
 import scaling
 
-from eda_helper import (artifacts, cache, clean_dataset, graph, run_file, run_plan, run_summary,
-                        segments, steps_explore, suite_models, wording, workflows)
+from eda_helper import (artifacts, cache, clean_dataset, graph, run_file, run_plan,
+                        run_summary, segments, steps_explore_dataset, steps_explore_features,
+                        suite_models, wording, workflows)
 from eda_helper.costs import COSTS
 from eda_helper.paths import PACKET_FOLDER, RUN_FILE
 from eda_helper.records import (ArtifactData, Claim, Decision, LineageEntry, Proposal,
@@ -164,7 +165,8 @@ def test_the_plan_counts_the_features_the_models_make(tmp_path: Path, named: boo
 
     models = _rote_model_result(inputs)
     made = next(item.data for item in models.artifacts
-                if item.id == artifacts.artifact_id_of(steps_explore.FEATURE_TABLE, "value"))
+                if item.id == artifacts.artifact_id_of(steps_explore_features.FEATURE_TABLE,
+                                                       "value"))
     count = sum(len(names.split(", ")) for names in made["predictors"])
     assert planned == count
     assert count > 0
@@ -927,7 +929,7 @@ def test_explore_reads_a_predictor_an_accepted_leave_out_names_no_further(
     content["decisions"] = {proposal.id: leave_out_decided("accept"),
                             "leave_out:revenue:staff": leave_out_decided("reject")}
     step = next(step for step in workflows.EXPLORE.steps
-                if step.function is steps_explore.clean_dataset_and_objective)
+                if step.function is steps_explore_dataset.clean_dataset_and_objective)
     # The step sees only the leave_out: Decisions, so a later one keeps it.
     content["decisions"]["prune:revenue:1"] = leave_out_decided("accept")
     sections = workflows.run_file_sections(step.reads, content)
@@ -947,7 +949,7 @@ def test_a_hypothesis_naming_a_predictor_left_out_is_refused_naming_it(tmp_path:
          "predictors": ["revenue_echo"], "direction": "greater", "notes": ""}]
     content["decisions"] = {"leave_out:revenue:revenue_echo": leave_out_decided("accept")}
     with pytest.raises(Refused, match="revenue_echo.*left out"):
-        steps_explore.clean_dataset_and_objective(
+        steps_explore_dataset.clean_dataset_and_objective(
             StepInputs(run_file=content, study_folder=tmp_path))
 
 

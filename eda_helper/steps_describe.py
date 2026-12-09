@@ -61,14 +61,8 @@ from .run_summary import weeks_of
 from .segments import cluster_segments_of, row_group_contrasts_of
 from .split import TRAINING as TRAINING_CODE
 from .steps_explore import (
-    CATEGORY_TYPES,
-    CONFIRMATION,
-    DATE_TYPES,
-    PREDICTOR_TYPES,
-    TRAINING,
-    YES_NO_TYPES,
-    add_drift_findings,
-    add_unusual_row_findings,
+    CATEGORY_TYPES, CONFIRMATION, DATE_TYPES, PREDICTOR_TYPES, TRAINING, YES_NO_TYPES,
+    add_drift_findings, add_unusual_row_findings,
 )
 from .steps_prepare import LEFT_OUT_COLUMN, WEIGHT_COLUMN
 from .suite_control_charts import ControlChart, chart_table_of, weekly_chart_of

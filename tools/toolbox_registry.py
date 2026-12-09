@@ -109,6 +109,18 @@ FILES: tuple[str, ...] = (
     "conformal.py",                                     # 25 prediction intervals and sets
     "error_costs.py",                                   # 26 decisions from costs
     "charts_models.py",                                 # 06, 10 graphs of models
+    # 0.4's rows (`.scratch/eda-helper-v0.4-build/`): 01 split explore's steps and Report,
+    # one module per step and per Report section group.
+    "steps_explore_confirmation.py", "steps_explore_control_charts.py",
+    "steps_explore_dataset.py", "steps_explore_distributions.py", "steps_explore_drift.py",
+    "steps_explore_features.py", "steps_explore_grid.py", "steps_explore_interactions.py",
+    "steps_explore_model_rows.py", "steps_explore_models.py", "steps_explore_pruning.py",
+    "steps_explore_run_plan.py", "steps_explore_segments.py", "report_explore_cards.py",
+    "report_explore_confirmation.py", "report_explore_control_charts.py",
+    "report_explore_distributions.py", "report_explore_drift.py", "report_explore_features.py",
+    "report_explore_grid.py", "report_explore_models.py", "report_explore_opening.py",
+    "report_explore_pruning.py", "report_explore_read.py", "report_explore_segments.py",
+    "report_explore_shared.py",
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -135,10 +147,18 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "comparing", "charts_winner", "charts_models")),
     ("L4 steps", (
         "run_plan", "steps_prepare", "steps_explore", "steps_periods", "steps_effects",
-        "steps_describe")),
+        "steps_describe", "steps_explore_confirmation", "steps_explore_control_charts",
+        "steps_explore_dataset", "steps_explore_distributions", "steps_explore_drift",
+        "steps_explore_features", "steps_explore_grid", "steps_explore_interactions",
+        "steps_explore_model_rows", "steps_explore_models", "steps_explore_pruning",
+        "steps_explore_run_plan", "steps_explore_segments")),
     ("L5 Workflow Reports", (
         "report_prepare", "report_explore", "report_periods", "report_effects",
-        "report_describe")),
+        "report_describe", "report_explore_cards", "report_explore_confirmation",
+        "report_explore_control_charts", "report_explore_distributions",
+        "report_explore_drift", "report_explore_features", "report_explore_grid",
+        "report_explore_models", "report_explore_opening", "report_explore_pruning",
+        "report_explore_read", "report_explore_segments", "report_explore_shared")),
     ("L6 running and the Study", (
         "workflows", "run", "notebooks", "study", "dashboard", "example", "predictions",
         "runtime_growth", "__init__")),

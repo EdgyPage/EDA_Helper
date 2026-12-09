@@ -11,7 +11,8 @@ import pandas as pd
 import pytest
 import scaling
 
-from eda_helper import bayesian_network, costs, run_summary, steps_explore, suite_models
+from eda_helper import (bayesian_network, costs, run_summary, steps_explore_confirmation,
+                        steps_explore_model_rows, steps_explore_models, suite_models)
 from eda_helper.artifacts import artifact_of
 from eda_helper.clean_dataset import PART_COLUMN, PARTS
 from eda_helper.graph import AttachedDataset, CausalGraph, Node
@@ -129,20 +130,22 @@ def test_missing_confirmation_parents_do_not_choose_the_validation_models() -> N
     ordinary = suite_models.model_rows_of(columns, "target", "numeric",
                                           {"full": ["other"]}, seed=0, level=0.95)
     baseline = suite_models.fit_baseline(ordinary, "full")
-    network = steps_explore._ExploreNetwork(version=graph.version, fit=fitted.fits["target"],
-                                             rows=fitted.target_rows, sizes=fitted.sizes)
-    validation, fits = steps_explore._with_network_fit(
+    network = steps_explore_model_rows._ExploreNetwork(
+        version=graph.version, fit=fitted.fits["target"], rows=fitted.target_rows,
+        sizes=fitted.sizes)
+    validation, fits = steps_explore_model_rows._with_network_fit(
         ordinary, suite_models.ModelFits(fits=[baseline], warnings=[]), network)
 
     name = suite_models.model_name_of("bayesian_network", "full")
     assert name in {fit.name for fit in fits.fits}
     assert np.count_nonzero(validation.part == suite_models.VALIDATION) == 8
-    held_out, chosen, unavailable = steps_explore._confirmation_scope(validation, [name])
+    held_out, chosen, unavailable = steps_explore_confirmation._confirmation_scope(
+        validation, [name])
     assert unavailable and chosen == []
     scores = suite_models.confirmation_scores_of(fits.fits, chosen, held_out, 0)
     assert set(scores.predictions) == {baseline.name}
     assert len(scores.positions) == 8
-    result = steps_explore._confirmation_scores_result(
+    result = steps_explore_confirmation._confirmation_scores_result(
         "target", held_out, scores, [name], False, unavailable=unavailable)
     assert "Confirmation score is unavailable" in result.artifacts[0].caption
 
@@ -173,7 +176,8 @@ def test_graph_pooling_has_its_own_evidence_for_parent_columns() -> None:
     fitted = bayesian_network.fit_network(columns, graph, keep_rows_for="target")
     result = StepResult()
 
-    steps_explore._add_pooling_evidence(result, fitted.target_rows, model="bayesian_network")
+    steps_explore_models._add_pooling_evidence(result, fitted.target_rows,
+                                               model="bayesian_network")
 
     evidence = artifact_of(result, "table:pooled-levels-target-bayesian_network")
     assert list(evidence.data["level"]) == ["rare"]

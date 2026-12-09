@@ -1,0 +1,71 @@
+"""The *What explore read* part of each Target's section in explore's Report: the Clean
+dataset, the Target's type, its Predictors, the Unit key, the date and its years of history,
+the transforms prepare made and the top levels its Decisions kept.
+"""
+
+from __future__ import annotations
+
+from . import page, report
+from .artifacts import artifact_id_of
+from .report_explore_shared import TYPE_WORDS
+from .text import duration_text, number_text
+
+
+def _read_html(links: report.ReportLinks, profile: dict[str, object]) -> str:
+    """What explore read for the Target: its Clean dataset and parts, its Predictors, its
+    Unit key and date, the transforms prepare made, and the Target in the Training and
+    Validation parts."""
+    target = str(profile["target"])
+    parts = profile["rows_by_part"]
+    unit = "It has no Unit key, so each row is its own Unit in every interval."
+    if profile["unit_key"] is not None:
+        unit = (f"Its Unit key is <code>{page.escaped_text(str(profile['unit_key']))}</code>: "
+                "every interval resamples whole Units.")
+    dated = "It has no date, so no control chart is drawn."
+    if profile["date_column"] is not None:
+        dated = (f"Its date is <code>{page.escaped_text(str(profile['date_column']))}</code>, "
+                 f"over {duration_text(float(profile['years_of_history']), 'year')} of "
+                 "history.")
+    predictors = ", ".join(report.predictor_link(str(name)) for name in profile["predictors"])
+    shown = [f"<p>{report.predictor_link(target)}, "
+             f"{TYPE_WORDS.get(str(profile['target_type']), str(profile['target_type']))} "
+             f"Target, read from the Clean dataset "
+             f"{page.escaped_text(str(profile['dataset']))}: its Training part "
+             f"({number_text(parts['training'])} rows) and Validation part "
+             f"({number_text(parts['validation'])} rows) in every step but the last, and its "
+             f"Confirmation part ({number_text(parts['confirmation'])} rows) in the last "
+             f"alone. {unit} {dated}</p>",
+             f"<p>Its Predictors, each linking its Lineage: {predictors}.</p>",
+             _transforms_html(profile)]
+    shown += _top_levels_html(profile)
+    by_part = links.artifacts.get(artifact_id_of("table:target-by-part", target))
+    if by_part is not None:
+        shown.append(report.artifact_table_html(by_part))
+    return "\n".join(shown)
+
+
+def _transforms_html(profile: dict[str, object]) -> str:
+    """The Target and each Predictor with a transform partner, the column prepare's
+    transform made from it or the one it was made from, each pair once."""
+    pairs = []
+    for column in [profile["target"], *profile["predictors"]]:
+        partner = profile["transforms"].get(column)
+        if partner is not None and (partner, column) not in pairs:
+            pairs.append((column, partner))
+    if not pairs:
+        return "<p>prepare made no transform of these columns.</p>"
+    shown = "; ".join(f"{report.predictor_link(str(column))} and "
+                      f"{report.predictor_link(str(partner))}" for column, partner in pairs)
+    return ("<p>prepare transformed some columns, and explore reads both the column as read "
+            "and its transformed partner; Distributions shows each pair side by side. explore "
+            f"proposes no transform of its own. The pairs: {shown}.</p>")
+
+
+def _top_levels_html(profile: dict[str, object]) -> list[str]:
+    """The Predictors read with only the top levels a Decision kept, the rest as one."""
+    shown = []
+    for column, levels in profile["top_levels"].items():
+        shown.append(f"<p>{report.predictor_link(str(column))} is read with its top levels "
+                     f"({page.escaped_text(', '.join(str(level) for level in levels))}) and "
+                     "every other level as one, as prepare's top_levels Decision kept.</p>")
+    return shown

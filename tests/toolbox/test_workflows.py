@@ -24,7 +24,15 @@ from eda_helper import (
     run_file,
     steps_describe,
     steps_effects,
-    steps_explore,
+    steps_explore_confirmation,
+    steps_explore_dataset,
+    steps_explore_distributions,
+    steps_explore_drift,
+    steps_explore_grid,
+    steps_explore_models,
+    steps_explore_pruning,
+    steps_explore_run_plan,
+    steps_explore_segments,
     steps_periods,
     steps_prepare,
     workflows,
@@ -32,9 +40,14 @@ from eda_helper import (
 
 OVERVIEW = Path(__file__).resolve().parents[2] / "docs" / "workflows.md"
 
-STEPS_FILES = {"prepare": steps_prepare, "explore": steps_explore,
-               "effects": steps_effects, "periods": steps_periods,
-               "describe": steps_describe}
+# Each Workflow's steps files, in the order its steps run: explore's steps each have their own.
+STEPS_FILES = {"prepare": (steps_prepare,),
+               "explore": (steps_explore_run_plan, steps_explore_dataset,
+                           steps_explore_distributions, steps_explore_drift, steps_explore_grid,
+                           steps_explore_pruning, steps_explore_models, steps_explore_segments,
+                           steps_explore_confirmation),
+               "effects": (steps_effects,), "periods": (steps_periods,),
+               "describe": (steps_describe,)}
 REPORTS = {"prepare": report_prepare.prepare_report, "explore": report_explore.explore_report,
            "effects": report_effects.effects_report, "periods": report_periods.periods_report,
            "describe": report_describe.describe_report}
@@ -72,14 +85,17 @@ JUDGING_STEPS = {
 ANALYSIS = ["explore", "effects", "periods"]
 
 
-def functions_in_file_order(module: ModuleType) -> list[Callable[..., object]]:
-    """Every public function `module` defines itself, in the order its file defines them: a
-    steps file's helpers start with an underscore (build ticket 40)."""
-    defined_here = []
-    for name, function in inspect.getmembers(module, inspect.isfunction):
-        if function.__module__ == module.__name__ and not name.startswith("_"):
-            defined_here.append(function)
-    return sorted(defined_here, key=lambda function: function.__code__.co_firstlineno)
+def functions_in_file_order(modules: tuple[ModuleType, ...]) -> list[Callable[..., object]]:
+    """Every public function each of `modules` defines itself, module by module, in the order
+    its file defines them: a steps file's helpers start with an underscore (build ticket 40)."""
+    in_order = []
+    for module in modules:
+        defined_here = []
+        for name, function in inspect.getmembers(module, inspect.isfunction):
+            if function.__module__ == module.__name__ and not name.startswith("_"):
+                defined_here.append(function)
+        in_order += sorted(defined_here, key=lambda function: function.__code__.co_firstlineno)
+    return in_order
 
 
 def test_there_are_the_five_workflows_each_under_its_own_name() -> None:
@@ -250,7 +266,7 @@ def test_exactly_the_decision_steps_are_marked(name: str) -> None:
 @pytest.mark.parametrize("name", ANALYSIS)
 def test_the_run_plan_comes_before_any_suite_step(name: str) -> None:
     first = workflows.WORKFLOWS[name].steps[0]
-    assert first.function is STEPS_FILES[name].run_plan_proposal
+    assert first.function is STEPS_FILES[name][0].run_plan_proposal
     assert first.decision
     later = [step.function.__name__ for step in workflows.WORKFLOWS[name].steps[1:]]
     assert "run_plan_proposal" not in later

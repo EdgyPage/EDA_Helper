@@ -33,13 +33,15 @@ from test_report import CLEAN, graph_request, write_orders_clean_dataset
 import eda_helper as eh
 from eda_helper import bayesian_network
 from eda_helper import charts_distributions, graph, notes, report, run_file, workflows, wording
-from eda_helper import charts_models, clean_dataset, lineage, model_cards, steps_explore
+from eda_helper import (charts_models, clean_dataset, lineage, model_cards, steps_explore,
+                        steps_explore_dataset, steps_explore_model_rows, steps_explore_models)
 from eda_helper import suite_models, understanding
 from eda_helper.report import ReportPage
 from eda_helper.records import (
     ArtifactData,
     ChangeRecord,
     LineageEntry,
+    ModelToWrite,
     Proposal,
     StepInputs,
     StepResult,
@@ -1291,10 +1293,10 @@ def test_run_model_on_a_run_that_fitted_no_model_is_refused_saying_so(tmp_path: 
 STUB_MODEL_FLOATS = 2**20
 
 
-def stub_models(target: str, count: int) -> list[steps_explore.ModelToWrite]:
+def stub_models(target: str, count: int) -> list[ModelToWrite]:
     """`count` stub fitted models of `target`, each holding STUB_MODEL_FLOATS floats, as a
     models step hands them to the runner to save."""
-    return [steps_explore.ModelToWrite(target=target, fit=suite_models.FittedModel(
+    return [ModelToWrite(target=target, fit=suite_models.FittedModel(
         name=f"model_{number} (full)", row=f"model_{number}", predictor_set="full",
         predictors=["staff"], sample=None, rows_used=10,
         estimator=np.full(STUB_MODEL_FLOATS, float(number))))
@@ -1346,8 +1348,8 @@ def test_the_runner_releases_each_fit_before_saving_or_fitting_another(
 
     monkeypatch.setattr(run_module, "_model_results_of", model_pieces)
     monkeypatch.setattr(run_module, "write_model_file", write)
-    step = Step(function=steps_explore.models, title="Fit the models", reads=("objective",),
-                decision=True)
+    step = Step(function=steps_explore_models.models, title="Fit the models",
+                reads=("objective",), decision=True)
     put_in_place(monkeypatch, [step])
     run, run_folder = started_run(tmp_path, TARGETS)
     run.go()
@@ -1483,12 +1485,12 @@ def finished_model_curve_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ca
                                      warnings=[])
         if with_network:
             profile = steps_explore._profile_of(inputs.earlier, target)
-            network = steps_explore._named_network_of(
+            network = steps_explore_models._named_network_of(
                 folder.parent, profile, ["bayesian_network"], None, 0.95, {})
-            rows, fits = steps_explore._with_network_fit(rows, fits, network)
+            rows, fits = steps_explore_model_rows._with_network_fit(rows, fits, network)
             assert rows.graph_rows is not None and network.version
             setup["causal_graph"] = network.version
-        result = StepResult(artifacts=[steps_explore._model_setup_artifact(rows, setup)])
+        result = StepResult(artifacts=[steps_explore_models._model_setup_artifact(rows, setup)])
         for fit in fits.fits:
             fitted_rows = rows if fit.row != "bayesian_network" else rows.graph_rows
             assert fitted_rows is not None
@@ -1500,13 +1502,13 @@ def finished_model_curve_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ca
                 rows_drawn=drawn, rows_left_out=0, yes_no=yes_no)
             card = model_cards.model_card_of(fit, fitted_rows)
             result.artifacts.extend([card, chart.artifact])
-            result.study_items.append(steps_explore.ModelToWrite(target=target, fit=fit))
+            result.study_items.append(ModelToWrite(target=target, fit=fit))
         return result
 
     workflow = workflows.WORKFLOWS["explore"]
     profile = Step(
         function=stub_step(steps_explore.STEP_TWO, calls,
-                           steps_explore.clean_dataset_and_objective),
+                           steps_explore_dataset.clean_dataset_and_objective),
         title="Read the Clean dataset and the Objective", reads=("objective", "inputs"),
         per_target=False)
     step = Step(function=stub_step("models", calls, fit_and_draw),

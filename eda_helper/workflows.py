@@ -3,12 +3,13 @@ describe), and the overview drawn from them, `docs/workflows.md`.
 
 Each Workflow says what it starts from, its end goal, and its steps in order. Each step is one
 row of its Workflow's table: the plain function that does it, in the Workflow's
-`steps_<workflow>.py`; its title, as the Report and the Workflow notebook show it; the Run
-file sections it reads, each whole, as the one key it reads, such as `suite.add`, or as the
-keys starting with a prefix ending in a colon, such as `decisions.leave_out:`; and
-whether it is a Decision (◆ on the overview): a step
-whose Proposals the run waits on, so no later step runs until each has a Decision. After the
-last step, the Workflow's Report function, in `report_<workflow>.py`, writes the Report.
+`steps_<workflow>.py` (each of explore's in its own `steps_explore_<step>.py`); its title,
+as the Report and the Workflow notebook show it; the Run file sections it reads, each
+whole, as the one key it reads, such as `suite.add`, or as the keys starting with a prefix
+ending in a colon, such as `decisions.leave_out:`; and whether it is a Decision (◆ on the
+overview): a step whose Proposals the run waits on, so no later step runs until each has a
+Decision. After the last step, the Workflow's Report function, in `report_<workflow>.py`,
+writes the Report.
 
 A Workflow always runs its full list: nothing here switches a step off, and the Objective
 only frames the results. explore, effects and periods start with the Run plan, a Decision, so
@@ -45,7 +46,15 @@ from . import (
     report_prepare,
     steps_describe,
     steps_effects,
-    steps_explore,
+    steps_explore_confirmation,
+    steps_explore_dataset,
+    steps_explore_distributions,
+    steps_explore_drift,
+    steps_explore_grid,
+    steps_explore_models,
+    steps_explore_pruning,
+    steps_explore_run_plan,
+    steps_explore_segments,
     steps_periods,
     steps_prepare,
 )
@@ -165,28 +174,28 @@ EXPLORE = Workflow(
     end_goal="what relates to each Target, and where the models of each Target predict "
              "worse, in a Report",
     steps=(
-        Step(function=steps_explore.run_plan_proposal,
+        Step(function=steps_explore_run_plan.run_plan_proposal,
              title=RUN_PLAN_TITLE,
              reads=(*RUN_PLAN_READS, "columns.features"), decision=True),
-        Step(function=steps_explore.clean_dataset_and_objective,
+        Step(function=steps_explore_dataset.clean_dataset_and_objective,
              title="Read the Clean dataset and the Objective",
              reads=(*OBJECTIVE_READS, "inputs", "decisions.leave_out:"), per_target=False),
-        Step(function=steps_explore.distributions,
+        Step(function=steps_explore_distributions.distributions,
              title="Show each Predictor's whole distribution, with fits before and after its "
                    "transform",
              reads=(*OBJECTIVE_READS, "suite.add")),
-        Step(function=steps_explore.unusual_rows_and_drift,
+        Step(function=steps_explore_drift.unusual_rows_and_drift,
              title=UNUSUAL_ROWS_AND_DRIFT_TITLE,
              reads=("objective.confidence", "objective.targets", "inputs", "suite.add"),
              per_target=False),
-        Step(function=steps_explore.predictors_against_targets,
+        Step(function=steps_explore_grid.predictors_against_targets,
              title="Test each Predictor against each Target, with its effect size",
              reads=(*OBJECTIVE_READS, "suite.add")),
-        Step(function=steps_explore.collinearity_and_pruning,
+        Step(function=steps_explore_pruning.collinearity_and_pruning,
              title="Measure how much the Predictors overlap (collinearity), and propose which "
                    "to prune by their variance inflation factor (VIF)",
              reads=OBJECTIVE_READS, decision=True),
-        Step(function=steps_explore.models,
+        Step(function=steps_explore_models.models,
              title="Fit the models on every Predictor offered and on those kept after pruning, "
                    "scored on the Validation part, and propose models beyond those always run "
                    "(such as the Gamma model or log-OLS) where the model checks find a reason",
@@ -196,13 +205,14 @@ EXPLORE = Workflow(
                     "suite.only", "suite.settings", "suite.leaderboard", "suite.search",
                     "suite.pin", "suite.budget", "suite.fit_weights", "suite.interactions",
                     "suite.coverage", "combinations", "decisions"),
-             decision=True, reuse_on_rejection=steps_explore.OPTIONAL_MODEL_PROPOSAL_PREFIXES),
-        Step(function=steps_explore.segments_and_leads,
+             decision=True,
+             reuse_on_rejection=steps_explore_models.OPTIONAL_MODEL_PROPOSAL_PREFIXES),
+        Step(function=steps_explore_segments.segments_and_leads,
              title="Find the Segments, groups of Units the models predict worse than the "
                    "rest, and the Leads: Segments where every model does, pointing to "
                    "something the data doesn't measure",
              reads=("objective", "columns")),
-        Step(function=steps_explore.confirmation,
+        Step(function=steps_explore_confirmation.confirmation,
              title="Score the best models, chosen on the Validation part, once on the "
                    "Confirmation part",
              reads=("objective",)),
@@ -349,12 +359,13 @@ overview_text; Path('docs/workflows.md').write_text(overview_text(), encoding='u
 newline='\\n')"
 ```
 
-- Each step is a plain function in its Workflow's `steps_<workflow>.py`, and the last, which
-  writes the Report, is in `report_<workflow>.py`. A step takes what it reads (columns, the
-  Run file sections in its row, which `eda_helper/run_file.py` defines, and the results of
-  the steps before it) and returns its results; it writes nothing, and the runner writes what
-  it returns. A row that names one key of a section, such as `suite.add`, reads that key
-  alone, so a change to the rest of the section doesn't run the step again.
+- Each step is a plain function in its Workflow's `steps_<workflow>.py` (each of explore's in
+  its own `steps_explore_<step>.py`), and the last, which writes the Report, is in
+  `report_<workflow>.py`. A step takes what it reads (columns, the Run file sections in its
+  row, which `eda_helper/run_file.py` defines, and the results of the steps before it) and
+  returns its results; it writes nothing, and the runner writes what it returns. A row that
+  names one key of a section, such as `suite.add`, reads that key alone, so a change to the
+  rest of the section doesn't run the step again.
 - A step marked ◆, drawn as a diamond, is a **Decision**: it makes Proposals, and the run waits
   for a Decision on each before the next step runs.
 - explore, effects and periods start with the **Run plan**, a Decision, so none of their suite

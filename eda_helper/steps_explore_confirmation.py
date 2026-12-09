@@ -1,0 +1,502 @@
+"""explore's `confirmation` step: the checked models scored once on the Confirmation part,
+together on one set of resamples, with their confusion matrices or error distributions, the
+found and worst-looking Segments scored there again, and, with three years or more, the Leads,
+whose persistence the Confirmation part tests (`steps_explore` describes the Workflow
+whole).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterator
+from dataclasses import asdict, replace
+
+import numpy as np
+import pandas as pd
+
+from . import bayesian_network, intervals
+from .artifacts import artifact_id_of, artifact_of, json_number_of
+from .cache import exact_quantiles
+from .charts_winner import prediction_points_of
+from .leads import leads_of
+from .model_cards import card_id_of
+from .records import ArtifactData, Claim, StepInputs, StepResult
+from .run_plan import add_result
+from .run_summary import gathered_sizes, segment_sizes_of
+from .segments import (
+    Segment, leaderboard_of, naive_segments_of, rows_meeting, segment_table_of,
+    segment_tests_of,
+)
+from .steps_explore import (
+    CONFIRMATION, MODELS_PROFILE, NOT_COMPARED_ROWS, SEED, SEGMENTS_PROFILE, VALIDATION,
+    YEARS_TO_TEST_PERSISTENCE, _for_each_target, _interval_of, _profile_of, _table_artifact,
+    _whose_of,
+)
+from .steps_explore_model_rows import _shared_scoring_rows, _weights_sentence_of
+from .steps_explore_models import (
+    _filled_n_sentence_of, _mapped_model_names_of, _rows_and_fits_again_of,
+    _score_details_of,
+)
+from .steps_explore_segments import (
+    _PartRows, _View, _best_overall_of, _class_views_of, _compared_predictions_of,
+    _found_segments_of, _leads_artifact, _models_fit_of, _part_rows_of,
+    _unusual_row_numbers, _views_from_predictions_of,
+)
+from .suite_models import (
+    CLASS_TYPES, NUMBER_TYPES, ModelRows, ModelScores, complete_rows_sentence,
+    confirmation_scores_of, model_name_of,
+)
+from .text import number_text
+from .winner_checks import PartPredictions, checks_of
+from .wording import count_of, joined_as_list
+
+
+MOST_LEAD_PREDICTORS = 5
+LEAD_PREDICTOR_BINS = 5
+# What the Confirmation part's scores say of its openings, which a step can't count: the
+# runner counts each, and explore's Report says how many there were.
+OPENINGS_SENTENCE = ("The Confirmation part is meant to be opened once, after every choice is "
+                     "made on the Validation part; the runner counts each opening, and the "
+                     "Report says how many there were.")
+# The Statistics guide entries of a Confirmation score's claim.
+CONFIRMATION_ENTRIES = ["skill-against-baseline", "unit-resampled-interval"]
+
+
+def confirmation(inputs: StepInputs) -> StepResult:
+    """The chosen models scored once on the Confirmation part."""
+    return _for_each_target(inputs, _confirmation_of)
+
+
+# --- Confirmation -----------------------------------------------------------------------------
+
+
+def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
+    """The chosen models scored once on the Confirmation part, the found and worst-looking
+    Segments scored there again, and, with three years or more, the Leads."""
+    profile = _profile_of(inputs.earlier, target)
+    rows, fits = _rows_and_fits_again_of(inputs, profile)
+    earlier = inputs.earlier["segments_and_leads"]
+    chosen, boards = _confirmation_candidates_of(inputs, rows)
+    persistence = profile["years_of_history"] >= YEARS_TO_TEST_PERSISTENCE
+    scored = chosen
+    if persistence:
+        scored = [fit.name for fit in fits.fits if fit.row not in NOT_COMPARED_ROWS]
+    held_out, scored, unavailable = _confirmation_scope(rows, scored)
+    scores = confirmation_scores_of(fits.fits, scored, held_out, SEED, keep_ranking_draws=True)
+    result = _confirmation_scores_result(target, held_out, scores, chosen, persistence,
+                                          unavailable=unavailable)
+    met = [{"chosen_fits": len(scored), "K": max(1, len(rows.classes))}]
+    segment_profile = artifact_of(earlier, artifact_id_of(SEGMENTS_PROFILE, target)).data
+    grouping = segment_profile["grouping"]
+    period_columns = segment_profile.get("period_columns", {})
+    discovery_models = segment_profile.get("discovery_models", {})
+    unusual_rows = _unusual_row_numbers(inputs, profile)
+    parts = (_part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping,
+                           period_columns, unusual_rows=unusual_rows),
+             _part_rows_of(inputs.study_folder, profile, held_out, CONFIRMATION, grouping,
+                           period_columns, unusual_rows=unusual_rows))
+    validation_scores = artifact_of(inputs.earlier["models"],
+                                     artifact_id_of("table:model-scores", target)).data
+    later_views = {view.label: view for view in _later_views_of(rows, scores)}
+    validation_predictions = _compared_predictions_of(fits, rows, parts[0].positions)
+    segment_rules = {}
+    no_positions = np.empty(0, dtype=np.intp)
+    for view in _views_from_predictions_of(rows, parts[0].positions, validation_predictions):
+        best = _best_overall_of(validation_scores, view)
+        if best not in later_views[view.label].predicted:
+            continue
+        discovery = discovery_models.get(view.label, best)
+        found, _ = _found_segments_of(parts[0], view, discovery, profile, grouping)
+        segment_rules.update({segment.name: replace(segment, rows=no_positions)
+                              for segment in found if segment.kind != "cluster"})
+        segments_later = _segments_again(earlier, profile, parts, found,
+                                         (view, later_views[view.label]), best, grouping,
+                                         rows.level,
+                                         _models_fit_of(inputs, fits, target))
+        add_result(result, segments_later)
+        met.append(segments_later.sizes)
+        del found
+    if not unavailable:
+        reformable = _winner_reformed_segments_of(parts[1], segment_rules, grouping)
+        result.artifacts.extend(_winner_artifacts_of(
+            inputs, rows, scores, boards, validation_scores, validation_predictions, parts,
+            reformable))
+    return replace(result, sizes=gathered_sizes(met))
+
+
+def _confirmation_scope(rows: ModelRows, scored: list[str]
+                        ) -> tuple[ModelRows, list[str], bool]:
+    """Keep the Validation choices. Omit a held-out score if no rows support it."""
+    name = model_name_of(bayesian_network.MODEL, "full")
+    if rows.graph_rows is None or name not in scored:
+        return rows, scored, False
+    shared = _shared_scoring_rows(rows, rows.graph_rows, CONFIRMATION)
+    if shared is not None:
+        return shared, scored, False
+    return rows, [model for model in scored if model != name], True
+
+
+def _confirmation_candidates_of(inputs: StepInputs, rows: ModelRows
+                                ) -> tuple[list[str], list[pd.DataFrame]]:
+    """Each leaderboard and the models selected overall or in a Segment."""
+    labels = list(rows.classes) if rows.target_type in CLASS_TYPES else [""]
+    chosen = []
+    boards = []
+    for label in labels:
+        board = artifact_of(inputs.earlier["models"],
+                            artifact_id_of("table:leaderboard", rows.target, label)).data
+        best = artifact_of(inputs.earlier["segments_and_leads"],
+                           artifact_id_of("table:best-models", rows.target, label)).data
+        chosen.extend(board.loc[board["checked_on_confirmation"], "model"].to_list())
+        chosen.extend(best["best_model"].to_list())
+        boards.append(board)
+    return list(dict.fromkeys(chosen)), boards
+
+
+def _winner_artifacts_of(inputs: StepInputs, rows: ModelRows, scores: ModelScores,
+                         boards: list[pd.DataFrame], validation_scores: pd.DataFrame,
+                         validation: dict[str, np.ndarray],
+                         parts: tuple[_PartRows, _PartRows], segments: Iterator[Segment]
+                         ) -> list[ArtifactData]:
+    """The three graph tables and the observed facts for Report warnings."""
+    names = _mapped_model_names_of(scores, boards)
+    model_profile = artifact_of(inputs.earlier["models"],
+                                artifact_id_of(MODELS_PROFILE, rows.target)).data
+    first = _scored_part_of(rows, parts[0], validation, names, _ranking_draws_of(model_profile))
+    later = _scored_part_of(rows, parts[1], scores.predictions, names, scores.ranking_draws)
+    winner, runner_up, confirmation_winner = _ranked_pair_of(
+        rows, validation_scores, scores, boards, names)
+    predictors = _lead_predictors_of(inputs, rows, winner)
+    groups = _winner_groups_of(rows, parts[1], segments, predictors)
+    checks = checks_of(first, later, target_type=rows.target_type, winner=winner,
+                       runner_up=runner_up, groups=groups, level=rows.level, seed=SEED,
+                       confirmation_winner=confirmation_winner)
+    points = prediction_points_of(later, rows.target_type, checks.facts.distinct_predictions,
+                                 calibration=scores.calibration, classes=rows.classes)
+    tables = [("table:winner-lead", "Where the winning model leads", checks.lead),
+              ("table:winner-stability", "How often the models rank first", checks.stability),
+              ("table:winner-predictions", "Predicted against actual", points)]
+    artifacts = [ArtifactData(id=artifact_id_of(prefix, rows.target), kind="table",
+                              title=f"{title} for {rows.target}", data=table,
+                              caption="The data drawn in the Data packet graph.",
+                              n=len(later.actual)) for prefix, title, table in tables]
+    artifacts.append(ArtifactData(
+        id=artifact_id_of("test:winner-check-facts", rows.target), kind="test result",
+        title="Observations from checking the winning model", data=asdict(checks.facts),
+        caption="The Report compares these observations with the Run file's warning limits.",
+        n=checks.facts.rows))
+    return artifacts
+
+
+def _ranking_draws_of(profile: dict[str, object]) -> dict[str, np.ndarray] | None:
+    """Read draw scores from a Models checkpoint, with no saved draws in earlier runs."""
+    if "ranking_draws" not in profile:
+        return None
+    return {name: np.asarray(values, dtype=float).reshape(-1, 2)
+            for name, values in profile["ranking_draws"].items()}
+
+
+def _scored_part_of(rows: ModelRows, part: _PartRows, predictions: dict[str, np.ndarray],
+                    names: set[str], ranking_draws: dict[str, np.ndarray] | None
+                    ) -> PartPredictions:
+    """The complete rows, predictions and weights used for scores on one part."""
+    weights = None if rows.weights is None else rows.weights[part.positions]
+    if ranking_draws is not None:
+        ranking_draws = {name: draws for name, draws in ranking_draws.items() if name in names}
+    return PartPredictions(actual=rows.values[part.positions], units=part.units,
+                           weights=weights, ranking_draws=ranking_draws,
+                           predictions={name: values for name, values in predictions.items()
+                                        if name in names})
+
+
+def _ranked_pair_of(rows: ModelRows, validation: pd.DataFrame, scores: ModelScores,
+                    boards: list[pd.DataFrame],
+                    names: set[str]) -> tuple[str, str, str]:
+    """The usual Validation comparison pair and the first model by the same held-out rule.
+
+    For a Target with several classes, the usual leaderboard has no single whole-Target
+    winner. The checks choose their comparison pair from whole-Target log loss.
+    """
+    if rows.target_type in CLASS_TYPES:
+        ordered = _whole_target_order_of(validation, names)
+        later = _whole_target_order_of(scores.table, names)
+        return ordered[0], ordered[1] if len(ordered) > 1 else "", later[0]
+    board = boards[0]
+    ordered = board.loc[board["model"].isin(names), "model"].to_list()
+    ordered += sorted(names - set(ordered))
+    later = scores.table[scores.table["model"].isin(names)].assign(family="")
+    held_out = leaderboard_of(later, size=len(names),
+                              yes_no=rows.target_type not in NUMBER_TYPES)
+    runner_up = ordered[1] if len(ordered) > 1 else ""
+    return ordered[0], runner_up, str(held_out["model"].iloc[0])
+
+
+def _whole_target_order_of(table: pd.DataFrame, names: set[str]) -> list[str]:
+    """The mapped models in order of whole-Target log loss, with scored order breaking ties."""
+    scored = table[table["model"].isin(names)].drop_duplicates("model")
+    return scored.sort_values("log_loss", kind="stable")["model"].to_list()
+
+
+def _lead_predictors_of(inputs: StepInputs, rows: ModelRows, winner: str) -> list[str]:
+    """Up to five Predictors from the winner's importance table, or its fitted list."""
+    card = artifact_of(inputs.earlier["models"], card_id_of(rows.target, winner),
+                       missing_ok=True)
+    if card is None or not card.data["predictors"]:
+        return rows.predictor_sets["full"][:MOST_LEAD_PREDICTORS]
+    importances = card.data.get("importances", {}).get("table", [])
+    finite = [item for item in importances if isinstance(item["predictor"], str)
+              and item["importance"] is not None and math.isfinite(item["importance"])]
+    chosen = [item["predictor"] for item in
+              sorted(finite, key=lambda item: -item["importance"])]
+    chosen += [item["name"] for item in card.data["predictors"]]
+    return list(dict.fromkeys(chosen))[:MOST_LEAD_PREDICTORS]
+
+
+def _winner_groups_of(rows: ModelRows, later: _PartRows, segments: Iterator[Segment],
+                      predictors: list[str]) -> Iterator[tuple[str, str, np.ndarray]]:
+    """The top Predictor bins, re-formed Segments and calendar periods."""
+    for name in predictors:
+        yield from _lead_predictor_groups(rows, later.positions, name)
+    for segment in segments:
+        yield "Segment", segment.name, segment.positions
+    periods = naive_segments_of(later.table, [], None, period_columns=later.period_columns)
+    if later.time_column is not None:
+        periods += naive_segments_of(later.table, [later.time_column], None)
+    for period in periods:
+        yield "Period", period.name, period.positions
+
+
+def _lead_predictor_groups(rows: ModelRows, positions: np.ndarray,
+                           name: str) -> Iterator[tuple[str, str, np.ndarray]]:
+    """Quintile bins for a measure and the fitted levels for a category."""
+    values = rows.predictors[name][positions]
+    if name in rows.levels:
+        labels = rows.levels[name]
+        codes = values.astype(int)
+    else:
+        probabilities = np.linspace(0.0, 1.0, LEAD_PREDICTOR_BINS + 1)
+        edges = np.unique(exact_quantiles(values, probabilities))
+        codes = np.searchsorted(edges[1:-1], values, side="right")
+        labels = [f"{number_text(low)} to {number_text(high)}"
+                  for low, high in zip(edges, edges[1:])]
+        if not labels:
+            labels = [number_text(edges[0])]
+    ordered = np.argsort(codes, kind="stable")
+    counts = np.bincount(codes, minlength=len(labels))
+    stops = np.cumsum(counts)
+    for label, count, stop in zip(labels, counts, stops):
+        if count:
+            yield name, label, ordered[stop - count:stop]
+
+
+def _later_views_of(rows: ModelRows, scores: ModelScores) -> list[_View]:
+    """`_views_of` on the Confirmation part, from the models scored there."""
+    actual = rows.values[scores.positions]
+    if rows.target_type not in CLASS_TYPES:
+        return [_View(label="", actual=actual, predicted=scores.predictions,
+                      yes_no=rows.target_type not in NUMBER_TYPES)]
+    return _class_views_of(rows, actual, scores.predictions)
+
+
+def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScores,
+                                chosen: list[str], every_model: bool, *,
+                                unavailable: bool = False) -> StepResult:
+    """The Confirmation part's scores as an Artifact, its calibration curves, its confusion
+    matrices or error distributions, and a claim for each chosen model, marked as checked on
+    the Confirmation part: exploratory, never primary, since the run chose the model itself.
+    `every_model` says every compared model was scored, for the Leads' persistence."""
+    scores_id = artifact_id_of("table:confirmation-scores", target)
+    checked = [name for name in chosen if name in scores.predictions]
+    scoring = f"The models checked from the Validation part ({', '.join(checked)}): each "
+    scoring += (
+                 "leaderboard's winner and the best of each other family in its top slots, "
+                 "and the best model of each Segment, scored together on the Confirmation "
+                 "part, on one set of resamples, with the baseline for their skill and "
+                 f"{intervals.level_text(rows.level)} intervals resampling whole Units (seed "
+                 f"{SEED}).")
+    if not checked:
+        scoring = "The baseline was scored on the Confirmation part."
+    sentences = [scoring, complete_rows_sentence(rows), _filled_n_sentence_of(rows, scores),
+                 _weights_sentence_of(rows), OPENINGS_SENTENCE]
+    if unavailable:
+        sentences.append("The Bayesian network shares no complete Confirmation rows with the "
+                         "other models, so its Confirmation score is unavailable.")
+    elif every_model:
+        sentences.append("Every compared model is scored here, since three years of history "
+                         "let the Confirmation part test whether each Lead's gap persisted.")
+    caption = " ".join(sentence for sentence in sentences if sentence)
+    result = StepResult(artifacts=[_table_artifact(
+            scores_id, f"{target}'s chosen models on the "
+            "Confirmation part", scores.table, caption)])
+    result.artifacts.extend(_score_details_of(rows, scores))
+    for name, curve in scores.calibration.items():
+        result.artifacts.append(_table_artifact(
+                artifact_id_of("table:confirmation-calibration", target, name),
+                f"Calibration of {name} on the Confirmation part",
+                curve, "Each band of predicted chances against the "
+                "share of yes in it, on the Confirmation part."))
+    for row in scores.table.to_dict("records"):
+        if row["model"] in chosen:
+            result.claims.append(_confirmation_claim(target, row, scores_id, rows.level))
+    return result
+
+
+def _confirmation_claim(target: str, row: dict[str, object], scores_id: str,
+                        level: float) -> Claim:
+    """A chosen model's score on the Confirmation part, its interval at confidence `level`, as
+    an exploratory claim marked as checked there: the run chose the model on the Validation
+    part, so its score is never primary. A step can't know how many times the run has opened
+    that part, which the runner counts: explore's Report says it beside the claim."""
+    measure = "median_error"
+    if "auc" in row and json_number_of(row["auc"]) is not None:
+        measure = "auc"
+    whose = _whose_of(target, row["class"])
+    text = (f"On the Confirmation part, {row['model']} predicts {whose} with "
+            f"{measure.replace('_', ' ')} {number_text(row[measure])} "
+            f"({intervals.level_text(level)} interval "
+            f"{number_text(row[f'{measure}_low'])} to {number_text(row[f'{measure}_high'])}) "
+            f"over {count_of(int(row['rows']), 'row')}, and skill against the baseline model "
+            f"{number_text(row['skill_against_baseline'])} (0 is no better than the baseline, "
+            "1 is no miss at all).")
+    return Claim(text=text, n=int(row["rows"]), primary=False, checked_on_confirmation=True,
+                 citations=[scores_id],
+                 target=target, estimate=json_number_of(row[measure]),
+                 interval=_interval_of(row[f"{measure}_low"], row[f"{measure}_high"]),
+                 guide_entries=list(CONFIRMATION_ENTRIES))
+
+
+def _segments_again(earlier: StepResult, profile: dict[str, object],
+                    parts: tuple[_PartRows, _PartRows], found: list[Segment],
+                    views: tuple[_View, _View], best: str,
+                    grouping: list[str],
+                    level: float, models_fit: int | None) -> StepResult:
+    """The ranked Segments found by the tree or scan, any ranked unusual rows and the worst one,
+    re-formed on the Confirmation part and scored there with the best overall model; with
+    three years of history, the Leads, their persistence tested there, each sentence saying
+    `models_fit` where suite.only narrowed the run. Each interval and test is at confidence
+    `level`."""
+    view, later = views
+    target = profile["target"]
+    tables = {name: artifact_of(earlier, artifact_id_of("table:segments", target, view.label,
+                                                        name)).data
+              for name in view.predicted}
+    best_table = tables[best]
+    later_kinds = best_table["kind"].isin(["tree", "scan", "unusual"])
+    picked = best_table[best_table["ranked"] & (later_kinds | best_table["worst_looking"])]
+    reformed = _reformed_segments_of(found, set(picked["segment"]), parts, grouping)
+    scored = segment_table_of(reformed, later.actual, later.predicted[best], parts[1].units,
+                              parts[1].periods, yes_no=view.yes_no, seed=SEED, level=level,
+                              part="Confirmation")
+    reformed_names = {segment.name for segment in reformed}
+    not_reformed = [str(name) for name in picked["segment"] if name not in reformed_names]
+    table_id = artifact_id_of("table:segments-confirmation", target, view.label)
+    result = StepResult(sizes=segment_sizes_of(reformed, 0), artifacts=[_table_artifact(
+            table_id,
+            f"The found Segments of {target}, scored again on the Confirmation part", scored,
+            " ".join(sentence for sentence in [
+                "The ranked Segments the tree and scan found on Validation, any ranked "
+                "unusual rows and the worst-looking Segment, re-formed on Confirmation "
+                "by the same "
+                f"rule and scored there with {best}, the best model overall: a found "
+                "Segment's gap tends to shrink on fresh rows.",
+                _not_reformed_sentence(len(picked), not_reformed)] if sentence))])
+    add_result(result, segment_tests_of(scored, table_id, target, best, "Confirmation"))
+    if (profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE
+            or not view.predicted.keys() <= later.predicted.keys()):
+        return result
+    add_result(result, _persisting_leads(found, tables, parts, views, best, profile, grouping,
+                                         level, models_fit))
+    return result
+
+
+def _not_reformed_sentence(picked: int, not_reformed: list[str]) -> str:
+    """What the Confirmation part's Segment table leaves out, and why: no Segment to score
+    again, or those picked that hold no row of that part (a month it doesn't hold)."""
+    if picked == 0:
+        return ("No Segment the tree or the scan found is ranked, and none is worst-looking, "
+                "so only the overall row is scored here.")
+    if not not_reformed:
+        return ""
+    return (f"These Segments hold no row of the Confirmation part (such as a month it doesn't "
+            f"cover), so they aren't scored there: {joined_as_list(not_reformed)}.")
+
+
+def _persisting_leads(found: list[Segment], tables: dict[str, pd.DataFrame],
+                      parts: tuple[_PartRows, _PartRows], views: tuple[_View, _View],
+                      best: str, profile: dict[str, object], grouping: list[str],
+                      level: float, models_fit: int | None) -> StepResult:
+    """The Leads among the Segments that can be re-formed on the Confirmation part, the
+    latest year, where their persistence is tested at confidence `level`; `models_fit` as
+    `_leads_artifact` takes it."""
+    view, later = views
+    every_name = {segment.name for segment in found}
+    reformable = _reformed_segments_of(found, every_name, parts, grouping)
+    names = {segment.name for segment in reformable} | {"overall"}
+    kept = [segment for segment in found if segment.name in names]
+    shown = {model: table[table["segment"].isin(names)] for model, table in tables.items()}
+    later_tables = {model: segment_table_of(reformable, later.actual, predicted,
+                                            parts[1].units, parts[1].periods,
+                                            yes_no=view.yes_no, seed=SEED, level=level,
+                                            part="Confirmation")
+                    for model, predicted in later.predicted.items() if model in tables}
+    leads = leads_of(kept, shown, parts[0].table, view.actual, view.predicted[best],
+                     parts[0].units, profile["predictors"],
+                     years_of_history=profile["years_of_history"], later_tables=later_tables,
+                     seed=SEED, level=level)
+    return StepResult(artifacts=[_leads_artifact(profile, view, leads,
+                                                 "Validation, and tested on the Confirmation",
+                                                 models_fit)])
+
+
+def _reformed_segments_of(found: list[Segment], names: set[str],
+                          parts: tuple[_PartRows, _PartRows],
+                          grouping: list[str]) -> list[Segment]:
+    """Each Segment of `found` named in `names` re-formed on the Confirmation part's rows, as
+    a Segment of those rows by the same name: a naive Segment of a Grouping column's value,
+    or of a value in a month, and a tree's or scan's Segment by its rule
+    (`segments.rows_meeting`), a measured Predictor's range or category values. A cluster
+    can't be, and a Segment that holds no row of the Confirmation part (a month it doesn't
+    hold) isn't."""
+    if not names:
+        return []
+    later = parts[1]
+    naive = {segment.name: segment for segment in naive_segments_of(
+        later.table, grouping, later.time_column, period_columns=later.period_columns)}
+    reformed = []
+    seen = set()
+    for segment in found:
+        if segment.name not in names or segment.name in seen:
+            continue
+        seen.add(segment.name)
+        if segment.kind == "naive" and segment.name in naive:
+            reformed.append(naive[segment.name])
+        else:
+            found_again = _segment_from_rule(segment, later)
+            if found_again is not None:
+                reformed.append(found_again)
+    return reformed
+
+
+def _segment_from_rule(segment: Segment, later: _PartRows) -> Segment | None:
+    """Re-form a tree, scan or unusual-row Segment on Confirmation."""
+    if segment.kind == "unusual":
+        return later.unusual
+    if segment.kind not in ("tree", "scan"):
+        return None
+    positions = rows_meeting(later.table, segment.conditions)
+    if len(positions) == 0:
+        return None
+    return replace(segment, rows=positions)
+
+
+def _winner_reformed_segments_of(later: _PartRows, rules: dict[str, Segment],
+                                 grouping: list[str]) -> Iterator[Segment]:
+    """Re-form overlapping rules separately, keeping only one naive grouping's rows at once."""
+    for column in grouping:
+        for segment in naive_segments_of(later.table, [column], later.time_column):
+            if segment.name in rules:
+                yield segment
+    for segment in rules.values():
+        found_again = _segment_from_rule(segment, later)
+        if found_again is not None:
+            yield found_again

@@ -33,9 +33,11 @@ from .records import CleaningScriptRecord, LineageEntry, Proposal
 from .refusals import Refused, refuse
 from .run_file import MODEL_PREDICTOR_SETS, read_run_file
 from .segments import SegmentCondition, rows_meeting
-from .steps_explore import (MODELS_PROFILE, PROFILE, _RoteFeature, _curve_rows_again_of,
-                            _model_rows_again_of, _pointwise_feature_columns,
-                            _saved_feature_recipes)
+from .steps_explore import MODELS_PROFILE, PROFILE
+from .steps_explore_features import (
+    _pointwise_feature_columns, _RoteFeature, _saved_feature_recipes,
+)
+from .steps_explore_models import _curve_rows_again_of, _model_rows_again_of
 from .steps_prepare import _decided_types, _kept_change
 from .suite_models import FittedModel as ModelFit
 from .suite_models import (
