@@ -182,13 +182,28 @@ OBJECTIVE_FIELD = field("objective", "Objective", "object", fields=[
           "Predictor of another only when you name it there.",
           add_label="Add a Target", remove_label="Remove this Target",
           new={"target": "", "predictors": [], "notes": ""},
-          fields=[field("target", "Target", "text", "The Target's column name."),
+          fields=[field("target", "Target", "target",
+                        "The Target's column name. A time-to-event Target names two columns "
+                        'instead, in braces: {"start": "signup_date", "end": "churn_date"} '
+                        'for the dates it starts and ends, with "censor_date": "2026-06-30" '
+                        'for the day follow-up stops, or {"duration": "days_open", "event": '
+                        '"churned"} for how long until the event and whether it happened.'),
                   field("predictors", "Predictors offered", "names",
                         "One column name per line."),
                   field("units", "Measured in", "text_or_left_out",
                         "The Target's units, such as dollars or minutes, which explore's "
                         "and effects' Reports write beside its numbers. Leave it empty where "
                         "it has none, such as a yes or no."),
+                  field("better", "Better is", "text_or_left_out",
+                        'Type "higher" or "lower" where one way of the Target is better, '
+                        "such as lower for delivery days. Leave it empty where neither is."),
+                  field("smallest_difference", "Smallest difference that matters",
+                        "number_or_left_out",
+                        "The smallest change in the Target worth acting on, in its units, "
+                        "such as 250 dollars. Leave it empty where you have none."),
+                  field("spread_by", "Compare spread by", "text_or_left_out",
+                        "A column to compare the Target's spread across, group by group, "
+                        "such as site. Leave it empty for none."),
                   notes_field()]),
     field("hypotheses", "Declared hypotheses", "rows",
           "Claims about a Target, written before the run sees its results. Only these can "
@@ -257,8 +272,20 @@ COLUMNS_FIELD = field("columns", "Columns", "object", fields=[
           'Example: {"date_pairs": [["ordered", "shipped"]], "holidays": "holidays.csv", '
           '"lags": ["order_value"]}. This requests days from order to shipment, holiday '
           'flags from a CSV of holiday dates in the Study\'s holidays folder, and earlier '
-          'order values and rolling summaries for each Unit. Lags need a Unit key and a date.',
+          'order values and rolling summaries for each Unit. Lags need a Unit key and a date. '
+          'For text: {"terms": 80, "word_pairs": ["comment"], "tfidf": ["comment"]} keeps '
+          "80 terms of each text column and adds word pairs and TF-IDF weights for comment. "
+          'For locations: {"radius_km": 5, "location_clusters": {"store": 8}} counts, for '
+          "each row, the rows within 5 km of its location and groups the store locations "
+          "into 8 clusters.",
           workflows=run_file.READ_IN["columns.features"]),
+    field("locations", "Locations", "json",
+          'Each location\'s latitude and longitude columns, such as [{"name": "store", '
+          '"lat": "store_lat", "lon": "store_lon"}].'),
+    field("keep_levels", "Levels to keep", "json",
+          'The levels of a column the comparison with the best level keeps, such as '
+          f'{{"site": ["north", "south"]}}. Up to {run_file.MOST_KEPT_LEVELS}; the rest fold '
+          'into "Other".'),
     notes_field(),
 ])
 
@@ -403,7 +430,10 @@ SUITE_FIELD = field("suite", "The suite", "object", fields=[
           "Enter one request per line. Use without_years:2019,2020 to request a separate "
           "fit leaving out those years, or learning_curve:logit to request Logit's score "
           f"as Training size grows. A rule such as {run_file.RUN_RULE_NAMES[1]} applies "
-          "to the run's control charts. Tick a model below to add it.",
+          "to the run's control charts. Use capability:fill_time:2:9:5 to request a "
+          "capability study of fill_time with lower limit 2, upper limit 9 and nominal "
+          "value 5; leave a limit empty, as in capability:fill_time::9, where there is "
+          "none. Tick a model below to add it.",
           describe_help="Enter one request per line, such as mahalanobis."),
     *[{**option, "workflows": ["explore"]} for option in SUITE_MODEL_FIELDS],
     notes_field(),
@@ -455,6 +485,40 @@ EFFECTS_FIELD = field("effects", "The effects Workflow", "object", fields=[
 PERIODS_FIELD = field("periods", "Periods", "object", fields=[
     field("grain", "Grain", "one_of", '"week" (weeks starting Monday) or "day".',
           allowed="grains"),
+    notes_field(),
+])
+
+EXPERIMENT_FIELD = field("experiment", "The experiment Workflow", "object", fields=[
+    field("factors", "Factors", "names",
+          "The columns the experiment set, such as pick_list. One per line."),
+    field("planned_shares", "Planned shares", "json",
+          'The share of Units planned for each group, such as {"north": 0.5, "south": 0.5}, '
+          "or null where none was planned."),
+    field("balance_columns", "Balance columns", "names",
+          "Columns measured before the experiment, to check the groups start alike. One per "
+          "line."),
+    field("randomized_by", "Randomized by", "name_or_null",
+          "The column the groups were drawn by, such as site. Leave it empty where each "
+          "Unit was assigned on its own."),
+    field("compliance", "Took the treatment", "name_or_null",
+          "A yes/no column saying whether each Unit took its treatment. Leave it empty for "
+          "none."),
+    field("three_way", "Three-way interactions", "json",
+          'Each set of three factors to test together, such as [["staff", "site", '
+          '"shift"]]; [] for none.'),
+    notes_field(),
+])
+
+FORECAST_FIELD = field("forecast", "The forecast Workflow", "object", fields=[
+    field("date", "Date column", "name_or_null",
+          "The date column the weeks are counted along, such as order_date."),
+    field("measures", "Measures", "json",
+          'Each measure to forecast and how a week totals it, "sum", "mean" or "count", such '
+          'as [{"measure": "revenue", "how": "sum"}].'),
+    field("group", "Forecast each group of", "name_or_null",
+          "A column whose groups are each forecast, such as site. Leave it empty for one "
+          "forecast."),
+    field("horizon", "Weeks ahead", "whole", "How many weeks ahead to forecast, such as 13."),
     notes_field(),
 ])
 
@@ -524,6 +588,13 @@ PANELS: list[dict[str, object]] = [
     {"section": "periods", "title": "Periods",
      "intro": "How finely the run measures time when it looks for Periods.",
      "field": PERIODS_FIELD},
+    {"section": "experiment", "title": "The experiment Workflow",
+     "intro": "The experiment's factors and its design: how its groups were planned and "
+              "drawn.",
+     "field": EXPERIMENT_FIELD},
+    {"section": "forecast", "title": "The forecast Workflow",
+     "intro": "What to forecast, week by week, and how many weeks ahead.",
+     "field": FORECAST_FIELD},
     {"section": "cleaning_scripts", "title": "Cleaning scripts",
      "intro": "The Cleaning scripts the run uses on its Raw data.",
      "field": CLEANING_SCRIPTS_FIELD},
@@ -1041,6 +1112,20 @@ function wholeNumberProblems(label, value, least, nullAllowed = false) {
   return [checkSentence(name, {label, least, value: jsonOf(value)})];
 }
 
+function columnNameProblems(label, value) {
+  if (isText(value)) {
+    return [];
+  }
+  return [checkSentence('column_name', {label, value: jsonOf(value)})];
+}
+
+function numberProblems(label, value) {
+  if (isNumber(value)) {
+    return [];
+  }
+  return [checkSentence('number', {label, value: jsonOf(value)})];
+}
+
 function nameOrNullProblems(label, value) {
   if (value === null || isText(value)) {
     return [];
@@ -1137,6 +1222,7 @@ function problemsInRunFile(runFile) {
     workflow: workflowProblems, objective: objectiveProblems, inputs: inputsProblems,
     columns: columnsProblems, split: splitProblems, suite: suiteProblems,
     combinations: combinationsProblems, effects: effectsProblems, periods: periodsProblems,
+    experiment: experimentProblems, forecast: forecastProblems,
     cleaning_scripts: cleaningScriptsProblems, quality_rules: qualityRulesProblems,
     graphs: graphsProblems, compare_with: compareWithProblems, proposals: proposalsProblems,
     decisions: decisionsProblems,
@@ -1178,6 +1264,13 @@ function warningsInRunFile(runFile) {
   for (const warning of costsWarnings(filled.objective.costs)) {
     warnings.push(warning);
   }
+  warnings.push(...suite.add.filter(limitsCrossed).map(
+    name => checkSentence('capability_limits', {name: jsonOf(name)})));
+  warnings.push(...targetsWarnings(filled.objective.targets));
+  warnings.push(...columnsWarnings(filled.columns));
+  warnings.push(...experimentWarnings(filled.experiment));
+  warnings.push(...outsideRangeWarnings('forecast.horizon', filled.forecast.horizon,
+    'setting_outside'));
   if (filled.workflow === 'prepare') {
     for (const {name, operation, parameters} of filled.combinations) {
       if (ALLOWED_VALUES.training_operations.includes(operation)
@@ -1187,6 +1280,88 @@ function warningsInRunFile(runFile) {
     }
   }
   return [...warnings, ...graphsWarnings(filled.graphs)];
+}
+
+// Whether `name` is a capability request with its lower limit above its upper.
+function limitsCrossed(name) {
+  if (!name.startsWith('capability:')) {
+    return false;
+  }
+  const [lower, upper] = capabilityLimits(name);
+  return lower !== null && upper !== null && lower > upper;
+}
+
+// A valid capability:<column>:<LSL>:<USL>[:<target>] request's lower and upper limits and its
+// target, each null where it names none, as run_file.capability_limits reads them.
+function capabilityLimits(name) {
+  const [, , lower, upper, target = ''] = name.split(':');
+  return [numberOrNull(lower), numberOrNull(upper), numberOrNull(target)];
+}
+
+// The number a capability request's part spells, or null where it is empty.
+function numberOrNull(part) {
+  if (part === '') {
+    return null;
+  }
+  return Number(part.trim().replaceAll('_', ''));
+}
+
+function targetsWarnings(targets) {
+  const warnings = [];
+  targets.forEach((target, index) => {
+    if (hasKey(target, 'smallest_difference') && target.smallest_difference <= 0) {
+      warnings.push(checkSentence('smallest_difference_at_most_zero',
+        {label: `objective.targets item ${index + 1}`,
+          value: jsonOf(target.smallest_difference)}));
+    }
+  });
+  return warnings;
+}
+
+function columnsWarnings(columns) {
+  const names = columns.locations.map(location => location.name);
+  const warnings = repeated(names).map(name => checkSentence('location_twice', {name}));
+  const most = RUN_FILE.most_kept_levels;
+  for (const [column, levels] of Object.entries(columns.keep_levels)) {
+    if (levels.length > most) {
+      warnings.push(checkSentence('keep_levels_most', {column, count: levels.length, most}));
+    }
+  }
+  const features = columns.features;
+  if (hasKey(features, 'terms')) {
+    warnings.push(...outsideRangeWarnings('columns.features.terms', features.terms,
+      'setting_outside'));
+  }
+  if (hasKey(features, 'radius_km') && features.radius_km <= 0) {
+    warnings.push(checkSentence('radius_at_most_zero', {value: jsonOf(features.radius_km)}));
+  }
+  const label = 'columns.features.location_clusters';
+  const [low, high] = RANGES[label];
+  for (const [name, count] of Object.entries(features.location_clusters ?? {})) {
+    if (!names.includes(name)) {
+      warnings.push(checkSentence('clusters_location', {name}));
+    }
+    if (!(low <= count && count <= high)) {
+      warnings.push(checkSentence('setting_outside',
+        {label: `${label}.${name}`, value: jsonOf(count), low, high}));
+    }
+  }
+  return warnings;
+}
+
+function experimentWarnings(experiment) {
+  const shares = experiment.planned_shares;
+  if (shares === null) {
+    return [];
+  }
+  let total = 0;
+  for (const share of Object.values(shares)) {
+    total += share;
+  }
+  if (Math.abs(total - 1) <= RUN_FILE.shares_tolerance) {
+    return [];
+  }
+  return [checkSentence('planned_shares_sum')];
 }
 
 function searchWarnings(suite) {
@@ -1424,11 +1599,17 @@ function targetProblems(label, target) {
   if (problems.length > 0) {
     return problems;
   }
-  if (!isText(target.target)) {
+  if (isObject(target.target)) {
+    problems = timeToEventProblems(label, target.target);
+  } else if (!isText(target.target)) {
     return [checkSentence('target_column', {label, value: jsonOf(target.target)})];
   }
   if (hasKey(target, 'units') && !isText(target.units)) {
     return [checkSentence('units', {label, value: jsonOf(target.units)})];
+  }
+  problems.push(...targetOptionProblems(label, target));
+  if (problems.length > 0) {
+    return problems;
   }
   problems = namesProblems(`${label}.predictors`, target.predictors,
     EXAMPLES['objective.targets.predictors']);
@@ -1439,6 +1620,41 @@ function targetProblems(label, target) {
     problems.push(checkSentence('predictor_of_itself', {label, target: target.target}));
   }
   return problems;
+}
+
+function targetOptionProblems(label, target) {
+  const problems = [];
+  if (hasKey(target, 'better')) {
+    problems.push(...oneOfProblems(`${label}.better`, target.better, ALLOWED_VALUES.better));
+  }
+  if (hasKey(target, 'smallest_difference')) {
+    problems.push(...numberProblems(`${label}.smallest_difference`,
+      target.smallest_difference));
+  }
+  if (hasKey(target, 'spread_by')) {
+    problems.push(...columnNameProblems(`${label}.spread_by`, target.spread_by));
+  }
+  return problems;
+}
+
+// Why a Target's target object isn't a time-to-event Target of either shape.
+function timeToEventProblems(label, target) {
+  let shape = ORDERS.duration_event;
+  if (hasKey(target, 'start')) {
+    shape = ORDERS.start_end;
+  }
+  const columns = shape.filter(key => key !== 'censor_date');
+  const keys = Object.keys(target);
+  const named = keys.filter(key => key !== 'censor_date');
+  if (named.length !== columns.length || !columns.every(key => named.includes(key))
+      || keys.some(key => !shape.includes(key))
+      || !columns.every(key => isText(target[key]))) {
+    return [checkSentence('time_to_event', {label, value: jsonOf(target)})];
+  }
+  if (hasKey(target, 'censor_date') && !isDate(target.censor_date)) {
+    return [checkSentence('censor_date', {label, value: jsonOf(target.censor_date)})];
+  }
+  return [];
 }
 
 function hypothesisProblems(label, hypothesis, offered) {
@@ -1508,7 +1724,41 @@ function columnsProblems(columns) {
   });
   problems.push(...repeated(valuesUnder('column', columns.kinds)).map(
     name => checkSentence('tagged_twice', {name})));
-  return [...problems, ...fillsProblems(columns.fills), ...featuresProblems(columns.features)];
+  return [...problems, ...fillsProblems(columns.fills), ...featuresProblems(columns.features),
+    ...locationsProblems(columns.locations), ...keepLevelsProblems(columns.keep_levels)];
+}
+
+function locationsProblems(locations) {
+  const label = 'columns.locations';
+  const problems = itemsProblems(label, locations, EXAMPLES[label]);
+  if (problems.length > 0) {
+    return problems;
+  }
+  locations.forEach((location, index) => {
+    const item = `${label} item ${index + 1}`;
+    const found = objectProblems(item, location, ORDERS.location);
+    if (found.length === 0) {
+      if (!isText(location.name)) {
+        found.push(checkSentence('location_name', {label: item, value: jsonOf(location.name)}));
+      }
+      for (const key of ['lat', 'lon']) {
+        found.push(...columnNameProblems(`${item}.${key}`, location[key]));
+      }
+    }
+    problems.push(...found);
+  });
+  return problems;
+}
+
+function keepLevelsProblems(keepLevels) {
+  const label = 'columns.keep_levels';
+  if (!isObject(keepLevels)) {
+    return [checkSentence('keep_levels', {label, value: jsonOf(keepLevels)})];
+  }
+  return Object.entries(keepLevels).filter(
+    ([, levels]) => !(Array.isArray(levels) && levels.every(isText))).map(
+    ([column, levels]) => checkSentence('keep_levels',
+      {label: `${label}.${column}`, value: jsonOf(levels)}));
 }
 
 function featuresProblems(features) {
@@ -1527,11 +1777,32 @@ function featuresProblems(features) {
       problems.push(checkSentence('holiday_file', {value: jsonOf(holidays)}));
     }
   }
-  if (hasKey(features, 'lags')) {
-    const path = `${label}.lags`;
-    problems.push(...namesProblems(path, features.lags, EXAMPLES[path]));
+  for (const key of ['lags', 'word_pairs', 'tfidf']) {
+    if (hasKey(features, key)) {
+      const path = `${label}.${key}`;
+      problems.push(...namesProblems(path, features[key], EXAMPLES[path]));
+    }
+  }
+  if (hasKey(features, 'terms')) {
+    const path = `${label}.terms`;
+    problems.push(...wholeNumberProblems(path, features.terms, LEAST[path]));
+  }
+  if (hasKey(features, 'radius_km')) {
+    problems.push(...numberProblems(`${label}.radius_km`, features.radius_km));
+  }
+  if (hasKey(features, 'location_clusters')) {
+    problems.push(...locationClustersProblems(features.location_clusters));
   }
   return problems;
+}
+
+function locationClustersProblems(clusters) {
+  const label = 'columns.features.location_clusters';
+  if (!isObject(clusters)) {
+    return [checkSentence('location_clusters', {value: jsonOf(clusters)})];
+  }
+  return Object.entries(clusters).flatMap(
+    ([name, count]) => wholeNumberProblems(`${label}.${name}`, count, LEAST[label]));
 }
 
 function isDatePairs(value) {
@@ -1833,6 +2104,10 @@ function suiteAddNameProblems(name) {
     if (hasKey(form, 'number')) {
       example += `:<${form.number}>`;
     }
+    example += (form.limits ?? []).map(limit => `:<${limit}>`).join('');
+    if (hasKey(form, 'optional_number')) {
+      example += `[:<${form.optional_number}>]`;
+    }
     if (hasKey(form, 'option')) {
       example += `[:${form.option}]`;
     }
@@ -1851,6 +2126,13 @@ function takesSuiteArguments(parts, form) {
   const rest = parts.slice(count);
   if (hasKey(form, 'number')) {
     return rest.length === 1 && isSuiteNumberText(rest[0]);
+  }
+  if (hasKey(form, 'limits')) {
+    const limits = rest.slice(0, 2);
+    const extra = rest.slice(2);
+    return limits.length === 2 && !(limits[0] === '' && limits[1] === '')
+      && limits.every(limit => limit === '' || isSuiteNumberText(limit))
+      && extra.length <= 1 && extra.every(isSuiteNumberText);
   }
   return rest.length === 0 || (rest.length === 1 && rest[0] === form.option);
 }
@@ -2220,6 +2502,58 @@ function periodsProblems(periods) {
   return oneOfProblems('periods.grain', periods.grain, ALLOWED_VALUES.grains);
 }
 
+function experimentProblems(experiment) {
+  const problems = objectProblems('experiment', experiment,
+    ORDERS.section_keys.experiment);
+  if (problems.length > 0) {
+    return problems;
+  }
+  for (const key of ['factors', 'balance_columns']) {
+    const label = `experiment.${key}`;
+    problems.push(...namesProblems(label, experiment[key], EXAMPLES[label]));
+  }
+  const shares = experiment.planned_shares;
+  if (shares !== null && !(isObject(shares) && Object.values(shares).every(isNumber))) {
+    problems.push(checkSentence('planned_shares', {value: jsonOf(shares)}));
+  }
+  for (const key of ['randomized_by', 'compliance']) {
+    problems.push(...nameOrNullProblems(`experiment.${key}`, experiment[key]));
+  }
+  const threeWay = experiment.three_way;
+  if (!(Array.isArray(threeWay) && threeWay.every(
+    item => Array.isArray(item) && item.length === 3 && item.every(isText)))) {
+    problems.push(checkSentence('three_way', {value: jsonOf(threeWay)}));
+  }
+  return problems;
+}
+
+function forecastProblems(forecast) {
+  const problems = objectProblems('forecast', forecast, ORDERS.section_keys.forecast);
+  if (problems.length > 0) {
+    return problems;
+  }
+  for (const key of ['date', 'group']) {
+    problems.push(...nameOrNullProblems(`forecast.${key}`, forecast[key]));
+  }
+  const label = 'forecast.measures';
+  const found = itemsProblems(label, forecast.measures, EXAMPLES[label]);
+  if (found.length === 0) {
+    forecast.measures.forEach((measure, index) => {
+      const item = `${label} item ${index + 1}`;
+      const checked = objectProblems(item, measure, ORDERS.forecast_measure);
+      if (checked.length === 0) {
+        checked.push(...columnNameProblems(`${item}.measure`, measure.measure));
+        checked.push(...oneOfProblems(`${item}.how`, measure.how,
+          ALLOWED_VALUES.forecast_how));
+      }
+      found.push(...checked);
+    });
+  }
+  problems.push(...found);
+  return [...problems, ...wholeNumberProblems('forecast.horizon', forecast.horizon,
+    LEAST['forecast.horizon'])];
+}
+
 function cleaningScriptsProblems(cleaningScripts) {
   const problems = namesProblems('cleaning_scripts', cleaningScripts,
     EXAMPLES.cleaning_scripts);
@@ -2428,11 +2762,22 @@ function inFixedOrder(runFile) {
     return [section, runFile[section]];
   }));
   const objective = ordered.objective;
-  objective.targets = objective.targets.map(target => keysInOrder(target, ORDERS.target));
+  objective.targets = objective.targets.map(target => {
+    const ordered = keysInOrder(target, ORDERS.target);
+    if (isObject(ordered.target)) {
+      ordered.target = keysInOrder(ordered.target,
+        [...ORDERS.start_end, ...ORDERS.duration_event]);
+    }
+    return ordered;
+  });
   objective.hypotheses = objective.hypotheses.map(
     hypothesis => keysInOrder(hypothesis, ORDERS.hypothesis));
   ordered.columns.kinds = ordered.columns.kinds.map(kind => keysInOrder(kind, ORDERS.kind));
   ordered.columns.features = keysInOrder(ordered.columns.features, ORDERS.features);
+  ordered.columns.locations = ordered.columns.locations.map(
+    location => keysInOrder(location, ORDERS.location));
+  ordered.forecast.measures = ordered.forecast.measures.map(
+    measure => keysInOrder(measure, ORDERS.forecast_measure));
   ordered.effects.what_if = ordered.effects.what_if.map(
     item => keysInOrder(item, ORDERS.what_if));
   const stages = Object.keys(ALLOWED_VALUES.pin);
@@ -2621,6 +2966,7 @@ const FIELD_ELEMENTS = {
   names_or_null: optionalNamesField, shares: sharesField, one_of: oneOfField,
   flag: flagField, names: namesField, notes: notesField, decisions: decisionsField,
   text: textField, text_or_left_out: optionalTextField, name_or_null: textField,
+  number_or_left_out: optionalTextField, target: targetField,
   whole: textField, whole_or_null: textField, number: textField, pairs: pairsField,
   model_library: modelLibraryField, methods_to_add: methodsToAddField,
   library_settings: librarySettingsField, choices: choicesField,
@@ -2724,6 +3070,32 @@ function optionalTextField(holder, field, path) {
   box.addEventListener('input', () => {
     if (box.value.trim() === '') {
       delete holder[field.key];
+    } else if (field.kind === 'number_or_left_out') {
+      holder[field.key] = typedValue(box.value, 'number');
+    } else {
+      holder[field.key] = box.value;
+    }
+    refreshProblems();
+  });
+  return labelled(field, box, path);
+}
+
+// A one-line box for a Target: its column's name, or a time-to-event Target's columns as
+// JSON in braces, such as {"duration": "days_open", "event": "churned"}.
+function targetField(holder, field, path) {
+  let shown = shownText(holder[field.key]);
+  if (isObject(holder[field.key])) {
+    shown = withoutKeptPlaceMarks(JSON.stringify(holder[field.key]));
+  }
+  const box = make('input', {type: 'text', value: shown}, []);
+  box.addEventListener('input', () => {
+    delete current.typingProblems[path];
+    if (box.value.trim().startsWith('{')) {
+      try {
+        holder[field.key] = parsedKeepingKeyOrder(box.value);
+      } catch {
+        current.typingProblems[path] = `${path}: enter valid JSON, using the example above.`;
+      }
     } else {
       holder[field.key] = box.value;
     }

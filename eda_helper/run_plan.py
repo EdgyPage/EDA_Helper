@@ -117,7 +117,7 @@ from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
 from .costs import model_cost_of, settings_to_lower
 from .halving import RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS
-from .run_file import OUT, models_fitted_by, read_run_file
+from .run_file import OUT, models_fitted_by, read_run_file, target_name
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
                           earlier_rates, estimate_text, gathered_sizes, operations_text,
@@ -522,7 +522,7 @@ def _roles_of(run_file: dict[str, object]) -> _Roles:
     columns = run_file["columns"]
     predictors = {}
     for target in objective["targets"]:
-        predictors[target["target"]] = list(target["predictors"])
+        predictors[target_name(target["target"])] = list(target["predictors"])
     kinds = {}
     for tagged in columns["kinds"]:
         kinds[tagged["column"]] = tagged["kind"]

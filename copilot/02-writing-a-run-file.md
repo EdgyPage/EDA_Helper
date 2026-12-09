@@ -7,9 +7,9 @@ Load this file alone, in a new chat.
 
 ## Terms
 
-- **Run file**: `run.json` in a run's folder, fifteen sections in this order: `workflow`,
+- **Run file**: `run.json` in a run's folder, seventeen sections in this order: `workflow`,
   `objective`, `inputs`, `columns`, `split`, `suite`, `combinations`, `effects`, `periods`,
-  `cleaning_scripts`, `quality_rules`, `graphs`, `compare_with`, `proposals`, `decisions`.
+  `experiment`, `forecast`, `cleaning_scripts`, `quality_rules`, `graphs`, `compare_with`, `proposals`, `decisions`.
 - **Study**: the folder of one business problem; its `raw/` holds each **Raw data source**.
 - **Workflow**: `"prepare"` (Raw data to a **Clean dataset**, such as `"clean-orders-1"`),
   then `"explore"`, `"effects"`, `"periods"` or `"describe"`, each reading one.

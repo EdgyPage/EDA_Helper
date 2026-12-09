@@ -55,7 +55,7 @@ class Study:
     def new_run(self, workflow: str, name: str) -> Run:
         """Start a new run of a Workflow and return it.
 
-        `workflow` is one of the five Workflows:
+        `workflow` is one of the seven Workflows:
 
         - "prepare" reads your Raw data and makes a Clean dataset from it; always run first;
         - "describe" shows each column's shape and how the columns relate to each other,
@@ -65,7 +65,9 @@ class Study:
           Node (one business quantity, such as staff on shift) changes the Target measured
           at the graph's last Node;
         - "periods" finds Periods: spans of time whose Predictors are distributed
-          differently from the spans beside them.
+          differently from the spans beside them;
+        - "experiment" measures each factor's effect in a planned experiment;
+        - "forecast" forecasts each measure week by week for the weeks ahead.
 
         `name` is a short name of your own, such as "first-look": lowercase letters, digits
         and hyphens, not ending in a hyphen and a number, which the Study keeps for the

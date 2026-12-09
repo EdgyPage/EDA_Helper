@@ -1340,3 +1340,30 @@ def test_a_planted_run_file_at_its_defaults_shows_no_memory_warning(tmp_path: Pa
     write_clean_dataset(tmp_path, orders_table({"north": 600, "south": 400}), TYPES)
     proposal = plan_of(tmp_path, suite_run_file(["random_forest"], {})).proposals[0]
     assert proposal.refuse == [] and proposal.warn == []
+
+
+# --- A time-to-event Target (0.4's gap G3) ----------------------------------------------------
+
+@pytest.mark.parametrize(("target", "columns"), [
+    ({"start": "signup_date", "end": "churn_date"}, ("signup_date", "churn_date")),
+    ({"start": "signup_date", "end": "churn_date", "censor_date": "2026-06-30"},
+     ("signup_date", "churn_date")),
+    ({"duration": "days_open", "event": "churned"}, ("days_open", "churned")),
+])
+@pytest.mark.parametrize("workflow", ["explore", "effects"])
+def test_the_plan_reads_a_time_to_event_target_by_its_columns(
+        target: dict[str, str], columns: tuple[str, str], workflow: str) -> None:
+    explore = explore_run_file(targets={"revenue": ["staff"]}, grouping=["site"], periods=[],
+                               clean_datasets=[])
+    explore["objective"]["targets"].append({"target": target, "predictors": ["staff"],
+                                            "notes": ""})
+    assert run_file.problems_in_run_file(explore) == []
+    result = plan_of(None, explore, workflow)
+    [proposal] = result.proposals
+    assert proposal.refuse == []
+    sections = list(section_table(result).index)
+    assert sections[:2] == ["revenue", "revenue by site"]
+    added = sections[2:]
+    assert len(added) == 2
+    assert all(column in added[0] and column in added[1] for column in columns), added
+    assert added[1].startswith(added[0]) and added[1].endswith(" by site")
