@@ -166,8 +166,9 @@ step 5.
 
 ## prepare: from Raw data to typed columns
 
-There are five Workflows: prepare, explore, effects, periods and **describe**, which explores
-data with nothing to predict. prepare reads Raw data and, column by column, makes a **Proposal**: a change the Toolbox offers, with the evidence for it,
+There are seven Workflows: prepare, explore, effects, periods, **describe**, which explores
+data with nothing to predict, **experiment**, which measures a planned experiment, and **forecast**,
+which forecasts week by week. prepare reads Raw data and, column by column, makes a **Proposal**: a change the Toolbox offers, with the evidence for it,
 such as a column's type or a column to drop. Your **Decision** is your answer to it: accept it,
 change it to another value, or reject it, with your reason. **Nothing changes your data until a
 Decision accepts or changes a Proposal.** Once each has a Decision, prepare writes a

@@ -104,6 +104,13 @@ PARTS = (("read", "What explore read"), ("distributions", "Distributions"),
          ("collinearity", "Collinearity and pruning"), ("models", "Models"),
          ("cards", "Model cards"), ("segments", "Segments"), ("leads", "Leads"),
          ("confirmation", "The Confirmation part"))
+# The parts a Target's section gains in 0.4, each after the part it follows and shown only
+# where its body holds something: process capability after the distributions, time to event
+# after the associations, text and locations after the models. Each body is empty until its
+# section module fills it.
+LATER_PARTS = {"distributions": (("capability", "Process capability"),),
+               "associations": (("time_to_event", "Time to event"),),
+               "models": (("text", "Text"), ("locations", "Locations"))}
 # The Report's own CSS, after the shell's and the graphs'.
 EXPLORE_CSS = """\
 .part-index{font-size:14px} .part-index li{display:inline;margin-right:12px}
@@ -249,12 +256,26 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
               "leads": _leads_html(links, profile, views),
               "confirmation": _confirmation_html(inputs, links, profile, views,
                                                    confirmation_claims)}
-    index = "".join(f'<li><a href="#{report.target_anchor_of(target)}-{key}">'
-                    f"{page.escaped_text(heading)}</a></li>" for key, heading in PARTS)
-    shown = [f'<ul class="part-index">{index}</ul>']
+    parts = []
     for key, heading in PARTS:
+        parts.append((key, heading))
+        for later_key, later_heading in LATER_PARTS.get(key, ()):
+            bodies[later_key] = _later_part_html(later_key)
+            if bodies[later_key]:
+                parts.append((later_key, later_heading))
+    index = "".join(f'<li><a href="#{report.target_anchor_of(target)}-{key}">'
+                    f"{page.escaped_text(heading)}</a></li>" for key, heading in parts)
+    shown = [f'<ul class="part-index">{index}</ul>']
+    for key, heading in parts:
         shown += [_part_heading(target, key, heading), bodies[key]]
     return "\n".join(shown)
+
+
+def _later_part_html(key: str) -> str:
+    """The body of the part `key` of `LATER_PARTS`: empty, so not shown, until its section
+    module fills it."""
+    del key
+    return ""
 
 
 def _claims_by_table(claims: list[Claim]) -> dict[str, list[Claim]]:

@@ -1,5 +1,5 @@
-"""The one place the five Workflows are defined (prepare, explore, effects, periods,
-describe), and the overview drawn from them, `docs/workflows.md`.
+"""The one place the Workflows are defined (prepare, explore, effects, periods, describe,
+experiment and forecast), and the overview drawn from them, `docs/workflows.md`.
 
 Each Workflow says what it starts from, its end goal, and its steps in order. Each step is one
 row of its Workflow's table: the plain function that does it, in the Workflow's
@@ -18,7 +18,9 @@ model Proposals are answered before Segments are found and the Confirmation part
 model added after that would score the Confirmation part a second time. effects checks each
 drawn graph and searches the data for one on every run; the searched graph is a Proposal of the
 next Causal graph version, for a later run, so this run doesn't wait on it. describe needs
-no Target and no Run plan: it describes each column and how the columns relate.
+no Target and no Run plan: it describes each column and how the columns relate. experiment
+and forecast each read their own Run file section, which no other Workflow reads; their steps
+are still to come, so each has one step that says so.
 
 A step reads a key rather than its whole section where a change to the rest of the section
 must not run it again: explore reads the models' choices (`suite.only`, `suite.settings`,
@@ -37,6 +39,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import NoReturn
 
 from . import (
     report_describe,
@@ -60,6 +63,7 @@ from . import (
 )
 from .records import StepInputs, StepResult
 from .paths import RUN_PREFIX
+from .refusals import refuse
 from .report import ReportPage
 
 
@@ -176,7 +180,8 @@ EXPLORE = Workflow(
     steps=(
         Step(function=steps_explore_run_plan.run_plan_proposal,
              title=RUN_PLAN_TITLE,
-             reads=(*RUN_PLAN_READS, "columns.features"), decision=True),
+             reads=(*RUN_PLAN_READS, "columns.features", "suite.search", "suite.budget"),
+             decision=True),
         Step(function=steps_explore_dataset.clean_dataset_and_objective,
              title="Read the Clean dataset and the Objective",
              reads=(*OBJECTIVE_READS, "inputs", "decisions.leave_out:"), per_target=False),
@@ -337,9 +342,59 @@ DESCRIBE = Workflow(
     report_reads=("objective", "inputs", "graphs", "compare_with"),
 )
 
+
+def _refuse_experiment_run(inputs: StepInputs) -> NoReturn:
+    """Refuse an experiment run, whose steps are still to come."""
+    _refuse_not_built(inputs)
+
+
+def _refuse_forecast_run(inputs: StepInputs) -> NoReturn:
+    """Refuse a forecast run, whose steps are still to come."""
+    _refuse_not_built(inputs)
+
+
+def _refuse_not_built(inputs: StepInputs) -> NoReturn:
+    """Refuse a step or Report of a Workflow whose steps are still to come: the run can be
+    set up but not yet run."""
+    workflow = inputs.run_file["workflow"]
+    refuse(f"The {workflow} Workflow's steps aren't in this version of the Toolbox yet, so "
+           "its Run file passes its check but the run can't start.")
+
+
+EXPERIMENT = Workflow(
+    name="experiment",
+    start_materials=("a Clean dataset of a planned experiment",
+                     "the experiment's factors and its design, in the Run file's experiment "
+                     "section"),
+    end_goal="how much each factor changes each Target, with the experiment's checks, in a "
+             "Report",
+    steps=(
+        Step(function=_refuse_experiment_run,
+             title="Read the Clean dataset and the experiment's design",
+             reads=(*OBJECTIVE_READS, "inputs", "columns", "experiment")),
+    ),
+    report=_refuse_not_built,
+    report_reads=("objective", "inputs", "experiment", "compare_with", "decisions"),
+)
+
+FORECAST = Workflow(
+    name="forecast",
+    start_materials=("a dated Clean dataset",
+                     "the measures to forecast, in the Run file's forecast section"),
+    end_goal="each measure's forecast for the weeks ahead, with its intervals, in a Report",
+    steps=(
+        Step(function=_refuse_forecast_run,
+             title="Read the dated Clean dataset and the measures to forecast",
+             reads=("objective.confidence", "inputs", "columns", "forecast")),
+    ),
+    report=_refuse_not_built,
+    report_reads=("objective", "inputs", "forecast", "compare_with", "decisions"),
+)
+
 # Every Workflow, by name, in the order the overview draws them.
 WORKFLOWS = {workflow.name: workflow
-             for workflow in (PREPARE, EXPLORE, EFFECTS, PERIODS, DESCRIBE)}
+             for workflow in (PREPARE, EXPLORE, EFFECTS, PERIODS, DESCRIBE, EXPERIMENT,
+                              FORECAST)}
 
 # A run's folder in its Study, with its Workflow name, run name and version.
 RUN_FOLDER_PATTERN = re.compile(f"{RUN_PREFIX}-({'|'.join(WORKFLOWS)})-(.+)-([1-9][0-9]*)")
@@ -348,7 +403,7 @@ RUN_FOLDER_PATTERN = re.compile(f"{RUN_PREFIX}-({'|'.join(WORKFLOWS)})-(.+)-([1-
 OVERVIEW_HEAD = """\
 # Workflows
 
-The five Workflows, drawn from `eda_helper/workflows.py`, where each is defined once: what it
+The Workflows, drawn from `eda_helper/workflows.py`, where each is defined once: what it
 starts from, its end goal, and its steps in order. **To change this page, change
 `workflows.py` and run the line below**, from the repo's top folder, which writes the page
 again. A test holds the page to what `workflows.py` draws.
