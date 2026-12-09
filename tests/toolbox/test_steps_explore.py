@@ -15,6 +15,7 @@ again with more of the example's values made missing as the Clean dataset is ope
 from __future__ import annotations
 
 import contextlib
+import csv
 import dataclasses
 import hashlib
 import io
@@ -61,6 +62,23 @@ from test_run_plan import explore_run_file, prepare_run_file, write_clean_datase
 from test_run_summary import recorded_lines, stated_work_not_counted
 from test_suite_models import SETS as MODEL_SETS
 from test_suite_models import many_predictor_rows, million_row_columns
+
+
+def packet_table(path: Path) -> pd.DataFrame:
+    """A Data packet table, its columns as true/false or numbers where every filled cell reads
+    so, read with the csv module: the offline policy counts any pandas reader as a fetcher."""
+    with path.open(encoding="utf-8-sig", newline="") as file:
+        table = pd.DataFrame(list(csv.DictReader(file)))
+    return pd.DataFrame({name: _typed_column(table[name]) for name in table.columns})
+
+
+def _typed_column(column: pd.Series) -> pd.Series:
+    """`column`'s text as true/false, or as numbers, where every filled cell reads so."""
+    filled = column[column != ""]
+    if len(filled) and filled.isin(["True", "False"]).all():
+        return column.eq("True")
+    numbers = pd.to_numeric(column.replace("", np.nan), errors="coerce")
+    return numbers if numbers.notna().sum() == len(filled) else column
 
 
 def test_named_anova_has_distinct_stable_ids_for_colliding_terms() -> None:
@@ -396,12 +414,12 @@ def test_explore_scores_unusual_rows_without_opening_confirmation_for_drift(
         go_to_the_end(run, decide_warned)
     packet = run._folder / "packet" / "table"
     segments_file = packet / "segments-value-ols-full.csv"
-    scored = pd.read_csv(segments_file).set_index("segment")
+    scored = packet_table(segments_file).set_index("segment")
     assert scored.at["unusual rows", "rows"] > 0
-    openings = pd.read_csv(packet / "confirmation-openings.csv")
+    openings = packet_table(packet / "confirmation-openings.csv")
     assert openings[["step", "piece"]].to_dict("records") == [
         {"step": "confirmation", "piece": "value"}]
-    summary = pd.read_csv(packet / "run-summary.csv")
+    summary = packet_table(packet / "run-summary.csv")
     predictor_reads = summary["confirmation_predictors_read_by_adversarial_validation"]
     assert summary.loc[predictor_reads, "step"].tolist() == ["unusual_rows_and_drift"]
     text = (run._folder / "report.html").read_text(encoding="utf-8")
@@ -1944,7 +1962,7 @@ def test_accept_all_saves_and_replays_a_fitted_interaction(tmp_path: Path) -> No
     before = (run._folder / "report.html").read_text(encoding="utf-8")
     assert saved["name"] in before
     assert "OLS" in before and "Validation" in before
-    board = pd.read_csv(run._folder / "packet" / "table" / "leaderboard-value.csv")
+    board = packet_table(run._folder / "packet" / "table" / "leaderboard-value.csv")
     checked = set(board.loc[board.checked_on_confirmation, "model"])
     assert {"ols (full)", "ols (with interactions)"} <= checked
     printed = printed_by(run.go)
@@ -1972,7 +1990,7 @@ def test_two_targets_accept_the_same_interaction_with_a_median_fill(tmp_path: Pa
     assert {item["parameters"]["target"] for item in recipes} == {"value", "second_value"}
     assert len({item["name"] for item in recipes}) == 2
     for target in ("value", "second_value"):
-        board = pd.read_csv(run._folder / "packet" / "table" / f"leaderboard-{target}.csv")
+        board = packet_table(run._folder / "packet" / "table" / f"leaderboard-{target}.csv")
         assert "ols (with interactions)" in set(board["model"])
 
 
@@ -1987,7 +2005,7 @@ def test_explore_points_a_segment_lead_to_the_kept_interaction(tmp_path: Path) -
     assert "Validation slope contrast" in text
     assert "Unit-clustered interval" in text
     assert "on Validation with the interaction between staff and site." in text
-    table = pd.read_csv(run._folder / "packet" / "table" / "interaction-segments-value.csv")
+    table = packet_table(run._folder / "packet" / "table" / "interaction-segments-value.csv")
     north, = table.loc[table["segment"] == "site = north"].to_dict("records")
     assert north["median_error_without_interactions"] > north["median_error_with_interactions"]
     assert north["interaction_gain_low"] > 0
