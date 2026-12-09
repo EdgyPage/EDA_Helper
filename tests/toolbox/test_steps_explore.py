@@ -2856,8 +2856,8 @@ def test_rote_target_encoding_excludes_kept_copies_by_the_saved_split_unit(
     scores = []
     for inputs in (before, after):
         profile = steps_explore._profile_of(inputs.earlier, "value")
-        columns = steps_explore_models._replay_model_columns(inputs.study_folder, profile,
-                                                             saved)
+        columns = steps_explore_models._replay_model_columns(
+            inputs.study_folder, profile, saved, level=intervals.confidence_of(inputs.run_file))
         scores.append(columns["vendor_target_mean"].to_numpy())
     assert np.isfinite(scores[0][units == units[0]]).all()
     np.testing.assert_array_equal(scores[0][units == units[0]], scores[1][units == units[0]])
@@ -2880,7 +2880,8 @@ def test_rote_target_encoding_replays_the_saved_known_missing_and_unseen_levels(
     payload = mapping["level_values"]
     known = dict(zip(payload["levels"], payload["values"], strict=True))
     profile = steps_explore._profile_of(inputs.earlier, "value")
-    replayed = steps_explore_models._replay_model_columns(inputs.study_folder, profile, saved)
+    replayed = steps_explore_models._replay_model_columns(
+        inputs.study_folder, profile, saved, level=intervals.confidence_of(inputs.run_file))
     expected = [known["1"], payload["missing"], mapping["unseen level fallback"]]
     assert replayed["vendor_target_mean"].iloc[rows:rows + 3].tolist() == expected
 
@@ -2965,7 +2966,8 @@ def test_rote_numeric_group_counts_replay_on_numeric_labels(tmp_path: Path) -> N
     setup = next(item.data for item in result.artifacts if item.id == setup_id)
     saved = json.loads(json.dumps(setup))
     profile = steps_explore._profile_of(inputs.earlier, "value")
-    replayed = steps_explore_models._replay_model_columns(inputs.study_folder, profile, saved)
+    replayed = steps_explore_models._replay_model_columns(
+        inputs.study_folder, profile, saved, level=intervals.confidence_of(inputs.run_file))
     counts = table.loc[:415, "group_number"].value_counts()
     expected = table["group_number"].map(counts).to_numpy()
     np.testing.assert_array_equal(replayed["group_number_count"], expected)
