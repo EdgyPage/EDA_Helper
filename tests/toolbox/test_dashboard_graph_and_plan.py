@@ -820,7 +820,7 @@ PAGE_SNIPPET = {
 # The Run file the page wrote, in Node.js 22, after reading SNIPPET into a new explore Run file
 # and ticking: revenue a Target; staff and site Predictors; site a Grouping column; order_date
 # a Period column; order_date tagged date and staff number. Then site's Predictor box
-# unticked, and ticked again. Its 0.3 keys are at their defaults.
+# unticked, and ticked again. Its 0.3 and 0.4 keys are at their defaults.
 PAGE_RUN_FILE_TEXT = (
     '{\n'
     '  "workflow": "explore",\n'
@@ -868,6 +868,8 @@ PAGE_RUN_FILE_TEXT = (
     '    ],\n'
     '    "fills": {},\n'
     '    "features": {},\n'
+    '    "locations": [],\n'
+    '    "keep_levels": {},\n'
     '    "notes": ""\n'
     '  },\n'
     '  "split": {\n'
@@ -931,6 +933,22 @@ PAGE_RUN_FILE_TEXT = (
     '  },\n'
     '  "periods": {\n'
     '    "grain": "week",\n'
+    '    "notes": ""\n'
+    '  },\n'
+    '  "experiment": {\n'
+    '    "factors": [],\n'
+    '    "planned_shares": null,\n'
+    '    "balance_columns": [],\n'
+    '    "randomized_by": null,\n'
+    '    "compliance": null,\n'
+    '    "three_way": [],\n'
+    '    "notes": ""\n'
+    '  },\n'
+    '  "forecast": {\n'
+    '    "date": null,\n'
+    '    "measures": [],\n'
+    '    "group": null,\n'
+    '    "horizon": 13,\n'
     '    "notes": ""\n'
     '  },\n'
     '  "cleaning_scripts": [],\n'
