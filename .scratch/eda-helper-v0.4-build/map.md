@@ -33,7 +33,7 @@ for an unknown name, a wrong type or a shape that can't be read.
 **When it starts** (G1, changed by the user on 2026-12-08). Ticket 01, explore's split, runs
 first, before 0.3's ticket 35, since 0.3's remaining explore tickets gain from it too. Tickets 02 and
 04 to 10 (the contract and the new modules, on files no open 0.3 ticket owns) fill free builder
-slots while 0.3 runs, as the 0.3 map's Reworked schedule lays out; 03 waits for 0.3's 36 and 38,
+slots while 0.3 runs, as the 0.3 map's Reworked schedule lays out; 03 waits for 0.3's 36 (38 dropped on 2026-12-09: it edits neither file),
 and the rest wait for 0.3's release check (`v03b-48`). Each ticket's Files names modules as 0.3 and ticket 01
 leave them.
 

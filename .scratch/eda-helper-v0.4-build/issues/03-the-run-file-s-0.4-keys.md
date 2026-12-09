@@ -56,3 +56,9 @@ D35 Q1; D36 Q6; D37 Q8; D38 Q13; D39 Q17; D41 Q23; D48; G3 to G6.
 
 ## Comments
 
+
+- 2026-12-09, maintainer: runs beside 0.3's 38 (the user: 38 edits neither `run_plan.py` nor
+  `rules.json`). Also take 38's note: explore's Run plan step reads `suite.search` and
+  `suite.budget` in `workflows.py`, so 36's Search plan shows in a real run; update
+  `test_each_new_key_restarts_at_the_first_step_that_needs_it` to match, since editing the
+  budget then reopens the Run plan.

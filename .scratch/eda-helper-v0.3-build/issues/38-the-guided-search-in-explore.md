@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 10, 11, 12, 16, 17, 23, 24, 29, 36, 37, G4, G5
+Blocked by: 10, 11, 12, 16, 17, 23, 24, 29, 36, G4, G5 (37 dropped by the user, 2026-12-09: after explore's split it shared only the models step's module; built beside 35 and 37, merged by hand)
 
 Blocked by 37 for `steps_explore.py` and `report_explore.py`.
 
@@ -87,3 +87,8 @@ Q30; G4, G5.
   `test_each_new_key_restarts_at_the_first_step_that_needs_it` pins to the models step today.
   Decide which when wiring the search: let the plan read them and update that test, or pass
   the plan the settings another way.
+
+- 2026-12-09, maintainer: the explore split (0.4's 01) moved these files' code to
+  `steps_explore_<step>.py` and `report_explore_<group>.py`; the search lives in the models
+  step's modules. The Run plan's reads of `suite.search` and `suite.budget` (the note above) go to
+  0.4's 03, which owns `workflows.py` and runs beside this ticket: don't edit `workflows.py`.
