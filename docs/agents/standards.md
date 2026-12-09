@@ -118,6 +118,8 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Whether a column folder is written (its `columns.json` exists) | `cache.is_column_folder` (04, 40) |
 | A run's Lineage, from its steps' results and Decisions | `lineage.run_lineage_of` (06, 44) |
 | A Decision, from a Run file's `decisions` | `lineage.decision_in` (06) |
+| Whether a Decision lets its change go ahead (there, not stale, an answer named) | `lineage.stands` (06) |
+| The Proposals under an id prefix whose Decisions go ahead | `lineage.standing_ids_under` (06) |
 | The JSON of a `lineage.json` | `lineage.lineage_json_of` (06, 40) |
 | A level-counts chart from counts per level | `charts_distributions.level_counts_chart_of_counts` (23, 44) |
 | A histogram chart from a fixed-edge histogram's bins | `charts_distributions.histogram_chart_of` (23, 40) |

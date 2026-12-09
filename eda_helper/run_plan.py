@@ -106,7 +106,7 @@ from .group_features import ROLLING_WINDOW_DAYS
 from .intervals import confidence_of, level_text, resamples_of
 from .leakage import (POSSIBLE_CHILD, TOO_GOOD, Finding, after_outcome_findings,
                       child_of_target_findings, one_column_findings, possible_child_findings)
-from .lineage import raw_columns_of, read_lineage
+from .lineage import GOING_AHEAD, raw_columns_of, read_lineage
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
 from .records import StepResult
@@ -162,7 +162,6 @@ PERIOD_SET_KIND = "periods"
 # The most groups a floors warning names one by one.
 GROUPS_NAMED = 5
 # The Decisions that would let the run go ahead with the plan as it is.
-GOING_AHEAD = ("accept", "change")
 # The plan table's counts, empty in a plan from the Run file alone.
 COUNTS = tuple(RUN_PLAN_RULES["counts"])
 # What each kind of section makes, by Workflow; a Workflow plans no other kind of section.

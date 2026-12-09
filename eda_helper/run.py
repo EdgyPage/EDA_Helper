@@ -114,11 +114,13 @@ from .graph import (GRAPH_VERSION_STEM, CausalGraph, causal_graph_files, causal_
 from .graph_menu import (ModelCurveDrawing, datasets_requests_read, model_curve_alternatives,
                          request_problems, run_tables_in)
 from .lineage import (
+    GOING_AHEAD,
     check_change_records,
     decision_in,
     lineage_json_of,
     run_lineage_of,
     script_hash_of,
+    stands,
     write_lineage,
 )
 from .paths import (CLEANING_FOLDER, DASHBOARD, OVERVIEW, PACKET_FOLDER, RAW_FOLDER, RUN_FILE,
@@ -169,7 +171,6 @@ CONFIRMATION_STEP = "confirmation"
 TAKE_AWAY_INPUTS_ID = "run-inputs"
 PAGE_SCRIPT_START = "\n<script>\n"
 # The answers that let a Proposal's change go ahead.
-GOING_AHEAD = ("accept", "change")
 MEBIBYTE = 2**20
 
 # The inputs of a Run file that a run may have made: the rest are the person's.
@@ -671,8 +672,8 @@ def _sync_interaction_combinations(content: dict[str, object]) -> bool:
     combinations = []
     for item in previous:
         origin = item.get("parameters", {}).get("decision_id")
-        decision = decisions.get(origin)
-        if decision is None or (decision["answer"] == "accept" and not decision["stale"]):
+        decision = decision_in(decisions, origin)
+        if decision is None or stands(decision, ("accept",)):
             combinations.append(item)
     saved = {item.get("parameters", {}).get("decision_id") for item in combinations}
     names = {item["name"] for item in combinations}
@@ -680,8 +681,7 @@ def _sync_interaction_combinations(content: dict[str, object]) -> bool:
         origin = proposal["id"]
         if not origin.startswith("interaction:") or origin in saved:
             continue
-        decision = decisions.get(origin)
-        if decision is None or decision["answer"] != "accept" or decision["stale"]:
+        if not stands(decision_in(decisions, origin), ("accept",)):
             continue
         item = saved_interaction_of(proposal)
         if item["name"] in names:

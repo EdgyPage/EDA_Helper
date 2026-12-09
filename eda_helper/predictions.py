@@ -23,7 +23,7 @@ from .cache import read_column_index, typed_column
 from .clean_dataset import open_clean_dataset
 from .cleaning import _name_without_ending, cleaned_raw_chunks
 from .column_types import ColumnProfile
-from .lineage import decision_in, read_lineage, script_hash_of
+from .lineage import decision_in, read_lineage, script_hash_of, stands
 from .missing_data import Fill
 from .model_cards import card_id_of
 from .paths import CLEANING_FOLDER, PACKET_FOLDER, RUN_FILE
@@ -492,9 +492,9 @@ def _period_recipes_of(clean_folder: Path, derived_sets: list[str]) -> dict[str,
         run = read_run_file(folder / RUN_FILE)
         for data in run["proposals"]:
             name = data["change"].get("column")
-            decision = run["decisions"].get(data["id"])
-            if (name in held and data["id"].startswith("period_column:") and decision
-                    and decision["answer"] == "accept" and not decision["stale"]):
+            decision = decision_in(run["decisions"], data["id"])
+            if (name in held and data["id"].startswith("period_column:")
+                    and stands(decision, ("accept",))):
                 recipes[name] = _Transform(name=name, proposal=Proposal(**data),
                                            change=data["change"] | {"transform": "period"})
     return recipes

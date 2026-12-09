@@ -36,6 +36,8 @@ from .records import ChangeRecord, CleaningScriptRecord, Decision, LineageEntry,
 from .records import StepResult
 from .refusals import refuse
 
+# The answers that let a Proposal's change go ahead: accepted as proposed, or changed.
+GOING_AHEAD = ("accept", "change")
 # What each of a step's change records holds, as its refusals say.
 WHAT_A_CHANGE_RECORD_HOLDS = (
     "A step that adds or changes a column returns a change record for it (a "
@@ -216,6 +218,26 @@ def decision_in(decisions: dict[str, dict[str, object]], proposal_id: str) -> De
     if proposal_id not in decisions:
         return None
     return Decision(proposal_id=proposal_id, **decisions[proposal_id])
+
+
+def stands(decision: Decision | None, answers: tuple[str, ...] = GOING_AHEAD) -> bool:
+    """Whether `decision` lets its Proposal's change go ahead: there is one, it isn't stale,
+    and its answer is one of `answers`, "accept" or "change" unless named. The one test of a
+    Decision going ahead."""
+    return decision is not None and not decision.stale and decision.answer in answers
+
+
+def standing_ids_under(decisions: dict[str, dict[str, object]], prefix: str,
+                       answers: tuple[str, ...] = GOING_AHEAD) -> list[str]:
+    """The rest of each Proposal id in the Run file's `decisions` that starts with `prefix`
+    and whose Decision `stands`, in the Run file's order: for `leave_out:late:`, the column
+    of each `leave_out:late:<column>` Proposal a Decision went ahead on."""
+    standing = []
+    for proposal_id in decisions:
+        if proposal_id.startswith(prefix) and stands(decision_in(decisions, proposal_id),
+                                                     answers):
+            standing.append(proposal_id.removeprefix(prefix))
+    return standing
 
 
 def lineage_json_of(lineage: list[LineageEntry], cleaning_scripts: list[CleaningScriptRecord]

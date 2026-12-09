@@ -120,7 +120,8 @@ from .graph import CausalGraph, read_causal_graph
 from .graphical_models import gaussian_graphical_model_of
 from .leakage import after_outcome_findings
 from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
-from .lineage import decision_in, lineage_of, raw_columns_of, read_lineage
+from .lineage import decision_in, lineage_of, raw_columns_of, read_lineage, stands
+from .lineage import standing_ids_under
 from .missing_data import (
     FILL_PROPOSAL_PREFIX,
     MissingDifference,
@@ -134,7 +135,7 @@ from .missing_data import (
 from .model_cards import card_id_of, model_card_of
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
 from .records import ArtifactData, Claim, LedgerEntry, LineageEntry, ModelToWrite, Proposal
-from .records import Sample
+from .records import Decision, Sample
 from .records import StepInputs, StepResult
 from .refusals import Refused, refuse
 from .run_file import (FILLS, OUT, combination_needs_training, read_run_file,
@@ -275,7 +276,6 @@ LEAD_PREDICTOR_BINS = 5
 # The years of history from which a Lead's persistence is tested on the Confirmation part.
 YEARS_TO_TEST_PERSISTENCE = 3
 DAYS_A_YEAR = 365.25
-GOING_AHEAD = ("accept", "change")
 # The captions of the collinearity tables.
 VIF_CAPTION = ("Each Predictor's variance inflation factor (VIF), from the Training and "
                "Validation rows: how much its coefficient's variance grows because the other "
@@ -752,11 +752,8 @@ def _targets_of(inputs: StepInputs) -> list[str]:
 def _left_out_of(run_file: dict[str, object], target: str) -> set[str]:
     """The Predictors of `target` a Decision on the Run plan's `leave_out:<Target>:<column>`
     Proposal accepted leaving out."""
-    prefix = f"{LEAVE_OUT_PREFIX}{target}:"
-    return {proposal_id.removeprefix(prefix)
-            for proposal_id, decision in run_file.get("decisions", {}).items()
-            if proposal_id.startswith(prefix) and decision["answer"] in GOING_AHEAD
-            and not decision["stale"]}
+    return set(standing_ids_under(run_file.get("decisions", {}),
+                                  f"{LEAVE_OUT_PREFIX}{target}:"))
 
 
 def _predictors_named(run_file: dict[str, object], target: str) -> list[str]:
@@ -951,19 +948,17 @@ def _top_levels_of(prepare_run_file: dict[str, object],
     kept = {}
     for name in predictors:
         proposal_id = f"top_levels:{name}"
-        decision = prepare_run_file["decisions"].get(proposal_id)
-        if proposal_id not in proposals or decision is None:
-            continue
-        if decision["answer"] not in GOING_AHEAD or decision["stale"]:
+        decision = decision_in(prepare_run_file["decisions"], proposal_id)
+        if proposal_id not in proposals or not stands(decision):
             continue
         change = proposals[proposal_id]["change"]
-        if decision["answer"] == "change" and isinstance(decision["new_value"], dict):
-            change = change | decision["new_value"]
-        if decision["answer"] == "change" and isinstance(decision["new_value"], list):
-            change = change | {"top_levels": decision["new_value"]}
+        if decision.answer == "change" and isinstance(decision.new_value, dict):
+            change = change | decision.new_value
+        if decision.answer == "change" and isinstance(decision.new_value, list):
+            change = change | {"top_levels": decision.new_value}
         kept[name] = {"levels": [str(level) for level in change["top_levels"]],
                       "other": str(change["other"]), "decision": proposal_id,
-                      "in_bulk": bool(decision["made_in_bulk"])}
+                      "in_bulk": decision.made_in_bulk}
     return kept
 
 
@@ -3312,7 +3307,7 @@ def _propose_target_encoding(inputs: StepInputs, context: _RoteInputs, result: _
     mappings = []
     proposal_id = _feature_proposal_id(target, "target encoding", (name,))
     decision = decision_in(inputs.run_file.get("decisions", {}), proposal_id)
-    save_mapping = decision is not None and not decision.stale and decision.answer == "accept"
+    save_mapping = stands(decision, ("accept",))
     signals = list(enumerate(classes)) if kind in CLASS_TYPES else [(None, target)]
     for code, label in signals:
         signal = _target_signal(numbers, code)
@@ -3501,9 +3496,9 @@ def _fills_of(run_file: dict[str, object],
     fills = dict(run_file["columns"]["fills"])
     if proposal is None:
         return fills, None
-    decision = run_file["decisions"].get(proposal.id)
-    if decision is None or decision["stale"] or decision["answer"] not in GOING_AHEAD:
+    if not stands(decision_in(run_file["decisions"], proposal.id)):
         return fills, None
+    decision = run_file["decisions"][proposal.id]
     added = proposal.change["fills"]
     if decision["answer"] == "change":
         added = decision["new_value"]
@@ -3663,10 +3658,10 @@ def _predictor_sets_of(inputs: StepInputs, profile: dict[str, object],
     keep = []
     entries = []
     for proposal in pruning:
-        decision = inputs.run_file["decisions"][proposal.id]
+        decision = decision_in(inputs.run_file["decisions"], proposal.id)
         kept = _members_kept_of(proposal, decision)
         keep += kept
-        if decision["answer"] in GOING_AHEAD and not decision["stale"]:
+        if stands(decision):
             entries += _pruning_entries(profile, proposal, decision, kept)
     sets = {"full": predictors}
     if pruning:
@@ -3680,14 +3675,14 @@ def _predictor_sets_of(inputs: StepInputs, profile: dict[str, object],
     return sets, entries
 
 
-def _members_kept_of(proposal: Proposal, decision: dict[str, object]) -> list[str]:
+def _members_kept_of(proposal: Proposal, decision: Decision | None) -> list[str]:
     """The members of a pruning Proposal's group its Decision keeps: those its change keeps
     when accepted, those named when changed, and every member otherwise."""
-    if decision["stale"] or decision["answer"] not in GOING_AHEAD:
+    if not stands(decision):
         return list(proposal.columns)
-    if decision["answer"] == "accept":
+    if decision.answer == "accept":
         return list(proposal.change["keep"])
-    kept = decision["new_value"]
+    kept = decision.new_value
     if isinstance(kept, dict):
         kept = kept.get("keep", [])
     if not isinstance(kept, list) or not set(kept) <= set(proposal.columns):
@@ -3699,7 +3694,7 @@ def _members_kept_of(proposal: Proposal, decision: dict[str, object]) -> list[st
 
 
 def _pruning_entries(profile: dict[str, object], proposal: Proposal,
-                     decision: dict[str, object], kept: list[str]) -> list[LineageEntry]:
+                     decision: Decision, kept: list[str]) -> list[LineageEntry]:
     """A Lineage entry for each member of a pruning group whose Decision went ahead."""
     entries = []
     for name in proposal.columns:
@@ -3712,7 +3707,7 @@ def _pruning_entries(profile: dict[str, object], proposal: Proposal,
             column=name, step="models", reason=reason, raw_columns=profile["raw_columns"][name],
             artifact_id=artifact_id_of("table:collinearity", profile["target"]),
             decision_id=proposal.id,
-            accepted_in_bulk=bool(decision["made_in_bulk"])))
+            accepted_in_bulk=decision.made_in_bulk))
     return entries
 
 
@@ -3721,11 +3716,8 @@ def _added_models_of(run_file: dict[str, object], target: str) -> list[str]:
     Proposal of this Target a Decision accepted."""
     names = [row.name for row in MODELS if row.tier != OUT]
     added = [name for name in run_file["suite"]["add"] if name in names]
-    prefix = f"{MODEL_PROPOSAL_PREFIX}{target}:"
-    for proposal_id, decision in run_file["decisions"].items():
-        if proposal_id.startswith(prefix) and decision["answer"] == "accept" and not (
-                decision["stale"]):
-            added.append(proposal_id.removeprefix(prefix))
+    added += standing_ids_under(run_file["decisions"], f"{MODEL_PROPOSAL_PREFIX}{target}:",
+                                ("accept",))
     return list(dict.fromkeys(added))
 
 

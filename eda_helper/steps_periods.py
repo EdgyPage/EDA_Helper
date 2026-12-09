@@ -45,12 +45,12 @@ from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .cache import read_column_index
 from .charts_distributions import left_out_sentence
 from .clean_dataset import PART_COLUMN, open_clean_dataset
+from .lineage import decision_in, stands
 from .paths import RUN_FILE, next_version_name
 from .records import (
     ArtifactData,
     ChangeRecord,
     Claim,
-    Decision,
     DerivedSetToWrite,
     LedgerEntry,
     Proposal,
@@ -97,7 +97,6 @@ KIND_WORDS = {
     "recurring": ("Period", "its date's ISO week (weeks start on Monday), in any year",
                   'A missing date is "outside".'),
     "day_group": ("group", "its date's day of the week", 'A missing date is "outside".')}
-GOING_AHEAD = ("accept",)
 DAYS_IN_A_YEAR = 365.25
 # What accepting a recurring Period column seen in only two years means, said in its Proposal.
 EXPLORATORY_COLUMN_WORDS = (
@@ -1254,15 +1253,14 @@ def _proposal_and_column(search: PeriodSearch, kind: str, column: pd.Series,
 def _is_accepted(proposal_id: str, decisions: dict[str, dict[str, object]]) -> bool:
     """Whether a Decision that isn't stale accepted the Proposal `proposal_id`; refused for a
     changed one, since a Period column is accepted or rejected, never changed."""
-    entry = decisions.get(proposal_id)
-    if entry is None:
+    decision = decision_in(decisions, proposal_id)
+    if decision is None:
         return False
-    decision = Decision(proposal_id=proposal_id, **entry)
     if decision.answer == "change":
         refuse(f"{proposal_id} was changed, and a Period column is accepted or rejected, never "
                f'changed. Decide it again with run.decide("{proposal_id}", "accept") or '
                '"reject", and call run.go() again.')
-    return decision.answer in GOING_AHEAD and not decision.stale
+    return stands(decision, ("accept",))
 
 
 def _change_record(proposal: Proposal, search: PeriodSearch,

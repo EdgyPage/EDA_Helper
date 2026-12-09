@@ -373,3 +373,30 @@ def test_a_stale_rejection_leaves_nothing_as_it_was() -> None:
                  "transform:qty": {**decision_json("reject"), "stale": True}}
     found, _ = lineage.run_lineage_of(two_steps(), decisions)
     assert [made.column for made in found] == ["price", "revenue"]
+
+
+@pytest.mark.parametrize(("answer", "stale", "answers", "expected"), [
+    ("accept", False, lineage.GOING_AHEAD, True),
+    ("change", False, lineage.GOING_AHEAD, True),
+    ("reject", False, lineage.GOING_AHEAD, False),
+    ("accept", True, lineage.GOING_AHEAD, False),
+    ("change", False, ("accept",), False),
+])
+def test_a_decision_stands_when_not_stale_and_answered_as_named(
+        answer: str, stale: bool, answers: tuple[str, ...], expected: bool) -> None:
+    decisions = {"drop:price": {**decision_json(answer), "stale": stale}}
+    assert lineage.stands(lineage.decision_in(decisions, "drop:price"), answers) is expected
+
+
+def test_no_decision_never_stands() -> None:
+    assert not lineage.stands(lineage.decision_in({}, "drop:price"))
+
+
+def test_standing_ids_under_a_prefix_keep_the_run_files_order() -> None:
+    decisions = {"leave_out:late:b": decision_json("change"),
+                 "leave_out:late:a": decision_json("accept"),
+                 "leave_out:late:c": {**decision_json("accept"), "stale": True},
+                 "leave_out:early:d": decision_json("accept"),
+                 "leave_out:late:e": decision_json("reject")}
+    assert lineage.standing_ids_under(decisions, "leave_out:late:") == ["b", "a"]
+    assert lineage.standing_ids_under(decisions, "leave_out:late:", ("accept",)) == ["a"]

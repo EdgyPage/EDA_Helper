@@ -61,7 +61,7 @@ from .intervals import confidence_of
 from .missing_data import MOST_PATTERNS, missing_patterns
 from .paths import CLEANING_FOLDER, RAW_FOLDER, next_version_name, toolbox_version
 from .read import raw_chunks
-from .lineage import decision_in
+from .lineage import GOING_AHEAD, decision_in
 from .records import (
     ArtifactData,
     ChangeRecord,
@@ -128,7 +128,6 @@ TEXT_TYPE = "free text"
 # The types each kind a person tags a column with in the Dashboard may read as.
 KIND_TYPES = {"category": ("boolean", "categorical", "ordinal", "identifier", "free text"),
               "number": MEASURE_TYPES, "date": DATE_TYPES}
-GOING_AHEAD = ("accept", "change")
 # The seconds in a day, to read a date as days.
 DAY_SECONDS = 86_400
 # How many hexadecimal digits of the fingerprint name the typed columns.

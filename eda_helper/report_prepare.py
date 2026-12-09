@@ -46,7 +46,7 @@ from .charts_distributions import CSS as CHART_CSS
 from .charts_distributions import MOST_LEVELS, histogram_chart_of, level_counts_chart_of_counts
 from .clean_dataset import PART_COLUMN
 from .column_types import sample_sentence, sampled_columns_sentence
-from .lineage import run_lineage_of
+from .lineage import GOING_AHEAD, run_lineage_of, stands
 from .paths import RUN_FILE
 from .records import ArtifactData, LineageEntry, Proposal, StepInputs, StepResult
 from .run_file import read_run_file
@@ -59,7 +59,6 @@ from .steps_prepare import (
     DATA_QUALITY_ID,
     DATE_COLUMNS_ID,
     DUPLICATES_ID,
-    GOING_AHEAD,
     HISTOGRAMS_ID,
     LEFT_OUT_COLUMN,
     MISSING_PATTERNS_ID,
@@ -174,7 +173,7 @@ def _is_dropped(column: str, inputs: StepInputs) -> bool:
     """Whether a Decision accepted (or changed) dropping `column` from the Clean dataset, as
     the export reads it."""
     decision = report.decision_of(f"drop:{column}", inputs)
-    return decision is not None and not decision.stale and decision.answer in GOING_AHEAD
+    return stands(decision)
 
 
 def _clean_dataset_columns(inputs: StepInputs) -> list[str]:
@@ -381,7 +380,7 @@ def _types_line(inputs: StepInputs, links: report.ReportLinks,
     column = str(profile["column"])
     decided = page.escaped_text(str(_summary_rows(links)[column]["decided_type"]))
     decision = report.decision_of(f"type:{column}", inputs)
-    if decision is not None and not decision.stale and decision.answer == "change":
+    if stands(decision, ("change",)):
         decided += (", as its Decision changed it to "
                     f"{page.escaped_text(json.dumps(decision.new_value, ensure_ascii=False))}")
     guide = ""
@@ -586,7 +585,7 @@ def _order_of(inputs: StepInputs, profile: dict[str, object], decided: str) -> l
         return []
     order = list(profile["change"].get("order", []))
     decision = report.decision_of(f"type:{profile['column']}", inputs)
-    if decision is not None and not decision.stale and decision.answer == "change":
+    if stands(decision, ("change",)):
         if isinstance(decision.new_value, list):
             order = list(decision.new_value)
         elif isinstance(decision.new_value, dict):
