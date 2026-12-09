@@ -21,7 +21,7 @@ import pytest
 import scaling
 
 from eda_helper import (artifacts, cache, clean_dataset, graph, run_file, run_plan, run_summary,
-                        segments, steps_explore, suite_models, wording, workflows)
+                        search, segments, steps_explore, suite_models, wording, workflows)
 from eda_helper.costs import COSTS
 from eda_helper.paths import PACKET_FOLDER, RUN_FILE
 from eda_helper.records import (ArtifactData, Claim, Decision, LineageEntry, Proposal,
@@ -344,7 +344,8 @@ def test_the_groups_table_gives_each_group_its_rows_and_units(tmp_path: Path) ->
     assert result.proposals[0].artifact_ids == [run_plan.PLAN_ARTIFACT_ID,
                                                 run_plan.GROUPS_ARTIFACT_ID,
                                                 run_plan.ESTIMATE_ARTIFACT_ID,
-                                                run_plan.FEATURE_COUNTS_ID]
+                                                run_plan.FEATURE_COUNTS_ID,
+                                                run_plan.SEARCH_PLAN_ID]
     artifact = next(artifact for artifact in result.artifacts
                     if artifact.id == run_plan.GROUPS_ARTIFACT_ID)
     groups = artifact.data.set_index("group")
@@ -853,6 +854,92 @@ def test_a_step_with_no_earlier_rate_takes_the_median_over_the_workflow_s_steps(
         table.loc[largest, "operations"] * 1500 / total)
 
 
+# --- The Search plan (D25 Q5, D23 Q21, as the user's G3 answer changed them) ---------------
+# Before anything runs, the Run plan shows each search stage's options, its fits and its
+# relative cost (its share of the stated operations), never a clock estimate, with the budget
+# in minutes and hours. With no seconds per operation yet, the budget reads as fits.
+
+
+def search_plan_of(study: Path, *, search_setting: str = "default",
+                   budget: str | None = None) -> ArtifactData | None:
+    """The Search plan of an explore run over the Clean dataset in `study`, or None."""
+    explore = explore_run_file(targets={"revenue": ["staff", "site"]}, grouping=["site"],
+                               periods=[], clean_datasets=[CLEAN])
+    explore["suite"]["search"] = search_setting
+    explore["suite"]["budget"] = budget
+    result = plan_of(study, explore)
+    return next((artifact for artifact in result.artifacts
+                 if artifact.id == run_plan.SEARCH_PLAN_ID), None)
+
+
+def test_the_search_plan_shows_each_stage_s_options_fits_and_relative_cost(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    plan = search_plan_of(tmp_path)
+    assert plan is not None
+    table = plan.data
+    assert {"stage", "options", "fits", "relative_cost"} <= set(table.columns)
+    assert set(table["stage"]) <= {*search.STAGES, "models"}
+    assert "models" in set(table["stage"]) and "interactions" in set(table["stage"])
+    assert (table["fits"] >= 0).all()
+    assert table["relative_cost"].sum() == pytest.approx(1)
+    # Relative costs only: no clock estimate in the table.
+    assert not [column for column in table.columns
+                if "second" in column or "minute" in column]
+
+
+def test_a_first_run_s_search_plan_reads_the_budget_as_fits_and_says_so(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    plan = search_plan_of(tmp_path)
+    assert plan is not None
+    assert f"{search.FIRST_RUN_FITS} fits" in plan.caption
+    assert search.budget_text(search.DEFAULT_BUDGET_MINUTES) in plan.caption
+
+
+def test_with_a_finished_run_the_search_plan_spends_a_planted_budget_as_operations(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    plant_runs(tmp_path, [600.0])
+    plan = search_plan_of(tmp_path, budget="90 minutes")
+    assert plan is not None
+    assert search.budget_text(90) in plan.caption
+    assert f"{search.FIRST_RUN_FITS} fits" not in plan.caption
+
+
+def test_a_plan_with_the_search_off_has_no_search_plan(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    assert search_plan_of(tmp_path, search_setting="off") is None
+
+
+def search_plan_job(targets: int) -> Callable[[], None]:
+    """Plan the search over `targets` number Targets of 250,000 rows, each with the same four
+    Predictors, the columns already loaded: the plan loops over the Targets and their models."""
+    values = pd.Series(np.arange(250_000, dtype=float))
+    predictors = [f"measure_{index}" for index in range(4)]
+    names = [f"target_{index}" for index in range(targets)]
+    columns = dict.fromkeys([*predictors, *names], values)
+    dataset = SimpleNamespace(columns=columns, types=dict.fromkeys(columns, "numeric"))
+    content = explore_run_file(targets=dict.fromkeys(names, predictors), grouping=[],
+                               periods=[], clean_datasets=[CLEAN])
+    roles = run_plan._roles_of(content)
+    sizes = {"n": 250_000.0, "n_tr": 150_000.0}
+
+    def plan() -> None:
+        artifact = run_plan.search_plan_artifact(content["suite"], sizes, roles, [dataset],
+                                                 None)
+        assert "models" in set(artifact.data["stage"])
+
+    return plan
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_the_search_plan_s_runtime_and_peak_track_the_targets() -> None:
+    scaling.check_time_scales(search_plan_job, (8, 16))
+    scaling.check_peak_flat(search_plan_job, (8, 16))
+
+
 # --- The leakage checks -----------------------------------------------------------------------
 
 
@@ -914,8 +1001,8 @@ def test_a_too_good_predictor_is_proposed_out_with_a_warning(tmp_path: Path) -> 
 
 def leave_out_decided(answer: str) -> dict[str, object]:
     """A Decision with `answer` on a `leave_out:` Proposal, as the Run file keeps it."""
-    return {"answer": answer, "reason": "", "new_value": None, "made_in_bulk": False,
-            "stale": False}
+    return {"answer": answer, "reason": "", "date": "2026-12-03", "new_value": None,
+            "made_in_bulk": False, "stale": False}
 
 
 def test_explore_reads_a_predictor_an_accepted_leave_out_names_no_further(

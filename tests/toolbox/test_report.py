@@ -12,6 +12,7 @@ Q117, v1-30 Q123).
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import html
 import re
 from collections.abc import Callable
@@ -26,7 +27,7 @@ import report_checks
 from scaling import check_peak_flat
 from eda_helper import charts_distributions as charts
 from eda_helper import (cache, clean_dataset, lineage, page, paths, report, run,
-                        run_summary, steps_prepare, suite_transforms, wording)
+                        run_summary, search, steps_prepare, suite_transforms, wording)
 from eda_helper.artifacts import CHECK_METHOD, packet_path_of, write_artifact
 from eda_helper.guide import entries_of
 from eda_helper.records import (ArtifactData, Claim, CleaningScriptRecord, Decision,
@@ -194,12 +195,15 @@ def _run_record() -> StepResult:
                      n=2, data=openings)])
 
 
-def _inputs(run_folder: Path, *, confidence: float = 0.95) -> StepInputs:
+def _inputs(run_folder: Path, *, confidence: float = 0.95,
+            record_artifacts: tuple[ArtifactData, ...] = ()) -> StepInputs:
     """The inputs a Report function is given, its Artifacts written into the run folder's Data
-    packet as the runner writes them, for a run at the confidence level `confidence`."""
+    packet as the runner writes them, for a run at the confidence level `confidence`, the
+    runner's record holding `record_artifacts` too."""
     chart_list = _charts()
     graphs = [chart.artifact for chart in chart_list]
     record = _run_record()
+    record.artifacts.extend(record_artifacts)
     packet = run_folder / paths.PACKET_FOLDER
     for chart in chart_list:
         write_artifact(chart.artifact, packet, graph_css=chart.css)
@@ -231,11 +235,12 @@ def _inputs(run_folder: Path, *, confidence: float = 0.95) -> StepInputs:
 
 def _report_text(run_folder: Path, *, title: str = "explore: delivery minutes",
                  extra_body: str = "", opening: str = "", confidence: float = 0.95,
-                 notes: dict[str, str] | None = None) -> str:
+                 notes: dict[str, str] | None = None,
+                 record_artifacts: tuple[ArtifactData, ...] = ()) -> str:
     """The example Report's HTML, built in the shell as a Workflow's Report function builds
     it, for a run at the confidence level `confidence`, handed the Analyst notes `notes`, by
-    id, where given."""
-    inputs = _inputs(run_folder, confidence=confidence)
+    id, where given, the runner's record holding `record_artifacts` too."""
+    inputs = _inputs(run_folder, confidence=confidence, record_artifacts=record_artifacts)
     if notes is not None:
         inputs.run_file[report.NOTES_SECTION] = notes
     links = report.links_of(inputs, PREDICTORS)
@@ -628,6 +633,44 @@ def test_the_run_summary_shows_every_line_collapsed_never_trimmed(report_text: s
         assert f"<li><code>{name}</code>: " in after, name
     assert after.count("<li><code>n</code>: ") == 1
     assert "rows of the dataset read" in after
+
+
+def _search_cost(budget_minutes: float) -> ArtifactData:
+    """The search's cost beside what it bought, for one Target's search of three stages and
+    three rungs that took 241 seconds, at `budget_minutes`."""
+    lines = run_summary.search_rows_of(
+        target="minutes", sitting=1,
+        start=datetime.datetime(2026, 12, 5, 14, tzinfo=datetime.UTC),
+        stage_seconds={"missing_values": 4.0, "interactions": 30.0, "predictors": 12.0},
+        rung_seconds=[60.0, 45.0, 90.0], memory_peak_mib=64.0, sizes={})
+    return run_summary.search_cost_artifact(lines, budget_minutes=budget_minutes, fits=48,
+                                            plain_score=0.42, best_score=0.31)
+
+
+def test_the_run_summary_shows_what_the_search_cost_beside_what_it_bought(
+        run_folder: Path) -> None:
+    cost = _search_cost(10)
+    text = _report_text(run_folder, record_artifacts=(cost,))
+    summary = _section_of(text, "run-times-and-versions")
+    assert page.escaped_text(cost.caption) in summary
+    for piece in cost.data["piece"]:
+        assert page.escaped_text(piece) in summary, piece
+    assert 'class="notice' not in summary
+
+
+def test_a_search_past_its_budget_warns_in_the_run_summary(run_folder: Path) -> None:
+    cost = _search_cost(2)
+    text = _report_text(run_folder, record_artifacts=(cost,))
+    summary = _section_of(text, "run-times-and-versions")
+    warning = search.past_budget_warning(2, 241.0)
+    assert warning is not None
+    notice = re.search(r'<p class="notice[^"]*">(.*?)</p>', summary, re.DOTALL)
+    assert notice is not None and page.escaped_text(warning) in notice.group(1)
+
+
+def test_a_run_with_no_search_shows_no_search_cost(report_text: str) -> None:
+    summary = _section_of(report_text, "run-times-and-versions")
+    assert run_summary.SEARCH_COST_ID not in summary
 
 
 def _inputs_sample() -> Sample:

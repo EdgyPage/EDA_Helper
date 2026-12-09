@@ -89,7 +89,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import bayesian_network, features, graph_data
+from . import bayesian_network, features, graph_data, search
 from .artifacts import CHECK_METHOD, artifact_id_of, json_number_of, packet_files_of
 from .cache import DATE_TYPES, MEASURE_TYPES, is_column_folder, read_column_index
 from .clean_dataset import (
@@ -114,11 +114,12 @@ from .wording import count_of, joined_as_list
 from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
 from .costs import model_cost_of, settings_to_lower
+from .halving import RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS
 from .run_file import OUT, models_fitted_by, read_run_file
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
-                          earlier_rates, estimate_text, gathered_sizes, projected_work_of,
-                          sizes_of, step_operations_of)
+                          earlier_rates, estimate_text, gathered_sizes, operations_text,
+                          projected_work_of, sizes_of, step_operations_of)
 from .split import unit_codes_for
 from .steps_prepare import DUPLICATES_ID, SPLIT_PROPOSAL_ID, WAS_MISSING_SHARE, _is_going_ahead
 from .suite_models import (CHANCE_TYPES, EXPLANATORY_ROWS, MODELS, MOST_LEVELS, TARGET_TYPES,
@@ -139,6 +140,10 @@ PLAN_ARTIFACT_ID = "table:run-plan"
 FEATURE_COUNTS_ID = "table:run-plan-features"
 GROUPS_ARTIFACT_ID = "table:run-plan-groups"
 ESTIMATE_ARTIFACT_ID = "table:run-plan-estimate"
+SEARCH_PLAN_ID = "table:run-plan-search"
+SEARCH_OFF = "off"
+# The Search plan's row for successive halving over the models, after the stages.
+MODELS_STAGE = "models"
 # The finished runs of the same Workflow the time estimate reads: the last to start.
 EARLIER_RUNS = 3
 # The floors a group meets, in the Validation part where models are ranked, to get models of
@@ -297,7 +302,10 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
                            leakage_refusals, memory_warnings)
     if workflow == "explore":
         _add_feature_plan(result, inputs, roles, datasets)
-    if workflow in BEST_WORKFLOWS and inputs.run_file.get("suite", {}).get("only") == BEST:
+    suite = inputs.run_file.get("suite", {})
+    if workflow in SUITE_WORKFLOWS and len(suite) > 0 and suite.get("search") != SEARCH_OFF:
+        _add_search_plan(result, suite, sizes, roles, datasets, inputs.study_folder, workflow)
+    if workflow in BEST_WORKFLOWS and suite.get("only") == BEST:
         best = best_of_latest_run(inputs.run_file, inputs.study_folder)
         plan = result.proposals[0]
         result.proposals[0] = dataclasses.replace(
@@ -996,6 +1004,147 @@ def _estimate_artifact(sizes: dict[str, float], study_folder: Path,
                    "Operations, shares and seconds cover the counted work only."
                    if projected else ""),
         n=len(table), data=table)
+
+
+def _add_search_plan(result: StepResult, suite: dict[str, object], sizes: dict[str, float],
+                     roles: _Roles, datasets: list[_Dataset], study_folder: Path,
+                     workflow: str) -> None:
+    """Add the Search plan (`search_plan_artifact`) to the plan `result`, named in its
+    Proposal's evidence."""
+    artifact = search_plan_artifact(suite, sizes, roles, datasets,
+                                    _latest_step_rate(study_folder, workflow))
+    result.artifacts.append(artifact)
+    plan = result.proposals[0]
+    result.proposals[0] = dataclasses.replace(
+        plan, artifact_ids=[*plan.artifact_ids, artifact.id],
+        evidence=f"{plan.evidence} {artifact.id} plans the search over the models' choices "
+                 "within its budget.")
+
+
+def _latest_step_rate(study_folder: Path, workflow: str) -> float | None:
+    """The median of the steps' seconds per operation in `workflow`'s latest finished run in
+    the Study `study_folder` (`earlier_rates`), the rate the Search plan spends its budget at
+    before this run has counted any; None with no such run or no step's rate. This run's own
+    rate, once it has lines, is `run_summary.seconds_per_operation_of`."""
+    rates = earlier_rates(study_folder, workflow, 1)
+    if not rates:
+        return None
+    finite = [rate for rate in rates[-1].values() if np.isfinite(rate)]
+    if not finite:
+        return None
+    return float(np.median(finite))
+
+
+def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], roles: _Roles,
+                         datasets: list[_Dataset],
+                         seconds_per_operation: float | None) -> ArtifactData:
+    """The Search plan, before anything runs: a row for each stage of the search (its options
+    over every Target, two stand-in fits each) and one for successive halving over the
+    models `suite` fits and doesn't pin, each with its fits and its relative cost, its share of
+    the search's stated operations at the run's `sizes`, never a clock estimate. The budget
+    (`search.allowance_of`) is spent as operations at `seconds_per_operation`, the latest
+    finished run's, or, with none, read as fits; the stages' fits are fixed, and halving gets
+    what is left, at least one fit per model and Target."""
+    allowance = search.allowance_of(suite.get("budget"), seconds_per_operation)
+    pinned = set(suite.get("pin", {}))
+    models = [name for name in models_fitted_by(suite.get("add", []), suite.get("only"))
+              if name not in pinned]
+    options: dict[str, list[str]] = {}
+    fits: dict[str, int] = {}
+    operations: dict[str, float] = {}
+    default_fits = 0
+    candidate_costs = []
+    searched: set[str] = set()
+    for target, predictors in roles.predictors.items():
+        holding = _holding(datasets, target)
+        if not holding:
+            continue
+        target_type = holding[0].types[target]
+        target_sizes = sizes | _target_model_sizes(holding[0].columns, holding[0].types,
+                                                  target, predictors)
+        _add_target_stages(options, fits, operations, target_type, target_sizes)
+        fitted = [name for name in models if target_type in model_row(name).target_types]
+        searched |= set(fitted)
+        default_fits += len(fitted)
+        candidate_costs += [_candidate_cost(name, target_sizes, suite.get("settings", {}))
+                            for name in fitted]
+    options[MODELS_STAGE] = [name for name in models if name in searched]
+    stage_fits = sum(fits.values())
+    model_fits, operations[MODELS_STAGE], spent = _halving_plan(
+        allowance, stage_fits, sum(operations.values()), default_fits, candidate_costs)
+    fits[MODELS_STAGE] = model_fits
+    shares = search.split_allowance(1.0, operations)
+    table = pd.DataFrame({"stage": list(options),
+                          "options": [", ".join(each) for each in options.values()],
+                          "fits": [fits.get(stage, 0) for stage in options],
+                          "relative_cost": [shares.get(stage, 0.0) for stage in options]})
+    return ArtifactData(
+        id=SEARCH_PLAN_ID, kind="table", title="The Search plan",
+        caption=f"The search's budget is {search.budget_text(allowance.minutes)}. {spent} "
+                "One row for each stage of the search, whose options two stand-in models "
+                "try for each Target (the Target's explanatory model and a gradient "
+                "boosting model), then one for successive halving over the models. Each "
+                "row gives its options, its fits and its relative cost: its share of the "
+                "planned operations, as the models' stated costs count them. In all, the "
+                f"plan makes {number_text(stage_fits + model_fits)} model fits. Halving tries "
+                "as many settings of the models as the budget leaves after the stages, at "
+                "least each model's default, and fits a candidate again at each round it "
+                "reaches. The Statistics guide's \"The search budget\" "
+                "entry says how the budget is read and what happens past it.",
+        n=len(table), data=table)
+
+
+def _add_target_stages(options: dict[str, list[str]], fits: dict[str, int],
+                       operations: dict[str, float], target_type: str,
+                       target_sizes: dict[str, float]) -> None:
+    """Add one Target's stages, of `target_type`, to the Search plan's `options`, `fits` and
+    stated `operations` by stage: each option fitted by both stand-ins on the stages' Training
+    sample, at the Target's `target_sizes`."""
+    stage_sizes = target_sizes | {"n_tr": min(target_sizes.get("n_tr", 0),
+                                               search.STAGE_TRAINING_ROWS)}
+    stand_ins = {EXPLANATORY_ROWS[target_type]: {},
+                 search.TREE_STAND_IN: search.TREE_STAND_IN_SETTINGS}
+    option_cost = sum(model_cost_of(stand_in, stage_sizes, settings).operations
+                      for stand_in, settings in stand_ins.items())
+    for stage, stage_options in search.stage_options_of(target_type).items():
+        options.setdefault(stage, [])
+        options[stage] += [option for option in stage_options if option not in options[stage]]
+        fits[stage] = fits.get(stage, 0) + len(stage_options) * len(stand_ins)
+        operations[stage] = operations.get(stage, 0.0) + len(stage_options) * option_cost
+
+
+def _halving_plan(allowance: search.Allowance, stage_fits: int, stage_operations: float,
+                  default_fits: int, candidate_costs: list[float]) -> tuple[int, float, str]:
+    """Successive halving's fits and stated operations within `allowance`, after the stages'
+    `stage_fits` and `stage_operations`, at least its `default_fits`, each candidate's stated
+    operations among `candidate_costs`; and the sentence saying how the budget was read."""
+    candidate_cost = float(np.mean(candidate_costs)) if candidate_costs else 0.0
+    # A candidate fits at each rung it reaches, a share of them going on to the next.
+    fits_per_candidate = sum(RUNG_ADVANCE_SHARE ** rung
+                             for rung in range(len(RUNG_TRAINING_ROWS)))
+    if allowance.fits is not None:
+        model_fits = max(allowance.fits - stage_fits, default_fits)
+        return (model_fits, model_fits / fits_per_candidate * candidate_cost,
+                "The Study holds no finished run of this Workflow yet, so there is no "
+                "seconds per operation to turn the budget's minutes into operations: the "
+                f"plan reads it as {number_text(allowance.fits)} fits instead.")
+    model_operations = max(allowance.operations - stage_operations,
+                           default_fits * candidate_cost)
+    model_fits = default_fits
+    if candidate_cost:
+        model_fits = round(model_operations / candidate_cost * fits_per_candidate)
+    return (model_fits, model_operations,
+            "At the seconds per operation of this Workflow's latest finished run in the "
+            f"Study, it allows about {operations_text(allowance.operations)} operations.")
+
+
+def _candidate_cost(model: str, sizes: dict[str, float], settings: dict[str, object]) -> float:
+    """The stated operations of one halving candidate of `model` at the run's `sizes`: a fit
+    at each rung's Training rows, weighted by the share of candidates that reach it."""
+    return sum(RUNG_ADVANCE_SHARE ** rung
+               * model_cost_of(model, sizes | {"n_tr": min(sizes.get("n_tr", 0), rows)},
+                               settings).operations
+               for rung, rows in enumerate(RUNG_TRAINING_ROWS))
 
 
 def _estimate_sentence(estimate: pd.DataFrame) -> str:
