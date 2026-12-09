@@ -293,6 +293,21 @@ def extended_split(split: Split, columns: Mapping[str, pd.Series], options: dict
                             rule_met=None)
 
 
+def week_split(week_count: int, horizon: int) -> np.ndarray:
+    """A forecast's own Split of its weekly series: each week's part, oldest first, as
+    `TRAINING`, `VALIDATION` or `CONFIRMATION` (0, 1 or 2). The last `horizon` weeks are the
+    Confirmation part, the `horizon` before them the Validation part, the rest Training. A
+    forecast cuts its own and ignores the Clean dataset's."""
+    if week_count - 2 * horizon < 1:
+        refuse(f"A forecast {horizon} weeks ahead needs more than {2 * horizon} weeks: "
+               f"{horizon} to validate on, {horizon} to confirm on and some to fit on; the "
+               f"series has {week_count}.")
+    parts = np.full(week_count, TRAINING, dtype=np.int8)
+    parts[week_count - 2 * horizon:week_count - horizon] = VALIDATION
+    parts[week_count - horizon:] = CONFIRMATION
+    return parts
+
+
 def _check_versioned_name(name: str) -> None:
     """Refuse a Split's name without its version at the end."""
     if not VERSIONED_NAME.fullmatch(name):
