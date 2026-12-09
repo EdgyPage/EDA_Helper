@@ -1026,6 +1026,14 @@ def _reading_modules() -> list[ModuleType]:
     return [segments_detectable, segments_best_level, segments_survival]
 
 
+def _table_reading_modules() -> list[ModuleType]:
+    """The readings whose columns `segment_table_of` adds from its table alone; the best
+    level's columns, which need the Target's direction, are tested in
+    `test_segments_best_level.py`."""
+    from eda_helper import segments_detectable, segments_survival
+    return [segments_detectable, segments_survival]
+
+
 def _small_segment_table() -> pd.DataFrame:
     actual = np.r_[np.zeros(900), np.full(100, 10.0)]
     units = np.arange(1000) % 100
@@ -1037,9 +1045,9 @@ def _small_segment_table() -> pd.DataFrame:
                                      yes_no=False, seed=1, level=0.95)
 
 
-@pytest.mark.parametrize("position", range(3))
+@pytest.mark.parametrize("position", range(2))
 def test_each_segment_reading_gives_columns_row_for_row_with_the_table(position: int) -> None:
-    reading = _reading_modules()[position]
+    reading = _table_reading_modules()[position]
     table = _small_segment_table()
     added = reading.columns_of(table)
     assert isinstance(added, pd.DataFrame)
@@ -1055,10 +1063,10 @@ def test_each_segment_reading_gives_its_report_section_as_lines(position: int) -
     assert all(isinstance(line, str) for line in lines)
 
 
-@pytest.mark.parametrize("position", range(3))
+@pytest.mark.parametrize("position", range(2))
 def test_the_segment_table_carries_each_reading_s_columns(
         position: int, monkeypatch: pytest.MonkeyPatch) -> None:
-    reading = _reading_modules()[position]
+    reading = _table_reading_modules()[position]
     column = f"planted_{reading.__name__.rsplit('.', 1)[-1]}"
 
     def planted(table: pd.DataFrame) -> pd.DataFrame:
