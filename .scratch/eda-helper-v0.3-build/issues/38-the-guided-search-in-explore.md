@@ -1,7 +1,7 @@
 # The guided search in explore's models step
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 10, 11, 12, 16, 17, 23, 24, 29, 36, G4, G5 (37 dropped by the user, 2026-12-09: after explore's split it shared only the models step's module; built beside 35 and 37, merged by hand)
 
 Blocked by 37 for `steps_explore.py` and `report_explore.py`.
@@ -176,3 +176,23 @@ Q30; G4, G5.
   search's gain over it is measured there" when no candidate wins; units on the median-error
   gain; where to read a searched winner's own terms; showing the searched settings on the
   board; `>>>` examples on the new public functions.
+- 2026-12-09, fix phase 2 (after merging dev): outside Files, as the maintainer authorized:
+  `run.py`'s `_write_step_models` and `_keep_models_of_targets` now delete the files of the
+  index entries they drop (`_remove_unlisted_model_files`, inside the models folder only), so
+  a rerun's renamed "<model> (searched N)" models leave no stale `.pkl` (new test
+  `test_a_rerun_s_models_replace_the_target_s_old_files_in_the_models_folder`). The test
+  walks run with the search off (the user's call): `new_explore_run` (so `example_explore_run`
+  and every fixture building its own explore run) and `_rote_feature_inputs`, and the
+  unit-encoding fixture, write `suite.search` "off"; the search's tests turn it on within
+  `SMALL_BUDGET` ("2 minutes", 6 fits a model) in `searched` and `through_confirmation`; the
+  scaling pair keeps reading the budget as fits. No assertion changed. The gain-not-confirmed
+  Report test plants its gain in a copy of the example's Data packet
+  (`written_with_search_gain`), as the walk's Confirmation writes none at "off"; the
+  search-off honesty test reads `example_full`, which is now that run, instead of walking it
+  again (it also called a `prepared_study` the merge had removed). `_rote_feature_rows`
+  wraps its dates every `DATE_DAYS` (40,000) rows: the search's scaling pair, at 250,000 rows
+  a part, overflowed pandas' dates (2262); smaller tables are unchanged. Results:
+  `--full -n 8` over test_steps_explore, test_report_explore, test_search, test_suite_models,
+  test_segments, test_run, test_run_plan, test_workflows and tests/repo: every test passes
+  but `test_the_example_report_is_under_5_mb` (5.70 MB at "off", 0.4's 36, known on dev),
+  the scaling pair included; ruff clean.

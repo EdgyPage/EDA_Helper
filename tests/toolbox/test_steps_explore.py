@@ -320,7 +320,8 @@ def new_explore_run(folder: Path, targets: dict[str, list[str]], *, slug: str = 
                     suite_add: list[str] | None = None,
                     units: dict[str, str] | None = None) -> Run:
     """A new explore run of the Study in `folder`, reading its Clean dataset, with `targets`
-    and their Predictors, and the `units` named for some of them."""
+    and their Predictors, and the `units` named for some of them. Its `suite.search` is "off":
+    a test of the search turns it on in a run of its own, so no walk repeats the search."""
     if units is None:
         units = {}
     printed_by(lambda: _study(folder).new_run("explore", slug))
@@ -340,6 +341,7 @@ def new_explore_run(folder: Path, targets: dict[str, list[str]], *, slug: str = 
         content["inputs"]["clean_datasets"] = [clean_folder.name]
         content["columns"]["grouping_columns"] = grouping or []
         content["suite"]["add"] = suite_add or []
+        content["suite"]["search"] = "off"
 
     edit_run_file(run_folder, write_objective)
     return _opened_run(folder, slug)
@@ -1871,11 +1873,16 @@ def test_the_number_graph_explains_when_legacy_units_cannot_be_recovered(
 # --- Rote features after the Split -----------------------------------------------------------
 
 
+# How many days `_rote_feature_rows` dates its rows over before its dates start again.
+DATE_DAYS = 40_000
+
+
 def _rote_feature_rows(rows_per_part: int, width: int) -> pd.DataFrame:
-    """Each Split part has the same Predictor range and four rows per Unit."""
+    """Each Split part has the same Predictor range and four rows per Unit. A row's date is a
+    day after the one before, starting again past DATE_DAYS rows: pandas dates end in 2262."""
     row = np.arange(3 * rows_per_part)
     position = row % rows_per_part
-    dates = pd.Timestamp("2022-01-01") + pd.to_timedelta(row, unit="D")
+    dates = pd.Timestamp("2022-01-01") + pd.to_timedelta(row % DATE_DAYS, unit="D")
     rng = np.random.default_rng(85)
     table = pd.DataFrame({
         "value": 20.0 * (position >= rows_per_part // 2) + rng.normal(0, 0.2, len(row)),
@@ -1900,7 +1907,8 @@ def _rote_feature_inputs(folder: Path, table: pd.DataFrame, predictors: list[str
                          split_date: str | None = "order_date",
                          kinds: dict[str, str] | None = None) -> StepInputs:
     """Write a synthetic Clean dataset with known parts, then run Explore's read step. Every
-    column is a number but those named below and in `kinds`, by their type."""
+    column is a number but those named below and in `kinds`, by their type. The search is
+    "off": a test of the search turns it on (`searched`, `through_confirmation`)."""
     types = {name: {"type": "numeric"} for name in table}
     for name in ("site", "vendor"):
         types[name] = {"type": "categorical"}
@@ -1926,6 +1934,7 @@ def _rote_feature_inputs(folder: Path, table: pd.DataFrame, predictors: list[str
     content = explore_run_file(targets={"value": predictors}, grouping=groups, periods=[],
                                clean_datasets=[clean_folder.name])
     content["suite"]["only"] = ["ols"]
+    content["suite"]["search"] = "off"
     if named:
         content["columns"]["features"] = {"date_pairs": [["order_date", "ship_date"]],
                                           "holidays": "dates.csv", "lags": ["amount"]}
@@ -2914,6 +2923,7 @@ def _kept_copy_inputs(folder: Path, table: pd.DataFrame, unit: str | None,
     content = explore_run_file(targets={"value": ["vendor"]}, grouping=[], periods=[],
                                clean_datasets=[clean_folder.name])
     content["suite"]["only"] = ["ols"]
+    content["suite"]["search"] = "off"
     inputs = StepInputs(run_file=content, study_folder=folder)
     return dataclasses.replace(inputs, earlier={
         steps_explore.STEP_TWO: steps_explore_dataset.clean_dataset_and_objective(inputs),
@@ -3193,11 +3203,14 @@ def test_rote_derived_predictor_retains_the_supplied_column_and_checks_its_linea
 SEARCH_GAIN = "table:search-gain"
 # How many fits the search's allowance buys in the scaling tests, and twice that.
 SEARCH_FITS = (8, 16)
+# The small budget the search's tests spend where they don't read the budget: 6 fits a model.
+SMALL_BUDGET = "2 minutes"
 
 
 def searched(inputs: StepInputs, setting: str = "default") -> StepResult:
-    """The models step of `inputs` at the Run file's `suite.search` `setting`."""
-    inputs.run_file["suite"]["search"] = setting
+    """The models step of `inputs` at the Run file's `suite.search` `setting`, within
+    SMALL_BUDGET."""
+    inputs.run_file["suite"].update(search=setting, budget=SMALL_BUDGET)
     with fewer_resamples():
         return steps_explore_models.models(inputs)
 
@@ -3213,7 +3226,9 @@ def plain_rows(board: pd.DataFrame) -> pd.Series:
 
 
 def through_confirmation(inputs: StepInputs) -> dict[str, StepResult]:
-    """The models, Segments and Confirmation steps of `inputs`, run one after another."""
+    """The models, Segments and Confirmation steps of `inputs`, run one after another, with the
+    default search within SMALL_BUDGET."""
+    inputs.run_file["suite"].update(search="default", budget=SMALL_BUDGET)
     with fewer_resamples():
         inputs.earlier["models"] = steps_explore_models.models(inputs)
         inputs.earlier["segments_and_leads"] = steps_explore_segments.segments_and_leads(inputs)

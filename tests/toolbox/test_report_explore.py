@@ -865,10 +865,24 @@ def with_search_gain(inputs: StepInputs, low: float, high: float) -> StepInputs:
     return planted
 
 
+def written_with_search_gain(example: Written, low: float, high: float, folder: Path
+                            ) -> Written:
+    """The Report written in `folder` from `with_search_gain(example.inputs, low, high)`,
+    beside a copy of the example's Data packet holding the planted gain: the walks run with
+    the search off, so their Confirmation writes no gain of its own."""
+    planted = with_search_gain(example.inputs, low, high)
+    packet = folder / PACKET_FOLDER
+    shutil.copytree(example.report_file.parent / PACKET_FOLDER, packet)
+    write_artifact(artifact_of(planted, artifact_id_of(SEARCH_GAIN, "order_value")), packet)
+    report_file = folder / "report.html"
+    text = report_explore.explore_report(planted).text
+    report_file.write_text(text, encoding="utf-8")
+    return Written(report_file=report_file, text=text, inputs=planted)
+
+
 def test_a_search_gain_whose_interval_includes_0_is_said_not_confirmed(
-        example: Written) -> None:
-    written = written_again(example, with_search_gain(example.inputs, -0.4, 0.9),
-                            "gain-not-confirmed.html")
+        example: Written, tmp_path: Path) -> None:
+    written = written_with_search_gain(example, -0.4, 0.9, tmp_path)
     assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
     confirmation = shown(part_of(written.text, "order_value", "confirmation"))
     assert NOT_CONFIRMED in confirmation
@@ -903,16 +917,10 @@ def test_the_leaderboard_shows_each_candidate_s_stage_choices_and_the_plain_fit(
 
 @pytest.mark.slow
 def test_the_example_report_at_search_off_passes_every_honesty_check(
-        tmp_path: Path) -> None:
-    folder = prepared_study(tmp_path / "study")
-    run = new_explore_run(folder, TARGETS, slug="plain-explore", hypotheses=HYPOTHESES,
-                          grouping=["site"], suite_add=SUITE_ADD, units=UNITS)
-    edit_run_file(run._folder, lambda content: content["suite"].update(search="off"))
-    reopened = []
-    printed_by(lambda: reopened.append(eh.open_study(folder).open_run("plain-explore")))
-    with fewer_resamples():
-        go_to_the_end(reopened[0], decide_warned)
-    report_file = reopened[0]._folder / "report.html"
+        example_full: Written) -> None:
+    # The walks run with the search off (`example_explore_run`), so the full one is this run.
+    assert read_content(example_full.report_file.parent)["suite"]["search"] == "off"
+    report_file = example_full.report_file
     assert report_checks.problems_in_report(report_file, is_effects=False) == []
     assert NOT_CONFIRMED not in report_file.read_text(encoding="utf-8")
 
