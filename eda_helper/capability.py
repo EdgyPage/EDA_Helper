@@ -46,7 +46,7 @@ from .intervals import (
 from .period_search import mondays_of
 from .refusals import refuse
 from .suite_control_charts import c4, i_mr_chart
-from .suite_distributions import Fit, fit_normal, fits_of
+from .suite_distributions import Fit, fit_normal, fits_of, shape_of
 from .text import number_text, percent_text
 
 # The percentile method needs at least this many values to read its tail percentiles.
@@ -335,7 +335,7 @@ def _percentile_method_of(present: np.ndarray, groups: _Groups, lower: float | N
             indices={name: Estimate(estimate=estimate, low=low, high=high)
                      for name, (estimate, low, high) in intervals.items()})
     best = _best_fit_of(present, seed)
-    low_tail, median, high_tail = _percentiles_of(best, PERCENTILE_PROBABILITIES)
+    low_tail, median, high_tail = shape_of(best).ppf(PERCENTILE_PROBABILITIES)
     indices = _indices_from(np.array([median]), np.array([median - low_tail]),
                             np.array([high_tail - median]), lower, upper, "P")
     return PercentileMethod(
@@ -398,26 +398,6 @@ def _best_fit_of(present: np.ndarray, seed: int) -> Fit:
     fits = fits_of(present, "numeric", seed)
     return next(fit for fit in fits.fits
                 if not fit.discrete and fits.aic_ranks[fit.distribution] == 1)
-
-
-def _percentiles_of(fit: Fit, probabilities: list[float]) -> np.ndarray:
-    """The continuous family of `fit`'s percentiles at each of `probabilities`, from its
-    fitted parameters by the names the distributions suite gives them."""
-    parameters = fit.parameters
-    if fit.distribution == "normal":
-        shape = stats.norm(parameters["mean"], parameters["standard deviation"])
-    elif fit.distribution == "lognormal":
-        shape = stats.lognorm(parameters["standard deviation of the log"],
-                              scale=math.exp(parameters["mean of the log"]))
-    elif fit.distribution == "gamma":
-        shape = stats.gamma(parameters["shape"], scale=parameters["scale"])
-    elif fit.distribution == "weibull":
-        shape = stats.weibull_min(parameters["shape"], scale=parameters["scale"])
-    elif fit.distribution == "exponential":
-        shape = stats.expon(scale=parameters["scale"])
-    else:
-        shape = stats.beta(parameters["a"], parameters["b"])
-    return np.asarray(shape.ppf(probabilities), dtype=np.float64)
 
 
 def _shifted_weeks_of(groups: _Groups) -> list[int]:

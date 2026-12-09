@@ -23,10 +23,10 @@ from scipy.spatial import cKDTree
 
 from . import page
 from .charts_distributions import (FRAME_CSS, SCALE_STEPS, WIDTH, Chart, DrawnFor, Frame,
-                                   in_units_of, nice_range, no_values_chart, px,
-                                   scale_class_of, source_line_of, svg_start, text_mark,
-                                   x_axis, x_of, y_axis, y_of)
-from .charts_distributions import _count_key, _count_steps, _spread_steps, _ticks_of
+                                   count_key, count_steps, in_units_of, nice_range,
+                                   no_values_chart, px, scale_class_of, source_line_of,
+                                   spread_steps, svg_start, text_mark, ticks_of, x_axis, x_of,
+                                   y_axis, y_of)
 from .locations import HEXAGON_FLOOR_ROWS, SMALLEST_HEXAGON
 from .page import escaped_text
 from .records import ArtifactData
@@ -86,7 +86,7 @@ def hexbin_chart(cells: pd.DataFrame, latitude: str, longitude: str, artifact_id
                "The longitude axis carries no numbers, since once scaled it is no longer in "
                f"degrees. {floor}")
     spacing = "evenly spaced on a log scale" if target is None else "evenly spaced"
-    step_count = len(key) or len(_count_steps(int(kept["rows"].max())))
+    step_count = len(key) or len(count_steps(int(kept["rows"].max())))
     method = f"Hexagons coloured in {step_count} steps of {key_title}, {spacing}"
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=drawn, data=kept, svg=svg)
@@ -101,13 +101,13 @@ def _hexagon_steps(cells: pd.DataFrame, by_target: bool) -> tuple[np.ndarray, li
     mean, `SCALE_STEPS` even steps from its lowest mean to its highest."""
     if not by_target:
         rows = cells["rows"].to_numpy()
-        lowest_of_step = _count_steps(int(rows.max()))
-        shades = np.array(_spread_steps(len(lowest_of_step)))
+        lowest_of_step = count_steps(int(rows.max()))
+        shades = np.array(spread_steps(len(lowest_of_step)))
         return shades[np.searchsorted(lowest_of_step, rows, side="right") - 1], []
     means = cells["target_mean"].to_numpy(dtype=np.float64)
     low, high = float(np.nanmin(means)), float(np.nanmax(means))
     if high <= low:
-        return np.full(len(means), _spread_steps(1)[0]), [number_text(low)]
+        return np.full(len(means), spread_steps(1)[0]), [number_text(low)]
     edges = np.linspace(low, high, SCALE_STEPS + 1)
     steps = np.clip(np.searchsorted(edges, means, side="right"), 1, SCALE_STEPS)
     reaches = [f"{number_text(start)} to under {number_text(end)}"
@@ -134,7 +134,7 @@ def _hexbin_svg(cells: pd.DataFrame, steps: np.ndarray, key: list[str], key_titl
                   y_high=y_low + plot_height)
     height = frame.top + frame.height + 52
     parts = [svg_start("place-hexbin", WIDTH, max(height, 240.0), artifact_id, title, source)]
-    parts += y_axis(frame, _ticks_of(frame.y_low, frame.y_high), y_title)
+    parts += y_axis(frame, ticks_of(frame.y_low, frame.y_high), y_title)
     corner_angles = np.radians(np.arange(6) * 60 + 30)
     shape_x, shape_y = radius * scale * np.cos(corner_angles), radius * scale * np.sin(
         corner_angles)
@@ -154,14 +154,14 @@ def _hexbin_svg(cells: pd.DataFrame, steps: np.ndarray, key: list[str], key_titl
     parts.append('<g class="colour-key">')
     if key:
         parts.append(text_mark(key_left, frame.top + 4, key_title, "label"))
-        for step, (reach, shade) in enumerate(zip(key, _spread_steps(len(key)), strict=True)):
+        for step, (reach, shade) in enumerate(zip(key, spread_steps(len(key)), strict=True)):
             down = frame.top + 14 + 18 * step
             parts.append(f'<rect class="swatch {scale_class_of(shade)}" x="{px(key_left)}" '
                          f'y="{px(down)}" width="14" height="12"/>')
             parts.append(text_mark(key_left + 20, down + 10, reach))
     else:
-        parts += _count_key(key_left, frame.top, _count_steps(int(cells["rows"].max())),
-                            int(cells["rows"].max()), key_title)
+        parts += count_key(key_left, frame.top, count_steps(int(cells["rows"].max())),
+                           int(cells["rows"].max()), key_title)
     parts.append("</g></svg>")
     return "".join(parts)
 

@@ -216,7 +216,13 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The Run plan's warnings of each fit's memory | `run_plan.memory_warnings_of` (32) |
 | A category's levels grouped for a graph: the most rows, then "Other (k levels)" | `charts_distributions.groups_of` (23, 33) |
 | A graph with nothing to draw, saying so in its frame | `charts_distributions.no_values_chart` (23, 33) |
-| The key of a graph shaded by counts | `charts_distributions._count_key` (23, 33) |
+| The key of a graph shaded by counts | `charts_distributions.count_key` (23, 33) |
+| The lowest count of each shade of a count scale, from its fullest mark's count | `charts_distributions.count_steps` (23, 33) |
+| The scale's steps for some number of shades, spread as far apart as it allows | `charts_distributions.spread_steps` (23, 33) |
+| About five round numbers inside a range, for an axis's labels | `charts_distributions.ticks_of` (23, 33) |
+| The rows at each level of a category and the rows left out, counted a slice at a time | `charts_distributions.rows_per_level` (23, 33) |
+| A histogram's bars, drawn in a frame from its zero line | `charts_distributions.histogram_bar_marks` (23, 33) |
+| SciPy's frozen distribution of a distributions-suite `Fit` | `suite_distributions.shape_of` (18) |
 | The Wilson score interval of a share of yes | `charts_findings._wilson_interval` (24, 33) |
 | Drawing a Graph request of any kind of the menu | `graph_menu.graph_chart` (33) |
 | A view's leaderboard: every candidate best first, its ties with the winner, each family's best, and the ones the Confirmation part checks | `segments.leaderboard_of` (48) |
