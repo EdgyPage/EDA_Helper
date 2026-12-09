@@ -34,6 +34,11 @@ Keep your context small, since every call re-sends all you've read:
 - make a repeated mechanical edit with one script, not one Edit per site;
 - run long commands in the foreground with a timeout; never poll background output.
 
+Run tests sparingly: a pytest call whose tests use an explore walk fixture costs many minutes.
+While you work, run only the tests in question by node id (\`file::test\`) or \`-k\`, never a
+whole test file, and never \`--full\`; make a batch of edits, then run once. The workflow runs
+the files near the change itself, once, after this phase.
+
 Change only the ticket's \`## Files\`, plus these routine edits outside them, each noted in one
 line under the ticket's \`## Comments\`: updating a caller, in any file, to a signature or return
 type the ticket changed; updating an expectation in another test that the ticket's new behaviour
@@ -132,7 +137,7 @@ async function suiteUntilGreen(t, scope) {
 
 This phase fixes the failing tests below, nothing else. Find each failure's cause in the
 ticket's change (\`git diff ${tip}\`) and fix the code, or the test where the ticket's new
-behaviour makes the old expectation wrong. Rerun only those test files until they pass.
+behaviour makes the old expectation wrong. Rerun only those tests, by node id, until they pass.
 Never weaken a test the tests phase wrote (its diff: \`${scratch}/t${t.n}/tests-phase.diff\`) to
 make it pass: no loosened assertion, deleted test or case, or wider tolerance. If such a test is
 right, fix the code; if it is truly wrong, say why in one line under the ticket's Comments.
@@ -166,7 +171,8 @@ phases: \`git diff ${tip} > "${scratch}/t${t.n}/tests-phase.diff"\`.`,
 
 PHASE: IMPLEMENT. The tests phase wrote failing tests (its note: ${tests?.summary ?? 'see Comments'}).
 Implement the ticket so they pass, following \`docs/agents/standards.md\` (read only the sections
-you need). Rerun only the test files your change touches until they pass. Add one line to the
+you need). Rerun only the tests the tests phase wrote (their node ids, from
+\`${scratch}/t${t.n}/tests-phase.diff\`) until they pass. Add one line to the
 ticket's Comments on what you built and any choice the ticket left open.`,
     { label: `implement ${t.n}`, phase: 'Implement', schema: NOTE, agentType: 'builder' }),
 
