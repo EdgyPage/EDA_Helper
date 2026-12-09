@@ -122,6 +122,7 @@ from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
                           earlier_rates, estimate_text, gathered_sizes, operations_text,
                           projected_work_of, sizes_of, step_operations_of)
+from .segments import leaderboard_slots_of
 from .split import unit_codes_for
 from .steps_prepare import DUPLICATES_ID, SPLIT_PROPOSAL_ID, WAS_MISSING_SHARE, _is_going_ahead
 from .suite_models import (CHANCE_TYPES, EXPLANATORY_ROWS, MODELS, MOST_LEVELS, TARGET_TYPES,
@@ -1979,6 +1980,7 @@ def best_of_latest_run(run_file: dict[str, object], study_folder: Path) -> BestO
                "run's, or set suite.only to a list of models, or to null for every model the "
                "run fits by default.")
     targets = list(_roles_of(run_file).predictors)
+    size = leaderboard_slots_of(earlier)
     models = {}
     for target in targets:
         boards = _leaderboard_files_of(folder / PACKET_FOLDER, target, targets)
@@ -1989,7 +1991,7 @@ def best_of_latest_run(run_file: dict[str, object], study_folder: Path) -> BestO
                    "null, or name the models in a list.")
         best = []
         for board in boards:
-            best += _family_bests_in(board)
+            best += _family_bests_in(board, size)
         models[target] = list(dict.fromkeys(best))
     return BestOfEarlierRun(run=folder.name, models=models)
 
@@ -2055,14 +2057,14 @@ def _leaderboard_files_of(packet_folder: Path, target: str, targets: list[str]) 
     return found
 
 
-def _family_bests_in(board_file: Path) -> list[str]:
-    """The best of each family in the top slots of the leaderboard written at `board_file`,
-    as its run set them, by their Run file names, best first, all but the baseline: the
-    models its `checked_on_confirmation` column marks (`segments.leaderboard_of`)."""
+def _family_bests_in(board_file: Path, size: int) -> list[str]:
+    """The best of each family in the top `size` slots of the leaderboard written at
+    `board_file`, by their Run file names, best first, all but the baseline: the models its
+    `family_best` column marks (`segments.leaderboard_of`) in those slots."""
     with board_file.open(encoding="utf-8", newline="") as handle:
         marked = [FITTED_MODEL_NAME.match(line["model"])["row"]
                   for line in csv.DictReader(handle)
-                  if line["checked_on_confirmation"] == "True"]
+                  if line["family_best"] == "True" and int(line["slot"]) <= size]
     return [row for row in marked if row != BASELINE_ROW]
 
 
