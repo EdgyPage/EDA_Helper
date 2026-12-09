@@ -650,7 +650,8 @@ def _piece_text(piece: tuple[str, ...]) -> str:
 def _write_proposals(run_path: Path, step_name: str, proposals: list[Proposal]) -> None:
     """Put `proposals`, the Proposals the step `step_name` made, in the Run file in place of
     the ones it made before, marking stale each Decision whose Proposal now proposes another
-    change."""
+    change. A decided interaction stays, though a later screen no longer makes it: its
+    Decision saved a combination the step goes on using, and still answers it."""
     for proposal in proposals:
         if proposal.step != step_name:
             raise ValueError(f"The step {step_name} made the Proposal {proposal.id} with "
@@ -659,7 +660,10 @@ def _write_proposals(run_path: Path, step_name: str, proposals: list[Proposal]) 
     mark_stale_decisions(content, proposals)
     new_ids = {proposal.id for proposal in proposals}
     kept = [entry for entry in content["proposals"]
-            if entry["step"] != step_name and entry["id"] not in new_ids]
+            if (entry["step"] != step_name
+                or (entry["id"].startswith("interaction:")
+                    and entry["id"] in content["decisions"]))
+            and entry["id"] not in new_ids]
     content["proposals"] = kept + [dataclasses.asdict(proposal) for proposal in proposals]
     _sync_interaction_combinations(content)
     write_run_file(content, run_path)

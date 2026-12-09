@@ -1980,6 +1980,9 @@ def test_accept_all_saves_and_replays_a_fitted_interaction(tmp_path: Path) -> No
         assert item.artifact_id == "table:accepted-interactions-value"
     original_table = run._folder / "packet" / "table" / "accepted-interactions-value.csv"
     assert saved["name"] in original_table.read_text(encoding="utf-8")
+    # The screen no longer makes the accepted Proposal, yet its Decision still answers one.
+    after = read_content(run._folder)
+    assert set(after["decisions"]) == {entry["id"] for entry in after["proposals"]}
 
 
 def test_two_targets_accept_the_same_interaction_with_a_median_fill(tmp_path: Path) -> None:
