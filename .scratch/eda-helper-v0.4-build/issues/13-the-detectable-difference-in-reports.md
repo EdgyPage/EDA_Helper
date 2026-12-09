@@ -36,3 +36,5 @@ D36 Q5 to Q7.
 
 ## Comments
 
+
+- 2026-12-09, maintainer: explore's Segments Report section now calls `segments.reading_lines_of` after each view's gaps chart (02's held-back call); the step side already gets the columns through `segment_table_of`. Fill your reading's `columns_of` and `report_lines_of` only.

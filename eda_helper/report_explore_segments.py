@@ -18,7 +18,8 @@ from .report_explore_shared import (
     NOT_COMPARED_ROWS, VALIDATION_PART, _View, _figure_drawn_from, _guide_links, _number_of,
     _table_html,
 )
-from .segments import FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS, UNUSUAL_SEGMENT, found_note_of
+from .segments import (FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS, UNUSUAL_SEGMENT, found_note_of,
+                       reading_lines_of)
 from .steps_explore import MODELS_PROFILE, SEGMENTS_PROFILE
 from .steps_explore_segments import INTERACTION_SEGMENTS
 from .text import number_text
@@ -74,6 +75,7 @@ def _segments_html(links: report.ReportLinks, profile: dict[str, object], views:
                      "here.</p>")
         shown.append(_figure_drawn_from(_gaps_chart(table, view, VALIDATION_PART, links), table,
                                         links))
+        shown += [f"<p>{page.escaped_text(line)}</p>" for line in reading_lines_of(table.data)]
         shown.append(_best_models_html(best, overall, links))
         shown.append(_segment_evidence_html(links, target, view, claims_by_table))
     return "\n".join(shown)
