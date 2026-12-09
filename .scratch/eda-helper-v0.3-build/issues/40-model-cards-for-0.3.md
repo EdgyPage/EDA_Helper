@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 31, 32, 39, G21
+Blocked by: 31, 32, 38, G21 (beside 39, the user, 2026-12-08: the cards record 38's search)
 
 Blocked by 32 for `run.py` and 39 for `steps_explore.py` and `report_explore.py`.
 

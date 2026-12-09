@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 06, 26, 35, G7
+Blocked by: 06, 26, G7 (built beside 35, the user, 2026-12-08: they share files, not results)
 
 Blocked by 35 for `steps_explore.py` and `report_explore.py`.
 

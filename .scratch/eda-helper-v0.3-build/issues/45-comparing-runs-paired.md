@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 40, G21
+Blocked by: G21 (the user, 2026-12-08: G21 has the runner compute the paired difference, so comparing.py loads no model and needs nothing from 40)
 
 ## What to build
 

@@ -99,6 +99,13 @@ For the remaining 0.3 tickets, the user approved this test schedule.
    this map. If the batch fails, isolate the failures and verify their fixes on the combined tree.
 3. Push groups of verified commits to `dev`. Each push runs the full hosted matrix.
 
+**Reworked schedule (the user, 2026-12-08):** links that only shared files were cut. 37 builds
+beside 35 (their overlap merged by hand); 40 beside 39, after 38; 41 after 35, 37 and 38; 45 has
+no build blocker. The order with four builders: (1) 0.4-01, 36, 45; (2) 35, 37, 0.4-02;
+(3) 38, 0.4-04, 05, 06; (4) 39, 40, 41, 0.4-07; (5) 44, 42, 43, 0.4-08; (6) 46, 0.4-09, 10;
+(7) 47, 48 and the first checkpoint. 0.4's new-module tickets fill free slots, so the first
+checkpoint tests them too.
+
 **Explore split first (the user, 2026-12-08):** 0.4's ticket 01 splits `steps_explore.py` and
 `report_explore.py` by step before ticket 35. Where tickets 35, 37, 38, 39 and 40 name those two
 files, read the step modules that now hold the same code.

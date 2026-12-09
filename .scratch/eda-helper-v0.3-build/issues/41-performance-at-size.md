@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 32, 33, 44, 45, G15
+Blocked by: 32, 33, 35, 37, 38, G15 (the user, 2026-12-08: it needs what runs by default, not prediction or comparing)
 
 ## What to build
 
