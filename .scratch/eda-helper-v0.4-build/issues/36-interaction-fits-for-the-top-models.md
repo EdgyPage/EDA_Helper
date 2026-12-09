@@ -45,3 +45,10 @@ The user's 2026-12-09 decision in the 0.4 build session.
 - The Definition of done; nothing that ships names a planning record.
 
 ## Comments
+
+- 2026-12-09, the user: apply it to the tests too ("we're being redundant"). Set
+  `suite.interaction_models` to 1 in every explore test walk (the shared walks in
+  `tests/toolbox/walked_runs.py` and the fixtures that make their own runs), except the tests
+  that check the setting itself (1, a middle value, and past the model count). No other
+  assertion changes; a test that read every model's interaction fit moves to the setting's own
+  tests. Built first in wave 2, as soon as 03 and 38 merge.
