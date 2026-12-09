@@ -99,6 +99,15 @@ For the remaining 0.3 tickets, the user approved this test schedule.
    this map. If the batch fails, isolate the failures and verify their fixes on the combined tree.
 3. Push groups of verified commits to `dev`. Each push runs the full hosted matrix.
 
+**Explore split first (the user, 2026-12-08):** 0.4's ticket 01 splits `steps_explore.py` and
+`report_explore.py` by step before ticket 35. Where tickets 35, 37, 38, 39 and 40 name those two
+files, read the step modules that now hold the same code.
+
+**Superseded on 2026-12-08:** from ticket 35 on, the user's checkpoints replace steps 1 to 3
+above. They are written in the 0.4 build map
+(`.scratch/eda-helper-v0.4-build/map.md#checkpoints`). 0.3's first checkpoint is its release
+check (48).
+
 **Sizes.** Each ticket is one agent session's work, about 100K tokens, test-first. A new
 module is built and tested in its own ticket; its wiring into a Workflow's steps and Report
 comes in a later one (R2), so a wiring ticket reads the big step and Report files once.

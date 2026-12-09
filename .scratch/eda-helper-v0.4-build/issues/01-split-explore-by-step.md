@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: v03b-48
+Blocked by: none (moved ahead of 0.3's ticket 35 by the user, 2026-12-08)
 
 ## What to build
 

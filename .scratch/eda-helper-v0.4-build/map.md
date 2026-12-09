@@ -30,8 +30,9 @@ readings (they still hold), these Notes, and the `## Answer` and `## Comments` o
 the ticket cites. "Don't refuse ever" holds for every 0.4 check: warnings, with refusals only
 for an unknown name, a wrong type or a shape that can't be read.
 
-**When it starts** (G1). Ticket 01 waits for 0.3's release check (`v03b-48`); 0.4 starts once
-0.3 is done, as 0.3 waited for 0.2. Each ticket's Files names modules as 0.3 and ticket 01
+**When it starts** (G1, changed by the user on 2026-12-08). Ticket 01, explore's split, runs
+first, before 0.3's ticket 35, since 0.3's remaining explore tickets gain from it too. Ticket 02
+and the rest wait for 0.3's release check (`v03b-48`). Each ticket's Files names modules as 0.3 and ticket 01
 leave them.
 
 **No new library.** Everything the Answers name is in `requirements.txt`'s floors: scipy's
@@ -81,6 +82,26 @@ hot path adds the scaling test (rows 250,000 to 500,000, and the count doubled, 
 2.5 times as long, times `SHARED_RUNNER_ROOM` on CI) and the flat-peak memory test "Memory at
 size" asks for; each ticket's Done when names which. Judge growth by the algorithm, not one
 run's clock.
+
+### Checkpoints
+
+The user, 2026-12-08: the repo-wide suites run only at checkpoints, for 0.3's remaining
+tickets (35 to 48) and all of 0.4. This replaces the per-stage `--full` of 0.3's Batch
+verification and of `AGENTS.md`'s default checks.
+
+- **Each ticket** runs the tests near its change (its test files, the test file of each module
+  it changes, and `tests/repo/`), before review and again before it commits. A ticket that
+  changes memory, run time, Report size or a whole Workflow's run also runs `--full` over those
+  files. It doesn't run the whole plain suite. (The phased build takes `checkpoints: true`.)
+- **The checkpoints** each run one repo-wide `--full` on `dev`, then push, so the hosted matrix
+  runs. A failure is fixed before the next stage starts.
+  1. 0.3's release check (`v03b-48`). The 0.4 explore split proves the Example Report unchanged
+     against this green tree.
+  2. After 0.4's stage 3 (the contract, the Run file's keys and the first modules).
+  3. After 0.4's stage 6 (most of the wiring).
+  4. 0.4's release check (35), with the simulated Copilot rounds.
+- Record each checkpoint's commit and results in this map, as 0.3's stage checks were recorded.
+- Pushes happen only at checkpoints, unless the user asks for one.
 
 **Sizes.** Each ticket is one agent session's work, about 100K tokens, test-first. A new
 module is built and tested in its own ticket; its wiring into a Workflow's steps and Report
@@ -219,8 +240,9 @@ stages against 0.3's sixteen, because explore's wiring no longer shares one file
 
 ## Not yet specified
 
-- **The test schedule for 0.4**: the user approved 0.3's Batch verification for 0.3's
-  remaining tickets only; whether it carries over to 0.4 is the user's.
+- **CI's 30-minute job budget** (0.2's D09 Q8): the last hosted run's oldest-version jobs
+  were cancelled at 30 minutes, after the scaling and memory tests had already moved to their
+  own jobs. Raising the budget or splitting the jobs further is the user's.
 
 ## Out of scope
 

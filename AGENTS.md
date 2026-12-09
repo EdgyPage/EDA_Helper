@@ -33,9 +33,10 @@ and the export to `main`.
 
 ## Checks
 
-For the remaining 0.3 build tickets, follow
-[Batch verification](.scratch/eda-helper-v0.3-build/map.md#batch-verification) for the per-ticket
-and integrated test requirements. For other work, use the default checks below.
+For 0.3's remaining build tickets and the 0.4 build, follow
+[Checkpoints](.scratch/eda-helper-v0.4-build/map.md#checkpoints): each ticket runs the tests near its
+change, and the repo-wide `--full` runs at four checkpoints. For other work, use the default
+checks below.
 
 `pytest` holds every principle a test can hold, so run `.venv/Scripts/python -m pytest`, which
 tests the Toolbox and the repo's own checks, before you commit. Use `--full` for a ticket that

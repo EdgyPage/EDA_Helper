@@ -14,8 +14,10 @@ export const meta = {
 
 // args: { tip, python, scratch, workers, build: '.scratch/eda-helper-v0.2-build',
 //         decisions: '.scratch/eda-helper-v0.2/issues', tag: '0.2-build',
-//         tickets: [{ n, file, worktree, full, userFacing }] }
-const { tip, python, scratch, workers, build, decisions, tag } = args
+//         tickets: [{ n, file, worktree, full, userFacing }], checkpoints }
+// checkpoints: true where the build map runs the repo-wide suites only at its checkpoints, so a
+// ticket finishes on the tests near its change instead of the whole plain suite.
+const { tip, python, scratch, workers, build, decisions, tag, checkpoints } = args
 
 const RULES = (t) => `You build ONE PHASE of build ticket ${t.n}, \`${t.file}\`, in the git worktree
 \`${t.worktree}\`. Start every Bash command with \`cd "${t.worktree}" && \`. Run Python as
@@ -86,7 +88,8 @@ const nearbyTests = (t) =>
   `| sort -u | while read -r f; do [ -f "$f" ] && echo "$f"; done > "${scratch}/t${t.n}/nearby.txt"`
 
 // Three scopes, each run at most once per green: 'nearby' (the files near the change, before
-// review), 'whole' (the plain suite, once at the end), 'slow' (--full over the nearby files, at
+// review, and again at the end under checkpoints), 'whole' (the plain suite, once at the end
+// unless the map runs it only at checkpoints), 'slow' (--full over the nearby files, at
 // the end, for a ticket that changes memory, run time, Report size or a whole Workflow's run).
 // The whole --full suite runs once on dev after merges, not per ticket.
 const suiteCommand = (t, scope) => {
@@ -220,9 +223,11 @@ ${report ?? '(no report)'}`, { label: `wording ${t.n}`, phase: 'Reader', schema:
   },
 
   async (prior, t) => {
-    // The plain suite once, then, where the ticket asks for it, the slow tests near the change.
+    // The plain suite (or, under checkpoints, the tests near the change) once, then, where the
+    // ticket asks for it, the slow tests near the change.
     const blockedResult = { passed: false, summary: 'blocked: see the fix notes in the ticket' }
-    const fast = (blocked[t.n] ? null : await suiteUntilGreen(t, 'whole')) ?? blockedResult
+    const finalScope = checkpoints ? 'nearby' : 'whole'
+    const fast = (blocked[t.n] ? null : await suiteUntilGreen(t, finalScope)) ?? blockedResult
     const full = !t.full ? null
       : !fast.passed ? fast
       : (blocked[t.n] ? null : await suiteUntilGreen(t, 'slow')) ?? blockedResult
