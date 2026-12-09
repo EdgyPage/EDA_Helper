@@ -80,3 +80,10 @@ Q30; G4, G5.
   38 owns the candidate settings and selection.
 
 - **The user's gap answers** (2026-12-05, the map's "Gaps" section) overrule this ticket's text where they differ: `suite.budget` in minutes only, spent as an allowance of operations by stated cost, with relative costs shown and no clock estimates (G3); no "overnight" word or `suite.search` value for it, so its additions join the search as the allowance covers them (G4); no new glossary word for D34's costs (G6); the default budget keeps explore within 30 minutes (G15).
+
+- 2026-12-08, maintainer: 36 built the Search plan in `run_plan.py`, but explore's Run plan step
+  doesn't read `suite.search` or `suite.budget` (workflows.py), so a real run never shows it.
+  Adding them there means editing the budget reopens the Run plan Decision, which
+  `test_each_new_key_restarts_at_the_first_step_that_needs_it` pins to the models step today.
+  Decide which when wiring the search: let the plan read them and update that test, or pass
+  the plan the settings another way.
