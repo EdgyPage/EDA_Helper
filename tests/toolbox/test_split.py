@@ -575,6 +575,22 @@ def test_the_checks_see_a_part_that_differs() -> None:
     assert split.energy_distances["validation"] > 1
 
 
+def test_the_standardized_mean_difference_takes_any_group_coding() -> None:
+    rng = np.random.default_rng(3)
+    codes = rng.integers(0, 5, 4000)
+    numbers = rng.normal(0, 1, 4000) + 0.5 * (codes == 4)
+    numbers[::17] = np.nan
+    first, second = numbers[(codes == 4) & ~np.isnan(numbers)], numbers[
+        (codes == 1) & ~np.isnan(numbers)]
+    expected = (first.mean() - second.mean()) / np.sqrt(
+        (first.var(ddof=1) + second.var(ddof=1)) / 2)
+    assert split_module.standardized_mean_difference(numbers, codes, 4, 1) == pytest.approx(
+        expected)
+    kept = codes != 3
+    assert split_module.standardized_mean_difference(numbers, codes, 4, 1, kept=kept) == (
+        pytest.approx(expected))
+
+
 def test_weights_bring_each_part_back_to_the_real_mix() -> None:
     columns = small_segments_panel()
     split = split_of(columns, options_with(unit_key="order_id", seed=5),

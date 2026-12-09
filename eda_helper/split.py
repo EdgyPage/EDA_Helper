@@ -993,8 +993,9 @@ def _rule_shortfall(rows: _Rows, drawn: _Drawn, options: dict[str, object]
     largest = 0.0
     for numbers in rows.numbers.values():
         for part in HELD_OUT:
-            largest = max(largest,
-                          abs(_standardized_mean_difference(numbers, drawn.part, kept, part)))
+            difference = standardized_mean_difference(numbers, drawn.part, TRAINING, part,
+                                                      kept=kept)
+            largest = max(largest, abs(difference))
     return len(failures), largest
 
 
@@ -1023,7 +1024,8 @@ def _rule_failures(rows: _Rows, drawn: _Drawn, options: dict[str, object]) -> li
                     f"({number_text(rule['max_share_gap'])})")
     for column, numbers in rows.numbers.items():
         for part in HELD_OUT:
-            difference = abs(_standardized_mean_difference(numbers, drawn.part, kept, part))
+            difference = abs(standardized_mean_difference(numbers, drawn.part, TRAINING, part,
+                                                          kept=kept))
             if difference > rule["max_abs_smd"]:
                 failures.append(
                     f"the standardized mean difference of {column} between the Training "
@@ -1065,26 +1067,30 @@ def _floors_failures(rows: _Rows, rows_in: np.ndarray, units_in: np.ndarray,
     return failures
 
 
-def _standardized_mean_difference(numbers: np.ndarray, part: np.ndarray, kept: np.ndarray,
-                                  other: int) -> float:
-    """The Training part's mean less the `other` part's, over their pooled spread (Austin
-    2009), on the kept rows with a value."""
-    usable = kept & ~np.isnan(numbers)
+def standardized_mean_difference(numbers: np.ndarray, codes: np.ndarray, first: int,
+                                 second: int, *, kept: np.ndarray | None = None) -> float:
+    """The mean of the rows coded `first` less the mean of those coded `second`, over their
+    pooled spread (Austin 2009), on the kept rows (all rows by default) with a value. `codes`
+    are whole numbers from 0, one per row, such as each row's part or group."""
+    usable = ~np.isnan(numbers)
+    if kept is not None:
+        usable &= kept
     if not usable.any():
         return 0.0
     centred = numbers[usable] - numbers[usable].mean()
-    codes = part[usable]
-    counts = np.bincount(codes, minlength=len(PARTS))
-    sums = np.bincount(codes, weights=centred, minlength=len(PARTS))
-    squares = np.bincount(codes, weights=centred**2, minlength=len(PARTS))
-    if counts[TRAINING] < 2 or counts[other] < 2:
+    used_codes = codes[usable]
+    size = max(first, second) + 1
+    counts = np.bincount(used_codes, minlength=size)
+    sums = np.bincount(used_codes, weights=centred, minlength=size)
+    squares = np.bincount(used_codes, weights=centred**2, minlength=size)
+    if counts[first] < 2 or counts[second] < 2:
         return 0.0
     means = sums / np.maximum(counts, 1)
     variances = (squares - counts * means**2) / np.maximum(counts - 1, 1)
-    pooled = math.sqrt((variances[TRAINING] + variances[other]) / 2)
+    pooled = math.sqrt((variances[first] + variances[second]) / 2)
     if pooled == 0:
         return 0.0
-    return float((means[TRAINING] - means[other]) / pooled)
+    return float((means[first] - means[second]) / pooled)
 
 
 # --- The record ---------------------------------------------------------------------------
@@ -1175,7 +1181,8 @@ def _checks_of(rows: _Rows, part: np.ndarray, kept: np.ndarray) -> pd.DataFrame:
         for column, numbers in rows.numbers.items():
             records.append({"column": column, "compared": compared,
                             "standardized_mean_difference":
-                                _standardized_mean_difference(numbers, part, kept, other),
+                                standardized_mean_difference(numbers, part, TRAINING, other,
+                                                             kept=kept),
                             "ks_statistic": _ks_statistic(numbers, part, kept, other),
                             "largest_share_gap": np.nan})
         for column, codes in rows.categories.items():
