@@ -37,7 +37,7 @@ from eda_helper.artifacts import artifact_id_of, packet_path_of
 from eda_helper.records import ArtifactData, Claim, StepInputs, StepResult
 from eda_helper.run import RECORD_FILE
 from eda_helper.text import number_text
-from test_steps_explore import edit_run_file, fewer_resamples, prepared_study, printed_by
+from test_steps_explore import edit_run_file, fewer_resamples, prepared_example, printed_by
 
 # The run's confidence level: not the default, so a level of 95% shows.
 LEVEL = 0.9
@@ -108,7 +108,7 @@ def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
 
 @pytest.fixture(scope="module")
 def example(tmp_path_factory: pytest.TempPathFactory) -> Written:
-    folder = prepared_study(tmp_path_factory.mktemp("example") / "study")
+    folder = prepared_example(tmp_path_factory, tmp_path_factory.mktemp("example") / "study")
     started = []
     printed_by(lambda: started.append(eh.open_study(folder).new_run("describe", "first-look")))
     run_folder = folder / "run-describe-first-look-1"
