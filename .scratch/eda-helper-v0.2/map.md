@@ -147,14 +147,12 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
 - [A category exposure's effect per level](issues/48-a-category-exposure-s-effect-per-level.md): (0.4) each level compared with the best level by Hsu's MCB, through a new `better` ("higher" or "lower") per Target; each level's spread, raw and adjusted, across rows for a number Target or across a period column the person names (no time default); a shift and spread reading per level, with a best-but-not-steadiest mismatch flagged for investigation; in effects, experiment and explore's Segments.
 - [Checking the winning model's lead](issues/50-checking-the-winning-model-s-lead.md): (0.2) for the models the Confirmation part scores, three Data packet graphs per Target (where the winner's lead over the runner-up comes from, by bin with intervals; how often each ranks first across Unit resamples on each part; predicted against actual), and one Report warning when the lead is fragile, the ranking overturned or the predictions flat; build ticket 53.
 - [The 0.2 build map](../eda-helper-v0.2-build/map.md): 0.2's build cut into 48 tickets in 17 stages, from the layers and one-way sweeps through the Run summary, performance, the confidence level, the Model library and leaderboard, graphs and notes to the Copilot files and the release check; gaps G1 to G13 wait on the user.
-
+- [The 0.4 build map](../eda-helper-v0.4-build/map.md): 0.4's build cut into 35 tickets in 11 stages, starting after 0.3's release check with explore split by step; gaps G1 to G8 answered 2026-12-08.
 
 ## Not yet specified
 
 - **0.3's build map**: every 0.3 decision is now made (25 resolved by round 9, 2026-12-05), so
   its build map can be cut, as 0.2's was.
-- **The 0.4 build map's slicing**: every 0.4 decision is now made (48 resolved, 2026-12-05), so
-  its build map can be cut, after 0.3's.
 - **The 0.2 build map's slicing**: which build tickets, and which run in parallel. Graduates
   once the decision tickets resolve.
 - **Explore's Segments by Period** (from the whiteboard review, Q5; kept in 0.2 by the user,

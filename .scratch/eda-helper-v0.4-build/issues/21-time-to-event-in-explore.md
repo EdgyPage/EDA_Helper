@@ -1,0 +1,34 @@
+# Time to event in explore's grid and Segments
+
+Type: task
+Status: open
+Blocked by: 03, 07, 13, 17, 18
+
+## What to build
+
+D39 Q18 and Q19 in explore, for a time-to-event Target:
+
+- the grid's rows: Kaplan-Meier by level with the log-rank test for a category Predictor, a
+  one-term Cox for a number Predictor, each with RMST's difference and the hazard ratio;
+- the Segments and Confirmation read it; the views (curves, medians, shares at horizons) and
+  the censoring sentence in the Report;
+- the Target-kind dispatch 03 stubbed, filled.
+
+## Files
+
+- explore's grid, Segments and shared modules and their Report sections (from 01)
+- eda_helper/segments.py
+- tests for each
+
+## Implements
+
+D39 Q17 to Q19.
+
+## Done when
+
+- A synthetic churn run reads end to end, with censoring stated and the curves drawn.
+- The guide entries and any wording a person reads: the beginner reader reads them.
+- The Definition of done; nothing that ships names a planning record.
+
+## Comments
+
