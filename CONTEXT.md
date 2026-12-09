@@ -10,7 +10,7 @@ behind it.
 
 **Workflow**:
 An ordered list of steps that takes its start materials to one end goal: prepare, explore,
-effects, periods or describe.
+effects, periods, describe or experiment.
 _Avoid_: pipeline, process, job
 
 **describe**:
@@ -19,6 +19,19 @@ column's distribution, the missing values, how every pair of columns goes togeth
 of similar rows, each described by how it differs from the rest. Every finding is exploratory, and its Report ends with questions worth asking
 in a later explore run.
 _Avoid_: survey (it reads as survey data), data profiling (profile is prepare's word)
+
+**experiment**:
+The Workflow that reads a designed experiment, built from explore's and effects' steps. Its
+Objective names the Factors and the response Targets and declares at least one hypothesis.
+All its rows test the declared hypotheses together, once, with no Split into Training,
+Validation and Confirmation parts; anything not declared, such as another interaction or a
+Segment, is exploratory.
+_Avoid_: A/B test (one design of many)
+
+**Factor**:
+A column the person assigned at random in an experiment, such as which page each visitor saw.
+Only a claim about a Factor may say it caused a change, since the assignment was random.
+_Avoid_: treatment variable, independent variable
 
 **Sitting**:
 One call of a run's `go()` that runs steps, from its start until it stops or finishes. A run
@@ -146,7 +159,8 @@ _Avoid_: fragment
 **Split**:
 The three parts a Clean dataset is divided into before any Analysis: the **Training part**
 models are fitted on, the **Validation part** models and Segments are judged on, and the
-**Confirmation part**, opened only to confirm. Never made at plain random.
+**Confirmation part**, opened only to confirm. Never made at plain random. A run reads the
+Clean dataset through its Split, except in an experiment or forecast run.
 _Avoid_: test set, holdout, train/test (a "test" is a statistical test)
 
 **Stratum**:
@@ -248,6 +262,12 @@ its parent Nodes.
 **Drift**:
 A change in the distribution of Predictor values between parts of the Split or over time.
 
+**Time to event**:
+How long each Unit waits from its start until an event happens, such as an order until its
+delivery. A Unit whose event hasn't happened by the end of the data is counted as still
+waiting (censored), never left out.
+_Avoid_: survival time, lifetime
+
 **Unit**:
 One thing followed through the Nodes of a Causal graph, such as an order, a shipment, a
 customer or a site, whose outcome is a Target at the last Node. A Unit may hold many rows.
@@ -267,8 +287,14 @@ _Avoid_: response, dependent variable, label, y
 **Best level**:
 The level of a category, such as one site, whose Target result is best in the direction the
 Objective calls good, against which every other level is compared. A level the comparison can't
-tell from it is tied for best.
+tell from it is **tied for best**.
 _Avoid_: top performer, reference level
+
+**Most consistent**:
+The level of a category with the smallest spread in its Target, such as its standard
+deviation, with an interval at the run's Confidence level. A level whose interval overlaps the
+smallest's is tied for most consistent.
+_Avoid_: most stable, least variable
 
 **Shift and spread reading**:
 Each level's place on two measures side by side, whether it is best (or tied) and whether it is

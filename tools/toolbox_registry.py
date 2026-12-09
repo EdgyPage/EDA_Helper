@@ -109,6 +109,18 @@ FILES: tuple[str, ...] = (
     "conformal.py",                                     # 25 prediction intervals and sets
     "error_costs.py",                                   # 26 decisions from costs
     "charts_models.py",                                 # 06, 10 graphs of models
+    # 0.4's rows, each with the ticket that writes it (`.scratch/eda-helper-v0.4-build/`).
+    # 0.4 build ticket 02 wrote every row and a stub of each file.
+    "capability.py", "charts_quality.py",               # 04, 12 capability and its graphs
+    "segments_detectable.py",                           # 13 the detectable difference
+    "best_level.py", "segments_best_level.py",          # 06, 17 the best level
+    "survival.py", "segments_survival.py",              # 07, 21 time to event
+    "text_features.py",                                 # 08 text features
+    "locations.py", "forecasting.py",                   # 09, 10 locations, forecasts
+    "charts_time.py", "charts_place.py",                # 18 graphs of time and place
+    "designs.py", "charts_experiment.py",               # 15, 20 experiment designs, graphs
+    "steps_forecast.py", "report_forecast.py",          # 23 the forecast Workflow
+    "steps_experiment.py", "report_experiment.py",      # 27 the experiment Workflow
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -129,16 +141,19 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "missing_data", "data_quality", "leakage", "model_cards", "winner_checks",
         "features", "encodings", "group_features", "augmentation", "reduction",
         "graphical_models", "bayesian_network", "interactions", "search", "halving",
-        "outliers", "drift", "understanding", "conformal", "error_costs")),
+        "outliers", "drift", "understanding", "conformal", "error_costs", "capability",
+        "best_level", "survival", "text_features", "locations", "forecasting", "designs",
+        "segments_detectable", "segments_best_level", "segments_survival")),
     ("L3 pages and graphs", (
         "page", "charts_distributions", "charts_findings", "report", "graph_menu",
-        "comparing", "charts_winner", "charts_models")),
+        "comparing", "charts_winner", "charts_models", "charts_quality", "charts_time",
+        "charts_place", "charts_experiment")),
     ("L4 steps", (
         "run_plan", "steps_prepare", "steps_explore", "steps_periods", "steps_effects",
-        "steps_describe")),
+        "steps_describe", "steps_experiment", "steps_forecast")),
     ("L5 Workflow Reports", (
         "report_prepare", "report_explore", "report_periods", "report_effects",
-        "report_describe")),
+        "report_describe", "report_experiment", "report_forecast")),
     ("L6 running and the Study", (
         "workflows", "run", "notebooks", "study", "dashboard", "example", "predictions",
         "runtime_growth", "__init__")),

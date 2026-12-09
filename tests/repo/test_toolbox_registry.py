@@ -8,6 +8,9 @@ each kind of finding is shown on a sample folder planted for the test.
 from __future__ import annotations
 
 from pathlib import Path
+from types import ModuleType
+
+import pytest
 
 import toolbox_registry
 
@@ -49,6 +52,101 @@ def test_the_registry_has_the_new_analysis_and_chart_modules_in_their_layers() -
     for layer, modules in expected_layers.items():
         assert modules <= set(dict(toolbox_registry.LAYERS)[layer])
     assert {f"{name}.py" for name in analysis | charts} <= set(toolbox_registry.FILES)
+
+
+# The files 0.4 adds, by layer: each a stub until the ticket that fills it.
+NEW_MODULES_BY_LAYER = {
+    "L2 statistics": (
+        "capability", "best_level", "survival", "text_features", "locations", "forecasting",
+        "designs", "segments_detectable", "segments_best_level", "segments_survival"),
+    "L3 pages and graphs": ("charts_quality", "charts_time", "charts_place",
+                            "charts_experiment"),
+    "L4 steps": ("steps_experiment", "steps_forecast"),
+    "L5 Workflow Reports": ("report_experiment", "report_forecast"),
+}
+NEW_MODULES = sorted(name for names in NEW_MODULES_BY_LAYER.values() for name in names)
+
+# The constants the decisions fix, each in the stub that will use it, so the stated costs
+# can be held to them.
+ANSWER_CONSTANTS = [
+    ("capability", "PERCENTILE_METHOD_VALUES", 10_000),
+    ("capability", "QQ_CORRELATION_FLOOR", 0.99),
+    ("capability", "CAPABILITY_BENCHMARK", 1.33),
+    ("charts_quality", "PARETO_BARS", 20),
+    ("segments_detectable", "DETECTABLE_Z", 2.80),
+    ("segments_detectable", "INTERVAL_Z", 1.96),
+    ("segments_detectable", "FLAG_RATIO", 2),
+    ("best_level", "LEVELS_SHOWN", 8),
+    ("best_level", "LEVELS_KEPT", 7),
+    ("best_level", "OTHER_LEVEL", "Other"),
+    ("survival", "KAPLAN_MEIER_LEVELS", 8),
+    ("survival", "HORIZON_DAYS", (30, 90, 365)),
+    ("text_features", "SAMPLE_ROWS", 200_000),
+    ("text_features", "TERMS", 50),
+    ("text_features", "TERMS_RANGE", (10, 200)),
+    ("text_features", "TERM_FLOOR_ROWS", 50),
+    ("text_features", "TERM_FLOOR_UNITS", 20),
+    ("text_features", "PRIVACY_ROWS", 20),
+    ("text_features", "PRIVACY_UNITS", 5),
+    ("text_features", "TERMS_PER_LEVEL", 15),
+    ("text_features", "TFIDF_COMPONENTS", 20),
+    ("locations", "HEXAGON_FLOOR_ROWS", 10),
+    ("locations", "GRID_CELL_KM", 50),
+    ("locations", "MOST_CLUSTERS", 20),
+    ("locations", "NEAR_KM", 1),
+    ("forecasting", "HORIZON_WEEKS", 13),
+    ("forecasting", "HORIZON_RANGE", (4, 52)),
+    ("forecasting", "MOST_P", 2),
+    ("forecasting", "MOST_Q", 2),
+    ("forecasting", "MOST_D", 1),
+    ("forecasting", "FOURIER_PAIRS", 4),
+    ("forecasting", "SEASONAL_YEARS", 2),
+    ("designs", "SRM_P_VALUE", 0.001),
+    ("designs", "BALANCE_LIMIT", 0.1),
+]
+
+
+def test_the_registry_has_every_new_module_in_its_layer() -> None:
+    layers = dict(toolbox_registry.LAYERS)
+    for layer, modules in NEW_MODULES_BY_LAYER.items():
+        assert set(modules) <= set(layers[layer]), layer
+    assert {f"{name}.py" for name in NEW_MODULES} <= set(toolbox_registry.FILES)
+
+
+def test_the_segment_readings_sit_at_the_segments_layer() -> None:
+    layer_of = {module: layer for layer, modules in toolbox_registry.LAYERS
+                for module in modules}
+    for reading in ("segments_detectable", "segments_best_level", "segments_survival"):
+        assert layer_of[reading] == layer_of["segments"]
+
+
+def new_modules() -> dict[str, ModuleType]:
+    """Each new module, imported, by name."""
+    from eda_helper import (best_level, capability, charts_experiment, charts_place,
+                            charts_quality, charts_time, designs, forecasting, locations,
+                            report_experiment, report_forecast, segments_best_level,
+                            segments_detectable, segments_survival, steps_experiment,
+                            steps_forecast, survival, text_features)
+    modules = (best_level, capability, charts_experiment, charts_place, charts_quality,
+               charts_time, designs, forecasting, locations, report_experiment,
+               report_forecast, segments_best_level, segments_detectable, segments_survival,
+               steps_experiment, steps_forecast, survival, text_features)
+    return {module.__name__.rsplit(".", 1)[-1]: module for module in modules}
+
+
+def test_every_new_stub_imports_and_says_its_one_job() -> None:
+    modules = new_modules()
+    assert sorted(modules) == NEW_MODULES
+    undocumented = [name for name, module in modules.items()
+                    if not (module.__doc__ or "").strip()]
+    assert undocumented == []
+
+
+@pytest.mark.parametrize(("name", "constant", "value"), ANSWER_CONSTANTS,
+                         ids=[f"{name}.{constant}" for name, constant, _ in ANSWER_CONSTANTS])
+def test_each_stub_carries_the_constant_its_decision_fixes(name: str, constant: str,
+                                                          value: object) -> None:
+    assert getattr(new_modules()[name], constant) == value
 
 
 def test_python_s_cache_is_not_a_toolbox_file(tmp_path: Path) -> None:
