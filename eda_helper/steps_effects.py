@@ -166,6 +166,9 @@ DAY = "(day)"
 # The Statistics guide entries each effect links.
 EFFECT_GUIDE_ENTRIES = ["total-effect-model", "if-the-drawn-graph-is-right", "adjustment-sets",
                         "percentile-contrast", "benjamini-hochberg"]
+# The Statistics guide entry a category exposure's effect links in place of the contrast's:
+# each level against the best level.
+BEST_LEVEL_ENTRY = "comparison-with-the-best"
 CHECK_METHOD = "graph check (binned partial correlation)"
 SEARCH_METHOD = "PC-stable search"
 
@@ -452,7 +455,7 @@ def node_effects(inputs: StepInputs) -> StepResult:
     effects = []
     if drawn:
         effects = _effects_of(built, drawn, targets, rows, named,
-                              target_units_of(inputs.run_file["objective"]),
+                              inputs.run_file["objective"],
                               intervals.confidence_of(inputs.run_file))
     searched = [graph.version for graph in graphs if _is_searched(graph)]
     caption = ("If the drawn graph is right and complete, these are each exposure's effects "
@@ -460,7 +463,11 @@ def node_effects(inputs: StepInputs) -> StepResult:
                "set, for every Unit and then each named Segment, on the Training and "
                "Validation parts. Each estimate is the Target's change as the exposure moves "
                "from its 25th to its 75th percentile (or from no to yes), in the Target's "
-               f"units or in percentage points for a yes/no Target. {NO_PATH_CAPTION}")
+               "units or in percentage points for a yes/no Target; for a category exposure, "
+               "it is the difference between the best level (or, with no direction better, "
+               "the level with the most rows) and the level furthest from it, each level "
+               "compared with that level in the claim and its sentences, with no minimal-set "
+               f"estimate, sensitivity or E-value. {NO_PATH_CAPTION}")
     caption += _segments_caption(built.table, named)
     if searched:
         caption += (f" {', '.join(searched)} came from the graph search, so its estimates "
@@ -701,7 +708,7 @@ def confirmation(inputs: StepInputs) -> StepResult:
     contrasts = {key: (float(row["contrast_low"]), float(row["contrast_high"]))
                  for key, row in earlier.items() if row["note"] == ""}
     effects = _effects_of(built, _modelled_graphs_of(inputs.study_folder, graphs), targets,
-                          rows, [], target_units_of(inputs.run_file["objective"]), level,
+                          rows, [], inputs.run_file["objective"], level,
                           contrasts)
     searched = {graph.version for graph in graphs if _is_searched(graph)}
     compared = [(effect, _confirmation_sentence(effect, earlier, searched, level))
@@ -1450,22 +1457,32 @@ def _segments_caption(table: pd.DataFrame, columns: list[str]) -> str:
 
 
 def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
-                rows: np.ndarray, segment_columns: list[str], units_of: dict[str, str],
+                rows: np.ndarray, segment_columns: list[str], objective: dict[str, object],
                 level: float,
                 earlier_contrasts: dict[tuple[str, str, str, str], tuple[float, float]]
                 | None = None) -> list[NodeEffect]:
     """Every exposure's effect on each of `targets` under each of `graphs`, on the Units
     `rows` marks, for every Unit and each named Segment of `segment_columns`, in the units
-    `units_of` names for a Target, at confidence `level`, over `earlier_contrasts` where given
-    (as `effects_models.node_effects_of` reads them)."""
+    and with the direction that is better the Run file's `objective` names for each Target,
+    at confidence `level`, over `earlier_contrasts` where given (as
+    `effects_models.node_effects_of` reads them)."""
     table = built.table[rows]
     effects = node_effects_of(table, graphs, targets=targets, day_columns=built.day_columns,
                               dropped_out_share=built.unit_table.dropped_out_share,
                               segments=_segments_of(table, segment_columns),
                               level=level, earlier_contrasts=earlier_contrasts,
-                              units_of=units_of)
+                              units_of=target_units_of(objective),
+                              better_of=_better_of(objective))
     unreached = table[table[REACHED_THE_END].to_numpy() == 0]
     return [_with_reached_note(effect, unreached, graphs) for effect in effects]
+
+
+def _better_of(objective: dict[str, object]) -> dict[str, str]:
+    """The direction that is better ("higher" or "lower") the Objective names for each Target
+    that names one, such as {"delivery_days": "lower"}; a Target that names none is left
+    out."""
+    return {str(entry["target"]): str(entry["better"]) for entry in objective["targets"]
+            if "better" in entry}
 
 
 def _with_reached_note(effect: NodeEffect, unreached: pd.DataFrame,
@@ -1520,12 +1537,21 @@ def _claim_of(effect: NodeEffect, artifact_id: str, after: str) -> Claim:
         # A check of the graph: its number, in the claim's text, should stay near 0, and is
         # not an effect, so the claim gives none.
         return Claim(text=text, n=effect.n, primary=False, citations=[artifact_id],
-                     target=effect.target, guide_entries=list(EFFECT_GUIDE_ENTRIES))
+                     target=effect.target, guide_entries=_guide_entries_of(effect))
     return Claim(text=text, n=effect.n, primary=False, citations=[artifact_id],
                  target=effect.target, estimate=effect.estimate, interval=effect.interval,
                  effect_in_units=effect.estimate, units=_claim_units_of(effect),
-                 guide_entries=list(EFFECT_GUIDE_ENTRIES),
+                 guide_entries=_guide_entries_of(effect),
                  ledger_id=_effect_ledger_id(effect, artifact_id))
+
+
+def _guide_entries_of(effect: NodeEffect) -> list[str]:
+    """The Statistics guide entries an effect's claim links: a category exposure's link the
+    comparison with the best level in place of the percentile contrast."""
+    if effect.comparison is None:
+        return list(EFFECT_GUIDE_ENTRIES)
+    return [BEST_LEVEL_ENTRY if entry == "percentile-contrast" else entry
+            for entry in EFFECT_GUIDE_ENTRIES]
 
 
 def _effect_ledger_id(effect: NodeEffect, artifact_id: str) -> str | None:

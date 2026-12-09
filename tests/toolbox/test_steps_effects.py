@@ -103,9 +103,11 @@ def printed_by(call: Callable[[], None]) -> str:
     return printed.getvalue()
 
 
-def raw_tables(seed: int = SEED) -> dict[str, pd.DataFrame]:
+def raw_tables(seed: int = SEED, site_shift: dict[str, float] | None = None
+               ) -> dict[str, pd.DataFrame]:
     """The three Nodes' Raw data, every value a string, with each row's part of the Split: by
-    order for orders and deliveries, by day for staffing."""
+    order for orders and deliveries, by day for staffing. `site_shift`, where given, adds each
+    site's planted shift to its orders' delivery days."""
     rng = np.random.default_rng(seed)
     days = pd.date_range(FIRST_DAY, periods=DAYS, freq="D")
     staff = rng.integers(5, 16, size=DAYS)
@@ -127,6 +129,8 @@ def raw_tables(seed: int = SEED) -> dict[str, pd.DataFrame]:
     staffing = pd.DataFrame({
         "day": days.strftime("%Y-%m-%d"), "staff": staff.astype(str),
         "part": rng.choice(["training", "validation", "confirmation"], size=DAYS)})
+    if site_shift is not None:
+        delivery_days = delivery_days + orders["site"].map(site_shift).to_numpy()
     dispatched_at = ordered_at[dispatched] + pd.Timedelta(hours=1)
     deliveries = pd.DataFrame({
         "order_id": order_ids[dispatched],
@@ -163,33 +167,39 @@ def write_clean_dataset(study_folder: Path, name: str, raw: pd.DataFrame,
     shutil.rmtree(cache_folder)
 
 
-def nodes_of(staff_exposures: list[str] | None = None) -> list[Node]:
+def nodes_of(staff_exposures: list[str] | None = None,
+             order_exposures: list[str] | None = None) -> list[Node]:
     """The three Nodes, in time order, each with its Clean dataset attached."""
     if staff_exposures is None:
         staff_exposures = ["staff"]
+    if order_exposures is None:
+        order_exposures = ["items"]
     return [
         Node(name="staffing", datasets=[AttachedDataset(
             dataset="clean-staffing-1", columns=["day", "staff"])], exposures=staff_exposures),
         Node(name="orders", datasets=[AttachedDataset(
             dataset="clean-orders-1", columns=["ordered_at", "items", "site"],
-            unit_key="order_id")], exposures=["items"]),
+            unit_key="order_id")], exposures=order_exposures),
         Node(name="deliveries", datasets=[AttachedDataset(
             dataset="clean-deliveries-1", columns=["dispatched_at", *TARGETS],
             unit_key="order_id")]),
     ]
 
 
-def make_study(folder: Path) -> Path:
-    """The synthetic Study: its three Clean datasets and the two Causal graphs."""
+def make_study(folder: Path, site_shift: dict[str, float] | None = None,
+               order_exposures: list[str] | None = None) -> Path:
+    """The synthetic Study: its three Clean datasets and the two Causal graphs, with each
+    site's planted shift in delivery days and the orders Node's exposures where given."""
     eh.new_study(folder)
-    tables = raw_tables()
+    tables = raw_tables(site_shift=site_shift)
     write_clean_dataset(folder, "clean-orders-1", tables["orders"], ORDERS_TYPES, "order_id")
     write_clean_dataset(folder, "clean-staffing-1", tables["staffing"], STAFFING_TYPES, None)
     write_clean_dataset(folder, "clean-deliveries-1", tables["deliveries"], DELIVERIES_TYPES,
                         "order_id")
     edges = [("staffing", "deliveries"), ("orders", "deliveries")]
-    write_causal_graph(CausalGraph(version=TRUE_GRAPH, nodes=nodes_of(), edges=edges), folder)
-    write_causal_graph(CausalGraph(version=WRONG_GRAPH, nodes=nodes_of(),
+    nodes = nodes_of(order_exposures=order_exposures)
+    write_causal_graph(CausalGraph(version=TRUE_GRAPH, nodes=nodes, edges=edges), folder)
+    write_causal_graph(CausalGraph(version=WRONG_GRAPH, nodes=nodes,
                                    edges=[("orders", "deliveries")]), folder)
     return folder
 
@@ -902,6 +912,83 @@ def test_each_step_keeps_within_its_memory_budget(finished: Finished) -> None:
     record = json.loads((finished.run_folder / "run-record.json").read_text("utf-8"))
     for entry in record["step_times"]:
         assert entry["memory_peak_mib"] < MEMORY_BUDGET_MIB, entry
+
+
+# --- A category exposure: each site against the best -----------------------------------------
+
+# Each site's planted shift in delivery days; east, the lowest, is the best.
+SITE_SHIFT = {"north": 1.0, "south": 1.5, "east": 0.0}
+
+
+@contextlib.contextmanager
+def better_allowed() -> Iterator[None]:
+    """A Target's `better` let through the Run file's check, for as long as the block runs:
+    the Run file's own change adds the key, and until it does this run names it anyway."""
+    with pytest.MonkeyPatch.context() as patch:
+        for name in ("TARGET_KEYS", "OPTIONAL_TARGET_KEYS"):
+            keys = getattr(run_file, name)
+            if "better" not in keys:
+                patch.setattr(run_file, name, (*keys, "better"))
+        yield
+
+
+def name_the_sites_run(content: dict[str, object]) -> None:
+    """The effects run with lower delivery days better, and no Grouping column, so the site
+    is an exposure only."""
+    name_the_run(content)
+    content["columns"]["grouping_columns"] = []
+    for target in content["objective"]["targets"]:
+        if target["target"] == "delivery_days":
+            target["better"] = "lower"
+
+
+def make_sites_study(folder: Path) -> Path:
+    """The synthetic Study with each site's planted shift and the site an exposure of the
+    orders Node."""
+    return make_study(folder, site_shift=SITE_SHIFT, order_exposures=["items", "site"])
+
+
+@pytest.fixture(scope="module")
+def finished_with_sites(tmp_path_factory: pytest.TempPathFactory) -> Finished:
+    folder = make_sites_study(tmp_path_factory.mktemp("effects-sites") / "study")
+    with better_allowed(), stub_report_in_place():
+        run = eh.open_study(folder).new_run("effects", "delivery")
+        run_folder = folder / "run-effects-delivery-1"
+        edit_run_file(run_folder, name_the_sites_run)
+        printed = [printed_by(run.go)]
+        run.decide("run-plan", "accept", reason=PLAN_REASON)
+        printed.append(printed_by(run.go))
+        results = results_of(run_folder)
+    return Finished(study_folder=folder, run_folder=run_folder, printed=printed,
+                    results=results)
+
+
+def site_row(finished: Finished, target: str) -> pd.Series:
+    """The site's every-Unit row on `target` under the true graph."""
+    return one_row(effects_table(finished, target), graph=TRUE_GRAPH, node="orders",
+                   exposure="site", segment=EVERY_UNIT, target=target)
+
+
+def test_a_site_exposure_reads_each_site_against_the_planted_best(
+        finished_with_sites: Finished) -> None:
+    row = site_row(finished_with_sites, "delivery_days")
+    text = f"{row['claim']} {row['sentences']}"
+
+    assert row["note"] == ""
+    assert row["claim"].startswith("If the drawn graph is right and complete, ")
+    assert "site east, the best site" in text
+    for site in ("north", "south"):
+        assert f"site {site}" in text
+
+
+def test_a_target_with_no_better_direction_compares_with_the_most_rows_site(
+        finished_with_sites: Finished) -> None:
+    row = site_row(finished_with_sites, "late")
+    text = f"{row['claim']} {row['sentences']}"
+
+    assert row["note"] == ""
+    assert "the site with the most rows" in text
+    assert "the best site" not in text
 
 
 # --- Each step's stated work ------------------------------------------------------------------

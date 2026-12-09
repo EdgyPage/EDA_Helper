@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -28,6 +29,7 @@ from eda_helper.intervals import benjamini_hochberg_adjusted
 from eda_helper.refusals import Refused
 from eda_helper.text import p_value_text
 from eda_helper.units import REACHED_THE_END
+from scaling import ROWS, check_time_scales
 
 # The planted effects: delivery days per pick hour, and for a rushed pick.
 # What the effects graph here is drawn for, which its Source line names.
@@ -460,19 +462,6 @@ def test_an_effect_an_unmeasured_node_blocks_says_why_and_has_no_estimate() -> N
     assert effect.claim == ""
 
 
-def test_a_category_exposure_is_not_estimated_and_says_what_to_give_instead() -> None:
-    graph = CausalGraph(version="causal-graph-1",
-                        nodes=[_node("region", ["distance", "site"], ["site"]), _pick(),
-                               _delivery()],
-                        edges=[("region", "pick"), ("region", "delivery"),
-                               ("pick", "delivery")])
-    effect = _one(_effects_of(_delivery_table(), [graph], ["delivery days"]),
-                  exposure="site")
-
-    assert "category" in effect.why_not_estimated
-    assert "yes/no column" in effect.why_not_estimated
-
-
 def test_an_exposure_whose_quartiles_are_equal_is_not_estimated() -> None:
     table = _delivery_table()
     table["pick hours"] = np.where(np.arange(len(table)) % 10 == 0, 3.0, 2.0)
@@ -488,6 +477,129 @@ def test_effects_not_estimated_count_in_no_family() -> None:
 
     assert math.isnan(effects[1].adjusted_p_value)
     assert effects[0].adjusted_p_value == pytest.approx(effects[0].p_value)
+
+
+# --- A category exposure: each level against the best ---------------------------------------
+
+# The planted shift in delivery days at each site; east, the lowest, is the best.
+SITE_SHIFT = {"north": 1.0, "south": 1.5, "east": 0.0}
+# Delivery days per unit of distance, which also steers orders to the east site.
+SITE_DISTANCE_SLOPE = 0.6
+# The planted share of orders on time at each site; east, the highest, is the best.
+SITE_ON_TIME = {"north": 0.70, "south": 0.60, "east": 0.85}
+
+
+def _sites_table(seed: int = 11, units: int = 4_000) -> pd.DataFrame:
+    """Orders whose site is steered by distance, a confounder: far orders mostly go east, so
+    east's raw delivery days are the longest though its own shift is the smallest. `on time`
+    is drawn from each site's planted share alone."""
+    rng = np.random.default_rng(seed)
+    distance = rng.normal(10.0, 3.0, units)
+    steer = distance + rng.normal(0.0, 2.0, units)
+    site = np.where(steer > 11.5, "east", np.where(steer < 8.5, "north", "south"))
+    shift = np.array([SITE_SHIFT[name] for name in site])
+    on_time_share = np.array([SITE_ON_TIME[name] for name in site])
+    return pd.DataFrame({
+        "distance": distance,
+        "site": site,
+        "delivery days": (2.0 + SITE_DISTANCE_SLOPE * distance + shift
+                          + rng.normal(0.0, 1.0, units)),
+        "on time": rng.random(units) < on_time_share})
+
+
+def _sites_graph(with_the_market: bool = True) -> CausalGraph:
+    """Distance (the market) steers the site and moves the delivery; the site moves the
+    delivery. Without the market, the graph leaves out the confounder."""
+    market = [_node("market", ["distance"])] if with_the_market else []
+    edges = [("market", "choice"), ("market", "delivery")] if with_the_market else []
+    return CausalGraph(version="causal-graph-7",
+                       nodes=[*market, _node("choice", ["site"], ["site"]), _delivery()],
+                       edges=[*edges, ("choice", "delivery")])
+
+
+def _site_effect(target: str, better: dict[str, str] | None = None,
+                 graph: CausalGraph | None = None) -> effects_models.NodeEffect:
+    """The site's effect on `target` under `graph` (the sites graph by default), every Unit,
+    with the direction that is better for each Target `better` names."""
+    if graph is None:
+        graph = _sites_graph()
+    effects = effects_models.node_effects_of(
+        _sites_table(), [graph], targets=[target], day_columns={}, dropped_out_share=0.0,
+        segments={}, level=0.95, better_of=better)
+    return _one(effects, exposure="site", segment=effects_models.EVERY_UNIT)
+
+
+def test_a_category_exposure_is_estimated_in_place_of_the_old_refusal() -> None:
+    effect = _site_effect("delivery days", {"delivery days": "lower"})
+
+    assert effect.why_not_estimated == ""
+    assert effect.comparison is not None
+    assert set(effect.comparison.table["level"]) == set(SITE_SHIFT)
+
+
+def test_the_planted_best_level_is_read_after_the_adjustment_set() -> None:
+    comparison = _site_effect("delivery days", {"delivery days": "lower"}).comparison
+    table = comparison.table.set_index("level")
+
+    assert comparison.best == "east"
+    assert not table.loc["north", "tied_for_best"]
+    assert not table.loc["south", "tied_for_best"]
+    for level in ("north", "south"):
+        planted = SITE_SHIFT[level] - SITE_SHIFT["east"]
+        assert table.loc[level, "low"] < planted < table.loc[level, "high"], level
+
+
+def test_a_graph_that_leaves_out_the_confounder_misses_the_planted_best_level() -> None:
+    comparison = _site_effect("delivery days", {"delivery days": "lower"},
+                              _sites_graph(with_the_market=False)).comparison
+
+    assert comparison.best != "east"
+
+
+def test_a_yes_no_target_s_best_level_is_its_highest_share_when_higher_is_better() -> None:
+    comparison = _site_effect("on time", {"on time": "higher"}).comparison
+
+    assert comparison.best == "east"
+    assert comparison.spread_note != ""
+
+
+def test_the_claim_names_the_best_level_inside_the_drawn_graph_conditional() -> None:
+    effect = _site_effect("delivery days", {"delivery days": "lower"})
+    text = " ".join([effect.claim, *effect.sentences])
+
+    assert effect.claim.startswith(f"{wording.GRAPH_CONDITIONAL}, ")
+    assert "site east, the best site" in text
+    for level in ("north", "south"):
+        assert f"site {level}" in text
+    for sentence in [effect.claim, *effect.sentences]:
+        assert wording.banned_phrases_in(sentence, is_effects=True,
+                                         inside_conditional=False) == [], sentence
+
+
+def test_with_no_direction_named_the_most_rows_level_is_the_reference_none_the_best() -> None:
+    effect = _site_effect("delivery days")
+    most_rows = _sites_table()["site"].value_counts().idxmax()
+
+    assert effect.why_not_estimated == ""
+    assert effect.comparison.best is None
+    assert effect.comparison.reference == most_rows
+    assert effect.comparison.warnings
+    assert "the best site" not in " ".join([effect.claim, *effect.sentences])
+
+
+def _site_comparison_job(units: int) -> Callable[[], object]:
+    """The site's comparison with the best on `units` orders, its table made beforehand."""
+    table = _sites_table(units=units)
+    graph = _sites_graph()
+    return lambda: effects_models.node_effects_of(
+        table, [graph], targets=["delivery days"], day_columns={}, dropped_out_share=0.0,
+        segments={}, level=0.95, better_of={"delivery days": "lower"})
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_a_category_exposure_s_comparison_time_scales_as_rows_double() -> None:
+    check_time_scales(_site_comparison_job, ROWS)
 
 
 # --- The sensitivity measures ----------------------------------------------------------------

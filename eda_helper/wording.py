@@ -250,6 +250,27 @@ def graph_conditional_sentence(claim: str) -> str:
     return f"{GRAPH_CONDITIONAL}, {claim}."
 
 
+def level_against_best_text(compared: str, reference: str, *, exposure: str, target: str,
+                            difference: str, interval: tuple[str, str], direction: str,
+                            level: float = 0.95, is_best: bool = True) -> str:
+    """The clause for one level of a category exposure against the level it is compared with,
+    to sit inside `graph_conditional_sentence`: the Target at `exposure` `compared` would be
+    `difference` (in its units, without its sign) `direction` ("higher" or "lower"), with its
+    `interval` at the run's confidence `level`, than at `reference`. `reference` is named
+    "the best <exposure>", or, with `is_best` False (no direction is better), "the <exposure>
+    with the most rows". For
+    example, "delivery days at site north would be 1.2 days higher (95.0% CI 0.9 to 1.5) than
+    at site east, the best site"."""
+    if direction not in ("higher", "lower"):
+        raise ValueError(f'A level is "higher" or "lower" than the level it is compared with; '
+                         f"it was given {direction!r}.")
+    low, high = interval
+    named = f"the best {exposure}" if is_best else f"the {exposure} with the most rows"
+    return (f"{target} at {exposure} {compared} would be {difference} {direction} "
+            f"({level_words(level, 'CI')} {low} to {high}) than at {exposure} {reference}, "
+            f"{named}")
+
+
 def unusual_point_sentence(point: str, value: str, chart: str,
                            limits: tuple[str, str]) -> str:
     """The sentence for a point outside its control chart's limits: unusual against the

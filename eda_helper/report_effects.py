@@ -70,6 +70,7 @@ from .report import (
 )
 from .steps_effects import (
     ADJUSTMENT_SETS_ID,
+    BEST_LEVEL_ENTRY,
     BLANKETS_ID,
     CHECK_METHOD,
     CONFIRMATION_ID,
@@ -549,7 +550,14 @@ def _estimates_html(read: _Read, links: ReportLinks) -> str:
             f"day shares that day's values, so the standard errors are clustered by day: the "
             f"Units of one day count together, and the interval rests on the number of days, "
             f"not of Units. A numeric exposure moves from its 25th to its 75th percentile "
-            f"({guide_link(CONTRAST_ENTRY, links)}), a yes/no one from no to yes. Where a "
+            f"({guide_link(CONTRAST_ENTRY, links)}), a yes/no one from no to yes. A category "
+            f"exposure's levels are each compared with the best level "
+            f"({guide_link(BEST_LEVEL_ENTRY, links)}), in the direction the Objective names "
+            f"as better, on the Target with what the adjustment set explains taken out by "
+            f"least squares (with no direction better, each level is compared with the level "
+            f"with the most rows). Its estimate is the difference between that level and the "
+            f"level furthest from it, and its intervals are made wider so that all of them "
+            f"hold together, not just each one alone. Where a "
             f"graph draws no path from a Node to the Target, the estimate under it is a check "
             f"of that graph: if the graph is right it should stay near 0, so it is given as a "
             f"check, never as an effect.</p>"
