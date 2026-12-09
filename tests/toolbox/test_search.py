@@ -294,7 +294,11 @@ def test_search_does_not_import_feature_modules_or_its_workflow_wiring() -> None
     feature_modules = {
         "augmentation", "bayesian_network", "encodings", "features", "group_features",
         "graphical_models", "halving", "interactions", "missing_data", "reduction",
-        "steps_explore",
+        "steps_explore", "steps_explore_confirmation", "steps_explore_control_charts",
+        "steps_explore_dataset", "steps_explore_distributions", "steps_explore_drift",
+        "steps_explore_features", "steps_explore_grid", "steps_explore_interactions",
+        "steps_explore_model_rows", "steps_explore_models", "steps_explore_pruning",
+        "steps_explore_run_plan", "steps_explore_segments",
     }
     path = Path(search.__file__)
     tree = ast.parse(path.read_text(encoding="utf-8"))

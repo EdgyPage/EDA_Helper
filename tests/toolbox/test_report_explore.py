@@ -31,8 +31,10 @@ import pytest
 import report_checks
 from test_chart_contract import report_contract_problems_in
 import eda_helper as eh
-from eda_helper import (intervals, page, report, report_explore, run_file, segments,
-                        steps_explore, suite_models, suite_tests, text, wording)
+from eda_helper import (intervals, page, report, report_explore, report_explore_grid,
+                        report_explore_models, report_explore_segments, report_explore_shared,
+                        run_file, segments, steps_explore, steps_explore_model_rows,
+                        steps_explore_models, suite_models, suite_tests, text, wording)
 from eda_helper import workflows
 from eda_helper.artifacts import artifact_id_of, write_artifact
 from eda_helper.paths import PACKET_FOLDER
@@ -189,8 +191,9 @@ def test_report_applies_edited_winner_limits_to_the_same_confirmation_facts() ->
     before_links = report.links_of(inputs, [])
     after_links = report.links_of(dataclasses.replace(inputs, run_file=after), [])
 
-    assert report_explore._winner_warnings_of(profile, before_links, before["suite"]) == []
-    warnings = report_explore._winner_warnings_of(profile, after_links, after["suite"])
+    assert report_explore_models._winner_warnings_of(
+        profile, before_links, before["suite"]) == []
+    warnings = report_explore_models._winner_warnings_of(profile, after_links, after["suite"])
 
     assert len(warnings) == 1
     assert "in 60.0% of the Unit resamples on the Validation part" in warnings[0]
@@ -257,7 +260,7 @@ def test_a_full_model_s_importance_reports_the_proposed_collinear_group(
 def understanding_report(inputs: StepInputs) -> report.ReportPage:
     """Write the Report from the real models step and empty results for unrelated steps."""
     with fewer_resamples():
-        models = steps_explore.models(inputs)
+        models = steps_explore_models.models(inputs)
     workflow = workflows.EXPLORE
     earlier = {step.function.__name__: StepResult() for step in workflow.steps}
     earlier.update(inputs.earlier)
@@ -637,8 +640,9 @@ def test_a_ranked_line_says_where_its_test_and_the_rank_test_disagree(
             in shown(ranked))
     assert "<th>p-value</th>" not in ranked and "<th>rank test p-value</th>" not in ranked
     row = disagreeing.iloc[0].to_dict()
-    assert "opposite sides of the 1.0% cutoff" in report_explore._ranked_line(row, False, 0.99)
-    assert "below the 1.0% cutoff" in report_explore._disagreements_sentence(
+    assert "opposite sides of the 1.0% cutoff" in report_explore_grid._ranked_line(
+        row, False, 0.99)
+    assert "below the 1.0% cutoff" in report_explore_grid._disagreements_sentence(
         [artifact_of(example.inputs, "table:tests-ranked-order_value")], 0.99)
 
 
@@ -668,10 +672,10 @@ def test_every_model_s_misses_are_drawn_against_the_baseline_full_and_pruned(
 def test_the_models_say_once_that_their_overall_scores_are_weighted(example: Written) -> None:
     for target in TARGETS:
         models = part_of(example.text, target, "models")
-        said = f"<p>{html.escape(steps_explore.WEIGHTS_SENTENCE)}</p>"
+        said = f"<p>{html.escape(steps_explore_model_rows.WEIGHTS_SENTENCE)}</p>"
         assert models.count(said) == 1, target
     scores = artifact_of(example.inputs, "table:model-scores-order_value")
-    assert steps_explore.WEIGHTS_SENTENCE in scores.caption
+    assert steps_explore_model_rows.WEIGHTS_SENTENCE in scores.caption
 
 
 def test_no_model_is_ranked_by_a_mean_alone(example: Written) -> None:
@@ -1074,11 +1078,11 @@ def test_segment_claim_routing_reads_citations_once_across_views(
         shown.append(routed)
         return ""
 
-    monkeypatch.setattr(report_explore, "_segment_group_html", group_html)
+    monkeypatch.setattr(report_explore_segments, "_segment_group_html", group_html)
     by_table = report_explore._claims_by_table(claims)
     for label in views:
-        view = report_explore._View(label=label, whose=label, yes_no=True)
-        report_explore._segment_evidence_html(links, "value", view, by_table)
+        view = report_explore_shared._View(label=label, whose=label, yes_no=True)
+        report_explore_segments._segment_evidence_html(links, "value", view, by_table)
     assert shown == [claims[index::len(views)] for index in range(len(views))]
     assert sum(claim.citations.reads for claim in claims) == len(claims)
 
@@ -1432,15 +1436,15 @@ def test_the_fills_link_their_guide_entry_once_the_guide_page_holds_it(
     links = report.links_of(with_fills.inputs, [])
     lacking = dataclasses.replace(links, guide_titles={
         name: title for name, title in links.guide_titles.items()
-        if name != report_explore.FILL_ENTRY})
-    without = report_explore._fills_html(with_fills.inputs, lacking, "late")
+        if name != report_explore_models.FILL_ENTRY})
+    without = report_explore_models._fills_html(with_fills.inputs, lacking, "late")
     assert without, "late's models propose a fill"
-    assert all(report_explore.FILL_ENTRY not in part for part in without), (
+    assert all(report_explore_models.FILL_ENTRY not in part for part in without), (
         "no link opens an entry the guide page lacks")
-    titles = links.guide_titles | {report_explore.FILL_ENTRY: "Filling missing values"}
+    titles = links.guide_titles | {report_explore_models.FILL_ENTRY: "Filling missing values"}
     held = dataclasses.replace(links, guide_titles=titles)
-    linked = "\n".join(report_explore._fills_html(with_fills.inputs, held, "late"))
-    assert f'href="#guide-{report_explore.FILL_ENTRY}"' in linked
+    linked = "\n".join(report_explore_models._fills_html(with_fills.inputs, held, "late"))
+    assert f'href="#guide-{report_explore_models.FILL_ENTRY}"' in linked
 
 
 def test_the_fill_wording_passes_the_banned_wording_check(with_fills: Written) -> None:

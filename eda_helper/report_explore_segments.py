@@ -1,0 +1,294 @@
+"""The *Segments* and *Leads* parts of each Target's section in explore's Report: for each
+view the best overall model's misses in each Segment (drawn, with intervals), the best model
+per Segment, the Segments' comparisons, and the Leads in their fixed wording.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pandas as pd
+
+from . import intervals, page, report
+from .artifacts import artifact_id_of
+from .charts_distributions import Chart
+from .charts_findings import segment_gaps_chart
+from .records import ArtifactData, Claim
+from .report_explore_shared import (
+    NOT_COMPARED_ROWS, VALIDATION_PART, _View, _figure_drawn_from, _guide_links, _number_of,
+    _table_html,
+)
+from .segments import FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS, UNUSUAL_SEGMENT, found_note_of
+from .steps_explore import MODELS_PROFILE, SEGMENTS_PROFILE
+from .steps_explore_segments import INTERACTION_SEGMENTS
+from .text import number_text
+from .wording import count_of, joined_as_list
+
+
+# The measures a Segment's or a model's misses are drawn by: a number Target's
+# 90th-percentile and median miss, or a yes/no view's AUC and calibration.
+NUMBER_MEASURES = ["p90_error", "median_error"]
+YES_NO_MEASURES = ["auc", "calibration"]
+# The Statistics guide's entries this part links.
+SEGMENT_ENTRIES = ("segment-error-measures", "tree-on-errors-and-scan", "segment-clusters",
+                   "unit-resampled-interval", "benjamini-hochberg")
+
+
+def _segments_html(links: report.ReportLinks, profile: dict[str, object], views: list[_View],
+                   claims_by_table: dict[str, list[Claim]]) -> str:
+    """For each view, the best overall model's misses in each Segment of the Validation rows,
+    drawn as dots with intervals, the best model in each Segment, and the Segments under the
+    floors, named as using the overall model."""
+    target = str(profile["target"])
+    shown = ["<p>Segments are groups of Validation rows: one for each value of a Grouping "
+             "column and month (naive), those a tree and a scan find where large misses "
+             "gather, and groups of rows with similar Predictor values, "
+             "found without the Target, which describe the data but are never ranked. A "
+             "Segment is ranked, and gets its own best model, only with at least "
+             f"{number_text(FLOOR_ROWS)} Validation rows and {number_text(FLOOR_UNITS)} "
+             "Units. "
+             f"{_guide_links(SEGMENT_ENTRIES, links)}</p>"]
+    roles = links.artifacts.get(artifact_id_of(SEGMENTS_PROFILE, target))
+    if roles is not None and roles.data.get("period_columns"):
+        shown.append("<p>Each level of a selected Period column is a separate Segment. "
+                     "The level named <code>outside</code> holds rows the saved Period "
+                     "set left without an assigned Period.</p>")
+    if any(artifact_id_of(INTERACTION_SEGMENTS, target, view.label) in links.artifacts
+           for view in views):
+        shown.append("<p>The tree and scan read the best kept model with interactions "
+                     "to find where its large misses gather.</p>")
+    else:
+        shown.append("<p>The tree and scan use large misses from the model chosen "
+                     "best overall on Validation.</p>")
+    for view in views:
+        if view.label:
+            shown.append(f"<h4>{page.escaped_text(view.whose)}, against the rest</h4>")
+        best = links.artifacts.get(artifact_id_of("table:best-models", target, view.label))
+        if best is None:
+            shown.append("<p>No Segment was formed for this view.</p>")
+            continue
+        overall = _overall_best_of(best)
+        table = links.artifacts[artifact_id_of("table:segments", target, view.label, overall)]
+        shown.append(f"<p>The model chosen best overall on the Validation part is "
+                     f"{page.escaped_text(overall)}; its misses in each Segment are drawn "
+                     "here.</p>")
+        shown.append(_figure_drawn_from(_gaps_chart(table, view, VALIDATION_PART, links), table,
+                                        links))
+        shown.append(_best_models_html(best, overall, links))
+        shown.append(_segment_evidence_html(links, target, view, claims_by_table))
+    return "\n".join(shown)
+
+
+def _overall_best_of(best: ArtifactData) -> str:
+    """The model a best-models table chose best overall."""
+    table = best.data
+    return str(table.loc[table["segment"] == "overall", "best_model"].iloc[0])
+
+
+def _gaps_chart(table: ArtifactData, view: _View, part: str, links: report.ReportLinks
+                ) -> Chart:
+    """A Segment table's gaps drawn as dots with intervals, by the view's two measures, its
+    rows those of the `part` part ("Validation" or "Confirmation"). Give the reference
+    scores inline. The graph's linked CSV contains the scores and details of every Segment."""
+    measures = NUMBER_MEASURES
+    if view.yes_no:
+        measures = YES_NO_MEASURES
+    return segment_gaps_chart(table.data, measures, view.whose,
+                              table.id.replace("table:", "graph:", 1), part=part,
+                              drawn_for=report.drawn_from(links, table.id),
+                              reference_preview=True)
+
+
+def _best_models_html(best: ArtifactData, overall: str, links: report.ReportLinks) -> str:
+    """The best model in each ranked Segment, and the Segments under the floors (or grouped by
+    similar Predictor values) named as using the overall model."""
+    table = best.data
+    segments = table[table["segment"] != "overall"]
+    unranked = segments.loc[~segments["ranked"], "segment"].astype(str).tolist()
+    shown = (f"<p>Of {count_of(len(segments), 'Segment')}, "
+             f"{number_text(int(segments['ranked'].sum()))} are ranked and each has its own "
+             f"best model. The other {number_text(len(unranked))}, either too small to rank "
+             "or grouped only by "
+             f"similar Predictor values, use the overall model, "
+             f"{page.escaped_text(overall)}.</p>")
+    if unranked:
+        items = "".join(f"<li>{page.escaped_text(name)}</li>" for name in unranked)
+        shown += page.collapsed(f"The {count_of(len(unranked), 'Segment')} using the overall "
+                                f"model {overall}: open to read", f"<ul>{items}</ul>")
+    ranked = table.loc[table["ranked"] | table["segment"].eq("overall")]
+    kept = ["segment", "best_model"]
+    if ranked["note"].fillna("").ne("").any():
+        kept.append("note")
+    caption = (f"{best.caption} This table shows the overall model and the ranked Segments. "
+               "The linked CSV gives the outcome for every Segment.")
+    return f"{shown}{_table_html(replace(best, data=ranked[kept], caption=caption))}"
+
+
+def _segment_evidence_html(links: report.ReportLinks, target: str, view: _View,
+                           claims_by_table: dict[str, list[Claim]]) -> str:
+    """Each compared model's Segment table and the claims about its tested found Segments."""
+    scores = links.artifacts[artifact_id_of("table:model-scores", target)].data
+    compared = scores[(scores["class"].astype(str) == view.label)
+                      & ~scores["row"].isin(NOT_COMPARED_ROWS)]
+    models = compared["model"].astype(str).tolist()
+    ids = [artifact_id_of("table:segments", target, view.label, model) for model in models]
+    shown = (f"<p>Each compared model's misses in every Segment of "
+             f"{page.escaped_text(view.whose)}: {report.citation_chips(ids, links)}</p>")
+    tables = list(zip(models, ids, strict=True))
+    shown += _unusual_segment_comparison(links, ids)
+    return shown + _segment_comparisons_html(tables, claims_by_table, VALIDATION_PART, links)
+
+
+def _unusual_segment_comparison(links: report.ReportLinks, ids: list[str]) -> str:
+    """Say whether each model's observed large misses gather in the marked Segment."""
+    gaps = []
+    for artifact_id in ids:
+        artifact = links.artifacts.get(artifact_id)
+        if artifact is None:
+            continue
+        selected = artifact.data.loc[artifact.data["segment"].eq(UNUSUAL_SEGMENT)]
+        if selected.empty:
+            continue
+        overall = artifact.data.loc[artifact.data["segment"].eq("overall"), "large_miss_share"]
+        gaps.append(100 * (selected["large_miss_share"].iloc[0] - overall.iloc[0]))
+    if not gaps:
+        return ""
+    more = sum(gap > 0 for gap in gaps)
+    gap = f"{number_text(min(gaps))} to {number_text(max(gaps))}"
+    if min(gaps) == max(gaps):
+        gap = number_text(gaps[0])
+    return (f"<p>The share of large misses was higher in unusual rows than on Validation "
+            f"overall for {number_text(more)} of {count_of(len(gaps), 'compared model')}. "
+            f"Subtracting the overall share gave {gap} percentage points. A large miss "
+            "exceeds the model’s 90th-percentile Validation miss. These are observed "
+            "differences, which can be noisy when few unusual rows are scored.</p>")
+
+
+def _segment_comparisons_html(tables: list[tuple[str, str]],
+                              claims_by_table: dict[str, list[Claim]], part: str,
+                              links: report.ReportLinks) -> str:
+    """Put the common test context above each model's list of ledger-linked Claims."""
+    groups = []
+    seen = set()
+    for model, table_id in tables:
+        claims = [claim for claim in claims_by_table.get(table_id, ()) if id(claim) not in seen]
+        if claims:
+            groups.append(_segment_group_html(model, table_id, claims, links))
+            seen.update(map(id, claims))
+    if not groups:
+        return ""
+    guides = _guide_links(("segment-error-measures", "benjamini-hochberg"), links)
+    context = ("<p>For each model, the overall share of large misses uses all rows on this "
+               "part, including the Segment. The test asks whether the Segment's share "
+               "is higher. The estimate and interval show the Segment share minus the "
+               "overall share. "
+               f"{FIXED_SHARE} {found_note_of(part)} {guides}</p>")
+    return page.collapsed(f"Tests of found Segments on the {part} part",
+                          context + "".join(groups))
+
+
+def _segment_group_html(model: str, table_id: str, claims: list[Claim],
+                        links: report.ReportLinks) -> str:
+    """One model's Segment comparisons, with a single Citation to their shared table."""
+    items = []
+    for claim in claims:
+        entry = links.ledger[claim.ledger_id]
+        segment = entry.note.removesuffix(f". {FIXED_SHARE}")
+        items.append(report.claim_html(claim, links, group_label=segment))
+    citation = report.citation_chips([table_id], links)
+    return f"<h5>{page.escaped_text(model)}</h5><p>{citation}</p><ul>{''.join(items)}</ul>"
+
+
+def _leads_html(links: report.ReportLinks, profile: dict[str, object],
+                views: list[_View]) -> str:
+    """Each view's Leads in their fixed wording (`wording`'s sentences), each with
+    its Segment's rows and Units, the share of its gap the columns close, and its data
+    problems; a sentence saying so where a view has none."""
+    target = str(profile["target"])
+    shown = ["<p>A Lead is a Segment where every model misses by more than overall: a place "
+             "for qualitative research, not a finding. Its sentence names each check it "
+             "didn't pass. Beside it: the share of its gap that boosted trees on the "
+             "Predictors close (a share of 0.5 or more means a column checked may explain it; "
+             "1 is the whole gap; below 0, their predictions miss by more than the Segment's "
+             "median miss alone, read as none of it closed) and any data problem found "
+             "there. "
+             f"{_guide_links(('leads',), links)}</p>"]
+    for view in views:
+        leads = links.artifacts.get(artifact_id_of("table:leads", target, view.label))
+        shown += _interaction_leads_html(links, target, view.label)
+        if leads is None:
+            continue
+        if len(leads.data) == 0:
+            shown.append(f"<p>No Lead for {page.escaped_text(view.whose)}: no Segment is "
+                         "missed by more than overall by every model. Evidence: "
+                         f"{report.citation_chips([leads.id], links)}</p>")
+            continue
+        best = links.artifacts[artifact_id_of("table:best-models", target, view.label)]
+        segments = links.artifacts[artifact_id_of("table:segments", target, view.label,
+                                                 _overall_best_of(best))].data
+        shown += [_lead_html(row, segments, leads, links)
+                  for row in leads.data.to_dict("records")]
+    return "\n".join(shown)
+
+
+def _interaction_leads_html(links: report.ReportLinks, target: str, label: str) -> list[str]:
+    """Read the Segment comparison and flag the interaction as a Lead when supported."""
+    artifact_id = artifact_id_of(INTERACTION_SEGMENTS, target, label)
+    compared = links.artifacts.get(artifact_id)
+    if compared is None:
+        return []
+    certificate = report.citation_chips([artifact_id], links)
+    found = compared.data.loc[compared.data["interaction_lead"]]
+    units = links.units.get(target, "")
+    unit = f" {page.escaped_text(units)}" if units else ""
+    shown = [f"<p>{page.escaped_text(compared.caption)} These Leads concern the paired "
+             f"Validation comparison. The all-model Leads below use a separate check. "
+             f"{certificate}</p>"]
+    if not found.empty:
+        profile = links.artifacts[artifact_id_of(MODELS_PROFILE, target)]
+        names = profile.data["interaction_names"]
+        anchor = page.escaped_text(artifact_id_of("interaction-lineage", target))
+        linked = joined_as_list([report.predictor_link(name) for name in names])
+        shown.append(f'<p id="{anchor}">The interaction Predictors in this comparison '
+                     f"were {linked}. Follow a name to its Lineage.</p>")
+    for row in found.to_dict("records"):
+        segment = page.escaped_text(row["segment"])
+        names = page.escaped_text(row["interaction_predictors"])
+        features = f"the interaction features for {names}"
+        if row.get("interaction_groups", 1) > 1:
+            features = f"the interaction features for {names} together"
+        shown.append(f"<p>Lead for {segment}. This Segment's larger misses mostly go away "
+                     f"when the model includes {features}. "
+                     f"The median miss went from "
+                     f"{number_text(row['median_error_without_interactions'])}{unit} to "
+                     f"{number_text(row['median_error_with_interactions'])}{unit} on the same "
+                     "Validation rows, a decrease of "
+                     f"{number_text(row['interaction_gain'])}{unit} "
+                     f"({intervals.level_text(links.level)} paired Unit interval "
+                     f"{number_text(row['interaction_gain_low'])} to "
+                     f"{number_text(row['interaction_gain_high'])}{unit}). "
+                     f'Check how <a href="#{anchor}">those Predictors</a> vary together '
+                     "in this Segment. "
+                     f"{certificate}</p>")
+    return shown
+
+
+def _lead_html(row: dict[str, object], segments: pd.DataFrame, leads: ArtifactData,
+               links: report.ReportLinks) -> str:
+    """One Lead: its sentence as written, its Segment's rows and Units, the share of its gap
+    the columns close, and its data problems."""
+    matched = segments[segments["segment"] == row["segment"]]
+    size = ""
+    if len(matched) > 0:
+        size = (f'<span class="n">n = {number_text(int(matched["rows"].iloc[0]))}</span> '
+                "Validation rows, "
+                f"from {count_of(int(matched['units'].iloc[0]), 'Unit')}. ")
+    problems = "The data checks found no problem here."
+    if isinstance(row["data_problems"], str) and row["data_problems"].strip():
+        problems = f"Data problems: {page.escaped_text(str(row['data_problems']))}"
+    closed = _number_of(row["gap_closed_by_columns"])
+    if float(row["gap_closed_by_columns"]) < 0:
+        closed += ", below 0, so none of it"
+    return (f'<div class="lead numbers"><p>{page.escaped_text(str(row["sentence"]))}</p>'
+            f"<p>{size}Share of the gap the columns close: {closed}. {problems} Evidence: "
+            f"{report.citation_chips([leads.id], links)}</p></div>")

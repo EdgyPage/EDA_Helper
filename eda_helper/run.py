@@ -152,7 +152,7 @@ from .run_file import (
     warnings_in_run_file,
     write_run_file,
 )
-from .steps_explore import _model_results_of, models as explore_models
+from .steps_explore_models import _model_results_of, models as explore_models
 from .suite_models import BAYESIAN_NETWORK_ROW, VALIDATION
 from .suite_models import FittedModel as ModelFit
 from .text import duration_text, number_text

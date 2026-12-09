@@ -36,9 +36,14 @@ from statsmodels.regression.quantile_regression import QuantReg
 
 import eda_helper as eh
 from eda_helper import cache as column_cache
-from eda_helper import clean_dataset, intervals, leads, report, report_explore, run_file
+from eda_helper import (clean_dataset, intervals, leads, model_cards, report, report_explore,
+                        report_explore_models, run_file, steps_explore_interactions)
 from eda_helper import run_plan, segments
-from eda_helper import steps_explore, suite_models, understanding
+from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
+                        steps_explore_distributions, steps_explore_drift,
+                        steps_explore_features, steps_explore_grid, steps_explore_model_rows,
+                        steps_explore_models, steps_explore_run_plan, steps_explore_segments,
+                        suite_models, understanding)
 from eda_helper import wording, workflows
 from eda_helper.artifacts import artifact_id_of, id_name_of
 from eda_helper.clean_dataset import open_clean_dataset, write_derived_set
@@ -50,6 +55,7 @@ from eda_helper.records import (
     Claim,
     LedgerEntry,
     LineageEntry,
+    ModelToWrite,
     Proposal,
     StepInputs,
     StepResult,
@@ -95,7 +101,7 @@ def test_named_anova_has_distinct_stable_ids_for_colliding_terms() -> None:
     requests = ["two_way_anova:site name:site-name", "two_way_anova:SITE-NAME:site name"]
 
     def by_id(requests: list[str]) -> dict[str, tuple[str, float]]:
-        result = steps_explore._named_tests_of(requests, profile, columns, 0.95)
+        result = steps_explore_grid._named_tests_of(requests, profile, columns, 0.95)
         found = {}
         for artifact, entry, claim in zip(result.artifacts, result.ledger_entries,
                                            result.claims, strict=True):
@@ -120,9 +126,9 @@ def test_missingness_ids_distinguish_normalized_predictors(
                                          measure=MEAN_DIFFERENCE, estimate=1.,
                                          interval=(0.1, 1.9), p_value=0.02,
                                          rows_missing=1, rows_present=1) for name in order]
-        monkeypatch.setattr(steps_explore, "missing_differences",
+        monkeypatch.setattr(steps_explore_grid, "missing_differences",
                             lambda *args, **kwargs: differences)
-        result = steps_explore._missingness_of(columns, profile, 0.95)
+        result = steps_explore_grid._missingness_of(columns, profile, 0.95)
         found = {}
         for artifact, entry, claim in zip(result.artifacts, result.ledger_entries,
                                            result.claims, strict=True):
@@ -185,7 +191,8 @@ def stub_report_in_place(results: list[dict[str, StepResult]], *,
         if winner_charts and "confirmation" in inputs.earlier:
             links = report.links_of(inputs, [])
             for profile in report_explore._profiles_of(inputs):
-                report_explore._winner_warnings_of(profile, links, inputs.run_file["suite"])
+                report_explore_models._winner_warnings_of(profile, links,
+                                                          inputs.run_file["suite"])
             charts = list(links.drawn.values())
         return report.ReportPage(text=STUB_REPORT, charts=charts)
 
@@ -349,7 +356,7 @@ def explored(tmp_path_factory: pytest.TempPathFactory) -> Explored:
     printed = []
     packet_at_stops = []
     confirmed: dict[str, list[list[str]]] = {}
-    scored_there = steps_explore.confirmation_scores_of
+    scored_there = steps_explore_confirmation.confirmation_scores_of
 
     def counted(fits: list[suite_models.FittedModel], chosen: list[str],
                 rows: suite_models.ModelRows, seed: int, *, keep_ranking_draws: bool = False
@@ -359,7 +366,7 @@ def explored(tmp_path_factory: pytest.TempPathFactory) -> Explored:
 
     with (stub_report_in_place(results, winner_charts=True), fewer_resamples(),
           pytest.MonkeyPatch.context() as patch):
-        patch.setattr(steps_explore, "confirmation_scores_of", counted)
+        patch.setattr(steps_explore_confirmation, "confirmation_scores_of", counted)
         for _ in range(8):
             printed.append(printed_by(run.go))
             packet_at_stops.append(packet_files(run._folder))
@@ -379,7 +386,7 @@ def test_explore_compares_the_split_and_years_using_only_offered_predictors(
         tmp_path: Path) -> None:
     inputs = _shifted_explore_study(tmp_path)
     with fewer_resamples():
-        result = steps_explore.unusual_rows_and_drift(inputs)
+        result = steps_explore_drift.unusual_rows_and_drift(inputs)
     evidence = {item.id: item for item in result.artifacts}
     parts = evidence["table:psi-between-parts-clean-orders-1"].data
     assert set(parts["comparison"].str.lower()) == {"validation", "confirmation"}
@@ -434,9 +441,10 @@ def test_explore_drift_leaves_out_targets_offered_to_another_target(tmp_path: Pa
     inputs = _shifted_explore_study(tmp_path)
     inputs.run_file["objective"]["targets"].append(
         {"target": "amount", "predictors": ["reading_0"], "notes": ""})
-    inputs.earlier[steps_explore.STEP_TWO] = steps_explore.clean_dataset_and_objective(inputs)
+    inputs.earlier[steps_explore.STEP_TWO] = (
+        steps_explore_dataset.clean_dataset_and_objective(inputs))
     with fewer_resamples():
-        result = steps_explore.unusual_rows_and_drift(inputs)
+        result = steps_explore_drift.unusual_rows_and_drift(inputs)
     psi, = [item.data for item in result.artifacts
             if item.id.startswith("table:psi-between-parts")]
     assert psi["predictor"].tolist() == ["reading_0", "reading_0"]
@@ -457,7 +465,8 @@ def test_explore_drift_merges_pooling_and_excludes_outcome_lineage_and_split_col
     targets = inputs.run_file["objective"]["targets"]
     targets[0]["predictors"].append("outcome_band")
     targets.append({"target": "amount", "predictors": ["site", "reading_0"], "notes": ""})
-    inputs.earlier[steps_explore.STEP_TWO] = steps_explore.clean_dataset_and_objective(inputs)
+    inputs.earlier[steps_explore.STEP_TWO] = (
+        steps_explore_dataset.clean_dataset_and_objective(inputs))
     value_profile = steps_explore._profile_of(inputs.earlier, "value")
     reserved = ["part", "split_left_out", "split_stratum_weight"]
     value_profile["predictors"].extend(reserved)
@@ -465,14 +474,14 @@ def test_explore_drift_merges_pooling_and_excludes_outcome_lineage_and_split_col
     amount_profile = steps_explore._profile_of(inputs.earlier, "amount")
     amount_profile["top_levels"]["site"] = {"levels": ["north"], "other": "Other"}
     with fewer_resamples():
-        first = steps_explore.unusual_rows_and_drift(inputs)
+        first = steps_explore_drift.unusual_rows_and_drift(inputs)
         targets.reverse()
-        second = steps_explore.unusual_rows_and_drift(inputs)
+        second = steps_explore_drift.unusual_rows_and_drift(inputs)
     psi = artifact_id_of(steps_explore.PSI_PARTS_ID, clean.name)
     tables = [{item.id: item.data for item in result.artifacts} for result in (first, second)]
     assert set(tables[0][psi]["predictor"]) == {"reading_0", "site"}
     pd.testing.assert_frame_equal(tables[0][psi], tables[1][psi])
-    profile, names = steps_explore._drift_predictors_of(
+    profile, names = steps_explore_drift._drift_predictors_of(
         tmp_path, [value_profile, amount_profile], {"value", "amount"})
     opened = steps_explore._opened_columns(tmp_path, profile, names)
     assert set(opened["site"].cat.categories) == {"north", "Other"}
@@ -848,7 +857,7 @@ def test_the_confirmation_part_is_opened_once_per_target(explored: Explored) -> 
     scores = artifact(explored, "table:confirmation-scores-order_value")
     # A step can't count the runner's openings, so it claims none: the Report says them.
     assert "opened once for" not in scores.caption
-    assert steps_explore.OPENINGS_SENTENCE in scores.caption
+    assert steps_explore_confirmation.OPENINGS_SENTENCE in scores.caption
     assert set(scores.data["model"]) >= {"baseline (full)"}
     claims = [claim for claim in explored.results["confirmation"].claims
               if "skill-against-baseline" in claim.guide_entries]
@@ -980,12 +989,13 @@ def test_checkpoint_keeps_mapped_ranking_draws_and_reads_older_profiles() -> Non
         predictions={}, calibration={}, confusion={}, error_percentiles=pd.DataFrame(),
         error_bins=pd.DataFrame(), ranking_draws={
             "mapped": votes, "single Unit": np.empty((0, 2)), "extra": votes})
-    saved = steps_explore._saved_ranking_draws(scores, {"mapped", "single Unit"})
+    saved = steps_explore_models._saved_ranking_draws(scores, {"mapped", "single Unit"})
     assert saved == {"mapped": [[0.6, 0.3], [None, 0.1]], "single Unit": []}
-    restored = steps_explore._ranking_draws_of({"ranking_draws": saved})
+    restored = steps_explore_confirmation._ranking_draws_of({"ranking_draws": saved})
     np.testing.assert_array_equal(restored["mapped"], votes)
     assert restored["single Unit"].shape == (0, 2)
-    assert steps_explore._ranking_draws_of({"predictor_sets": {"full": ["x1"]}}) is None
+    assert steps_explore_confirmation._ranking_draws_of(
+        {"predictor_sets": {"full": ["x1"]}}) is None
 
 
 def test_multiclass_uses_the_whole_target_winner_to_read_the_top_predictors() -> None:
@@ -999,26 +1009,27 @@ def test_multiclass_uses_the_whole_target_winner_to_read_the_top_predictors() ->
         part="confirmation", table=later, positions=np.empty(0, dtype=np.intp),
         predictions={}, calibration={}, confusion={}, error_percentiles=pd.DataFrame(),
         error_bins=pd.DataFrame())
-    winner, runner_up, confirmation_winner = steps_explore._ranked_pair_of(
+    winner, runner_up, confirmation_winner = steps_explore_confirmation._ranked_pair_of(
         rows, validation, scores, [], {"chosen", "baseline"})
     assert (winner, runner_up, confirmation_winner) == ("chosen", "baseline", "baseline")
     names = [f"predictor {index}" for index in range(6)]
     importances = [{"predictor": name, "importance": value}
                    for name, value in zip(names, [0.2, 0.4, None, 0.3, 0.4, 0.9])]
-    card = ArtifactData(id=steps_explore.card_id_of(rows.target, winner), kind="test result",
+    card = ArtifactData(id=model_cards.card_id_of(rows.target, winner), kind="test result",
                         title="Model card", caption="", n=0,
                         data={"predictors": [{"name": name} for name in names],
                               "importances": {"table": importances}})
     inputs = StepInputs(earlier={"models": StepResult(artifacts=[card])})
-    assert steps_explore._lead_predictors_of(inputs, rows, winner) == [
+    assert steps_explore_confirmation._lead_predictors_of(inputs, rows, winner) == [
         names[index] for index in [5, 1, 4, 3, 0]]
-    assert steps_explore._lead_predictors_of(inputs, rows, "missing card") == MODEL_SETS["full"]
+    assert steps_explore_confirmation._lead_predictors_of(
+        inputs, rows, "missing card") == MODEL_SETS["full"]
 
 
 def test_winner_segment_rules_reform_overlapping_memberships_on_demand(
         monkeypatch: pytest.MonkeyPatch) -> None:
     positions = np.arange(6)
-    later = steps_explore._PartRows(
+    later = steps_explore_segments._PartRows(
         table=pd.DataFrame({"x": positions}), positions=positions,
         units=positions, periods=None, time_column=None, period_columns={})
     rules = {name: segments.Segment(name=name, kind=kind, columns=["x"],
@@ -1033,8 +1044,8 @@ def test_winner_segment_rules_reform_overlapping_memberships_on_demand(
         tested.append(conditions[0].low)
         return actual_rows_meeting(table, conditions)
 
-    monkeypatch.setattr(steps_explore, "rows_meeting", counted)
-    reformed = steps_explore._winner_reformed_segments_of(later, rules, [])
+    monkeypatch.setattr(steps_explore_confirmation, "rows_meeting", counted)
+    reformed = steps_explore_confirmation._winner_reformed_segments_of(later, rules, [])
     assert tested == []
     assert next(reformed).positions.tolist() == [2, 3, 4, 5]
     assert tested == [1]
@@ -1089,7 +1100,8 @@ def test_every_overall_score_is_weighted_by_the_split_s_stratum_weights(
         assert setup["weights"] == "split_stratum_weight"
         for scores_id in (f"table:model-scores-{target}",
                           f"table:confirmation-scores-{target}"):
-            assert steps_explore.WEIGHTS_SENTENCE in artifact(explored, scores_id).caption
+            assert steps_explore_model_rows.WEIGHTS_SENTENCE in artifact(
+                explored, scores_id).caption
 
 
 def test_a_model_the_suite_names_is_fitted_and_never_proposed() -> None:
@@ -1099,7 +1111,8 @@ def test_a_model_the_suite_names_is_fitted_and_never_proposed() -> None:
         {"target": "order_value", "model": "huber", "proposed": True, "reason": "Pulled."},
         {"target": "order_value", "model": "elastic_net", "proposed": False,
          "reason": "Few terms."}])
-    kept = steps_explore._checks_without_named(checks, ["gamma_regression", "elastic_net"])
+    kept = steps_explore_models._checks_without_named(
+        checks, ["gamma_regression", "elastic_net"])
     assert kept["proposed"].tolist() == [False, True, False]
     assert kept["reason"].iloc[0].startswith("Named in the Run file's suite.add, so it is "
                                              "fitted already and isn't proposed.")
@@ -1124,7 +1137,7 @@ def test_each_quantile_model_is_fitted_once_by_the_models_step_and_only_predicte
 
     with fewer_resamples(), pytest.MonkeyPatch.context() as patch:
         patch.setattr(QuantReg, "fit", counted_fit)
-        steps_explore.models(inputs)
+        steps_explore_models.models(inputs)
         # order_value is the one number Target, its models on the full and pruned Predictors.
         assert sorted(quantiles) == [0.5, 0.5, 0.9, 0.9]
         quantiles.clear()
@@ -1162,9 +1175,10 @@ def test_explore_scores_period_levels_as_separate_segments(explored: Explored,
         entry for entry in content["objective"]["targets"] if entry["target"] == "order_value"]
     earlier = dict(explored.results)
     inputs = StepInputs(run_file=content, earlier=earlier, study_folder=explored.study_folder)
-    earlier["clean_dataset_and_objective"] = steps_explore.clean_dataset_and_objective(inputs)
+    earlier["clean_dataset_and_objective"] = (
+        steps_explore_dataset.clean_dataset_and_objective(inputs))
     with fewer_resamples():
-        validation = steps_explore.segments_and_leads(inputs)
+        validation = steps_explore_segments.segments_and_leads(inputs)
     items = {item.id: item.data for item in validation.artifacts}
     best = items["table:best-models-order_value"]
     overall = best.loc[best["segment"] == "overall", "best_model"].item()
@@ -1180,7 +1194,7 @@ def test_explore_scores_period_levels_as_separate_segments(explored: Explored,
     table["worst_looking"] = chosen
     earlier["segments_and_leads"] = validation
     with fewer_resamples():
-        confirmation = steps_explore.confirmation(inputs)
+        confirmation = steps_explore_confirmation.confirmation(inputs)
     (checked,) = [item for item in confirmation.artifacts
                   if item.id == "table:segments-confirmation-order_value"]
     assert "period = outside" in set(checked.data["segment"])
@@ -1235,12 +1249,12 @@ def test_found_segments_are_scored_again_on_the_confirmation_part(explored: Expl
 def test_the_worst_looking_segment_is_scored_again_or_said_why_not(
         explored: Explored) -> None:
     for target, label in (("order_value", ""), ("late", ""), ("priority", "High")):
-        best = artifact(explored, steps_explore.artifact_id_of("table:best-models", target,
+        best = artifact(explored, artifact_id_of("table:best-models", target,
                                                                label)).data
         overall = best.loc[best["segment"] == "overall", "best_model"].iloc[0]
-        chosen = artifact(explored, steps_explore.artifact_id_of(
+        chosen = artifact(explored, artifact_id_of(
             "table:segments", target, label, overall)).data
-        again = artifact(explored, steps_explore.artifact_id_of(
+        again = artifact(explored, artifact_id_of(
             "table:segments-confirmation", target, label))
         worst = chosen.loc[chosen["worst_looking"], "segment"]
         assert len(worst) == 1, target
@@ -1318,7 +1332,7 @@ def ranked_rows_of(result: StepResult, target: str) -> set[str]:
 
 def test_a_narrowed_run_fits_exactly_the_models_its_list_names(explored: Explored) -> None:
     with fewer_resamples():
-        result = steps_explore.models(narrowed_inputs(explored, NARROWED))
+        result = steps_explore_models.models(narrowed_inputs(explored, NARROWED))
     for target in TARGETS:
         expected = listed_for(explored, target, NARROWED)
         assert fitted_rows_of(result, target) == expected, target
@@ -1328,7 +1342,7 @@ def test_a_narrowed_run_fits_exactly_the_models_its_list_names(explored: Explore
 
 def test_a_listed_model_that_fits_no_target_is_skipped_saying_why(explored: Explored) -> None:
     with fewer_resamples():
-        result = steps_explore.models(narrowed_inputs(explored, NARROWED))
+        result = steps_explore_models.models(narrowed_inputs(explored, NARROWED))
     for target in TARGETS:
         assert "poisson" not in fitted_rows_of(result, target)
     warnings = [str(warning) for item in result.artifacts
@@ -1363,7 +1377,7 @@ def test_a_best_run_fits_each_family_s_best_from_the_latest_finished_run_s_top_s
     # The example's explore run is the Study's one finished explore run: "best" reads its
     # leaderboards.
     with fewer_resamples():
-        result = steps_explore.models(narrowed_inputs(explored, "best"))
+        result = steps_explore_models.models(narrowed_inputs(explored, "best"))
     for target in TARGETS:
         expected = best_of_each_family(explored, target)
         assert len(expected) >= 2, target
@@ -1378,7 +1392,7 @@ def test_a_best_run_against_an_earlier_run_of_other_targets_is_refused_naming_th
 
     inputs = narrowed_inputs(explored, "best", without_priority)
     with fewer_resamples(), pytest.raises(Refused, match=r"\bpriority\b") as refused:
-        steps_explore.models(inputs)
+        steps_explore_models.models(inputs)
     assert explored.run_folder.name in str(refused.value), "the earlier run, by its folder"
 
 
@@ -1416,7 +1430,7 @@ ACCEPTED = {"answer": "accept", "reason": "Fill them rather than drop the rows."
 def planted_missing() -> Iterator[None]:
     """The Clean dataset explore's steps open with PLANTED_MISSING's share of each column's
     rows missing, the same rows each time it is opened, for as long as the block runs."""
-    opened = steps_explore.open_clean_dataset
+    opened = clean_dataset.open_clean_dataset
 
     def with_missing(folder: Path, names: list[str] | None = None) -> dict[str, pd.Series]:
         columns = opened(folder, names)
@@ -1428,14 +1442,16 @@ def planted_missing() -> Iterator[None]:
         return columns
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(steps_explore, "open_clean_dataset", with_missing)
+        for module in (steps_explore, steps_explore_dataset, steps_explore_model_rows,
+                       steps_explore_segments):
+            patch.setattr(module, "open_clean_dataset", with_missing)
         yield
 
 
 def models_with_planted_missing(inputs: StepInputs) -> StepResult:
     """The models step run on `inputs` with PLANTED_MISSING planted."""
     with planted_missing(), fewer_resamples():
-        return steps_explore.models(inputs)
+        return steps_explore_models.models(inputs)
 
 
 def order_value_models_planted(explored: Explored,
@@ -1651,13 +1667,13 @@ def test_explore_fits_the_shared_number_graph_once_and_reuses_it(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _planted_blanket_run(tmp_path / "study")
     fits = []
-    fit = steps_explore.gaussian_graphical_model_of
+    fit = steps_explore_dataset.gaussian_graphical_model_of
 
     def counted(columns: dict[str, np.ndarray], **options: object) -> object:
         fits.append(list(columns))
         return fit(columns, **options)
 
-    monkeypatch.setattr(steps_explore, "gaussian_graphical_model_of", counted)
+    monkeypatch.setattr(steps_explore_dataset, "gaussian_graphical_model_of", counted)
     printed_by(run.go)
     printed_by(run.accept_all)
     printed_by(lambda: run.decide("leave_out:delay:refund", "accept",
@@ -1708,7 +1724,7 @@ def test_explore_keeps_blanket_evidence_after_a_decision_moves_the_target(
 
     edit_run_file(run._folder, new_sources)
     fits = []
-    fit = steps_explore.gaussian_graphical_model_of
+    fit = steps_explore_dataset.gaussian_graphical_model_of
 
     def counted(columns: dict[str, np.ndarray], *, training: np.ndarray,
                 unit_codes: np.ndarray, seed: int) -> object:
@@ -1717,7 +1733,7 @@ def test_explore_keeps_blanket_evidence_after_a_decision_moves_the_target(
         fits.append(set(columns))
         return fit(columns, training=training, unit_codes=unit_codes, seed=seed)
 
-    monkeypatch.setattr(steps_explore, "gaussian_graphical_model_of", counted)
+    monkeypatch.setattr(steps_explore_dataset, "gaussian_graphical_model_of", counted)
     printed_by(run.go)
     proposal_id = "leave_out:delay:refund"
     (proposal,) = [item for item in read_content(run._folder)["proposals"]
@@ -1764,7 +1780,7 @@ def test_the_number_graph_explains_when_legacy_units_cannot_be_recovered(
     edit_run_file(clean, lambda content: content["split"].update(unit_key="missing_unit"))
     if damaged_saved_units:
         np.save(clean / SPLIT_UNITS_FILE, np.array([-1]))
-    result = steps_explore.clean_dataset_and_objective(
+    result = steps_explore_dataset.clean_dataset_and_objective(
         StepInputs(run_file=read_content(run._folder), study_folder=folder))
     fit, = [item for item in result.artifacts if item.id.startswith("record:number-graph-")]
     assert fit.data["sample"] is None
@@ -1834,8 +1850,8 @@ def _rote_feature_inputs(folder: Path, table: pd.DataFrame, predictors: list[str
         (holidays / "dates.csv").write_text("date\n2022-01-02\n", encoding="utf-8")
     inputs = StepInputs(run_file=content, study_folder=folder)
     return dataclasses.replace(inputs, earlier={
-        steps_explore.STEP_TWO: steps_explore.clean_dataset_and_objective(inputs),
-        steps_explore.PRUNING_STEP: StepResult(),
+        steps_explore.STEP_TWO: steps_explore_dataset.clean_dataset_and_objective(inputs),
+        steps_explore_models.PRUNING_STEP: StepResult(),
     })
 
 
@@ -1844,7 +1860,7 @@ def _rote_model_result(inputs: StepInputs, *decisions: tuple[Proposal, str]) -> 
     content["decisions"] = {proposal.id: dict(ACCEPTED, answer=answer)
                             for proposal, answer in decisions}
     with fewer_resamples():
-        return steps_explore.models(dataclasses.replace(inputs, run_file=content))
+        return steps_explore_models.models(dataclasses.replace(inputs, run_file=content))
 
 
 def understanding_inputs(folder: Path, width: int, *, learning: bool = False,
@@ -1900,7 +1916,7 @@ def interaction_study(
 def test_explore_screens_tests_and_links_the_planted_interaction(tmp_path: Path) -> None:
     inputs = interaction_study(tmp_path)
     with fewer_resamples():
-        result = steps_explore.models(inputs)
+        result = steps_explore_models.models(inputs)
     proposal, = [item for item in result.proposals if item.id.startswith("interaction:")
                  and item.change["operation"] == "slope by level"]
     assert set(proposal.columns) == {"staff", "site"}
@@ -1917,7 +1933,7 @@ def test_zero_interactions_skips_the_screen(tmp_path: Path) -> None:
     inputs = interaction_study(tmp_path)
     inputs.run_file["suite"]["interactions"] = 0
     with fewer_resamples():
-        result = steps_explore.models(inputs)
+        result = steps_explore_models.models(inputs)
     assert not any(item.id.startswith("table:interaction-") for item in result.artifacts)
     assert not any(item.id.startswith("interaction:") for item in result.proposals)
 
@@ -1930,15 +1946,15 @@ def test_saved_interactions_fit_the_plain_and_augmented_suite_together(
         "notes": "",
     }]
     calls = []
-    original = steps_explore.fitted_models_of
+    original = steps_explore_model_rows.fitted_models_of
 
     def track(rows, *args, **kwargs):
         calls.append(tuple(rows.predictor_sets))
         return original(rows, *args, **kwargs)
 
-    monkeypatch.setattr(steps_explore, "fitted_models_of", track)
+    monkeypatch.setattr(steps_explore_model_rows, "fitted_models_of", track)
     with fewer_resamples():
-        steps_explore.models(inputs)
+        steps_explore_models.models(inputs)
     assert calls == [("full", "with interactions")]
 
 
@@ -2020,8 +2036,8 @@ def test_confirmation_reforms_segments_from_the_saved_discovery_model(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plain = "ols (full)"
     augmented = "ols (with interactions)"
-    original_best = steps_explore._best_overall_of
-    original_found = steps_explore._found_segments_of
+    original_best = steps_explore_segments._best_overall_of
+    original_found = steps_explore_segments._found_segments_of
     discoveries = []
 
     def best(scores, view):
@@ -2036,8 +2052,9 @@ def test_confirmation_reforms_segments_from_the_saved_discovery_model(
             discoveries.append(model)
         return original_found(validation, view, model, profile, grouping)
 
-    monkeypatch.setattr(steps_explore, "_best_overall_of", best)
-    monkeypatch.setattr(steps_explore, "_found_segments_of", find)
+    for module in (steps_explore_segments, steps_explore_confirmation):
+        monkeypatch.setattr(module, "_best_overall_of", best)
+        monkeypatch.setattr(module, "_found_segments_of", find)
     _fitted_interaction_run(tmp_path / "study", localized=True)
 
     assert discoveries == [augmented, augmented]
@@ -2049,14 +2066,14 @@ def test_a_yes_no_segment_compares_the_median_miss_in_predicted_chances() -> Non
                              rows=positions[:120])
     best = "logit (with interactions)"
     plain = np.repeat([0.8, 0.1], 120)
-    view = steps_explore._View(label="", actual=np.zeros(240), yes_no=True,
+    view = steps_explore_segments._View(label="", actual=np.zeros(240), yes_no=True,
                                predicted={best: np.full(240, 0.1), "logit (full)": plain})
-    validation = steps_explore._PartRows(
+    validation = steps_explore_segments._PartRows(
         table=pd.DataFrame(), positions=positions, units=positions, periods=None,
         time_column=None, period_columns={})
     setup = {"target": "late", "interactions": [{"columns": ["staff", "site"]}]}
     with fewer_resamples():
-        compared = steps_explore._interaction_segments_of(
+        compared = steps_explore_segments._interaction_segments_of(
             setup, view, [group], validation, best, 0.95)
     assert compared is not None
     assert "chance of yes" in compared.caption
@@ -2111,7 +2128,7 @@ def test_model_cards_and_curves_share_the_permutation_work(
 
     monkeypatch.setattr(suite_models, "predictions_of", spy)
     with fewer_resamples():
-        steps_explore.models(inputs)
+        steps_explore_models.models(inputs)
 
     assert len(shuffles) == understanding.IMPORTANCE_REPEATS
 
@@ -2136,7 +2153,7 @@ def test_the_models_step_evidence_scales_as_the_model_list_doubles(
         fits = suite_models.ModelFits(fits=models, warnings=[])
 
         def evidence() -> list[ArtifactData]:
-            found = steps_explore._model_evidence_of(
+            found = steps_explore_models._model_evidence_of(
                 inputs, profile, rows, fits, chosen=None, entries=[], leaderboard=leaderboard,
                 clusters=[])
             cards = [item for item in found if item.id.startswith("model-card:")]
@@ -2351,7 +2368,7 @@ def test_a_stop_inside_a_step_resumes_at_the_target_it_stopped_on(explored: Expl
     run = _opened_run(folder, "first-look-explore")
     # The Objective's notes change, so every step that reads the Objective runs again.
     edit_run_file(run._folder, lambda content: content["objective"].update(notes="again"))
-    real_distributions_of = steps_explore._distributions_of
+    real_distributions_of = steps_explore_distributions._distributions_of
 
     def stops_at_late(inputs: StepInputs, target: str) -> StepResult:
         if target == "late":
@@ -2359,11 +2376,12 @@ def test_a_stop_inside_a_step_resumes_at_the_target_it_stopped_on(explored: Expl
         return real_distributions_of(inputs, target)
 
     with stub_report_in_place([]), fewer_resamples(), pytest.MonkeyPatch.context() as patch:
-        patch.setattr(steps_explore, "_distributions_of", stops_at_late)
+        patch.setattr(steps_explore_distributions, "_distributions_of", stops_at_late)
         with pytest.raises(RuntimeError, match="stopped while showing"):
             printed_by(run.go)
-        patch.setattr(steps_explore, "_distributions_of", real_distributions_of)
-        patch.setattr(steps_explore, "grid_of", stop_here)
+        patch.setattr(steps_explore_distributions, "_distributions_of", real_distributions_of)
+        for module in (steps_explore_grid, steps_explore_interactions):
+            patch.setattr(module, "grid_of", stop_here)
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed), pytest.raises(RuntimeError, match="stop"):
             run.go()
@@ -2516,7 +2534,7 @@ def test_confirmation_s_scoring_holds_memory_flat_as_the_candidates_double() -> 
 def winner_reformation_at(count: int) -> Callable[[], int]:
     """Visit overlapping Confirmation Segments while their number varies at fixed rows."""
     positions = np.arange(scaling.ROWS[0])
-    later = steps_explore._PartRows(
+    later = steps_explore_segments._PartRows(
         table=pd.DataFrame({"x": positions}), positions=positions, units=positions,
         periods=None, time_column=None, period_columns={})
     no_positions = np.empty(0, dtype=np.intp)
@@ -2526,7 +2544,8 @@ def winner_reformation_at(count: int) -> Callable[[], int]:
         for index in range(count)}
     return lambda: sum(
         len(segment.positions)
-        for segment in steps_explore._winner_reformed_segments_of(later, rules, []))
+        for segment in steps_explore_confirmation._winner_reformed_segments_of(
+            later, rules, []))
 
 
 @pytest.mark.scaling
@@ -2569,7 +2588,7 @@ def test_the_declared_family_is_made_from_the_grid_s_result_which_is_left_as_it_
         claims=[Claim(text="Distance goes with late.", n=10, primary=False, citations=[])])
     objective = {"hypotheses": [{"target": "late", "predictors": ["distance"],
                                  "claim": "Longer trips are later."}]}
-    declared = steps_explore._as_declared(tested, objective, "late")
+    declared = steps_explore_grid._as_declared(tested, objective, "late")
     assert [item.id for item in declared.artifacts] == [f"{ranked_id}-declared"]
     assert declared.artifacts[0].data["adjusted p-value"].to_list() == [0.02, 0.04]
     assert [(entry.family, entry.adjusted_p_value) for entry in declared.ledger_entries] == [
@@ -2586,16 +2605,17 @@ def test_the_declared_family_is_made_from_the_grid_s_result_which_is_left_as_it_
 
 
 def test_a_miss_is_written_in_the_target_s_units_as_every_number_a_person_reads() -> None:
-    assert steps_explore._in_units(1234.6, "order_value", "dollars", False) == "1,235 dollars"
-    assert steps_explore._in_units(-0.123456, "late", "", True) == (
+    assert steps_explore_segments._in_units(
+        1234.6, "order_value", "dollars", False) == "1,235 dollars"
+    assert steps_explore_segments._in_units(-0.123456, "late", "", True) == (
         "\N{MINUS SIGN}0.1235 in chance of a yes")
-    assert steps_explore._in_units(41.25, "order_value", "", False) == (
+    assert steps_explore_segments._in_units(41.25, "order_value", "", False) == (
         "41.25 in order_value's units")
 
 
 def test_each_part_s_score_details_are_named_from_one_table() -> None:
-    assert steps_explore.SCORE_DETAIL_IDS["validation"].error_bins == "table:error-bins"
-    assert steps_explore.SCORE_DETAIL_IDS["confirmation"].confusion == (
+    assert steps_explore_models.SCORE_DETAIL_IDS["validation"].error_bins == "table:error-bins"
+    assert steps_explore_models.SCORE_DETAIL_IDS["confirmation"].confusion == (
         "table:confirmation-confusion")
 
 
@@ -2682,7 +2702,7 @@ def test_a_default_run_s_cards_say_suite_only_chose_none(explored: Explored) -> 
 def test_a_narrowed_run_s_cards_say_suite_only_chose_each_listed_model(
         explored: Explored) -> None:
     with fewer_resamples():
-        result = steps_explore.models(narrowed_inputs(explored, NARROWED))
+        result = steps_explore_models.models(narrowed_inputs(explored, NARROWED))
     for target in TARGETS:
         cards = model_cards_in(result, target)
         assert cards, target
@@ -2738,10 +2758,10 @@ def test_the_models_step_hands_each_model_to_the_runner_and_writes_none(
     models = explored.run_folder / "models"
     before = {path: path.stat().st_mtime_ns for path in models.rglob("*")}
     with fewer_resamples():
-        result = steps_explore.models(narrowed_inputs(explored, NARROWED))
+        result = steps_explore_models.models(narrowed_inputs(explored, NARROWED))
     assert {path: path.stat().st_mtime_ns for path in models.rglob("*")} == before
     handed = [item for item in result.study_items
-              if isinstance(item, steps_explore.ModelToWrite)]
+              if isinstance(item, ModelToWrite)]
     assert sorted((item.target, item.fit.row, item.fit.predictor_set) for item in handed) == (
         sorted((card["target"], card["model"], card["predictor_set"])
                for card in every_card_of(result)))
@@ -2778,8 +2798,8 @@ def _kept_copy_inputs(folder: Path, table: pd.DataFrame, unit: str | None,
     content["suite"]["only"] = ["ols"]
     inputs = StepInputs(run_file=content, study_folder=folder)
     return dataclasses.replace(inputs, earlier={
-        steps_explore.STEP_TWO: steps_explore.clean_dataset_and_objective(inputs),
-        steps_explore.PRUNING_STEP: StepResult(),
+        steps_explore.STEP_TWO: steps_explore_dataset.clean_dataset_and_objective(inputs),
+        steps_explore_models.PRUNING_STEP: StepResult(),
     }), units
 
 
@@ -2805,7 +2825,8 @@ def test_rote_target_encoding_excludes_kept_copies_by_the_saved_split_unit(
     scores = []
     for inputs in (before, after):
         profile = steps_explore._profile_of(inputs.earlier, "value")
-        columns = steps_explore._replay_model_columns(inputs.study_folder, profile, saved)
+        columns = steps_explore_models._replay_model_columns(inputs.study_folder, profile,
+                                                             saved)
         scores.append(columns["vendor_target_mean"].to_numpy())
     assert np.isfinite(scores[0][units == units[0]]).all()
     np.testing.assert_array_equal(scores[0][units == units[0]], scores[1][units == units[0]])
@@ -2828,7 +2849,7 @@ def test_rote_target_encoding_replays_the_saved_known_missing_and_unseen_levels(
     payload = mapping["level_values"]
     known = dict(zip(payload["levels"], payload["values"], strict=True))
     profile = steps_explore._profile_of(inputs.earlier, "value")
-    replayed = steps_explore._replay_model_columns(inputs.study_folder, profile, saved)
+    replayed = steps_explore_models._replay_model_columns(inputs.study_folder, profile, saved)
     expected = [known["1"], payload["missing"], mapping["unseen level fallback"]]
     assert replayed["vendor_target_mean"].iloc[rows:rows + 3].tolist() == expected
 
@@ -2869,7 +2890,7 @@ def test_rote_feature_roles_reach_the_runner_and_invalidate_the_model_checkpoint
     original = run_file.starting_run_file("explore")
     changed = original | {section: original[section] | {key: value}}
     model_step = next(step for step in workflows.EXPLORE.steps
-                      if step.function is steps_explore.models)
+                      if step.function is steps_explore_models.models)
     scoped = workflows.run_file_sections(model_step.reads, changed)
     assert scoped[section][key] == value
     before = step_fingerprints_of(tmp_path, original)
@@ -2887,9 +2908,9 @@ def test_rote_left_out_sources_stay_out_of_named_and_default_features(tmp_path: 
         f"leave_out:value:{name}": ACCEPTED for name in blocked}}
     inputs = dataclasses.replace(original, run_file=content)
     earlier = original.earlier | {
-        steps_explore.STEP_TWO: steps_explore.clean_dataset_and_objective(inputs)}
+        steps_explore.STEP_TWO: steps_explore_dataset.clean_dataset_and_objective(inputs)}
     with fewer_resamples():
-        result = steps_explore.models(dataclasses.replace(inputs, earlier=earlier))
+        result = steps_explore_models.models(dataclasses.replace(inputs, earlier=earlier))
     setup_id = artifact_id_of(steps_explore.MODELS_PROFILE, "value")
     settings = next(item.data for item in result.artifacts if item.id == setup_id)
     fitted = set()
@@ -2906,14 +2927,14 @@ def test_rote_numeric_group_counts_replay_on_numeric_labels(tmp_path: Path) -> N
     table["group_number"] = np.where(table.index % 3 == 0, 1.25, 3.5)
     inputs = _rote_feature_inputs(tmp_path, table, ["amount"])
     inputs.run_file["columns"]["grouping_columns"] = ["group_number"]
-    plan = steps_explore.run_plan_proposal(inputs)
+    plan = steps_explore_run_plan.run_plan_proposal(inputs)
     assert any("group_number" in warning for item in plan.proposals for warning in item.warn)
     result = _rote_model_result(inputs)
     setup_id = artifact_id_of(steps_explore.MODELS_PROFILE, "value")
     setup = next(item.data for item in result.artifacts if item.id == setup_id)
     saved = json.loads(json.dumps(setup))
     profile = steps_explore._profile_of(inputs.earlier, "value")
-    replayed = steps_explore._replay_model_columns(inputs.study_folder, profile, saved)
+    replayed = steps_explore_models._replay_model_columns(inputs.study_folder, profile, saved)
     counts = table.loc[:415, "group_number"].value_counts()
     expected = table["group_number"].map(counts).to_numpy()
     np.testing.assert_array_equal(replayed["group_number_count"], expected)
@@ -2925,15 +2946,17 @@ def test_rote_missing_split_keys_do_not_support_bins_or_change_encoding_units(
     table.loc[208:415, "unit_id"] = None
     inputs = _rote_feature_inputs(tmp_path, table, ["amount", "vendor"])
     profile = steps_explore._profile_of(inputs.earlier, "value")
-    columns = steps_explore._model_columns_of(tmp_path, profile, {"full": ["amount", "vendor"]})
-    context = steps_explore._rote_inputs(tmp_path, profile, columns, ["amount", "vendor"])
+    columns = steps_explore_model_rows._model_columns_of(
+        tmp_path, profile, {"full": ["amount", "vendor"]})
+    context = steps_explore_features._rote_inputs(
+        tmp_path, profile, columns, ["amount", "vendor"])
     assert context.units is not None
     assert np.unique(context.units[208:416]).size == 208
     assert pd.isna(context.bin_units[208:416]).all()
-    assert steps_explore._fitted_number_rote(context, "amount", "quantile bins",
+    assert steps_explore_features._fitted_number_rote(context, "amount", "quantile bins",
                                              bin_count=2) is None
     available = dataclasses.replace(context, bin_units=context.units)
-    assert steps_explore._fitted_number_rote(available, "amount", "quantile bins",
+    assert steps_explore_features._fitted_number_rote(available, "amount", "quantile bins",
                                              bin_count=2) is not None
     _rote_proposal(_rote_model_result(inputs), "vendor", "target encoding")
 
@@ -2954,7 +2977,8 @@ def test_rote_level_payload_reads_older_record_shapes_with_the_same_values() -> 
     new = {"levels": [1.25, 3.5], "values": [3, 8], "missing": 2}
     for saved in (old, new):
         np.testing.assert_array_equal(
-            steps_explore._replay_level_counts(columns, saved, missing=True), [3, 2, 0, 8])
+            steps_explore_features._replay_level_counts(columns, saved, missing=True),
+            [3, 2, 0, 8])
 
 
 def test_rote_named_history_keeps_raw_lineage_for_non_offered_transforms(
@@ -2981,18 +3005,19 @@ def test_rote_explicit_missing_mapped_values_do_not_use_the_unseen_fallback() ->
            {"level": None, "value": None}]
     new = {"levels": [1.25, 3.5], "values": [None, 8], "missing": None, "has_missing": True}
     for saved in (old, new):
-        values, missing = steps_explore._decode_level_payload(saved, "value")
-        actual = steps_explore._level_values_from(columns, values, fallback=7, missing=missing)
+        values, missing = steps_explore_features._decode_level_payload(saved, "value")
+        actual = steps_explore_features._level_values_from(columns, values, fallback=7,
+                                                           missing=missing)
         np.testing.assert_array_equal(actual, [np.nan, np.nan, 7, 8])
 
 
 def test_rote_pointwise_replay_transforms_the_saved_fill_without_erasing_missingness() -> None:
     columns = {"amount": pd.Series([np.nan, 3., 20.])}
-    feature = steps_explore._RoteFeature(
+    feature = steps_explore_features._RoteFeature(
         kind="clipping", sources=("amount",), names=("amount_clipping",),
         parameters={"bounds": [0., 10.], "source_fill": 15.})
-    (saved,) = steps_explore._saved_feature_recipes({"features": [feature.saved()]})
-    values = steps_explore._pointwise_feature_columns(columns, saved)
+    (saved,) = steps_explore_features._saved_feature_recipes({"features": [feature.saved()]})
+    values = steps_explore_features._pointwise_feature_columns(columns, saved)
     assert values["amount_clipping"].tolist() == [10., 3., 10.]
     assert columns["amount"].isna().tolist() == [True, False, False]
 
@@ -3016,7 +3041,8 @@ def test_rote_derived_predictor_retains_the_supplied_column_and_checks_its_linea
     write_derived_set(derived, clean, {"period": levels}, lineage=lineage)
     inputs.run_file["inputs"]["derived_sets"] = [derived.name]
     inputs.run_file["objective"]["targets"][0]["predictors"].append("period")
-    inputs.earlier[steps_explore.STEP_TWO] = steps_explore.clean_dataset_and_objective(inputs)
+    inputs.earlier[steps_explore.STEP_TWO] = (
+        steps_explore_dataset.clean_dataset_and_objective(inputs))
     result = _rote_model_result(inputs)
     card = _rote_ols_card(result)
     names = {item["name"] for item in card.data["predictors"]}

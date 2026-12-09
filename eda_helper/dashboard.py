@@ -77,7 +77,8 @@ import json
 from pathlib import Path
 
 from . import artifacts, cache, clean_dataset, column_types, costs, graph_menu, page
-from . import report_explore, rules, run_file, run_plan, steps_effects, suite_models, workflows
+from . import report_explore_shared, rules, run_file, run_plan, steps_effects, suite_models
+from . import workflows
 from .paths import DASHBOARD, PACKET_FOLDER, TOOLBOX_FOLDER
 from .records import StepInputs
 from .run import RUN_FOLDER_PATTERN, TAKE_AWAY_INPUTS_ID
@@ -6187,7 +6188,7 @@ def model_library_data() -> dict[str, object]:
             "sample_rows": sample_rows.name, "settings": settings,
             "ranges_from_data": ranges_from_data,
             "memory_warnings": [[limit, words] for limit, words in run_plan.MEMORY_WARNINGS],
-            "mebibyte": run_plan.MEBIBYTE, "type_words": report_explore.TYPE_WORDS,
+            "mebibyte": run_plan.MEBIBYTE, "type_words": report_explore_shared.TYPE_WORDS,
             "tiers": tiers, "instead": instead, "sentences": LIBRARY_SENTENCES}
 
 

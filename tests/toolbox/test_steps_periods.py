@@ -26,8 +26,19 @@ import pytest
 
 import eda_helper as eh
 from eda_helper import cache, clean_dataset, leads, period_search, run_file, run_plan
-from eda_helper import period_tests, report_effects, report_explore, report_periods
-from eda_helper import report_prepare, steps_effects, steps_explore, steps_periods
+from eda_helper import period_tests, report_effects, report_periods
+from eda_helper import report_prepare, steps_effects, steps_periods
+from eda_helper import (steps_explore, steps_explore_confirmation,
+                        steps_explore_control_charts, steps_explore_dataset,
+                        steps_explore_distributions, steps_explore_drift,
+                        steps_explore_features, steps_explore_grid, steps_explore_interactions,
+                        steps_explore_model_rows, steps_explore_models, steps_explore_pruning,
+                        steps_explore_run_plan, steps_explore_segments, report_explore,
+                        report_explore_cards, report_explore_confirmation,
+                        report_explore_control_charts, report_explore_distributions,
+                        report_explore_drift, report_explore_features, report_explore_grid,
+                        report_explore_models, report_explore_opening, report_explore_pruning,
+                        report_explore_read, report_explore_segments, report_explore_shared)
 from eda_helper import steps_prepare, wording, workflows
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.lineage import lineage_of, read_lineage
@@ -613,8 +624,18 @@ def texts_in(saved: object) -> list[str]:
 
 # The four Workflows' steps and Reports, which write their records, numbers, Artifact ids and
 # text one way each (`docs/agents/standards.md`, "One way per recurring choice").
-STEPS_AND_REPORTS = [steps_prepare, steps_explore, steps_periods, steps_effects, report_prepare,
-                     report_explore, report_periods, report_effects]
+STEPS_AND_REPORTS = [steps_prepare, steps_explore, steps_explore_confirmation,
+                     steps_explore_control_charts, steps_explore_dataset,
+                     steps_explore_distributions, steps_explore_drift, steps_explore_features,
+                     steps_explore_grid, steps_explore_interactions, steps_explore_model_rows,
+                     steps_explore_models, steps_explore_pruning, steps_explore_run_plan,
+                     steps_explore_segments, steps_periods, steps_effects, report_prepare,
+                     report_explore, report_explore_cards, report_explore_confirmation,
+                     report_explore_control_charts, report_explore_distributions,
+                     report_explore_drift, report_explore_features, report_explore_grid,
+                     report_explore_models, report_explore_opening, report_explore_pruning,
+                     report_explore_read, report_explore_segments, report_explore_shared,
+                     report_periods, report_effects]
 
 
 def a_search(**changed: object) -> period_search.PeriodSearch:

@@ -432,7 +432,7 @@ def test_feature_learning_and_replay_share_finite_targets_and_row_units(
     named = [{"name": name, "operation": change["operation"], "columns": names, "notes": ""}
              for name, (names, change, _) in learned.items()]
 
-    from eda_helper.steps_explore import _replayed_interactions
+    from eda_helper.steps_explore_interactions import _replayed_interactions
 
     replay = _replayed_interactions(columns, rows, named)
     assert replay.warnings == []

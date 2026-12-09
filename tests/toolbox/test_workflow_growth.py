@@ -28,7 +28,7 @@ from eda_helper.graph import write_causal_graph
 from eda_helper.paths import PACKET_FOLDER, RAW_FOLDER, RUN_FILE
 from eda_helper.run import Run
 from eda_helper.runtime_growth import compare_rows
-from eda_helper.steps_explore import OPTIONAL_MODEL_PROPOSAL_PREFIXES
+from eda_helper.steps_explore_models import OPTIONAL_MODEL_PROPOSAL_PREFIXES
 
 WORKLOAD = "wide synthetic orders and staffing"
 
