@@ -36,6 +36,7 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
+import report_checks
 import test_end_to_end as end_to_end
 from eda_helper import cache, example, workflows
 from eda_helper.graph import CausalGraph, write_causal_graph
@@ -345,7 +346,8 @@ def test_each_report_lists_every_step_s_run_time_and_memory_peak(
 def test_each_report_stays_under_five_megabytes(wide_study: dict[str, FreshRun],
                                                 name: str) -> None:
     # Ticket 64: periods' Report weighed 6.88 MB at a million rows by 40 columns.
-    assert (wide_study[name].folder / "report.html").stat().st_size < end_to_end.MOST_BYTES
+    report = wide_study[name].folder / "report.html"
+    assert report.stat().st_size < report_checks.MOST_REPORT_BYTES
 
 
 def test_ci_gives_each_job_its_thirty_minute_budget() -> None:

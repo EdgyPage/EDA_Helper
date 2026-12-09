@@ -47,8 +47,6 @@ EFFECT_ENTRIES = ["total-effect-model", "e-value", "robustness-value", "adjustme
                   "if-the-drawn-graph-is-right", "percentile-contrast", "benjamini-hochberg"]
 # The guide's module: `eda_helper.guide` names the public function `guide` too.
 GUIDE_MODULE = importlib.import_module("eda_helper.guide")
-# G9: the Report's size budget.
-MOST_BYTES = 5 * 1024 * 1024
 # The units the Run file names for delivery_days (0.2 ticket 19, Q16).
 DELIVERY_UNITS = "days"
 
@@ -196,7 +194,7 @@ def test_causal_words_stand_only_inside_the_conditional(finished: Finished) -> N
 
 
 def test_the_report_keeps_within_its_size_budget(finished: Finished) -> None:
-    assert len(finished.text.encode("utf-8")) < MOST_BYTES
+    assert len(finished.text.encode("utf-8")) < report_checks.MOST_REPORT_BYTES
 
 
 # --- The Causal graphs open the page ---------------------------------------------------------
