@@ -13,6 +13,7 @@ import pytest
 
 from eda_helper import wording
 from eda_helper.records import Sample
+from eda_helper.refusals import Refused
 
 
 def _found(text: str, *, is_effects: bool = False,
@@ -138,11 +139,45 @@ def test_text_with_no_banned_wording_finds_nothing() -> None:
 def test_not_detected_names_the_estimate_its_interval_and_n() -> None:
     sentence = wording.not_detected_sentence(
         "a difference in delivery days between north and south", "0.4 days",
-        ("-0.2", "1.0 days"), 12400)
+        ("-0.2", "1.0 days"), 12400, detectable="0.6 days")
     assert sentence == (
         "Not detected: a difference in delivery days between north and south. The estimate is "
         "0.4 days (95.0% CI -0.2 to 1.0 days, n = 12,400), and the data are consistent with "
-        "any value in that interval.")
+        "any value in that interval. With these rows, a difference of 0.6 days or more would "
+        "have been found 80.0% of the time; a smaller one could be missed.")
+
+
+def test_not_detected_with_a_stated_difference_gives_the_power_to_find_it() -> None:
+    sentence = wording.not_detected_sentence(
+        "a difference in delivery days between north and south", "0.4 days",
+        ("-0.2", "1.0 days"), 12400, detectable="0.6 days", smallest_difference="0.5 days",
+        power=0.64)
+    assert sentence.startswith(
+        "Not detected: a difference in delivery days between north and south. The estimate is "
+        "0.4 days (95.0% CI -0.2 to 1.0 days, n = 12,400), and the data are consistent with "
+        "any value in that interval. With these rows, a difference of 0.6 days or more would "
+        "have been found 80.0% of the time; a smaller one could be missed.")
+    added = sentence.split("could be missed.", 1)[1]
+    assert "0.5 days" in added and "64.0%" in added and "the smallest you said matters" in added
+    assert "Any difference is smaller than" not in sentence
+
+
+def test_not_detected_says_alike_only_where_tost_found_it() -> None:
+    sentence = wording.not_detected_sentence(
+        "a difference in delivery days between north and south", "0.1 days",
+        ("-0.2", "0.4 days"), 12400, detectable="0.3 days", smallest_difference="0.5 days",
+        power=0.99, alike=True)
+    assert ("Any difference is smaller than 0.5 days, the smallest you said matters."
+            in sentence)
+    assert "99.0%" in sentence
+
+
+@pytest.mark.parametrize("stated", [{"smallest_difference": "0.5 days"}, {"power": 0.64},
+                                    {"alike": True}])
+def test_not_detected_refuses_a_stated_difference_without_its_power(stated: dict) -> None:
+    with pytest.raises(Refused, match="give both or neither"):
+        wording.not_detected_sentence("a difference in delay", "0.1 days", ("-0.2", "0.4"),
+                                      100, detectable="0.3 days", **stated)
 
 
 @pytest.mark.parametrize(("items", "joining", "expected"), [
@@ -284,7 +319,13 @@ def _every_fixed_sentence() -> list[str]:
     every_row = Sample(rows=np.arange(10), population=10, size=10, method="every row", seed=1)
     return [
         wording.not_detected_sentence("a difference in delay", "0.4 days", ("-0.2", "1.0"),
-                                      100),
+                                      100, detectable="0.6 days"),
+        wording.not_detected_sentence("a difference in delay", "0.4 days", ("-0.2", "1.0"),
+                                      100, detectable="0.6 days",
+                                      smallest_difference="0.5 days", power=0.64),
+        wording.not_detected_sentence("a difference in delay", "0.1 days", ("-0.2", "0.4"),
+                                      100, detectable="0.3 days",
+                                      smallest_difference="0.5 days", power=0.99, alike=True),
         wording.lead_sentence("harbour", "4.2 days", "2.1 days"),
         *[wording.partial_lead_sentence("harbour", "4.2 days", "2.1 days", [check])
           for check in wording.LEAD_CHECKS_NOT_PASSED],
@@ -372,7 +413,7 @@ def test_the_level_is_written_from_the_run_s_level(level: float, form: str,
 def test_a_sentence_with_an_interval_writes_the_run_s_level() -> None:
     sentences = [
         wording.not_detected_sentence("a difference in delay", "0.4 days", ("-0.2", "1.0"), 100,
-                                      level=0.99),
+                                      detectable="0.6 days", level=0.99),
         wording.unsupported_edge_sentence("a", "b", "0.01", ("0.0", "0.02"), ["c"], "0.02",
                                           level=0.99),
         wording.found_edge_sentence("a", "b", "0.05", ("0.04", "0.06"), level=0.99),

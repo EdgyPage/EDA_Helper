@@ -23,14 +23,15 @@ A reviewer still judges subtler overclaiming. Copilot's explanations of a Report
 the same list.
 
 **Fixed sentences.** Each function below returns one sentence, or a short text, a Report
-reuses word for word, with its slots filled: "not detected" with its interval; a Lead and a
-partial Lead; the clause every effect opens with; a point "unusual against this process's own
-spread"; a drawn edge "not supported by the data" and a found edge that "may affect"; a
-recurring Period "seen in both years, not tested on a held-out year"; "n of N" for a sample; a
-passing graph "not contradicted". Each passes the banned check. A slot that holds a measured
-value takes it as text, already written in its units by the caller ("4.2 days", "$12.40"),
-since only the caller knows the units and the precision; a count is a number, written with
-thousands separators here.
+reuses word for word, with its slots filled: "not detected" with its interval, the difference
+its rows would have found and, with a stated smallest difference, the power to find it and
+whether TOST found the groups alike; a Lead and a partial Lead; the clause every effect
+opens with; a point "unusual against this process's own spread"; a drawn edge "not supported
+by the data" and a found edge that "may affect"; a recurring Period "seen in both years, not
+tested on a held-out year"; "n of N" for a sample; a passing graph "not contradicted". Each
+passes the banned check. A slot that holds a measured value takes it as text, already written
+in its units by the caller ("4.2 days", "$12.40"), since only the caller knows the units and
+the precision; a count is a number, written with thousands separators here.
 
 **The confidence level.** `level_words` writes the run's confidence level in a sentence ("99%
 interval", "99% CI", "judged at 1%"): the one function every Report and graph uses for it.
@@ -44,6 +45,7 @@ from __future__ import annotations
 import re
 
 from .records import Sample
+from .refusals import refuse
 from .text import number_text, percent_text
 
 # The banned wording everywhere, each a pattern matched whatever its case (see the module's
@@ -131,17 +133,40 @@ def level_words(level: float, form: str) -> str:
     return words.format(percent_text(share))
 
 
+# The share of the time a claim's detectable difference would be found: the power the
+# detectable difference is figured at.
+DETECTABLE_POWER = 0.80
+
+
 def not_detected_sentence(looked_for: str, estimate: str, interval: tuple[str, str],
-                          n: int, *, level: float = 0.95) -> str:
+                          n: int, *, detectable: str, smallest_difference: str | None = None,
+                          power: float | None = None, alike: bool = False,
+                          level: float = 0.95) -> str:
     """The sentence for a difference or a relationship a test did not detect, in place of "no
     difference" or "no effect": what was looked for (such as "a difference in delivery days
     between north and south"), the estimate and its CI at the run's confidence `level`,
-    written in their units, and the rows it was measured on."""
+    written in their units, the rows it was measured on, and the `detectable` difference
+    those rows would have found 80% of the time. With a `smallest_difference` the person
+    stated, it adds the test's `power` to find it (the two come together) and, only where
+    TOST found the groups `alike`, that any difference is smaller than it."""
+    if (smallest_difference is None) != (power is None) or (alike and power is None):
+        refuse("A smallest difference that matters and the power to find it come together, "
+               "and groups are called alike only within a stated smallest difference, so "
+               "give both or neither.")
     low, high = interval
-    return (f"Not detected: {looked_for}. The estimate is {estimate} "
-            f"({level_words(level, 'CI')} {low} to {high}, "
-            f"n = {number_text(n)}), and the data are consistent with any value in that "
-            "interval.")
+    sentence = (f"Not detected: {looked_for}. The estimate is {estimate} "
+                f"({level_words(level, 'CI')} {low} to {high}, "
+                f"n = {number_text(n)}), and the data are consistent with any value in that "
+                f"interval. With these rows, a difference of {detectable} or more would have "
+                f"been found {percent_text(DETECTABLE_POWER)} of the time; a smaller one could "
+                "be missed.")
+    if smallest_difference is not None:
+        sentence += (f" A difference of {smallest_difference}, the smallest you said "
+                     f"matters, would have been found {percent_text(power)} of the time.")
+    if alike:
+        sentence += (f" Any difference is smaller than {smallest_difference}, the smallest "
+                     "you said matters.")
+    return sentence
 
 
 # The opening of a Lead's sentence, after "Lead" or "Partial Lead".
