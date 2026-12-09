@@ -29,3 +29,9 @@ D41 Q23 to Q25.
 
 ## Comments
 
+
+- 2026-12-08, maintainer (from 09): `cache.py`'s `_check_column_types` refuses the new
+  latitude/longitude types, so accepting 09's coordinate Proposal fails until a ticket adds
+  both to the cache's number types. 24 wires location into prepare: add them here, with a test
+  that accepts the Proposal. Also open for the user: 0 in either coordinate reads as missing
+  on its own, losing real places on the equator or prime meridian.
