@@ -1241,7 +1241,10 @@ def leaderboard_of(scores: pd.DataFrame, *, size: int, yes_no: bool) -> pd.DataF
     where its interval of the leading measure (the median error, or the AUC for a yes/no
     Target) overlaps the winner's (never the winner's own row); `family_best`, the best of each
     family, wherever it ranks; and `checked_on_confirmation`, the winner and the best of each
-    other family in the top `size` slots, the ones the Confirmation part scores."""
+    other family in the top `size` slots, the ones the Confirmation part scores. Where
+    `scores` has a `plain_fit` column, marking the plain fit's models among the search's
+    candidates, the best plain fit is checked too, wherever it ranks, so the search's gain
+    over it is measured on the Confirmation part."""
     keys = [_ranking_key_of(row, yes_no) for row in scores.to_dict("records")]
     order = sorted(range(len(scores)), key=lambda position: keys[position])
     board = scores.iloc[order].reset_index(drop=True)
@@ -1252,6 +1255,10 @@ def leaderboard_of(scores: pd.DataFrame, *, size: int, yes_no: bool) -> pd.DataF
     board["tied_with_winner"] = tied & (board["slot"] > 1)
     board["family_best"] = ~board["family"].duplicated()
     board["checked_on_confirmation"] = board["family_best"] & (board["slot"] <= size)
+    if "plain_fit" in board:
+        plain = board.index[board["plain_fit"].astype(bool)]
+        if len(plain):
+            board.loc[plain[0], "checked_on_confirmation"] = True
     return board
 
 

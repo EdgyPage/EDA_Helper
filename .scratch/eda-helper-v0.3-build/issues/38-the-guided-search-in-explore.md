@@ -92,3 +92,87 @@ Q30; G4, G5.
   `steps_explore_<step>.py` and `report_explore_<group>.py`; the search lives in the models
   step's modules. The Run plan's reads of `suite.search` and `suite.budget` (the note above) go to
   0.4's 03, which owns `workflows.py` and runs beside this ticket: don't edit `workflows.py`.
+
+- 2026-12-09, tests phase: `test_steps_explore.py`'s "The guided search" section pins the models
+  step (`steps_explore_models.models`, chained through Segments and `confirmation` on
+  `interaction_study` and a rare-class study): the leaderboard gains `plain_fit` and a column
+  per `search.stage_options_of` stage, "off" ranks plain fits only, a planted interaction wins
+  and is confirmed (`table:search-gain-<target>`: `winner`, `plain_fit`, `gain`, `gain_low`,
+  `gain_high`, larger better), Confirmation checks the best plain fit in its one call, a pin
+  skips the stages, a SMOTE pin counts real rows only, and two slow candidate-doubling scaling
+  and memory tests (budget read as fits); `test_segments.py` pins `leaderboard_of` checking the
+  best plain fit wherever it ranks; `test_suite_models.py` pins `suite_models.search_gain_of(
+  scores, winner, plain, target_type)`, paired on the Confirmation ranking draws;
+  `test_report_explore.py` pins the "wasn't confirmed" sentence in the Confirmation part, the
+  leaderboard's stage-choice columns and plain-fit mark, and (slow) the example at "off". "The
+  plain fit" in Confirmation is read as the best plain-fit row on Validation (what "off" would
+  choose). `_rote_feature_inputs` gained a `kinds` override for the boolean Target.
+
+- 2026-12-09, implement phase: built the search in `steps_explore_models.py` (`_with_search`):
+  each plain-fit model, and each pinned model even if `suite.only` leaves it out, goes through
+  `search.run_search`: stand-in stages, then `halving` within `suite.budget` read as fits of each
+  model at its defaults (no seconds per operation is read yet), then runner-up checks. Each
+  model's best candidate joins the board as "<model> (searched N)", with `plain_fit` and one
+  column per stage. `setup["search"]` saves what the later steps replay. Added
+  `suite_models.fitting_rows_of`, `search_gain_of` and `ModelScores.level`. The best plain fit
+  is checked in `segments.leaderboard_of`. Confirmation writes `table:search-gain-<target>`
+  (number and yes/no Targets only), which the Report's sentence reads. Choices this phase made
+  (the ticket left them open, review them): interactions are the screen's Proposals not
+  rejected, numeric outputs only; rote features "on"/"off" is the plain fit's made columns with
+  or without them (proposed features aren't made); elastic net's list is the plain elastic net's
+  nonzero terms; the blanket list, the fills stage, reduction and encoding aren't searched (an
+  unfittable pin warns); class balance offers only `suite.add`'s oversampling (fits read no
+  weights, so balanced weights and the rare-class sample aren't offered), with SMOTE run as
+  SMOTE-NC on lists holding a category, 5 neighbours at most, ratio 1; there is no chance repair
+  after oversampling; no Checkpoints; coefficient, tree and learning-curve tables come from the
+  plain fits only; `profile:models` n is now the real Training rows. Repeated fits are cached
+  within a search: halving's rounds on the same rows, the plain fits, and each model's best
+  fit. Open for the next phase: every explore run now does the default search (60 fits per
+  Target on a first run), and again at each models-step rerun after an interaction Decision.
+  On this heavily loaded machine that was about 8 minutes a round, and the example fixture
+  didn't finish within 45 minutes. So `test_report_explore.py` (3 new tests) and most of
+  `test_steps_explore.py` haven't been run. The 6 new search step tests, `test_segments.py`,
+  `test_suite_models.py` and `tests/repo/test_standard.py` pass. Other tests' expectations,
+  such as fit counts and model names, may need updating. The fixtures may need a small
+  `suite.budget` or "off" where the search isn't under test: that is the maintainer's call.
+
+- 2026-12-09, fix phase: code fixes: rote features "off" is offered only where a Predictor is
+  left without them, and a list that held only rote features (elastic net's can) reads every
+  Predictor offered but them under "off", so no stand-in is fitted on none (that raised "has
+  no Validation score ... elastic_net"). A searched quantile model saves its terms and
+  coefficients in `setup["search"]`, and the later steps rebuild it from them, not fit it
+  again (`suite_models._quantile_model_of` is now public, `quantile_model_of`). Test fixes:
+  `with_search_gain` gave `ArtifactData` no `caption`, which it requires (the tests phase's
+  helper was wrong); the permutation-sharing test counts each ols fit's shuffles, as the
+  search adds an ols fit; the model-curves test and the quantile-count models step run at
+  "off" (a search drops the unused Predictor; the later steps still replay the searched
+  quantile models with no fit); the Confirmation-checks test adds the best plain fit and the
+  kept interaction models (dev's form). Outside Files: three old rote tests pass the replay's
+  `level` (caller of a changed signature, the same as dev's f7898c7).
+- 2026-12-09, fix phase, left: inherited from the base 76abdcc and already fixed on dev
+  (631aec9), so they clear when dev is merged in: the sections-order test, the period-levels
+  IndexError (08992d9), the fills Report's Segment-table citation (9435c80), the "best" run
+  (7985089), the Fisher z math domain error (510ee3f), and the extra 5th stop (accepted
+  features made new interaction Proposals; d9891cf). `test_every_fitted_model_is_saved...`
+  needs `run.py` (outside Files): `_write_step_models` drops a replaced Target's index entries
+  but not its old `.pkl` files, and a rerun's "searched N" names differ, so stale files stay.
+  The example Report is 6.87 MB against 5 MB (5.70 MB before this ticket, see 0.4's 36): each
+  searched model adds a card and Segment evidence; which parts to thin, or the bound, is the
+  user's call. The planted-fill setup warning ("ols ... off in rote features") didn't
+  reproduce on a rerun of the planted models step from the example's saved Checkpoints; the
+  example-backed tests weren't rerun here (the fixture took about 55 minutes on this machine).
+- 2026-12-09, wording phase: the [beginner reader report](../reports/38-beginner-reader.md)
+  (saved as given, its worktree path written as `<user folder>`). Fixed: the guide's plain
+  fit is per model, names each board column, calls a candidate a Variant, says "interaction
+  screen", explains "(searched N)", the settings halving tunes within `suite.budget` that the
+  board doesn't show, SMOTE-NC, the pins that fall back, and no gain for several classes; the
+  Report's "Beside each model's plain fit"; the gain sentence states a negative gain by its
+  size and direction ("higher in median error"), not "-0.4 lower"; the gain caption says
+  "how far its median error is below the plain fit's"; the pin warning names the board's
+  column (class balance, rote features) for a known stage; `fitting_rows_of`'s docstring is
+  split into plainer sentences. Left for the user: the not-confirmed sentence's "does about as
+  well" and the guide's "just as good a choice" (an interval holding 0 doesn't show
+  equivalence); a sentence where the plain fit is clearly better on Confirmation; "so the
+  search's gain over it is measured there" when no candidate wins; units on the median-error
+  gain; where to read a searched winner's own terms; showing the searched settings on the
+  board; `>>>` examples on the new public functions.

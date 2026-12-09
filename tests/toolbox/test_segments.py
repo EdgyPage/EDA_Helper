@@ -766,6 +766,24 @@ def test_a_yes_no_leaderboard_ranks_by_auc_and_ties_on_its_interval() -> None:
     assert marked(board, "checked_on_confirmation") == ["sharp", "close", "blunt"]
 
 
+def test_confirmation_also_checks_the_best_plain_fit_wherever_it_ranks() -> None:
+    # The search's candidates beside the plain fit's models: the best plain fit, ols at slot
+    # 10, is past the top 5 yet checked, so the search's gain over it is confirmed or not.
+    scores = number_candidates(LONE_WINNER)
+    scores["plain_fit"] = scores["model"].isin(["ols (full)", "forest b"])
+    scores["interactions"] = "10"
+    board = segments.leaderboard_of(scores, size=5, yes_no=False)
+    assert marked(board, "checked_on_confirmation") == ["knn (full)", "boosted 2", "ols (full)"]
+    assert board["interactions"].tolist() == ["10"] * len(LONE_WINNER), "stage choices kept"
+
+
+def test_a_leaderboard_of_plain_fits_only_checks_as_before() -> None:
+    scores = number_candidates(LONE_WINNER)
+    scores["plain_fit"] = True
+    board = segments.leaderboard_of(scores, size=5, yes_no=False)
+    assert marked(board, "checked_on_confirmation") == ["knn (full)", "boosted 2"]
+
+
 @pytest.mark.scaling
 @pytest.mark.parametrize("rows_per_site", [2_000, 20_000])
 def test_finding_segments_holds_memory_flat_as_rows_grow(rows_per_site: int) -> None:
