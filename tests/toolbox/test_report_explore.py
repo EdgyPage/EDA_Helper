@@ -75,9 +75,9 @@ HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!
 # G9: the example Study's Report stays under this many bytes.
 MOST_BYTES = 5 * 1024 * 1024
 # The Report's sections, in the article's order.
-SECTIONS = ["summary", "run-plan", "targets", "target-order_5f_value", "target-late",
-            "target-priority", "lineage", "what-it-read", "run-times-and-versions",
-            "test-ledger", "methods"]
+SECTIONS = ["summary", "run-plan", "unusual-rows-and-drift", "targets",
+            "target-order_5f_value", "target-late", "target-priority", "lineage",
+            "what-it-read", "run-times-and-versions", "test-ledger", "methods"]
 
 
 @dataclasses.dataclass
@@ -1103,10 +1103,14 @@ def test_segment_claim_routing_reads_citations_once_across_views(
                     citations=CountedCitations(
                         [f"table:segments-value-{views[index % len(views)]}-linear"]))
               for index in range(400)]
-    scores = ArtifactData(id="table:model-scores-value", kind="table", title="", caption="",
-                          n=len(views), data=pd.DataFrame(
-                              {"class": views, "model": "linear", "row": "ols"}))
-    inputs = StepInputs(earlier={"models": StepResult(artifacts=[scores])}, run_file={})
+    profile = ArtifactData(id=artifact_id_of(steps_explore.SEGMENTS_PROFILE, "value"),
+                           kind="test result", title="", caption="", n=len(views),
+                           data={"compared_models": {label: ["linear"] for label in views}})
+    tables = [ArtifactData(id=f"table:segments-value-{label}-linear", kind="table", title="",
+                           caption="", n=1, data=pd.DataFrame({"segment": ["overall"]}))
+              for label in views]
+    inputs = StepInputs(
+        earlier={"segments_and_leads": StepResult(artifacts=[profile, *tables])}, run_file={})
     links = report.links_of(inputs, [])
     shown = []
 
@@ -1122,6 +1126,29 @@ def test_segment_claim_routing_reads_citations_once_across_views(
         report_explore_segments._segment_evidence_html(links, "value", view, by_table)
     assert shown == [claims[index::len(views)] for index in range(len(views))]
     assert sum(claim.citations.reads for claim in claims) == len(claims)
+
+
+def test_the_segments_part_cites_only_the_segment_tables_its_step_wrote() -> None:
+    scores = ArtifactData(id="table:model-scores-value", kind="table", title="", caption="",
+                          n=2, data=pd.DataFrame(
+                              {"class": ["", ""], "row": ["ols", "tree"],
+                               "model": ["linear", "tree (with interactions)"]}))
+    written = artifact_id_of("table:segments", "value", "", "linear")
+    table = ArtifactData(id=written, kind="table", title="", caption="", n=10,
+                         data=pd.DataFrame({"segment": ["overall"], "large_miss_share": [0.1]}))
+    profile = ArtifactData(id=artifact_id_of(steps_explore.SEGMENTS_PROFILE, "value"),
+                           kind="test result", title="", caption="", n=10,
+                           data={"target": "value", "grouping": [],
+                                 "discovery_models": {"": "linear"},
+                                 "compared_models": {"": ["linear"]}})
+    inputs = StepInputs(earlier={"models": StepResult(artifacts=[scores]),
+                                 "segments_and_leads": StepResult(artifacts=[profile, table])},
+                        run_file={})
+    view = report_explore_shared._View(label="", whose="value", yes_no=False)
+    shown = report_explore_segments._segment_evidence_html(report.links_of(inputs, []), "value",
+                                                           view, {})
+    assert f'data-artifact="{written}"' in shown
+    assert "cite-missing" not in shown, "a model scored without a Segment table isn't cited"
 
 
 def test_a_tested_claims_figure_names_its_test_and_ledger_row_without_a_p_value(
