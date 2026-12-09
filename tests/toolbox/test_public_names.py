@@ -26,26 +26,30 @@ import toolbox_registry
 # Every Python file of the Toolbox, imported here so a file that doesn't import fails (guide.py
 # is imported by eda_helper itself, whose `guide` is the function).
 from eda_helper import (  # noqa: F401 - imported to show each one imports
-    artifacts, associations, augmentation, bayesian_network, cache, charts_distributions,
-    charts_findings, charts_models, checkpoints, clean_dataset, cleaning, cleaning_template,
-    collinearity, column_types, comparing, conformal, costs, dashboard, data_quality, drift,
-    effect_sizes, effects_models, encodings, error_costs, example, features, graph, graph_data,
-    graph_menu, graphical_models, group_features, halving, interactions, intervals, leads,
-    leakage, lineage, missing_data, model_cards, notebooks, notes, outliers, page, paths,
-    period_search, period_tests, predictions, read, records, reduction, refusals, report,
-    report_describe, report_effects, report_explore, report_explore_cards,
+    artifacts, associations, augmentation, bayesian_network, best_level, cache, capability,
+    charts_distributions, charts_experiment, charts_findings, charts_models, charts_place,
+    charts_quality, charts_time, charts_winner, checkpoints, clean_dataset, cleaning,
+    cleaning_template, collinearity, column_types, comparing, conformal, costs, dashboard,
+    data_quality, designs, drift, effect_sizes, effects_models, encodings, error_costs,
+    example, features, forecasting, graph, graph_data, graph_menu, graphical_models,
+    group_features, halving, interactions, intervals, leads, leakage, lineage, locations,
+    missing_data, model_cards, notebooks, notes, outliers, page, paths, period_search,
+    period_tests, predictions, read, records, reduction, refusals, report, report_describe,
+    report_effects, report_experiment, report_explore, report_explore_cards,
     report_explore_confirmation, report_explore_control_charts, report_explore_distributions,
     report_explore_drift, report_explore_features, report_explore_grid, report_explore_models,
     report_explore_opening, report_explore_pruning, report_explore_read,
-    report_explore_segments, report_explore_shared, report_periods, report_prepare, rules, run,
-    run_file, run_plan, run_summary, runtime_growth, search, segments, split, steps_describe,
-    steps_effects, steps_explore, steps_explore_confirmation, steps_explore_control_charts,
-    steps_explore_dataset, steps_explore_distributions, steps_explore_drift,
-    steps_explore_features, steps_explore_grid, steps_explore_interactions,
-    steps_explore_model_rows, steps_explore_models, steps_explore_pruning,
-    steps_explore_run_plan, steps_explore_segments, steps_periods, steps_prepare, streamed_fits,
-    study, suite_control_charts, suite_distributions, suite_models, suite_tests,
-    suite_transforms, text, understanding, units, wording, workflows)
+    report_explore_segments, report_explore_shared, report_forecast, report_periods,
+    report_prepare, rules, run, run_file, run_plan, run_summary, runtime_growth, search,
+    segments, segments_best_level, segments_detectable, segments_survival, split,
+    steps_describe, steps_effects, steps_experiment, steps_explore, steps_explore_confirmation,
+    steps_explore_control_charts, steps_explore_dataset, steps_explore_distributions,
+    steps_explore_drift, steps_explore_features, steps_explore_grid,
+    steps_explore_interactions, steps_explore_model_rows, steps_explore_models,
+    steps_explore_pruning, steps_explore_run_plan, steps_explore_segments, steps_forecast,
+    steps_periods, steps_prepare, streamed_fits, study, suite_control_charts,
+    suite_distributions, suite_models, suite_tests, suite_transforms, survival, text,
+    text_features, understanding, units, winner_checks, wording, workflows)
 from eda_helper.predictions import FittedModel
 from eda_helper.run import Run
 from eda_helper.study import Study
