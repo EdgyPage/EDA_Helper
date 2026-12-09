@@ -25,6 +25,11 @@ Segment:
   `difference_from_earlier_of` sets an estimate made again beside the earlier one: their
   difference and its interval, which says whether it is consistent with the earlier
   estimate: where that interval holds 0.
+- **A category exposure** has no contrast: its levels are each compared with the best level
+  in the direction the Objective names as better (`better_of`), or with the level with the
+  most rows where it names none, by `best_level.comparison_with_best` (Hsu's MCB), on the
+  Target less what the adjustment set explains in a least-squares fit beside the levels. A
+  yes/no Target is read there as a share, its differences in percentage points.
 - **The estimate is standardized** (the g-formula): the model's prediction for every row with
   the exposure set to the contrast's high end, less the same with it at the low end, the mean
   taken over the rows. For OLS, which holds no product of terms, that is the slope times the
@@ -59,6 +64,8 @@ import numpy as np
 import pandas as pd
 from scipy import special, stats
 
+from .best_level import (OTHER_LEVEL, SPREAD_NOTE_FOR_A_RATE, BestLevelComparison,
+                         comparison_with_best)
 from .cache import exact_quantiles
 from .text import TINY_NUMBER, number_text, p_value_text, percent_text
 from .effect_sizes import percentile_contrast
@@ -76,7 +83,7 @@ from .refusals import Refused, refuse
 
 from .streamed_fits import StreamedFit, design_chunks, glm_fit, ols_fit
 from .units import REACHED_THE_END
-from .wording import joined_as_list, graph_conditional_sentence
+from .wording import graph_conditional_sentence, joined_as_list, level_against_best_text
 
 # The percentiles a numeric exposure moves between, and how a claim names them.
 CONTRAST_PERCENTILES = [0.25, 0.75]
@@ -98,6 +105,9 @@ E_VALUE = "E-value"
 ROBUSTNESS_VALUE = "robustness value"
 # The units a yes/no Target's change is given in.
 YES_NO_UNITS = "percentage points"
+# The model column's name for a category exposure's levels each compared with the best level:
+# Hsu's multiple comparisons with the best.
+MCB = "MCB"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -131,7 +141,12 @@ class NodeEffect:
       `sentences`, the ones a Report shows after it; both empty where not estimated;
     - `reaches_target`: False where the graph draws no path from the exposure's Node to the
       Target, so the estimate is a check of the graph (it should stay near 0), not an effect;
-    - `why_not_estimated`: "" or the plain sentences saying why.
+    - `why_not_estimated`: "" or the plain sentences saying why;
+    - `comparison`: for a category exposure, each level against the best level
+      (`best_level.comparison_with_best`, on the Target with what the adjustment set explains
+      taken out), else None. Its `estimate` and `interval` are then those of the level
+      furthest from the one it is compared with, `contrast` names the two, `model` is MCB and
+      `p_value` is the comparison's one overall test of whether the levels differ at all.
     """
 
     graph: str
@@ -164,13 +179,15 @@ class NodeEffect:
     sentences: list[str] = field(default_factory=list)
     reaches_target: bool = True
     why_not_estimated: str = ""
+    comparison: BestLevelComparison | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class _Model:
     """One model's columns, on its complete rows only: the Target, the Predictors (the
     exposure first, then each column held fixed, a category as integer codes into its
-    `levels`), each row's day for clustered standard errors or None, and the contrast.
+    `levels`), each row's day for clustered standard errors or None, and the contrast (NaN
+    to NaN for a category exposure, whose levels are compared instead).
     `complete` marks, over the table's rows, the ones the model holds; `level` is the
     confidence level its intervals are at."""
 
@@ -222,8 +239,8 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
                     day_columns: dict[str, str], dropped_out_share: float,
                     segments: dict[str, np.ndarray], level: float,
                     earlier_contrasts: dict[tuple[str, str, str, str], tuple[float, float]]
-                    | None = None, units_of: dict[str, str] | None = None
-                    ) -> list[NodeEffect]:
+                    | None = None, units_of: dict[str, str] | None = None,
+                    better_of: dict[str, str] | None = None) -> list[NodeEffect]:
     """Every exposure's effect on each of `targets` under each of `graphs`, for every Unit and
     then each named Segment, in that order: Target, graph, Node, exposure, Segment.
 
@@ -246,22 +263,28 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
     - `units_of`, where given, maps a numeric Target to the units the Run file names for it,
       such as "days" (`run_file.target_units_of`), which its estimates are written in; a
       yes/no Target's are in percentage points whatever it says.
+    - `better_of`, where given, maps a Target to the direction that is better for it,
+      "higher" or "lower" (the Objective's `better`). A category exposure's levels are each
+      compared with the best level in that direction, or, for a Target it leaves out, with the
+      level with the most rows, and none is called best.
 
     For example, `node_effects_of(unit_table.table, [graph], targets=["delivery days"],
     day_columns={"staffing": "staffing: day read for pick"}, dropped_out_share=0.04,
     segments={"north": (unit_table.table["site"] == "north").to_numpy()}, level=0.95)`.
 
-    An effect that can't be estimated (a Node that can't be measured blocks it, a category
-    exposure, too few rows) is kept, its estimate NaN and its `why_not_estimated` saying why.
+    An effect that can't be estimated (a Node that can't be measured blocks it, too few
+    rows) is kept, its estimate NaN and its `why_not_estimated` saying why.
     Each Target's estimated effects are one family, adjusted by Benjamini-Hochberg."""
     _check_segments(table, segments)
     if earlier_contrasts is None:
         earlier_contrasts = {}
     if units_of is None:
         units_of = {}
+    if better_of is None:
+        better_of = {}
     effects = []
     for target in targets:
-        is_yes_no_target = _is_yes_no(_numbers_of(table, target, "Target"))
+        is_yes_no_target = _is_yes_no(_target_values_of(table, target))
         family = []
         for graph in graphs:
             check_causal_graph(graph)
@@ -270,7 +293,7 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
                     family += _exposure_effects_of(
                         table, graph, node, exposure, target=target,
                         is_yes_no_target=is_yes_no_target, units=units_of.get(target, ""),
-                        day_columns=day_columns,
+                        better=better_of.get(target), day_columns=day_columns,
                         dropped_out_share=dropped_out_share, segments=segments,
                         earlier_contrast=earlier_contrasts.get(
                             (graph.version, node.name, exposure, target)), level=level)
@@ -289,13 +312,15 @@ def _check_segments(table: pd.DataFrame, segments: dict[str, np.ndarray]) -> Non
 
 def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, exposure: str, *,
                          target: str, is_yes_no_target: bool, units: str,
-                         day_columns: dict[str, str],
+                         better: str | None, day_columns: dict[str, str],
                          dropped_out_share: float, segments: dict[str, np.ndarray],
                          earlier_contrast: tuple[float, float] | None,
                          level: float) -> list[NodeEffect]:
     """One exposure's effects on `target` under `graph`: for every Unit, then each Segment
     over the every-Unit contrast, which is `earlier_contrast` where given, each in the
-    Target's `units` where the Run file names them ("" where not), at confidence `level`."""
+    Target's `units` where the Run file names them ("" where not), at confidence `level`. A
+    category exposure's levels are compared with the best in the direction `better`, or with
+    the level with the most rows where it is None."""
     parts = [(EVERY_UNIT, table)] + [(name, table[np.asarray(rows, dtype=bool)])
                                      for name, rows in segments.items()]
     try:
@@ -317,7 +342,7 @@ def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, ex
             effect = _node_effect_of(rows, _held_within(adjustment, rows, name),
                                      graph=graph.version, target=target,
                                      is_yes_no_target=is_yes_no_target, units=units,
-                                     day_column=day_column,
+                                     better=better, day_column=day_column,
                                      dropped_out_share=dropped_out_share, segment=name,
                                      contrast=contrast,
                                      claim_wording=claim_wording, level=level)
@@ -413,18 +438,25 @@ def _p_value_sentence(effect: NodeEffect, family_size: int) -> str:
 # --- One effect -------------------------------------------------------------------------------
 
 def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: str,
-                    target: str, is_yes_no_target: bool, units: str, day_column: str | None,
-                    dropped_out_share: float, segment: str,
+                    target: str, is_yes_no_target: bool, units: str, better: str | None,
+                    day_column: str | None, dropped_out_share: float, segment: str,
                     contrast: tuple[float, float] | None,
                     claim_wording: _Wording, level: float) -> NodeEffect:
     """One exposure's effect on `target`, on the rows of `table`, holding fixed its
     `adjustment` set and, as a cross-check on the same rows, its minimal set. `contrast` is
     the every-Unit or earlier contrast, or None to find it here; `claim_wording` sets the
     claim's words; `units` are the Target's, as the Run file names them, or "" for none;
-    every interval is at confidence `level`."""
+    every interval is at confidence `level`. A category exposure's levels are each compared
+    with the best in the direction `better` instead (`_level_comparison_of`)."""
     exposure = adjustment.exposure_column
     model = _model_of(table, target, exposure, adjustment.columns, day_column, contrast,
                       level)
+    if exposure in model.levels:
+        return _level_comparison_of(model, adjustment, rows=len(table), graph=graph,
+                                    target=target, is_yes_no_target=is_yes_no_target,
+                                    units=units, better=better,
+                                    dropped_out_share=dropped_out_share, segment=segment,
+                                    claim_wording=claim_wording)
     found = _estimate_of(model, is_yes_no_target)
     minimal = found
     if adjustment.minimal_columns != adjustment.columns:
@@ -461,9 +493,12 @@ def _model_of(table: pd.DataFrame, target: str, exposure: str, held_fixed: list[
               level: float) -> _Model:
     """The model's columns on its complete rows, and the exposure's contrast: `contrast`, or,
     where None, the one found among those rows; its intervals at confidence `level`."""
-    target_values = _numbers_of(table, target, "Target")
-    predictors = {exposure: _numbers_of(table, exposure, "column to estimate")}
+    target_values = _target_values_of(table, target)
+    exposure_values, exposure_levels = _column_of(table, exposure)
+    predictors = {exposure: exposure_values}
     levels = {}
+    if exposure_levels is not None:
+        levels[exposure] = exposure_levels
     for column in held_fixed:
         values, column_levels = _column_of(table, column)
         predictors[column] = values
@@ -478,8 +513,10 @@ def _model_of(table: pd.DataFrame, target: str, exposure: str, held_fixed: list[
         complete &= days >= 0
         days = days[complete]
     exposure_values = predictors[exposure][complete]
-    is_yes_no_exposure = _is_yes_no(exposure_values)
-    if contrast is None:
+    is_yes_no_exposure = exposure not in levels and _is_yes_no(exposure_values)
+    if exposure in levels:
+        contrast = (math.nan, math.nan)
+    elif contrast is None:
         contrast = _contrast_of(exposure, exposure_values, is_yes_no_exposure)
     return _Model(target=target_values[complete],
                   predictors={name: values[complete] for name, values in predictors.items()},
@@ -495,16 +532,15 @@ def _column_named(table: pd.DataFrame, column: str) -> pd.Series:
     return table[column]
 
 
-def _numbers_of(table: pd.DataFrame, column: str, role: str) -> np.ndarray:
-    """A numeric or yes/no column as numbers, missing as NaN; refuses a category, which as
-    the Target or the column to estimate has no single change to estimate."""
-    values, levels = _column_of(table, column)
+def _target_values_of(table: pd.DataFrame, target: str) -> np.ndarray:
+    """A numeric or yes/no Target as numbers, missing as NaN; refuses a category, which as a
+    Target has no single change to estimate."""
+    values, levels = _column_of(table, target)
     if levels is not None:
-        refuse(f'"{column}", the {role}, is a category (its values are neither numbers nor '
+        refuse(f'"{target}", the Target, is a category (its values are neither numbers nor '
                "true/false), so it has no single change to estimate. Add to the Unit table a "
-               "yes/no column (true/false or 0/1) for each of its levels, list each among the "
-               "Node's exposures in the next version of the graph, and each is estimated "
-               "against every other level together.")
+               "yes/no column (true/false or 0/1) for the level that matters, and name it as "
+               "the Target instead.")
     return values
 
 
@@ -565,6 +601,167 @@ def _percentiles_text(percentiles: str, is_earlier_contrast: bool) -> str:
     if is_earlier_contrast:
         return f"{percentiles} {EARLIER_CONTRAST_TEXT}"
     return percentiles
+
+
+# --- A category exposure: each level against the best ---------------------------------------
+
+def _refuse_one_level(model: _Model, target: str) -> None:
+    """Refuse when the exposure takes one level, or `target` one value, on every Unit, so no
+    level can be compared with another."""
+    levels = model.levels[model.exposure]
+    if np.count_nonzero(np.bincount(model.predictors[model.exposure],
+                                    minlength=len(levels))) < 2:
+        refuse(f"{model.exposure} takes one value on every row here, so it has no levels to "
+               "compare.")
+    if np.ptp(model.target) == 0:
+        refuse(f"{target} takes one value on every Unit here, so no level of "
+               f"{model.exposure} can differ from another on it.")
+
+
+def _level_comparison_of(model: _Model, adjustment: AdjustmentSet, *, rows: int, graph: str,
+                         target: str, is_yes_no_target: bool, units: str, better: str | None,
+                         dropped_out_share: float, segment: str,
+                         claim_wording: _Wording) -> NodeEffect:
+    """A category exposure's effect on `target`, from `rows` Units: each level against the
+    best level in the direction `better` (or, with None, the level with the most rows), by
+    Hsu's MCB on the Target with what the adjustment set explains taken out, each level's own
+    part left in. A yes/no Target is read as a share, adjusted by least squares, and its
+    differences given in percentage points; its spread can't be read from its rows."""
+    codes = model.predictors[model.exposure]
+    levels = model.levels[model.exposure]
+    _refuse_one_level(model, target)
+    # The levels go as their integer codes beside their names, never as a row-long text array.
+    comparison = comparison_with_best(_adjusted_target_of(model),
+                                      pd.Categorical.from_codes(codes, categories=levels),
+                                      better=better, level=model.level)
+    scale = 1.0
+    if is_yes_no_target:
+        comparison = _rate_comparison_of(comparison)
+        units = YES_NO_UNITS
+        scale = 100.0
+    table = comparison.table
+    # Each level against the reference, its difference and interval in the Target's units.
+    compared = table[table["level"] != comparison.reference].copy()
+    compared[["difference", "low", "high"]] *= scale
+    named = compared[compared["level"] != OTHER_LEVEL]
+    if len(named) == 0:
+        named = compared
+    furthest = named["difference"].abs().idxmax()
+    effect = NodeEffect(
+        graph=graph, node=adjustment.exposure_node, exposure=model.exposure, target=target,
+        segment=segment, model=MCB,
+        contrast=(f"{model.exposure} {compared.at[furthest, 'level']} rather than "
+                  f"{model.exposure} {comparison.reference}"),
+        estimate=float(compared.at[furthest, "difference"]),
+        interval=(float(compared.at[furthest, "low"]), float(compared.at[furthest, "high"])),
+        units=units, p_value=comparison.overall_p, standard_error_kind="classical",
+        n=len(model.target), rows_left_out=rows - len(model.target),
+        adjustment=list(adjustment.columns),
+        minimal_adjustment=list(adjustment.minimal_columns),
+        reaches_target=claim_wording.reaches_target, comparison=comparison)
+    target_words = target
+    if is_yes_no_target:
+        target_words = f"the share of Units where {target} is yes"
+    # The claim names the level the estimate is, then the other levels in the table's order.
+    ordered = compared.loc[[furthest, *(i for i in compared.index if i != furthest)]]
+    clauses = [_level_clause_of(row, comparison, exposure=model.exposure, target=target_words,
+                                units=units, confidence=model.level)
+               for row in ordered.to_dict("records")]
+    claim, level_sentences = _level_claims_of(effect, clauses, target_words, claim_wording)
+    return replace(effect, claim=claim,
+                   sentences=(level_sentences
+                              + _comparison_sentences(effect, comparison, target_words)
+                              + _dropped_out_sentences(target, dropped_out_share)
+                              + adjustment.notes))
+
+
+def _adjusted_target_of(model: _Model) -> np.ndarray:
+    """The Target less what the columns held fixed explain, in a least-squares fit beside the
+    exposure's levels, with that part's mean added back, so each level's mean is its Target
+    with every column held fixed at its mean. The Target itself where nothing is held."""
+    if len(model.predictors) == 1:
+        return model.target
+    fit = ols_fit(model.target, model.predictors, standard_errors="classical",
+                  level=model.level, levels=model.levels)
+    held_from = len(model.levels[model.exposure])
+    held = np.concatenate([
+        chunk[:, held_from:] @ fit.coefficients[held_from:]
+        for chunk in design_chunks(model.target, model.predictors, levels=model.levels)])
+    return model.target - held + held.mean()
+
+
+def _rate_comparison_of(comparison: BestLevelComparison) -> BestLevelComparison:
+    """`comparison` of an adjusted yes/no Target, which reached it as numbers, with no
+    spread: a share's spread over its rows is fixed by the share, so it says why instead."""
+    table = comparison.table.assign(spread=math.nan, spread_low=math.nan,
+                                    spread_high=math.nan, adjusted_spread=math.nan,
+                                    tied_for_consistent=False, reading="")
+    return replace(comparison, table=table, most_consistent=None, mismatch=False,
+                   spread_note=SPREAD_NOTE_FOR_A_RATE)
+
+
+def _level_clause_of(row: dict[str, object], comparison: BestLevelComparison, *,
+                     exposure: str, target: str, units: str, confidence: float) -> str:
+    """The clause for one level of the comparison's `table` against its reference, its
+    difference and interval, already in the Target's `units`, written without their sign at
+    the confidence level `confidence`."""
+    difference = float(row["difference"])
+    interval = (float(row["low"]), float(row["high"]))
+    direction = "higher"
+    if difference < 0:
+        direction = "lower"
+        difference, interval = -difference, (-interval[1], -interval[0])
+    decimals = _decimals_for(interval)
+    amount = number_text(difference, decimals=decimals)
+    if units:
+        amount = f"{amount} {units}"
+    return level_against_best_text(
+        str(row["level"]), str(comparison.reference), exposure=exposure, target=target,
+        difference=amount, interval=(number_text(interval[0], decimals=decimals),
+                                     number_text(interval[1], decimals=decimals)),
+        direction=direction, level=confidence, is_best=comparison.best is not None)
+
+
+def _level_claims_of(effect: NodeEffect, clauses: list[str], target: str,
+                     claim_wording: _Wording) -> tuple[str, list[str]]:
+    """The claim, inside "If the drawn graph is right and complete, …", saying what is held
+    fixed and the first level (the estimate's) against the reference, and one such sentence
+    for each other level. Where the graph draws no path from the Node to the Target, the
+    claim says the Target would stay as it is, and the levels follow as a check of the graph."""
+    held_fixed = joined_as_list(effect.adjustment) if effect.adjustment else "nothing"
+    segment = ""
+    if effect.segment != EVERY_UNIT:
+        segment = f"among Units in the Segment {effect.segment}, "
+    if not claim_wording.reaches_target:
+        claim = (f"{segment}{effect.exposure} leaves {target} as it is, since {effect.graph} "
+                 f'draws no path from "{effect.node}" to the Target')
+        return graph_conditional_sentence(claim), [
+            f"As a check of that graph, with {held_fixed} held fixed, where each difference "
+            f"should stay near 0: {'; '.join(clauses)}."]
+    claim = f"{segment}with {held_fixed} held fixed, {clauses[0]}"
+    return (graph_conditional_sentence(claim),
+            [graph_conditional_sentence(clause) for clause in clauses[1:]])
+
+
+def _comparison_sentences(effect: NodeEffect, comparison: BestLevelComparison,
+                          target: str) -> list[str]:
+    """What the comparison's numbers are: its p-value one overall test, its intervals wide
+    enough to hold together; the levels tied for best; and its warnings."""
+    against = ("Hsu's comparison with the best (MCB)" if comparison.best is not None
+               else f"Dunnett's comparison with {effect.exposure} {comparison.reference}")
+    sentences = [f"The p-value is of one overall test, a one-way ANOVA on {target} with what "
+                 f"is held fixed taken out, of whether it differs across the levels of "
+                 f"{effect.exposure} at all, not of any one level's difference; each interval "
+                 f"is {against}, made wider so that all the intervals hold together, not just "
+                 "each one alone."]
+    tied = [str(level) for level in comparison.table.loc[comparison.table["tied_for_best"],
+                                                         "level"]
+            if level != comparison.best]
+    if tied:
+        sentences.append(f"{joined_as_list([f'{effect.exposure} {level}' for level in tied])} "
+                         f"could be the best {effect.exposure} too, since each one's interval "
+                         "reaches 0.")
+    return sentences + comparison.warnings
 
 
 # --- The fits ---------------------------------------------------------------------------------

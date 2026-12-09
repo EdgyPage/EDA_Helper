@@ -66,6 +66,18 @@ class Finished:
 def name_the_run(content: dict[str, object]) -> None:
     """Ticket 43's Objective, inputs and options, with this file's third graph."""
     effects_study.name_the_run(content)
+    _with_this_file_s_graphs_and_units(content)
+
+
+def name_the_sites_run(content: dict[str, object]) -> None:
+    """The run with the site an exposure and lower delivery days better, with this file's
+    third graph."""
+    effects_study.name_the_sites_run(content)
+    _with_this_file_s_graphs_and_units(content)
+
+
+def _with_this_file_s_graphs_and_units(content: dict[str, object]) -> None:
+    """This file's three graphs, and the units delivery_days names."""
     content["inputs"]["causal_graphs"] = list(GRAPHS)
     # delivery_days names its units; late, a yes/no Target, is in percentage points.
     for target in content["objective"]["targets"]:
@@ -86,10 +98,23 @@ def finished_at_99(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Finishe
     yield from finished_run(tmp_path_factory.mktemp("effects-report-99"), 0.99)
 
 
-def finished_run(base: Path, confidence: float) -> Iterator[Finished]:
+@pytest.fixture(scope="module")
+def finished_with_sites(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Finished]:
+    """The effects run over the Study whose sites carry planted shifts, the site an exposure
+    and lower delivery days better."""
+    yield from finished_run(tmp_path_factory.mktemp("effects-report-sites"), 0.95, sites=True)
+
+
+def finished_run(base: Path, confidence: float, sites: bool = False) -> Iterator[Finished]:
     """One effects run in `base` over the Study with its three graphs, at the confidence level
-    `confidence`: its Report and the inputs the Report was built from."""
-    folder = effects_study.make_study(base / "study")
+    `confidence`: its Report and the inputs the Report was built from. With `sites`, the
+    Study's sites carry planted shifts and the run reads the site as an exposure."""
+    if sites:
+        folder = effects_study.make_sites_study(base / "study")
+        named = name_the_sites_run
+    else:
+        folder = effects_study.make_study(base / "study")
+        named = name_the_run
     nodes = effects_study.nodes_of()
     nodes.insert(1, Node(name="weather", can_be_measured=False))
     edges = [("staffing", "orders"), ("staffing", "deliveries"), ("weather", "orders"),
@@ -103,14 +128,14 @@ def finished_run(base: Path, confidence: float) -> Iterator[Finished]:
         given.append(inputs)
         return report_effects.effects_report(inputs)
 
-    with pytest.MonkeyPatch.context() as patch:
+    with pytest.MonkeyPatch.context() as patch, effects_study.better_allowed():
         patch.setattr(GUIDE_MODULE, "PAGE", guide_page)
         patch.setattr(report, "PAGE", guide_page)
         patch.setitem(workflows.WORKFLOWS, "effects",
                       dataclasses.replace(workflows.EFFECTS, report=report_keeping_its_inputs))
         effects_run = eh.open_study(folder).new_run("effects", "delivery")
         run_folder = folder / "run-effects-delivery-1"
-        effects_study.edit_run_file(run_folder, name_the_run)
+        effects_study.edit_run_file(run_folder, named)
 
         def set_the_level(content: dict[str, object]) -> None:
             content["objective"]["confidence"] = confidence
@@ -335,6 +360,23 @@ def test_each_named_segment_has_its_estimate_adjusted_with_the_rest(finished: Fi
     family = sum(entry.target == "delivery_days" and entry.adjusted_p_value is not None
                  for entry in entries)
     assert f"after Benjamini-Hochberg over {number_text(family)} tests" in shown_text(segments)
+
+
+def test_a_site_exposure_shows_each_site_against_the_best_under_the_conditional(
+        finished_with_sites: Finished) -> None:
+    section = shown_text(section_of(finished_with_sites.text,
+                                    report.target_anchor_of("delivery_days")))
+
+    assert "site east, the best site" in section
+    for site in ("north", "south"):
+        assert f"site {site}" in section
+    assert "No estimate for site" not in section
+
+
+def test_the_site_exposure_s_words_pass_the_report_s_checks(
+        finished_with_sites: Finished) -> None:
+    report_file = finished_with_sites.run_folder / run.REPORT_FILE
+    assert report_checks.problems_in_report(report_file, is_effects=True) == []
 
 
 def test_effects_that_could_not_be_estimated_say_why(finished: Finished) -> None:

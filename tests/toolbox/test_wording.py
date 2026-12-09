@@ -314,6 +314,54 @@ def test_a_found_edge_may_affect_or_share_something_unmeasured() -> None:
         "set of other Nodes held fixed).")
 
 
+# --- A level against the best level -----------------------------------------------------------
+
+def _against_the_best(**changed: object) -> str:
+    """The clause for site north against site east, the best site, with `changed` slots."""
+    slots: dict[str, object] = {
+        "exposure": "site", "target": "delivery days", "difference": "1.2 days",
+        "interval": ("0.9", "1.5"), "direction": "higher", "level": 0.95}
+    slots.update(changed)
+    return wording.level_against_best_text("north", "east", **slots)
+
+
+def test_a_level_against_the_best_names_both_levels_its_difference_and_interval() -> None:
+    text = _against_the_best()
+
+    assert "delivery days" in text
+    assert "site north" in text
+    assert "site east, the best site" in text
+    assert "1.2 days higher" in text
+    assert f"{wording.level_words(0.95, 'CI')} 0.9 to 1.5" in text
+    assert not text.endswith(".")
+
+
+def test_a_level_against_the_best_says_lower_and_the_run_s_level() -> None:
+    text = _against_the_best(direction="lower", level=0.99)
+
+    assert "1.2 days lower" in text
+    assert wording.level_words(0.99, "CI") in text
+
+
+def test_with_no_direction_that_is_better_no_level_is_called_best() -> None:
+    text = _against_the_best(is_best=False)
+
+    assert "best" not in text
+    assert "site east, the site with the most rows" in text
+
+
+def test_a_level_against_the_best_reads_inside_the_drawn_graph_conditional() -> None:
+    sentence = wording.graph_conditional_sentence(_against_the_best())
+
+    assert sentence.startswith(f"{wording.GRAPH_CONDITIONAL}, ")
+    assert wording.banned_phrases_in(sentence, is_effects=True, inside_conditional=False) == []
+
+
+def test_a_direction_that_is_neither_higher_nor_lower_is_refused() -> None:
+    with pytest.raises(ValueError, match="higher"):
+        _against_the_best(direction="later")
+
+
 def _every_fixed_sentence() -> list[str]:
     """Each fixed sentence, filled with plain slot values."""
     every_row = Sample(rows=np.arange(10), population=10, size=10, method="every row", seed=1)
@@ -336,6 +384,9 @@ def _every_fixed_sentence() -> list[str]:
         wording.sample_size_text(every_row),
         wording.not_contradicted_sentence("causal-graph-2", 3),
         wording.found_edge_sentence("a", "b", "0.05", ("0.04", "0.06")),
+        wording.level_against_best_text("north", "east", exposure="site",
+                                        target="delivery days", difference="1.2 days",
+                                        interval=("0.9", "1.5"), direction="higher"),
     ]
 
 
