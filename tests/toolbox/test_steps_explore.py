@@ -2001,6 +2001,37 @@ def test_accept_all_saves_and_replays_a_fitted_interaction(tmp_path: Path) -> No
     assert set(after["decisions"]) == {entry["id"] for entry in after["proposals"]}
 
 
+def test_accepting_features_and_interactions_together_screens_no_new_pair(
+        tmp_path: Path) -> None:
+    # The screen reads the offered Predictors, so the features and interactions accepted at
+    # the models stop can't make new interaction Proposals and a second models stop.
+    folder = tmp_path / "study"
+    eh.new_study(folder)
+    interaction_study(folder)
+    run = new_explore_run(folder, {"value": ["staff", "site"]}, grouping=["site"],
+                          units={"value": "dollars"})
+
+    def configure(content: dict[str, object]) -> None:
+        content["suite"]["only"] = ["ols"]
+        content["suite"]["interactions"] = 5
+
+    edit_run_file(run._folder, configure)
+    with fewer_resamples():
+        printed = go_to_the_end(run, decide_warned)
+    content = read_content(run._folder)
+    decided = [name for name, decision in content["decisions"].items()
+               if decision["answer"] == "accept"]
+    assert any(name.startswith("feature:value:") for name in decided)
+    accepted = {name for name in decided if name.startswith("interaction:")}
+    assert accepted
+    models_stops = [line for text in printed for line in text.splitlines()
+                    if line.startswith("Step 7 of 9") and "waits here" in line]
+    assert len(models_stops) == 1
+    proposed = {item["id"] for item in content["proposals"]
+                if item["id"].startswith("interaction:")}
+    assert proposed == accepted
+
+
 def test_two_targets_accept_the_same_interaction_with_a_median_fill(tmp_path: Path) -> None:
     run = _fitted_interaction_run(tmp_path / "study", two_targets=True, with_fill=True)
     content = read_content(run._folder)
