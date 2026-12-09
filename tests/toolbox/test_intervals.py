@@ -512,3 +512,120 @@ def test_a_unit_resampled_interval_s_memory_stays_flat_as_its_resamples_grow(
     values = rng.lognormal(2, 0.8, 20_000)
     scaling.check_peak_flat(_unit_interval_job_at(units, values, monkeypatch),
                             (5_000, 10_000))
+
+
+# --- The detectable difference ----------------------------------------------------------------
+# A claim's detectable difference is read from its own interval: the half-width over the
+# interval's z is its standard error, and the difference found 80% of the time in a two-sided
+# test at the level the claim is judged at is that error times (z of that level + z of 80%),
+# 2.80 at 5%, so half-width x 2.80 / 1.96 for a 95% interval judged at 5%.
+
+def test_the_detectable_difference_is_the_half_width_times_2_80_over_1_96() -> None:
+    assert intervals.detectable_difference_of(1.0) == pytest.approx(2.80 / 1.96, rel=1e-3)
+    assert intervals.detectable_difference_of(0.42) == pytest.approx(0.42 * 2.80 / 1.96,
+                                                                     rel=1e-3)
+
+
+def test_the_detectable_difference_is_figured_at_the_level_the_claim_is_judged_at() -> None:
+    # A declared hypothesis is judged at Holm's level, here the first of three at 5% / 3:
+    # the bar is higher, so a larger difference is needed to be found 80% of the time.
+    holm = 0.05 / 3
+    expected = (stats.norm.ppf(1 - holm / 2) + stats.norm.ppf(0.80)) / stats.norm.ppf(0.975)
+    assert intervals.detectable_difference_of(1.0, judged_at=holm) == pytest.approx(expected)
+    assert expected > 2.80 / 1.96
+
+
+def test_the_detectable_difference_reads_an_interval_made_at_the_run_s_level() -> None:
+    # A 99% interval's half-width is 2.576 standard errors, and its claim is judged at 1%.
+    expected = (stats.norm.ppf(0.995) + stats.norm.ppf(0.80)) / stats.norm.ppf(0.995)
+    assert intervals.detectable_difference_of(1.0, level=0.99) == pytest.approx(expected)
+
+
+def _two_group_draws(rng: np.random.Generator, difference: float, draws: int,
+                     rows: int) -> tuple[np.ndarray, np.ndarray]:
+    """`draws` pairs of groups of `rows` each, standard deviation 1, the second's mean
+    `difference` above the first's, one draw to a row of each array."""
+    return (rng.normal(0.0, 1.0, (draws, rows)), rng.normal(difference, 1.0, (draws, rows)))
+
+
+def _share_found(first: np.ndarray, second: np.ndarray, judged_at: float) -> float:
+    """The share of draws whose Welch's t test finds a difference at `judged_at`."""
+    p_values = stats.ttest_ind(second, first, axis=1, equal_var=False).pvalue
+    return float(np.mean(p_values < judged_at))
+
+
+@pytest.mark.parametrize("judged_at", [0.05, 0.05 / 3])
+def test_about_80_percent_of_draws_find_a_true_difference_set_to_the_detectable_one(
+        judged_at: float) -> None:
+    # The detectable difference is read from one draw's own 95% Welch interval, as a Report
+    # reads it from its claim's, then 2,000 fresh draws with that true difference are tested.
+    rng = np.random.default_rng(36)
+    rows = 1_000
+    first, second = _two_group_draws(rng, 0.0, 1, rows)
+    pilot = stats.ttest_ind(second[0], first[0], equal_var=False).confidence_interval(0.95)
+    half_width = (pilot.high - pilot.low) / 2
+    detectable = intervals.detectable_difference_of(half_width, judged_at=judged_at)
+    first, second = _two_group_draws(rng, detectable, 2_000, rows)
+    assert _share_found(first, second, judged_at) == pytest.approx(0.80, abs=0.04)
+
+
+# --- A stated smallest difference: power and TOST ---------------------------------------------
+
+def test_the_power_to_find_the_detectable_difference_is_80_percent() -> None:
+    detectable = intervals.detectable_difference_of(0.3)
+    assert intervals.power_to_find(detectable, 0.3) == pytest.approx(0.80, abs=1e-3)
+    holm = intervals.detectable_difference_of(0.3, judged_at=0.01)
+    assert intervals.power_to_find(holm, 0.3, judged_at=0.01) == pytest.approx(0.80, abs=1e-3)
+
+
+def test_the_power_to_find_a_difference_grows_with_it_and_is_the_bar_at_none() -> None:
+    powers = [intervals.power_to_find(difference, 0.3) for difference in (0.0, 0.1, 0.2, 0.4)]
+    assert powers[0] == pytest.approx(0.05, abs=1e-6)
+    assert powers == sorted(powers)
+    assert intervals.power_to_find(-0.2, 0.3) == pytest.approx(powers[2])
+
+
+def test_the_power_to_find_a_stated_difference_matches_simulated_draws() -> None:
+    rng = np.random.default_rng(37)
+    rows, stated = 400, 0.15
+    half_width = stats.norm.ppf(0.975) * np.sqrt(2 / rows)
+    first, second = _two_group_draws(rng, stated, 2_000, rows)
+    assert _share_found(first, second, 0.05) == pytest.approx(
+        intervals.power_to_find(stated, half_width), abs=0.04)
+
+
+@pytest.mark.parametrize(("interval", "alike"), [
+    ((-0.3, 0.4), True), ((-0.49, 0.49), True), ((-0.6, 0.2), False), ((0.1, 0.7), False),
+    ((-0.5, 0.3), False), ((-0.7, 0.7), False)])
+def test_an_interval_is_alike_only_when_it_sits_wholly_inside_the_stated_difference(
+        interval: tuple[float, float], alike: bool) -> None:
+    assert intervals.is_alike(interval, 0.5) is alike
+
+
+def test_two_means_are_alike_only_when_their_90_percent_interval_sits_inside() -> None:
+    # TOST at 5% (statsmodels' ttost_ind, Welch's t) says alike exactly when the 90% Welch
+    # interval of the difference lies inside plus or minus the stated difference.
+    rng = np.random.default_rng(38)
+    stated = 0.25
+    verdicts = []
+    for draw in range(300):
+        rows = int(rng.integers(30, 400))
+        first = rng.normal(0.0, 1.0, rows)
+        second = rng.normal(rng.uniform(-0.3, 0.3), rng.uniform(0.5, 1.5), rows + draw % 7)
+        welch = stats.ttest_ind(first, second, equal_var=False).confidence_interval(0.90)
+        inside = bool(-stated < welch.low and welch.high < stated)
+        assert intervals.means_are_alike(first, second, stated) is inside, draw
+        verdicts.append(inside)
+    assert any(verdicts) and not all(verdicts)
+
+
+def test_two_means_far_apart_are_never_alike() -> None:
+    rng = np.random.default_rng(39)
+    first, second = rng.normal(0.0, 1.0, 5_000), rng.normal(1.0, 1.0, 5_000)
+    assert intervals.means_are_alike(first, second, 0.25) is False
+
+
+def test_no_observed_power_is_offered() -> None:
+    # Observed power only restates the p-value (Hoenig and Heisey 2001): power is given only
+    # for a difference the person stated before the run.
+    assert not [name for name in vars(intervals) if "observed" in name.lower()]

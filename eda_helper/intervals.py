@@ -16,8 +16,15 @@ are; `unit_resampled_intervals_of` measures the same Unit resamples a batch at a
 weights, its memory held to `WEIGHT_CELLS`, and `estimates_with_unit_intervals_of` gives
 several statistics their estimates and intervals from one set of those resamples.
 `weighted_quantiles_of` gives a quantile with each row weighted, such as by the Split's stratum
-weights, and `resampled_quantiles_of` the same in each Unit resample. Each method's Statistics
-guide entry names its sources.
+weights, and `resampled_quantiles_of` the same in each Unit resample.
+
+A claim not detected says how large a difference its rows would have found: its detectable
+difference (`detectable_difference_of`), read from its own interval at the level the claim is
+judged at. With a smallest difference the person stated before the run, `power_to_find` gives
+each test's chance of finding it, and TOST (`means_are_alike` for two means, `is_alike` for
+any other 90% interval) is the only way a Report says groups are alike. No observed power is
+given: power worked out at the estimate only restates the p-value (Hoenig and Heisey 2001).
+Each method's Statistics guide entry names its sources.
 """
 
 from __future__ import annotations
@@ -29,9 +36,11 @@ from functools import cache
 import numpy as np
 from scipy import stats
 from statsmodels.stats.multitest import multipletests
+from statsmodels.stats.weightstats import ttost_ind
 
 from .refusals import refuse
 from .text import number_text, percent_text
+from .wording import DETECTABLE_POWER
 
 # How many resamples a bootstrap draws, which the Report states with the seed: enough that
 # each end of the interval rests on at least 25 resamples, so the count follows the level.
@@ -490,3 +499,72 @@ def _adjusted(p_values: list[float], method: str) -> list[float]:
     if not p_values:
         return []
     return [float(p_value) for p_value in multipletests(p_values, method=method)[1]]
+
+
+def detectable_difference_of(half_width: float, *, level: float = 0.95,
+                             judged_at: float | None = None) -> float:
+    """The difference, in the claim's own units, that a two-sided test of it finds
+    `DETECTABLE_POWER` (80%) of the time, read from the `half_width` of its interval at
+    confidence `level`: that half-width over the level's z is the claim's standard error,
+    times (the two-sided z of `judged_at`, z(1 - judged_at / 2), plus the z of 80%). The
+    claim is judged at 1 minus `level` unless `judged_at` says otherwise, such as Holm's
+    level for a declared hypothesis, so a 95% interval judged at 5% gives
+    half-width x 2.80 / 1.96."""
+    reach = _two_sided_reach_of(level, judged_at) + float(stats.norm.ppf(DETECTABLE_POWER))
+    return _standard_error_of(half_width, level) * reach
+
+
+def power_to_find(difference: float, half_width: float, *, level: float = 0.95,
+                  judged_at: float | None = None) -> float:
+    """The chance a two-sided test of a claim finds a true `difference` of either sign, read
+    from the `half_width` of its interval at confidence `level` and judged at `judged_at` (1
+    minus `level` unless given). As checks on it: at a true difference of 0 the power is
+    `judged_at` itself, and at the detectable difference it is 80%. Given only for a
+    difference the person stated, never for the estimate."""
+    reach = _two_sided_reach_of(level, judged_at)
+    shift = abs(difference) / _standard_error_of(half_width, level)
+    return float(stats.norm.sf(reach - shift) + stats.norm.cdf(-reach - shift))
+
+
+def _standard_error_of(half_width: float, level: float) -> float:
+    """The standard error behind an interval's `half_width` at confidence `level`."""
+    return half_width / normal_reach_of(level)
+
+
+def _two_sided_reach_of(level: float, judged_at: float | None) -> float:
+    """The z a two-sided test judged at `judged_at` (1 minus `level` unless given) must
+    pass."""
+    bar = significance_level_of(level) if judged_at is None else judged_at
+    return float(stats.norm.isf(bar / 2))
+
+
+def is_alike(interval: tuple[float, float], smallest_difference: float) -> bool:
+    """Whether a difference's 90% `interval` sits wholly inside plus or minus the stated
+    `smallest_difference`, the two one-sided tests (TOST) at 5% read from the interval: the
+    only way a Report says groups are alike. The interval must be made at 90% (1 minus twice
+    the 5%), not the Report's 95% CI, which would make the test stricter; this function can't
+    tell which level it was given."""
+    _check_smallest_difference(smallest_difference)
+    low, high = interval
+    return bool(-smallest_difference < low and high < smallest_difference)
+
+
+def means_are_alike(first: np.ndarray, second: np.ndarray, smallest_difference: float, *,
+                    judged_at: float = 0.05) -> bool:
+    """Whether two groups' means are alike: statsmodels' two one-sided Welch's t tests
+    (`ttost_ind`) find their difference inside plus or minus the stated
+    `smallest_difference` at `judged_at`, the same as the difference's Welch interval at 1
+    minus twice `judged_at` (90% at 5%) sitting inside it."""
+    _check_smallest_difference(smallest_difference)
+    p_value = ttost_ind(first, second, -smallest_difference, smallest_difference,
+                        usevar="unequal")[0]
+    return bool(p_value < judged_at)
+
+
+def _check_smallest_difference(smallest_difference: float) -> None:
+    """Refuse a stated smallest difference that isn't a positive number."""
+    if not (math.isfinite(smallest_difference) and smallest_difference > 0):
+        refuse(f"The smallest difference that matters must be above 0, and "
+               f"{number_text(smallest_difference)} isn't, so no groups can be called "
+               "alike. State it in the Target's units, such as 0.5 for half a day when the "
+               "Target is in days.")
