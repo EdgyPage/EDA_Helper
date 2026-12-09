@@ -158,7 +158,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | One missingness finding as a sentence | `missing_data.missing_difference_sentence` (28, 31) |
 | The latest finished run of a Workflow | `run_plan._latest_finished_run` (30) |
 | The best of each family from the latest finished Explore run, by Target | `run_plan.best_of_latest_run` (30) |
-| The models a Run file's suite.only chooses, by Target | `steps_explore._chosen_models_of` (30) |
+| The models a Run file's suite.only chooses, by Target | `steps_explore_models._chosen_models_of` (30) |
 | The models the Toolbox offers for a set of Target types | `run_plan.models_offered_for` (30) |
 | A model's missing values filled, worked out on Training | `missing_data.fitted_fill` (35) |
 | A fill's indicator column name | `missing_data.indicator_name` (35) |
