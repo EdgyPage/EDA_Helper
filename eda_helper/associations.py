@@ -282,7 +282,10 @@ def _unmeasurable_association(first: pd.Series, second: pd.Series, measure: str,
 
 
 def _fisher_z_interval(estimate: float, margin: float) -> tuple[float, float]:
-    """A correlation's interval: `margin` either side of its Fisher's z, turned back."""
+    """A correlation's interval: `margin` either side of its Fisher's z, turned back; a
+    perfect correlation's is the one point, as its z is infinite."""
+    if abs(estimate) == 1:
+        return (estimate, estimate)
     centre = math.atanh(estimate)
     return (math.tanh(centre - margin), math.tanh(centre + margin))
 
