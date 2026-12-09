@@ -43,8 +43,8 @@ any item is open.
 - [x] D27 | 2605e3f | copilot | `copilot/02-writing-a-run-file.md` R8 and R10 direct all `combinations` to Prepare. The Run file now accepts `slope by level`, `deviation from group` and `combined` and warns that Prepare skips them and Explore takes them. Distinguish the Prepare combinations from the Training combinations in both rules. - closed by dbd4baf
 - [x] D28 | 36be8c4 | standing-docs | `docs/main-readme.md` line 601 promises how long the run should take. Where the Run plan names projected work, its time estimate covers counted operations only, and a zero total has no time estimate. State those limits here and in `CONTEXT.md`'s Run plan entry. - closed by dbd4baf
 - [x] D29 | 9278e99 | copilot | `copilot/05-reading-a-report.md` lines 30 and 119–124 teach the old tested Summary format. A tested claim now uses `interval` in place of `CI`, ends its parenthesis with n and the p-values that apply, and links to the Test ledger row. Update the section description and the tested-claim example to follow that wording and quote the Report's p-values where relevant. - closed by dbd4baf
-- [x] D30 | 51b9031 | standing-docs | `docs/agents/standards.md` line 161 names `steps_explore._chosen_models_of`; the split moved it to `steps_explore_models._chosen_models_of`. Change the module name.
-- [ ] D31 | 8d8026d | glossary | "process capability" (Cpk/Pp, `capability.capability_of`, `docs/guide/process-capability.md`) and "detectable difference" (2a5a3e7: `intervals`, `wording`, `docs/guide/detectable-difference.md`) are new domain words that `CONTEXT.md` has no entry for. Define both, or settle which ticket writes them (the 0.4 map reserves `CONTEXT.md` to ticket 02).
+- [x] D30 | 51b9031 | standing-docs | `docs/agents/standards.md` line 161 names `steps_explore._chosen_models_of`; the split moved it to `steps_explore_models._chosen_models_of`. Change the module name. - fixed by 9141c18
+- [x] D31 | 8d8026d | glossary | "process capability" (Cpk/Pp, `capability.capability_of`, `docs/guide/process-capability.md`) and "detectable difference" (2a5a3e7: `intervals`, `wording`, `docs/guide/detectable-difference.md`) are new domain words that `CONTEXT.md` has no entry for. Define both, or settle which ticket writes them (the 0.4 map reserves `CONTEXT.md` to ticket 02). - closed by 9141c18 (No-drift)
 
 ## Reviewed commits
 
@@ -414,3 +414,4 @@ any item is open.
 - ba2e32c: clean
 - f4b4150: clean
 - bffb8b9: clean
+- 9141c18: clean

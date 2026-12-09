@@ -100,6 +100,11 @@ verification and of `AGENTS.md`'s default checks.
   1. 0.3's release check (`v03b-48`). The 0.4 explore split proves the Example Report unchanged
      against this green tree.
   2. After 0.4's stage 3 (the contract, the Run file's keys and the first modules).
+     Run 2026-12-09 at 4919421: 25 failures, fixed on `fix/checkpoint-2` (merged as bffb8b9):
+     the not-yet-built experiment and forecast Workflows broke the runtime profile and the
+     cost tests (`workflows.BUILT_WORKFLOWS`), effects linked a guide entry 35 hasn't built,
+     and four stale tests; the threshold-cost timing was a flake under load. The failing files
+     and `tests/repo` reran at 2,965 passed. The Report bound was raised to 8 MB (f4b4150).
   3. After 0.4's stage 6 (most of the wiring).
   4. 0.4's release check (35), with the simulated Copilot rounds.
 - Record each checkpoint's commit and results in this map, as 0.3's stage checks were recorded.
