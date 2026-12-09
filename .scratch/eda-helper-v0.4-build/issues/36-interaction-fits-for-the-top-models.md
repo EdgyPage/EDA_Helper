@@ -52,3 +52,10 @@ The user's 2026-12-09 decision in the 0.4 build session.
   that check the setting itself (1, a middle value, and past the model count). No other
   assertion changes; a test that read every model's interaction fit moves to the setting's own
   tests. Built first in wave 2, as soon as 03 and 38 merge.
+- 2026-12-09, maintainer: the full example's Report is 5,698,015 bytes against the 5 MB bound
+  (`test_the_example_report_is_under_5_mb`): the 12 kept interaction models each add a card, a
+  Segment table with its ledger rows, found-Segment tests and graphs (~0.9-1 MB together). The
+  estimate is ~5.4 MB at the default 3 and ~5.2 MB at 1. Re-run that test here; if it still
+  fails, measure which per-model parts to thin (section sizes in the fix's report:
+  report section sizes, order_value's models 0.8 MB, cards 0.53 MB, Test ledger 1.15 MB), and
+  bring the user the choice before raising the bound.
