@@ -21,10 +21,12 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
 import report_checks
+import scaling
 import eda_helper as eh
 from eda_helper import comparing, report, run_file, workflows
 from eda_helper.artifacts import artifact_id_of, write_artifact
@@ -32,6 +34,8 @@ from eda_helper.paths import PACKET_FOLDER
 from eda_helper.records import ArtifactData, RunSummaryRow, StepInputs, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run_summary import run_summary_artifact
+from eda_helper.segments import error_measures_of
+from eda_helper.split import CONFIRMATION, TRAINING, VALIDATION
 from eda_helper.text import number_text
 from eda_helper.workflows import Step, Workflow
 
@@ -130,17 +134,17 @@ def edit_run_file(run_folder: Path, change: Callable[[dict[str, object]], None])
 
 
 def started_explore_run(study_folder: Path, targets: list[dict[str, object]], *,
-                        confidence: float = 0.95, compare_with: str | None = None
-                        ) -> eh.run.Run:
+                        confidence: float = 0.95, compare_with: str | None = None,
+                        clean_dataset: str = "clean-orders-1") -> eh.run.Run:
     """A new explore run "look" of the Study, its Objective naming `targets` at the confidence
-    level `confidence`, reading a Clean dataset the Study doesn't hold, and comparing with
-    `compare_with`."""
+    level `confidence`, reading `clean_dataset`, a Clean dataset the Study doesn't hold, and
+    comparing with `compare_with`."""
     run = quietly(lambda: eh.open_study(study_folder).new_run("explore", "look"))
 
     def write(content: dict[str, object]) -> None:
         content["objective"].update(question="What relates to revenue?", targets=targets,
                                     confidence=confidence)
-        content["inputs"]["clean_datasets"] = ["clean-orders-1"]
+        content["inputs"]["clean_datasets"] = [clean_dataset]
         content["compare_with"] = compare_with
 
     edit_run_file(run._folder, write)
@@ -373,3 +377,203 @@ def test_two_runs_of_the_example_give_the_section_read_from_their_data_packets(
         shutil.rmtree(item)
     assert comparing.compared_with_html(folder, second._folder.name, first._folder.name) == body
     assert shown(body) in shown(section)
+
+
+# --- The paired difference -------------------------------------------------------------------
+#
+# When two runs read the same Clean dataset and the same Split, the runner has both runs' saved
+# models predict the same Validation rows and hands `comparing` the numbers: each row's actual
+# value and Unit, and each compared model's predictions in each run. `comparing` measures each
+# error measure's difference, newer less earlier, on the same Unit resamples.
+
+PAIRED_ROWS = 2_001
+PAIRED_UNITS = 400
+PAIRED_LEVEL = 0.95
+PAIRED_SEED = 7
+
+
+def paired_rows(seed: int = 3, *, newer_shift: float = -0.4,
+                rows: int = PAIRED_ROWS
+                ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """A Target's Validation rows as both runs' models predict them: (actual, units, the earlier
+    run's predictions, the newer run's), each row's miss mostly shared by the two runs, so the
+    two runs' misses rise and fall together, and the newer run's misses `newer_shift` larger in
+    size (smaller where below 0)."""
+    rng = np.random.default_rng(seed)
+    units = rng.integers(0, PAIRED_UNITS, rows)
+    actual = rng.normal(10.0, 3.0, rows) + rng.normal(0.0, 2.0, PAIRED_UNITS)[units]
+    shared_miss = np.abs(rng.normal(0.0, 2.0, rows)) + 1.0
+    earlier_miss = shared_miss + rng.normal(0.0, 0.05, rows)
+    newer_miss = shared_miss + newer_shift + rng.normal(0.0, 0.05, rows)
+    sign = np.where(rng.random(rows) < 0.5, -1.0, 1.0)
+    return actual, units, actual + sign * earlier_miss, actual + sign * newer_miss
+
+
+def paired_target(models: int = 1, *, newer_shift: float = -0.4,
+                  rows: int = PAIRED_ROWS) -> comparing.PairedTarget:
+    """The numbers the runner hands `comparing` for the Target "days": `models` models present
+    in both runs under one name, "gradient boosting" first, on the same Validation rows."""
+    actual, units, earlier, newer = paired_rows(newer_shift=newer_shift, rows=rows)
+    names = ["gradient boosting", *[f"model {index}" for index in range(1, models)]]
+    return comparing.PairedTarget(
+        target="days", actual=actual, units=units,
+        models=[comparing.PairedModel(earlier=name, newer=name, earlier_predicted=earlier,
+                                      newer_predicted=newer) for name in names])
+
+
+def median_line(differences: pd.DataFrame, model: str = "gradient boosting") -> pd.Series:
+    """The paired difference of the median miss for `model`."""
+    found = differences[(differences["newer"] == model)
+                        & (differences["measure"] == "median_error")]
+    assert len(found) == 1, differences
+    return found.iloc[0]
+
+
+def test_the_paired_difference_is_newer_less_earlier_for_each_error_measure() -> None:
+    paired = paired_target()
+    differences = comparing.paired_differences_of(paired, level=PAIRED_LEVEL, seed=PAIRED_SEED)
+    assert {"median_error", "p90_error"} <= set(differences["measure"])
+    assert set(differences["rows"]) == {PAIRED_ROWS}
+    (model,) = paired.models
+    earlier = error_measures_of(paired.actual, model.earlier_predicted, paired.units,
+                                PAIRED_SEED, level=PAIRED_LEVEL)
+    newer = error_measures_of(paired.actual, model.newer_predicted, paired.units, PAIRED_SEED,
+                              level=PAIRED_LEVEL)
+    for line in differences.itertuples():
+        assert line.difference == pytest.approx(newer[line.measure][0]
+                                                - earlier[line.measure][0], abs=1e-9)
+    line = median_line(differences)
+    assert line["low"] < line["difference"] < line["high"] < 0
+
+
+def test_two_runs_on_one_split_give_a_paired_interval_narrower_than_the_unpaired_one() -> None:
+    paired = paired_target()
+    line = median_line(comparing.paired_differences_of(paired, level=PAIRED_LEVEL,
+                                                       seed=PAIRED_SEED))
+    (model,) = paired.models
+    widths = []
+    for predicted in (model.earlier_predicted, model.newer_predicted):
+        _, low, high = error_measures_of(paired.actual, predicted, paired.units, PAIRED_SEED,
+                                         level=PAIRED_LEVEL)["median_error"]
+        widths.append(high - low)
+    # The unpaired difference's interval is at least as wide as either run's own; paired, the
+    # misses the two runs share cancel on each resample. Only partly: each run's median can
+    # fall on a different row, so the paired width keeps a floor near a third of either run's.
+    assert line["high"] - line["low"] < min(widths) / 2
+
+
+def test_the_paired_resamples_follow_the_confidence_level() -> None:
+    paired = paired_target()
+    at_95 = median_line(comparing.paired_differences_of(paired, level=0.95, seed=PAIRED_SEED))
+    at_99 = median_line(comparing.paired_differences_of(paired, level=0.99, seed=PAIRED_SEED))
+    assert at_99["difference"] == pytest.approx(at_95["difference"])
+    assert at_99["high"] - at_99["low"] > at_95["high"] - at_95["low"]
+
+
+def test_the_paired_sentence_says_how_much_less_the_newer_run_misses_on_these_rows() -> None:
+    paired = paired_target()
+    line = median_line(comparing.paired_differences_of(paired, level=PAIRED_LEVEL,
+                                                       seed=PAIRED_SEED))
+    text = " ".join(shown(comparing.paired_difference_html(
+        [paired], level=PAIRED_LEVEL, seed=PAIRED_SEED)).split())
+    assert (f"On these {number_text(PAIRED_ROWS)} Validation rows, the newer run's gradient "
+            f"boosting misses by {number_text(-line['difference'])} less at the median "
+            f"({number_text(-line['high'])} to {number_text(-line['low'])})") in text
+    assert ("Both runs chose their models on these rows, so each run's own score may be "
+            "slightly flattering; the difference is a description of these rows.") in text
+    assert not RANKING_WORDS.search(text), RANKING_WORDS.search(text)
+
+
+def test_the_paired_sentence_says_more_where_the_newer_run_misses_more() -> None:
+    paired = paired_target(newer_shift=0.4)
+    line = median_line(comparing.paired_differences_of(paired, level=PAIRED_LEVEL,
+                                                       seed=PAIRED_SEED))
+    text = " ".join(shown(comparing.paired_difference_html(
+        [paired], level=PAIRED_LEVEL, seed=PAIRED_SEED)).split())
+    assert (f"the newer run's gradient boosting misses by {number_text(line['difference'])} "
+            f"more at the median ({number_text(line['low'])} to "
+            f"{number_text(line['high'])})") in text
+
+
+def test_compared_are_each_run_s_best_model_and_each_model_shared_by_name_and_predictors(
+        ) -> None:
+    earlier = {"random forest": ("staff", "region"), "ols": ("staff",),
+               "lasso": ("staff", "region"), "gradient boosting": ("staff", "region")}
+    newer = {"gradient boosting": ("staff", "region"), "ols": ("staff", "season"),
+             "lasso": ("staff", "region"), "knn": ("staff",)}
+    compared = comparing.models_compared(earlier, newer, earlier_best="random forest",
+                                         newer_best="gradient boosting")
+    # The two best first, then each model both runs fitted under one name on one Predictor
+    # list: ols changed its Predictors, so it isn't paired; knn is the newer run's alone.
+    assert compared[0] == ("random forest", "gradient boosting")
+    assert sorted(compared[1:]) == [("gradient boosting", "gradient boosting"),
+                                    ("lasso", "lasso")]
+
+
+def test_compared_models_hold_each_pair_once_where_both_runs_chose_the_same_model() -> None:
+    both = {"ols": ("staff",), "lasso": ("staff",)}
+    compared = comparing.models_compared(both, both, earlier_best="ols", newer_best="ols")
+    assert compared == [("ols", "ols"), ("lasso", "lasso")]
+
+
+def test_the_paired_rows_are_the_validation_part_and_no_confirmation_row_is_read() -> None:
+    parts = np.array([TRAINING, VALIDATION, CONFIRMATION] * 30 + [VALIDATION] * 5,
+                     dtype=np.int8)
+    positions = comparing.paired_rows_of(parts, parts.copy())
+    assert positions is not None
+    read = dict(zip(*np.unique(parts[positions], return_counts=True)))
+    assert read == {VALIDATION: 35}
+    assert np.array_equal(positions, np.flatnonzero(parts == VALIDATION))
+
+
+def test_two_runs_whose_splits_place_a_row_in_another_part_get_no_paired_rows() -> None:
+    parts = np.array([TRAINING, VALIDATION, CONFIRMATION] * 30, dtype=np.int8)
+    moved = parts.copy()
+    moved[2] = VALIDATION
+    assert comparing.paired_rows_of(parts, moved) is None
+    assert comparing.paired_rows_of(parts, parts[:-3]) is None
+
+
+def test_two_runs_on_different_clean_dataset_versions_show_side_by_side_and_the_reason(
+        study_folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_in_place(monkeypatch, SCORES_THERE)
+    quietly(started_explore_run(study_folder, [REVENUE], clean_dataset="clean-orders-3").go)
+    put_in_place(monkeypatch, SCORES_HERE)
+    newer = started_explore_run(study_folder, [REVENUE], compare_with=EARLIER,
+                                clean_dataset="clean-orders-4")
+    quietly(newer.go)
+    section = section_of((newer._folder / "report.html").read_text(encoding="utf-8"))
+    assert lines_holding(section, "can't be compared row by row",
+                         "the runs read clean-orders-3 and clean-orders-4")
+    assert lines_holding(section, "ols, r2:", number_text(0.8125), number_text(0.7768))
+
+
+def test_two_runs_on_one_clean_dataset_give_no_reason_sentence(two_runs: TwoRuns) -> None:
+    assert not lines_holding(newer_section(two_runs), "can't be compared row by row")
+
+
+def test_two_runs_split_with_different_settings_show_side_by_side_and_the_reason(
+        study_folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_in_place(monkeypatch, SCORES_THERE)
+    quietly(started_explore_run(study_folder, [REVENUE]).go)
+    put_in_place(monkeypatch, SCORES_HERE)
+    newer = started_explore_run(study_folder, [REVENUE], compare_with=EARLIER)
+    edit_run_file(newer._folder, lambda content: content["split"].update(seed=5))
+    quietly(newer.go)
+    section = section_of((newer._folder / "report.html").read_text(encoding="utf-8"))
+    assert lines_holding(section, "can't be compared row by row",
+                         "the runs split their rows with different settings")
+
+
+def paired_job(models: int) -> Callable[[], object]:
+    """The paired difference of `models` models on 20,000 Validation rows, the numbers made
+    before the job is measured."""
+    paired = paired_target(models, rows=20_000)
+    return lambda: comparing.paired_differences_of(paired, level=PAIRED_LEVEL, seed=PAIRED_SEED)
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_the_paired_difference_scales_along_models_and_its_peak_stays_flat() -> None:
+    scaling.check_time_scales(paired_job, (4, 8))
+    scaling.check_peak_flat(paired_job, (4, 8))
