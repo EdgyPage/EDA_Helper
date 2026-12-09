@@ -472,7 +472,7 @@ def worked_total(terms: list[dict[str, object]], sizes: dict[str, float]) -> flo
 
 
 WORKFLOW_STEPS = [(workflow.name, step.function.__name__)
-                  for workflow in workflows.WORKFLOWS.values() for step in workflow.steps]
+                  for workflow in workflows.BUILT_WORKFLOWS.values() for step in workflow.steps]
 
 
 @pytest.mark.parametrize(("workflow", "step"), WORKFLOW_STEPS)

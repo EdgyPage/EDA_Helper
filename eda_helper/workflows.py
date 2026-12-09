@@ -395,6 +395,10 @@ FORECAST = Workflow(
 WORKFLOWS = {workflow.name: workflow
              for workflow in (PREPARE, EXPLORE, EFFECTS, PERIODS, DESCRIBE, EXPERIMENT,
                               FORECAST)}
+# Every Workflow whose steps are built, by name: all but those whose Report refuses as still to
+# come (`_refuse_not_built`). Only these run, so only these have stated costs and run times.
+BUILT_WORKFLOWS = {name: workflow for name, workflow in WORKFLOWS.items()
+                   if workflow.report is not _refuse_not_built}
 
 # A run's folder in its Study, with its Workflow name, run name and version.
 RUN_FOLDER_PATTERN = re.compile(f"{RUN_PREFIX}-({'|'.join(WORKFLOWS)})-(.+)-([1-9][0-9]*)")
