@@ -516,7 +516,8 @@ def test_unusual_rows_has_a_work_projection_and_an_empty_stub_records_zero(
     name = "unusual_rows_and_drift"
     (step,) = [entry for entry in workflows.WORKFLOWS[workflow].steps
                if entry.function.__name__ == name]
-    inputs = StepInputs()
+    # A starting Run file names no Target, so explore's step reads no Clean dataset.
+    inputs = StepInputs(run_file=run_file.starting_run_file("explore"))
     if workflow == "describe":
         # A valid Split with only identifiers leaves no Predictors to analyze.
         clean = write_clean_dataset(tmp_path, pd.DataFrame({"unit_id": ["a", "b"]}),
