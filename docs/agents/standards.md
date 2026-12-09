@@ -443,9 +443,9 @@ only the rows. Each of these is a finding:
   holds for what it lists.
 
 What a test can hold: `tests/toolbox/test_memory_budget.py` runs each Workflow on a Study 40
-columns wide and holds each step's peak under 1 GB, each run's under 2 GB and each Report under
-8 MB (`tests/toolbox/report_checks.py`'s `MOST_REPORT_BYTES`). A change that adds a loop over one of those counts adds a test that the step's peak stays
-nearly flat as the count grows, as `tests/toolbox/test_suite_tests.py` holds `grid_of` with 8
+columns wide and holds each step's peak under 1 GB and each run's under 2 GB. A Report's size
+has no bound (the user, 2026-12-09). A change that adds a loop over one of those counts adds a
+test that the step's peak stays nearly flat as the count grows, as `tests/toolbox/test_suite_tests.py` holds `grid_of` with 8
 Predictors against 1. A loop over a count with no such test is a finding.
 
 ### Lineage

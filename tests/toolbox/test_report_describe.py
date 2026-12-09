@@ -247,10 +247,6 @@ def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Wri
     assert report_contract_problems_in(example.text) == []
 
 
-def test_the_example_report_stays_under_its_size_bound(example: Written) -> None:
-    assert len(example.text.encode("utf-8")) < report_checks.MOST_REPORT_BYTES
-
-
 def test_example_shows_the_adjusted_graph_or_explains_why_it_could_not_fit(
         example: Written) -> None:
     part = part_of(example.text, "Gaussian graphical model")

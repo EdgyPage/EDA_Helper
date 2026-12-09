@@ -249,10 +249,6 @@ def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Wri
     assert report_contract_problems_in(example.text) == []
 
 
-def test_the_example_report_stays_under_its_size_bound(example: Written) -> None:
-    assert len(example.text.encode("utf-8")) < report_checks.MOST_REPORT_BYTES
-
-
 def test_its_sections_come_in_the_article_s_order(example: Written) -> None:
     contents = found(r'<nav class="contents".*?</nav>', example.text)
     anchors = re.findall(r'<a href="#([^"]+)">', contents)

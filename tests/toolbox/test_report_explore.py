@@ -249,10 +249,6 @@ def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Wri
     assert report_contract_problems_in(example.text) == []
 
 
-def test_the_example_report_stays_under_its_size_bound(example_full: Written) -> None:
-    assert len(example_full.text.encode("utf-8")) < report_checks.MOST_REPORT_BYTES
-
-
 def test_every_model_s_report_card_reads_its_validation_importance(example: Written) -> None:
     for target in TARGETS:
         body = part_of(example.text, target, "cards")
