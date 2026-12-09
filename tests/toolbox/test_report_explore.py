@@ -241,8 +241,8 @@ def shown(text: str) -> str:
 # --- The checks every Report passes -----------------------------------------------------------
 
 
-def test_the_example_report_passes_every_honesty_check(example_full: Written) -> None:
-    assert report_checks.problems_in_report(example_full.report_file, is_effects=False) == []
+def test_the_example_report_passes_every_honesty_check(example: Written) -> None:
+    assert report_checks.problems_in_report(example.report_file, is_effects=False) == []
 
 
 def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Written) -> None:
@@ -499,6 +499,19 @@ def test_the_run_plan_shows_its_proposal_and_decision(example: Written) -> None:
     assert 'id="proposal-run-plan"' in run_plan
     assert "Accepted in bulk" in run_plan
     assert "table:run-plan-groups" in run_plan
+
+
+def test_a_rejected_leave_out_s_warning_shows_with_the_findings_it_was_made_from(
+        example: Written) -> None:
+    # The smaller example's plan offers to leave out items, which its walk rejects.
+    run_plan = section_of(example.text, "run-plan")
+    match = re.search(r'<div class="proposal" id="proposal-leave_5f_out.*?</div>', run_plan,
+                      re.DOTALL)
+    assert match is not None
+    proposal = match.group(0)
+    assert "<b>Warning:</b>" in proposal and "Rejected" in proposal
+    assert "cite-missing" not in proposal
+    assert "table:run-plan-leakage" in proposal
 
 
 def test_a_run_plan_warning_s_reason_shows_with_its_proposal_and_in_the_ledger(
@@ -788,8 +801,8 @@ def test_each_target_s_models_show_its_leaderboard_and_each_family_s_best(
 
 
 def test_a_planted_lone_winner_shows_its_ties_family_bests_and_its_sentence(
-        example_full: Written) -> None:
-    written, models = planted_models_part(example_full, LONE_WINNER, "lone-winner.html")
+        example: Written) -> None:
+    written, models = planted_models_part(example, LONE_WINNER, "lone-winner.html")
     assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
     assert re.search(r"the top 6 are within each other's intervals; the Validation part "
                      r"can't rank them", models, re.IGNORECASE)
@@ -801,19 +814,19 @@ def test_a_planted_lone_winner_shows_its_ties_family_bests_and_its_sentence(
 
 
 def test_a_winner_whose_family_holds_another_top_slot_gets_no_lone_winner_sentence(
-        example_full: Written) -> None:
+        example: Written) -> None:
     # The winner's family holds slot 2 too, and no interval reaches the winner's.
     shared = [(model, "neighbours" if model == "boosted 2" else family, median, median - 0.05,
                median + 0.05) for model, family, median, _, _ in LONE_WINNER]
-    written, models = planted_models_part(example_full, shared, "shared-family.html")
+    written, models = planted_models_part(example, shared, "shared-family.html")
     assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
     assert "may be tuned to these rows" not in models
     assert "can't rank them" not in models
 
 
 def test_the_leaderboard_shows_as_many_slots_as_the_run_file_names(
-        example_full: Written) -> None:
-    written, models = planted_models_part(example_full, LONE_WINNER, "five-slots.html", size=5)
+        example: Written) -> None:
+    written, models = planted_models_part(example, LONE_WINNER, "five-slots.html", size=5)
     assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
     assert "boosted 5" in models
     assert "boosted 6" not in models, "slot 6, past the 5 the Run file names"
@@ -1168,11 +1181,11 @@ def test_the_report_writes_its_numbers_with_a_true_minus(example: Written) -> No
     assert not re.search(r'<td class="num">-\d', example.text)
 
 
-def test_a_level_built_to_break_a_page_is_escaped(example_full: Written) -> None:
-    inputs = copy.deepcopy(example_full.inputs)
+def test_a_level_built_to_break_a_page_is_escaped(example: Written) -> None:
+    inputs = copy.deepcopy(example.inputs)
     levels = artifact_of(inputs, "table:levels-order_value").data
     levels.loc[levels["level"] == "harbour", "level"] = HOSTILE
-    written = written_again(example_full, inputs, "hostile.html")
+    written = written_again(example, inputs, "hostile.html")
     assert HOSTILE not in written.text
     assert html.escape(HOSTILE, quote=True) in written.text
     assert report_checks.problems_in_report(written.report_file, is_effects=False) == []

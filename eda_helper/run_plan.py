@@ -6,6 +6,8 @@ run waits on.
 as one Proposal, `run-plan`, and its Artifacts: `table:run-plan`, one row per section of the
 Report, and, once a Clean dataset is named, `table:run-plan-groups`, each group of each
 Grouping column with its rows and Units, and `table:run-plan-estimate`, the time estimate.
+An explore plan whose leakage audit finds a Predictor adds `table:run-plan-leakage`, each
+finding, which its leave-out Proposals cite.
 
 **The sections** follow the Report's own contents: each Target, then that Target by each
 Grouping column, by each Period column, and by each Grouping column within each Period column.
@@ -141,6 +143,8 @@ FEATURE_COUNTS_ID = "table:run-plan-features"
 GROUPS_ARTIFACT_ID = "table:run-plan-groups"
 ESTIMATE_ARTIFACT_ID = "table:run-plan-estimate"
 SEARCH_PLAN_ID = "table:run-plan-search"
+# The leakage audit's findings, which each leave-out Proposal cites.
+LEAKAGE_ARTIFACT_ID = "table:run-plan-leakage"
 SEARCH_OFF = "off"
 # The Search plan's row for successive halving over the models, after the stages.
 MODELS_STAGE = "models"
@@ -1719,6 +1723,7 @@ def _explore_leakage(roles: _Roles, datasets: list[_Dataset], level: float) -> S
     """Measure blankets and collect one leave-out Proposal per Target and Predictor."""
     result = StepResult()
     split_units: dict[str, np.ndarray | None] = {}
+    found: list[Finding] = []
     for target, predictors in roles.predictors.items():
         holding = _holding(datasets, target)
         findings = []
@@ -1752,7 +1757,23 @@ def _explore_leakage(roles: _Roles, datasets: list[_Dataset], level: float) -> S
         for finding in findings:
             by_column.setdefault(finding.column, []).append(finding)
         result.proposals.extend(_leave_out_proposal(group) for group in by_column.values())
+        found += findings
+    if found:
+        result.artifacts.append(_leakage_table(found))
     return result
+
+
+def _leakage_table(findings: list[Finding]) -> ArtifactData:
+    """The leakage audit's findings, one row each, that the leave-out Proposals cite."""
+    rows = [{"Target": finding.target, "Column": finding.column, "Problem": finding.problem,
+             "Finding": finding.sentence} for finding in findings]
+    return ArtifactData(
+        id=LEAKAGE_ARTIFACT_ID, kind="table", title="Predictors that may give a Target away",
+        caption=("Each Predictor the leakage audit found may give its Target away, and what "
+                 "it measured. The Run plan proposes leaving each one out of its Target's "
+                 "Predictors."),
+        n=len(rows), data=pd.DataFrame(rows, columns=["Target", "Column", "Problem",
+                                                      "Finding"]))
 
 
 def _blanket_units_of(dataset: _Dataset) -> np.ndarray | None:
@@ -1907,7 +1928,7 @@ def _leave_out_proposal(findings: list[Finding]) -> Proposal:
                     change={"target": target, "leave_out": column},
                     evidence=(f"{evidence} Accepting leaves {column} out of {target}'s "
                               "Predictors in this run."),
-                    warn=warn)
+                    artifact_ids=[LEAKAGE_ARTIFACT_ID], warn=warn)
 
 
 # suite.only "best": the models of the latest finished run
