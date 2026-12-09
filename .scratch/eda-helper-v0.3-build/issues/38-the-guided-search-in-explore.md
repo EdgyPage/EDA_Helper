@@ -196,3 +196,10 @@ Q30; G4, G5.
   test_segments, test_run, test_run_plan, test_workflows and tests/repo: every test passes
   but `test_the_example_report_is_under_5_mb` (5.70 MB at "off", 0.4's 36, known on dev),
   the scaling pair included; ruff clean.
+- 2026-12-09, fix phase 2, the Report's size: after merging dev (f4b4150, one bound,
+  `report_checks.MOST_REPORT_BYTES` = 8 MiB, raised by the user), the full example's Report
+  with the search at "default" (no `suite.budget`), measured once: 6.84 MB (about 6.5 MiB),
+  under the bound; 5.70 MB at "off". Its largest sections: the test ledger 1.62 MB,
+  order_value's models 0.89, its cards 0.66, priority's Segments 0.54, order_value's
+  Confirmation 0.53 and Segments 0.37, late's models 0.22, priority's Confirmation 0.22,
+  the lineage 0.20. Nothing was thinned.
