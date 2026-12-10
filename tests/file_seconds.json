@@ -49,6 +49,7 @@
   "tests/toolbox/test_collinearity.py": 0.3,
   "tests/toolbox/test_column_types.py": 46.1,
   "tests/toolbox/test_comparing.py": 494.2,
+  "tests/toolbox/test_comparing_runs_paired.py": 10.0,
   "tests/toolbox/test_conformal.py": 7.5,
   "tests/toolbox/test_costs.py": 0.1,
   "tests/toolbox/test_dashboard.py": 37.9,
@@ -159,6 +160,7 @@
   "tests/toolbox/test_workflows.py": 0.1
  },
  "walk": {
+  "tests/toolbox/test_comparing_runs_paired.py": 160.0,
   "tests/toolbox/test_report_describe.py": 43.8,
   "tests/toolbox/test_report_explore.py": 152.8,
   "tests/toolbox/test_report_explore_99.py": 626.5,

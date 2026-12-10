@@ -23,6 +23,9 @@ from .cache import read_column_index, typed_column
 from .clean_dataset import open_clean_dataset
 from .cleaning import _name_without_ending, cleaned_raw_chunks
 from .column_types import ColumnProfile
+from .comparing import (
+    PairedModel, PairedTarget, Unpaired, _packet_lines, models_compared, paired_rows_of,
+)
 from .conformal import (
     ConformalIntervals, ConformalSets, QuantileEnds, _Calibration, quantile_ends_of,
 )
@@ -40,15 +43,15 @@ from .records import CleaningScriptRecord, LineageEntry, Proposal
 from .refusals import Refused, refuse
 from .run_file import MODEL_PREDICTOR_SETS, read_run_file
 from .segments import SegmentCondition, rows_meeting
-from .steps_explore import MODELS_PROFILE, PROFILE
+from .steps_explore import MODELS_PROFILE, NOT_COMPARED_ROWS, PROFILE
 from .steps_explore_models import (
     _curve_rows_again_of, _level_labels_of, _model_rows_again_of,
 )
 from .steps_prepare import _decided_types, _kept_change
 from .suite_models import FittedModel as ModelFit
 from .suite_models import (
-    BAYESIAN_NETWORK_ROW, NUMBER_TYPES, TRAINING, ModelRows, _terms_of, model_name_of,
-    model_row, predictions_of,
+    BAYESIAN_NETWORK_ROW, CLASS_TYPES, NUMBER_TYPES, TRAINING, VALIDATION, ModelRows,
+    _terms_of, model_name_of, model_row, predictions_of,
 )
 from .suite_transforms import transform_row
 from .text import number_text
@@ -266,6 +269,20 @@ def open_saved_model(run_folder: Path, target: str, model: str,
     """Open a fit and its Model card, refitting an unreadable fit only where allowed."""
     if predictors not in MODEL_PREDICTOR_SETS:
         refuse("Choose predictors='full' or predictors='pruned', as named in the Leaderboard.")
+    card, fit = _saved_fit_of(run_folder, target, model, predictors)
+    if fit is UNREADABLE_MODEL:
+        if not allow_refit:
+            _refuse_unreadable(target, model)
+        return _refit_saved_model(run_folder, target, model, predictors, card)
+    print(f"Loaded {model} ({predictors}) for {target} from this run's saved models.")
+    return FittedModel(_fit=fit, _card=card, _run_folder=run_folder)
+
+
+def _saved_fit_of(run_folder: Path, target: str, model: str,
+                  predictors: str) -> tuple[dict[str, object], ModelFit | object]:
+    """The Model card and the saved fit of `model` on the Predictor list `predictors` for
+    `target`, each checked against the run's model index, or UNREADABLE_MODEL for a fit the
+    installed libraries can't open."""
     hashes = read_model_hashes(run_folder)
     if not isinstance(target, str) or not isinstance(model, str):
         refuse("Give the Target and model names as strings, as named in the Leaderboard.")
@@ -279,16 +296,17 @@ def open_saved_model(run_folder: Path, target: str, model: str,
         refuse(f"The Model card and models/models.json disagree on the saved {model}'s hash. "
                "Restore both from the same backup of this run or start a new explore run.")
     fit = load_model_file(run_folder.parent, run_folder / MODELS_FOLDER / path, sha256)
-    if fit is UNREADABLE_MODEL:
-        if not allow_refit:
-            refuse(f"The installed libraries could not open the fit of {model} for {target}. "
-                   "Use the library versions in the original Run summary, or start a new "
-                   "Explore run.")
-        return _refit_saved_model(run_folder, target, model, predictors, card)
-    if not isinstance(fit, ModelFit) or fit.row != model or fit.predictor_set != predictors:
+    if fit is not UNREADABLE_MODEL and (not isinstance(fit, ModelFit) or fit.row != model
+                                        or fit.predictor_set != predictors):
         refuse(f"The saved file for {model} ({predictors}) does not hold that model.")
-    print(f"Loaded {model} ({predictors}) for {target} from this run's saved models.")
-    return FittedModel(_fit=fit, _card=card, _run_folder=run_folder)
+    return card, fit
+
+
+def _refuse_unreadable(target: str, model: str) -> NoReturn:
+    """Refuse a saved fit the installed libraries couldn't open, where none is fitted again."""
+    refuse(f"The installed libraries could not open the fit of {model} for {target}. "
+           "Use the library versions in the original Run summary, or start a new "
+           "Explore run.")
 
 
 def _refuse_model_not_saved(run_folder: Path, hashes: dict[str, str], target: str,
@@ -387,6 +405,146 @@ def _trained_rows_of(run_folder: Path, card: dict[str, object]) -> ModelRows:
     if _is_without_design(card):
         return read_model_rows(run_folder, card)
     return design_of(card, open_clean_dataset(run_folder.parent / str(card["dataset"])))
+
+
+# --- The paired difference between two runs --------------------------------------------------
+
+
+# The best models table of each Target, and of each class of a Target of classes.
+BEST_MODELS_PREFIX = "table:best-models"
+
+
+def paired_targets_of(run_folder: Path, earlier_folder: Path,
+                      target: str) -> list[PairedTarget] | Unpaired:
+    """What the paired difference of `target` reads (`comparing.PairedLoader`), between the
+    run in `run_folder` and the earlier run in `earlier_folder`, both of one Clean dataset:
+    each run's saved models `comparing.models_compared` names, each predicting the Validation
+    rows the two runs share (`comparing.paired_rows_of`), never a Confirmation row, on the
+    rows each run's Model card rebuilds from the Clean dataset (`_trained_rows_of`). One
+    PairedTarget for a number or yes/no Target, and one for each class, against the rest, of a
+    Target of classes. Unpaired where a run saved no model of it that can predict its rows
+    again, or where the two runs' models leave out different rows. Neither a Bayesian network,
+    whose rows come from its Causal graph, nor the 90th-percentile quantile regression is
+    paired.
+
+    One run's rows are held at a time: the earlier run's predict, then the newer run's."""
+    earlier_cards = _paired_cards_of(earlier_folder, target)
+    newer_cards = _paired_cards_of(run_folder, target)
+    if not earlier_cards or not newer_cards:
+        return Unpaired.NOT_SAVED
+    labels, compared, earlier_parts, earlier_predicted = _earlier_predictions_of(
+        earlier_folder, earlier_cards, run_folder, newer_cards)
+    if not any(compared.values()):
+        return Unpaired.NOT_SAVED
+    rows = _trained_rows_of(run_folder, next(iter(newer_cards.values())))
+    positions = paired_rows_of(earlier_parts, rows.part)
+    if positions is None:
+        return Unpaired.OTHER_ROWS
+    newer_predicted = _validation_predictions_of(run_folder, newer_cards, rows,
+                                                 _compared_names_of(compared, 1))
+    actual = rows.values[positions]
+    units = positions if rows.units is None else rows.units[positions]
+    paired = []
+    for code, label in enumerate(labels):
+        if not compared[label]:
+            continue
+        models = [PairedModel(
+                      earlier=earlier, newer=newer,
+                      earlier_predicted=_view_of(earlier_predicted[earlier], label, code),
+                      newer_predicted=_view_of(newer_predicted[newer], label, code))
+                  for earlier, newer in compared[label]]
+        if label:
+            paired.append(PairedTarget(target=f"{target}, class {label}",
+                                       actual=(actual == code).astype(np.float64),
+                                       units=units, models=models, yes_no=True))
+        else:
+            paired.append(PairedTarget(target=target, actual=actual, units=units,
+                                       models=models,
+                                       yes_no=rows.target_type not in NUMBER_TYPES))
+    return paired
+
+
+def _paired_cards_of(run_folder: Path, target: str) -> dict[str, dict[str, object]]:
+    """The Model card of each model the run saved for `target` that a paired difference can
+    predict with, by its Leaderboard name, such as "ols (full)"."""
+    folder = model_target_folder_of(target)
+    cards = {}
+    for path in map(Path, read_model_hashes(run_folder)):
+        model, _, predictors = path.stem.rpartition("-")
+        if path.parent != folder or model in (BAYESIAN_NETWORK_ROW, *NOT_COMPARED_ROWS):
+            continue
+        name = model_name_of(model, predictors)
+        cards[name] = _read_packet_json(run_folder, card_id_of(target, name))
+    return cards
+
+
+def _earlier_predictions_of(earlier_folder: Path, earlier_cards: dict[str, dict[str, object]],
+                            run_folder: Path, newer_cards: dict[str, dict[str, object]]
+                            ) -> tuple[list[str], dict[str, list[tuple[str, str]]], np.ndarray,
+                                       dict[str, np.ndarray]]:
+    """From the earlier run's rows, rebuilt and let go of here: the Target's labels (each
+    class of a Target of classes, else ""), the models compared for each label, each both
+    runs saved, each row's part, and each compared earlier model's predictions of its
+    Validation rows."""
+    rows = _trained_rows_of(earlier_folder, next(iter(earlier_cards.values())))
+    labels = list(rows.classes) if rows.target_type in CLASS_TYPES else [""]
+    predictors = [_predictor_lists_of(earlier_cards), _predictor_lists_of(newer_cards)]
+    compared = {}
+    for label in labels:
+        pairs = models_compared(*predictors,
+                                earlier_best=_best_model_of(earlier_folder, rows.target, label),
+                                newer_best=_best_model_of(run_folder, rows.target, label))
+        compared[label] = [(earlier, newer) for earlier, newer in pairs
+                           if earlier in earlier_cards and newer in newer_cards]
+    predicted = _validation_predictions_of(earlier_folder, earlier_cards, rows,
+                                           _compared_names_of(compared, 0))
+    return labels, compared, rows.part, predicted
+
+
+def _predictor_lists_of(cards: dict[str, dict[str, object]]) -> dict[str, tuple[str, ...]]:
+    """Each model's Predictor list, in its order, by its Leaderboard name, from its card."""
+    lists = {}
+    for name, card in cards.items():
+        lists[name] = tuple(item["name"] for item in card["predictors"])
+    return lists
+
+
+def _compared_names_of(compared: dict[str, list[tuple[str, str]]], side: int) -> set[str]:
+    """Each model the pairs of `compared` name on one `side`: 0 the earlier run's, 1 the newer
+    run's."""
+    names = set()
+    for pairs in compared.values():
+        names.update(pair[side] for pair in pairs)
+    return names
+
+
+def _best_model_of(run_folder: Path, target: str, label: str) -> str:
+    """The model the run chose for `target` overall on the Validation part, or for its class
+    `label`, from the first line of its best models table, the overall one."""
+    lines = _packet_lines(run_folder, artifact_id_of(BEST_MODELS_PREFIX, target, label))
+    return lines[0]["best_model"]
+
+
+def _validation_predictions_of(run_folder: Path, cards: dict[str, dict[str, object]],
+                               rows: ModelRows, names: set[str]) -> dict[str, np.ndarray]:
+    """Each of the run's saved models `names` names, its predictions of the Validation rows of
+    `rows`, in their order."""
+    positions = np.flatnonzero(rows.part == VALIDATION)
+    predicted = {}
+    for name in names:
+        card = cards[name]
+        _, fit = _saved_fit_of(run_folder, rows.target, str(card["model"]),
+                               str(card["predictor_set"]))
+        if fit is UNREADABLE_MODEL:
+            _refuse_unreadable(rows.target, str(card["model"]))
+        predicted[name] = predictions_of(fit, rows, positions)
+    return predicted
+
+
+def _view_of(predicted: np.ndarray, label: str, code: int) -> np.ndarray:
+    """A model's predictions as its view reads them: a class's chances, for the class `label`
+    at `code`, or the predictions as they are."""
+    return predicted[:, code] if label else predicted
 
 
 # --- Replaying a run's Predictors on new Raw data ---------------------------------------------

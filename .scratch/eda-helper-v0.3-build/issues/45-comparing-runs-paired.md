@@ -67,3 +67,43 @@ D45 Q23, Q24; G21.
   percentile line differs); a unit in the median sentence; whether same-named models with other
   settings pair. Wiring `paired_difference_html` into the run (L6) is left: no caller yet, so the
   guide's "It runs in the Compared with section" waits for it (drift item at the push's review).
+
+- 2026-12-10, wiring fix (branch fix/paired-comparison-wiring): the paired difference now runs.
+  Call path: `run._write_report` adds `report.PAIRED_SECTION` = `partial(predictions.paired_targets_of, run_folder)`
+  where the Run file's `compare_with` names a run; `report._compared_with_sections` passes it to
+  `comparing.compared_with_html(..., paired=)`, which, only where `_not_paired_html` finds the
+  same Clean dataset and Split settings, calls it once per shared Target (`_paired_html`) and
+  hands the result to `paired_difference_html` at this run's level (seed `PAIRED_SEED`).
+  `predictions.paired_targets_of` (L6, beside 40's loader, G21's *Instead*): each run's saved
+  models of the Target (`_paired_cards_of`; the Bayesian network, whose rows come from its
+  Causal graph, and `quantile_p90` left out), each run's chosen model from its
+  `table:best-models` (per class for a Target of classes), `models_compared`, the rows rebuilt
+  by the card from the Clean dataset (`_trained_rows_of`, 40's replay), `paired_rows_of` on the
+  two runs' parts, and `predictions_of` on the Validation positions only; the earlier run's
+  rows are let go before the newer run's are built. `open_saved_model` split so its checks are
+  `_saved_fit_of` (no "Loaded ..." print, which would have named the earlier run's models "this
+  run's") and `_refuse_unreadable`; the `predictors='full'`/`'pruned'` check of a person's
+  argument stays in `open_saved_model`, since a run also saves fits on other Predictor lists,
+  which the full example's slow comparison test met. New in `comparing.py`: `Unpaired` (NOT_SAVED, OTHER_ROWS),
+  `PairedLoader`, `TIME_TO_EVENT_UNPAIRED`, `paired_difference_html(..., unpaired=)`; a
+  time-to-event Target says "<Target> isn't paired: a time-to-event Target's models aren't
+  saved, so they can't predict its Validation rows again." A refusal while opening a saved model
+  is refused again naming the paired difference, with "Or set compare_with to null" and
+  RERUN_NOTE. Each paired item now ends "Each difference is over the same rows, n = 972." since
+  the Report checks found its numbers had no n (it had never been in a Report).
+- Outside Files, routine: `predictions.py`, `run.py`, `report.py` (the wiring G21 places in L6;
+  the ticket's Comments left it to the maintainer); `CHANGES.md` (an Unreleased line, "Comparing
+  runs on the same rows"); `tests/file_seconds.json` (the new test file's own and walk times);
+  `test_comparing.py`'s slow example test (ticket 27's) now drops the paired part before checking
+  the section holds the Packet-only body, since the paired difference reads saved models.
+- Tests: `test_comparing_runs_paired.py` (new) walks the smaller example's explore run, then a
+  second explore run of order_value on five Predictors and three models comparing with it
+  (cached by `walked_runs`): its Report holds the median sentences with intervals and passes
+  every Report check, ranking neither run; the same pair with the newer Split's seed changed
+  says it can't be compared row by row and shows no paired part. `test_comparing.py` adds the
+  made-up runs' time-to-event and no-saved-model sentences.
+- Not done here: the code-review skill's `review-standards`/`review-spec` sub-agents and the
+  beginner reader could not be spawned from this builder session (no agent tool), so they are
+  left for the caller; the guide entry (`docs/guide/comparing-runs-paired.md`) doesn't yet name
+  the "isn't paired" cases, and an edit there needs `eda_helper/guide.html` rebuilt, which the
+  map gave 48 only.

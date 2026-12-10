@@ -20,23 +20,26 @@ settings, a sentence says so: the two can't be compared row by row.
 **The paired difference.** When both runs read the same Clean dataset and the same Split (the
 same part for each row, `paired_rows_of`), the run (run.go()) has both runs' saved models
 predict the same Validation rows, never a Confirmation row, and hands the numbers over as
-`PairedTarget`s: each run's chosen model and every model both fitted under one name on one
-Predictor list (`models_compared`). `paired_differences_of` measures each error measure's
-difference, newer less earlier, on the same Unit resamples for both runs, so the misses the two
-runs share cancel and the interval is narrower than setting two intervals side by side;
-`paired_difference_html` says each as a sentence. It loads no model itself.
+`PairedTarget`s, through the loader it gives `compared_with_html` (`PairedLoader`): each run's
+chosen model and every model both fitted under one name on one Predictor list
+(`models_compared`). `paired_differences_of` measures each error measure's difference, newer
+less earlier, on the same Unit resamples for both runs, so the misses the two runs share cancel
+and the interval is narrower than setting two intervals side by side; `paired_difference_html`
+says each as a sentence, and why a Target isn't paired (`Unpaired`; a time-to-event Target's
+models aren't saved). It loads no model itself.
 
-It reads the two runs' folders only, their Run files and Data packets, never a Clean dataset,
-so it takes seconds. It refuses a `compare_with` that isn't a finished run of the same
-Workflow in this Study, saying why, and that a run.go() run again keeps its steps from their
-Checkpoints, writing only the Report again. A run has finished once its Run summary is in its
-Data packet, which the runner writes with its Report.
+Besides that loader, it reads the two runs' folders only, their Run files and Data packets,
+never a Clean dataset, so it takes seconds. It refuses a `compare_with` that isn't a finished
+run of the same Workflow in this Study, saying why, and that a run.go() run again keeps its
+steps from their Checkpoints, writing only the Report again. A run has finished once its Run
+summary is in its Data packet, which the runner writes with its Report.
 """
 
 from __future__ import annotations
 
 import copy
 import csv
+import enum
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -50,8 +53,8 @@ from .artifacts import artifact_id_of, packet_files_of
 from .charts_findings import SEGMENT_MEASURES
 from .intervals import confidence_of, estimates_with_unit_intervals_of, level_text
 from .paths import PACKET_FOLDER, RUN_FILE
-from .refusals import refuse
-from .run_file import changes_between, read_run_file, target_name
+from .refusals import Refused, refuse
+from .run_file import changes_between, is_time_to_event, read_run_file, target_name
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .segments import error_statistics_of
 from .split import VALIDATION
@@ -74,6 +77,11 @@ NOT_PAIRED_MEASURES = ("large_miss_share",)
 # What the paired difference's sentences end with: both runs chose on these rows.
 PAIRED_CAVEAT = ("Both runs chose their models on these rows, so each run's own score may be "
                  "slightly flattering; the difference is a description of these rows.")
+# The seed of the Unit resamples a Report's paired difference draws.
+PAIRED_SEED = 0
+# Why a time-to-event Target isn't paired.
+TIME_TO_EVENT_UNPAIRED = ("a time-to-event Target's models aren't saved, so they can't "
+                          "predict its Validation rows again")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -96,15 +104,18 @@ class _ComparedRun:
         return [target_name(entry["target"]) for entry in self.run_file["objective"]["targets"]]
 
 
-def compared_with_html(study_folder: Path, run: str, earlier: str) -> str:
+def compared_with_html(study_folder: Path, run: str, earlier: str, *,
+                       paired: PairedLoader | None = None) -> str:
     """The "Compared with <run>" section's body for the run `run` of the Study
     `study_folder`, whose Run file's `compare_with` names `earlier`: the Run files'
-    differences, each shared Target's model scores side by side, a sentence where the runs
+    differences, each shared Target's model scores side by side, then a sentence where the runs
     read different Clean datasets or split with different settings, so they can't be compared
-    row by row, and each step's seconds, read from the two runs' Run files and Data packets.
+    row by row, or else, given the run's `paired` loader, each shared Target's paired
+    difference (`paired_difference_html`), and each step's seconds, read from the two runs' Run
+    files and Data packets.
 
     Refused, with the reason, unless `earlier` is a finished run of the same Workflow in
-    this Study, and not `run` itself."""
+    this Study, and not `run` itself, or where `paired` refuses to open a saved model."""
     this_file, earlier_file = _run_files_of(study_folder, run, earlier)
     earlier_name = page.escaped_text(earlier)
     this_run = _ComparedRun(folder=study_folder / run, run_file=this_file, where="here")
@@ -114,9 +125,11 @@ def compared_with_html(study_folder: Path, run: str, earlier: str) -> str:
                "from the two runs' Run files and Data packets. Each number is said as each "
                "run found it: the two runs may have read, split and chosen on different rows, "
                "so neither is put above the other.</p>")
+    row_by_row = _not_paired_html(this_run, earlier_run)
+    if not row_by_row:
+        row_by_row = _paired_html(this_run, earlier_run, earlier_name, paired)
     return "\n".join([opening, _run_file_html(this_run, earlier_run, earlier_name),
-                      _scores_html(this_run, earlier_run),
-                      _not_paired_html(this_run, earlier_run),
+                      _scores_html(this_run, earlier_run), row_by_row,
                       _step_times_html(this_run, earlier_run)])
 
 
@@ -315,6 +328,14 @@ class PairedModel:
     newer_predicted: np.ndarray
 
 
+class Unpaired(enum.Enum):
+    """Why a Target both runs read on the same Split isn't paired, as its sentence says it."""
+
+    NOT_SAVED = "one of the runs saved no model of it that can predict its rows again"
+    OTHER_ROWS = ("the two runs' models read different rows: one run leaves out rows the "
+                  "other reads, such as rows missing a Predictor only it reads")
+
+
 @dataclass(frozen=True, kw_only=True)
 class PairedTarget:
     """What the run (run.go()) hands over for one Target both runs read on the same Split: each
@@ -327,6 +348,42 @@ class PairedTarget:
     units: np.ndarray
     models: list[PairedModel]
     yes_no: bool = False
+
+
+# What the run (run.go()) hands `compared_with_html`: given the earlier run's folder and a
+# Target's name, the PairedTargets of that Target, or why it isn't paired.
+PairedLoader = Callable[[Path, str], list[PairedTarget] | Unpaired]
+
+
+def _paired_html(this_run: _ComparedRun, earlier_run: _ComparedRun, earlier_name: str,
+                 paired: PairedLoader | None) -> str:
+    """Each Target the two runs share, paired by the run's `paired` loader, at this run's
+    level; nothing where the run hands no loader."""
+    if paired is None:
+        return ""
+    targets: list[PairedTarget] = []
+    unpaired = {}
+    for entry in this_run.run_file["objective"]["targets"]:
+        name = target_name(entry["target"])
+        if name not in earlier_run.targets:
+            continue
+        if is_time_to_event(entry["target"]):
+            unpaired[name] = TIME_TO_EVENT_UNPAIRED
+            continue
+        try:
+            found = paired(earlier_run.folder, name)
+        except Refused as refused:
+            refuse(f"The paired difference with {earlier_name} has both runs' saved models of "
+                   f"{name} predict the same Validation rows, and one couldn't be opened: "
+                   f"{refused} Or set compare_with to null.{RERUN_NOTE}")
+        if isinstance(found, Unpaired):
+            unpaired[name] = found.value
+        else:
+            targets += found
+    if not targets and not unpaired:
+        return ""
+    return paired_difference_html(targets, level=this_run.level, seed=PAIRED_SEED,
+                                  unpaired=unpaired)
 
 
 def paired_rows_of(earlier_parts: np.ndarray, newer_parts: np.ndarray) -> np.ndarray | None:
@@ -393,30 +450,41 @@ def _paired_statistics_of(paired: PairedTarget, model: PairedModel
     return differences
 
 
-def paired_difference_html(paired: list[PairedTarget], *, level: float, seed: int) -> str:
+def paired_difference_html(paired: list[PairedTarget], *, level: float, seed: int,
+                           unpaired: dict[str, str] | None = None) -> str:
     """The paired difference's section part: for each Target, a sentence for each compared
     model, how much less or more the newer run's model misses at the median than the earlier
     run's on these Validation rows, with its interval at confidence `level`, then each other
     measure's difference; and that the share of large misses is left out and both runs chose
-    on these rows."""
+    on these rows. Then a sentence for each Target `unpaired` names, saying why it isn't
+    paired."""
+    if unpaired is None:
+        unpaired = {}
+    heading = "<h3>The paired difference</h3>"
+    unpaired_html = "".join(f"<p>{page.escaped_text(target)} isn't paired: "
+                            f"{page.escaped_text(why)}.</p>"
+                            for target, why in unpaired.items())
+    if not paired:
+        return f"{heading}{unpaired_html}"
     target_parts = []
     for target in paired:
         differences = paired_differences_of(target, level=level, seed=seed)
         items = "".join(_paired_item_html(lines)
                         for _, lines in differences.groupby(["earlier", "newer"], sort=False))
         target_parts.append(f"<p>{page.escaped_text(target.target)}:</p><ul>{items}</ul>")
-    return ("<h3>The paired difference</h3><p>Both runs read the same Clean dataset and the "
+    return (f"{heading}<p>Both runs read the same Clean dataset and the "
             "same Split, so both runs' models predicted the same Validation rows. Each "
             "difference is the newer run's less the earlier run's, its "
             f"{level_text(level)} interval from the same resamples of whole Units for both "
             "runs. The share of large misses is left out: each run counts the misses past its "
-            f"own 90th-percentile miss. {PAIRED_CAVEAT}</p>{''.join(target_parts)}")
+            f"own 90th-percentile miss. {PAIRED_CAVEAT}</p>{''.join(target_parts)}"
+            f"{unpaired_html}")
 
 
 def _paired_item_html(lines: pd.DataFrame) -> str:
     """A list item for one compared model: the median sentence where the Target is a number
     (an opening where it has no median miss), then each other measure's difference, newer less
-    earlier."""
+    earlier, and the rows' n."""
     first = lines.iloc[0]
     opening = (f"On these {number_text(first['rows'])} Validation rows, the newer run's "
                f"{page.escaped_text(first['newer'])}")
@@ -436,6 +504,8 @@ def _paired_item_html(lines: pd.DataFrame) -> str:
                   f"{number_text(found['difference'])}"
                   f"{_interval_text(found['low'], found['high'])}."
                   for measure, found in interval_by_measure.items()]
+    sentences.append("Each difference is over the same rows, "
+                     f'<span class="n">n = {number_text(first["rows"])}</span>.')
     return f'<li class="numbers">{" ".join(sentences)}</li>'
 
 

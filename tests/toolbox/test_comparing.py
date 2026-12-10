@@ -49,6 +49,9 @@ SCORES_THERE = {"revenue": (0.7768, 0.7521, 0.8014)}
 SCORES_HERE = {"revenue": (0.8125, 0.7913, 0.8337), "late": (0.6543, 0.6211, 0.6875)}
 REVENUE = {"target": "revenue", "predictors": ["staff"], "notes": ""}
 LATE = {"target": "late", "predictors": ["staff"], "notes": ""}
+# A time-to-event Target, which saves no models, so neither run's scores name it.
+DAYS_OPEN = {"target": {"duration": "days_open", "event": "churned"}, "predictors": ["staff"],
+             "notes": ""}
 # Words that rank one run over the other, which the section never uses: the two runs chose
 # their models on Validation rows that may differ.
 RANKING_WORDS = re.compile(
@@ -85,10 +88,13 @@ def read_data(inputs: StepInputs) -> StepResult:
 def models_step(scores: dict[str, tuple[float, float, float]]
                 ) -> Callable[[StepInputs], StepResult]:
     """The made-up Workflow's models step, called once per Target: its model scores, from
-    `scores`, by Target."""
+    `scores`, by Target, and none for a Target `scores` doesn't name."""
 
     def models(inputs: StepInputs) -> StepResult:
-        (target,) = [entry["target"] for entry in inputs.run_file["objective"]["targets"]]
+        (target,) = [run_file.target_name(entry["target"])
+                     for entry in inputs.run_file["objective"]["targets"]]
+        if target not in scores:
+            return StepResult()
         return StepResult(artifacts=[scores_artifact(target, scores[target])])
 
     return models
@@ -371,12 +377,16 @@ def test_two_runs_of_the_example_give_the_section_read_from_their_data_packets(
     assert RANKING_WORDS.findall(words) == []
     assert report_checks.problems_in_report(report_file, is_effects=False) == []
     # The Clean dataset and its column caches removed, the section is written the same: it
-    # reads only the two runs' Run files and Data packets.
+    # reads only the two runs' Run files and Data packets. Only the paired difference, which
+    # the run's loader gives from both runs' saved models, isn't among them.
     body = comparing.compared_with_html(folder, second._folder.name, first._folder.name)
     for item in [*folder.glob("clean-*"), *folder.glob("typed-columns-*")]:
         shutil.rmtree(item)
     assert comparing.compared_with_html(folder, second._folder.name, first._folder.name) == body
-    assert shown(body) in shown(section)
+    assert "<h3>The paired difference</h3>" in section
+    unpaired = re.sub(r"<h3>The paired difference</h3>.*?(?=<h3>)", "", section,
+                      flags=re.DOTALL)
+    assert " ".join(shown(body).split()) in " ".join(shown(unpaired).split())
 
 
 # --- The paired difference -------------------------------------------------------------------
@@ -550,6 +560,19 @@ def test_two_runs_on_different_clean_dataset_versions_show_side_by_side_and_the_
 
 def test_two_runs_on_one_clean_dataset_give_no_reason_sentence(two_runs: TwoRuns) -> None:
     assert not lines_holding(newer_section(two_runs), "can't be compared row by row")
+
+
+def test_shared_targets_the_runs_can_t_pair_each_say_why_in_a_plain_sentence(
+        study_folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_in_place(monkeypatch, SCORES_THERE)
+    quietly(started_explore_run(study_folder, [REVENUE, DAYS_OPEN]).go)
+    newer = started_explore_run(study_folder, [REVENUE, DAYS_OPEN], compare_with=EARLIER)
+    quietly(newer.go)
+    section = section_of((newer._folder / "report.html").read_text(encoding="utf-8"))
+    assert lines_holding(section, "days_open until churned isn't paired",
+                         "a time-to-event Target's models aren't saved")
+    assert lines_holding(section, "revenue isn't paired", "saved no model of it")
+    assert not lines_holding(section, "Validation rows, the newer run's")
 
 
 def test_two_runs_split_with_different_settings_show_side_by_side_and_the_reason(
