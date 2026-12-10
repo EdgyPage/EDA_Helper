@@ -46,6 +46,7 @@ any item is open.
 - [x] D30 | 51b9031 | standing-docs | `docs/agents/standards.md` line 161 names `steps_explore._chosen_models_of`; the split moved it to `steps_explore_models._chosen_models_of`. Change the module name. - fixed by 9141c18
 - [x] D31 | 8d8026d | glossary | "process capability" (Cpk/Pp, `capability.capability_of`, `docs/guide/process-capability.md`) and "detectable difference" (2a5a3e7: `intervals`, `wording`, `docs/guide/detectable-difference.md`) are new domain words that `CONTEXT.md` has no entry for. Define both, or settle which ticket writes them (the 0.4 map reserves `CONTEXT.md` to ticket 02). - closed by 9141c18 (No-drift)
 - [x] D32 (8b3dbb1) | fa24d60 | statistics-guide | `docs/guide/stl.md` lines 17-19 say the forecast Workflow fits STL on every series covering 2 years and leaves it out only under 2 years. `forecasting.forecast_of` now also leaves STL out where the Training weeks hold under 2 years (`decomposed = training >= SEASONAL_YEARS * SEASON_WEEKS`, with its own note), though the series covers them. State that STL needs 2 years of Training weeks, as the new note does.
+- [x] D33 | 93650de | copilot | `copilot/09-graphs-and-notes.md`: its Graph menu table (lines 28-40) stops at `model_curve` and omits the five kinds 25 added (`pareto`, `main_effects`, `interaction`, `effects_pareto`, `half_normal`, with `pareto`'s optional `x` and the experiment kinds' `group`, required for `interaction`); R1 says every kind is in the table, R3 says `group` is only for `"weekly_line"`, and the `needs_group` refusal has no repair rule. Add the rows, widen R3, add an R for the refusal. Fixed in 2247ee6.
 
 ## Reviewed commits
 
@@ -426,3 +427,13 @@ any item is open.
 - fa24d60: D32
 - db3de33: clean
 - 8b3dbb1: clean
+- 93650de: D33
+- 0d73473: clean
+- 1f1039f: clean
+- f707024: clean
+- 8c2aae4: clean
+- 5fd08e9: clean
+- 0212f8c: clean
+- 29f3237: clean
+- 37a1013: clean
+- 2247ee6: clean
