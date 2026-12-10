@@ -134,17 +134,21 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 def keep_one_shard(config: pytest.Config, items: list[pytest.Item], shard: str) -> None:
     """Keep the tests of shard I of K (`shard`, as "I/K"), each test file whole in the one
-    shard `ci_shards.shards_of` gives it, reporting the rest as deselected."""
+    shard `ci_shards.repo_plan` gives it, reporting the rest as deselected, and put the files
+    that hold their worker longest first, so the job starts them first."""
     number, count = (int(part) for part in shard.split("/"))
     root = Path(str(config.rootpath))
-    files = sorted({item.path.relative_to(root).as_posix() for item in items})
-    shards = ci_shards.shards_of(ci_shards.measured_seconds(), files, count)
-    elsewhere = [item for item in items
-                 if shards[item.path.relative_to(root).as_posix()] != number]
+
+    def file_of(item: pytest.Item) -> str:
+        return item.path.relative_to(root).as_posix()
+
+    plan = ci_shards.repo_plan(sorted({file_of(item) for item in items}), count)
+    elsewhere = [item for item in items if plan.shard[file_of(item)] != number]
     if elsewhere:
         config.hook.pytest_deselected(items=elsewhere)
-        items[:] = [item for item in items
-                    if shards[item.path.relative_to(root).as_posix()] == number]
+    place = {name: at for at, name in enumerate(plan.order())}
+    items[:] = sorted((item for item in items if plan.shard[file_of(item)] == number),
+                      key=lambda item: place[file_of(item)])
 
 
 def is_slow(item: pytest.Item) -> bool:
