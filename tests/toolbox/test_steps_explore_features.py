@@ -415,11 +415,17 @@ def test_the_models_step_evidence_scales_as_the_model_list_doubles(
         models.extend(dataclasses.replace(fitted, name=f"ols (fit {index})")
                       for index in range(1, count))
         fits = suite_models.ModelFits(fits=models, warnings=[])
+        design = {"features": [], "interactions": [], "search_interactions": [],
+                  "weights": None}
+        fitted_with = {model.name: model_cards.FittedWith(
+            dataset=str(profile["dataset"]), design=design, choices={"plain_fit": True})
+            for model in models}
 
         def evidence() -> list[ArtifactData]:
             found = steps_explore_models._model_evidence_of(
                 inputs, profile, rows, fits, chosen=None, entries=[], leaderboard=leaderboard,
-                clusters=[])
+                clusters=[], fitted_with=fitted_with, searched={},
+                network=steps_explore_model_rows._ExploreNetwork())
             cards = [item for item in found if item.id.startswith("model-card:")]
             assert len(found) == count + 1 and len(cards) == count
             assert all(card.data["importances"]["sample"]["size"] == 20_000 for card in cards)
