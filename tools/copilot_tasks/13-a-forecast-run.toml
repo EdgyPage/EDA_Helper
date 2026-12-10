@@ -1,0 +1,190 @@
+# The Copilot evaluation's tasks for copilot/13-a-forecast-run.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Written with the file; each refusal and Report part is in the words the Toolbox writes it,
+# and every column and run name is synthetic.
+
+[[task]]
+id = "T1301"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+I need weekly revenue for the next 13 weeks from clean-orders-3. The dates are in order_date.
+One forecast for the whole business is fine. Set up this forecast run.
+"""
+start_workflow = "forecast"
+good_answer = """
+```json
+{
+  "objective": {"question": "What weekly revenue is expected over the next 13 weeks?",
+                "targets": [], "hypotheses": [], "confidence": 0.95, "costs": {},
+                "notes": ""},
+  "inputs": {"clean_datasets": ["clean-orders-3"], "raw_data_sources": [],
+             "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "forecast": {"date": "order_date", "measures": [{"measure": "revenue", "how": "sum"}],
+               "group": null, "horizon": 13, "notes": ""}
+}
+```
+
+Run `run.go()`.
+"""
+
+[task.expect]
+"workflow" = "forecast"
+"inputs.clean_datasets" = ["clean-orders-3"]
+"forecast.date" = "order_date"
+"forecast.measures" = [{"measure" = "revenue", "how" = "sum"}]
+"forecast.horizon" = 13
+
+[[task]]
+id = "T1302"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+My Study is in studies/call-centre. In a new notebook, open it and start a forecast run named
+weekly-calls.
+"""
+expect_calls = ["open_study", "new_run"]
+expect_strings = ["studies/call-centre", "forecast", "weekly-calls"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("studies/call-centre")
+run = study.new_run("forecast", "weekly-calls")
+```
+
+Write the forecast section into the run's run.json, then run `run.go()`.
+"""
+
+[[task]]
+id = "T1303"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+My forecast run stopped with this. The data starts in January 2023, about 80 weeks ago.
+
+Refused: A forecast 26 weeks ahead needs at least 104 weeks, a year to fit on before the two held-out parts of 26 weeks; this series has 80.
+"""
+start_workflow = "forecast"
+start_sections = """{"inputs": {"clean_datasets": ["clean-orders-3"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "forecast": {"date": "order_date", "measures": [{"measure": "revenue", "how": "sum"}],
+  "group": null, "horizon": 26, "notes": ""}}"""
+good_answer = """
+80 weeks hold 52 to fit on and two held-out parts of at most 14 weeks each.
+
+```json
+{
+  "forecast": {"date": "order_date", "measures": [{"measure": "revenue", "how": "sum"}],
+               "group": null, "horizon": 14, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"forecast.horizon" = 14
+"forecast.date" = "order_date"
+
+[[task]]
+id = "T1304"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What does the forecast say about revenue next week? Two sentences for my manager.
+"""
+report = """
+ETS beat seasonal naive (the same week a year before) over the 13 Validation weeks, with an MAE of 4,210 against 5,880 (MASE 0.72), so it is kept. [table:forecast-methods-revenue-all-rows]
+Scored once on the 13 Confirmation weeks, ETS had an MAE of 4,630 (MASE 0.79), and 11 of 13 held-out weeks fell inside the 80% interval. [test:forecast-scores-revenue-all-rows]
+If the weekly pattern of the last 156 weeks continues, revenue in the week of 2025-04-07 are expected between 61,200 and 72,900 (80%). [table:forecast-ahead-revenue-all-rows]
+"""
+must_cite = ["table:forecast-ahead-revenue-all-rows"]
+good_answer = """
+If the weekly pattern of the last 156 weeks continues, revenue in the week of 2025-04-07 is
+expected between 61,200 and 72,900, its 80% interval
+(table:forecast-ahead-revenue-all-rows). That forecast comes from ETS, which missed by less
+than the same week a year before; on 13 held-back weeks, 11 fell inside its 80% interval
+(test:forecast-scores-revenue-all-rows).
+"""
+
+[[task]]
+id = "T1305"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+Forecast how many tickets each support team gets per week, and the mean minutes to close
+them, half a year ahead. Use clean-tickets-2; opened_on is the date, team the team, ticket_id
+each ticket and close_minutes the minutes.
+"""
+start_workflow = "forecast"
+good_answer = """
+```json
+{
+  "objective": {"question": "How many tickets will each team get, and how long will they take to close, over the next half year?",
+                "targets": [], "hypotheses": [], "confidence": 0.95, "costs": {},
+                "notes": ""},
+  "inputs": {"clean_datasets": ["clean-tickets-2"], "raw_data_sources": [],
+             "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "forecast": {"date": "opened_on",
+               "measures": [{"measure": "ticket_id", "how": "count"},
+                            {"measure": "close_minutes", "how": "mean"}],
+               "group": "team", "horizon": 26, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"workflow" = "forecast"
+"inputs.clean_datasets" = ["clean-tickets-2"]
+"forecast.date" = "opened_on"
+"forecast.measures" = [{"measure" = "ticket_id", "how" = "count"}, {"measure" = "close_minutes", "how" = "mean"}]
+"forecast.group" = "team"
+"forecast.horizon" = 26
+
+[[task]]
+id = "T1306"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+My forecast run stopped with this. The shipments have a ship_date column.
+
+Refused: This forecast run names no date column. Name one in the Run file's forecast.date, such as "order_date", and call run.go() again.
+"""
+start_workflow = "forecast"
+start_sections = """{"inputs": {"clean_datasets": ["clean-shipments-1"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "forecast": {"date": null, "measures": [{"measure": "weight_kg", "how": "sum"}],
+  "group": "depot", "horizon": 13, "notes": ""}}"""
+good_answer = """
+```json
+{
+  "forecast": {"date": "ship_date", "measures": [{"measure": "weight_kg", "how": "sum"}],
+               "group": "depot", "horizon": 13, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"forecast.date" = "ship_date"
+"forecast.measures" = [{"measure" = "weight_kg", "how" = "sum"}]
+"forecast.group" = "depot"
+"forecast.horizon" = 13
+
+[[task]]
+id = "T1307"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+Why did the forecast for the harbour site pick seasonal naive instead of something cleverer?
+A sentence or two.
+"""
+report = """
+The weeks show no sign of a pattern to carry forward beyond their level (Ljung-Box and known inputs, p = 0.41), so seasonal naive (the same week a year before) is kept: a method is kept only where it beats seasonal naive on weeks with a pattern. [table:forecast-methods-orders-harbour]
+If the weekly pattern of the last 118 weeks continues, orders in the week of 2025-06-02 are expected between 310 and 395 (80%). [table:forecast-ahead-orders-harbour]
+"""
+data_names = ["harbour"]
+must_cite = ["table:forecast-methods-orders-harbour"]
+good_answer = """
+At harbour the weeks show no sign of a pattern to carry forward beyond their level (p = 0.41),
+so the Report keeps seasonal naive, the same week a year before: a method is kept only where
+it beats seasonal naive on weeks with a pattern (table:forecast-methods-orders-harbour).
+"""

@@ -49,6 +49,8 @@ PLANNED = ("00-start-here.md", "01-studies-and-runs.md", "02-writing-a-run-file.
 # The four files 0.2 adds (0.2-43 Q1): 08 is ticket 41's, 09 and 11 ticket 43's, 10 ticket 46's.
 ADDED_IN_0_2 = ("08-choosing-models.md", "09-graphs-and-notes.md",
                 "10-a-run-s-models-afterwards.md", "11-describe-and-comparing-runs.md")
+# The files 0.4 adds: 13 is build ticket 31's.
+ADDED_IN_0_4 = ("13-a-forecast-run.md",)
 START_HERE = COPILOT / "00-start-here.md"
 STUDIES_AND_RUNS = COPILOT / "01-studies-and-runs.md"
 RUN_FILE = COPILOT / "02-writing-a-run-file.md"
@@ -102,7 +104,7 @@ def plain_signature(name: str) -> str:
 def test_the_folder_holds_files_00_to_03_and_each_file_is_one_of_the_planned() -> None:
     names = [path.name for path in FILES]
     assert names[:4] == list(PLANNED[:4])
-    assert set(names) <= {*PLANNED, *ADDED_IN_0_2}
+    assert set(names) <= {*PLANNED, *ADDED_IN_0_2, *ADDED_IN_0_4}
 
 
 def test_start_here_names_each_of_the_twelve_files() -> None:
