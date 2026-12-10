@@ -1,5 +1,7 @@
 # Open questions for the user, from the 0.3 and 0.4 build tickets
 
+**Answered 2026-12-09: the user took every recommendation.** The changes are 0.4's ticket 37, 26's Comments (Q8, Q27) and 0.3's 35 (Q39 to Q41).
+
 Compiled from the Comments of the 0.3 and 0.4 build tickets (the 0.3 beginner-reader reports hold no further unfixed items). Gaps G1 to G8 of the 0.4 map are already answered ("All as you said") and are left out. Each recommendation is the tickets' own reasoning where they give one.
 
 ## Run file keys and ranges

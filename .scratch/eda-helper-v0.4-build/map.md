@@ -245,6 +245,8 @@ queue on `segments.py`.
 - [33 Performance at size for 0.4](issues/33-performance-at-size.md)
 - [34 Copilot file 00 and the pointers](issues/34-copilot-file-00-and-pointers.md)
 - [35 The 0.4 release check](issues/35-the-0.4-release-check.md)
+- [36 Interaction fits for the top models only](issues/36-interaction-fits-for-the-top-models.md)
+- [37 The user's answers of 2026-12-09](issues/37-the-user-s-answers-of-2026-12-09.md)
 
 ## Decisions so far
 
