@@ -43,6 +43,7 @@ from sklearn.svm import LinearSVC, LinearSVR
 from sklearn.tree import DecisionTreeRegressor
 from statsmodels.miscmodels.ordinal_model import OrderedModel
 from statsmodels.regression.quantile_regression import QuantReg
+from statsmodels.tools.numdiff import approx_fprime
 
 from eda_helper import (costs, intervals, missing_data, rules, run_file, segments,
                         suite_models, understanding)
@@ -432,18 +433,32 @@ def test_the_ordered_logit_has_no_constant_and_matches_statsmodels_on_its_sample
     assert coefficient(fit, "x1") == pytest.approx(1.0, abs=0.3)
 
 
-def test_the_ordered_logit_is_statsmodels_fit_to_the_last_digit() -> None:
-    """The ordered Logit works out its logistic distribution faster than statsmodels does,
-    and gets the same fit: every parameter and standard error, and every chance it predicts,
-    the same to the last digit."""
+def test_the_ordered_logit_is_statsmodels_fit_to_its_tolerance() -> None:
+    """The ordered Logit reads its likelihood's own gradient and works out its logistic
+    distribution faster than statsmodels does, and gets statsmodels' fit to the optimizer's
+    tolerance: every parameter, standard error and predicted chance."""
     results = fit_named("ordinal", "ordered_logit").estimator
     model = results.model
     direct = OrderedModel(model.endog, model.exog, distr="logit").fit(
         method="bfgs", disp=False, maxiter=suite_models.MOST_ITERATIONS)
-    np.testing.assert_array_equal(results.params, direct.params)
-    np.testing.assert_array_equal(results.bse, direct.bse)
-    np.testing.assert_array_equal(model.predict(results.params),
-                                  direct.model.predict(direct.params))
+    np.testing.assert_allclose(results.params, direct.params, rtol=1e-4, atol=1e-5)
+    np.testing.assert_allclose(results.bse, direct.bse, rtol=1e-3)
+    np.testing.assert_allclose(model.predict(results.params),
+                               direct.model.predict(direct.params), atol=1e-5)
+
+
+def test_the_ordered_logit_s_gradient_is_its_likelihood_s() -> None:
+    """The optimizer reads the ordered Logit's own gradient in place of statsmodels' numerical
+    one: the two agree at the fit and away from it, with Predictors and with none."""
+    results = fit_named("ordinal", "ordered_logit").estimator
+    model = results.model
+    rng = np.random.default_rng(7)
+    bare = type(model)(model.endog, None, distr="logit")
+    for each, params in ((model, np.asarray(results.params)), (bare, bare.start_params)):
+        for moved in (params, params + rng.normal(scale=0.3, size=len(params))):
+            np.testing.assert_allclose(each.score(moved),
+                                       approx_fprime(moved, each.loglike, centered=True),
+                                       rtol=1e-5, atol=1e-4)
 
 
 @pytest.mark.parametrize(("row", "quantile"), [("quantile_median", 0.5),

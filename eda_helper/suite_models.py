@@ -1158,15 +1158,35 @@ def fit_ordered_logit(rows: ModelRows, set_name: str) -> FittedModel:
 
 
 class _OrderedLogit(OrderedModel):
-    """statsmodels' ordered Logit, its logistic distribution worked out by SciPy's `expit`
-    directly: the same numbers as SciPy's `stats.logistic`, which statsmodels reads, without
-    that object's checks on every call. The fit works out its likelihood thousands of times,
-    twice per parameter for each numerical gradient, so the checks took about a third of
-    its time."""
+    """statsmodels' ordered Logit, with its likelihood's own gradient, which the optimizer
+    reads at each step in place of statsmodels' numerical one (the likelihood worked out twice
+    per parameter), and its logistic distribution worked out by SciPy's `expit` directly,
+    without `stats.logistic`'s checks on every call. The optimum agrees with statsmodels' to
+    its tolerance (the user, 2026-12-09: a 4th significant digit may move); the standard errors
+    still come from statsmodels' numerical Hessian at that optimum."""
 
     def cdf(self, x: np.ndarray) -> np.ndarray:
         """The logistic distribution's cumulative chance at `x`, 0 at -inf and 1 at inf."""
         return special.expit(x)
+
+    def score(self, params: np.ndarray) -> np.ndarray:
+        """The gradient of the log-likelihood: each row's chance is the distribution between
+        its level's two thresholds less its linear prediction, the first threshold a
+        parameter and each later one the last plus the exponential of its parameter."""
+        low, upp = self._bounds(params)
+        chance = self.prob(low, upp) + 1e-20
+        upper, lower = self.pdf(upp) / chance, self.pdf(low) / chance
+        levels = self.k_levels
+        # How each threshold, -inf first and inf last, moves with each threshold parameter.
+        moves = np.zeros((levels + 1, levels - 1))
+        moves[1:levels, 0] = 1.0
+        for parameter, step in enumerate(np.exp(params[-(levels - 1):][1:]), start=1):
+            moves[parameter + 1:levels, parameter] = step
+        thresholds = (np.bincount(self.endog + 1, upper, levels + 1)
+                      - np.bincount(self.endog, lower, levels + 1)) @ moves
+        if self.k_vars == 0:
+            return thresholds
+        return np.concatenate((-(upper - lower) @ self.exog, thresholds))
 
 
 def predict_ordered_logit(fit: FittedModel, rows: ModelRows,
