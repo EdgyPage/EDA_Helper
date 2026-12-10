@@ -337,7 +337,7 @@ def test_a_yes_no_target_s_interval_is_at_the_run_s_level_as_statsmodels(level: 
 
     assert effect.interval == pytest.approx((100 * (difference - reach),
                                              100 * (difference + reach)), rel=1e-5)
-    assert f"{level:.1%} CI" in effect.claim
+    assert f"{level:.0%} CI" in effect.claim
 
 
 def test_a_yes_no_target_s_interval_covers_the_planted_standardized_change() -> None:
@@ -576,6 +576,21 @@ def test_the_claim_names_the_best_level_inside_the_drawn_graph_conditional() -> 
                                          inside_conditional=False) == [], sentence
 
 
+def test_where_levels_tie_for_best_the_claim_says_tied_for_best(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # North's own shift planted the same as east's: the data can't separate the two, so the
+    # claim says "tied for best", never "the best site" flatly (the user's answer of
+    # 2026-12-09, Q24).
+    monkeypatch.setitem(SITE_SHIFT, "north", SITE_SHIFT["east"])
+    effect = _site_effect("delivery days", {"delivery days": "lower"})
+    tied = set(effect.comparison.table.loc[effect.comparison.table["tied_for_best"], "level"])
+    assert tied == {"east", "north"}, effect.comparison.table
+    text = " ".join([effect.claim, *effect.sentences])
+
+    assert "tied for best" in text, text
+    assert "the best site" not in text, text
+
+
 def test_with_no_direction_named_the_most_rows_level_is_the_reference_none_the_best() -> None:
     effect = _site_effect("delivery days")
     most_rows = _sites_table()["site"].value_counts().idxmax()
@@ -687,7 +702,7 @@ def test_the_claim_says_the_change_in_business_units_its_interval_and_n() -> Non
     assert "(its 25th to 75th percentile)" in effect.claim
     assert "with distance and site held fixed" in effect.claim
     assert "changes delivery days by" in effect.claim
-    assert "95.0% CI" in effect.claim
+    assert "95% CI" in effect.claim
     assert "n = 4,000 Units" in effect.claim
     assert "percentage points" in on_time.claim
 
@@ -796,7 +811,7 @@ def test_the_first_sentence_gives_the_p_value_and_its_adjusted_value() -> None:
 def test_the_claim_rounds_the_change_to_two_figures_of_its_interval_s_width() -> None:
     effect = _one(_effects_of(_delivery_table(), [_true_graph()], ["delivery days"]))
 
-    assert "changes delivery days by 0.96 (95.0% CI 0.90 to 1.02; n = 4,000 Units)" in (
+    assert "changes delivery days by 0.96 (95% CI 0.90 to 1.02; n = 4,000 Units)" in (
         effect.claim)
 
 
@@ -805,8 +820,8 @@ def test_a_keyless_claim_says_nothing_is_held_fixed_where_nothing_is() -> None:
 
 
 @pytest.mark.parametrize(("estimate", "interval", "shown"), [
-    (5.801, (0.02192, 11.58), "5.80 percentage points (95.0% CI 0.02 to 11.58"),
-    (-5.475, (-10.82, -0.1317), "−5.5 percentage points (95.0% CI −10.8 to −0.1"),
+    (5.801, (0.02192, 11.58), "5.80 percentage points (95% CI 0.02 to 11.58"),
+    (-5.475, (-10.82, -0.1317), "−5.5 percentage points (95% CI −10.8 to −0.1"),
 ])
 def test_a_compact_effect_interval_preserves_a_nonzero_bound(
         estimate: float, interval: tuple[float, float], shown: str) -> None:
@@ -880,10 +895,10 @@ def test_an_estimate_under_a_graph_with_no_path_is_worded_as_a_check_of_the_grap
 
 def test_an_estimate_rounds_to_its_interval_and_never_shows_minus_zero() -> None:
     assert effects_models.estimate_text(-0.04, (-1.0, 0.9), n=500, level=0.95) == (
-        "0.0 (95.0% CI −1.0 to 0.9; n = 500 Units)")
+        "0.0 (95% CI −1.0 to 0.9; n = 500 Units)")
     assert effects_models.estimate_text(
         -3.14159, (-4.2, -2.1), n=1_200, units="percentage points", days=40, level=0.95) == (
-        "−3.1 percentage points (95.0% CI −4.2 to −2.1; n = 1,200 Units on 40 days, standard "
+        "−3.1 percentage points (95% CI −4.2 to −2.1; n = 1,200 Units on 40 days, standard "
         "errors clustered by day)")
 
 
@@ -959,7 +974,7 @@ def test_a_difference_reads_and_makes_its_intervals_at_the_run_s_level(level: fl
 
 @pytest.mark.parametrize("level", [0.90, 0.99])
 def test_an_estimate_in_words_names_the_run_s_level(level: float) -> None:
-    assert f"({level:.1%} CI −1.0 to 0.9; n = 500 Units)" in (
+    assert f"({level:.0%} CI −1.0 to 0.9; n = 500 Units)" in (
         effects_models.estimate_text(-0.04, (-1.0, 0.9), n=500, level=level))
 
 

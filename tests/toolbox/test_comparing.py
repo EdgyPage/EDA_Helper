@@ -245,8 +245,8 @@ def test_each_shared_target_s_scores_show_side_by_side_each_with_its_own_interva
     for bound in (*here[1:], *there[1:]):
         assert number_text(bound) in shown(section)
     # Each interval at its own run's confidence level.
-    assert "90.0%" in shown(section)
-    assert "95.0%" in shown(section)
+    assert "90%" in shown(section)
+    assert "95%" in shown(section)
     # late is a Target of the newer run only: its scores have nothing to sit beside.
     assert number_text(SCORES_HERE["late"][0]) not in shown(section)
 
@@ -600,3 +600,71 @@ def paired_job(models: int) -> Callable[[], object]:
 def test_the_paired_difference_scales_along_models_and_its_peak_stays_flat() -> None:
     scaling.check_time_scales(paired_job, (4, 8))
     scaling.check_peak_flat(paired_job, (4, 8))
+
+
+# --- The user's answers of 2026-12-09 (Q10, Q13, Q14) ----------------------------------------
+
+# A number as the paired sentences write it, its sign a true minus or a plain one.
+NUMBER = re.compile(r"[\u2212-]?\d[\d,]*(?:\.\d+)?")
+
+
+def median_sentence(text: str) -> str:
+    """The paired sentence of the median miss, from "misses" to the end of its interval."""
+    median = text.find("at the median")
+    start = text.rfind("misses ", 0, median)
+    assert -1 < start < median, text
+    end = median + len("at the median")
+    if text.startswith(" (", end):
+        end = text.index(")", end) + 1
+    return text[start:end]
+
+
+def test_two_runs_models_are_paired_by_name_and_predictors_whatever_their_settings() -> None:
+    # Pairing reads only the name and the Predictor list: a model whose settings changed
+    # between the runs is still the same model, and the section says so.
+    earlier = {"gradient boosting": ("staff", "region")}
+    newer = {"gradient boosting": ("staff", "region")}
+    assert comparing.models_compared(earlier, newer, earlier_best="gradient boosting",
+                                     newer_best="gradient boosting") == [
+        ("gradient boosting", "gradient boosting")]
+    text = " ".join(shown(comparing.paired_difference_html(
+        [paired_target()], level=PAIRED_LEVEL, seed=PAIRED_SEED)).split())
+    assert "whatever their settings" in text, text
+
+
+def test_the_large_miss_share_is_left_out_of_the_pairing() -> None:
+    differences = comparing.paired_differences_of(paired_target(), level=PAIRED_LEVEL,
+                                                  seed=PAIRED_SEED)
+    assert "large_miss_share" not in set(differences["measure"])
+
+
+def test_a_less_sentence_whose_interval_holds_0_says_about_the_same() -> None:
+    paired = paired_target(newer_shift=0.0)
+    line = median_line(comparing.paired_differences_of(paired, level=PAIRED_LEVEL,
+                                                       seed=PAIRED_SEED))
+    assert line["low"] <= 0 <= line["high"], line
+    text = " ".join(shown(comparing.paired_difference_html(
+        [paired], level=PAIRED_LEVEL, seed=PAIRED_SEED)).split())
+    sentence = median_sentence(text)
+    assert "about the same" in sentence, sentence
+    assert "less at the median" not in sentence and "more at the median" not in sentence
+
+
+def test_the_paired_median_sentence_carries_the_target_s_unit() -> None:
+    paired = dataclasses.replace(paired_target(), measured_in="days")
+    line = median_line(comparing.paired_differences_of(paired, level=PAIRED_LEVEL,
+                                                       seed=PAIRED_SEED))
+    text = " ".join(shown(comparing.paired_difference_html(
+        [paired], level=PAIRED_LEVEL, seed=PAIRED_SEED)).split())
+    assert f"by {number_text(-line['difference'])} days less at the median" in text, text
+
+
+def test_the_paired_median_sentence_writes_its_numbers_at_one_precision() -> None:
+    for shift in (-0.4, 0.4, -0.004):
+        text = " ".join(shown(comparing.paired_difference_html(
+            [paired_target(newer_shift=shift)], level=PAIRED_LEVEL, seed=PAIRED_SEED)).split())
+        sentence = median_sentence(text)
+        numbers = NUMBER.findall(sentence)
+        assert len(numbers) == 3, sentence
+        places = {len(number.partition(".")[2]) for number in numbers}
+        assert len(places) == 1, sentence

@@ -719,7 +719,9 @@ def _level_clause_of(row: dict[str, object], comparison: BestLevelComparison, *,
         str(row["level"]), str(comparison.reference), exposure=exposure, target=target,
         difference=amount, interval=(number_text(interval[0], decimals=decimals),
                                      number_text(interval[1], decimals=decimals)),
-        direction=direction, level=confidence, is_best=comparison.best is not None)
+        direction=direction, level=confidence, is_best=comparison.best is not None,
+        tied_for_best=(comparison.best is not None
+                       and int(comparison.table["tied_for_best"].sum()) > 1))
 
 
 def _level_claims_of(effect: NodeEffect, clauses: list[str], target: str,
@@ -758,9 +760,10 @@ def _comparison_sentences(effect: NodeEffect, comparison: BestLevelComparison,
                                                          "level"]
             if level != comparison.best]
     if tied:
-        sentences.append(f"{joined_as_list([f'{effect.exposure} {level}' for level in tied])} "
-                         f"could be the best {effect.exposure} too, since each one's interval "
-                         "reaches 0.")
+        named = [f"{effect.exposure} {level}" for level in [comparison.best, *tied]]
+        sentences.append(f"{joined_as_list(named)} are tied for best: the interval of each "
+                         f"one's difference from {effect.exposure} {comparison.best} "
+                         "reaches 0, so the data can't separate them.")
     return sentences + comparison.warnings
 
 

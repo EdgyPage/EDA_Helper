@@ -259,7 +259,7 @@ def test_a_skewed_measure_of_10_000_values_or_more_takes_data_percentiles() -> N
 # The wording
 
 
-def test_the_wording_leads_with_the_share_outside_and_names_the_benchmark_never_capable(
+def test_the_wording_leads_with_the_share_outside_and_names_the_reference_never_capable(
         ) -> None:
     values, dates, _ = weekly_rows(30, 200, seed=16)
 
@@ -270,7 +270,9 @@ def test_the_wording_leads_with_the_share_outside_and_names_the_benchmark_never_
     assert "outside" in found.lines[0] and "parts per million" in found.lines[0]
     for name in found.indices:
         assert any(name in line and "interval" in line for line in found.lines), name
-    assert "a benchmark many customers ask for" in text
+    # "benchmark" is a word the glossary avoids (the user's answer of 2026-12-09, Q16).
+    assert "a reference many customers ask for" in text
+    assert "benchmark" not in text.lower()
     assert "1.33" in text
     assert "capable" not in text.lower()
     assert "sigma level" not in text.lower()
@@ -292,6 +294,21 @@ def test_the_wording_warns_of_a_shift_where_the_weekly_chart_flags_weeks() -> No
     warning = "the process shifted during these weeks"
     assert any(warning in line for line in shifted.lines)
     assert not any(warning in line for line in stable.lines)
+
+
+def test_one_flagged_week_is_a_flag_not_a_shift() -> None:
+    # One week's mean past the I-MR chart's limits (one rule-1 point) is a flag to look at,
+    # not "the process shifted" (the user's answer of 2026-12-09, Q16).
+    values, dates, week_of_row = weekly_rows(30, 200, seed=20)
+    values = values + np.where(week_of_row == 15, 1.5, 0.0)
+
+    found = capability.capability_of(values, lower=5.0, upper=15.0, dates=dates, seed=11,
+                                     level=LEVEL)
+
+    assert len(found.shifted_weeks) == 1
+    text = " ".join(found.lines)
+    assert "the process shifted" not in text
+    assert "flag" in text
 
 
 # What can't be read

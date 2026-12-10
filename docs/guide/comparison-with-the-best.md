@@ -42,7 +42,8 @@ for a yes/no Target is read only when the Run file names a period column in `spr
 - **At most 8 levels.** The Graph menu draws at most 8 levels, so the 7 levels with the most
   rows are kept and the rest are gathered into "Other", with a warning that names each level
   gathered. The Run file can list the levels to keep. The best and most consistent levels are
-  picked among the levels named, never "Other".
+  picked among the levels named, never "Other": it mixes levels, so a name there would be
+  meaningless, and the warning says so. Where every level ties for best, none is named best.
 - **Spread across periods.** For a yes/no Target, the rows' spread is set by the rate itself
   (a yes/no column's standard deviation is the square root of p(1 - p)), so it says nothing
   about consistency. Name any column that groups rows into periods, such as
@@ -69,9 +70,10 @@ consistent**.
 
 Each level then gets one of four readings, as Cpk sets shift against Cp's spread:
 
-- **Benchmark**: tied for best and tied for most consistent. The process to copy.
-- **Erratic best**: tied for best but not consistent. Find what its good days have.
-- **Steady but off target**: consistent but not best. A centering fix.
+- **Benchmark**: tied for best and tied for most consistent. It may be the process to copy.
+- **Erratic best**: tied for best but not consistent. What its good days have may be worth
+  finding.
+- **Steady but off target**: consistent but not best. A centering fix may help.
 - **Improvement candidate**: neither.
 
 "Off target" here means off the best level's result, not the Target column. "Other" gets a

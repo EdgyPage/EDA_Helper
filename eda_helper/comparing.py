@@ -58,7 +58,7 @@ from .run_file import changes_between, is_time_to_event, read_run_file, target_n
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .segments import error_statistics_of
 from .split import VALIDATION
-from .text import duration_text, number_text
+from .text import duration_text, number_text, texts_at_one_precision
 from .wording import count_of
 
 # The Run file sections the differences leave out: the Proposals, which the Toolbox writes and
@@ -341,13 +341,15 @@ class PairedTarget:
     """What the run (run.go()) hands over for one Target both runs read on the same Split: each
     Validation row's actual value and Unit, and each compared model's predictions of those
     rows (`models_compared` says which). `yes_no` where the Target is yes or no, the actual
-    values 0 or 1 and each prediction a row's chance of a yes."""
+    values 0 or 1 and each prediction a row's chance of a yes. `measured_in` is the Target's
+    unit, such as "days", where the Run file names one."""
 
     target: str
     actual: np.ndarray
     units: np.ndarray
     models: list[PairedModel]
     yes_no: bool = False
+    measured_in: str | None = None
 
 
 # What the run (run.go()) hands `compared_with_html`: given the earlier run's folder and a
@@ -401,8 +403,9 @@ def models_compared(earlier: dict[str, tuple[str, ...]], newer: dict[str, tuple[
                     earlier_best: str, newer_best: str) -> list[tuple[str, str]]:
     """The models a paired difference compares, each as (its name in the earlier run, in the
     newer run): first the model each run chose, then every model both runs fitted under one
-    name on one Predictor list, in the earlier run's order, each pair once. `earlier` and
-    `newer` map each of a run's model names to its Predictor list."""
+    name on one Predictor list, in the earlier run's order, each pair once, whatever either
+    run's settings for it: the Predictors decide what the model is. `earlier` and `newer` map
+    each of a run's model names to its Predictor list."""
     compared = [(earlier_best, newer_best)]
     for name, predictors in earlier.items():
         if newer.get(name) == predictors and (name, name) not in compared:
@@ -453,10 +456,11 @@ def _paired_statistics_of(paired: PairedTarget, model: PairedModel
 def paired_difference_html(paired: list[PairedTarget], *, level: float, seed: int,
                            unpaired: dict[str, str] | None = None) -> str:
     """The paired difference's section part: for each Target, a sentence for each compared
-    model, how much less or more the newer run's model misses at the median than the earlier
-    run's on these Validation rows, with its interval at confidence `level`, then each other
-    measure's difference; and that the share of large misses is left out and both runs chose
-    on these rows. Then a sentence for each Target `unpaired` names, saying why it isn't
+    model, how much less or more (or about the same) the newer run's model misses at the
+    median than the earlier run's on these Validation rows, with its interval at confidence
+    `level`, then each other measure's difference; that models pair by name and Predictors
+    whatever their settings, that the share of large misses is left out and that both runs
+    chose on these rows. Then a sentence for each Target `unpaired` names, saying why it isn't
     paired."""
     if unpaired is None:
         unpaired = {}
@@ -469,27 +473,28 @@ def paired_difference_html(paired: list[PairedTarget], *, level: float, seed: in
     target_parts = []
     for target in paired:
         differences = paired_differences_of(target, level=level, seed=seed)
-        items = "".join(_paired_item_html(lines)
+        items = "".join(_paired_item_html(lines, target.measured_in)
                         for _, lines in differences.groupby(["earlier", "newer"], sort=False))
         target_parts.append(f"<p>{page.escaped_text(target.target)}:</p><ul>{items}</ul>")
     return (f"{heading}<p>Both runs read the same Clean dataset and the "
             "same Split, so both runs' models predicted the same Validation rows. Each "
             "difference is the newer run's less the earlier run's, its "
             f"{level_text(level)} interval from the same resamples of whole Units for both "
-            "runs. The share of large misses is left out: each run counts the misses past its "
-            f"own 90th-percentile miss. {PAIRED_CAVEAT}</p>{''.join(target_parts)}"
-            f"{unpaired_html}")
+            "runs. A model is paired with the earlier run's model of the same name and "
+            "Predictors, whatever their settings. The share of large misses is left out: each "
+            "run counts the misses past its own 90th-percentile miss. "
+            f"{PAIRED_CAVEAT}</p>{''.join(target_parts)}{unpaired_html}")
 
 
-def _paired_item_html(lines: pd.DataFrame) -> str:
-    """A list item for one compared model: the median sentence where the Target is a number
-    (an opening where it has no median miss), then each other measure's difference, newer less
-    earlier, and the rows' n."""
+def _paired_item_html(lines: pd.DataFrame, measured_in: str | None) -> str:
+    """A list item for one compared model: the median sentence where the Target is a number,
+    in the Target's unit `measured_in` where it has one (an opening where it has no median
+    miss), then each other measure's difference, newer less earlier."""
     first = lines.iloc[0]
     opening = (f"On these {number_text(first['rows'])} Validation rows, the newer run's "
                f"{page.escaped_text(first['newer'])}")
-    than_earlier = ("" if first["earlier"] == first["newer"]
-                    else f" than the earlier run's {page.escaped_text(first['earlier'])}")
+    earlier = ("" if first["earlier"] == first["newer"]
+               else f"the earlier run's {page.escaped_text(first['earlier'])}")
     interval_by_measure = (lines.set_index("measure")[["difference", "low", "high"]]
                            .to_dict("index"))
     median = interval_by_measure.pop("median_error", None)
@@ -497,9 +502,7 @@ def _paired_item_html(lines: pd.DataFrame) -> str:
         sentences = [f"{opening} against the earlier run's "
                      f"{page.escaped_text(first['earlier'])}:"]
     else:
-        less_or_more, interval = _less_or_more_of(median["difference"], median["low"],
-                                                  median["high"])
-        sentences = [f"{opening} misses {less_or_more} at the median{than_earlier}{interval}."]
+        sentences = [f"{opening} misses {_median_words_of(median, measured_in, earlier)}."]
     sentences += [f"{SEGMENT_MEASURES[measure][0]}, newer less earlier: "
                   f"{number_text(found['difference'])}"
                   f"{_interval_text(found['low'], found['high'])}."
@@ -509,15 +512,31 @@ def _paired_item_html(lines: pd.DataFrame) -> str:
     return f'<li class="numbers">{" ".join(sentences)}</li>'
 
 
-def _less_or_more_of(difference: float, low: float, high: float) -> tuple[str, str]:
-    """A median miss's difference, newer less earlier, and its interval, in the words its
-    sentence uses: ("by 0.4 less", " (0.2 to 0.6)"), ("by 0.4 more", ...) or ("the same",
-    ...)."""
-    if difference < 0:
-        return f"by {number_text(-difference)} less", _interval_text(-high, -low)
-    if difference > 0:
-        return f"by {number_text(difference)} more", _interval_text(low, high)
-    return "the same", _interval_text(low, high)
+def _median_words_of(median: dict[str, float], measured_in: str | None,
+                     earlier: str) -> str:
+    """A median miss's difference, newer less earlier, and its interval, at one precision, in
+    the words its sentence uses after "misses": "by 0.4 days less at the median (0.2 to 0.6)",
+    "by 0.4 days more ...", or "about the same at the median (newer less earlier 0.01 days,
+    -0.1 to 0.2)" where the interval holds 0, since no change is shown there. `earlier` names
+    the earlier run's model where it differs from the newer one's, and is "" where it
+    doesn't."""
+    difference, low, high = median["difference"], median["low"], median["high"]
+    unit = f" {page.escaped_text(measured_in)}" if measured_in else ""
+    if low <= 0 <= high or difference == 0:
+        words, shown = "about the same", (difference, low, high)
+    elif difference < 0:
+        words, shown = "less", (-difference, -high, -low)
+    else:
+        words, shown = "more", (difference, low, high)
+    estimate, low_text, high_text = texts_at_one_precision(*shown)
+    bounds = "" if math.isnan(low) or math.isnan(high) else f"{low_text} to {high_text}"
+    if words == "about the same":
+        as_earlier = f" as {earlier}" if earlier else ""
+        return (f"about the same at the median{as_earlier} (newer less earlier "
+                f"{estimate}{unit}{', ' if bounds else ''}{bounds})")
+    interval = f" ({bounds})" if bounds else ""
+    than_earlier = f" than {earlier}" if earlier else ""
+    return f"by {estimate}{unit} {words} at the median{than_earlier}{interval}"
 
 
 def _interval_text(low: float, high: float) -> str:

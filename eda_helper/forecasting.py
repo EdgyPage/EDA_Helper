@@ -11,7 +11,7 @@ level of an optional Grouping column (past 8 levels, the top 7 by rows and the r
 them the Validation part, the rest Training. Each method's shape is chosen on Training (ETS's
 trend and ARIMA's orders by AIC), then rolling-origin forecasts from every Validation week, its
 parameters held, are scored by MAE and MASE. Seasonal naive, the same week a year before, is
-the benchmark: another method is kept only where the weeks show a pattern to carry forward
+the reference: another method is kept only where the weeks show a pattern to carry forward
 (the known inputs explain some of them, or the weeks left after them still follow each
 other) and the method's Validation MAE beats seasonal naive's. The kept method is refitted
 on Training and Validation and scored once on Confirmation, then refitted on every week to
@@ -396,7 +396,8 @@ def forecast_of(series: pd.Series, *, measure: str, horizon: int = HORIZON_WEEKS
              f"Scored once on the {horizon} Confirmation weeks, {kept} had an MAE of "
              f"{number_text(confirmation_mae)} (MASE {number_text(confirmation_mase)}), and "
              f"{coverage[80]} of {horizon} held-out weeks fell inside the 80% interval.",
-             _forward_line(forward, measure, len(weeks)))
+             _forward_line(forward, measure, len(weeks),
+                           pattern_shown=pattern < PATTERN_ALPHA))
     return Forecast(measure=measure, kept=kept, methods=table,
                     confirmation_mae=confirmation_mae, confirmation_mase=confirmation_mase,
                     held_out_weeks=horizon, coverage=coverage, forward=forward,
@@ -526,10 +527,14 @@ def _forward_frame(ahead: _Ahead, se_multiples: dict[int, float],
     return pd.DataFrame(frame, index=weeks)[list(INTERVAL_COLUMNS + MODEL_COLUMNS)]
 
 
-def _forward_line(forward: pd.DataFrame, measure: str, week_count: int) -> str:
-    """The sentence on the first forward week's 80% interval, as expected, never certain."""
-    return (f"If the weekly pattern of the last {week_count} weeks continues, {measure} in the "
-            f"week of {forward.index[0]:%Y-%m-%d} are expected between "
+def _forward_line(forward: pd.DataFrame, measure: str, week_count: int, *,
+                  pattern_shown: bool) -> str:
+    """The sentence on the first forward week's 80% interval, as expected, never certain; it
+    reads on from the last weeks' pattern only where the weeks show one."""
+    week = f"the week of {forward.index[0]:%Y-%m-%d}"
+    opening = (f"If the weekly pattern of the last {week_count} weeks continues, {measure} in "
+               f"{week}" if pattern_shown else f"In {week}, {measure}")
+    return (f"{opening} are expected between "
             f"{number_text(forward['lower_80'].iloc[0])} and "
             f"{number_text(forward['upper_80'].iloc[0])} (80%).")
 
@@ -537,14 +542,16 @@ def _forward_line(forward: pd.DataFrame, measure: str, week_count: int) -> str:
 def _choice_line(table: pd.DataFrame, kept: str, pattern: float, horizon: int) -> str:
     naive = table.loc[SEASONAL_NAIVE, "mae"]
     if kept != SEASONAL_NAIVE:
-        return (f"{kept} beat seasonal naive (the same week a year before) over the {horizon} "
-                f"Validation weeks, with an MAE of {number_text(table.loc[kept, 'mae'])} "
-                f"against {number_text(naive)} (MASE {number_text(table.loc[kept, 'mase'])}), "
+        return (f"{kept} had a lower MAE than seasonal naive (the same week a year before) "
+                f"over the {horizon} Validation weeks, an MAE of "
+                f"{number_text(table.loc[kept, 'mae'])} against {number_text(naive)} "
+                f"(MASE {number_text(table.loc[kept, 'mase'])}), "
                 "so it is kept.")
     if pattern >= PATTERN_ALPHA:
         return ("The weeks show no sign of a pattern to carry forward beyond their level "
                 f"(Ljung-Box and known inputs, {p_value_text(pattern)}), so seasonal naive "
-                "(the same week a year before) is kept: a method is kept only where it beats "
-                "seasonal naive on weeks with a pattern.")
-    return (f"No method beat seasonal naive (the same week a year before) over the {horizon} "
-            f"Validation weeks (its MAE {number_text(naive)}), so seasonal naive is kept.")
+                "(the same week a year before), the reference, is kept: another method is "
+                "kept only where its MAE is lower on weeks with a pattern.")
+    return (f"No method had a lower MAE than seasonal naive (the same week a year before) "
+            f"over the {horizon} Validation weeks (its MAE {number_text(naive)}), so seasonal "
+            "naive, the reference, is kept.")

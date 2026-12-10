@@ -22,7 +22,7 @@ The indices from the normal stand only when the normal's Q-Q correlation is at l
 the spread as the distance between the 0.135th and 99.865th percentiles: the data's own at
 `PERCENTILE_METHOD_VALUES` values or more, else those of the family the distributions suite
 ranks best by AIC. Where the weekly I-MR chart flags weeks, the wording warns that the
-process shifted.
+process shifted; one flagged week is a flag to look into, not a shift.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ PERCENTILE_METHOD_VALUES = 10_000
 # measure as near enough normal for Cpk and Ppk.
 QQ_CORRELATION_FLOOR = 0.99
 # A value of a capability index many customers ask for, read against each index's interval.
-CAPABILITY_BENCHMARK = 1.33
+CAPABILITY_REFERENCE = 1.33
 
 # The share of a normal beyond 3 standard deviations on each side, whose percentiles the
 # percentile method reads in place of the mean plus and minus 3 standard deviations.
@@ -460,8 +460,8 @@ def _normal_lines_of(reading: Capability, groups: _Groups, level: float) -> list
 def _lines_of(reading: Capability, groups: _Groups, by_units: bool, level: float
               ) -> list[str]:
     """The wording: the share outside spec first, then each index with its interval, the
-    benchmark, Z.bench, and any warning. Never "capable": the indices are read against the
-    benchmark and their intervals, not passed or failed."""
+    reference value, Z.bench, and any warning. Never "capable": the indices are read against
+    the reference and their intervals, not passed or failed."""
     lines = [f"{_interval_text(reading.outside_percent, level, percent=True)} of the "
              f"{number_text(reading.n)} values fall outside the spec limits: "
              f"{_interval_text(reading.outside_ppm, level)} parts per million, its interval "
@@ -490,15 +490,17 @@ def _lines_of(reading: Capability, groups: _Groups, by_units: bool, level: float
                              "refit the shape on every resample.")
         lines.append("Cp and Cpk need the normal shape, which these values don't follow, so "
                      "only the percentile method's indices show.")
-    lines.append(f"{number_text(CAPABILITY_BENCHMARK)} is a benchmark many customers ask for; "
+    lines.append(f"{number_text(CAPABILITY_REFERENCE)} is a reference many customers ask for; "
                  "read each index with its interval against it.")
     if reading.target is not None:
         lines.append(f"The target value is {number_text(reading.target)}; the indices measure "
                      "the spread against the limits, not the distance from the target.")
     if reading.shifted_weeks:
-        lines.append(f"The weekly I-MR chart flags "
-                     f"{number_text(len(reading.shifted_weeks))} of "
-                     f"{number_text(len(groups.labels))} weeks ({_weeks_text(reading)}): "
-                     "the process shifted during these weeks, so these indices describe "
-                     "the past mix, not a stable process.")
+        flagged = (f"The weekly I-MR chart flags {number_text(len(reading.shifted_weeks))} of "
+                   f"{number_text(len(groups.labels))} weeks ({_weeks_text(reading)})")
+        meaning = ("one flagged week is a sign to look into, not a shift on its own"
+                   if len(reading.shifted_weeks) == 1 else
+                   "the process shifted during these weeks, so these indices describe the "
+                   "past mix, not a stable process")
+        lines.append(f"{flagged}: {meaning}.")
     return lines

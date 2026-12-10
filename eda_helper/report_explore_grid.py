@@ -452,8 +452,8 @@ def _horizon_sentence(day: int, rows: list[dict[str, object]], event: str) -> st
 
 
 def _medians_sentence(rows: list[dict[str, object]], event: str) -> str:
-    """Each level's median days until half its Units had the `event` (HTML), with its
-    interval, or that half hadn't by the last day followed, as HTML."""
+    """Each level's median days to the `event`, estimated from its Kaplan-Meier curve, with
+    its interval, or that the curve stays above half to the last day followed, as HTML."""
     medians = []
     for row in rows:
         median = float(row["median days"])
@@ -466,6 +466,6 @@ def _medians_sentence(rows: list[dict[str, object]], event: str) -> str:
         if np.isfinite(low) and np.isfinite(high):
             interval = f" ({number_text(low)} to {number_text(high)})"
         medians.append(f"{name} {number_text(median)} days{interval}")
-    return (f"The median days until half the Units had {event}, by level: "
-            f"{joined_as_list(medians)}. Not reached means half hadn't by the last day "
-            "followed.")
+    return (f"The median days to {event}, estimated from each level's Kaplan-Meier curve: "
+            f"{joined_as_list(medians)}. Not reached means the curve stays above half to the "
+            "last day followed.")

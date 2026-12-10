@@ -24,7 +24,7 @@ from .artifacts import artifact_id_of, json_number_of
 from .associations import association_matrix
 from .missing_data import MissingDifference, missing_difference_sentence, missing_differences
 from .records import ArtifactData, Claim, LedgerEntry, StepInputs, StepResult
-from .run_file import smallest_difference_of
+from .run_file import better_of, smallest_difference_of
 from .run_plan import add_result
 from .run_summary import gathered_sizes
 from .steps_explore import (
@@ -35,7 +35,7 @@ from .suite_tests import (
     RANKING_COLUMNS, STANDARD_TESTS, TESTS, Outcome, grid_of, two_way_anova,
 )
 from .text import number_text, p_value_text, percent_text
-from .wording import count_of, not_detected_sentence
+from .wording import count_of, joined_as_list, not_detected_sentence
 
 
 # The pairs of a Target and a Predictor the test grid tests, by kind, as the stated costs
@@ -91,7 +91,8 @@ def predictors_against_targets(inputs: StepInputs) -> StepResult:
         columns = _analysis_columns(inputs.study_folder, profile, names)
         met.append(_pair_sizes_of(columns, profile))
         if time_to_event is not None:
-            add_result(result, _time_to_event_grid_of(columns, profile, level))
+            add_result(result, _time_to_event_grid_of(
+                columns, profile, level, better_of(inputs.run_file["objective"], target)))
             continue
         declared = _declared_predictors(inputs.run_file["objective"], target)
         rest = [name for name in predictors if name not in declared]
@@ -531,8 +532,10 @@ class _TimeToEventTest:
     """One Predictor's test against a time-to-event Target: the `test` (`LOG_RANK` or
     `COX`), its `statistic` in words and its p-value, on `n` Units; the hazard ratio
     (`hazard`, as `hazard_measure` says) and the restricted mean difference in days
-    (`restricted`, as `restricted_measure` says), each with its interval; and any `warning`
-    on the hazards' proportionality."""
+    (`restricted`, as `restricted_measure` says), each with its interval; and its
+    `warnings`: on the hazards' proportionality, and where the restricted mean's horizon
+    passes a compared group's last day followed; and `chosen`, the sentence saying how a
+    category's two levels compared were chosen (empty for a number)."""
     predictor: str
     test: str
     statistic: str
@@ -542,17 +545,20 @@ class _TimeToEventTest:
     hazard_measure: str
     restricted: survival.Estimate
     restricted_measure: str
-    warning: str | None
+    warnings: list[str]
+    chosen: str = ""
 
 
 def _time_to_event_grid_of(columns: dict[str, pd.Series], profile: dict[str, object],
-                           level: float) -> StepResult:
+                           level: float, better: str | None) -> StepResult:
     """A time-to-event Target's grid: each Predictor's test as an Artifact, a Test ledger
     entry and an exploratory claim, ranked by its restricted mean difference with
     Benjamini-Hochberg's adjustment across them; then the follow-up whole and each category
     Predictor's curves and figures (`_follow_up_artifacts_of`). A category is tested by
     `_log_rank_test_of` where its rows hold two levels or more, a number by `_cox_test_of`
-    where they hold a spread; a Predictor with neither isn't tested. One row per Unit is
+    where they hold a spread; a Predictor with neither isn't tested. A category's levels
+    compared are the best and the worst by the Target's `better` ("higher" or "lower" days),
+    the longest and the shortest without the event where it names none. One row per Unit is
     followed, its first, where the profile names a Unit key."""
     target = str(profile["target"])
     durations = survival.durations_of(pd.DataFrame(columns), profile["time_to_event"],
@@ -564,7 +570,8 @@ def _time_to_event_grid_of(columns: dict[str, pd.Series], profile: dict[str, obj
             levels = _drawn_levels_of(durations, groups)
             if len(levels) >= 2:
                 drawn[name] = (groups, levels)
-                tests.append(_log_rank_test_of(durations, groups, levels, name, level))
+                tests.append(_log_rank_test_of(durations, groups, levels, name, level,
+                                               better))
             continue
         numbers = pd.to_numeric(columns[name], errors="coerce").astype(float)
         if numbers.nunique() >= 2:
@@ -578,24 +585,31 @@ def _time_to_event_grid_of(columns: dict[str, pd.Series], profile: dict[str, obj
 
 
 def _log_rank_test_of(durations: survival.Durations, groups: pd.Series, levels: list[str],
-                      name: str, level: float) -> _TimeToEventTest:
+                      name: str, level: float, better: str | None) -> _TimeToEventTest:
     """The category `name`'s log-rank test across its `levels` drawn, its rows' levels as
     text `groups`, against the Target's follow-up `durations`, with the hazard ratio and the
-    restricted mean difference of the level the longest without the event against the
-    shortest."""
+    restricted mean difference of the best level against the worst by `better`: the
+    shortest restricted mean time to the event against the longest where `better` is
+    "lower", else the longest against the shortest; and the sentence saying which."""
     longest, shortest = _extreme_levels_of(durations, groups, levels, level)
+    best, worst = (shortest, longest) if better == "lower" else (longest, shortest)
+    chosen_as = {"lower": "the best and the worst for this Target, where fewer days is better",
+                 "higher": "the best and the worst for this Target, where more days is better",
+                 None: "the longest and the shortest without the event"}[better]
     log_rank = survival.log_rank_of(durations, groups)
     return _TimeToEventTest(
         predictor=name, test=LOG_RANK, p_value=log_rank.p_value,
         n=int(pd.notna(groups.to_numpy()[durations.rows]).sum()),
         statistic=(f"chi-square {number_text(log_rank.statistic)} on "
                    f"{count_of(log_rank.degrees_of_freedom, 'degree')} of freedom"),
-        hazard=survival.hazard_ratio_of(durations, groups, longest, shortest, level=level),
-        hazard_measure=f"hazard ratio ({longest} over {shortest})",
-        restricted=survival.restricted_mean_difference_of(durations, groups, longest, shortest,
+        hazard=survival.hazard_ratio_of(durations, groups, best, worst, level=level),
+        hazard_measure=f"hazard ratio ({best} over {worst})",
+        restricted=survival.restricted_mean_difference_of(durations, groups, best, worst,
                                                           level=level),
-        restricted_measure=_restricted_measure(f"{longest} less {shortest}"),
-        warning=None)
+        restricted_measure=_restricted_measure(f"{best} less {worst}"),
+        warnings=_past_last_day_warnings(durations, groups, [best, worst]),
+        chosen=(f"The two levels compared were chosen as {chosen_as}, so their difference is "
+                "the largest among the levels."))
 
 
 def _cox_test_of(durations: survival.Durations, numbers: pd.Series, name: str,
@@ -614,6 +628,10 @@ def _cox_test_of(durations: survival.Durations, numbers: pd.Series, name: str,
                        dtype="object").where(numbers.notna(), None)
     cox = survival.cox_of(durations, numbers, level=level)
     has_value = numbers.notna().to_numpy()[durations.rows]
+    proportional = survival.proportional_hazards_warning(durations.at(has_value), numbers,
+                                                         level=level)
+    warnings = [] if proportional is None else [proportional]
+    warnings += _past_last_day_warnings(durations, halves, [upper, lower])
     return _TimeToEventTest(
         predictor=name, test=COX, p_value=float(cox.p_value), n=int(has_value.sum()),
         statistic="the Wald test of its one term", hazard=cox,
@@ -621,8 +639,7 @@ def _cox_test_of(durations: survival.Durations, numbers: pd.Series, name: str,
         restricted=survival.restricted_mean_difference_of(durations, halves, upper, lower,
                                                           level=level),
         restricted_measure=_restricted_measure(f"{name} {upper} less {lower}"),
-        warning=survival.proportional_hazards_warning(durations.at(has_value), numbers,
-                                                      level=level))
+        warnings=warnings)
 
 
 def _levels_as_text(values: pd.Series) -> pd.Series:
@@ -650,6 +667,23 @@ def _extreme_levels_of(durations: survival.Durations, groups: pd.Series, levels:
         for other in rest}
     return (max(against_first, key=against_first.get),
             min(against_first, key=against_first.get))
+
+
+def _past_last_day_warnings(durations: survival.Durations, groups: pd.Series,
+                            compared: list[str]) -> list[str]:
+    """A warning where the restricted mean's horizon passes the last day any of the
+    `compared` levels of `groups` was followed, since no Unit of that level is followed past
+    that day; none where every one was followed past it."""
+    horizon = survival.HORIZON_DAYS[-1]
+    kept = groups.to_numpy()[durations.rows]
+    last_days = {name: float(durations.time[kept == name].max()) for name in compared}
+    short = [(name, day) for name, day in last_days.items() if day < horizon]
+    if not short:
+        return []
+    days = joined_as_list([f"{name} at {number_text(day)} days" for name, day in short])
+    return [f"The restricted mean reads to {number_text(horizon)} days, past the last day "
+            f"followed of {days}: past that day no Unit of the group is followed, so take the "
+            "difference as a rough guide."]
 
 
 def _restricted_measure(compared: str) -> str:
@@ -693,12 +727,9 @@ def _time_to_event_test_result(target: str, test: _TimeToEventTest, adjusted_p_v
     note = ("Exploratory, with Benjamini-Hochberg's adjustment across the Target's Predictors. "
             "The restricted mean is the mean days without the event within "
             f"{segments_survival.RESTRICTED_SPAN}.")
-    if test.test == LOG_RANK:
-        note += (" The two levels compared were chosen as the longest and the shortest "
-                 "without the event, so their difference is the largest among the levels.")
-    said = note
-    if test.warning is not None:
-        said += f" {test.warning}"
+    if test.chosen:
+        note += f" {test.chosen}"
+    said = " ".join([note, *test.warnings])
     in_units = {"measure": test.restricted_measure,
                 "estimate": json_number_of(restricted.estimate),
                 "95% interval": [json_number_of(bound) for bound in restricted.interval],
@@ -716,7 +747,7 @@ def _time_to_event_test_result(target: str, test: _TimeToEventTest, adjusted_p_v
             f"({test.statistic}, {p_value_text(test.p_value)}), the {test.hazard_measure} is "
             f"{number_text(test.hazard.estimate)} ({interval_words} interval "
             f"{number_text(hazard[0])} to {number_text(hazard[1])}), and the "
-            f"{test.restricted_measure} is {number_text(restricted.estimate)} days "
+            f"{test.restricted_measure} is {number_text(restricted.estimate)} days on average "
             f"({number_text(restricted_low)} to {number_text(restricted_high)}). {said}")
     entries = [TIME_TO_EVENT_ENTRIES[test.test], RESTRICTED_MEAN_ENTRY, "benjamini-hochberg"]
     return StepResult(

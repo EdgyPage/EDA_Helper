@@ -96,7 +96,7 @@ def test_the_predictors_are_ranked_by_effect_size_each_opening_to_its_claim(
     assert "Assumptions checked" in ranked
     late = part_of(example_full.text, "late", "ranked")
     assert "one_proportion" in late
-    assert re.search(r"<summary>1\. site: [^<]* 13\.\d+ percentage points \(95\.0% CI", late), (
+    assert re.search(r"<summary>1\. site: [^<]* 13\.\d+ percentage points \(95% CI", late), (
         "a yes/no Target's share is written in percentage points")
 
 

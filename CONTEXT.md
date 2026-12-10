@@ -10,7 +10,7 @@ behind it.
 
 **Workflow**:
 An ordered list of steps that takes its start materials to one end goal: prepare, explore,
-effects, periods, describe or experiment.
+effects, periods, describe, experiment or forecast.
 _Avoid_: pipeline, process, job
 
 **describe**:
@@ -28,9 +28,20 @@ Validation and Confirmation parts; anything not declared, such as another intera
 Segment, is exploratory.
 _Avoid_: A/B test (one design of many)
 
+**forecast**:
+The Workflow that forecasts each named measure's weekly series (each week's sum, mean or count
+of its rows) some weeks ahead. Seasonal
+naive, the same week a year before, is the reference: another method is kept only where the
+weeks show a pattern to carry forward and its Validation error is lower. The kept method is
+scored once on the Confirmation weeks, and each forward week gets its interval, as expected,
+never certain.
+_Avoid_: prediction (a model's word for one row)
+
 **Factor**:
 A column the person assigned at random in an experiment, such as which page each visitor saw.
-Only a claim about a Factor may say it caused a change, since the assignment was random.
+A claim about a Factor says the change in the Target goes with it, and opens with "Since
+<factor> was assigned at random": that is the one setting where the assignment, not something
+unmeasured, is what differs between the groups.
 _Avoid_: treatment variable, independent variable
 
 **Sitting**:
@@ -292,8 +303,8 @@ tell from it is **tied for best**.
 _Avoid_: top performer, reference level
 
 **Most consistent**:
-The level of a category with the smallest spread in its Target, such as its standard
-deviation, with an interval at the run's Confidence level. A level whose interval overlaps the
+The level of a category with the smallest raw spread in its Target, its standard deviation
+as measured, with an interval at the run's Confidence level. A level whose interval overlaps the
 smallest's is tied for most consistent.
 _Avoid_: most stable, least variable
 

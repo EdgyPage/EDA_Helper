@@ -201,7 +201,7 @@ def test_a_level_the_shuffles_cannot_reach_says_so_and_never_claims_the_shuffles
     assert not tested.kept
     assert "more often than" not in tested.sentence
     assert tested.sentence.endswith(
-        "but 20 shuffles can't show anything rarer than 1 in 21, so at the run's 99.0% "
+        "but 20 shuffles can't show anything rarer than 1 in 21, so at the run's 99% "
         "confidence level no Period can be kept, however clear: set the Objective's confidence "
         "to 95.2% or less to test them. The data are taken as one Period, and the 5 Periods "
         "found are not kept.")

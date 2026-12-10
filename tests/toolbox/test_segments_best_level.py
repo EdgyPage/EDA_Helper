@@ -111,6 +111,21 @@ def test_ties_keep_noise_from_being_flagged() -> None:
     assert "worth investigating" not in text
 
 
+def test_no_best_is_named_where_every_segment_ties() -> None:
+    """Every site tied for best: the lines name none of them best, since the data can't tell
+    them apart (the user's answer of 2026-12-09, Q18)."""
+    rng = np.random.default_rng(4)
+    actual = rng.normal(10.0, 2.0, 36)
+    found = [_naive(name, "site", np.arange(12 * place, 12 * (place + 1)))
+             for place, name in enumerate(["north", "south", "harbour"])]
+    _, _, lines = _read(found, actual, np.full(36, 10.0), better="lower")
+
+    text = " ".join(lines)
+    assert lines, "the comparison still gets its lines"
+    assert "ran best" not in text, text
+    assert "tied" in text, text
+
+
 def test_each_grouping_column_s_segments_are_compared_apart_and_other_rows_get_none() -> None:
     """The site Segments and the weekday Segments are two comparisons; the overall row, a
     Segment by two columns and one the tree found are compared with nothing."""

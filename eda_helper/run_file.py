@@ -614,6 +614,16 @@ def smallest_difference_of(objective: dict[str, object], target: str) -> float |
     return None
 
 
+def better_of(objective: dict[str, object], target: str) -> str | None:
+    """Which way is better for `target`, as the Objective says ("higher" or "lower"), or None
+    where it names neither."""
+    for entry in objective["targets"]:
+        if target_name(entry["target"]) == target and entry.get("better") in ("higher",
+                                                                              "lower"):
+            return str(entry["better"])
+    return None
+
+
 def target_name(target: str | dict[str, str]) -> str:
     """A valid Target's name, as the Run plan and the Report name it: its column, or a
     time-to-event Target's two columns, such as "signup_date to churn_date" or "days_open

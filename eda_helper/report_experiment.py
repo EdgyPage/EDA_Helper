@@ -206,6 +206,8 @@ def _design_html(section: Mapping[str, object], links: report.ReportLinks) -> st
     return (f"<p>experiment read every row of the Clean dataset "
             f"<code>{page.escaped_text(str(read['clean_dataset']))}</code>: no Split is cut, "
             "since each Factor was assigned at random and every row answers the hypotheses. "
+            "That random assignment is taken as stated in the Run file: the rows can't show "
+            "it. "
             f"Its design is {page.escaped_text(_with_article(str(read['kind'])))} design, "
             f"{replicated}, of the {'Factor' if one else 'Factors'} {factors}.{others}</p>"
             f"{aliases}"

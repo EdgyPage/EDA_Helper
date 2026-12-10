@@ -9,9 +9,9 @@ Source checked: no
 
 Seasonal naive forecasts each coming week as the same week a year before: the forecast for
 the week of 6 January is what happened in the week 52 weeks earlier. It fits nothing. It is
-the yardstick every forecasting method in the Toolbox has to beat: a method that can't
-forecast better than last year's weeks adds nothing a person couldn't read off last year's
-chart.
+the reference every forecasting method in the Toolbox is measured against: a method kept in
+its place had a lower MAE than last year's weeks on the Validation weeks, the one stretch
+of weeks measured.
 
 ## When the Toolbox runs or proposes it
 

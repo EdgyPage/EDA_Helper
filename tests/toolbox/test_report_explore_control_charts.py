@@ -61,10 +61,10 @@ def test_the_section_gives_every_index_with_its_interval(part: str) -> None:
     text = shown(part)
     for name in ("Pp", "Ppk", "Cp", "Cpk", "Z.bench"):
         assert re.search(
-            rf"\b{re.escape(name)} [-\d.,]+ \(90\.0% interval [-\d.,]+ to [-\d.,]+\)",
+            rf"\b{re.escape(name)} [-\d.,]+ \(90% interval [-\d.,]+ to [-\d.,]+\)",
             text), name
     assert "fall outside the spec limits" in text
-    assert "a benchmark many customers ask for" in text
+    assert "a reference many customers ask for" in text
     assert "capable" not in text.lower().replace("capability", "")
 
 

@@ -8684,7 +8684,7 @@
    {
     "name": "baseline",
     "title": "The baseline",
-    "purpose": "The simplest guess, which every model should beat: the Training median, each class's share, or one Kaplan-Meier curve.",
+    "purpose": "The Training median, class shares or one Kaplan-Meier curve; a model should beat it by more than its interval's width.",
     "target_types": [
      "numeric",
      "integer",

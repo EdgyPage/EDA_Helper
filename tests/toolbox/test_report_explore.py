@@ -629,9 +629,9 @@ def test_a_ranked_line_says_where_its_test_and_the_rank_test_disagree(
             in shown(ranked))
     assert "<th>p-value</th>" not in ranked and "<th>rank test p-value</th>" not in ranked
     row = disagreeing.iloc[0].to_dict()
-    assert "opposite sides of the 1.0% cutoff" in report_explore_grid._ranked_line(
+    assert "opposite sides of the 1% cutoff" in report_explore_grid._ranked_line(
         row, False, 0.99)
-    assert "below the 1.0% cutoff" in report_explore_grid._disagreements_sentence(
+    assert "below the 1% cutoff" in report_explore_grid._disagreements_sentence(
         [artifact_of(example.inputs, "table:tests-ranked-order_value")], 0.99)
 
 
@@ -787,9 +787,14 @@ def test_the_leaderboard_shows_as_many_slots_as_the_run_file_names(
 # --- The search beside the plain fit ----------------------------------------------------------
 
 
-# What the Report says where the winner's gain over the plain fit has an interval holding 0.
-NOT_CONFIRMED = ("the search's gain wasn't confirmed: the plain fit does about as well on the "
-                 "Confirmation part")
+# What the Report says where the winner's gain over the plain fit has an interval holding 0:
+# that no difference was shown, never that the two do as well (the user's answer of
+# 2026-12-09, Q15).
+NOT_CONFIRMED = "no difference was shown"
+# Words that claim the two are equal, which an interval holding 0 doesn't show.
+AS_GOOD = ("about as well", "just as good")
+# What the Report says where the plain fit is clearly better on Confirmation.
+PLAIN_FIT_BETTER = "the plain fit did better on the Confirmation part"
 
 
 def with_search_gain(inputs: StepInputs, low: float, high: float) -> StepInputs:
@@ -841,6 +846,23 @@ def test_a_confirmed_search_gain_says_nothing_of_the_plain_fit_doing_as_well(
     written = written_again(example, with_search_gain(example.inputs, 0.2, 0.9),
                             "gain-confirmed.html")
     assert NOT_CONFIRMED not in shown(part_of(written.text, "order_value", "confirmation"))
+
+
+def test_a_search_gain_holding_0_claims_no_equality(example: Written) -> None:
+    written = written_again(example, with_search_gain(example.inputs, -0.4, 0.9),
+                            "gain-unconfirmed.html")
+    confirmation = shown(part_of(written.text, "order_value", "confirmation"))
+    assert NOT_CONFIRMED in confirmation
+    assert not any(words in confirmation for words in AS_GOOD), confirmation
+
+
+def test_a_plain_fit_clearly_better_on_confirmation_gets_its_own_sentence(
+        example: Written) -> None:
+    written = written_again(example, with_search_gain(example.inputs, -0.9, -0.2),
+                            "plain-fit-better.html")
+    confirmation = shown(part_of(written.text, "order_value", "confirmation"))
+    assert PLAIN_FIT_BETTER in confirmation, confirmation
+    assert NOT_CONFIRMED not in confirmation
 
 
 def test_the_leaderboard_shows_each_candidate_s_stage_choices_and_the_plain_fit(
