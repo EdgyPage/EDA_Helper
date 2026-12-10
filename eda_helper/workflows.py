@@ -360,9 +360,9 @@ def _refuse_not_built(inputs: StepInputs) -> NoReturn:
 EXPERIMENT = Workflow(
     name="experiment",
     start_materials=("a Clean dataset of a planned experiment",
-                     "the experiment's factors and its design, in the Run file's experiment "
+                     "the experiment's Factors and its design, in the Run file's experiment "
                      "section"),
-    end_goal="how much each factor changes each Target, with the experiment's checks, in a "
+    end_goal="how much each Factor changes each Target, with the experiment's checks, in a "
              "Report",
     steps=(
         Step(function=steps_experiment.experiment_design,
@@ -370,17 +370,17 @@ EXPERIMENT = Workflow(
              reads=("inputs", "experiment")),
         Step(function=steps_experiment.experiment_checks,
              title="Run the experiment's checks first: the sample ratio against the plan and "
-                   "each factor's groups' balance before treatment",
+                   "each Factor's groups' balance before treatment",
              reads=("inputs", "experiment")),
         Step(function=steps_experiment.experiment_effects,
-             title="Read each factor's effects, Target by Target, with the ANOVA: each "
+             title="Read each Factor's effects, Target by Target, with the ANOVA: each "
                    "declared hypothesis tested once, adjusted by Holm's method, the rest "
                    "exploratory",
              reads=("objective.targets", "objective.hypotheses", "objective.confidence",
                     "inputs", "experiment")),
         Step(function=steps_experiment.best_levels,
-             title="Compare each factor's levels with the best level, each level's spread "
-                   "adjusted by the other factors",
+             title="Compare each Factor's levels with the best level, each level's spread "
+                   "adjusted by the other Factors",
              reads=("objective.targets", "objective.hypotheses", "objective.confidence",
                     "inputs", "experiment")),
     ),

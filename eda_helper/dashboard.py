@@ -223,8 +223,9 @@ OBJECTIVE_FIELD = field("objective", "Objective", "object", fields=[
                         "Each one offered for that Target, one per line."),
                   field("claim", "Claim", "text", "The hypothesis, in one sentence."),
                   field("direction", "Direction", "one_of",
-                        '"two-sided" tests for a difference either way; "greater" or "less" '
-                        "tests one way only, which you say before the run sees its results.",
+                        '"two-sided", "greater" or "less": the way you expect it to go, '
+                        "kept with the hypothesis. The experiment tests each hypothesis for a "
+                        "difference either way, whatever its direction.",
                         allowed="directions"),
                   notes_field()]),
     field("confidence", "Confidence level", "number",

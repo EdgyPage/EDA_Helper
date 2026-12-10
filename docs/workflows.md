@@ -269,20 +269,20 @@ flowchart TD
 Starts from:
 
 - a Clean dataset of a planned experiment
-- the experiment's factors and its design, in the Run file's experiment section
+- the experiment's Factors and its design, in the Run file's experiment section
 
-End goal: how much each factor changes each Target, with the experiment's checks, in a Report.
+End goal: how much each Factor changes each Target, with the experiment's checks, in a Report.
 
 ```mermaid
 flowchart TD
     m0(["a Clean dataset of a planned experiment"])
-    m1(["the experiment's factors and its design, in the Run file's experiment section"])
+    m1(["the experiment's Factors and its design, in the Run file's experiment section"])
     s1["1. Read the Clean dataset, every row of it, and the experiment's design"]
-    s2["2. Run the experiment's checks first: the sample ratio against the plan and each factor's groups' balance before treatment"]
-    s3["3. Read each factor's effects, Target by Target, with the ANOVA: each declared hypothesis tested once, adjusted by Holm's method, the rest exploratory"]
-    s4["4. Compare each factor's levels with the best level, each level's spread adjusted by the other factors"]
+    s2["2. Run the experiment's checks first: the sample ratio against the plan and each Factor's groups' balance before treatment"]
+    s3["3. Read each Factor's effects, Target by Target, with the ANOVA: each declared hypothesis tested once, adjusted by Holm's method, the rest exploratory"]
+    s4["4. Compare each Factor's levels with the best level, each level's spread adjusted by the other Factors"]
     s5["5. Write the Report"]
-    goal(["how much each factor changes each Target, with the experiment's checks, in a Report"])
+    goal(["how much each Factor changes each Target, with the experiment's checks, in a Report"])
     m0 --> s1
     m1 --> s1
     s1 --> s2
@@ -295,9 +295,9 @@ flowchart TD
 | # | Step | Function | Reads from the Run file | Decision |
 |---|---|---|---|---|
 | 1 | Read the Clean dataset, every row of it, and the experiment's design | `steps_experiment.experiment_design` | inputs, experiment |  |
-| 2 | Run the experiment's checks first: the sample ratio against the plan and each factor's groups' balance before treatment | `steps_experiment.experiment_checks` | inputs, experiment |  |
-| 3 | Read each factor's effects, Target by Target, with the ANOVA: each declared hypothesis tested once, adjusted by Holm's method, the rest exploratory | `steps_experiment.experiment_effects` | objective.targets, objective.hypotheses, objective.confidence, inputs, experiment |  |
-| 4 | Compare each factor's levels with the best level, each level's spread adjusted by the other factors | `steps_experiment.best_levels` | objective.targets, objective.hypotheses, objective.confidence, inputs, experiment |  |
+| 2 | Run the experiment's checks first: the sample ratio against the plan and each Factor's groups' balance before treatment | `steps_experiment.experiment_checks` | inputs, experiment |  |
+| 3 | Read each Factor's effects, Target by Target, with the ANOVA: each declared hypothesis tested once, adjusted by Holm's method, the rest exploratory | `steps_experiment.experiment_effects` | objective.targets, objective.hypotheses, objective.confidence, inputs, experiment |  |
+| 4 | Compare each Factor's levels with the best level, each level's spread adjusted by the other Factors | `steps_experiment.best_levels` | objective.targets, objective.hypotheses, objective.confidence, inputs, experiment |  |
 | 5 | Write the Report | `report_experiment.experiment_report` | objective, inputs, experiment, compare_with, decisions |  |
 
 ## forecast
