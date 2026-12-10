@@ -174,7 +174,7 @@ def _present_rows(columns: Mapping[str, pd.Series], design: Design, target: str
                "Target of numbers or of yes/no.")
     present = np.asarray(columns[target].notna())
     for factor in design.factors:
-        present &= np.asarray(columns[factor].isin(design.levels[factor]))
+        present = present & np.asarray(columns[factor].isin(design.levels[factor]))
     return present
 
 

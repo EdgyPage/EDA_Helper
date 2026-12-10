@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import pandas as pd
 
-from . import interactions, page, report
+from . import interactions, page, report, search
 from .artifacts import artifact_id_of
 from .cache import Histogram
 from .charts_distributions import Chart, histogram_chart_of, in_units_of
@@ -472,32 +472,54 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
         f"best of each other family in the top {number_text(len(top))} are scored on the "
         'Confirmation part, on one set of resamples, and marked "Checked on Confirmation"; '
         "the winner stays the one chosen on the Validation part.", _ties_sentence(table),
-        _lone_winner_sentence(top)]
+        _lone_winner_sentence(top), _search_sentence(table)]
     opening = " ".join([
         f"{page.escaped_text(cited)} {report.citation_chips([board.id], links)} "
         f'(<span class="n">n = {number_text(board.n)}</span> Validation rows).',
         *(page.escaped_text(sentence) for sentence in after_citation if sentence)])
     family_bests = table[table["family_best"]]
-    top_shown = _with_setting_links(_board_as_shown(top, leading), marks)
-    bests_shown = _with_setting_links(_board_as_shown(family_bests, leading), marks)
+    searched = "plain_fit" in table and not table["plain_fit"].astype(bool).all()
+    top_shown = _with_setting_links(_board_as_shown(top, leading, searched), marks)
+    bests_shown = _with_setting_links(_board_as_shown(family_bests, leading, searched), marks)
     return (f'<div class="numbers"><p>{opening} {_guide_links(("leaderboard",), links)}</p>'
             f'<div class="table-scroll">{page.data_table(top_shown)}</div>'
             f"<p>Each family's best, wherever it ranks, so no family hides behind the winner:"
             f'</p><div class="table-scroll">{page.data_table(bests_shown)}</div></div>')
 
 
-def _board_as_shown(rows: pd.DataFrame, measure: str) -> pd.DataFrame:
+def _board_as_shown(rows: pd.DataFrame, measure: str, searched: bool) -> pd.DataFrame:
     """Rows of a leaderboard as the page shows them: each slot, model and family, its leading
-    `measure` with its interval, and its marks."""
+    `measure` with its interval, and its marks; where the board holds a search's candidates
+    (`searched`), whether each is the plain fit or the search's, and its choice at each
+    stage of the search."""
     marks = np.where(rows["slot"] == 1, "winner",
                      np.where(rows["tied_with_winner"], "tied with the winner", ""))
-    return pd.DataFrame({
+    shown = pd.DataFrame({
         "slot": rows["slot"].to_numpy(), "model": rows["model"].to_numpy(),
         "family": rows["family"].to_numpy(), measure: rows[measure].to_numpy(),
         "interval low": rows[f"{measure}_low"].to_numpy(),
         "interval high": rows[f"{measure}_high"].to_numpy(), "against the winner": marks,
         "Confirmation": np.where(rows["checked_on_confirmation"], "Checked on Confirmation",
                                  "")})
+    if searched:
+        shown["fit"] = np.where(rows["plain_fit"].astype(bool), "plain fit", "search")
+        for stage in search.STAGES:
+            if stage in rows:
+                shown[stage.replace("_", " ")] = rows[stage].astype(str).to_numpy()
+    return shown
+
+
+def _search_sentence(table: pd.DataFrame) -> str:
+    """What a leaderboard holding the search's candidates says of them: that the plain fit is
+    ranked beside them and checked on the Confirmation part wherever it ranks; empty where
+    every model is a plain fit."""
+    if "plain_fit" not in table or table["plain_fit"].astype(bool).all():
+        return ""
+    return ("Beside each model's plain fit, fitted on the Run file's choices and the Proposals "
+            "accepted, the board ranks the guided search's candidates, each marked with its "
+            "choice at each stage of the search; the best plain fit is checked on the "
+            "Confirmation part too, wherever it ranks, so the search's gain over it is "
+            "measured there.")
 
 
 def _ties_sentence(table: pd.DataFrame) -> str:

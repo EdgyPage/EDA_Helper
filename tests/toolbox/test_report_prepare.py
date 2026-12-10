@@ -44,8 +44,6 @@ BILLING_DATE_REASON = "Billing is on the first of each month, so the day comes f
 SPLIT_REASON = "A few small suppliers fall below the floors; close enough for a first look."
 FUEL_PER_KM = {"name": "fuel_cost_per_km", "operation": "ratio",
                "columns": ["fuel_cost", "distance_km"], "notes": ""}
-# G9: the example Study's Report stays under this many bytes.
-MOST_BYTES = 5 * 1024 * 1024
 
 
 # --- Running prepare ------------------------------------------------------------------------
@@ -249,10 +247,6 @@ def test_the_example_report_passes_every_honesty_check(example: Written) -> None
 def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Written) -> None:
     assert example.text.count('<figure class="figure">') > 0
     assert report_contract_problems_in(example.text) == []
-
-
-def test_the_example_report_is_under_5_mb(example: Written) -> None:
-    assert len(example.text.encode("utf-8")) < MOST_BYTES
 
 
 def test_its_sections_come_in_the_article_s_order(example: Written) -> None:

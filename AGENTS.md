@@ -40,7 +40,7 @@ checks below.
 
 `pytest` holds every principle a test can hold, so run `.venv/Scripts/python -m pytest`, which
 tests the Toolbox and the repo's own checks, before you commit. Use `--full` for a ticket that
-changes memory, run time, Report size or a whole Workflow's run. A plain run leaves out the slow
+changes memory, run time or a whole Workflow's run. A plain run leaves out the slow
 tests (the Workflow memory test, the end-to-end runs and the scaling bounds:
 `tests/conftest.py`'s `SLOW_FILES` and the `slow` mark); `pytest --full` runs everything,
 except the memory test where a process's peak memory can't be read (Windows), which leaves

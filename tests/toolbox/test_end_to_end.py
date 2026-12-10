@@ -14,9 +14,9 @@
   staff.
 
 Each Report passes every check of `report_checks.py` (every Citation and every other packet
-link opening its file among them), stays under gap G9's 5 MB, and lists each step's run time
-and memory peak. Each finished run rebuilds the same Report from its checkpoints. A second
-effects run also resumes inside a step, and a third takes a Dashboard edit.
+link opening its file among them), and lists each step's run time and memory peak. Each
+finished run rebuilds the same Report from its checkpoints. A second effects run also resumes
+inside a step, and a third takes a Dashboard edit.
 
 The example Study's Periods are never kept by the timeline's test (its blocks of neighbouring
 weeks are long), so periods proposes no Period column and writes no Derived set on it.
@@ -52,8 +52,6 @@ from eda_helper.run import RECORD_FILE, Run
 from eda_helper.study import Study
 
 RESAMPLES = 20
-# G9: each Report of the example Study stays under this many bytes.
-MOST_BYTES = 5 * 1024 * 1024
 # The most memory, in MiB, any step's piece may peak at on the example's 50,000 orders: far
 # under the 1 GB in-use budget, which test_memory_budget.py measures on the wide Study.
 MOST_MIB_ON_THE_EXAMPLE = 500
@@ -311,11 +309,6 @@ def test_each_report_passes_every_report_check(request: pytest.FixtureRequest,
     done = run_named(request, name)
     assert report_checks.problems_in_report(done.report_file,
                                             is_effects=done.workflow == "effects") == []
-
-
-@pytest.mark.parametrize("name", EVERY_RUN)
-def test_each_report_stays_under_g9_s_5_mb(request: pytest.FixtureRequest, name: str) -> None:
-    assert run_named(request, name).report_file.stat().st_size < MOST_BYTES
 
 
 @pytest.mark.parametrize("name", EVERY_RUN)

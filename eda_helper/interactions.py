@@ -545,7 +545,7 @@ def _validation_rows_of(
     source_units = interaction_units_of(len(parts), units)
     source_values = np.full(len(parts), np.nan)
     source_values[positions] = values
-    training &= np.isfinite(source_values)
+    training = training & np.isfinite(source_values)
     return _ValidationRows(values=values, positions=positions, training=training[positions],
                            validation=validation[positions], units=source_units[positions],
                            weights=row_weights, score_type=score_type, source_training=training,

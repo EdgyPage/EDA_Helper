@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .text import number_text
-from .workflows import WORKFLOWS
+from .workflows import BUILT_WORKFLOWS
 
 PROFILE_VERSION = 1
 
@@ -59,7 +59,7 @@ def compare_rows(samples: dict[int, dict[str, float]], *,
         raise ValueError("The baseline row count needs a measurement.")
     baseline = samples[baseline_rows]
     if rows in samples:
-        ratios = {name: samples[rows][name] / baseline[name] for name in WORKFLOWS}
+        ratios = {name: samples[rows][name] / baseline[name] for name in BUILT_WORKFLOWS}
         position = "measured"
     else:
         ratios, position = _project_ratios(samples, baseline, rows)
@@ -68,7 +68,7 @@ def compare_rows(samples: dict[int, dict[str, float]], *,
     scale = max(baseline.values())
     weights = {name: time / scale for name, time in baseline.items()}
     total = math.fsum(weights.values())
-    sweep = math.fsum(ratios[name] * (weights[name] / total) for name in WORKFLOWS)
+    sweep = math.fsum(ratios[name] * (weights[name] / total) for name in BUILT_WORKFLOWS)
     return RuntimeComparison(ratios=ratios, sweep_ratio=sweep, position=position)
 
 
@@ -81,7 +81,7 @@ def _project_ratios(samples: dict[int, dict[str, float]], baseline: dict[str, fl
         raise ValueError("The nearest measured row counts are too close to estimate growth.")
     slope_fraction = (math.log(rows) - math.log(lo)) / log_span
     ratios = {}
-    for name in WORKFLOWS:
+    for name in BUILT_WORKFLOWS:
         start, end = math.log(samples[lo][name]), math.log(samples[hi][name])
         projected = start + (end - start) * slope_fraction - math.log(baseline[name])
         try:
@@ -126,8 +126,9 @@ def _validate_samples(samples: dict[int, dict[str, float]]) -> None:
         raise ValueError("The runtime profile needs at least one measured row count.")
     for size, times in samples.items():
         _positive_integer(size, "A measured row count")
-        if not isinstance(times, dict) or times.keys() != WORKFLOWS.keys():
-            raise ValueError("Each measurement must include exactly the installed Workflows.")
+        if not isinstance(times, dict) or times.keys() != BUILT_WORKFLOWS.keys():
+            raise ValueError(
+                "Each measurement must include exactly the Workflows whose steps are built.")
         if not all(_is_measured_time(value) for value in times.values()):
             raise ValueError("Measured Workflow times must be finite and greater than zero.")
 

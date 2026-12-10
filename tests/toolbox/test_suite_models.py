@@ -1897,6 +1897,50 @@ def test_gradient_boosting_at_most_2_5_times_as_long_doubling_its_iterations() -
     scaling.check_time_scales(boosting_fit_at, (100, 200))
 
 
+# --- The search's gain over the plain fit, on the Confirmation part's resamples ---------------
+
+
+def confirmed_pair(target_type: str, winner: suite_models.FittedModel,
+                   plain: suite_models.FittedModel) -> suite_models.ModelScores:
+    """`winner` and `plain` scored together, once, on the Confirmation part, with their
+    ranking keys kept on the shared Unit resamples."""
+    every = [fit_named(target_type, "baseline"), winner, plain]
+    every = list({fit.name: fit for fit in every}.values())
+    return suite_models.confirmation_scores_of(every, [winner.name, plain.name],
+                                               model_rows(target_type), seed=5,
+                                               keep_ranking_draws=True)
+
+
+def test_the_search_s_gain_over_the_plain_fit_is_paired_on_the_same_resamples() -> None:
+    # The same predictions under two names: every shared resample gives the same score to both,
+    # so the paired gain and both its ends are exactly 0, where unpaired intervals would not be.
+    plain = fit_named("numeric", "ols")
+    twin = replace(plain, name="ols (searched)")
+    scores = confirmed_pair("numeric", twin, plain)
+    gain, (low, high) = suite_models.search_gain_of(scores, twin.name, plain.name, "numeric")
+    assert (gain, low, high) == (0.0, 0.0, 0.0)
+
+
+def test_a_winner_that_beats_the_plain_fit_has_a_gain_whose_interval_leaves_out_0() -> None:
+    winner, plain = fit_named("numeric", "ols"), fit_named("numeric", "baseline")
+    scores = confirmed_pair("numeric", winner, plain)
+    gain, (low, high) = suite_models.search_gain_of(scores, winner.name, plain.name, "numeric")
+    table = scores.table.set_index("model")
+    # The gain is the plain fit's leading measure less the winner's, a smaller miss better.
+    assert gain == pytest.approx(table.at[plain.name, "median_error"]
+                                 - table.at[winner.name, "median_error"])
+    assert 0 < low <= gain <= high
+
+
+def test_a_yes_no_winner_s_gain_is_in_auc_larger_better() -> None:
+    winner, plain = fit_named("boolean", "logit"), fit_named("boolean", "baseline")
+    scores = confirmed_pair("boolean", winner, plain)
+    gain, (low, _) = suite_models.search_gain_of(scores, winner.name, plain.name, "boolean")
+    table = scores.table.set_index("model")
+    assert gain == pytest.approx(table.at[winner.name, "auc"] - table.at[plain.name, "auc"])
+    assert low > 0
+
+
 # --- What a user reads ------------------------------------------------------------------------
 
 

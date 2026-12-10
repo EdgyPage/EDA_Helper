@@ -14,10 +14,10 @@ the shape back, each coming week getting the shape of its week of the year.
 
 ## When the Toolbox runs or proposes it
 
-The forecast Workflow fits it on every weekly series covering 2 years, on the Training weeks
-of the forecast's own Split, beside seasonal naive, ETS and ARIMA, and scores it by
-rolling-origin forecasts over the Validation weeks. Under 2 years it is left out, with a
-warning: a yearly shape seen once can't be told from that year's one-offs. It is kept only
+The forecast Workflow fits it on every weekly series whose Training weeks (of the
+forecast's own Split) cover 2 years, beside seasonal naive, ETS and ARIMA, and scores it by
+rolling-origin forecasts over the Validation weeks. With under 2 years of Training weeks it is
+left out, with a warning: a yearly shape seen once can't be told from that year's one-offs. It is kept only
 where it beats seasonal naive and the weeks show a pattern to carry forward
 (the test is in the seasonal naive entry).
 

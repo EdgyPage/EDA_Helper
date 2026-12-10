@@ -10,6 +10,8 @@
    "combinations",
    "effects",
    "periods",
+   "experiment",
+   "forecast",
    "cleaning_scripts",
    "quality_rules",
    "graphs",
@@ -40,6 +42,8 @@
     "kinds",
     "fills",
     "features",
+    "locations",
+    "keep_levels",
     "notes"
    ],
    "split": [
@@ -91,6 +95,22 @@
    "periods": [
     "grain",
     "notes"
+   ],
+   "experiment": [
+    "factors",
+    "planned_shares",
+    "balance_columns",
+    "randomized_by",
+    "compliance",
+    "three_way",
+    "notes"
+   ],
+   "forecast": [
+    "date",
+    "measures",
+    "group",
+    "horizon",
+    "notes"
    ]
   },
   "keys": {
@@ -105,10 +125,16 @@
     "target",
     "predictors",
     "units",
+    "better",
+    "smallest_difference",
+    "spread_by",
     "notes"
    ],
    "optional_target": [
-    "units"
+    "units",
+    "better",
+    "smallest_difference",
+    "spread_by"
    ],
    "hypothesis": [
     "target",
@@ -176,7 +202,12 @@
    "features": [
     "date_pairs",
     "holidays",
-    "lags"
+    "lags",
+    "terms",
+    "word_pairs",
+    "tfidf",
+    "radius_km",
+    "location_clusters"
    ],
    "what_if": [
     "node",
@@ -186,6 +217,24 @@
     "rule",
     "if_failing",
     "notes"
+   ],
+   "start_end": [
+    "start",
+    "end",
+    "censor_date"
+   ],
+   "duration_event": [
+    "duration",
+    "event"
+   ],
+   "location": [
+    "name",
+    "lat",
+    "lon"
+   ],
+   "forecast_measure": [
+    "measure",
+    "how"
    ]
   },
   "allowed_values": {
@@ -194,7 +243,9 @@
     "explore",
     "effects",
     "periods",
-    "describe"
+    "describe",
+    "experiment",
+    "forecast"
    ],
    "split_methods": [
     "auto",
@@ -365,6 +416,16 @@
       "second"
      ],
      "option": "interaction"
+    },
+    "capability": {
+     "columns": [
+      "column"
+     ],
+     "limits": [
+      "LSL",
+      "USL"
+     ],
+     "optional_number": "target"
     }
    },
    "if_failing": [
@@ -403,6 +464,15 @@
     "energy_based_models",
     "hidden_markov_models",
     "markov_random_fields"
+   ],
+   "better": [
+    "higher",
+    "lower"
+   ],
+   "forecast_how": [
+    "sum",
+    "mean",
+    "count"
    ]
   },
   "largest_whole_number": 9007199254740991,
@@ -420,7 +490,10 @@
    "effects.follow_up_days": 1,
    "effects.keyless_lag_days": 0,
    "suite.leaderboard": 1,
-   "suite.winner_min_distinct": 1
+   "suite.winner_min_distinct": 1,
+   "forecast.horizon": 1,
+   "columns.features.terms": 1,
+   "columns.features.location_clusters": 1
   },
   "ranges": {
    "suite.interactions": [
@@ -454,6 +527,18 @@
    "suite.winner_min_distinct": [
     1,
     100
+   ],
+   "forecast.horizon": [
+    4,
+    52
+   ],
+   "columns.features.terms": [
+    10,
+    200
+   ],
+   "columns.features.location_clusters": [
+    2,
+    20
    ]
   },
   "most_graphs": 50,
@@ -472,7 +557,23 @@
    "sections": {
     "quality_rules": [],
     "graphs": [],
-    "compare_with": null
+    "compare_with": null,
+    "experiment": {
+     "factors": [],
+     "planned_shares": null,
+     "balance_columns": [],
+     "randomized_by": null,
+     "compliance": null,
+     "three_way": [],
+     "notes": ""
+    },
+    "forecast": {
+     "date": null,
+     "measures": [],
+     "group": null,
+     "horizon": 13,
+     "notes": ""
+    }
    },
    "section_keys": {
     "objective": {
@@ -481,7 +582,9 @@
     },
     "columns": {
      "fills": {},
-     "features": {}
+     "features": {},
+     "locations": [],
+     "keep_levels": {}
     },
     "suite": {
      "only": null,
@@ -533,6 +636,12 @@
     "effects",
     "periods",
     "describe"
+   ],
+   "experiment": [
+    "experiment"
+   ],
+   "forecast": [
+    "forecast"
    ]
   },
   "version_names": {
@@ -573,7 +682,13 @@
    "suite.only": "[\"ols\", \"gradient_boosting\"]",
    "graphs": "[{\"kind\": \"box\", \"y\": \"delivery_days\", \"x\": \"site\", \"group\": null, \"parts\": [\"training\", \"validation\"], \"table\": null}]",
    "graphs.parts": "[\"training\", \"validation\"]",
-   "quality_rules": "[{\"rule\": \"end_date >= start_date\", \"if_failing\": \"leave_out\", \"notes\": \"\"}]"
+   "quality_rules": "[{\"rule\": \"end_date >= start_date\", \"if_failing\": \"leave_out\", \"notes\": \"\"}]",
+   "columns.locations": "[{\"name\": \"store\", \"lat\": \"store_lat\", \"lon\": \"store_lon\"}]",
+   "columns.features.word_pairs": "[\"comment\"]",
+   "columns.features.tfidf": "[\"comment\"]",
+   "experiment.factors": "[\"staff\", \"site\"]",
+   "experiment.balance_columns": "[\"orders\"]",
+   "forecast.measures": "[{\"measure\": \"revenue\", \"how\": \"sum\"}]"
   },
   "sentences": {
    "budget_minutes": "suite.budget: use a positive number of minutes. In the Dashboard, type 90 minutes or clear the field for the default. In JSON, write \"90 minutes\" or use null for the default. Found {value}.",
@@ -686,8 +801,25 @@
    "past_most_graphs": "graphs: {count} Graph requests, past the {most} a Report draws; the run draws the first {most} and lists the rest by name.",
    "compare_with": "compare_with: needs the folder name of an earlier run in this Study, such as \"run-explore-orders-1\", or null to compare with none, not {value}.",
    "quality_rule": "{label}.rule: needs the rule in quotes, comparing columns or numbers, such as \"end_date >= start_date\" or \"0 <= discount <= 1\".",
-   "only_in": "{label}: only {workflows} runs read it, so leave it {empty} in this {workflow} run's Run file."
-  }
+   "only_in": "{label}: only {workflows} runs read it, so leave it {empty} in this {workflow} run's Run file.",
+   "column_name": "{label}: needs a column name in quotes, not {value}.",
+   "time_to_event": "{label}.target: a time-to-event Target is an object of two columns, each a column name in quotes: either {{\"start\": ..., \"end\": ...}}, the dates it starts and ends, with an optional \"censor_date\" when follow-up stops, or {{\"duration\": ..., \"event\": ...}}, how long until the event and whether it happened. Found {value}.",
+   "censor_date": "{label}.target.censor_date: needs the day follow-up stops, such as \"2026-06-30\", not {value}.",
+   "smallest_difference_at_most_zero": "{label}.smallest_difference: {value} is 0 or less, so any difference at all counts as one that matters. The run uses it as written.",
+   "planned_shares": "experiment.planned_shares: needs null, or an object of each group with the share of Units planned for it, each a number, such as {{\"north\": 0.5, \"south\": 0.5}}, not {value}.",
+   "planned_shares_sum": "experiment.planned_shares: the planned shares don't add to 1. The run checks each group's share against them as written.",
+   "three_way": "experiment.three_way: needs a list of three-way interactions, each a list of three column names, such as [[\"staff\", \"site\", \"orders\"]], not {value}.",
+   "setting_outside": "{label}: {value} is outside {low} to {high}, the range it is made for. The run uses it as written.",
+   "radius_at_most_zero": "columns.features.radius_km: {value} is 0 or less, so no other row is near enough to count. The run uses it as written.",
+   "location_clusters": "columns.features.location_clusters: needs an object of locations from columns.locations, each with its number of clusters, such as {{\"store\": 8}}, not {value}.",
+   "clusters_location": "columns.features.location_clusters: \"{name}\" isn't a location named in columns.locations, so the run makes no clusters for it.",
+   "location_twice": "columns.locations: \"{name}\" names more than one location; the run reads the first.",
+   "keep_levels": "{label}: needs an object of columns, each with the list of its levels to keep, such as {{\"site\": [\"north\", \"south\"]}}, not {value}.",
+   "keep_levels_most": "columns.keep_levels.{column}: names {count} levels, more than the {most} a comparison keeps; the run keeps the first {most} and folds the rest into \"Other\".",
+   "capability_limits": "suite.add: {name} has its lower limit above its upper limit. The run uses them as written.",
+   "location_name": "{label}.name: needs the location's name in quotes, such as \"store\", not {value}."
+  },
+  "most_kept_levels": 7
  },
  "graph": {
   "version_pattern": "causal-graph-[1-9][0-9]*",
@@ -1941,6 +2073,126 @@
    },
    "quantile_bin_selection_calls": {
     "meaning": "one if the step evaluates quantile bin counts, zero otherwise",
+    "default": 0
+   },
+   "weight_cells": {
+    "meaning": "the most cells, resamples times rows, one batch of a Unit-resampled interval's weights holds",
+    "default": 1048576
+   },
+   "percentile_method_values": {
+    "meaning": "the fewest values at which capability's percentile method reads the tail percentiles from the data itself; with fewer, it reads them from the distribution that fits best",
+    "default": 10000
+   },
+   "spread_periods": {
+    "meaning": "periods the comparison with the best level (its own Statistics guide entry) reads each level's spread across"
+   },
+   "kaplan_meier_levels": {
+    "meaning": "the most levels of a category drawn as their own Kaplan-Meier curve",
+    "default": 8
+   },
+   "k_km": {
+    "meaning": "levels drawn as their own Kaplan-Meier curve",
+    "least_of": [
+     "k",
+     "kaplan_meier_levels"
+    ]
+   },
+   "survival_horizons": {
+    "meaning": "how many horizons, each a number of days from the start, a Kaplan-Meier curve's share still without the event is read at",
+    "default": 3
+   },
+   "text_sample_rows": {
+    "meaning": "the most rows of a text column read, as a sample of its rows",
+    "default": 200000
+   },
+   "m_t": {
+    "meaning": "Training rows a text column's terms are found on",
+    "least_of": [
+     "n_tr",
+     "text_sample_rows"
+    ]
+   },
+   "m_tc": {
+    "meaning": "Confirmation rows the top terms are checked on",
+    "least_of": [
+     "n_c",
+     "text_sample_rows"
+    ]
+   },
+   "text_terms": {
+    "meaning": "terms the bag of words keeps",
+    "default": 50
+   },
+   "terms_per_level": {
+    "meaning": "the most top terms shown for each level",
+    "default": 15
+   },
+   "tfidf_components": {
+    "meaning": "the TF-IDF components a model reads",
+    "default": 20
+   },
+   "sites": {
+    "meaning": "sites in the Study's sites file"
+   },
+   "most_location_clusters": {
+    "meaning": "the most clusters of rows' locations looked for",
+    "default": 20
+   },
+   "kmeans_iterations": {
+    "meaning": "the most passes of one start of k-means (scikit-learn's KMeans default)",
+    "default": 300
+   },
+   "horizon_weeks": {
+    "meaning": "weeks a forecast carries forward; its Validation and Confirmation parts are each this many weeks long",
+    "default": 13
+   },
+   "forecast_series": {
+    "meaning": "weekly series a forecast run forecasts"
+   },
+   "forecast_weeks": {
+    "meaning": "weeks of one weekly series"
+   },
+   "week_chunk_rows": {
+    "meaning": "rows the weekly series are summed from at a time",
+    "default": 50000
+   },
+   "balance_columns": {
+    "meaning": "columns an experiment's balance check reads"
+   },
+   "capability_week_resampling_calls": {
+    "meaning": "times the step runs capability: once for each column the Run file names for capability",
+    "default": 0
+   },
+   "mcb_calls": {
+    "meaning": "times the step runs the comparison with the best level: once for each Target",
+    "default": 0
+   },
+   "kaplan_meier_calls": {
+    "meaning": "times the step runs Kaplan-Meier with the log-rank test: once for each category Predictor of a time-to-event Target",
+    "default": 0
+   },
+   "bag_of_words_calls": {
+    "meaning": "times the step runs the bag of words: once for each text column it is made for",
+    "default": 0
+   },
+   "tfidf_calls": {
+    "meaning": "times the step runs TF-IDF: once for each text column it is named for",
+    "default": 0
+   },
+   "top_terms_calls": {
+    "meaning": "times the step runs the top terms: once for each pair of a text column and a yes/no Target",
+    "default": 0
+   },
+   "nearest_site_calls": {
+    "meaning": "times the step runs the nearest-site search: once for each location (a latitude and a longitude column) the Run file names",
+    "default": 0
+   },
+   "location_clusters_calls": {
+    "meaning": "times the step runs the clusters of locations: once for each location the Run file names",
+    "default": 0
+   },
+   "harrell_c_confirmations": {
+    "meaning": "models of a time-to-event Target scored on the Confirmation part, over every Target",
     "default": 0
    }
   },
@@ -6373,6 +6625,625 @@
      }
     ],
     "source": "Try the active counts from the budget, rejecting repeated Training cut points and bins with too few distinct Training Units. Check candidates one at a time. The fit work covers viable candidates and the unbinned fit at their actual widths, including Validation predictions. Charge the Validation measure and interval for each fit separately."
+   },
+   "weekly_series": {
+    "big_o": "O(10·n) + O(forecast_series·forecast_weeks)",
+    "time": [
+     {
+      "coefficient": 10,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "forecast_series": 1,
+       "forecast_weeks": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 64,
+      "powers": {
+       "week_chunk_rows": 1
+      }
+     },
+     {
+      "coefficient": 24,
+      "powers": {
+       "forecast_series": 1,
+       "forecast_weeks": 1
+      }
+     }
+    ],
+    "source": "each chunk of rows summed by week and level, the chunks' totals added; own count"
+   },
+   "harrell_c": {
+    "big_o": "O(4·B·n_v·log n_v) + O(2·n_v·log n_v)",
+    "time": [
+     {
+      "coefficient": 4,
+      "powers": {
+       "B": 1,
+       "n_v": 1
+      },
+      "log": "n_v"
+     },
+     {
+      "coefficient": 2,
+      "powers": {
+       "n_v": 1
+      },
+      "log": "n_v"
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 40,
+      "powers": {
+       "weight_cells": 1
+      }
+     },
+     {
+      "coefficient": 48,
+      "powers": {
+       "n_v": 1
+      }
+     }
+    ],
+    "source": "concordant pairs counted by ranks, a merge sort's halving passes over each resample's weights (Harrell, Lee and Mark 1996), never pair by pair; its interval resamples whole Units B times, a batch of weight_cells at a time; own count"
+   },
+   "capability_week_resampling": {
+    "big_o": "O(8·n) + O(n·log n) + O(6·B·W) + O(3·B·W·log n) + O(8·percentile_method_values·log percentile_method_values) + O(3·fit_iterations·percentile_method_values)",
+    "time": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      },
+      "log": "n"
+     },
+     {
+      "coefficient": 6,
+      "powers": {
+       "B": 1,
+       "W": 1
+      }
+     },
+     {
+      "coefficient": 3,
+      "powers": {
+       "B": 1,
+       "W": 1
+      },
+      "log": "n"
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "percentile_method_values": 1
+      },
+      "log": "percentile_method_values"
+     },
+     {
+      "coefficient": 3,
+      "powers": {
+       "fit_iterations": 1,
+       "percentile_method_values": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 32,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "B": 1,
+       "W": 1
+      }
+     }
+    ],
+    "source": "each week's count, sum and sum of squares in one pass, then each resample of whole weeks read from them alone; the percentile method's tail percentiles by a sorted search of the weeks' values a resample, or below percentile_method_values values the distributions suite's fits; own count"
+   },
+   "mcb": {
+    "big_o": "O(8·n) + O(4·k·spread_periods) + O(k·log k)",
+    "time": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 4,
+      "powers": {
+       "k": 1,
+       "spread_periods": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "k": 1
+      },
+      "log": "k"
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 16,
+      "powers": {
+       "k": 1,
+       "spread_periods": 1
+      }
+     }
+    ],
+    "source": "each level's rows, mean and variance in one pass, raw and adjusted, and its spread across the periods from each level and period's cell; Hsu's MCB intervals over the eight levels shown (Hsu 1996, ch. 4); own count"
+   },
+   "kaplan_meier": {
+    "big_o": "O(3·n·log n) + O(2·k_km·n)",
+    "time": [
+     {
+      "coefficient": 3,
+      "powers": {
+       "n": 1
+      },
+      "log": "n"
+     },
+     {
+      "coefficient": 2,
+      "powers": {
+       "k_km": 1,
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 48,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "each curve's rows sorted by time, at risk counted by sorted search at each event day; the log-rank test counts each drawn level at risk on every event day, the days at most the rows (Klein and Moeschberger 2003, sec. 7.3); its table, levels by event days, is small beside the rows; own count"
+   },
+   "bag_of_words": {
+    "big_o": "O(100·m_t) + O(100·n) + O(n·text_terms)",
+    "time": [
+     {
+      "coefficient": 100,
+      "powers": {
+       "m_t": 1
+      }
+     },
+     {
+      "coefficient": 100,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "text_terms": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 200,
+      "powers": {
+       "m_t": 1
+      }
+     },
+     {
+      "coefficient": 16,
+      "powers": {
+       "text_terms": 1
+      }
+     }
+    ],
+    "source": "scikit-learn's CountVectorizer fitted on the Training sample, its words about a hundred characters a row, then replayed on every row with the kept terms; the fit holds the sample's sparse counts; own count"
+   },
+   "tfidf": {
+    "big_o": "O(100·m_t) + O(10·m_t·text_terms·tfidf_components) + O(100·n) + O(n·tfidf_components)",
+    "time": [
+     {
+      "coefficient": 100,
+      "powers": {
+       "m_t": 1
+      }
+     },
+     {
+      "coefficient": 10,
+      "powers": {
+       "m_t": 1,
+       "text_terms": 1,
+       "tfidf_components": 1
+      }
+     },
+     {
+      "coefficient": 100,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "tfidf_components": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 200,
+      "powers": {
+       "m_t": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1,
+       "tfidf_components": 1
+      }
+     }
+    ],
+    "source": "the sample's counts weighted by TfidfTransformer and reduced by scikit-learn's randomized TruncatedSVD (a few passes of the sample by the components), then every row's components; own count"
+   },
+   "top_terms": {
+    "big_o": "O(100·m_t) + O(100·m_tc) + O(n_tr) + O(k·terms_per_level)",
+    "time": [
+     {
+      "coefficient": 100,
+      "powers": {
+       "m_t": 1
+      }
+     },
+     {
+      "coefficient": 100,
+      "powers": {
+       "m_tc": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "k": 1,
+       "terms_per_level": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 200,
+      "powers": {
+       "m_t": 1
+      }
+     },
+     {
+      "coefficient": 200,
+      "powers": {
+       "m_tc": 1
+      }
+     },
+     {
+      "coefficient": 64,
+      "powers": {
+       "k": 1,
+       "terms_per_level": 1
+      }
+     }
+    ],
+    "source": "the words of a sample of Training rows counted by level, each level's log-odds ratio with an informative Dirichlet prior (Monroe, Colaresi and Quinn 2008), checked on a sample of Confirmation rows; own count"
+   },
+   "nearest_site": {
+    "big_o": "O(4·n·log sites) + O(sites·log sites) + O(20·n)",
+    "time": [
+     {
+      "coefficient": 4,
+      "powers": {
+       "n": 1
+      },
+      "log": "sites"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "sites": 1
+      },
+      "log": "sites"
+     },
+     {
+      "coefficient": 20,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 56,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 64,
+      "powers": {
+       "sites": 1
+      }
+     }
+    ],
+    "source": "scikit-learn's BallTree of the sites, haversine; each row's nearest site and its count within the radius by two queries; each row's grid cell, hexagon and distance bin; own count"
+   },
+   "location_clusters": {
+    "big_o": "O(12·kmeans_iterations·n_tr·most_location_clusters) + O(n_tr·log n_tr) + O(3·n·most_location_clusters)",
+    "time": [
+     {
+      "coefficient": 12,
+      "powers": {
+       "kmeans_iterations": 1,
+       "n_tr": 1,
+       "most_location_clusters": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      },
+      "log": "n_tr"
+     },
+     {
+      "coefficient": 3,
+      "powers": {
+       "n": 1,
+       "most_location_clusters": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 64,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "scikit-learn's KMeans, four starts, on each Training place as a point on the unit sphere; Lloyd's O(n·k·d·i) (Wikipedia, k-means clustering); the distinct places found by sorting; each row's nearest centre; own count"
+   },
+   "rolling_origins_seasonal_naive": {
+    "big_o": "O(forecast_series·horizon_weeks·forecast_weeks)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "forecast_series": 1,
+       "horizon_weeks": 1,
+       "forecast_weeks": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 32,
+      "powers": {
+       "forecast_weeks": 1
+      }
+     },
+     {
+      "coefficient": 40,
+      "powers": {
+       "forecast_series": 1,
+       "horizon_weeks": 1
+      }
+     }
+    ],
+    "source": "the same week a year before from every Validation week, the spread of the history's changes a year apart; a series at a time; own count"
+   },
+   "rolling_origins_ets": {
+    "big_o": "O(5·1000·forecast_series·forecast_weeks) + O(forecast_series·horizon_weeks·forecast_weeks)",
+    "time": [
+     {
+      "coefficient": 5000,
+      "powers": {
+       "forecast_series": 1,
+       "forecast_weeks": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "forecast_series": 1,
+       "horizon_weeks": 1,
+       "forecast_weeks": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 200,
+      "powers": {
+       "forecast_weeks": 1
+      }
+     },
+     {
+      "coefficient": 40,
+      "powers": {
+       "forecast_series": 1,
+       "horizon_weeks": 1
+      }
+     }
+    ],
+    "source": "statsmodels ETSModel: three trends and two refits, each at most 1,000 optimizer steps over the weeks; then one smoothing pass from every Validation week, its parameters held; a series at a time; own count"
+   },
+   "rolling_origins_arima": {
+    "big_o": "O(20·50·20·forecast_series·forecast_weeks) + O(forecast_series·horizon_weeks·forecast_weeks)",
+    "time": [
+     {
+      "coefficient": 20000,
+      "powers": {
+       "forecast_series": 1,
+       "forecast_weeks": 1
+      }
+     },
+     {
+      "coefficient": 20,
+      "powers": {
+       "forecast_series": 1,
+       "horizon_weeks": 1,
+       "forecast_weeks": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 800,
+      "powers": {
+       "forecast_weeks": 1
+      }
+     },
+     {
+      "coefficient": 40,
+      "powers": {
+       "forecast_series": 1,
+       "horizon_weeks": 1
+      }
+     }
+    ],
+    "source": "statsmodels SARIMAX: 18 orders and two refits, each at most 50 L-BFGS steps of about 20 Kalman filter passes over the weeks with the known inputs; then one filter pass from every Validation week; a series at a time; own count"
+   },
+   "rolling_origins_stl": {
+    "big_o": "O(1000·forecast_series·horizon_weeks·forecast_weeks)",
+    "time": [
+     {
+      "coefficient": 1000,
+      "powers": {
+       "forecast_series": 1,
+       "horizon_weeks": 1,
+       "forecast_weeks": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 200,
+      "powers": {
+       "forecast_weeks": 1
+      }
+     },
+     {
+      "coefficient": 40,
+      "powers": {
+       "forecast_series": 1,
+       "horizon_weeks": 1
+      }
+     }
+    ],
+    "source": "statsmodels STLForecast refitted from every Validation week and twice after: STL's LOESS passes, then a damped ETS of at most 1,000 steps over the weeks; a series at a time; own count"
+   },
+   "experiment_fits": {
+    "big_o": "O(35·n·q²) + O(q³) + O(4·n)",
+    "time": [
+     {
+      "coefficient": 35,
+      "powers": {
+       "n": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "q": 3
+      }
+     },
+     {
+      "coefficient": 4,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "n": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 32,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "the design read from each Factor's codes; least squares with Unit-clustered errors and a Type II ANOVA, or a Logit of at most 35 Newton steps (statsmodels' default), each a pass of the rows by the design's terms squared; own count"
+   },
+   "experiment_balance": {
+    "big_o": "O(4·n·balance_columns) + O(2·n)",
+    "time": [
+     {
+      "coefficient": 4,
+      "powers": {
+       "n": 1,
+       "balance_columns": 1
+      }
+     },
+     {
+      "coefficient": 2,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "each column's standardized mean difference between the groups, a column at a time, and the sample ratio's chi-squared test; own count"
    }
   },
   "steps": {
@@ -6465,6 +7336,13 @@
        "targets": 1,
        "p_m": 1
       }
+     },
+     {
+      "method": "capability_week_resampling",
+      "coefficient": 1,
+      "powers": {
+       "capability_week_resampling_calls": 1
+      }
      }
     ],
     "unusual_rows_and_drift": [
@@ -6538,6 +7416,20 @@
       "coefficient": 1,
       "powers": {
        "targets": 1
+      }
+     },
+     {
+      "method": "kaplan_meier",
+      "coefficient": 1,
+      "powers": {
+       "kaplan_meier_calls": 1
+      }
+     },
+     {
+      "method": "top_terms",
+      "coefficient": 1,
+      "powers": {
+       "top_terms_calls": 1
       }
      }
     ],
@@ -7143,6 +8035,34 @@
       "powers": {
        "quantile_bin_validation_fits": 1
       }
+     },
+     {
+      "method": "bag_of_words",
+      "coefficient": 1,
+      "powers": {
+       "bag_of_words_calls": 1
+      }
+     },
+     {
+      "method": "tfidf",
+      "coefficient": 1,
+      "powers": {
+       "tfidf_calls": 1
+      }
+     },
+     {
+      "method": "nearest_site",
+      "coefficient": 1,
+      "powers": {
+       "nearest_site_calls": 1
+      }
+     },
+     {
+      "method": "location_clusters",
+      "coefficient": 1,
+      "powers": {
+       "location_clusters_calls": 1
+      }
      }
     ],
     "segments_and_leads": [
@@ -7184,6 +8104,13 @@
       "powers": {
        "compared_fits": 1
       }
+     },
+     {
+      "method": "mcb",
+      "coefficient": 1,
+      "powers": {
+       "mcb_calls": 1
+      }
      }
     ],
     "confirmation": [
@@ -7220,6 +8147,13 @@
       "coefficient": 1,
       "powers": {
        "cost_confirmation_calls": 1
+      }
+     },
+     {
+      "method": "harrell_c",
+      "coefficient": 1,
+      "powers": {
+       "harrell_c_confirmations": 1
       }
      }
     ]
@@ -7581,6 +8515,44 @@
       "powers": {
        "strongest_pairs": 1
       }
+     }
+    ]
+   },
+   "forecast": {
+    "dated_clean_dataset": [
+     {
+      "method": "read_clean_dataset",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "weekly_series": [
+     {
+      "method": "weekly_series",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "forecasts": [
+     {
+      "method": "rolling_origins_seasonal_naive",
+      "coefficient": 1,
+      "powers": {}
+     },
+     {
+      "method": "rolling_origins_ets",
+      "coefficient": 1,
+      "powers": {}
+     },
+     {
+      "method": "rolling_origins_arima",
+      "coefficient": 1,
+      "powers": {}
+     },
+     {
+      "method": "rolling_origins_stl",
+      "coefficient": 1,
+      "powers": {}
      }
     ]
    }
@@ -8220,6 +9192,58 @@
     "x": null,
     "group": false,
     "table": "table:node-effects"
+   },
+   {
+    "name": "pareto",
+    "title": "Pareto chart",
+    "purpose": "Which few levels of a category hold most of the rows, or most of a measure's sum: a bar for each level, largest first, and the cumulative share.",
+    "y": "category",
+    "x": "number",
+    "x_optional": true,
+    "group": false,
+    "table": null,
+    "guide": "pareto-chart"
+   },
+   {
+    "name": "main_effects",
+    "title": "Main effects plot",
+    "purpose": "How a number Target's mean moves across the levels of each Factor of an experiment, one panel for each Factor, the group naming a second Factor.",
+    "y": "number",
+    "x": "category",
+    "group": true,
+    "table": null,
+    "guide": "factorial-designs"
+   },
+   {
+    "name": "interaction",
+    "title": "Interaction plot",
+    "purpose": "Whether one Factor's effect on a number Target depends on another's level: the first Factor's levels across, a line for each level of the second, named as the group.",
+    "y": "number",
+    "x": "category",
+    "group": true,
+    "group_required": true,
+    "table": null,
+    "guide": "factorial-designs"
+   },
+   {
+    "name": "effects_pareto",
+    "title": "Pareto of standardized effects",
+    "purpose": "Which Factors, and their interaction, move a number Target most: each effect over its noise as a bar, largest first, the group naming a second Factor.",
+    "y": "number",
+    "x": "category",
+    "group": true,
+    "table": null,
+    "guide": "lenth-pse"
+   },
+   {
+    "name": "half_normal",
+    "title": "Half-normal plot",
+    "purpose": "Which effects of an experiment run once at each combination of 2-level Factors stand out from the noise, the group naming a second Factor.",
+    "y": "number",
+    "x": "category",
+    "group": true,
+    "table": null,
+    "guide": "lenth-pse"
    }
   ],
   "most_group_levels": 8,
@@ -8251,6 +9275,7 @@
    "model_curve_no_alternative": "Choose another Predictor or Target to see the graph kinds available in the Graph menu.",
    "no_column": "{column} isn't among the columns {read_from}, which are: {columns}.",
    "takes_no_group": "The {kind} graph takes no group, so leave out its group, {group}.",
+   "needs_group": "The {kind} graph needs a group: in the request, set `group` to the second Factor, whose levels it draws as lines.",
    "group_not_category": "The group {group} is a {column_type} column, but a group splits the graph by its levels, so it must be a category column.",
    "too_few_values": "The {kind} graph of {column} needs at least {least} values, but it has {count}."
   }

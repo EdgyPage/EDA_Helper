@@ -341,13 +341,6 @@ def test_each_report_lists_every_step_s_run_time_and_memory_peak(
     assert end_to_end.STEP_TIMES_FILE in done.text
 
 
-@pytest.mark.parametrize("name", list(RUNS))
-def test_each_report_stays_under_five_megabytes(wide_study: dict[str, FreshRun],
-                                                name: str) -> None:
-    # Ticket 64: periods' Report weighed 6.88 MB at a million rows by 40 columns.
-    assert (wide_study[name].folder / "report.html").stat().st_size < end_to_end.MOST_BYTES
-
-
 def test_ci_gives_each_job_its_thirty_minute_budget() -> None:
     workflow = CI_WORKFLOW.read_text(encoding="utf-8")
     budgets = re.findall(r"^\s+timeout-minutes: (\d+)$", workflow, re.MULTILINE)

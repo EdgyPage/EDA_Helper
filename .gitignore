@@ -228,3 +228,6 @@ __marimo__/
 
 # The Copilot evaluation's rounds (tools/copilot_eval.py): its folder ignores itself too
 .eval-local/
+
+# Demo prototypes, made from the example data (not tracked)
+Prototype/

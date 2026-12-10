@@ -46,9 +46,8 @@ WORDS = {
     "Study": "the folder for one business problem, `{study}`, one folder up from this run's "
              "folder. It holds your data and a folder for each run.",
     "Workflow": "an ordered list of steps that takes its start materials to one end goal. "
-                "There are five: prepare, explore, effects, periods and **describe**. This "
-                "run's is "
-                "{workflow}.",
+                "There are seven: prepare, explore, effects, periods, **describe**, "
+                "**experiment** and **forecast**. This run's is {workflow}.",
     "Workflow notebook": "this notebook, which the Study's `new_run` wrote into this run's "
                          "folder. You run the run from it.",
     "Raw data": "your data as it left the database, every value a string, in CSV files or "
@@ -188,6 +187,25 @@ RUN_FILE_LINES = {
         '- `columns.period_columns`: a date column to chart each column week by week along, '
         'such as `["order_date"]`; `[]` for none.',
     ],
+    "experiment": [
+        QUESTION.format(question="Does the new pick list shorten picking time?"),
+        '- `objective.targets`: each Target the experiment measures, with its factors as the '
+        'Predictors offered for it, such as `[{"target": "pick_minutes", "predictors": '
+        '["pick_list", "shift"], "notes": ""}]`.',
+        '- `inputs.clean_datasets`: the Clean dataset of the experiment, such as '
+        '`["clean-trial-1"]`.',
+        '- `experiment.factors`: the columns the experiment set, such as `["pick_list", '
+        '"shift"]`.',
+    ],
+    "forecast": [
+        QUESTION.format(question="How many orders will each site take in the next quarter?"),
+        '- `inputs.clean_datasets`: a dated Clean dataset, such as `["clean-orders-1"]`.',
+        '- `forecast.date`: the date column the weeks are counted along, such as '
+        '`"order_date"`.',
+        '- `forecast.measures`: each measure to forecast and how a week totals it, `"sum"`, '
+        '`"mean"` or `"count"`, such as `[{"measure": "order_value", "how": "sum"}]`.',
+        '- `forecast.horizon`: how many weeks ahead to forecast, such as `13`.',
+    ],
 }
 
 # What each Workflow writes beyond what every run writes, and what comes after its Report.
@@ -200,6 +218,8 @@ WRITES_TOO = {
                 "Clean dataset, holding it. `run.go()` prints its name after `Wrote the "
                 "Derived set`."],
     "describe": [],
+    "experiment": [],
+    "forecast": [],
 }
 AFTER_THE_REPORT = {
     "prepare": "To analyse the Clean dataset, start an explore run from the notebook you "
@@ -217,6 +237,11 @@ AFTER_THE_REPORT = {
     "describe": "To look further at a pair of columns the Report finds associated, start an "
                 "explore run with one of them as its Target, from the notebook you made the "
                 "Study in, with the Study's `new_run`.",
+    "experiment": "To look further at what the experiment didn't set, start an explore run "
+                  "with the same Target, from the notebook you made the Study in, with the "
+                  "Study's `new_run`.",
+    "forecast": "To forecast again once more weeks are in the data, start a new forecast run "
+                "from the notebook you made the Study in, with the Study's `new_run`.",
 }
 
 

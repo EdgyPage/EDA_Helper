@@ -519,6 +519,7 @@ def _write_step_models(run_folder: Path, result: StepResult, replaced: set[Path]
     result.study_items.extend(other_items)
     if kept != hashes:
         write_model_hashes(run_folder, kept)
+        _remove_unlisted_model_files(run_folder, set(hashes) - set(kept))
 
 
 def _write_step_model(run_folder: Path, item: ModelToWrite, result: StepResult,
@@ -551,6 +552,18 @@ def _keep_models_of_targets(run_folder: Path, content: dict[str, object]) -> Non
     kept = {path: sha256 for path, sha256 in old.items() if Path(path).parent in targets}
     if kept != old:
         write_model_hashes(run_folder, kept)
+        _remove_unlisted_model_files(run_folder, set(old) - set(kept))
+
+
+def _remove_unlisted_model_files(run_folder: Path, dropped: set[str]) -> None:
+    """Delete the model files of `dropped`, paths the index no longer lists, so the models
+    folder holds exactly the index's models: a rerun's models may be named differently from
+    the ones they replace. Leave any path outside the models folder alone."""
+    models = (run_folder / MODELS_FOLDER).resolve()
+    for relative in dropped:
+        path = (models / relative).resolve()
+        if path.is_relative_to(models):
+            path.unlink(missing_ok=True)
 
 
 def _record_piece(run_folder: Path, step: Step, line: RunSummaryRow) -> None:

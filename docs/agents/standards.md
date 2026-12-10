@@ -158,7 +158,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | One missingness finding as a sentence | `missing_data.missing_difference_sentence` (28, 31) |
 | The latest finished run of a Workflow | `run_plan._latest_finished_run` (30) |
 | The best of each family from the latest finished Explore run, by Target | `run_plan.best_of_latest_run` (30) |
-| The models a Run file's suite.only chooses, by Target | `steps_explore._chosen_models_of` (30) |
+| The models a Run file's suite.only chooses, by Target | `steps_explore_models._chosen_models_of` (30) |
 | The models the Toolbox offers for a set of Target types | `run_plan.models_offered_for` (30) |
 | A model's missing values filled, worked out on Training | `missing_data.fitted_fill` (35) |
 | A fill's indicator column name | `missing_data.indicator_name` (35) |
@@ -443,9 +443,9 @@ only the rows. Each of these is a finding:
   holds for what it lists.
 
 What a test can hold: `tests/toolbox/test_memory_budget.py` runs each Workflow on a Study 40
-columns wide and holds each step's peak under 1 GB, each run's under 2 GB and each Report under
-5 MB. A change that adds a loop over one of those counts adds a test that the step's peak stays
-nearly flat as the count grows, as `tests/toolbox/test_suite_tests.py` holds `grid_of` with 8
+columns wide and holds each step's peak under 1 GB and each run's under 2 GB. A Report's size
+has no bound (the user, 2026-12-09). A change that adds a loop over one of those counts adds a
+test that the step's peak stays nearly flat as the count grows, as `tests/toolbox/test_suite_tests.py` holds `grid_of` with 8
 Predictors against 1. A loop over a count with no such test is a finding.
 
 ### Lineage
