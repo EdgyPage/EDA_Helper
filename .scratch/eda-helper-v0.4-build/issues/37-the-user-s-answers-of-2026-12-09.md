@@ -66,3 +66,10 @@ tests for each.
 - Each item above holds, each with a test where a test can hold it (a sentence's wording, a
   column's name, a warning's condition).
 - The beginner reader has read the changed sentences.
+- **The maintainer, before the build (2026-12-10)**:
+  - **CI (Q36) is held:** the user reserved every CI setting for a separate testing push on
+    2026-12-10. Leave `.github/workflows/dev.yml`, `tools/ci_shards.py` and conftest's
+    sharding untouched, and note the item as moved there.
+  - **Survival (Q2):** `docs/guide/rmst.md` already says the horizon is fixed at 365 days (dev
+    0aa1ab8). Keep that, and add only what Q12 and Q20 ask.
+  - **No size or memory-budget work:** performance at size is out of scope (0.4's 33).
