@@ -1,8 +1,9 @@
 """explore's `models` step (a Decision): the models on every Predictor offered ("full") and
 on those the pruning Decisions keep ("pruned"), scored on the Validation part, with each
 view's leaderboard, the checks that propose more models, the fills, each fit's details and
-Model card, and the curves; and the models fitted again, with the same rows, lists and seed,
-for the steps after it (`steps_explore` describes the Workflow whole).
+Model card, the curves, and the decision from the stated costs; and the models fitted again,
+with the same rows, lists and seed, for the steps after it (`steps_explore` describes the
+Workflow whole).
 """
 
 from __future__ import annotations
@@ -16,13 +17,15 @@ import pandas as pd
 
 from . import bayesian_network, intervals, understanding
 from .artifacts import artifact_id_of, artifact_of, json_number_of
+from .augmentation import validation_calibration_of
 from .cache import read_column_index
+from .error_costs import CostAssessment, CostDecision, DecisionRows, decisions_from_costs
 from .graph import read_causal_graph
 from .lineage import decision_in, lineage_of, read_lineage, standing_ids_under, stands
 from .missing_data import FILL_PROPOSAL_PREFIX, fill_costs_of, fill_proposal_of, filled_n_text
 from .model_cards import model_card_of
 from .records import (
-    ArtifactData, LineageEntry, ModelToWrite, Proposal, Sample, StepInputs, StepResult,
+    ArtifactData, Claim, LineageEntry, ModelToWrite, Proposal, Sample, StepInputs, StepResult,
 )
 from .refusals import refuse
 from .run_file import FILLS, OUT
@@ -31,8 +34,8 @@ from .run_summary import model_sizes_of
 from .segments import leaderboard_of, leaderboard_slots_of, ranking_measures_of, ranking_rule_of
 from .steps_explore import (
     MODELS_PROFILE, NOT_COMPARED_ROWS, SEED, WITH_INTERACTIONS, _check_suite_names,
-    _every_predictor_in, _predictor_sets_of, _profile_of, _table_artifact, _targets_of,
-    _whose_of,
+    _columns_at, _every_predictor_in, _interval_of, _predictor_sets_of, _profile_of,
+    _table_artifact, _targets_of, _whose_of,
 )
 from .steps_explore_features import (
     _replay_rote_feature, _rote_features_of, _rote_inputs, _saved_feature_recipes,
@@ -49,7 +52,7 @@ from .steps_explore_model_rows import (
     _weights_sentence_of,
 )
 from .suite_models import (
-    EXPLANATORY_ROWS, MODEL_PROPOSAL_PREFIX, MODELS, NUMBER_TYPES, QUANTILE_ROWS,
+    CHANCE_TYPES, EXPLANATORY_ROWS, MODEL_PROPOSAL_PREFIX, MODELS, NUMBER_TYPES, QUANTILE_ROWS,
     FittedModel, ModelFits, ModelRows, ModelScores, complete_rows_sentence,
     elastic_net_inference_of, fill_lineage_of, fill_training_rows_of, fills_table_of,
     model_checks_of, model_name_of, model_proposals_of, model_row, pooling_lineage_of,
@@ -64,6 +67,16 @@ LEARNING_CURVE_DATA = "test:learning-curve"
 OPTIONAL_MODEL_PROPOSAL_PREFIXES = (MODEL_PROPOSAL_PREFIX, FILL_PROPOSAL_PREFIX)
 # The table of the Training rows each Predictor costs, which a fill Proposal cites.
 FILL_COSTS = "table:fill-costs"
+# How the ids of a Target's decision from the stated costs (`objective.costs`) begin: chosen
+# on the Validation part, with a yes/no Target's cost curve, then checked once on the
+# Confirmation part with its confusion matrix redrawn at it.
+COST_DECISION = "table:cost-decision"
+COST_CURVE = "table:cost-curve"
+COST_CURVE_GRAPH = "graph:cost-curve"
+CONFIRMATION_COST_DECISION = "table:confirmation-cost-decision"
+CONFIRMATION_COST_CONFUSION = "table:confirmation-cost-confusion"
+# The Statistics guide entries of a decision's Claim.
+COST_ENTRIES = ("unit-resampled-interval",)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -197,6 +210,7 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
     result.artifacts.extend(_score_details_of(rows, scores))
     result.artifacts.extend(leaderboards)
     add_result(result, _model_details_of(inputs.run_file, rows, fits, scores))
+    add_result(result, _cost_decision_result(inputs, profile, rows, scores, leaderboards))
     add_result(result, _fills_result(rows, fill_proposal, filled_by))
     result.artifacts.extend(_model_evidence_of(
         inputs, profile, rows, fits, chosen=setup["only"], entries=result.lineage_entries,
@@ -581,13 +595,237 @@ def _confusion_caption_of(rows: ModelRows, model: str, part: str) -> str:
                "each line of the table is one actual class: how many of the part's rows are "
                "of it, how many of those were predicted as each class, and each as a share of "
                "them, so the share predicted as itself is that class's recall. A row's "
-               f"predicted class is {predicted}. Choosing it from what each kind of miss costs "
-               "isn't done yet: that comes in a later version of the Toolbox.")
+               f"predicted class is {predicted}. Where the Objective states what each kind of "
+               "miss costs, the decision chosen from those costs is shown in its own table.")
     if rows.weights is not None:
         caption += (" The counts are rows as they are, not weighted by the Split's stratum "
                     "weights as the scores are, so a recall here may differ a little from "
                     "the scores'.")
     return caption
+
+
+# --- Decisions from the stated costs ----------------------------------------------------------
+
+
+def _cost_matrix_of(run_file: dict[str, object],
+                    rows: ModelRows) -> dict[str, dict[str, float | str]] | None:
+    """The Target's stated costs of a decision (`objective.costs`), by actual class and then
+    decided class, where the Objective states them for a yes/no or class Target; else None."""
+    matrix = run_file["objective"]["costs"].get(rows.target)
+    if matrix is None or rows.target_type not in CHANCE_TYPES:
+        return None
+    return matrix
+
+
+def cost_units_of(run_file: dict[str, object]) -> str:
+    """The units the Objective states its costs in (`objective.costs.units`); "" where it
+    states none."""
+    return str(run_file["objective"]["costs"].get("units", ""))
+
+
+def _cost_units_text(units: str) -> str:
+    """The stated costs' units as a caption names them."""
+    return units or "the units of your costs"
+
+
+def _cost_classes_of(rows: ModelRows) -> list[str]:
+    """The Target's classes as its stated costs name them: "no" and "yes" for a yes/no
+    Target."""
+    if rows.target_type == "boolean":
+        return ["no", "yes"]
+    return list(rows.classes)
+
+
+def _cost_candidates_of(rows: ModelRows, scores: ModelScores,
+                        leaderboards: list[ArtifactData]) -> list[str]:
+    """The models a decision from the stated costs may read, best first, each one the
+    Confirmation part checks: a yes/no Target's in its leaderboard's order; a Target of
+    classes', whose leaderboards are by class, in order of whole-Target log loss."""
+    if rows.target_type == "boolean":
+        board = leaderboards[0].data
+        return [str(model) for model in board.loc[board["checked_on_confirmation"], "model"]]
+    checked = set()
+    for board in leaderboards:
+        checked.update(board.data.loc[board.data["checked_on_confirmation"], "model"])
+    table = scores.table[scores.table["model"].isin(checked)].drop_duplicates("model")
+    return [str(model) for model in table.sort_values("log_loss", kind="stable")["model"]]
+
+
+def _decision_rows_of(study_folder: Path, profile: dict[str, object], rows: ModelRows,
+                      matrix: dict[str, dict[str, float | str]], positions: np.ndarray,
+                      predicted: np.ndarray) -> DecisionRows:
+    """One part's rows at `positions` as a decision from the stated costs reads them: each
+    row's actual class, the model's chances of each class (`predicted`), its Unit, and the
+    columns the costs name for a cost row by row."""
+    classes = np.asarray(_cost_classes_of(rows), dtype=object)
+    chances = np.asarray(predicted, dtype=float)
+    if rows.target_type == "boolean":
+        chances = np.column_stack([1 - chances, chances])
+    named = []
+    for row in matrix.values():
+        named += [value for value in row.values() if isinstance(value, str)]
+    named = list(dict.fromkeys(named))
+    columns = None
+    if named:
+        columns = {name: series.to_numpy(dtype=float) for name, series in
+                   _columns_at(study_folder, profile, named, positions).items()}
+    return DecisionRows(actual=classes[rows.values[positions].astype(np.int64)],
+                        chances=chances, units=_units_at(rows, positions), columns=columns)
+
+
+def _units_at(rows: ModelRows, positions: np.ndarray) -> np.ndarray:
+    """Each row's Unit at `positions`, each row its own where there is no Unit key."""
+    return positions if rows.units is None else rows.units[positions]
+
+
+def _cost_decision_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
+                      matrix: dict[str, dict[str, float | str]], positions: np.ndarray,
+                      predicted: np.ndarray) -> CostDecision:
+    """The decision from the stated costs, chosen on the Validation rows at `positions` from
+    one model's chances (`predicted`): a yes/no Target's threshold, only where its chances
+    pass the Validation calibration check, or a Target of classes' cost-weighted rule."""
+    yes_no = rows.target_type == "boolean"
+    validation = _decision_rows_of(inputs.study_folder, profile, rows, matrix, positions,
+                                   predicted)
+    calibration = None
+    if yes_no:
+        chances = validation.chances[:, 1]
+        weights = None if rows.weights is None else rows.weights[positions]
+        calibration = validation_calibration_of(
+            rows.values[positions].astype(np.int64), chances, chances, validation.units,
+            seed=SEED, level=rows.level, weights=weights)
+    return decisions_from_costs(validation, matrix, classes=_cost_classes_of(rows),
+                                units=cost_units_of(inputs.run_file),
+                                yes_no=yes_no, calibration=calibration, level=rows.level,
+                                seed=SEED)
+
+
+def _cost_decision_table_of(model: str, rule: str, decision: CostDecision,
+                            assessed: CostAssessment | None) -> pd.DataFrame:
+    """One row: the decision `rule` from the stated costs for `model`, its threshold where it
+    has one, the expected cost per row of deciding by it and by the most likely class, each
+    with its interval, as `assessed` on one part, and any warning."""
+    missing = (float("nan"), float("nan"))
+    threshold = float("nan") if decision.threshold is None else decision.threshold
+    threshold_low, threshold_high = decision.threshold_interval or missing
+    cost, (cost_low, cost_high) = float("nan"), missing
+    most_likely, (most_likely_low, most_likely_high) = float("nan"), missing
+    if assessed is not None:
+        cost, (cost_low, cost_high) = assessed.cost, assessed.cost_interval
+        most_likely = assessed.most_likely_cost
+        most_likely_low, most_likely_high = assessed.most_likely_interval
+    warning = " ".join(text for text in (decision.warning, *decision.warnings) if text)
+    return pd.DataFrame([{
+        "model": model, "rule": rule, "threshold": threshold, "threshold_low": threshold_low,
+        "threshold_high": threshold_high, "cost": cost, "cost_low": cost_low,
+        "cost_high": cost_high, "most_likely_cost": most_likely,
+        "most_likely_low": most_likely_low, "most_likely_high": most_likely_high,
+        "warning": warning}])
+
+
+def _cost_rule_of(rows: ModelRows) -> str:
+    """How a decision from the stated costs decides a row: by a threshold on the chance of a
+    yes, or as the class of least expected cost."""
+    return "threshold" if rows.target_type == "boolean" else "cost-weighted"
+
+
+def _cost_caption_of(rows: ModelRows, model: str, units: str, part: str) -> str:
+    """What a decision's table from the stated costs holds, on `part`."""
+    if rows.target_type == "boolean":
+        rule = ("the threshold on the chance of a yes whose expected cost is least, chosen on "
+                "the Validation part, with its interval from choosing it again in each "
+                "resample of whole Units")
+    else:
+        rule = ("each row decided as the class whose expected cost, from its chances, is "
+                "least")
+    reads = (f" {model} is the first model in the leaderboard's order whose chances pass "
+             "the calibration check (the best model where none does)."
+             if rows.target_type == "boolean" else "")
+    return (f"The decision {model} makes from your costs of each kind of miss: {rule}; and "
+            f"the expected cost per row, in {_cost_units_text(units)}, of deciding "
+            f"by it and by the most likely class, on the {part} part's complete rows, each "
+            f"with its {intervals.level_text(rows.level)} interval resampling whole Units "
+            f"({number_text(intervals.resamples_of(rows.level))} resamples, seed {SEED}). "
+            "The most_likely columns are the cost of deciding by the most likely class, and "
+            "each _low and _high an interval's ends; a warning, where there is one, says why "
+            "the decision is in doubt. Each row counts once, with no weights." + reads)
+
+
+def _cost_decision_result(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
+                          scores: ModelScores, leaderboards: list[ArtifactData]) -> StepResult:
+    """Where the Objective states the Target's costs: the decision chosen from them on the
+    Validation part, from the best model the Confirmation part checks (a yes/no Target's,
+    the best whose chances pass the calibration check), with a yes/no Target's cost curve,
+    and its exploratory Claim, greyed where no decision could be chosen, such as when no
+    model's chances pass the calibration check."""
+    result = StepResult()
+    matrix = _cost_matrix_of(inputs.run_file, rows)
+    candidates = [] if matrix is None else _cost_candidates_of(rows, scores, leaderboards)
+    if not candidates:
+        return result
+    target = rows.target
+    units = cost_units_of(inputs.run_file)
+    model, decision = _cost_decision_chosen_of(inputs, profile, rows, matrix, scores,
+                                               candidates)
+    decision_id = artifact_id_of(COST_DECISION, target)
+    result.artifacts.append(_table_artifact(
+        decision_id,
+        f"The decision from your costs for {target}, chosen on the Validation part",
+        _cost_decision_table_of(model, _cost_rule_of(rows), decision, decision.validation),
+        _cost_caption_of(rows, model, units, "Validation")))
+    citations = [decision_id]
+    if decision.curve is not None:
+        curve = decision.curve
+        lows, highs = zip(*curve.intervals, strict=True)
+        curve_id = artifact_id_of(COST_CURVE, target)
+        citations.append(curve_id)
+        result.artifacts.append(_table_artifact(
+            curve_id, f"The expected cost per row of {target} at each decision threshold",
+            pd.DataFrame({"threshold": curve.thresholds, "expected_cost": curve.expected_costs,
+                          "low": lows, "high": highs}),
+            f"{model}'s expected cost per row on the Validation part, in "
+            f"{_cost_units_text(units)}, at each threshold on the chance of a yes, "
+            f"with its {intervals.level_text(rows.level)} interval resampling whole Units: "
+            "one line at each percentile of the Validation chances from the 1st to the "
+            "99th, at the threshold chosen and at 0.5."))
+    result.claims.append(_cost_claim_of(rows, decision, decision.validation, citations, units,
+                                        len(scores.positions)))
+    return result
+
+
+def _cost_decision_chosen_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
+                             matrix: dict[str, dict[str, float | str]], scores: ModelScores,
+                             candidates: list[str]) -> tuple[str, CostDecision]:
+    """The model a decision from the stated costs reads, and its decision on the Validation
+    part: the first of `candidates` (best first) whose decision could be chosen, which for a
+    yes/no Target means its chances pass the calibration check; where none could, the best
+    model's, which holds the warning that greys it."""
+    best = None
+    for model in candidates:
+        decision = _cost_decision_of(inputs, profile, rows, matrix, scores.positions,
+                                     scores.predictions[model])
+        if decision.validation is not None:
+            return model, decision
+        if best is None:
+            best = (model, decision)
+    return best
+
+
+def _cost_claim_of(rows: ModelRows, decision: CostDecision, assessed: CostAssessment | None,
+                   citations: list[str], units: str, n: int) -> Claim:
+    """The exploratory Claim of a decision from the stated costs as `assessed` on one part,
+    its estimate the expected cost per row; greyed, with the warning, where there is none."""
+    if assessed is None:
+        warning = decision.warning or "No decision could be chosen from the costs."
+        return Claim(text=f"No decision was chosen from your costs for {rows.target}.", n=n,
+                     primary=False, citations=citations, target=rows.target, units=units,
+                     guide_entries=list(COST_ENTRIES),
+                     greyed_reason=f"{warning[0].lower()}{warning[1:]}")
+    return Claim(text=decision.sentence, n=n, primary=False,
+                 citations=citations, target=rows.target, estimate=assessed.cost,
+                 interval=_interval_of(*assessed.cost_interval),
+                 effect_in_units=assessed.cost, units=units,
+                 guide_entries=list(COST_ENTRIES))
 
 
 def _pruned_sentence_of(sets: dict[str, list[str]]) -> str:

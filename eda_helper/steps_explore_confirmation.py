@@ -18,6 +18,7 @@ from . import bayesian_network, intervals
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .cache import exact_quantiles
 from .charts_winner import prediction_points_of
+from .clean_dataset import PARTS
 from .leads import leads_of
 from .model_cards import card_id_of
 from .records import ArtifactData, Claim, StepInputs, StepResult
@@ -33,9 +34,12 @@ from .steps_explore import (
     _whose_of,
 )
 from .steps_explore_model_rows import _shared_scoring_rows, _weights_sentence_of
+from .error_costs import CostAssessment, decision_with_confirmation
 from .steps_explore_models import (
-    _filled_n_sentence_of, _mapped_model_names_of, _rows_and_fits_again_of,
-    _score_details_of,
+    CONFIRMATION_COST_CONFUSION, CONFIRMATION_COST_DECISION, COST_DECISION, cost_units_of,
+    _cost_caption_of, _cost_claim_of, _cost_classes_of, _cost_decision_of,
+    _cost_decision_table_of, _cost_matrix_of, _cost_rule_of, _decision_rows_of,
+    _filled_n_sentence_of, _mapped_model_names_of, _rows_and_fits_again_of, _score_details_of,
 )
 from .steps_explore_segments import (
     _PartRows, _View, _best_overall_of, _class_views_of, _compared_predictions_of,
@@ -44,7 +48,7 @@ from .steps_explore_segments import (
 )
 from .suite_models import (
     CLASS_TYPES, NUMBER_TYPES, ModelRows, ModelScores, complete_rows_sentence,
-    confirmation_scores_of, model_name_of,
+    ModelFits, confirmation_scores_of, confusion_matrix_of, model_name_of, predictions_of,
 )
 from .text import number_text
 from .winner_checks import PartPredictions, checks_of
@@ -71,8 +75,9 @@ def confirmation(inputs: StepInputs) -> StepResult:
 
 
 def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
-    """The chosen models scored once on the Confirmation part, the found and worst-looking
-    Segments scored there again, and, with three years or more, the Leads."""
+    """The chosen models scored once on the Confirmation part, the decision from the stated
+    costs checked there, the found and worst-looking Segments scored there again, and, with
+    three years or more, the Leads."""
     profile = _profile_of(inputs.earlier, target)
     rows, fits = _rows_and_fits_again_of(inputs, profile)
     earlier = inputs.earlier["segments_and_leads"]
@@ -99,6 +104,7 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
                                      artifact_id_of("table:model-scores", target)).data
     later_views = {view.label: view for view in _later_views_of(rows, scores)}
     validation_predictions = _compared_predictions_of(fits, rows, parts[0].positions)
+    add_result(result, _cost_check_of(inputs, profile, fits, rows, held_out, scores))
     segment_rules = {}
     no_positions = np.empty(0, dtype=np.intp)
     for view in _views_from_predictions_of(rows, parts[0].positions, validation_predictions):
@@ -122,6 +128,69 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
             inputs, rows, scores, boards, validation_scores, validation_predictions, parts,
             reformable))
     return replace(result, sizes=gathered_sizes(met))
+
+
+def _cost_check_of(inputs: StepInputs, profile: dict[str, object], fits: ModelFits,
+                   rows: ModelRows, held_out: ModelRows, scores: ModelScores) -> StepResult:
+    """The decision the models step chose from the stated costs, checked once on the
+    Confirmation part: its expected cost per row beside the most likely class's, its
+    confusion matrix redrawn at it, and its Claim, marked "Checked on Confirmation". Nothing
+    where the models step chose no decision. `rows` are the model rows the decision was
+    chosen on, `held_out` the Confirmation part's, and `fits` the models fitted again."""
+    result = StepResult()
+    target = rows.target
+    matrix = _cost_matrix_of(inputs.run_file, rows)
+    chosen = artifact_of(inputs.earlier["models"], artifact_id_of(COST_DECISION, target),
+                         missing_ok=True)
+    if matrix is None or chosen is None:
+        return result
+    (row,) = chosen.data.to_dict("records")
+    model = str(row["model"])
+    if json_number_of(row["cost"]) is None or model not in scores.predictions:
+        return result
+    (fit,) = [fit for fit in fits.fits if fit.name == model]
+    positions = np.flatnonzero(rows.part == PARTS.index(VALIDATION))
+    decision = _cost_decision_of(inputs, profile, rows, matrix, positions,
+                                 predictions_of(fit, rows, positions))
+    confirmed = decision_with_confirmation(decision, _decision_rows_of(
+        inputs.study_folder, profile, held_out, matrix, scores.positions,
+        scores.predictions[model]))
+    if confirmed.confirmation is None:
+        return result
+    units = cost_units_of(inputs.run_file)
+    checked_id = artifact_id_of(CONFIRMATION_COST_DECISION, target)
+    caption = _cost_caption_of(rows, model, units, "Confirmation")
+    result.artifacts.append(_table_artifact(
+        checked_id, f"The decision from your costs for {target}, checked on the Confirmation "
+        "part", _cost_decision_table_of(model, _cost_rule_of(rows), confirmed,
+                                        confirmed.confirmation),
+        f"Checked on Confirmation: the decision chosen on the Validation part, applied once "
+        f"to the Confirmation part. {caption}"))
+    confusion = _cost_confusion_of(held_out, scores.positions, model, confirmed.confirmation)
+    result.artifacts.append(confusion)
+    claim = _cost_claim_of(rows, confirmed, confirmed.confirmation, [checked_id, confusion.id],
+                           units, len(scores.positions))
+    result.claims.append(replace(claim, checked_on_confirmation=True))
+    return result
+
+
+def _cost_confusion_of(rows: ModelRows, positions: np.ndarray, model: str,
+                       checked: CostAssessment) -> ArtifactData:
+    """`model`'s confusion matrix on the Confirmation part's rows at `positions`, redrawn at
+    the decision chosen from the stated costs, as `checked` decides each row."""
+    classes = _cost_classes_of(rows)
+    decided = pd.Index(classes).get_indexer(checked.decisions)
+    table = confusion_matrix_of(rows.values[positions].astype(np.int64), decided, classes)
+    return ArtifactData(
+        id=artifact_id_of(CONFIRMATION_COST_CONFUSION, rows.target), kind="table",
+        title=f"{model}'s confusion matrix for {rows.target} at the decision from your costs, "
+        "on the Confirmation part",
+        caption=("Checked on Confirmation: each line of the table is one actual class: how "
+                 "many of the Confirmation part's complete rows are of it, how many of those "
+                 "the decision chosen from your costs on the Validation part decided as each "
+                 "class, and each as a share of them, so each predicted column counts the rows "
+                 "decided as that class. Each row counts once, with no weights."),
+        n=int(table["rows"].sum()), data=table)
 
 
 def _confirmation_scope(rows: ModelRows, scored: list[str]

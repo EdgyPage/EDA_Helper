@@ -44,6 +44,7 @@ from eda_helper.run_plan import warning_ledger_entries
 from test_report import assert_claim_ledger_row, claim_blocks_of
 from test_segments import LONE_WINNER, number_candidates
 from test_steps_explore import (
+    COSTS,
     HYPOTHESES,
     HYPOTHESIS,
     MISSINGNESS_FOUND,
@@ -104,7 +105,8 @@ def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
 def example(tmp_path_factory: pytest.TempPathFactory) -> Written:
     folder = prepared_study(tmp_path_factory.mktemp("example") / "study")
     run = new_explore_run(folder, TARGETS, slug="first-look-explore", hypotheses=HYPOTHESES,
-                          grouping=["site"], suite_add=SUITE_ADD, units=UNITS)
+                          grouping=["site"], suite_add=SUITE_ADD, units=UNITS,
+                          costs=COSTS)
     kept: list[StepInputs] = []
     with inputs_kept(kept), fewer_resamples():
         go_to_the_end(run, decide_warned)
@@ -229,6 +231,43 @@ def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Wri
 
 def test_the_example_report_is_under_5_mb(example: Written) -> None:
     assert len(example.text.encode("utf-8")) < MOST_BYTES
+
+
+def flat_text_of(part: str) -> str:
+    """A part of the Report as the words a person reads, tags left out and spaces made one."""
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", part)).split())
+
+
+COST_CURVE_TITLE = "Expected cost per row by decision threshold"
+# Any words up to the sentence's end; a number's decimal point, as in "35.75 dollars", doesn't
+# end it.
+IN_SENTENCE = r"(?:[^.]|\.\d)*"
+
+
+def test_a_yes_no_target_s_decision_from_costs_shows_its_threshold_curve_and_check(
+        example: Written) -> None:
+    models = flat_text_of(part_of(example.text, "late", "models"))
+    assert re.search(r"At a threshold of 0\.\d+, chosen on Validation from your costs, the "
+                     rf"expected cost is {IN_SENTENCE}dollars", models)
+    assert "when deciding by the most likely class" in models
+    assert COST_CURVE_TITLE in models
+    section = flat_text_of(section_of(example.text, report.target_anchor_of("late")))
+    assert re.search(r"Checked on Confirmation[^.]*expected cost", section)
+    assert COST_CURVE_TITLE not in flat_text_of(part_of(example.text, "order_value",
+                                                        "models"))
+    assert "from your costs" not in flat_text_of(
+        section_of(example.text, report.target_anchor_of("order_value")))
+
+
+def test_a_three_class_target_s_report_sets_the_rule_s_cost_against_the_most_likely_class(
+        example: Written) -> None:
+    models = flat_text_of(part_of(example.text, "priority", "models"))
+    assert re.search(rf"the cost-weighted rule gives an expected cost of {IN_SENTENCE}dollars"
+                     rf"{IN_SENTENCE} per row, against {IN_SENTENCE} when deciding by the most "
+                     r"likely class", models)
+    assert COST_CURVE_TITLE not in models
+    section = flat_text_of(section_of(example.text, report.target_anchor_of("priority")))
+    assert re.search(r"Checked on Confirmation[^.]*expected cost", section)
 
 
 def test_every_model_s_report_card_reads_its_validation_importance(example: Written) -> None:
