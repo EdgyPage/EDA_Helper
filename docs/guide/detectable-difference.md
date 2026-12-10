@@ -42,11 +42,12 @@ deviation on the Training rows, never the rows it will judge.
 
 The Segment table gives each Segment's detectable difference in its `detectable_difference`
 column: the shift in its 90th-percentile error that its rows would find 80% of the time in a
-two-sided test at 5%, read from that error's interval. A Segment whose figure is more than
-twice the one on every row is marked in the `few_rows` column, such as "few rows: could only
-detect 12.5 or more", and named in the Report's Segments section. It is kept in the table and
-the Report, never hidden. A yes/no Target's Segment table has no such error, so it gets no
-figure and no mark.
+two-sided test at the run's level (5% at 95% confidence), read from that error's interval. A
+Segment whose figure is more than twice the one on every row, or more than the Target's
+`smallest_difference` where the Run file states one, is marked in the `few_rows` column, such
+as "few rows: could only detect 12.5 or more", with what marked it in `few_rows_why`, and named
+in the Report's Segments section. It is kept in the table and the Report, never hidden. A
+yes/no Target's Segment table has no such error, so it gets no figure and no mark.
 
 The power and the TOST check run only where the Run file states, in its
 `smallest_difference` key, a smallest difference that matters. For two means, TOST is
@@ -59,7 +60,7 @@ whole 90% interval of the difference sits inside plus or minus the stated differ
   half-width as a fixed number of standard errors (1.96 at 95%). For a bootstrap interval
   that isn't symmetric, the half-width is half the distance between its ends, so the figure is a
   guide, not an exact bar. The Toolbox doesn't check or flag this. The Segment table reads
-  each 90th-percentile error's interval the same way, as a 95% one.
+  each 90th-percentile error's interval the same way, at the run's level.
 - **Each row is independent (the Run plan's figure).** The Run plan's standard error is
   Training's standard deviation over the square root of the rows, as if no two rows shared a
   Unit. Where rows of one customer, order or site move together, the rows hold less

@@ -43,10 +43,11 @@ class _Segment(Protocol):
 
 
 def columns_of(table: pd.DataFrame, *, segments: Sequence[_Segment], actual: np.ndarray,
-               predicted: np.ndarray, better: str | None, level: float) -> pd.DataFrame:
+               predicted: np.ndarray, better: str | None, level: float,
+               smallest_difference: float | None) -> pd.DataFrame:
     """The columns this reading adds to the Segment table `table`
     (`segments.segment_table_of`, of `segments` scored on `actual` by `predicted`), row for
-    row with it.
+    row with it. Every reading is given `smallest_difference`; this one doesn't use it.
 
     The Segments of one Grouping column (naive, by that column alone) are compared with each
     other at the confidence level `level` (such as 0.95, not a level of a column), one

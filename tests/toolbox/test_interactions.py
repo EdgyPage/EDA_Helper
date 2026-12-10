@@ -403,6 +403,30 @@ def _interaction_columns() -> dict[str, pd.Series]:
             "unit": pd.Series(units)}
 
 
+def test_a_thin_validation_slope_contrast_is_skipped_and_its_table_says_why() -> None:
+    # On Validation (Units 8 to 13) the south level's staff varies within one Unit alone:
+    # in each other Unit its rows hold one staff value, so fewer than 2 clusters of that level
+    # have more than one Predictor value, and no clustered spread is left for its slope.
+    columns = _interaction_columns()
+    units = columns["unit"].to_numpy()
+    south = columns["site"].eq("south").to_numpy()
+    thin = south & (units >= 9) & (units <= 13)
+    staff = columns["staff"].to_numpy().copy()
+    flat = np.array([-3.0, -1.0, 1.0, 3.0])[units % 4]
+    columns["target"] = columns["target"] + np.where(thin, (flat - staff) * -3, 0)
+    staff[thin] = flat[thin]
+    columns["staff"] = pd.Series(staff)
+    result = interactions.test_interactions_of(
+        columns, "target", "numeric", [_candidate("staff", "site")], seed=7, level=_LEVEL,
+        unit_key="unit", artifact_id=_CANDIDATE_ARTIFACT)
+    slope = result.table.set_index("operation").loc["slope by level"]
+    assert pd.isna(slope["slope_contrast"]), slope
+    assert result.slope_comparisons == {}
+    note = str(slope["note"]).lower()
+    assert "slope contrast" in note, slope["note"]
+    assert "2" in note or "two" in note, slope["note"]
+
+
 def test_feature_learning_and_replay_share_finite_targets_and_row_units(
         monkeypatch: pytest.MonkeyPatch) -> None:
     columns = _interaction_columns()

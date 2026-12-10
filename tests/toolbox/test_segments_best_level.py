@@ -30,7 +30,8 @@ def _read(found: list[segments.Segment], actual: np.ndarray, predicted: np.ndarr
     table = segments.segment_table_of(found, actual, predicted, units, None, yes_no=False,
                                       seed=3, level=0.95)
     added = segments_best_level.columns_of(table, segments=found, actual=actual,
-                                           predicted=predicted, better=better, level=0.95)
+                                           predicted=predicted, better=better, level=0.95,
+                                           smallest_difference=None)
     return table, added, segments_best_level.report_lines_of(pd.concat([table, added], axis=1))
 
 
@@ -174,7 +175,8 @@ def _comparison_job(rows: int, columns: int) -> Callable[[], object]:
 
     def job() -> object:
         return segments_best_level.columns_of(table, segments=found, actual=actual,
-                                              predicted=predicted, better="lower", level=0.95)
+                                              predicted=predicted, better="lower", level=0.95,
+                                              smallest_difference=None)
 
     return job
 

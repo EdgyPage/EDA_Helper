@@ -221,7 +221,7 @@ def test_conformal_end_quantiles_count_two_fits_on_the_quantile_sample() -> None
 def test_the_plan_shows_projected_work_separately_from_observed_empty_steps(
         tmp_path: Path) -> None:
     plan = run_plan._estimate_artifact(
-        AT_A_MILLION_ROWS, tmp_path, "explore").data.set_index("step")
+        AT_A_MILLION_ROWS, tmp_path, "explore", {}).data.set_index("step")
     assert plan.at["unusual_rows_and_drift", "operations"] == 0
     assert "isolation forest" in plan.at["unusual_rows_and_drift", "projected_work"]
     assert "480 million operations per fit" in plan.at[

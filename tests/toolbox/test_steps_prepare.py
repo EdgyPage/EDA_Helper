@@ -434,6 +434,28 @@ def test_the_types_form_lists_a_free_text_columns_text_features(tmp_path: Path) 
                       "bag of words (proposed by a check)", "TF-IDF (when named)"]
 
 
+def test_the_types_form_shows_a_free_text_example_by_its_length_and_first_40_characters(
+        tmp_path: Path) -> None:
+    raw = commented_orders()
+    run = new_prepare_run(tmp_path, {"orders.csv": raw})
+    printed_by(run.go)
+    path = run._folder / "packet" / "table" / "types-form.csv"
+    form = {row["column"]: row for row in csv.DictReader(io.StringIO(
+        path.read_text(encoding="utf-8")))}
+    shown = form["comment"]["examples"]
+    # The profile keeps the first five values seen, each its own here (an order number).
+    first = raw["comment"].head(5).to_list()
+    assert any(len(value) > 40 for value in first)
+    for value in first:
+        assert value[:40] in shown, (value, shown)
+        assert str(len(value)) in shown, (value, shown)
+        assert str(len(value.split())) in shown, (value, shown)
+        if len(value) > 40:
+            assert value not in shown, (value, shown)
+    # Any other column's examples are its raw values, as before.
+    assert raw["order_id"].iloc[0] in form["order_id"]["examples"]
+
+
 def placed_orders(rows: int = 2_190) -> pd.DataFrame:
     """`small_orders` with each order's store, `store_lat` and `store_lon`, one of 12 places,
     written to six decimals."""

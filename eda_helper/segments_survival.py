@@ -44,7 +44,7 @@ def segment_table_of(segments: list[tuple[str, str, np.ndarray]],
         rows.append(_row_of(name, kind, durations.at(kept), level))
     table = pd.DataFrame(rows)
     table[EVENT] = event
-    return pd.concat([table, columns_of(table)], axis=1)
+    return pd.concat([table, columns_of(table, level=level, smallest_difference=None)], axis=1)
 
 
 def _row_of(name: str, kind: str, part: survival.Durations, level: float
@@ -69,8 +69,10 @@ def figures_of(curve: survival.Curve, restricted: survival.Estimate) -> dict[str
                               restricted_low, restricted_high), strict=True))
 
 
-def columns_of(table: pd.DataFrame) -> pd.DataFrame:
-    """The columns this reading adds to the Segment table `table`, row for row with it:
+def columns_of(table: pd.DataFrame, *, level: float,
+               smallest_difference: float | None) -> pd.DataFrame:
+    """The columns this reading adds to the Segment table `table`, row for row with it.
+    Every reading is given `level` and `smallest_difference`; this one uses neither. It adds
     `time_to_event`, each Segment's sentence of how long until the event happens, read from
     the figures of `segment_table_of`. A table without them (a model's misses,
     `segments.segment_table_of`) gets none."""
