@@ -429,8 +429,8 @@ def test_prediction_chunks_shrink_when_the_design_or_class_count_grows(
     many_classes = replace(replay.rows, target_type="categorical",
                            classes=[str(number) for number in range(500)])
     narrow = max(len(chunk) for chunk in predictions._prediction_chunks(fitted, source, replay))
-    for model, rows in [(wide_model, wide_rows), (fitted, many_classes)]:
-        changed = replace(replay, rows=rows)
+    for model, changed in [(wide_model, replace(replay, rows=wide_rows, predictors=predictors)),
+                           (fitted, replace(replay, rows=many_classes))]:
         sizes = [len(chunk) for chunk in predictions._prediction_chunks(model, source, changed)]
         assert max(sizes) < narrow
         assert sum(sizes) == len(raw)
