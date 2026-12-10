@@ -50,6 +50,12 @@ from .wording import count_of, level_words
 _SERIES_COLOURS = 8
 # The seed of the stated sample a large fit's residual graphs draw.
 _RESIDUALS_SEED = 0
+# The units a Target in percent may be measured in: an effect, a difference of two percents,
+# is in percentage points.
+_PERCENT_UNITS = ("percent", "%")
+# Beside Lenth's margin: every effect is held to it at once, so one may pass by chance.
+_LENTH_NOTE = ("Every effect is held to this margin at once, so with many effects one may "
+              "pass it by chance.")
 EXPERIMENT_CSS = "\n".join([
     ".experiment .point{fill:var(--series-1)} .experiment .point:hover{opacity:.6}",
     ".experiment .mean-line{fill:none;stroke:var(--series-1);stroke-width:2}",
@@ -263,7 +269,7 @@ def effects_pareto_chart(result: DesignEffects, artifact_id: str, *,
         method = (f"Each effect divided by Lenth's pseudo standard error (PSE "
                   f"{_effect_text(result.lenth.pse, result, drawn_for)}); an effect past "
                   f"{number_text(line, decimals=2)} stands out from the noise at "
-                  f"{level_text(drawn_for.level)} confidence")
+                  f"{level_text(drawn_for.level)} confidence. {_LENTH_NOTE}")
     else:
         data["standardized"] = data["effect"] / ((data["upper"] - data["lower"]) / 2)
         line = 1.0
@@ -291,12 +297,12 @@ def effects_pareto_chart(result: DesignEffects, artifact_id: str, *,
     parts.append(side_title(16, frame.top + frame.height / 2, "term",
                             max(frame.height, 40.0)))
     parts += x_axis(frame, ticks, x_title)
+    units = _effect_units_of(result, drawn_for) or f"{result.target}'s units"
     caption = (f"Each bar is one term's effect on {result.target}, standardized so terms can "
                "be compared, largest first; a bar's length is the effect's size, and its "
                "sign is in the data table and the tooltip. The vertical line is the size an "
                "effect must pass to stand out from the noise. The data table keeps each "
-               "effect in "
-               f"{_units_words(result, drawn_for)}, with its interval.")
+               f"effect in {units}, with its interval.")
     source = source_line_of(drawn_for, [result.target], len(result.residuals), 0, artifact_id)
     return _chart("effects-pareto", artifact_id, f"Standardized effect on {result.target} by "
                   "term", x_title, "term", source, caption, method, len(result.residuals),
@@ -372,27 +378,26 @@ def half_normal_chart(result: DesignEffects, artifact_id: str, *,
     method = (f"Lenth's pseudo standard error (PSE) "
               f"{_effect_text(lenth.pse, result, drawn_for)}; Lenth's margin "
               f"{_effect_text(lenth.margin, result, drawn_for)} at "
-              f"{level_text(drawn_for.level)} confidence")
+              f"{level_text(drawn_for.level)} confidence. {_LENTH_NOTE}")
     source = source_line_of(drawn_for, [result.target], len(result.residuals), 0, artifact_id)
     return _chart("half-normal", artifact_id, f"Size of effect on {result.target} by "
                   "half-normal quantile", x_title, y_title, source, caption, method,
                   len(result.residuals), data, parts, series=[y_title], legend=entries)
 
 
-def _units_words(result: DesignEffects, drawn_for: DrawnFor) -> str:
-    """What `result`'s effects are measured in, as a sentence names it."""
-    if result.yes_no:
-        return "percentage points"
-    return drawn_for.units.get(result.target, f"{result.target}'s units")
-
-
 def _effect_text(value: float, result: DesignEffects, drawn_for: DrawnFor) -> str:
     """An effect, or a spread of effects, with its units where they are known."""
-    if result.yes_no:
-        return f"{number_text(value)} percentage points"
-    if result.target in drawn_for.units:
-        return f"{number_text(value)} {drawn_for.units[result.target]}"
-    return number_text(value)
+    units = _effect_units_of(result, drawn_for)
+    return f"{number_text(value)} {units}" if units else number_text(value)
+
+
+def _effect_units_of(result: DesignEffects, drawn_for: DrawnFor) -> str | None:
+    """The units an effect, a difference of two of the Target's values, is in, where known:
+    percentage points for a yes/no Target or one measured in percent, else the Target's."""
+    units = drawn_for.units.get(result.target)
+    if result.yes_no or units in _PERCENT_UNITS:
+        return "percentage points"
+    return units
 
 
 # --- The residuals ----------------------------------------------------------------------------

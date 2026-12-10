@@ -20,8 +20,8 @@ another. From 0.8 to 0.999 it runs as written; outside that range, with a warnin
 Workflow's steps read it once and pass it down, and these follow it:
 
 - every interval: an effect size's, a model's coefficient's and score's, a Box–Cox λ's, a graph
-  check's strength's and a calibration bin's share of yes, each said from the level ("99.0%
-  interval", "99.0% CI");
+  check's strength's and a calibration bin's share of yes, each said from the level ("99%
+  interval", "99% CI");
 - the bar a claim is judged against, 1 minus the level: a p-value below it, the Holm-adjusted
   p-values of the declared hypotheses and the Benjamini–Hochberg false discovery rate;
 - how far a normal interval reaches either side of its estimate: 1.96 standard errors at 95%,
@@ -30,8 +30,8 @@ Workflow's steps read it once and pass it down, and these follow it:
   99%. Up to 99.8%, each end of a percentile interval then rests on at least 25 resamples; at
   99.9%, the highest level that runs with no warning, it rests on 12 or 13.
 
-A Report's Summary states the level once, such as "Every interval here is a 99.0% interval; a
-claim is judged at 1.0%."
+A Report's Summary states the level once, such as "Every interval here is a 99% interval; a
+claim is judged at 1%."
 
 ## What it assumes, and how the Toolbox checks
 

@@ -10,8 +10,14 @@ comes first. The version is the one `eda_helper/version.txt` names.
   eligible pair and calculates intervals for the strongest associations.
 - **Run files and the Dashboard.** Set the confidence level and a declared hypothesis's
   direction. Edit fills, data quality rules, Graph requests, run comparisons, and which models
-  to fit. Earlier Run files use defaults for the new fields. Update the renamed model
-  names listed below.
+  to fit. Set the guided search (`suite.search`), its budget in minutes (`suite.budget`),
+  models whose choices are fixed (`suite.pin`), whether fits weigh each Training row by its
+  stratum's weight (`suite.fit_weights`: `"stratum"`), how many interaction pairs to test
+  (`suite.interactions`), the prediction intervals' coverage (`suite.coverage`), the cost of
+  each kind of wrong decision (`objective.costs`), what-if settings for Effects
+  (`effects.what_if`), combined Predictors (`combinations`) and model curves among the Graph
+  requests. Earlier Run files use defaults for the new fields. Update the renamed model names
+  listed below.
 - **Run summaries and estimates.** The Run summary shows each step's UTC start and end, observed
   seconds, peak memory, and stated work. The Run plan can estimate time from earlier runs.
   A measured runtime profile can preview a comparable Workflow or sweep as a multiple of a
@@ -57,20 +63,91 @@ comes first. The version is the one `eda_helper/version.txt` names.
   for the models whose fit with interactions beat their fit without them on Validation. The
   Report and the leaderboard name the models tried with interactions and those that were
   not. The interaction screen skips a Validation slope contrast where a level has fewer than
-  2 Units whose rows hold more than one Predictor value, and its table says why.
+  2 Units whose rows hold more than one Predictor value, and its table says why. Set the
+  intervals' coverage with `suite.coverage` (0.9 by default); a Grouping column's levels
+  with at least 500 Validation rows get intervals of their own, and smaller levels share the
+  pooled ones.
+- **The guided search.** Explore searches for each Target's best model by default
+  (`suite.search` is `"default"`; `"off"` fits the models without a search). Stage by stage it
+  tries fills, standard features for each column's type, interactions, Predictor lists,
+  reductions and class balance for each model family, then compares model settings: those that
+  score best on a small Training sample go on to larger ones. The budget, 20 minutes unless
+  `suite.budget` says otherwise, is a target, not a limit: it guides how much the search tries,
+  and a run past it warns and carries on. `suite.pin` fixes a model's choices, and that model
+  skips the search. Before anything runs, the Run plan's Search plan shows each stage's options
+  and its share of the work. The Report's "The search's path" shows what was tried, the best
+  Validation score against the fits spent, and why the winner won.
+- **Features.** Explore makes calendar and number Predictors (with holiday flags from a CSV of
+  dates in the Study's `holidays/` folder, named by `columns.features.holidays`), category
+  frequencies, target encoding (each Unit's rows coded from the other Units' Target values),
+  ordered codes, group counts, means and deviations, and lags and rolling means for each Unit.
+  Each is fitted on Training rows and saved, so later rows get the same values. Lags and
+  windows read only earlier rows and start over at each Split boundary in time order. Some are
+  on by default, some proposed by a check and some made only when named: the Types form's "will
+  get" column shows which before a run, and the Run plan counts them. Each fitted model's
+  feature names link to their settings and Lineage.
+- **Interactions.** Explore ranks Predictor pairs on Training, adds pairs and short rules from
+  trees already fitted, and tests the top candidates on Validation: each pair's model against
+  the model without it on the same rows, with an interval that resamples whole Units
+  (`suite.interactions`, 10 by default; 0 turns it off). Each kept interaction is a Proposal;
+  accepted, it is written into the Run file's `combinations`.
+- **Predictor lists and reductions.** The search can try a Target's Markov blanket, found on
+  Training and measured again on Validation, as a Predictor list. A Predictor that may be the
+  Target's child (a result of the Target, not a cause of it) warns of leakage and asks a
+  Decision to keep or drop it. Reductions are cluster means, principal components (PCA) and
+  factor analysis of mixed data (FAMD), and partial least squares (PLS) and linear discriminant
+  analysis (LDA) projections fitted in Unit folds, each saved with its loadings to score later
+  rows.
+- **Class balance and calibration.** For a class Target with a rare class, the search can try
+  class weights, a sample capped at the fit's row limit that keeps the rare-class rows,
+  oversampling (random, SMOTE or SMOTE-NC) and leaving out Training rows named in `suite.add`
+  (`without_unusual_rows`, `without_years:<years>`). Every row oversampling adds is marked, and
+  calibration is checked on real rows only. One chart compares Validation calibration with and
+  without the class balance choice.
+- **Decisions from costs.** State what each kind of wrong decision costs in business units
+  (`objective.costs`) for a yes/no, class or ordered Target. Explore chooses the threshold or
+  cost-weighted rule on Validation, with intervals on its threshold and expected cost, checks
+  it once on Confirmation, and draws the expected cost across thresholds.
+- **Understanding a model.** Explore reports each fitted model's Validation permutation
+  importance, with its interval, for each Predictor or group of overlapping Predictors. It
+  draws model curves (how predictions move with one Predictor) for the best model's top
+  Predictors, and learning curves for gradient boosting, the explanatory model and the models
+  named with `learning_curve:<model>` in `suite.add`. Request a model curve from a finished
+  Explore run in the Graph menu, by Target, Predictor and fitted model.
+- **Unusual rows and drift.** Describe and Explore find unusual rows with an isolation forest,
+  or a robust Mahalanobis distance when named, and describe how they differ from the rest,
+  with their row numbers in the Data packet; no row is deleted. Explore's Segments say whether
+  the models miss them more. Drift checks compare each Predictor across Split parts and years,
+  and adversarial validation measures how well a model tells the parts apart from Predictors
+  alone, naming the Predictors that do.
+- **Graphs of related columns.** An undirected graph of number columns, drawn with thicker
+  lines for stronger partial correlations, is estimated for each Clean dataset in Explore and
+  over Describe's number columns. Effects compares each Target's Markov blanket on Training
+  with its Markov blanket in each drawn Causal graph. When `bayesian_network` is named in
+  `suite.add`, Explore fits a Bayesian network on the latest drawn Causal graph whose columns
+  are all in the Clean dataset, and Effects gives each drawn graph a Bayesian network
+  Validation score, a Model card and the Target's estimates for its `effects.what_if` settings.
+  The Model library lists energy-based models, hidden Markov models and Markov random fields on
+  mixed data as not offered: a Run file that names one skips it and says why.
 - **Model settings and names.** In a saved Run file, use `gamma_regression` for `gamma` and
   `negative_binomial_regression` for `negative_binomial`. Valid settings outside the suggested
   range stay in the Run file with a warning. The Model library explains incompatible models
   that will be skipped and suggests settings to lower when a fit may use too much memory.
 - **Statistical tests.** An odds ratio uses Woolf's log interval when each group has at least
   ten yes and ten no rows and the exact interval otherwise. The Report names the method.
-  Games–Howell evaluates its level pairs together.
+  Games–Howell evaluates its level pairs together. A tested claim links to its Test ledger row
+  and gives, after its effect, interval and row count, its p-value and, where several tests
+  were adjusted together, its adjusted p-value.
 - **Winner checks and Segments.** Explore can compare models across levels of a named Period
   column. Three packet graphs show how stable the winner is, where its lead comes from and
   what it predicts. The Report can warn when a check finds a fragile lead.
-- **Saved models.** Use `run.model(target, model, predictors="full")` to open a model from a
-  saved run you trust. Its `card` describes the fit. Its `predict(path)` writes a CSV for a
-  Raw data file or Batch folder, with input warnings and reasons for blank predictions.
+- **Saved models.** Use `run.model(target, model, predictors="full")` to fit a model again from
+  a saved run you trust. Its `card` describes the fit. Its `predict(path)` writes a CSV for a
+  Raw data file or Batch folder, with input warnings and reasons for blank predictions. Each
+  row gets a prediction interval (`prediction_interval_low`, `prediction_interval_high`) for a
+  number Target, or a `prediction_set` for a Target of classes, and a `decision` where the run
+  stated its costs. The card records everything the model was fitted with, so `run.model` fits
+  the recorded choices again, never a new search.
 - **Reports and graphs.** Draw graphs from the Graph menu and see the source of each graph.
   Compare runs of the same Workflow, keep Analyst notes, or open the run's take-away
   Dashboard. Reports use consistent number and p-value formatting. Values intended to be
@@ -81,6 +158,18 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Copilot files.** The Index points to help with model settings, graphs and notes, opening
   saved models, Describe and comparing runs. The Run file instructions cover confidence
   levels and one-sided hypotheses.
+- **Time to event in Explore.** A Target of kind time to event runs through Explore: each
+  Predictor is tested with the log-rank test and a Cox model, with its hazard ratio and the
+  difference in restricted mean time up to 365 days. Each level gets a Kaplan-Meier curve,
+  and the Report says how many Units are censored. The `cox` model is fitted beside a
+  Kaplan-Meier baseline, scored by Harrell's C with its interval and checked at 30, 90 and 365
+  days. Model cards and predictions for `cox` come in a later version.
+- **Locations.** A latitude and a longitude column paired in `columns.locations` give
+  location features: the distance between locations, the nearest site, the sites within a
+  radius, a grid cell and location clusters. No row's raw coordinates are written to a
+  Report, a Data packet or the Dashboard. Explore's Report draws where rows fall, and warns
+  when over half of Validation's rows sit within 1 km of a Training row, since its score is
+  then of places the model has seen.
 
 ## 0.1.0
 

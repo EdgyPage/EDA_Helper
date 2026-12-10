@@ -13,6 +13,7 @@
   "tests/repo/test_copilot_files_10_and_11.py": 0.0,
   "tests/repo/test_copilot_forecast_file.py": 0.0,
   "tests/repo/test_export_main.py": 3.8,
+  "tests/repo/test_guide_and_glossary_wording.py": 0.9,
   "tests/repo/test_local_paths.py": 5.8,
   "tests/repo/test_local_paths_hook.py": 0.0,
   "tests/repo/test_no_planning_references.py": 0.6,

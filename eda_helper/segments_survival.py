@@ -84,18 +84,21 @@ def columns_of(table: pd.DataFrame, *, level: float,
 
 
 def _sentence_of(row: dict[str, object]) -> str:
-    """One row's sentence: when half its Units had the event, or that half hadn't by the
-    last day followed, and its restricted mean days without it."""
+    """One row's sentence: its median days to the event, estimated from its Kaplan-Meier
+    curve (past the censored Units, so never a count), or that the curve stays above half to
+    the last day followed; and its restricted mean days without it, on average."""
     units, event = int(row["units"]), str(row[EVENT])
     if units < 2:
         return f"{count_of(units, 'Unit')} with a usable follow-up, too few to read"
     if math.isfinite(row["median days"]):
-        sentence = (f"half of its {number_text(units)} Units had {event} by "
+        sentence = (f"the median days to {event} of its {number_text(units)} Units, "
+                    "estimated from its Kaplan-Meier curve, is "
                     f"{number_text(row['median days'])} days"
                     f"{_interval_text(row['median low'], row['median high'])}")
     else:
-        sentence = (f"over half of its {number_text(units)} Units hadn't {event} by the last "
-                    "day followed, so its median isn't known")
+        sentence = (f"the Kaplan-Meier curve of its {number_text(units)} Units estimates "
+                    f"over half without {event} to the last day followed, so its median "
+                    "isn't known")
     return (f"{sentence}; in {RESTRICTED_SPAN}, its Units went "
             f"{number_text(row['restricted mean days'])} days on average before they had "
             f"{event}"

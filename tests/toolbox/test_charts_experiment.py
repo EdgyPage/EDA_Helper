@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -323,6 +324,27 @@ def test_half_normal_refuses_a_replicated_design() -> None:
     with pytest.raises(Refused, match="unreplicated"):
         charts_experiment.half_normal_chart(replicated()[2], "graph:half-normal",
                                             drawn_for=DRAWN_FOR)
+
+
+# --- The user's answers of 2026-12-09 (Q22, Q23) ----------------------------------------------
+
+
+@pytest.mark.parametrize("draw", [_pareto_unreplicated, _half_normal])
+def test_lenth_s_line_carries_a_multiple_comparison_note(draw: Callable[[], Chart]) -> None:
+    # Every effect is held to Lenth's margin at once, so one may pass by chance; the graph
+    # says so beside the line to pass.
+    chart = draw()
+    said = f"{chart.artifact.caption} {chart.method}"
+    assert "by chance" in said, said
+
+
+@pytest.mark.parametrize("draw", [_pareto_unreplicated, _half_normal])
+def test_a_percent_target_s_effect_is_in_percentage_points(draw: Callable[[], Chart]) -> None:
+    # yield is in percent: an effect, a difference of two percents, is in percentage points.
+    chart = draw()
+    said = f"{chart.artifact.caption} {chart.method}"
+    assert "percentage points" in said, said
+    assert not re.search(r"\d percent\b", said), said
 
 
 # --- The residuals ----------------------------------------------------------------------------

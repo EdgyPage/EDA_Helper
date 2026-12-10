@@ -45,8 +45,9 @@ explore runs it two ways for a Target of kind time to event.
 
 ## Its effect size, and how to read it
 
-The hazard ratio with its interval: "south's customers churn at 2.0 times north's rate at any
-moment (95% interval 1.8 to 2.2)". A ratio of 1 means the same rate. For a number Predictor:
+The hazard ratio with its interval: "south's customers churn at 2.0 times north's rate,
+as one ratio over the time followed (95% interval 1.8 to 2.2)": one ratio summarizes the whole
+follow-up, and holds at each moment only where the hazards are proportional. A ratio of 1 means the same rate. For a number Predictor:
 "each 1 more of load goes with a hazard 1.6 times as high (1.5 to 1.7)". A hazard ratio says
 how much faster, not how many days sooner; the restricted mean time to the event says that.
 

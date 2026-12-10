@@ -147,6 +147,12 @@ def test_the_report_passes_every_report_check(which: str,
 # --- Claims inside the Factor clause ----------------------------------------------------------
 
 
+def test_the_report_says_random_assignment_is_taken_as_stated(factorial: Experimented) -> None:
+    # Random assignment can't be checked from the rows, so the Report says it reads it as the
+    # Run file states it (the user's answer of 2026-12-09, Q22).
+    assert "taken as stated" in shown_text(report_text(factorial))
+
+
 def test_each_factor_s_claim_opens_with_its_clause(factorial: Experimented) -> None:
     sentences = sentences_of(report_text(factorial))
     for factor in FACTORS:

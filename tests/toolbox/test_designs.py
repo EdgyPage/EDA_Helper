@@ -153,6 +153,23 @@ def test_a_block_is_read_as_a_fixed_term() -> None:
     assert row["upper"] - row["lower"] < 1.5
 
 
+def test_each_main_effect_s_row_names_the_level_it_subtracts() -> None:
+    # An effect is the second level's mean less the first's, in sorted order: "hi" sorts
+    # before "lo", so temperature's effect is lo less hi, and its row names "hi" as the level
+    # subtracted, since the sign can't be read without it (the user's answer of 2026-12-09,
+    # Q38).
+    rng = np.random.default_rng(SEED)
+    table = full(["temperature", "pressure"], 4, rng)
+    table["temperature"] = np.where(table["temperature"] == LEVELS["temperature"][1], "hi",
+                                    "lo")
+    design = designs.design_of(columns_of(table), ["temperature", "pressure"])
+    fit = designs.effects_of(columns_of(table), design, "yield")
+    temperature = fit.effects.loc["temperature"]
+    assert temperature["subtracted"] == "hi"
+    assert abs(temperature["effect"] + 4.0) < 0.75
+    assert fit.effects.loc["pressure", "subtracted"] == "1"
+
+
 def test_the_designs_left_out_are_named_with_their_reasons() -> None:
     names = " ".join(designs.OUT_DESIGNS).lower()
     for name in ("split-plot", "repeated measures", "response surface", "mixture", "taguchi",

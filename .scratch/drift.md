@@ -58,6 +58,7 @@ any item is open.
 - [x] D42 (4744f77) | b4800bd | statistics-guide | `docs/guide/filling-missing-values.md` line 44 says "Each Predictor with a filled Training row has a missing indicator, including categories"; since b4800bd an indicator is left out where it never varies on the Training rows a model reads (and only number Predictors get one, per lines 16-18, CONTEXT.md and CHANGES.md). Say "Each number Predictor ... has a missing indicator where it varies on the Training rows a model reads" (then regenerate `eda_helper/guide.html` line ~1379).
 - [x] D43 (7d2fc23) | 7039790 | glossary | "Location" (a latitude and longitude pair in `columns.locations`), "grid cell" and "location clusters" are now domain words in the Report, `docs/guide/grid-cell.md`, `docs/guide/location-clusters.md`, `docs/guide/hexbin.md` and the Run file, and `CONTEXT.md` defines none of them: add Location, Grid cell and Location cluster entries.
 - [x] D44 (0aa1ab8) | 9c5f590 | statistics-guide | `docs/guide/rmst.md` ("When the Toolbox runs or proposes it") says explore gives the restricted mean only for each level of a category Predictor; `steps_explore_grid._cox_test_of` now also gives the restricted mean difference for a number Predictor (rows above its median against the rest), so add it to that paragraph.
+- [x] D45 (c561faf) | 472c002 | change-notes | `CHANGES.md` (Unreleased) says nothing of explore's models for a time-to-event Target: the `cox` model (Cox proportional hazards, a new Run file model name) now always runs beside a Kaplan-Meier baseline, scored on the Validation Units by Harrell's C and by calibration at 30, 90 and 365 days, with a leaderboard; the Report's Models and Leads parts and the Model cards part now say so (it fitted no model before; Model cards for these models come in a later version). Add a plain-words line (the Explore models or Run files line).
 
 ## Reviewed commits
 
@@ -483,3 +484,8 @@ any item is open.
 - 7d2fc23: clean
 - 0aa1ab8: clean
 - 3f01b59: clean
+- 5daacc7: D45 (merges 472c002, b789657 and 188055c, reviewed here: D45 is from 472c002; the others add nothing)
+- 472c002: D45 (reviewed with 5daacc7)
+- b789657: clean (merge of dev; no diff beyond its parents)
+- 188055c: clean (reviewed with 5daacc7)
+- c561faf: clean

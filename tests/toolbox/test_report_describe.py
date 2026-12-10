@@ -53,7 +53,7 @@ from test_steps_describe import (
 
 # The run's confidence level: not the default, so a level of 95% shows.
 LEVEL = 0.9
-LEVEL_TEXT = "90.0%"
+LEVEL_TEXT = "90%"
 # The pairs ranked first, shown with intervals and measured again on the Confirmation part.
 TOP_PAIRS = 30
 # describe's own parts, each by what its heading says, in the order the steps find them, then

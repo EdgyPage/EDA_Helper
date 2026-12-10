@@ -786,8 +786,8 @@ def test_a_heatmap_s_intervals_name_the_run_s_level_and_no_other() -> None:
     chart = charts.association_heatmap_chart(matrix, "graph:associations", drawn_for=at_99)
     written = " ".join([chart.artifact.caption, chart.artifact.svg or "", chart.method,
                         chart.data_table])
-    assert "99.0% interval" in written
-    assert "95.0%" not in written
+    assert "99% interval" in written
+    assert "95%" not in written
 
 
 # --- A heatmap of two categories --------------------------------------------------------------

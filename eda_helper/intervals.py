@@ -39,8 +39,8 @@ from statsmodels.stats.multitest import multipletests
 from statsmodels.stats.weightstats import ttost_ind
 
 from .refusals import refuse
-from .text import number_text, percent_text
-from .wording import DETECTABLE_POWER
+from .text import number_text
+from .wording import ALIKE_JUDGED_AT, DETECTABLE_POWER, level_words
 
 # How many resamples a bootstrap draws, which the Report states with the seed: enough that
 # each end of the interval rests on at least 25 resamples, so the count follows the level.
@@ -98,8 +98,9 @@ def significance_level_of(level: float) -> float:
 
 
 def level_text(level: float) -> str:
-    """Confidence `level` as a sentence writes it, such as "95.0%" before "interval"."""
-    return percent_text(level)
+    """Confidence `level` as a sentence writes it, such as "95%" before "interval", or "99.9%":
+    a whole percent with no stray ".0"."""
+    return level_words(level, "percent")
 
 
 def resamples_of(level: float) -> int:
@@ -550,7 +551,7 @@ def is_alike(interval: tuple[float, float], smallest_difference: float) -> bool:
 
 
 def means_are_alike(first: np.ndarray, second: np.ndarray, smallest_difference: float, *,
-                    judged_at: float = 0.05) -> bool:
+                    judged_at: float = ALIKE_JUDGED_AT) -> bool:
     """Whether two groups' means are alike: statsmodels' two one-sided Welch's t tests
     (`ttost_ind`) find their difference inside plus or minus the stated
     `smallest_difference` at `judged_at`, the same as the difference's Welch interval at 1

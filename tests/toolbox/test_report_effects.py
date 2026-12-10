@@ -617,7 +617,7 @@ def test_the_confirmation_part_says_how_many_estimates_are_consistent_with_the_e
             f"estimate to compare, {consistent} are consistent with the earlier estimate on "
             "the Confirmation part") in confirmation
     # What "consistent" means, as the total-effect model's guide entry defines it.
-    assert ("An estimate is consistent with the earlier estimate where the 95.0% interval of "
+    assert ("An estimate is consistent with the earlier estimate where the 95% interval of "
             "the difference (the Confirmation estimate less the earlier one) holds 0") in (
         confirmation)
     assert "It is consistent with the earlier estimate on the Confirmation part" in confirmation
@@ -639,14 +639,14 @@ def test_an_estimate_in_the_target_s_units_names_the_units_the_run_file_gives(
                     & (effects["exposure"] == "items") & (effects["segment"] == EVERY_UNIT)
                     & (effects["target"] == "delivery_days")]
     (claim,) = items["claim"]
-    assert re.search(r"changes delivery_days by -?[\d.,−]+ days \(95\.0% CI", claim), claim
+    assert re.search(r"changes delivery_days by -?[\d.,−]+ days \(95% CI", claim), claim
     assert claim in section
     assert "units of delivery_days" not in section
     figure = section_of(finished.text, report.target_anchor_of("delivery_days")).split(
         'id="caption-graph:effects-delivery_days"')[0]
     assert "the units of delivery_days" not in html.unescape(figure[figure.rindex("<svg"):])
     late = shown_text(section_of(finished.text, report.target_anchor_of("late")))
-    assert "percentage points" in late and " days (95.0% CI" not in late
+    assert "percentage points" in late and " days (95% CI" not in late
 
 
 # --- The run's confidence level ---------------------------------------------------------------
@@ -654,8 +654,8 @@ def test_an_estimate_in_the_target_s_units_names_the_units_the_run_file_gives(
 
 def test_a_run_at_99_writes_its_level_and_never_95(finished_at_99: Finished) -> None:
     shown = shown_text(finished_at_99.text)
-    assert ("Every interval here is a 99.0% interval. Hypothesis tests are judged at 1.0%."
+    assert ("Every interval here is a 99% interval. Hypothesis tests are judged at 1%."
             in shown)
     # The Methods appendix's guide entries keep their worked examples' own "95%".
-    assert "95.0%" not in report_checks.text_outside_methods_of(finished_at_99.text)
-    assert "99.0% CI" in shown or "99.0% interval" in shown
+    assert "95%" not in report_checks.text_outside_methods_of(finished_at_99.text)
+    assert "99% CI" in shown or "99% interval" in shown

@@ -1249,8 +1249,8 @@ def test_each_graph_with_intervals_names_the_run_s_level_and_no_other() -> None:
     for chart in charts_at_99():
         written = " ".join([chart.artifact.caption, chart.artifact.svg or "", chart.method,
                             chart.data_table])
-        assert "99.0% interval" in chart.artifact.caption, chart.artifact.id
-        assert "95.0%" not in written, chart.artifact.id
+        assert "99% interval" in chart.artifact.caption, chart.artifact.id
+        assert "95%" not in written, chart.artifact.id
 
 
 def test_each_bin_s_wilson_interval_is_at_the_run_s_level() -> None:

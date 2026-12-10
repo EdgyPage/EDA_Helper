@@ -1,6 +1,6 @@
 # Haversine distance, the distance between two places on the Earth
 
-Level: Black Belt
+Level: Green Belt
 Kind: Method
 Runs as: `locations.haversine_km`
 Source checked: no

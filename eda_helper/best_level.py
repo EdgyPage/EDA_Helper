@@ -229,7 +229,10 @@ def _levels_shown(codes: np.ndarray, uniques: pd.Index | np.ndarray,
         reason = (f"since at most {LEVELS_SHOWN} levels are shown" if keep_levels is None else
                   f"since only the levels to keep are shown, at most {LEVELS_KEPT} by name")
         warnings.append(f"{count_of(len(folded), 'level')} folded into \"{OTHER_LEVEL}\", "
-                        f"{reason}: {joined_as_list([str(name) for name in folded])}.")
+                        f"{reason}: {joined_as_list([str(name) for name in folded])}. "
+                        f"\"{OTHER_LEVEL}\" mixes levels, so it counts in the comparison "
+                        "but is never named best, the level the others are compared with, or "
+                        "the most consistent: a name there would be meaningless.")
     return names, place_of[codes], folded
 
 

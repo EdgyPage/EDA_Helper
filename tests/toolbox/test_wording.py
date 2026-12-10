@@ -7,6 +7,7 @@ and passes the banned check."""
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 import numpy as np
@@ -143,9 +144,9 @@ def test_not_detected_names_the_estimate_its_interval_and_n() -> None:
         ("-0.2", "1.0 days"), 12400, detectable="0.6 days")
     assert sentence == (
         "Not detected: a difference in delivery days between north and south. The estimate is "
-        "0.4 days (95.0% CI -0.2 to 1.0 days, n = 12,400), and the data are consistent with "
+        "0.4 days (95% CI -0.2 to 1.0 days, n = 12,400), and the data are consistent with "
         "any value in that interval. With these rows, a difference of 0.6 days or more would "
-        "have been found 80.0% of the time; a smaller one could be missed.")
+        "have been found 80% of the time; a smaller one could be missed.")
 
 
 def test_not_detected_with_a_stated_difference_gives_the_power_to_find_it() -> None:
@@ -155,9 +156,9 @@ def test_not_detected_with_a_stated_difference_gives_the_power_to_find_it() -> N
         power=0.64)
     assert sentence.startswith(
         "Not detected: a difference in delivery days between north and south. The estimate is "
-        "0.4 days (95.0% CI -0.2 to 1.0 days, n = 12,400), and the data are consistent with "
+        "0.4 days (95% CI -0.2 to 1.0 days, n = 12,400), and the data are consistent with "
         "any value in that interval. With these rows, a difference of 0.6 days or more would "
-        "have been found 80.0% of the time; a smaller one could be missed.")
+        "have been found 80% of the time; a smaller one could be missed.")
     added = sentence.split("could be missed.", 1)[1]
     assert "0.5 days" in added and "64.0%" in added and "the smallest you said matters" in added
     assert "Any difference is smaller than" not in sentence
@@ -168,9 +169,22 @@ def test_not_detected_says_alike_only_where_tost_found_it() -> None:
         "a difference in delivery days between north and south", "0.1 days",
         ("-0.2", "0.4 days"), 12400, detectable="0.3 days", smallest_difference="0.5 days",
         power=0.99, alike=True)
-    assert ("Any difference is smaller than 0.5 days, the smallest you said matters."
+    assert ("Any difference is smaller than 0.5 days, the smallest you said matters "
             in sentence)
     assert "99.0%" in sentence
+
+
+@pytest.mark.parametrize("level", [0.80, 0.95, 0.99])
+def test_the_alike_clause_states_that_tost_runs_at_5_percent_whatever_the_run_s_level(
+        level: float) -> None:
+    # A reader assumes the run's level; TOST is fixed at 5% (the user's answer of 2026-12-09,
+    # Q17), so the sentence says so.
+    sentence = wording.not_detected_sentence(
+        "a difference in delivery days between north and south", "0.1 days",
+        ("-0.2", "0.4 days"), 12400, detectable="0.3 days", smallest_difference="0.5 days",
+        power=0.99, alike=True, level=level)
+    alike = sentence.split("Any difference is smaller than", 1)[1]
+    assert re.search(r"(?<![\d.])5(\.0)?%", alike), alike
 
 
 @pytest.mark.parametrize("stated", [{"smallest_difference": "0.5 days"}, {"power": 0.64},
@@ -256,14 +270,14 @@ def test_an_unsupported_edge_gives_its_strength_the_set_and_the_threshold() -> N
                                                  "0.02")
     assert sentence == (
         "Not supported by the data: the drawn edge from staffing to delay. Its strength, "
-        "0.011 (95.0% interval 0.004 to 0.018) given region and weekday, is below the "
+        "0.011 (95% interval 0.004 to 0.018) given region and weekday, is below the "
         "threshold of 0.02, the smallest strength the search keeps as a link.")
 
 
 def test_an_unsupported_edge_given_nothing_names_no_set() -> None:
     sentence = wording.unsupported_edge_sentence("staffing", "delay", "0.011",
                                                  ("0.004", "0.018"), [], "0.02")
-    assert "Its strength, 0.011 (95.0% interval 0.004 to 0.018), is below" in sentence
+    assert "Its strength, 0.011 (95% interval 0.004 to 0.018), is below" in sentence
 
 
 def test_a_set_of_three_is_listed_with_commas_and_a_last_and() -> None:
@@ -311,7 +325,7 @@ def test_a_graph_with_nothing_to_check_is_never_called_not_contradicted() -> Non
 def test_a_found_edge_may_affect_or_share_something_unmeasured() -> None:
     assert wording.found_edge_sentence("staffing", "delay", "0.05", ("0.04", "0.06")) == (
         "Found in the data: staffing may affect delay, or something unmeasured affects both "
-        "(strength 0.05, 95.0% CI 0.04 to 0.06, the weakest it fell to over every "
+        "(strength 0.05, 95% CI 0.04 to 0.06, the weakest it fell to over every "
         "set of other Nodes held fixed).")
 
 
@@ -366,7 +380,7 @@ def test_a_direction_that_is_neither_higher_nor_lower_is_refused() -> None:
 # --- The Factor clause: an experiment run's causal claims -----------------------------------
 
 # A claim about a Factor, in causal words, and the sentence the Factor clause opens with it.
-FACTOR_CLAIM = "the compact layout drives late_rate down by 2.1 points (95.0% CI 1.2 to 3.0)"
+FACTOR_CLAIM = "the compact layout drives late_rate down by 2.1 points (95% CI 1.2 to 3.0)"
 
 
 def _factor_found(text: str, factors: list[str]) -> list[str]:
@@ -424,7 +438,7 @@ def test_outside_an_experiment_run_no_factor_is_named_and_the_clause_allows_noth
 
 
 def test_an_effect_of_being_assigned_opens_with_the_clause_and_says_intent_to_treat() -> None:
-    claim = "the compact layout changed late_rate by -2.1 points (95.0% CI -3.0 to -1.2)"
+    claim = "the compact layout changed late_rate by -2.1 points (95% CI -3.0 to -1.2)"
     sentence = wording.factor_clause_sentence("layout", claim, intent_to_treat=True)
 
     assert sentence.startswith("Since layout was assigned at random, ")
@@ -528,11 +542,11 @@ def test_the_strings_a_module_writes_pass_the_banned_check(module: str) -> None:
 # The run's level as a sentence writes it: an interval's name, a CI's, and the bar a claim is
 # judged at, 1 minus the level.
 LEVEL_WORDS = [
-    (0.95, "interval", "95.0% interval"), (0.99, "interval", "99.0% interval"),
-    (0.90, "interval", "90.0% interval"), (0.999, "interval", "99.9% interval"),
-    (0.95, "CI", "95.0% CI"), (0.99, "CI", "99.0% CI"),
-    (0.95, "judged", "judged at 5.0%"), (0.99, "judged", "judged at 1.0%"),
-    (0.90, "judged", "judged at 10.0%"), (0.999, "judged", "judged at 0.1%"),
+    (0.95, "interval", "95% interval"), (0.99, "interval", "99% interval"),
+    (0.90, "interval", "90% interval"), (0.999, "interval", "99.9% interval"),
+    (0.95, "CI", "95% CI"), (0.99, "CI", "99% CI"),
+    (0.95, "judged", "judged at 5%"), (0.99, "judged", "judged at 1%"),
+    (0.90, "judged", "judged at 10%"), (0.999, "judged", "judged at 0.1%"),
 ]
 
 
@@ -550,8 +564,8 @@ def test_a_sentence_with_an_interval_writes_the_run_s_level() -> None:
                                           level=0.99),
         wording.found_edge_sentence("a", "b", "0.05", ("0.04", "0.06"), level=0.99),
     ]
-    assert "(99.0% CI -0.2 to 1.0, n = 100)" in sentences[0]
-    assert "0.01 (99.0% interval 0.0 to 0.02) given c" in sentences[1]
-    assert "strength 0.05, 99.0% CI 0.04 to 0.06" in sentences[2]
+    assert "(99% CI -0.2 to 1.0, n = 100)" in sentences[0]
+    assert "0.01 (99% interval 0.0 to 0.02) given c" in sentences[1]
+    assert "strength 0.05, 99% CI 0.04 to 0.06" in sentences[2]
     for sentence in sentences:
-        assert "95.0%" not in sentence, sentence
+        assert "95%" not in sentence, sentence

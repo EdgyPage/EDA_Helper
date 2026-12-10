@@ -6,6 +6,7 @@ makes."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 import numpy as np
@@ -139,7 +140,7 @@ def test_the_80_percent_intervals_cover_about_80_percent_of_held_out_weeks(
 def test_on_white_noise_seasonal_naive_is_kept_and_the_report_says_so(
         white_noise_forecast: forecasting.Forecast) -> None:
     assert white_noise_forecast.kept == "seasonal naive"
-    assert any("seasonal naive" in line and "beat" in line
+    assert any("seasonal naive" in line and "kept" in line
                for line in white_noise_forecast.lines)
 
 
@@ -229,6 +230,31 @@ def test_the_coverage_and_the_forecast_are_said_as_expected_never_will(
     assert " are expected between " in said[0]
     assert said[0].endswith("(80%).")
     assert not any(" will " in f" {line} " for line in lines)
+
+
+# The user's answers of 2026-12-09 (Q20, Q21): each sentence says what was measured.
+
+# "beat", read from one Validation window, says more than its MAE shows.
+BEAT = re.compile(r"\bbeat\b")
+
+
+def test_the_kept_method_is_said_to_have_a_lower_mae_never_to_beat(
+        seasonal_forecasts: list[forecasting.Forecast],
+        white_noise_forecast: forecasting.Forecast) -> None:
+    for forecast in [*seasonal_forecasts, white_noise_forecast]:
+        for line in forecast.lines:
+            assert not BEAT.search(line), line
+    for forecast in seasonal_forecasts:
+        assert any("lower MAE" in line for line in forecast.lines), forecast.lines
+
+
+def test_where_no_pattern_is_shown_no_line_says_the_pattern_continues(
+        white_noise_forecast: forecasting.Forecast) -> None:
+    lines = white_noise_forecast.lines
+    assert any("no sign of a pattern" in line for line in lines), lines
+    assert not any("continues" in line for line in lines), lines
+    # The forward week's interval is still given, as expected, never certain.
+    assert any(" are expected between " in line for line in lines), lines
 
 
 # Scaling.
