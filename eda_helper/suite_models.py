@@ -1726,14 +1726,16 @@ def _huber_fit(target: np.ndarray, design: np.ndarray) -> _HuberFit:
     iteratively reweighted least squares, step for step as statsmodels' RLM with HuberT and
     its defaults: from OLS, the scale is the misses' median absolute size over 0.6745, each
     row weighted by Huber's weight of its miss over the scale; it stops when the sum of
-    Huber's ρ changes by no more than 1e-8, or after MOST_ITERATIONS fits."""
+    Huber's ρ changes by no more than 1e-8, or after MOST_ITERATIONS fits. A scale of 0, a
+    fit that misses over half the rows by nothing, stops it as it stops RLM: no miss can be
+    measured against that scale, so the standard errors are missing."""
     norm = HuberT()
     coefficients = np.linalg.lstsq(design, target, rcond=None)[0]
     residuals = target - design @ coefficients
     scale = float(mad(residuals, center=0))
     deviance = _huber_deviance_of(norm, residuals, np.ones(len(target)), design.shape[1])
     iterations = 1
-    while True:
+    while scale > 0:
         root = np.sqrt(norm.weights(residuals / scale))
         coefficients = np.linalg.lstsq(design * root[:, None], target * root, rcond=None)[0]
         residuals = target - design @ coefficients
@@ -1743,9 +1745,10 @@ def _huber_fit(target: np.ndarray, design: np.ndarray) -> _HuberFit:
         iterations += 1
         if abs(deviance - before) <= HUBER_TOLERANCE or iterations >= MOST_ITERATIONS:
             break
+    errors = (_huber_standard_errors(norm, residuals / scale, scale, design) if scale > 0
+              else np.full(design.shape[1], np.nan))
     return _HuberFit(coefficients=coefficients, scale=scale, iterations=iterations,
-                     standard_errors=_huber_standard_errors(norm, residuals / scale, scale,
-                                                            design))
+                     standard_errors=errors)
 
 
 def _huber_deviance_of(norm: HuberT, residuals: np.ndarray, weights: np.ndarray,
