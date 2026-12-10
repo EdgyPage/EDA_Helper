@@ -64,8 +64,8 @@ from .steps_explore_interactions import (
 from .steps_explore_model_rows import (
     _ExploreNetwork, _explore_network_of, _fit_model_rows, _generated_model_names,
     _left_out_column_of, _model_columns_of, _model_rows_from, _network_columns_of,
-    _network_comparison_rows, _saved_feature_names, _weight_column_name, _weight_column_of,
-    _weights_sentence_of,
+    _network_comparison_rows, _saved_feature_names, _unvarying_sentence, _weight_column_name,
+    _weight_column_of, _weights_sentence_of,
 )
 from .suite_models import (
     CHANCE_TYPES, EXPLANATORY_ROWS, MODEL_PROPOSAL_PREFIX, MODELS, NUMBER_TYPES, QUANTILE_ROWS,
@@ -84,6 +84,8 @@ LEARNING_CURVE_DATA = "test:learning-curve"
 OPTIONAL_MODEL_PROPOSAL_PREFIXES = (MODEL_PROPOSAL_PREFIX, FILL_PROPOSAL_PREFIX)
 # The table of the Training rows each Predictor costs, which a fill Proposal cites.
 FILL_COSTS = "table:fill-costs"
+# The warning naming each fill's indicator left out since it never varies on Training.
+FILL_WARNING = "test:fill-warning"
 # How the ids of a Target's decision from the stated costs (`objective.costs`) begin: chosen
 # on the Validation part, with a yes/no Target's cost curve, then checked once on the
 # Confirmation part with its confusion matrix redrawn at it.
@@ -518,7 +520,8 @@ def _fills_of(run_file: dict[str, object],
 def _fills_result(rows: ModelRows, proposal: _FillProposal | None,
                   filled_by: dict[str, object] | None) -> StepResult:
     """The fills the models read, as a table and a Lineage entry for each filled
-    Predictor, the Decision that added it named; and the fill Proposal, citing the rows each
+    Predictor, the Decision that added it named, and a warning naming each indicator left
+    out since it never varies on Training; and the fill Proposal, citing the rows each
     Predictor costs, where one is made."""
     target = rows.target
     result = StepResult()
@@ -536,6 +539,12 @@ def _fills_result(rows: ModelRows, proposal: _FillProposal | None,
                 entry = replace(entry, decision_id=str(filled_by["id"]),
                                 accepted_in_bulk=bool(filled_by["made_in_bulk"]))
             result.lineage_entries.append(entry)
+    if rows.unvarying_indicators:
+        sentence = _unvarying_sentence(rows.unvarying_indicators)
+        result.artifacts.append(ArtifactData(
+            id=artifact_id_of(FILL_WARNING, target), kind="test result",
+            title="A fill's indicator was left out", caption=sentence,
+            n=int((rows.part == PARTS.index(TRAINING)).sum()), data={"warning": sentence}))
     if proposal is not None:
         result.artifacts.append(proposal.costs)
         result.proposals.append(proposal.proposal)
