@@ -6,7 +6,10 @@ stated costs checked there, and the found Segments scored again.
 
 from __future__ import annotations
 
-from . import page, report
+import numpy as np
+import pandas as pd
+
+from . import intervals, page, report
 from .artifacts import artifact_id_of
 from .records import ArtifactData, Claim, StepInputs
 from .report_explore_models import (
@@ -17,9 +20,12 @@ from .steps_explore_confirmation import SEARCH_GAIN
 from .text import number_text
 from .wording import level_words
 from .report_explore_shared import (
-    CONFIRMATION, CONFIRMATION_PART, _View, _artifacts_from, _figure_drawn_from,
-    _openings_count_of, _openings_sentence, _table_html,
+    CONFIRMATION, CONFIRMATION_PART, LONG_TABLE_ROWS, _View, _artifacts_from,
+    _available_guide_links, _figure_drawn_from, _openings_count_of, _openings_sentence,
+    _table_html,
 )
+from .steps_explore_models import _interval_kind
+from .text import percent_text
 from .steps_explore_models import CONFIRMATION_COST_CONFUSION, CONFIRMATION_COST_DECISION
 
 
@@ -41,6 +47,9 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
         shown.append(_table_html(scores))
         chosen = _chosen_models_of(links, target, views)
         shown += _score_details_html(links, target, CONFIRMATION_PART, chosen, chosen)
+    coverage = links.artifacts.get(artifact_id_of("table:confirmation-coverage", target))
+    if coverage is not None:
+        shown.append(_coverage_html(coverage, profile, links))
     gain = links.artifacts.get(artifact_id_of(SEARCH_GAIN, target))
     if gain is not None:
         shown.append(_search_gain_html(gain, links))
@@ -104,3 +113,63 @@ def _openings_html(links: report.ReportLinks, target: str) -> str:
         return "<p>The runner's record of the Confirmation part wasn't given.</p>"
     return (f"<p>{page.escaped_text(_openings_sentence(count, target))} Evidence: "
             f"{report.citation_chips([report.OPENINGS_ID], links)}</p>")
+
+
+def _coverage_html(coverage: ArtifactData, profile: dict[str, object],
+                   links: report.ReportLinks) -> str:
+    """How often each model's prediction interval or set held the outcome on the
+    Confirmation part. First what such an interval is and the coverage target it was
+    calibrated to; then each model's coverage over all rows, and in each Segment, with each
+    warning. A long Segment table is collapsed behind a line that opens it."""
+    data = coverage.data
+    kind = _interval_kind(str(profile["target_type"]))
+    entry = ("conformal-prediction-intervals" if kind == "interval" else "prediction-sets",)
+    note = (" A baseline gives every row the same chances, so where its calibrated "
+            "threshold is reached by every class, its set holds every class and covers "
+            "every outcome (100.0%)." if kind == "set" else " An interval whose calibrated "
+            "lower end lies above its upper end is empty and holds no outcome.")
+    holds = "range of outcomes" if kind == "interval" else "set of classes"
+    target = percent_text(float(data["promised"].iloc[0]))
+    unit = profile["unit_key"]
+    resampled = ("each row its own Unit" if unit is None
+                 else f"all rows of each sampled {unit} resampled together")
+    intro = (f"<h4>Prediction {kind} coverage on the Confirmation part</h4>"
+             f"<p>Each model's prediction {kind} is the {holds} a new row's outcome is "
+             f"expected to fall in: a prediction {kind}, not a coefficient's confidence "
+             f"interval. Its coverage target, which the coverage column calls the share "
+             f"promised, is {target}: each {kind} was calibrated on the "
+             f"Validation part to hold {target} of outcomes, which assumes outcomes on the "
+             f"Validation part and on new rows are comparable.{note} Here each is checked "
+             "on the Confirmation part: the share it held, with the "
+             f"{intervals.level_text(links.level)} confidence interval around that share in "
+             f"brackets ({resampled}). A warning marks a share whose whole confidence "
+             "interval falls below the coverage target. Where there are too few distinct "
+             "Units, or the Unit resamples give no spread, a share has no confidence "
+             "interval: its coverage says which, and its warning is left undecided. Evidence: "
+             f"{report.citation_chips([coverage.id], links)} "
+             f"{_available_guide_links(entry, links)}</p>")
+    table = pd.DataFrame({
+        "Model": data["model"], "Segment": data["segment"], "Rows": data["rows"],
+        f"Prediction {kind} coverage": data["sentence"],
+        "Warning": _coverage_warnings(data)})
+    overall = data["segment"] == "All rows"
+    shown = [intro, f'<div class="table-scroll">{page.data_table(table[overall])}</div>']
+    by_segment = table[~overall]
+    if not by_segment.empty:
+        segments = page.data_table(by_segment)
+        summary = f"Prediction {kind} coverage in each Segment"
+        if len(by_segment) > LONG_TABLE_ROWS:
+            shown.append(page.collapsed(f"{summary}: open to read",
+                                        f'<div class="table-scroll">{segments}</div>'))
+        else:
+            shown.append(f'<div class="table-scroll">{segments}</div>')
+    return "\n".join(shown)
+
+
+def _coverage_warnings(data: pd.DataFrame) -> pd.Series:
+    """Each coverage row's warning, or undecided where no confidence interval was
+    measured."""
+    warned = data["warning"].fillna("").astype(str)
+    undecided = (warned == "") & (data["rows"] > 0) & ~np.isfinite(data["lower"].astype(float))
+    return warned.mask(undecided, "Undecided: no confidence interval, for the reason the "
+                                  "coverage column gives.")

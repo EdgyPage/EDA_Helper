@@ -19,6 +19,7 @@ from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .cache import exact_quantiles
 from .charts_winner import prediction_points_of
 from .clean_dataset import PARTS
+from .conformal import coverage_by_segment
 from .leads import leads_of
 from .model_cards import card_id_of
 from .records import ArtifactData, Claim, StepInputs, StepResult
@@ -36,10 +37,12 @@ from .steps_explore import (
 from .steps_explore_model_rows import _shared_scoring_rows, _weights_sentence_of
 from .error_costs import CostAssessment, decision_with_confirmation
 from .steps_explore_models import (
-    CONFIRMATION_COST_CONFUSION, CONFIRMATION_COST_DECISION, COST_DECISION, cost_units_of,
-    _cost_caption_of, _cost_claim_of, _cost_classes_of, _cost_decision_of,
-    _cost_decision_table_of, _cost_matrix_of, _cost_rule_of, _decision_rows_of,
-    _filled_n_sentence_of, _mapped_model_names_of, _rows_and_fits_again_of, _score_details_of,
+    CONFIRMATION_COST_CONFUSION, CONFIRMATION_COST_DECISION, COST_DECISION,
+    PREDICTION_INTERVALS, cost_units_of, _calibrations_of, _cost_caption_of, _cost_claim_of,
+    _cost_classes_of, _cost_decision_of, _cost_decision_table_of, _cost_matrix_of,
+    _cost_rule_of, _coverage_hits_of, _decision_rows_of, _filled_n_sentence_of,
+    _grouping_table, _interval_kind, _mapped_model_names_of, _predicted_ends_of,
+    _rows_and_fits_again_of, _saved_quantile_ends_of, _score_details_of, _time_blocked,
 )
 from .steps_explore_segments import (
     _PartRows, _View, _best_overall_of, _class_views_of, _compared_predictions_of,
@@ -118,6 +121,8 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
                                      artifact_id_of("table:model-scores", target)).data
     later_views = {view.label: view for view in _later_views_of(rows, scores)}
     validation_predictions = _compared_predictions_of(fits, rows, parts[0].positions)
+    result.artifacts.append(_coverage_of(inputs, rows, held_out, scores,
+                                         validation_predictions, parts))
     add_result(result, _cost_check_of(inputs, profile, fits, rows, held_out, scores))
     segment_rules = {}
     no_positions = np.empty(0, dtype=np.intp)
@@ -144,6 +149,53 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     return replace(result, sizes=gathered_sizes(met))
 
 
+def _coverage_of(inputs: StepInputs, rows: ModelRows, held_out: ModelRows,
+                 scores: ModelScores, validation_predictions: dict[str, np.ndarray],
+                 parts: tuple[_PartRows, _PartRows]) -> ArtifactData:
+    """How often each scored model's prediction interval or set held the actual outcome on
+    the Confirmation part's rows of this one opening, overall and in each Segment of a
+    Grouping column.
+
+    Each is calibrated on the Validation part as the models step calibrated it, with the
+    coverage share and Grouping columns read from that step's table. Each share's interval
+    resamples whole Units, and a share short of its coverage is warned."""
+    validation_part, confirmation_part = parts
+    profile = _profile_of(inputs.earlier, rows.target)
+    calibrated = artifact_of(inputs.earlier["models"],
+                             artifact_id_of(PREDICTION_INTERVALS, rows.target)).data
+    coverage = float(calibrated["target_coverage"].iloc[0])
+    names = list(dict.fromkeys(name for name in calibrated["grouping_column"]
+                               if isinstance(name, str) and name))
+    ends = _saved_quantile_ends_of(rows, artifact_of(
+        inputs.earlier["models"], artifact_id_of(MODELS_PROFILE, rows.target)).data)
+    calibrations = _calibrations_of(
+        rows, {name: validation_predictions[name] for name in scores.predictions
+               if name in validation_predictions},
+        validation_part.positions, _grouping_table(validation_part.table, names), coverage,
+        _predicted_ends_of(ends, rows, validation_part.positions))
+    actual = held_out.values[confirmation_part.positions]
+    grouping = _grouping_table(confirmation_part.table, names)
+    confirmation_ends = _predicted_ends_of(ends, held_out, confirmation_part.positions)
+    segments = naive_segments_of(confirmation_part.table, names, None)
+    tables = []
+    for model, calibration in calibrations.items():
+        hits = _coverage_hits_of(calibration, actual, scores.predictions[model],
+                                 held_out.classes, grouping, confirmation_ends)
+        table = coverage_by_segment(hits, confirmation_part.units, segments,
+                                    coverage=coverage, level=rows.level, seed=SEED,
+                                    time_blocked=_time_blocked(profile))
+        table.insert(0, "model", model)
+        tables.append(table.rename(columns={"coverage": "measured_coverage"}))
+    kind = _interval_kind(rows.target_type)
+    return _table_artifact(
+        artifact_id_of("table:confirmation-coverage", rows.target),
+        f"How often {rows.target}'s prediction {kind}s held the outcome on the Confirmation "
+        "part", pd.concat(tables, ignore_index=True),
+        f"Each scored model's prediction {kind}, calibrated on the Validation part, checked on "
+        "the Confirmation part's rows of the same opening as the scores: the share of "
+        f"outcomes it held, with its {intervals.level_text(rows.level)} interval resampling "
+        "whole Units, overall and in each Segment of a Grouping column, warned where that "
+        "interval falls wholly below the promised share.")
 def _cost_check_of(inputs: StepInputs, profile: dict[str, object], fits: ModelFits,
                    rows: ModelRows, held_out: ModelRows, scores: ModelScores) -> StepResult:
     """The decision the models step chose from the stated costs, checked once on the

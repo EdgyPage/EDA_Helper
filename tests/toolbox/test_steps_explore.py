@@ -44,7 +44,7 @@ from eda_helper import augmentation
 from eda_helper import cache as column_cache
 from eda_helper import (clean_dataset, intervals, leads, model_cards, run_file,
                         steps_explore_interactions)
-from eda_helper import segments
+from eda_helper import conformal, segments
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_distributions, steps_explore_grid,
                         steps_explore_model_rows, steps_explore_models, steps_explore_segments,
@@ -63,13 +63,14 @@ from eda_helper.records import (
     StepResult,
 )
 from eda_helper.refusals import Refused
-from eda_helper.run import step_fingerprints_of
+from eda_helper.run import Run, step_fingerprints_of
 
+import report_checks
 import scaling
 from test_run_plan import explore_run_file, prepare_run_file, write_clean_dataset
 from test_run_summary import recorded_lines, stated_work_not_counted
 from test_suite_models import SETS as MODEL_SETS
-from test_suite_models import million_row_columns
+from test_suite_models import many_predictor_rows, million_row_columns
 from explore_walks import (ACCEPTED, decide_warned, edit_run_file, Explored, explored_example,
                            fewer_resamples, go_to_the_end, GREATER, HYPOTHESES, HYPOTHESIS,
                            NARROWED, narrowed_run_file, new_explore_run, opened_run, OTHER_WAY,
@@ -616,6 +617,123 @@ def test_confirmation_scores_its_candidates_together_in_one_call_per_target(
                 if claim.text.startswith(f"On the Confirmation part, {model} predicts")]
         assert here, model
         assert all(claim.checked_on_confirmation and not claim.primary for claim in here)
+
+
+# --- Conformal prediction intervals: calibrated on Validation, checked on Confirmation ------
+
+
+def confirmation_models(explored: Explored, target: str) -> set[str]:
+    """The models the Confirmation step scored for `target`."""
+    scored = artifact(explored, artifact_id_of("table:confirmation-scores", target)).data
+    return set(scored["model"])
+
+
+def confirmation_sites(explored: Explored) -> set[str]:
+    """Each value of the Grouping column on the Confirmation part, as a Segment names it."""
+    (clean,) = explored.study_folder.glob("clean-*")
+    columns = open_clean_dataset(clean, ["site", clean_dataset.PART_COLUMN])
+    part = pd.Series(columns[clean_dataset.PART_COLUMN]).astype(str)
+    sites = pd.Series(columns["site"]).astype("string").fillna("missing")
+    return {f"site = {site}" for site in set(sites[part == "confirmation"])}
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_confirmation_states_each_model_s_coverage_per_segment_on_its_one_opening(
+        explored: Explored, target: str) -> None:
+    assert len(explored.confirmed[target]) == 1, "scored and checked on one opening"
+    record = json.loads((explored.run_folder / "run-record.json").read_text(encoding="utf-8"))
+    assert [opening["piece"] for opening in record["confirmation_openings"]
+            ].count(target) == 1
+    item = artifact(explored, artifact_id_of("table:confirmation-coverage", target))
+    assert item in explored.results["confirmation"].artifacts
+    coverage = item.data
+    assert {"model", "segment", "rows", "measured_coverage", "lower", "upper", "promised",
+            "sentence", "warning"} <= set(coverage.columns)
+    assert set(coverage["model"]) == confirmation_models(explored, target)
+    assert set(coverage["promised"]) == {conformal.DEFAULT_COVERAGE}
+    for model, rows in coverage.groupby("model"):
+        assert rows["segment"].iloc[0] == "All rows", model
+        assert set(rows["segment"]) >= {"All rows"} | confirmation_sites(explored), model
+        pooled = rows.iloc[0]
+        assert pooled["rows"] > 0 and 0 <= pooled["measured_coverage"] <= 1, model
+        assert "90.0%" in pooled["sentence"], model
+
+
+def planted_coverage_study(folder: Path,
+                           value: Callable[[np.ndarray, np.random.Generator], np.ndarray],
+                           *, split_date: str | None, coverage: float) -> Path:
+    """A one-Target explore run, run to its end, on rows whose Target `value` makes from each
+    row's `amount`, with north's Confirmation rows given much larger misses, `site` the
+    Grouping column and `coverage` the Run file's coverage share. Return the run's folder."""
+    eh.new_study(folder)
+    count = 480
+    table = _rote_feature_rows(count, 0)
+    part = np.repeat([0, 1, 2], count)
+    rng = np.random.default_rng(35)
+    table["value"] = value(table["amount"].to_numpy(), rng)
+    north = (table["site"] == "north").to_numpy()
+    table["value"] = np.where((part == 2) & north,
+                              table["value"] + rng.normal(0, 25, len(table)), table["value"])
+    _rote_feature_inputs(folder, table, ["amount"], grouping=True, split_date=split_date)
+    run = new_explore_run(folder, {"value": ["amount"]}, grouping=["site"])
+
+    def configure(content: dict[str, object]) -> None:
+        content["suite"]["only"] = ["ols"]
+        content["suite"]["interactions"] = 0
+        content["suite"]["coverage"] = coverage
+
+    edit_run_file(run._folder, configure)
+
+    def keep_amount(run: Run) -> None:
+        # The Target is made from amount, so its leakage check proposes leaving amount out.
+        content = read_content(run._folder)
+        for proposal in content["proposals"]:
+            if proposal["warn"] and proposal["id"] not in content["decisions"]:
+                kept = proposal["id"].startswith("leave_out:")
+                run.decide(proposal["id"], "reject" if kept else "accept",
+                           reason="Checked; the numbers are as expected.")
+
+    with fewer_resamples():
+        go_to_the_end(run, keep_amount)
+    return run._folder
+
+
+def test_a_planted_segment_under_its_coverage_gets_the_warning_and_drift_sentence(
+        tmp_path: Path) -> None:
+    # Validation's misses are small everywhere; on Confirmation, north's grow tenfold.
+    run_folder = planted_coverage_study(
+        tmp_path / "study", lambda amount, rng: 2 * amount + rng.normal(0, 1, len(amount)),
+        split_date="order_date", coverage=0.8)
+    packet = run_folder / "packet" / "table"
+    calibration = packet_table(packet / "prediction-intervals-value.csv")
+    assert set(calibration["target_coverage"]) == {0.8}
+    assert not calibration["quantile_ends"].astype(bool).any(), "the Target isn't skewed"
+    coverage = packet_table(packet / "confirmation-coverage-value.csv")
+    ols = coverage[coverage["model"].str.startswith("ols")].set_index("segment")
+    assert set(ols["promised"]) == {0.8}
+    warning = str(ols.at["site = north", "warning"])
+    assert "Coverage fell below the promised share" in warning
+    assert "may have drifted" in warning, "the Split is blocked by time"
+    assert ols.at["site = north", "upper"] < 0.8
+    south = ols.at["site = south", "warning"]
+    assert pd.isna(south) or south == ""
+    text = (run_folder / "report.html").read_text(encoding="utf-8")
+    assert "Coverage fell below the promised share" in text
+    assert report_checks.problems_in_report(run_folder / "report.html", is_effects=False) == []
+
+
+def test_a_skewed_target_s_intervals_use_its_fitted_quantile_ends(tmp_path: Path) -> None:
+    # Without a Split date the Split isn't blocked by time, so no warning says drift.
+    run_folder = planted_coverage_study(
+        tmp_path / "study",
+        lambda amount, rng: (1 + amount / 480) * rng.lognormal(0, 1, len(amount)),
+        split_date=None, coverage=conformal.DEFAULT_COVERAGE)
+    packet = run_folder / "packet" / "table"
+    calibration = packet_table(packet / "prediction-intervals-value.csv")
+    ols = calibration[calibration["model"].str.startswith("ols")]
+    assert not ols.empty and ols["quantile_ends"].astype(bool).all()
+    coverage = packet_table(packet / "confirmation-coverage-value.csv")
+    assert not coverage["warning"].fillna("").str.contains("drifted").any()
 
 
 @pytest.mark.parametrize("target", TARGETS)
@@ -1427,6 +1545,74 @@ def test_confirmation_s_scoring_at_most_2_5_times_as_long_doubling_the_candidate
 def test_confirmation_s_scoring_holds_memory_flat_as_the_candidates_double() -> None:
     with fewer_resamples():
         scaling.check_peak_flat(confirmation_scoring_at, CANDIDATES)
+
+
+# --- Prediction intervals as their rows and levels double -------------------------------------
+
+# How many levels a Grouping column has in the prediction intervals table's scaling test.
+INTERVAL_LEVELS = (100_000, 200_000)
+
+
+def class_coverage_case(count: int) -> tuple[conformal.ConformalSets, np.ndarray, np.ndarray,
+                                             list[str], pd.DataFrame]:
+    """A three-class Target's calibration on `count` Validation rows by `site`, and the rows'
+    actual classes by position, their chances and their Grouping column."""
+    rng = np.random.default_rng(35)
+    classes = ["a", "b", "c"]
+    chances = rng.dirichlet(np.ones(len(classes)), count)
+    actual = rng.integers(0, len(classes), count)
+    grouping = pd.DataFrame({"site": rng.choice(np.array(["north", "south", None]), count)})
+    calibration = conformal.calibrate_sets(np.asarray(classes, dtype=object)[actual],
+                                           pd.DataFrame(chances, columns=classes),
+                                           coverage=0.8, grouping=grouping)
+    return calibration, actual, chances, classes, grouping
+
+
+def test_a_class_target_s_coverage_hits_match_its_prediction_sets() -> None:
+    calibration, actual, chances, classes, grouping = class_coverage_case(3_000)
+    hits = steps_explore_models._coverage_hits_of(calibration, actual, chances, classes,
+                                                  grouping, None)
+    sets = calibration.prediction_sets(pd.DataFrame(chances, columns=classes),
+                                       grouping=grouping)["prediction_set"]
+    assert hits.tolist() == [classes[code] in kept for code, kept in zip(actual, sets)]
+
+
+def class_coverage_hits_at(count: int) -> Callable[[], np.ndarray]:
+    """Whether each of `count` rows' actual class is in its calibrated prediction set."""
+    calibration, actual, chances, classes, grouping = class_coverage_case(count)
+    return lambda: steps_explore_models._coverage_hits_of(calibration, actual, chances,
+                                                          classes, grouping, None)
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_a_class_target_s_coverage_hits_at_most_2_5_times_as_long_doubling_the_rows() -> None:
+    scaling.check_time_scales(class_coverage_hits_at, scaling.ROWS)
+
+
+def prediction_intervals_table_at(levels: int) -> Callable[[], ArtifactData]:
+    """The prediction intervals table of one model calibrated by a Grouping column of
+    `levels` levels, each with two Validation rows."""
+    count = 2 * levels
+    grouping = pd.DataFrame({"order": np.repeat(np.arange(levels), 2).astype(str)})
+    misses = np.random.default_rng(35).normal(size=count)
+    calibration = conformal.calibrate_intervals(misses, np.zeros(count), coverage=0.9,
+                                                grouping=grouping)
+    rows = many_predictor_rows(1_000, 1)
+    return lambda: steps_explore_models._prediction_intervals_artifact(
+        rows, {"ols": calibration}, grouping, 0.9, validation_rows=count, uses_ends=False,
+        unfit="")
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_the_prediction_intervals_table_at_most_2_5_times_as_long_doubling_the_levels(
+        ) -> None:
+    table = prediction_intervals_table_at(INTERVAL_LEVELS[0])().data
+    assert len(table) == 1 + INTERVAL_LEVELS[0]
+    assert table["uses_pooled"].iloc[1:].all()
+    assert (table["validation_rows"].iloc[1:] == 2).all()
+    scaling.check_time_scales(prediction_intervals_table_at, INTERVAL_LEVELS)
 
 
 def winner_reformation_at(count: int) -> Callable[[], int]:
