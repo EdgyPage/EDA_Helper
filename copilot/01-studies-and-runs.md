@@ -1,6 +1,6 @@
 # Copilot file 01: Studies and runs (EDA Helper 0.1.0)
 
-**Follow the steps below in order, as written, and add nothing to them.** Find the request in
+**Follow the steps in order, as written, and add nothing to them.** Find the request in
 Patterns, copy the worked pattern it names, change only the names, then check the Self-check.
 
 Objective: write the notebook cells that make or open a Study, start, open or carry on a run,
@@ -9,7 +9,7 @@ and write a Clean dataset out as a CSV file. Load this file alone, in a new chat
 ## Terms
 
 - **Toolbox**: the folder `eda_helper/`, imported as `import eda_helper as eh`.
-- **Study**: the folder for one business problem, holding its data and every run.
+- **Study**: one business problem's folder: its data and every run.
 - **Raw data**: the data as it left the database, in `raw/`.
 - **Workflow**: an ordered list of steps to one end goal: `"prepare"`, `"explore"`,
   `"effects"`, `"periods"` or `"describe"`. A **run** is one run of a Workflow, in a folder
@@ -75,8 +75,8 @@ and write a Clean dataset out as a CSV file. Load this file alone, in a new chat
   latest of that name. If runs of two Workflows share the name, or for an earlier run, give
   the folder's name: `study.open_run("run-explore-first-look-1")`.
 - **R5** The order: a prepare run first, which reads the Raw data and writes a Clean dataset.
-  An explore, effects or periods run then reads one, named in its Run file. What to write in
-  a Run file: file `02-writing-a-run-file.md`.
+  An explore, effects or periods run then reads one, named in its Run file. Writing a Run
+  file: `02-writing-a-run-file.md`; its models and search: `08-choosing-models.md`.
 - **R6** A Workflow notebook's first code cell finds the Toolbox two folders up with a
   `sys.path` line: leave it as written. With the Study in a subfolder, the notebook's step 2
   says which path the person writes there by hand.
