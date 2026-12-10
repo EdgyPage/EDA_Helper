@@ -473,6 +473,31 @@ def test_quantile_regression_matches_statsmodels_on_its_sample(row: str,
     np.testing.assert_allclose(fit.coefficients["coefficient"], direct.params, rtol=1e-6)
 
 
+@pytest.mark.parametrize("quantile", [0.05, 0.5, 0.95])
+def test_a_quantile_fit_leaves_out_a_generated_term_that_repeats_the_others(
+        quantile: float) -> None:
+    # A design short of full rank makes the quantile solver's steps wander, so on some
+    # computers it reaches its iteration limit: the generated copy is left out of the fit.
+    columns = planted_columns("numeric")
+    columns["copy"] = 2 * columns["x1"]
+
+    def fitted(sets: dict[str, list[str]]) -> suite_models.FittedModel:
+        rows = suite_models.model_rows_of(columns, "target", "numeric", sets, unit_key="unit",
+                                          seed=7, level=0.95, generated=frozenset({"copy"}))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            return suite_models._quantile_model("quantile_test", quantile, rows, "full")
+
+    fit = fitted({"full": [*SETS["full"], "copy"]})
+    without = fitted(SETS)
+    table = fit.coefficients.set_index("term")
+    assert fit.aliased_terms == ("copy",)
+    assert table.loc["copy", "coefficient"] == 0
+    assert table.loc["copy", ["standard_error", "p_value"]].isna().all()
+    pd.testing.assert_frame_equal(table.drop("copy").reset_index()[without.coefficients.columns],
+                                  without.coefficients)
+
+
 @pytest.mark.parametrize("name", suite_models.QUANTILE_ROWS)
 def test_quantile_models_report_at_most_fifty_thousand_training_rows(
         name: str, monkeypatch: pytest.MonkeyPatch) -> None:
