@@ -219,7 +219,8 @@ def test_each_json_block_is_sections_the_run_file_check_takes() -> None:
     for code in blocks:
         sections = json.loads(code)
         assert set(sections) <= set(SECTIONS)
-        workflow = sections.get("workflow", "explore")
+        # A block of the effects section is an effects run's; any other, an explore run's.
+        workflow = sections.get("workflow", "effects" if "effects" in sections else "explore")
         assert problems_in_run_file({**starting_run_file(workflow), **sections}) == []
 
 
