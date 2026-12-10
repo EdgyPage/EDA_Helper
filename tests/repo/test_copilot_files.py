@@ -16,6 +16,12 @@ lines P8 to P11 and rules R10 to R13, keeps every id it gave, and its Terms hold
 words; each old file points to a new one; 01 teaches `run.model` and the take-away
 Dashboard, 05 the Run summary, and 07 a warning in the run's output; and their task sets
 hold the new routing, Run summary and warning tasks.
+
+For 0.4 (build ticket 30; G7), file 12 teaches an experiment run: it names the `experiment`
+Workflow and each key of its Run file section, its JSON blocks are an experiment's sections
+the Run file check takes, it teaches the experiment's checks before its effects by the
+Artifacts the Report cites, and nothing in it names a planning record; its task set edits an
+experiment's Run file and explains an experiment's Report.
 """
 
 from __future__ import annotations
@@ -34,6 +40,8 @@ from eda_helper.run import Run, take_away_name
 from eda_helper.run_file import SECTION_KEYS, SECTIONS, WORKFLOWS, problems_in_run_file
 from eda_helper.run_file import starting_run_file
 from eda_helper.run_summary import ARTIFACT_ID as RUN_SUMMARY_ARTIFACT
+from eda_helper.steps_experiment import (BALANCE_ID, BEST_PREFIX, EFFECTS_PREFIX,
+                                         SAMPLE_RATIO_ID)
 from eda_helper.wording import banned_phrases_in
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,6 +57,8 @@ PLANNED = ("00-start-here.md", "01-studies-and-runs.md", "02-writing-a-run-file.
 # The four files 0.2 adds (0.2-43 Q1): 08 is ticket 41's, 09 and 11 ticket 43's, 10 ticket 46's.
 ADDED_IN_0_2 = ("08-choosing-models.md", "09-graphs-and-notes.md",
                 "10-a-run-s-models-afterwards.md", "11-describe-and-comparing-runs.md")
+# The files 0.4 adds (G7), each a Workflow's run.
+ADDED_IN_0_4 = ("12-an-experiment-run.md",)
 START_HERE = COPILOT / "00-start-here.md"
 STUDIES_AND_RUNS = COPILOT / "01-studies-and-runs.md"
 RUN_FILE = COPILOT / "02-writing-a-run-file.md"
@@ -102,7 +112,7 @@ def plain_signature(name: str) -> str:
 def test_the_folder_holds_files_00_to_03_and_each_file_is_one_of_the_planned() -> None:
     names = [path.name for path in FILES]
     assert names[:4] == list(PLANNED[:4])
-    assert set(names) <= {*PLANNED, *ADDED_IN_0_2}
+    assert set(names) <= {*PLANNED, *ADDED_IN_0_2, *ADDED_IN_0_4}
 
 
 def test_start_here_names_each_of_the_twelve_files() -> None:
@@ -361,3 +371,66 @@ def test_reading_a_report_s_tasks_explain_a_run_summary() -> None:
 def test_fixing_a_refusal_s_tasks_include_a_warning() -> None:
     tasks = tasks_of("07-fixing-a-refusal")
     assert any("Warning:" in task.prompt and "Refused:" not in task.prompt for task in tasks)
+
+
+EXPERIMENT_RUN = COPILOT / "12-an-experiment-run.md"
+# What a shipped file never names: a planning record, its tickets, gaps or questions.
+PLANNING_RECORD = re.compile(r"\.scratch|\bticket\b|\bG\d+\b|\bD\d\d\b|\bQ\d+\b|"
+                             r"\bv0\d?b-\d+|build map", re.IGNORECASE)
+
+
+def test_the_folder_holds_the_experiment_run_file() -> None:
+    assert EXPERIMENT_RUN in FILES
+
+
+def test_the_experiment_run_file_names_its_workflow_and_each_key_of_its_section() -> None:
+    text = text_of(EXPERIMENT_RUN)
+    assert '"experiment"' in text
+    for key in SECTION_KEYS["experiment"]:
+        if key != "notes":
+            assert f"`experiment.{key}`" in text, key
+
+
+def test_the_experiment_run_file_names_only_the_run_file_s_keys() -> None:
+    named = DOTTED_NAME.findall(text_of(EXPERIMENT_RUN))
+    assert named
+    for section, key in named:
+        if section in SECTIONS:
+            assert key in SECTION_KEYS.get(section, ()), f"{section}.{key}"
+
+
+def test_each_json_block_of_the_experiment_run_file_is_an_experiment_s_sections() -> None:
+    blocks = blocks_of(EXPERIMENT_RUN, "json")
+    assert any("experiment" in json.loads(code) for code in blocks)
+    for code in blocks:
+        sections = json.loads(code)
+        assert set(sections) <= set(SECTIONS)
+        assert sections.get("workflow", "experiment") == "experiment"
+        assert problems_in_run_file({**starting_run_file("experiment"), **sections}) == []
+
+
+def test_the_experiment_run_file_teaches_the_checks_before_the_effects() -> None:
+    text = text_of(EXPERIMENT_RUN)
+    for artifact in (SAMPLE_RATIO_ID, BALANCE_ID, EFFECTS_PREFIX, BEST_PREFIX):
+        assert f"`{artifact}" in text, artifact
+    steps = section_of(text, "Steps")
+    assert steps.index(SAMPLE_RATIO_ID) < steps.index(EFFECTS_PREFIX)
+    assert steps.index(BALANCE_ID) < steps.index(EFFECTS_PREFIX)
+
+
+def test_the_experiment_run_file_names_no_planning_record() -> None:
+    assert PLANNING_RECORD.findall(text_of(EXPERIMENT_RUN)) == []
+
+
+def test_the_experiment_run_s_tasks_edit_an_experiment_s_run_file() -> None:
+    edits = [task for task in tasks_of(EXPERIMENT_RUN.stem) if task.kind == "run_file_edit"]
+    assert any(task.start_workflow == "experiment"
+               and any(path.startswith("experiment.") for path in task.expect)
+               for task in edits)
+    assert {task.split for task in edits} == {"dev", "held_out"}
+
+
+def test_the_experiment_run_s_tasks_explain_an_experiment_s_report() -> None:
+    assert any(task.kind == "report_explanation"
+               and (SAMPLE_RATIO_ID in task.report or BALANCE_ID in task.report)
+               for task in tasks_of(EXPERIMENT_RUN.stem))
