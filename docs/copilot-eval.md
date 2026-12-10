@@ -118,7 +118,7 @@ To check by hand, give a folder holding main's tree:
 
 ## Writing tasks
 
-The repo holds 95 tasks, by task file (keep these counts as tasks are added):
+The repo holds 102 tasks, by task file (keep these counts as tasks are added):
 
 | Task file | Tasks |
 |---|---|
@@ -135,6 +135,7 @@ The repo holds 95 tasks, by task file (keep these counts as tasks are added):
 | `10-a-run-s-models-afterwards` | 6 |
 | `11-describe-and-comparing-runs` | 6 |
 | `12-an-experiment-run` | 6 |
+| `13-a-forecast-run` | 7 |
 
 - Put a task in the task file of the Copilot file it measures; its id is `T`, that file's two
   digits and two of its own (`T0203`).

@@ -57,8 +57,8 @@ PLANNED = ("00-start-here.md", "01-studies-and-runs.md", "02-writing-a-run-file.
 # The four files 0.2 adds (0.2-43 Q1): 08 is ticket 41's, 09 and 11 ticket 43's, 10 ticket 46's.
 ADDED_IN_0_2 = ("08-choosing-models.md", "09-graphs-and-notes.md",
                 "10-a-run-s-models-afterwards.md", "11-describe-and-comparing-runs.md")
-# The files 0.4 adds (G7), each a Workflow's run.
-ADDED_IN_0_4 = ("12-an-experiment-run.md",)
+# The files 0.4 adds (G7), each a Workflow's run: 12 is build ticket 30's, 13 ticket 31's.
+ADDED_IN_0_4 = ("12-an-experiment-run.md", "13-a-forecast-run.md")
 START_HERE = COPILOT / "00-start-here.md"
 STUDIES_AND_RUNS = COPILOT / "01-studies-and-runs.md"
 RUN_FILE = COPILOT / "02-writing-a-run-file.md"
