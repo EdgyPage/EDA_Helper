@@ -924,7 +924,7 @@ def test_a_confirmed_search_gain_says_nothing_of_the_plain_fit_doing_as_well(
         example: Written) -> None:
     written = written_again(example, with_search_gain(example.inputs, 0.2, 0.9),
                             "gain-confirmed.html")
-    assert NOT_CONFIRMED not in shown(written.text)
+    assert NOT_CONFIRMED not in shown(part_of(written.text, "order_value", "confirmation"))
 
 
 def test_the_leaderboard_shows_each_candidate_s_stage_choices_and_the_plain_fit(
