@@ -23,6 +23,10 @@ from .cache import read_column_index, typed_column
 from .clean_dataset import open_clean_dataset
 from .cleaning import _name_without_ending, cleaned_raw_chunks
 from .column_types import ColumnProfile
+from .conformal import (
+    ConformalIntervals, ConformalSets, QuantileEnds, _Calibration, quantile_ends_of,
+)
+from .error_costs import _cost_weighted_classes_of, _Costs, _costs_of, _Part
 from .lineage import decision_in, read_lineage, script_hash_of, stands
 from .missing_data import Fill
 from .model_cards import (
@@ -37,7 +41,9 @@ from .refusals import Refused, refuse
 from .run_file import MODEL_PREDICTOR_SETS, read_run_file
 from .segments import SegmentCondition, rows_meeting
 from .steps_explore import MODELS_PROFILE, PROFILE
-from .steps_explore_models import _curve_rows_again_of, _model_rows_again_of
+from .steps_explore_models import (
+    _curve_rows_again_of, _level_labels_of, _model_rows_again_of,
+)
 from .steps_prepare import _decided_types, _kept_change
 from .suite_models import FittedModel as ModelFit
 from .suite_models import (
@@ -108,9 +114,29 @@ class FittedModel:
 
         - `row`, its original row number starting at 1, and `unit_key` when the run has one;
         - `prediction` for a number Target, or `chance_<class>` for each class's probability;
+        - for a number Target, `prediction_interval_low` and `prediction_interval_high`: the
+          prediction interval, calibrated on the Validation part so that, across many rows,
+          it aims to include the share of outcomes the run asked for (its coverage, on the
+          Model card in `card["conformal"]`);
+        - for a Target of classes, `prediction_set`: the classes, joined by "; ", that across
+          many rows aim to include that share of outcomes; one row's set may still miss its
+          actual class. The cell is empty when no class made the set, and also on a row
+          with a blank prediction, which then has a reason in `uncertain_because`;
+        - `decision`, where the run stated the costs of each kind of miss and the Model card
+          holds a rule from them (`card["decision"]`; a threshold rule whose calibration
+          check failed has no threshold, so there is no `decision` column): for a yes/no
+          Target, its yes class (named as in the `chance_` columns) where the chance of a
+          yes reaches the card's threshold, else its no class. The threshold comes from the
+          costs, not from the larger chance, so a decision can differ from the more likely
+          class and from the prediction set. For a Target of classes, the class with the
+          least expected cost: each possible miss's cost weighted by the row's chances;
         - `uncertain_because`, explaining a blank prediction or flagging an input, such as
           "level 'X' of site not seen in Training", "price 9,400 above the Training range"
-          or "price missing, filled with 12.4"; empty when nothing applies.
+          or "price missing, filled with 12.4"; empty when nothing applies. A level of a
+          Grouping column (one of its values) that has fewer than 500 Validation rows, or
+          none, gets the interval or set pooled over all levels' Validation rows, and this
+          says so. Its coverage there holds only as far as the new level behaves like the
+          Validation rows.
 
         A row whose Predictor cannot be read or filled has a blank prediction and a reason.
         It prints how many rows each kind of reason marks. A row can count under several
@@ -335,17 +361,32 @@ def _refit_saved_model(run_folder: Path, target: str, model: str, predictors: st
     card and the Clean dataset alone (`model_cards.refit_of`), never searching again. A
     Bayesian network, and a model whose card holds no design (written before cards did),
     is fitted again from the models step's record in the Data packet."""
-    if card["model"] == BAYESIAN_NETWORK_ROW or "design" not in card:
-        fit = model_row(model).fit(read_model_rows(run_folder, card), predictors)
+    rows = _trained_rows_of(run_folder, card)
+    if _is_without_design(card):
+        fit = model_row(model).fit(rows, predictors)
         source = "the run's settings, Clean dataset and seed"
     else:
-        columns = open_clean_dataset(run_folder.parent / str(card["dataset"]))
-        fit = refit_of(card, design_of(card, columns))
+        fit = refit_of(card, rows)
         source = "its Model card and the run's Clean dataset, at the choices the run made"
     print(f"The installed libraries couldn't read the saved {model} model. "
           f"Fitted it again for {target} from {source}. "
           "The file stayed in place. The Model card's hash is for that saved file.")
     return FittedModel(_fit=fit, _card=card, _run_folder=run_folder)
+
+
+def _is_without_design(card: dict[str, object]) -> bool:
+    """Whether `card`'s rows come from the models step's record rather than the card: a
+    Bayesian network's, and those of a card written before cards held their design."""
+    return card["model"] == BAYESIAN_NETWORK_ROW or "design" not in card
+
+
+def _trained_rows_of(run_folder: Path, card: dict[str, object]) -> ModelRows:
+    """The rows `card`'s model was fitted on: rebuilt by the card alone
+    (`model_cards.design_of`) from the run's Clean dataset, or, for a card without its design,
+    from the models step's record in the Data packet."""
+    if _is_without_design(card):
+        return read_model_rows(run_folder, card)
+    return design_of(card, open_clean_dataset(run_folder.parent / str(card["dataset"])))
 
 
 # --- Replaying a run's Predictors on new Raw data ---------------------------------------------
@@ -361,10 +402,30 @@ class _Transform:
 
 
 @dataclass(frozen=True, kw_only=True)
+class _CardCalibration:
+    """A card's calibrated interval or set (`card["conformal"]`): the calibration, and each
+    Grouping column's levels that use the pooled value, `small` for too few Validation rows
+    and `known` for every level Validation saw."""
+
+    calibration: ConformalIntervals | ConformalSets
+    known: dict[str, frozenset[str]]
+    small: dict[str, frozenset[str]]
+
+
+@dataclass(frozen=True, kw_only=True)
 class _Replay:
-    """The small saved settings and Training summaries each new chunk reads."""
+    """The small saved settings and Training summaries each new chunk reads: `predictors`,
+    the columns each row is encoded for (the model's, and the quantile fits' where its
+    interval reads them); `calibrated`, the interval or set its card calibrated, or None;
+    `ends`, the quantile fits it widens, or None; and `decision`, the card's rule from the
+    stated costs, with `costs` for a cost-weighted rule, or None."""
 
     rows: ModelRows
+    predictors: list[str]
+    calibrated: _CardCalibration | None
+    ends: QuantileEnds | None
+    decision: dict[str, object] | None
+    costs: _Costs | None
     raw_types: dict[str, dict[str, object]]
     transforms: list[_Transform]
     features: list[RoteFeature]
@@ -387,10 +448,12 @@ class _Reasons:
 
 
 def _replay_of(model: FittedModel) -> _Replay:
-    """Recover the exact preparation recipe and original Training encoding once."""
-    target = model._card["target"]
+    """Recover the exact preparation recipe and original Training encoding once, from the
+    model's card: its design, its calibrated interval or set, and its decision rule."""
+    card = model._card
+    target = card["target"]
     folder = model._run_folder
-    if _read_packet_json(folder, card_id_of(target, model._fit.name)) != model._card:
+    if _read_packet_json(folder, card_id_of(target, model._fit.name)) != card:
         refuse("This model's card changed after it was opened. Call run.model again to "
                "open the current model and its preparation settings.")
     profile = _read_packet_json(folder, artifact_id_of(PROFILE, target))
@@ -399,34 +462,133 @@ def _replay_of(model: FittedModel) -> _Replay:
     clean_folder = folder.parent / profile["dataset"]
     prepare = read_run_file(clean_folder / RUN_FILE)
     lineage, scripts = read_lineage(clean_folder)
-    trained = read_model_rows(folder, model._card)
+    trained = _trained_rows_of(folder, card)
+    calibrated = _calibrated_of(card)
+    ends = _quantile_ends_of(card, trained)
+    predictors = list(model._fit.predictors)
+    if ends is not None:
+        predictors = list(dict.fromkeys([*predictors, *ends.lower.predictors]))
     indicators = {fill.indicator for fill in trained.fills if fill.indicator is not None}
-    needed = [name for name in model._fit.predictors if name not in indicators]
+    needed = [name for name in predictors if name not in indicators]
     if model._fit.row == BAYESIAN_NETWORK_ROW:
         fitted_features, sources = [], needed
     else:
-        fitted_features, sources = _pointwise_recipes(folder, target, needed)
-    raw_types, transforms = _recipes_of(clean_folder, prepare, profile, lineage, sources)
+        fitted_features, sources = _pointwise_recipes(_feature_record_of(model), needed)
+    decision, costs = _decision_rule_of(folder, card, trained)
+    extra: list[str] = []
+    if calibrated is not None:
+        extra.extend(calibrated.known)
+    if costs is not None:
+        extra.extend(costs.named.values())
+    raw_types, transforms = _recipes_of(clean_folder, prepare, profile, lineage,
+                                        sorted({*sources, *extra}))
     bounds = _training_bounds_of(model._fit, trained, needed)
     seen, pooled, held_only = _training_levels_of(clean_folder, profile, trained, needed)
     empty = np.empty(0)
     rows = replace(trained, predictors={}, values=empty, part=empty, filled=empty,
                    units=None, weights=None, counts=pd.DataFrame(), pooled=pd.DataFrame(),
                    sample=replace(trained.sample, rows=empty))
-    return _Replay(rows=rows, raw_types=raw_types, transforms=transforms,
+    return _Replay(rows=rows, predictors=predictors, calibrated=calibrated, ends=ends,
+                   decision=decision, costs=costs, raw_types=raw_types, transforms=transforms,
                    features=fitted_features, held_only_levels=held_only,
                    top_levels=profile["top_levels"], seen_levels=seen, pooled_levels=pooled,
                    bounds=bounds, unit_key=profile["unit_key"],
                    sources=prepare["inputs"]["raw_data_sources"], scripts=scripts)
 
 
-def _pointwise_recipes(folder: Path, target: str, needed: list[str]
-                        ) -> tuple[list[RoteFeature], list[str]]:
-    """Recover saved feature recipes for new rows and the original columns they read."""
-    setup = _read_packet_json(folder, artifact_id_of(MODELS_PROFILE, target))
+def _feature_record_of(model: FittedModel) -> dict[str, object]:
+    """The record of the rote features the model's rows were made with: its card's design, or
+    for a card without one, the models step's record in the Data packet."""
+    if "design" in model._card:
+        return model._card["design"]
+    return _read_packet_json(model._run_folder,
+                             artifact_id_of(MODELS_PROFILE, model._card["target"]))
+
+
+def _calibrated_of(card: dict[str, object]) -> _CardCalibration | None:
+    """The card's calibrated interval or set, rebuilt from its levels, or None where the run
+    calibrated none for this model."""
+    conformal = card.get("conformal")
+    if not conformal:
+        return None
+    number = _calibrates_intervals(card)
+    scores = {}
+    for level in conformal["levels"]:
+        # A score left endless is written as None: an endless half width, or a set of every
+        # class. A set's threshold is a chance, so its score is the threshold's negative.
+        if number:
+            score = level["half_width"]
+        else:
+            score = level["threshold"]
+            if score is not None:
+                score = -float(score)
+        if score is None:
+            score = np.inf
+        scores[level["grouping_column"], level["level"]] = float(score)
+    by_group: dict[str, dict[str, float]] = {}
+    small: dict[str, set[str]] = {}
+    for level in conformal["levels"]:
+        name = level["grouping_column"]
+        if not name:
+            continue
+        by_group.setdefault(name, {})[level["level"]] = (
+            np.nan if level["uses_pooled"] else scores[name, level["level"]])
+        small.setdefault(name, set())
+        if level["uses_pooled"]:
+            small[name].add(level["level"])
+    calibration = _Calibration(pooled=scores["", ""], by_group={
+        name: pd.Series(levels, dtype=float) for name, levels in by_group.items()})
+    if number:
+        calibrated = ConformalIntervals(calibration=calibration,
+                                        uses_quantile_ends=_uses_quantile_ends(card))
+    else:
+        calibrated = ConformalSets(calibration=calibration)
+    known = {name: frozenset(levels) for name, levels in by_group.items()}
+    return _CardCalibration(calibration=calibrated, known=known,
+                            small={name: frozenset(levels) for name, levels in small.items()})
+
+
+def _calibrates_intervals(card: dict[str, object]) -> bool:
+    """Whether the card calibrated a number Target's interval (its levels hold half widths),
+    rather than a Target of classes' set (its levels hold thresholds)."""
+    return "half_width" in card["conformal"]["levels"][0]
+
+
+def _uses_quantile_ends(card: dict[str, object]) -> bool:
+    """Whether the card's calibrated interval widens a skewed Target's two quantile fits."""
+    return _calibrates_intervals(card) and bool(card["conformal"]["levels"][0].get(
+        "quantile_ends"))
+
+
+def _quantile_ends_of(card: dict[str, object], trained: ModelRows) -> QuantileEnds | None:
+    """Where the card's interval widens a skewed Target's two quantile fits, those fits made
+    again on the Training rows `trained`, as the run made them; else None."""
+    if not card.get("conformal") or not _uses_quantile_ends(card):
+        return None
+    return quantile_ends_of(trained, "full", coverage=float(card["conformal"]["coverage"]))
+
+
+def _decision_rule_of(run_folder: Path, card: dict[str, object], trained: ModelRows
+                      ) -> tuple[dict[str, object] | None, _Costs | None]:
+    """The card's decision rule from the stated costs where it decides a row: a yes/no
+    Target's threshold, or a Target of classes' cost-weighted rule with the costs the Run
+    file states; None where the run stated no costs or chose no threshold."""
+    decision = card.get("decision")
+    if decision is None:
+        return None, None
+    if decision["rule"] == "threshold":
+        return (decision if decision["threshold"] is not None else None), None
+    matrix = read_run_file(run_folder / RUN_FILE)["objective"]["costs"][card["target"]]
+    return decision, _costs_of(pd.Index(trained.classes), matrix)
+
+
+def _pointwise_recipes(record: dict[str, object], needed: list[str]
+                       ) -> tuple[list[RoteFeature], list[str]]:
+    """Recover the saved feature recipes of `record` (`_feature_record_of`) for new rows and
+    the original columns they read."""
     fitted = []
     sources = set(needed)
-    for feature in reversed(feature_recipes_of(setup)):
+    for feature in reversed(feature_recipes_of(record)):
         if not sources.intersection(feature.names):
             continue
         if feature.kind in ("group aggregates", "lags and rolling windows"):
@@ -754,7 +916,7 @@ def _new_model_rows(fit: ModelFit, columns: dict[str, pd.Series], raw: pd.DataFr
     encoded = {}
     present = np.ones(len(raw), dtype=bool)
     fills = {fill.column: fill for fill in replay.rows.fills}
-    for name in fit.predictors:
+    for name in replay.predictors:
         if name in encoded:
             continue
         fill = fills.get(name)
@@ -799,8 +961,95 @@ def _predicted_chunk(fit: ModelFit, raw: pd.DataFrame, replay: _Replay,
             refuse(f"Include the original Unit key column {replay.unit_key!r} in the new "
                    "Raw data, using its original column name.")
         index["unit_key"] = raw[replay.unit_key]
-    return pd.DataFrame(index | dict(zip(names, predicted.T, strict=True))
-                        | {"uncertain_because": _reasons_text(reasons, raw.index)})
+    table = index | dict(zip(names, predicted.T, strict=True))
+    if replay.calibrated is not None:
+        table |= _calibrated_columns(replay, rows, columns, predicted, valid, reasons)
+    if replay.decision is not None:
+        table["decision"] = _decisions_of(replay, columns, predicted, valid, reasons)
+    return pd.DataFrame(table | {"uncertain_because": _reasons_text(reasons, raw.index)})
+
+
+def _calibrated_columns(replay: _Replay, rows: ModelRows, columns: dict[str, pd.Series],
+                        predicted: np.ndarray, valid: np.ndarray, reasons: _Reasons
+                        ) -> dict[str, np.ndarray]:
+    """Each predicted row's prediction interval, or a Target of classes' prediction set
+    (its classes joined by "; "), at its card's calibration: the largest of its levels' over
+    the Grouping columns, the pooled value at a level with too few Validation rows or never
+    seen on Validation, which the row's reasons name."""
+    calibrated = replay.calibrated
+    grouping = None
+    if calibrated.known:
+        grouping = pd.DataFrame({name: _level_labels_of(columns[name].iloc[valid])
+                                 .reset_index(drop=True) for name in calibrated.known})
+        _note_pooled_levels(calibrated, grouping, valid, len(predicted), reasons)
+    calibration = calibrated.calibration
+    if isinstance(calibration, ConformalSets):
+        found = np.full(len(predicted), None, dtype=object)
+        if len(valid):
+            chances = pd.DataFrame(predicted[valid], columns=rows.classes)
+            sets = calibration.prediction_sets(chances, grouping=grouping)["prediction_set"]
+            found[valid] = ["; ".join(classes) or None for classes in sets]
+        return {"prediction_set": found}
+    low, high = np.full(len(predicted), np.nan), np.full(len(predicted), np.nan)
+    if len(valid):
+        ends = None if replay.ends is None else replay.ends.predict(rows, valid)
+        bounds = calibration.intervals(predicted[valid, 0], grouping=grouping,
+                                       quantile_ends=ends)
+        low[valid], high[valid] = bounds["lower"].to_numpy(), bounds["upper"].to_numpy()
+    return {"prediction_interval_low": low, "prediction_interval_high": high}
+
+
+def _note_pooled_levels(calibrated: _CardCalibration, grouping: pd.DataFrame, valid: np.ndarray,
+                        count: int, reasons: _Reasons) -> None:
+    """Say on each predicted row (at `valid`, of the chunk's `count`) whose Grouping column
+    level gets the pooled interval or set which level, and why: never seen on Validation, or
+    too few Validation rows there."""
+    kind = "set" if isinstance(calibrated.calibration, ConformalSets) else "interval"
+    for name, labels in grouping.items():
+        for affected, why in (
+                (~labels.isin(calibrated.known[name]).to_numpy(), "not seen on Validation"),
+                (labels.isin(calibrated.small[name]).to_numpy(),
+                 "that has too few Validation rows")):
+            if not affected.any():
+                continue
+            mask = np.zeros(count, dtype=bool)
+            mask[valid[affected]] = True
+            pooled = f"so it gets the prediction {kind} pooled over all levels"
+            ending = f"' of {name} {why}, {pooled}"
+            detail = ("level '" + labels[affected].astype("string") + ending).set_axis(
+                valid[affected])
+            _note_reason(reasons, mask, f"a level of {name} {why} ({pooled})", detail)
+
+
+def _decisions_of(replay: _Replay, columns: dict[str, pd.Series], predicted: np.ndarray,
+                  valid: np.ndarray, reasons: _Reasons) -> np.ndarray:
+    """Each predicted row's decision by its card's rule from the stated costs: "yes" where a
+    yes/no Target's chance of a yes reaches the threshold, else "no"; for a Target of
+    classes, the class whose expected cost, from the row's chances, is least, blank where a
+    cost column the costs name is missing on the row."""
+    classes = np.asarray(replay.rows.classes, dtype=object)
+    decided = np.full(len(predicted), None, dtype=object)
+    if replay.costs is None:
+        chosen = predicted[valid, 1] >= float(replay.decision["threshold"])
+        decided[valid] = classes[chosen.astype(np.intp)]
+        return decided
+    named = {name: columns[name].to_numpy(dtype=float, na_value=np.nan)
+             for name in dict.fromkeys(replay.costs.named.values())}
+    costed = np.ones(len(predicted), dtype=bool)
+    for name, values in named.items():
+        missing = ~np.isfinite(values)
+        unpriced = np.zeros(len(predicted), dtype=bool)
+        unpriced[valid] = missing[valid]
+        _note_reason(reasons, unpriced,
+                     f"{name}, a column the stated costs name, missing, so no decision")
+        costed &= ~missing
+    ready = valid[costed[valid]]
+    if len(ready):
+        part = _Part(actual=np.zeros(len(ready), dtype=np.intp), chances=predicted[ready],
+                     units=ready,
+                     columns={name: values[ready] for name, values in named.items()})
+        decided[ready] = classes[_cost_weighted_classes_of(part, replay.costs)]
+    return decided
 
 
 def _write_predictions(model: FittedModel, source: Path) -> Path:
@@ -839,14 +1088,24 @@ def _write_predictions(model: FittedModel, source: Path) -> Path:
 def _prediction_chunks(model: FittedModel, source: Path,
                         replay: _Replay) -> Iterator[pd.DataFrame]:
     """Limit work after cleaning by the fit's expanded design and output widths."""
-    predictors = model._fit.predictors
-    terms = len(_terms_of(replay.rows, predictors))
-    output_width = len(_prediction_columns(replay.rows))
+    terms = len(_terms_of(replay.rows, replay.predictors))
+    output_width = len(_prediction_columns(replay.rows)) + _added_width(replay)
     # These columns are allocated beside the Raw data chunk. The estimator's own inner
     # batches still bound its working arrays, such as a kNN distance matrix.
-    bytes_per_row = 8 * (terms + 2 * output_width + len(predictors))
+    bytes_per_row = 8 * (terms + 2 * output_width + len(replay.predictors))
     budget = rows_per_chunk(float(bytes_per_row), free_memory_bytes())
     with closing(_replay_chunks(source, model._run_folder.parent, replay)) as chunks:
         for _, raw in chunks:
             for start in range(0, len(raw), budget):
                 yield raw.iloc[start:start + budget]
+
+
+def _added_width(replay: _Replay) -> int:
+    """How many columns `_calibrated_columns` and `_decisions_of` add to each predicted row:
+    an interval's two ends or a set's one, and a decision where the card has a rule."""
+    width = 0
+    if replay.calibrated is not None:
+        width = 1 if isinstance(replay.calibrated.calibration, ConformalSets) else 2
+    if replay.decision is not None:
+        width += 1
+    return width

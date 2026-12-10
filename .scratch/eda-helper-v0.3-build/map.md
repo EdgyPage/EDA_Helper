@@ -438,7 +438,7 @@ flowchart LR
   32 & 33 & 44 & 45 --> 41
   33 & 44 & 45 --> 46
   42 & 43 & 46 --> 47
-  41 & 47 --> 48
+  47 --> 48
 ```
 
 ## Tickets
@@ -541,3 +541,10 @@ The batch verification approval above still applies to 0.3.
   `652738f` preserves the unregularized fit with its supported argument. The augmentation
   suite passed all 29 fast cases on scikit-learn 1.5.2 and 1.9.1 after the fix. The hosted
   matrix for that fix has yet to run.
+
+## Out of scope
+
+- **Performance at size** (the user, 2026-12-10): all five Workflows at 1,000,000 rows by 40
+  columns against G15's budget, and the memory test at size, move to a later version.
+  [41 Performance at size, with 0.3's defaults](issues/41-performance-at-size.md) is closed
+  out of scope, with the measurements taken so far, and the release check no longer waits on it.

@@ -273,3 +273,7 @@ queue on `segments.py`.
   compact one beside the full one among them) in a later version, once 0.4's sections are
   written, since it refactors every Workflow's Report assembly. Until then a Report's size has
   no bound; the size tests are removed.
+- **Performance at size** (the user, 2026-12-10): every Workflow at 1,000,000 rows by 40
+  columns within its allowance, and the hosted memory job at size, move to a later version.
+  [33 Performance at size for 0.4](issues/33-performance-at-size.md) is closed out of scope,
+  and the release check no longer waits on it.

@@ -1,6 +1,6 @@
 # Copilot file 04: Answering Proposals (EDA Helper 0.1.0)
 
-**Follow the steps below in order, as written, and add nothing to them.** Read what the run
+**Follow the steps in order, as written, and add nothing to them.** Read what the run
 printed, find the request in Patterns, copy the worked pattern it names with the person's ids,
 answers and reasons, then check the Self-check.
 
@@ -78,7 +78,7 @@ Under a Proposal, a line may start:
   - `transform:`: a power transform's power, λ, as a number such as `0.5`; or the keys of
     its change to replace, as an object, such as `{"transform": "yeo_johnson"}`.
   - `split`, `run-plan` and `period_column:`: accept or reject only. To change one, change
-    the Run file (file `02-writing-a-run-file.md`; for a Run plan's models,
+    the Run file (file `02-writing-a-run-file.md`; for a Run plan's models or search,
     `08-choosing-models.md`), and `run.go()` proposes it again.
   - Any other id: accept or reject.
 - **R4** A Proposal with a warning needs `reason="..."`, in the person's words, whatever the
