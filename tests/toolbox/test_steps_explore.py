@@ -372,7 +372,7 @@ def test_a_declared_direction_the_data_bear_out_is_claimed_one_sided(
         explored: Explored) -> None:
     text = _declared_claim(explored, GREATER).text
     assert "at least" in text and "higher" in text, text
-    assert "(95.0% lower bound, one-sided as declared; n = " in text, text
+    assert "(95% lower bound, one-sided as declared; n = " in text, text
 
 
 def test_an_estimate_the_other_way_from_the_declared_one_is_said_so(explored: Explored) -> None:
@@ -511,7 +511,7 @@ def test_a_target_s_named_units_are_written_where_its_misses_and_effects_are(
               if claim.target == "order_value" and claim.effect_in_units is not None]
     assert claims and all(claim.units == "dollars" for claim in claims)
     # A two-sided claim gives its interval; a one-sided one, its bound.
-    assert all(re.search(r" dollars (higher |lower )?\(95\.0% (CI|lower bound|upper bound)",
+    assert all(re.search(r" dollars (higher |lower )?\(95% (CI|lower bound|upper bound)",
                          claim.text) for claim in claims)
     late = [claim for claim in explored.results["predictors_against_targets"].claims
             if claim.target == "late"]
@@ -521,11 +521,11 @@ def test_a_target_s_named_units_are_written_where_its_misses_and_effects_are(
 # --- The detectable difference in the grid's not-detected claims ------------------------------
 
 # The clause every not-detected claim carries, after its detectable difference in the Target's
-# units: "With these rows, a difference of 0.6 days or more would have been found 80.0% of the
+# units: "With these rows, a difference of 0.6 days or more would have been found 80% of the
 # time; a smaller one could be missed."
 DETECTABLE_CLAUSE = re.compile(
     r"With these rows, a difference of (\S+)(?: ([a-z ]+?))? or more would have been found "
-    r"80\.0% of the time; a smaller one could be missed\.")
+    r"80% of the time; a smaller one could be missed\.")
 
 
 def _is_not_detected(claim: Claim) -> bool:
@@ -630,7 +630,7 @@ def test_a_stated_smallest_difference_adds_the_power_to_find_it_and_says_alike_w
         assert DETECTABLE_CLAUSE.search(claim.text) is not None
         assert ("A difference of 5 days, the smallest you said matters, would have been "
                 "found 100.0% of the time.") in claim.text
-        assert "Any difference is smaller than 5 days, the smallest you said matters." in (
+        assert "Any difference is smaller than 5 days, the smallest you said matters " in (
             claim.text)
 
 
@@ -684,6 +684,77 @@ def test_a_chosen_model_s_confirmation_score_is_checked_there_never_primary(
     assert claims
     assert not any(claim.primary for claim in claims)
     assert all(claim.checked_on_confirmation for claim in claims)
+
+
+# --- A time-to-event Target's grid: the levels compared (the user's answers of 2026-12-09) ----
+#
+# Q12: the restricted mean difference and the hazard ratio compare the best and the worst
+# levels by the Target's `better`, and warn where the horizon passes a group's last day,
+# since no Unit of that group is followed past it. Q20: the restricted mean is "on average".
+
+# Each region's mean days from order to shipping: fast is the quickest, slow the slowest.
+SHIP_DAYS = {"fast": 10.0, "middle": 20.0, "slow": 40.0}
+# The longest wait drawn, short of the restricted mean's horizon of 365 days.
+LONGEST_WAIT = 300
+
+
+def time_to_event_grid_of(folder: Path, *, better: str | None,
+                          followed_past_the_horizon: bool = False) -> StepResult:
+    """The grid step's result over synthetic orders whose Target is the time from order to
+    shipping, by region (SHIP_DAYS, exponential waits), its `better` as given. Each region's
+    last day falls short of the restricted mean's horizon, unless
+    `followed_past_the_horizon`, where every wait is 20 times as long, so every region is
+    followed past it."""
+    table = _rote_feature_rows(240, 0)
+    rng = np.random.default_rng(29)
+    table["region"] = rng.choice(list(SHIP_DAYS), len(table))
+    means = table["region"].map(SHIP_DAYS).to_numpy(float)
+    if followed_past_the_horizon:
+        days = np.ceil(rng.exponential(20 * means))
+    else:
+        days = np.minimum(np.ceil(rng.exponential(means)), LONGEST_WAIT)
+    ordered = pd.to_datetime(table["order_date"])
+    table["ship_date"] = (ordered + pd.to_timedelta(days, unit="D")).dt.strftime("%Y-%m-%d")
+    inputs = _rote_feature_inputs(folder, table, ["region"], kinds={"region": "categorical"})
+    content = json.loads(json.dumps(inputs.run_file))
+    (entry,) = content["objective"]["targets"]
+    entry["target"] = {"start": "order_date", "end": "ship_date"}
+    entry["predictors"] = ["region"]
+    if better is not None:
+        entry["better"] = better
+    inputs = dataclasses.replace(inputs, run_file=content)
+    earlier = dict(inputs.earlier)
+    earlier[steps_explore.STEP_TWO] = steps_explore_dataset.clean_dataset_and_objective(inputs)
+    with fewer_resamples():
+        return steps_explore_grid.predictors_against_targets(
+            dataclasses.replace(inputs, earlier=earlier))
+
+
+def _region_claim(result: StepResult) -> str:
+    (claim,) = [claim for claim in result.claims if claim.text.startswith("region against ")]
+    return claim.text
+
+
+@pytest.mark.parametrize(("better", "best", "worst"),
+                         [("lower", "fast", "slow"), ("higher", "slow", "fast")])
+def test_a_time_to_event_grid_compares_the_best_and_worst_levels_by_better(
+        tmp_path: Path, better: str, best: str, worst: str) -> None:
+    text = _region_claim(time_to_event_grid_of(tmp_path, better=better))
+    assert f"hazard ratio ({best} over {worst})" in text, text
+    assert f"({best} less {worst})" in text, text
+
+
+def test_a_horizon_past_a_group_s_last_day_is_warned_of(tmp_path: Path) -> None:
+    short = _region_claim(time_to_event_grid_of(tmp_path / "short", better="lower"))
+    followed = _region_claim(time_to_event_grid_of(tmp_path / "long", better="lower",
+                                                   followed_past_the_horizon=True))
+    assert "last day" in short, short
+    assert "last day" not in followed, followed
+
+
+def test_a_time_to_event_grid_says_the_restricted_mean_is_on_average(tmp_path: Path) -> None:
+    text = _region_claim(time_to_event_grid_of(tmp_path, better="lower"))
+    assert "on average" in text, text
 
 
 # --- The leaderboard: every model ranked per Target, and what Confirmation checks -------------

@@ -49,8 +49,8 @@ def example_at_99(tmp_path_factory: pytest.TempPathFactory) -> Written:
 @pytest.mark.slow
 def test_a_run_at_99_writes_its_level_and_never_95(example_at_99: Written) -> None:
     plain = shown(example_at_99.text)
-    assert ("Every interval here is a 99.0% interval. Hypothesis tests are judged at 1.0%."
+    assert ("Every interval here is a 99% interval. Hypothesis tests are judged at 1%."
             in plain)
     # The Methods appendix's guide entries keep their worked examples' own "95%".
-    assert "95.0%" not in report_checks.text_outside_methods_of(example_at_99.text)
-    assert "99.0% CI" in plain and "99.0% interval" in plain
+    assert "95%" not in report_checks.text_outside_methods_of(example_at_99.text)
+    assert "99% CI" in plain and "99% interval" in plain

@@ -95,7 +95,8 @@ def report_lines_of(table: pd.DataFrame) -> list[str]:
     `table` with `columns_of`'s columns: for each Grouping column compared, which Segment ran
     best and which tied with it, how far each other Segment ran from the best with its
     interval, and where the best and the most consistent Segments clearly differ. A Segment
-    tied for best is said not to be shown to run worse than it, never to run the same.
+    tied for best is said not to be shown to run worse than it, never to run the same; where
+    every Segment ties, none is named best.
     A table this reading wasn't added to, such as one whose Target has no Grouping column to
     compare by, gets none."""
     if "best_level_column" not in table:
@@ -115,7 +116,11 @@ def report_lines_of(table: pd.DataFrame) -> list[str]:
 
 def _lines_with_a_best(column: str, best: str, group: pd.DataFrame) -> list[str]:
     """One column's lines where a direction is better: the best, those tied with it, how far
-    each other ran from it, and a clear mismatch with the most consistent."""
+    each other ran from it, and a clear mismatch with the most consistent. Where every
+    Segment tied for best, none is named best, since the data can't tell them apart."""
+    if group["tied_for_best"].all():
+        return [f"Every Segment by {column} tied for best, so none is named best: the data "
+                f"can't tell {joined_as_list(group['segment'].tolist())} apart."]
     tied = group.loc[group["tied_for_best"] & (group["segment"] != best), "segment"].tolist()
     opening = f"{best} ran best"
     if tied:

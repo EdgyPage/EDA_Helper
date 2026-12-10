@@ -421,7 +421,7 @@ def test_the_profile_interval_widens_with_the_level_and_the_evidence_names_it() 
     columns = {"wait": pd.Series(_lognormal(6), name="wait")}
     table = suite_transforms.power_transform_table(columns, ["wait"], seed=1, level=0.99)
     proposal = suite_transforms.power_transform_proposals(table, "table:t", level=0.99)[0]
-    assert "(99.0% interval" in proposal.evidence
+    assert "(99% interval" in proposal.evidence
 
 
 def _training_combination(columns: dict[str, pd.Series], operation: str, sources: list[str],

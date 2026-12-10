@@ -53,7 +53,7 @@ from .intervals import (
 )
 from .records import ArtifactData, Claim, LedgerEntry, StepInputs, StepResult
 from .refusals import refuse
-from .run_file import is_time_to_event, target_units_of
+from .run_file import better_of, is_time_to_event, target_units_of
 from .suite_tests import ledger_id_of
 from .text import number_text
 from .wording import factor_clause_sentence, joined_as_list, level_words
@@ -242,7 +242,7 @@ def best_levels(inputs: StepInputs) -> StepResult:
         codes = np.column_stack([_codes_of(columns[factor], design.levels[factor])
                                  for factor in design.factors])
         present = ~np.isnan(values) & (codes >= 0).all(axis=1)
-        better = _better_of(objective, target)
+        better = better_of(objective, target)
         for factor_index, factor in enumerate(design.factors):
             comparison = _comparison_of(values[present], codes[present], factor_index, design,
                                         better=better, level=level, yes_no=fit["yes_no"])
@@ -368,15 +368,6 @@ def _units_of(objective: Mapping[str, object], target: str, yes_no: bool) -> str
     if yes_no:
         return YES_NO_UNITS
     return target_units_of(objective).get(target, "")
-
-
-def _better_of(objective: Mapping[str, object], target: str) -> str | None:
-    """Which way is better for `target`, as the Objective says ("higher" or "lower"), or
-    None."""
-    for entry in objective["targets"]:
-        if entry["target"] == target and entry.get("better") in ("higher", "lower"):
-            return str(entry["better"])
-    return None
 
 
 # --- The sample ratio -------------------------------------------------------------------------

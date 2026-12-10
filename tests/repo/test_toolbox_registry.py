@@ -71,7 +71,7 @@ NEW_MODULES = sorted(name for names in NEW_MODULES_BY_LAYER.values() for name in
 ANSWER_CONSTANTS = [
     ("capability", "PERCENTILE_METHOD_VALUES", 10_000),
     ("capability", "QQ_CORRELATION_FLOOR", 0.99),
-    ("capability", "CAPABILITY_BENCHMARK", 1.33),
+    ("capability", "CAPABILITY_REFERENCE", 1.33),
     ("charts_quality", "PARETO_BARS", 20),
     ("segments_detectable", "FLAG_RATIO", 2),
     ("best_level", "LEVELS_SHOWN", 8),

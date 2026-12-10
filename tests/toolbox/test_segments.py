@@ -1100,3 +1100,28 @@ def test_the_segment_table_carries_each_reading_s_columns(
     assert (table[column] == "read " + table["segment"]).all()
     # The reading reads the finished table: the overall row first, then the ranked Segments.
     assert table["segment"].iloc[0] == "overall"
+
+
+# --- The time-to-event reading's words (the user's answer of 2026-12-09, Q20) ---------------
+
+
+def _time_to_event_sentence() -> str:
+    """The time-to-event reading's sentence for one Segment whose Kaplan-Meier median and
+    restricted mean are given."""
+    from eda_helper import segments_survival
+    table = pd.DataFrame([{
+        "segment": "region = north", "kind": "naive", "units": 200, "events": 120,
+        "censored": 80, "median days": 400.0, "median low": 350.0, "median high": 460.0,
+        "restricted mean days": 250.0, "restricted mean low": 240.0,
+        "restricted mean high": 260.0, segments_survival.EVENT: "churned"}])
+    added = segments_survival.columns_of(table, level=0.95, smallest_difference=None)
+    return str(added[segments_survival.READING].iloc[0])
+
+
+def test_the_median_time_is_said_as_an_estimate_not_a_counted_fact() -> None:
+    # The median is read off the Kaplan-Meier curve, which estimates past the censored Units:
+    # never "half of its Units had churned", as if counted.
+    median, _, restricted = _time_to_event_sentence().partition(";")
+    assert "half of its 200 Units had churned" not in median, median
+    assert "estimat" in median, median
+    assert "on average" in restricted, restricted

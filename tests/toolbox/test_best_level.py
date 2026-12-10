@@ -259,6 +259,17 @@ def test_more_than_eight_levels_keep_the_seven_with_most_rows_and_fold_the_rest(
     assert result.comparisons == best_level.LEVELS_SHOWN - 1
 
 
+def test_one_line_says_why_other_is_never_named_best() -> None:
+    # "Other" mixes levels, so a name there would be meaningless (the user's answer of
+    # 2026-12-09, Q18); one line says so wherever levels are folded into it.
+    values, levels = _many_levels(10)
+    result = best_level.comparison_with_best(values, levels, better="higher", level=LEVEL)
+    said = [warning for warning in result.warnings
+            if f'"{best_level.OTHER_LEVEL}"' in warning and "never" in warning
+            and "best" in warning]
+    assert len(said) == 1, result.warnings
+
+
 def test_the_levels_the_run_file_lists_are_kept_and_the_rest_folded() -> None:
     values, levels = _many_levels(10)
     result = best_level.comparison_with_best(values, levels, better="higher", level=LEVEL,

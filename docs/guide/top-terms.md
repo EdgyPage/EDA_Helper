@@ -44,7 +44,8 @@ rest; each step of 0.7 doubles the odds.
 
 For example: "frostbite" has a log-odds ratio of 2.1 for the north site (95% interval 1.9 to
 2.3), so a north row's odds of holding it are about 8 times the other sites'. On
-Confirmation its log-odds ratio is 2.0, which repeats the Training finding. A term is listed
+Confirmation its log-odds ratio is 2.0, which repeats the Training finding. On Confirmation, a
+term passes where its log-odds ratio there is above 0, as on Training. A term is listed
 only when its whole interval lies above 0, and the list is ranked by the ratio over its
 standard error.
 

@@ -167,8 +167,8 @@ def test_capability_reads_the_rows_its_control_chart_reads(explored: Explored) -
 def test_the_capability_wording_names_the_benchmark_never_capable(explored: Explored) -> None:
     _, _, results = explored
     caption = made(results, artifact_id_of("table:capability", TARGET)).caption
-    assert "a benchmark many customers ask for" in caption
-    assert "90.0% interval" in caption
+    assert "a reference many customers ask for" in caption
+    assert "90% interval" in caption
     assert "capable" not in caption.lower().replace("capability", "")
 
 

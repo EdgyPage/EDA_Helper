@@ -1,0 +1,150 @@
+"""The Statistics guide's and the glossary's words the user settled on 2026-12-09 (build ticket
+37 of 0.4): each entry or definition read from `docs/guide/` and `CONTEXT.md` says only what
+the Toolbox measures, and the entries each printed word needs are there."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+import build_guide
+
+ROOT = Path(__file__).resolve().parents[2]
+GUIDE = ROOT / "docs" / "guide"
+GLOSSARY = ROOT / "CONTEXT.md"
+
+
+def entry_text(name: str) -> str:
+    """A guide entry's Markdown, its lines joined so a sentence reads on one line."""
+    return " ".join((GUIDE / f"{name}.md").read_text(encoding="utf-8").split())
+
+
+def entries() -> list[build_guide.Entry]:
+    """Every guide entry, read as the guide's build reads it."""
+    return [build_guide.entry_of(path.stem, path.read_text(encoding="utf-8"))
+            for path in sorted(GUIDE.glob("*.md")) if not path.stem.startswith("_")]
+
+
+def glossary_entry(word: str) -> str:
+    """The glossary's definition of `word`, from its bold heading to the next one, joined."""
+    text = GLOSSARY.read_text(encoding="utf-8")
+    found = re.search(rf"^\*\*{re.escape(word)}\*\*:\n(.*?)(?=^\*\*|^#|\Z)", text,
+                      re.MULTILINE | re.DOTALL)
+    assert found is not None, f"CONTEXT.md has no entry for {word}"
+    return " ".join(found.group(1).split())
+
+
+# --- The guide's entries ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("reading", ["Benchmark", "Erratic best", "Steady but off target"])
+def test_the_readings_advice_says_may(reading: str) -> None:
+    # A spread comparison doesn't show cause (Q19): each reading's advice says "may".
+    text = (GUIDE / "comparison-with-the-best.md").read_text(encoding="utf-8")
+    found = re.search(rf"^- \*\*{re.escape(reading)}\*\*: (.*)$", text, re.MULTILINE)
+    assert found is not None, reading
+    assert re.search(r"\bmay\b", found.group(1), re.IGNORECASE), found.group(1)
+
+
+def test_seasonal_naive_says_what_was_measured_not_that_a_method_adds_nothing() -> None:
+    # Q20: "adds nothing", read from one Validation window, overstates.
+    assert "adds nothing" not in entry_text("seasonal-naive")
+
+
+def test_no_guide_entry_states_proportional_hazards_as_fact() -> None:
+    # Q20: one hazard ratio can't show the ratio holds "at any moment".
+    said = [entry.name for entry in entries()
+            if "at any moment" in entry_text(entry.name)]
+    assert said == []
+    assert "at any moment" not in (ROOT / "eda_helper" / "guide.html").read_text(
+        encoding="utf-8")
+
+
+def test_the_rmst_entry_says_its_horizon_is_fixed_and_what_it_compares() -> None:
+    # Q2 kept; Q12: the best and the worst levels by the Target's `better`, warned where the
+    # horizon passes a group's last day.
+    text = entry_text("rmst")
+    assert "365 days" in text and "fixed" in text, text
+    assert "`better`" in text, text
+    assert "last day" in text, text
+
+
+def test_the_top_terms_entry_gives_a_pass_rule_for_confirmation() -> None:
+    # Q25: one line says what passes on Confirmation.
+    text = entry_text("top-terms")
+    assert re.search(r"[^.]*Confirmation[^.]*\bpass(es)?\b[^.]*\.", text), text
+
+
+def test_the_top_terms_entry_gives_the_plain_odds_before_the_formula() -> None:
+    # Q30.
+    text = entry_text("top-terms")
+    assert text.index("odds of a term") < text.index("log((y")
+
+
+def test_the_nearest_site_entry_qualifies_its_claim_with_usually() -> None:
+    # Q25: at ties the ball tree may name another of the nearest sites.
+    text = entry_text("nearest-site")
+    found = re.search(r"[^.]*the same as checking every site[^.]*\.", text)
+    assert found is not None and "usually" in found.group(0), text
+
+
+def test_haversine_is_a_green_belt_entry() -> None:
+    # Q29: a distance formula needing no statistics.
+    (entry,) = [entry for entry in entries() if entry.name == "haversine-distance"]
+    assert entry.level == "Green Belt"
+
+
+def test_ljung_box_has_an_entry() -> None:
+    # Q28: the forecast's Report prints it.
+    assert any("Ljung-Box" in entry.title for entry in entries())
+
+
+@pytest.mark.parametrize("runs_as", ["charts_place.hexbin_chart",
+                                     "charts_experiment.half_normal_chart",
+                                     "charts_experiment.effects_pareto_chart"])
+def test_each_new_graph_has_an_entry_that_runs_as_it(runs_as: str) -> None:
+    # Q28: the place hexbin, the half-normal plot and the Pareto of standardized effects.
+    assert any(runs_as in entry.runs_as for entry in entries()), runs_as
+
+
+def test_the_pareto_entry_has_its_weighted_interval_and_runs_as_its_chart() -> None:
+    # Q28.
+    (entry,) = [entry for entry in entries() if entry.name == "pareto-chart"]
+    assert "charts_quality.pareto_chart" in entry.runs_as
+    assert "weighted" in entry_text("pareto-chart")
+
+
+def test_process_capability_points_to_its_chart() -> None:
+    # Q28.
+    assert "capability_chart" in entry_text("process-capability")
+
+
+def test_every_entry_keeps_its_source_checked_line() -> None:
+    # Q26: kept as every entry's convention.
+    for path in sorted(GUIDE.glob("*.md")):
+        if not path.stem.startswith("_"):
+            assert re.search(r"^Source checked: (yes|no)$",
+                             path.read_text(encoding="utf-8"), re.MULTILINE), path.name
+
+
+# --- The glossary -----------------------------------------------------------------------------
+
+
+def test_forecast_is_a_workflow_in_the_glossary() -> None:
+    # Q31: ticket 23 builds forecast as a Workflow.
+    assert "forecast" in glossary_entry("Workflow")
+    assert glossary_entry("forecast")
+
+
+def test_the_factor_entry_says_the_change_goes_with_the_target() -> None:
+    # Q31: "goes with", not "causes".
+    text = glossary_entry("Factor")
+    assert "goes with" in text, text
+    assert not re.search(r"\bcaus\w*", text), text
+
+
+def test_most_consistent_reads_the_raw_spread() -> None:
+    # Q31: as built.
+    assert "raw" in glossary_entry("Most consistent")

@@ -390,6 +390,14 @@ def test_only_an_out_row_states_why_it_is_out_and_its_refusal_says_so() -> None:
         assert row.out_reason in str(refused.value)
 
 
+def test_the_baseline_s_purpose_says_a_model_should_beat_it_by_its_interval_s_width() -> None:
+    # The baseline is a check passed only by more than the interval's width, not a mark every
+    # model beats (the user's answer of 2026-12-09, Q7).
+    purpose = suite_models.model_row("baseline").purpose
+    assert "a model should beat it by more than its interval's width" in purpose
+    assert "every model should beat" not in purpose
+
+
 def test_each_row_s_data_is_the_shared_rule_data_s() -> None:
     held = rules.RULES["models"]["rows"]
 
@@ -2200,7 +2208,7 @@ def test_no_sentence_a_user_reads_holds_banned_wording() -> None:
 
 def test_a_check_s_reason_writes_its_numbers_as_number_text_writes_them() -> None:
     check = suite_models.bend_check_of(model_rows("numeric"), numeric_scores())
-    assert (f"is {number_text(check['estimate'])} (95.0% interval "
+    assert (f"is {number_text(check['estimate'])} (95% interval "
             f"{number_text(check['interval_low'])} to {number_text(check['interval_high'])})"
             in check["reason"])
 

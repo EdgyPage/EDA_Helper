@@ -210,7 +210,7 @@ def test_accept_all_saves_and_replays_a_fitted_interaction(tmp_path: Path) -> No
         assert entry.step == "models"
         assert set(entry.raw_columns) == {"staff", "site"}
         assert entry.reason.startswith("Candidate 1 in the Training screen used slope by level")
-        assert "Validation rows" in entry.reason and "95.0% paired interval" in entry.reason
+        assert "Validation rows" in entry.reason and "95% paired interval" in entry.reason
         assert entry.artifact_id == "table:interaction-candidates-value"
         assert entry.decision_id == saved["parameters"]["decision_id"]
         assert entry.accepted_in_bulk

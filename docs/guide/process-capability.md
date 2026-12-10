@@ -36,7 +36,8 @@ stated; it changes no index.
 It runs for a column the Run file names in `suite.add` as `capability:<column>:<LSL>:<USL>`,
 either limit left empty for a one-sided spec (`capability:delivery_days::5`), and a target
 value as a 4th part. It shows in explore, for a Target or any measure, and in describe, beside
-the column's control chart.
+the column's control chart. Its graph, `charts_quality.capability_chart`, draws the values'
+histogram against the spec limits.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -64,17 +65,18 @@ outside spec needs neither.
 
 **A stable process.** An index describes a process that stays put. Where the weekly I-MR
 chart flags weeks, the section warns that the process shifted during these weeks, so the
-indices describe the past mix, not a stable process.
+indices describe the past mix, not a stable process. One flagged week is a flag to look into,
+not a shift on its own.
 
 Rows with no value, and with a date given, rows with no date, are left out. The Toolbox refuses
 a capability with no limit, or with the lower limit not below the upper.
 
 ## Its effect size, and how to read it
 
-The share outside spec is the effect size in business terms: "0.4% (95.0% interval 0.3% to
-0.6%) of the 12,480 values fall outside the spec limits: 4,006 (95.0% interval 3,000 to 6,000)
+The share outside spec is the effect size in business terms: "0.4% (95% interval 0.3% to
+0.6%) of the 12,480 values fall outside the spec limits: 4,006 (95% interval 3,000 to 6,000)
 parts per million, its interval resampling rows." Each index is a ratio with its interval: "Ppk
-0.92 (95.0% interval 0.81 to 1.04)". 1.33 is a value many customers ask for; read each index
+0.92 (95% interval 0.81 to 1.04)". 1.33 is a value many customers ask for; read each index
 with its interval against it, not as a pass or fail. Ppk below Pp says the mean sits off
 centre; Cpk well above Ppk says the weeks move against each other more than the rows within a
 week vary.

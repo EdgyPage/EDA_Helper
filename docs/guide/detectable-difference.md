@@ -74,9 +74,9 @@ whole 90% interval of the difference sits inside plus or minus the stated differ
 ## Its effect size, and how to read it
 
 Both figures are in the Target's units. For example: "Not detected: a difference in delivery
-days between north and south. The estimate is 0.4 days (95.0% CI -0.2 to 1.0 days, n =
+days between north and south. The estimate is 0.4 days (95% CI -0.2 to 1.0 days, n =
 12,400), and the data are consistent with any value in that interval. With these rows, a
-difference of 0.9 days or more would have been found 80.0% of the time; a smaller one could
+difference of 0.9 days or more would have been found 80% of the time; a smaller one could
 be missed."
 
 With a stated smallest difference of 1.5 days, the Report adds that a difference of 1.5 days
