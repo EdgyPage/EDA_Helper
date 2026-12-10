@@ -40,15 +40,15 @@ def _cards_html(inputs: StepInputs, links: report.ReportLinks,
                 profile: dict[str, object]) -> str:
     """Each fitted model's Model card, in plain words, then a link to the Statistics guide's
     entry on permutation importance where a card shows it and the guide page holds it. A
-    time-to-event Target's models, scored but given no card yet, say so instead."""
+    time-to-event Target's cards are cox's alone: where the run fitted no cox, its scored
+    baseline says so instead."""
     target = str(profile["target"])
     cards = _artifacts_from(inputs, MODELS, card_id_of(target))
     if not cards:
         scores = links.artifacts.get(artifact_id_of("table:model-scores", target))
         if profile["time_to_event"] is not None and scores is not None:
-            return ("<p>This Target's models are scored in the Models part above. Model "
-                    "cards for time-to-event models, such as cox, come in a later version "
-                    "of EDA Helper.</p>")
+            return ("<p>This Target's models are scored in the Models part above. Of them, "
+                    "only cox has a Model card, and this run fitted no cox.</p>")
         return "<p>No model was fitted, so there is no Model card.</p>"
     parts = ["<p>Each fitted model's Model card: what it read and how it was fitted, so it can "
              "be checked and rebuilt. Each card's JSON copy in the Data packet holds the same, "
@@ -102,6 +102,9 @@ def _card_html(card: ArtifactData, links: report.ReportLinks, target_type: str) 
     else:
         parts.append("<p>It has no settings to choose.</p>")
     rows_text = "every complete Training row"
+    if "training_units" in data:
+        rows_text = (f"the {number_text(int(data['training_units']))} Training Units with "
+                     "every number Predictor present")
     if data["sample"] is not None:
         sample = _sample_of(data["sample"])
         rows_text = f"a stated sample of the complete Training rows, {sample_size_text(sample)}"
@@ -148,7 +151,9 @@ def _card_fit_html(data: dict[str, object], links: report.ReportLinks, *,
     parts = []
     if "importances" in data:
         parts.append(_card_importances_html(data, links))
-    if "formula" in data and compact:
+    if "baseline" in data:
+        parts.append(_cox_formula_html(data, links))
+    elif "formula" in data and compact:
         parts.append("<p>The linked Model card gives the formula, each coefficient and "
                      "its available interval.</p>")
     elif "formula" in data:
@@ -245,6 +250,35 @@ def _card_formula_html(data: dict[str, object], links: report.ReportLinks) -> st
             f"<code>{page.escaped_text(str(data['formula']))}</code>. "
             f"{' '.join(sentences)}</p>"
             f'<div class="table-scroll">{shown}</div>')
+
+
+def _cox_formula_html(data: dict[str, object], links: report.ReportLinks) -> str:
+    """cox's formula, which gives a Unit's log hazard ratio, how to work its share without
+    the event from it, each category's first level, every coefficient with its interval and
+    centre, and the baseline's share without the event at each horizon."""
+    level = intervals.level_text(float(data["level"]))
+    bracket = ("A term in brackets, such as [region = south], is 1 on that level's rows and 0 "
+               "on the rest; each category's first level has no term")
+    first_levels = [f"{column} = {level_name}"
+                    for column, level_name in data["first_levels"].items()]
+    if first_levels:
+        bracket += f": {joined_as_list(first_levels)}"
+    sentences = [
+        "The formula gives a Unit's log hazard ratio: how its risk of the event compares with "
+        "that of a Unit at every term's Training mean (its centre), on a log scale. Its share "
+        "without the event at a horizon is the baseline's share there raised to e to the "
+        "power of the log hazard ratio.", f"{bracket}."]
+    table = pd.DataFrame(data["coefficients"]).rename(columns={
+        "interval_low": f"{level} interval low", "interval_high": f"{level} interval high"})
+    table["term"] = terms_text_of(table["term"])
+    baseline = pd.DataFrame(data["baseline"]).rename(columns={
+        "horizon": "horizon (days)", "share": "baseline's share without the event"})
+    return (f"<p>Its formula, which rebuilds each prediction by hand: "
+            f"<code>{page.escaped_text(str(data['formula']))}</code>. "
+            f"{page.escaped_text(' '.join(sentences))} {_guide_links(('cox',), links)}</p>"
+            f'<div class="table-scroll">{page.data_table(table)}</div>'
+            f"<p>The baseline's share without the event at each horizon:</p>"
+            f"{page.data_table(baseline)}")
 
 
 def _card_importances_html(data: dict[str, object], links: report.ReportLinks) -> str:

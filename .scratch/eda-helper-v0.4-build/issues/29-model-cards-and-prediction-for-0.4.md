@@ -28,3 +28,45 @@ D39 Q18; D40 Q21; D41 Q24.
 
 ## Comments
 
+
+- Tests phase: `tests/toolbox/test_predictions_time_text_place.py` (new) tests the seam
+  `run.model(target, model, predictors)` -> `predictions.FittedModel` (`.card`, `str()`,
+  `.predict(path)`) on three short explore walks. cox: saved and loaded with a card (JSON copy
+  in the packet, `sha256`, Predictors in order, `coefficients` each with `interval_low/high`
+  and `centre`, `formula`, `first_levels`, `baseline` = `[{"horizon", "share"}]` at 30/90/365),
+  a prediction table with `share_without_event_<days>_days`, equal to the card worked by hand
+  and, on the Validation rows, to the run's `horizon-calibration` means; a blank share with a
+  reason for a missing Predictor; an unreadable file fitted again predicting the same; and
+  `predict`'s docstring naming the columns. All fail now: no cox model is saved. Text: a
+  shallow tree with bag of words and named TF-IDF replays the Validation rows (fails: "Unknown
+  fitted feature 'TF-IDF'" in `pointwise_feature_columns`; Logit's fit is left out on this
+  data). Location: OLS with every location feature replays exactly (already passes).
+  Outside Files the builder will likely need: saving cox and its card in
+  `steps_explore_models.py`, what cox keeps in `suite_models.TimeToEventFit`, the Report's
+  cards part (`report_explore_cards.py`) and the now-stale expectation
+  `test_steps_explore_time_to_event.py::test_the_report_s_model_cards_part_points_to_the_scores_and_not_to_no_model`;
+  and the new file's CI shard time (`tools/ci_shards.py measure-log`).
+- Implement phase: TF-IDF now replays on new rows: `model_cards.tfidf_fits_of` fits each
+  TF-IDF feature again on the card's Clean dataset's Training rows (seeded, so the same
+  components), once per `predict`, and `_prepared_chunk` scores each chunk with it;
+  `tfidf_scores_of` now takes the columns, not a `RoteInputs` (its caller in
+  `steps_explore_features.py` updated). `predict`'s docstring names
+  `share_without_event_<days>_days`. Text, location and the docstring test pass. The other
+  9 cox tests stay failing: saving cox needs edits outside Files (`suite_models.py` to keep
+  cox's coefficients, intervals, term spec with centres and kept/pooled levels, and baseline
+  shares, and to make a saveable fit; `steps_explore_models.py` to emit its card and
+  `ModelToWrite`; `report_explore_cards.py` to show the cox card; the stale expectation in
+  `test_steps_explore_time_to_event.py`), left for the maintainer.
+- Fix phase: wrapped the tests file's one long line (ruff E501); measured the new file's CI
+  shard time into `tests/file_seconds.json` (outside Files, routine; measured while the 9 cox
+  tests still fail at `run.model`, so measure again once cox is saved). The 9 cox failures
+  ("no saved models for signup_date to churn_date") are blocked on the outside-Files edits the
+  implement phase listed (`suite_models.py`, `steps_explore_models.py`,
+  `report_explore_cards.py`, the stale expectation in `test_steps_explore_time_to_event.py`).
+- Review fixes: fixed the Repeated Switch and the names-keyed fit lookup. `model_cards.replay_fits_of(card, run_folder, recipes)` (was `tfidf_fits_of`) pairs each recipe with its refitted TF-IDF fit or `None` and opens the Clean dataset only when a TF-IDF feature needs it; `_Replay.features` holds those pairs, so `_replay_of` has no guard and `_prepared_chunk` no kind switch: `pointwise_feature_columns` takes the optional `fit` and sends TF-IDF and bag of words to one `_word_columns`.
+- Declined: Standards 1 (docstring names cox's columns before cox saves): the docstring is the ticket's target and its test is the tests phase's; the ticket stays open and is not merged until cox saves, so the docstring never ships untrue.
+- Declined: Standards 2 / Spec (stale shard time): a 59.6 s estimate balances the shards better than none; it is to be measured again when cox saves, as noted above.
+- Answered: Standards 3 / Spec (a) (ticket not done, cox card and table, no reader report): agreed, the ticket is open and blocked on the outside-Files cox save listed above; the beginner reader runs once cox's wording exists.
+- Declined: Standards Duplicated Code (`tfidf_fits_of` vs `_tfidf_columns`): both already share `tfidf_fit_of`; they differ only in where the design context comes from (the card vs the run's rows).
+- Declined: the test-file smells (helper names, private `_folder`/`_fit` reaches, repeated Validation rows): the file is the tests phase's, and no public accessor for a run's folder or a model's fit exists to reach through instead.
+- Wording: the [beginner reader report](../reports/29-beginner-reader.md) (its absolute worktree paths written repo-relative, since no tracked file holds a user path). Fixed in `predict`'s docstring: the horizons are fixed, not the run's (stop 3); a share is from 0 to 1 (5); it is counted that many days after each Unit's start, not after today (2); "never rises" for "can only fall". Left for the user: cox's columns documented before cox saves, and the refusal's re-run advice (1, the merge gate); whether a time-to-event table carries `uncertain_because` or any interval (4); which date columns the new Raw file needs (7); how to name a time-to-event Target in `run.model` (8, `run.py`); cox's card in the `card` docstring and `__str__`'s link line (9); the proportional-hazards caveat on the share and `cox.md`'s "at any moment".

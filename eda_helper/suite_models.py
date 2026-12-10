@@ -338,7 +338,8 @@ class FittedModel:
     sample: Sample | None
     rows_used: int
     estimator: (StreamedFit | np.ndarray | MultinomialResults | OrderedResults
-                | BaseEstimator | _ShallowTree | _LogOls | _HuberFit | _KernelSvm | FittedModel)
+                | BaseEstimator | _ShallowTree | _LogOls | _HuberFit | _KernelSvm | CoxModel
+                | FittedModel)
     coefficients: pd.DataFrame | None = None
     tree: pd.DataFrame | None = None
     split_pairs: list[tuple[str, str]] = field(default_factory=list)
@@ -2801,16 +2802,74 @@ HORIZON_CALIBRATION_COLUMNS = ("model", "horizon", "predicted", "observed", "low
 
 
 @dataclass(frozen=True, kw_only=True)
+class CoxTerms:
+    """The terms cox reads from its Predictors `names`, fixed on the Training rows: a number
+    as it is, NaN where missing; a category's levels after its first (`first_levels`), a
+    missing value its own level (MISSING_LEVEL), each level outside `kept` read as
+    `pooled_as`, the name the levels `pooled` on Training share, as the other models pool
+    them. `terms` are (Predictor, level) pairs, the level "" for a number, and `centres` each
+    term's Training mean, which it is centred on, so a Unit's risk is read against the mean
+    Training Unit's."""
+
+    names: list[str]
+    kept: dict[str, list[str]]
+    pooled: dict[str, list[str]]
+    pooled_as: dict[str, str]
+    first_levels: dict[str, str]
+    terms: list[tuple[str, str]]
+    centres: np.ndarray
+
+    def levels_of(self, name: str, column: pd.Series) -> np.ndarray:
+        """The category `name`'s level of each row of `column`, as its terms read it."""
+        levels = column.astype("object").where(column.notna(), MISSING_LEVEL).astype(str)
+        return levels.where(levels.isin(self.kept[name]), self.pooled_as[name]).to_numpy()
+
+    def design_of(self, columns: Mapping[str, pd.Series]) -> np.ndarray:
+        """Each row's centred terms, one column per term, from `columns`."""
+        read = {name: (self.levels_of(name, columns[name]) if name in self.kept else
+                       pd.to_numeric(columns[name], errors="coerce").to_numpy(dtype=float))
+                for name in self.names}
+        rows = len(columns[self.names[0]]) if self.names else 0
+        terms = [(read[name] == level).astype(float) if level else read[name]
+                 for name, level in self.terms]
+        design = np.column_stack(terms) if terms else np.zeros((rows, 0))
+        return design - self.centres
+
+
+@dataclass(frozen=True, kw_only=True)
+class CoxModel:
+    """What a cox fit predicts from: its `terms`, each term's log hazard ratio
+    (`coefficients`), and `baseline`, the share without the event at each of `HORIZON_DAYS`
+    of a Unit at every term's centre."""
+
+    terms: CoxTerms
+    coefficients: np.ndarray
+    baseline: dict[int, float]
+
+    def risk_of(self, design: np.ndarray) -> np.ndarray:
+        """Each row's risk, its log hazard ratio against the mean Training Unit."""
+        return design @ self.coefficients
+
+    def shares_of(self, risk: np.ndarray) -> dict[int, np.ndarray]:
+        """Each row's share without the event at each horizon: the baseline's share raised
+        to e to the power of its risk."""
+        return {day: share ** np.exp(risk) for day, share in self.baseline.items()}
+
+
+@dataclass(frozen=True, kw_only=True)
 class TimeToEventFit:
     """One model of a time-to-event Target, fitted on the Training rows: its `name` ("cox
     (full)"), its `row` and its list's name, `set_name`; `risk`, each table row's risk, higher
-    for an event sooner (the same for every row for the baseline); and `shares`, each table
-    row's predicted share without the event at each of `HORIZON_DAYS`."""
+    for an event sooner (the same for every row for the baseline); `shares`, each table row's
+    predicted share without the event at each of `HORIZON_DAYS`; and `saved`, cox's fit as
+    the run saves it and its Model card reads it (`CoxModel` its estimator, `coefficients`
+    each term's with its interval), None for the baseline."""
     name: str
     row: str
     set_name: str
     risk: np.ndarray
     shares: dict[int, np.ndarray]
+    saved: FittedModel | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -2837,16 +2896,17 @@ def complete_follow_up_of(durations: Durations, columns: Mapping[str, pd.Series]
 
 def time_to_event_fits_of(durations: Durations, columns: Mapping[str, pd.Series],
                           predictor_sets: dict[str, list[str]], types: Mapping[str, str],
-                          training: np.ndarray, *, cox: bool = True
+                          training: np.ndarray, *, level: float, cox: bool = True
                           ) -> tuple[list[TimeToEventFit], list[str]]:
     """A time-to-event Target's models on each list of `predictor_sets`, fitted on the
     Training Units of `durations` (`training`, a mask over the Units it kept), with the
     warnings for the person their fits gave: the baseline, Kaplan-Meier over every Training
     Unit, which gives each Unit the same risk and share; and, where `cox`, the Cox
     proportional hazards model (statsmodels `PHReg`, Breslow's ties) of the list's terms
-    (`_time_to_event_terms_of`), each Unit's risk its terms times the hazard's coefficients
-    and its share at a horizon the Training baseline's share raised to its hazard ratio. A
-    cox fit that fails is left out with a warning, never switched for another model."""
+    (`CoxTerms`), each Unit's risk its terms times the hazard's coefficients, each with its
+    interval at confidence `level`, and its share at a horizon the Training baseline's share
+    raised to e to the power of its risk. A cox fit that fails is left out with a warning,
+    never switched for another model."""
     training_units = durations.at(training)
     (curve,) = kaplan_meier_of(training_units)
     rows = len(next(iter(columns.values())))
@@ -2858,45 +2918,53 @@ def time_to_event_fits_of(durations: Durations, columns: Mapping[str, pd.Series]
             shares={day: np.full(rows, share) for day, (share, _, _) in
                     curve.at_horizons.items()}))
         if cox:
-            terms = _time_to_event_terms_of(columns, names, types, training_units.rows)
-            fit, cox_warnings = _cox_fit_of(training_units, terms, set_name)
+            terms = _cox_terms_of(columns, names, types, training_units.rows)
+            fit, cox_warnings = _cox_fit_of(training_units, terms, columns, set_name, level)
             if fit is not None:
                 fits.append(fit)
             warned += cox_warnings
     return fits, warned
 
 
-def _time_to_event_terms_of(columns: Mapping[str, pd.Series], names: list[str],
-                            types: Mapping[str, str], training_rows: np.ndarray) -> np.ndarray:
-    """Each table row's terms of the Predictors `names`: a number as it is, NaN where missing;
-    a category's levels after its first, a missing value its own level and the levels
-    `_kept_codes_of` leaves out on the Training rows `training_rows` pooled into one, as the
-    other models pool them. Each term is centred on its Training mean, so a Unit's risk is
-    read against the mean Training Unit's."""
-    terms = []
+def _cox_terms_of(columns: Mapping[str, pd.Series], names: list[str],
+                  types: Mapping[str, str], training_rows: np.ndarray) -> CoxTerms:
+    """The terms of the Predictors `names` (`CoxTerms`), their levels kept by
+    `_kept_codes_of` and their centres read on the Training rows `training_rows`."""
+    kept, pooled, pooled_as, first_levels, terms, values = {}, {}, {}, {}, [], []
     for name in names:
         column = columns[name]
         if types[name] not in CHANCE_TYPES:
-            terms.append(pd.to_numeric(column, errors="coerce").to_numpy(dtype=float))
+            terms.append((name, ""))
+            values.append(pd.to_numeric(column, errors="coerce").to_numpy(dtype=float))
             continue
         levels = column.astype("object").where(column.notna(), MISSING_LEVEL).astype(str)
         codes, level_names = pd.factorize(levels)
         counts = np.bincount(codes[training_rows], minlength=len(level_names))
-        kept = [level_names[code] for code in _kept_codes_of(
+        kept[name] = [level_names[code] for code in _kept_codes_of(
             counts, list(level_names), False, np.arange(len(level_names)), keep_missing=False)]
-        levels = levels.where(levels.isin(kept), _pooled_level_name(kept)).to_numpy()
-        terms += [(levels == level).astype(float)
-                  for level in sorted(set(levels[training_rows]))[1:]]
+        pooled[name] = [str(level) for level, count in zip(level_names, counts, strict=True)
+                        if count and level not in kept[name]]
+        pooled_as[name] = _pooled_level_name(kept[name])
+        read = levels.where(levels.isin(kept[name]), pooled_as[name]).to_numpy()
+        first, *others = sorted(set(read[training_rows]))
+        first_levels[name] = first
+        for level in others:
+            terms.append((name, level))
+            values.append((read == level).astype(float))
     rows = len(next(iter(columns.values())))
-    design = np.column_stack(terms) if terms else np.zeros((rows, 0))
-    return design - np.nanmean(design[training_rows], axis=0)
+    design = np.column_stack(values) if values else np.zeros((rows, 0))
+    return CoxTerms(names=list(names), kept=kept, pooled=pooled, pooled_as=pooled_as,
+                    first_levels=first_levels, terms=terms,
+                    centres=np.nanmean(design[training_rows], axis=0))
 
 
-def _cox_fit_of(training_units: Durations, design: np.ndarray,
-                set_name: str) -> tuple[TimeToEventFit | None, list[str]]:
-    """cox on the list `set_name`'s terms `design` (one row per table row), fitted on the
-    Training Units `training_units`, with the warnings for the person its fit gave."""
+def _cox_fit_of(training_units: Durations, terms: CoxTerms, columns: Mapping[str, pd.Series],
+                set_name: str, level: float) -> tuple[TimeToEventFit | None, list[str]]:
+    """cox on the list `set_name`'s `terms` of `columns`, fitted on the Training Units
+    `training_units`, its coefficients' intervals at confidence `level`, with the warnings
+    for the person its fit gave."""
     name = model_name_of("cox", set_name)
+    design = terms.design_of(columns)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         try:
@@ -2906,14 +2974,26 @@ def _cox_fit_of(training_units: Durations, design: np.ndarray,
                            ).fit(maxiter=COX_ITERATIONS)
         except (np.linalg.LinAlgError, ValueError) as failure:
             return None, [_failed_fit_sentence(model_row("cox"), set_name, f"{failure}.")]
-    risk = design @ np.asarray(result.params, dtype=float)
     days, hazard, _ = result.baseline_cumulative_hazard[0]
-    shares = {}
+    baseline = {}
     for day in HORIZON_DAYS:
         before = np.searchsorted(days, day, side="right")
-        baseline = hazard[before - 1] if before else 0.0
-        shares[day] = np.exp(-baseline * np.exp(risk))
-    return (TimeToEventFit(name=name, row="cox", set_name=set_name, risk=risk, shares=shares),
+        baseline[day] = math.exp(-(hazard[before - 1] if before else 0.0))
+    model = CoxModel(terms=terms, coefficients=np.asarray(result.params, dtype=float),
+                     baseline=baseline)
+    intervals = np.asarray(result.conf_int(alpha=1 - level), dtype=float).reshape(-1, 2)
+    coefficients = pd.DataFrame({
+        "term": [f"{predictor}={level_name}" if level_name else predictor
+                 for predictor, level_name in terms.terms],
+        "coefficient": model.coefficients, "interval_low": intervals[:, 0],
+        "interval_high": intervals[:, 1], "centre": terms.centres})
+    saved = FittedModel(name=name, row="cox", predictor_set=set_name,
+                        predictors=list(terms.names), sample=None,
+                        rows_used=len(training_units.rows), estimator=model,
+                        coefficients=coefficients)
+    risk = model.risk_of(design)
+    return (TimeToEventFit(name=name, row="cox", set_name=set_name, risk=risk,
+                           shares=model.shares_of(risk), saved=saved),
             _library_warnings_of(caught, "cox", set_name))
 
 

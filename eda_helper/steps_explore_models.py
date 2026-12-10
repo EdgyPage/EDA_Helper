@@ -37,7 +37,7 @@ from .interactions import saved_interaction_of
 from .lineage import decision_in, lineage_of, read_lineage, standing_ids_under, stands
 from .missing_data import FILL_PROPOSAL_PREFIX, fill_costs_of, fill_proposal_of, filled_n_text
 from .model_cards import (
-    FittedWith, conformal_of, decisions_of, design_record_of, feature_recipes_of,
+    FittedWith, conformal_of, cox_card_of, decisions_of, design_record_of, feature_recipes_of,
     fitted_on_list, model_card_of, replay_rote_feature, with_interaction_columns,
 )
 from .records import (
@@ -303,7 +303,7 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
     every Training Unit, the baseline, and cox, unless the Run file's `suite.only` (`chosen`)
     leaves it out, fitted on the Training Units and scored on the Validation Units by
     Harrell's C and by their calibration at each horizon, with the leaderboard reading C.
-    One row per Unit is followed, its first, where the profile names a Unit key, and only
+    Each cox fit is saved with its Model card (`_cox_cards_of`). One row per Unit is followed, its first, where the profile names a Unit key, and only
     the Units with every number Predictor present, so every model reads the same Units."""
     target = str(profile["target"])
     level = intervals.confidence_of(inputs.run_file)
@@ -320,7 +320,7 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
                                                    profile["types"]))
     training = labels[positions][durations.rows] == TRAINING
     fits, warned = time_to_event_fits_of(durations, columns, sets, profile["types"], training,
-                                         cox=chosen is None or "cox" in chosen)
+                                         level=level, cox=chosen is None or "cox" in chosen)
     units = (np.asarray(columns[unit]) if unit else np.arange(len(positions)))
     scores = time_to_event_scores_of(fits, durations.at(~training), units, level=level,
                                      seed=SEED)
@@ -333,7 +333,24 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
             artifact_id_of("table:model-warnings", target),
             f"Warnings from fitting {target}'s models", pd.DataFrame({"warning": warned}),
             "Each fit refused or warned about, with what to do instead."))
+    saved = [fit.saved for fit in fits if fit.saved is not None]
+    result.artifacts.extend(_cox_cards_of(inputs, profile, saved, level, chosen, entries))
+    result.study_items.extend(ModelToWrite(target=target, fit=fit) for fit in saved)
     return result
+
+
+def _cox_cards_of(inputs: StepInputs, profile: dict[str, object], saved: list[FittedModel],
+                  level: float, chosen: list[str] | None,
+                  entries: list[LineageEntry]) -> list[ArtifactData]:
+    """The Model card of each cox fit `saved` (`model_cards.cox_card_of`), each Predictor
+    with its Lineage and transform."""
+    lineage = [*read_lineage(inputs.study_folder / str(profile["dataset"]))[0], *entries]
+    return [cox_card_of(
+        fit, target=str(profile["target"]), dataset=str(profile["dataset"]), seed=SEED,
+        level=level, chosen_by_only=chosen is not None and fit.row in chosen,
+        lineage={name: [entry.reason for entry in lineage_of(lineage, name)]
+                 for name in fit.predictors},
+        transforms=profile["transform_changes"]) for fit in saved]
 
 
 def _time_to_event_artifacts_of(target: str, scores: TimeToEventScores,
