@@ -1238,15 +1238,23 @@ def fit_quantile_p90(rows: ModelRows, set_name: str) -> FittedModel:
 
 
 def _quantile_model(row: str, quantile: float, rows: ModelRows, set_name: str) -> FittedModel:
-    """Quantile regression of a number Target at `quantile`, on the stated sample."""
+    """Quantile regression of a number Target at `quantile`, on the stated sample. A generated
+    term that repeats the others is left out of the fit, with a coefficient of 0: on a design
+    short of full rank the solver's steps wander and can reach its iteration limit."""
     predictors = rows.predictor_sets[set_name]
     positions = _sample_positions_of(rows, rows.quantile_sample)
-    results = QuantReg(rows.values[positions], _design_of(rows, predictors, positions)).fit(
-        q=quantile)
-    coefficients = _statsmodels_table(results, _terms_of(rows, predictors), rows.level)
+    design, kept_terms, _, aliased = _independent_sample_design(
+        rows, predictors, positions, constant=True)
+    results = QuantReg(rows.values[positions], design).fit(q=quantile)
+    coefficients = _statsmodels_table(results, kept_terms, rows.level)
+    if aliased:
+        coefficients = (coefficients.set_index("term").reindex(_terms_of(rows, predictors))
+                        .reset_index().fillna({"class": "", "coefficient": 0.0})
+                        [coefficients.columns])
     # The model keeps only its coefficients table; the fit's results, which hold the sample's
     # rows of every Predictor, are let go, since a prediction reads only the coefficients.
-    return quantile_model_of(row, rows, set_name, coefficients)
+    return replace(quantile_model_of(row, rows, set_name, coefficients),
+                   aliased_terms=aliased)
 
 
 def _quantile_sample_of(sample: Sample, target_type: str) -> Sample:

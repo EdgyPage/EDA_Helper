@@ -14,7 +14,8 @@ Its own sections, between the shell's Summary and its Lineage:
   - *Distributions*, shown whole rather than as one average: each measure's
     quantiles, each category's rows at each level (drawn), each measure's distribution fits
     as read and after its transform, the box plots' five numbers per level, and the weekly
-    control charts (drawn), with a sentence for each week outside its limits.
+    control charts (drawn), with a sentence for each week outside its limits, and each
+    `capability:` measure's capability beside its chart (`table:capability-...`).
   - *Predictors ranked by effect size*: the effect sizes (drawn), the ranking tables, and each
     Predictor opening to its claim: its tests, the assumptions checked and its interval; then
     the tests the Run file names.
@@ -111,11 +112,10 @@ PARTS = (("read", "What explore read"), ("distributions", "Distributions"),
          ("confirmation", "The Confirmation part"))
 # The parts a Target's section shows only where its body holds something, each after the
 # part it follows. The search's path follows the model cards, where the search ran. The parts
-# it gains in 0.4 have no body until their section modules fill them: process capability
-# after the distributions, time to event after the associations, text and locations after
-# the models.
-LATER_PARTS = {"distributions": (("capability", "Process capability"),),
-               "associations": (("time_to_event", "Time to event"),),
+# it gains in 0.4 have no body until their section modules fill them: time to event after
+# the associations, text and locations after the models. Process capability is drawn inside
+# the distributions, beside each control chart.
+LATER_PARTS = {"associations": (("time_to_event", "Time to event"),),
                "models": (("text", "Text"), ("locations", "Locations")),
                "cards": (("search", "The search's path"),)}
 # The Report's own CSS, after the shell's and the graphs'.

@@ -266,3 +266,84 @@ good_answer = """
 "split.unit_key" = "order_id"
 "split.date_column" = "order_date"
 "split.method" = "auto"
+
+# Ticket 42 wrote the tasks below, on costs, what-ifs and feature requests, before the file was
+# tuned.
+
+[[task]]
+id = "T0209"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+In my explore run, missing a late order costs us 400 dollars, and treating an on-time order as
+late costs 25 dollars. Put those costs in the Run file.
+"""
+start_workflow = "explore"
+start_sections = """{"objective": {"question": "What goes with late orders?",
+  "targets": [{"target": "late", "predictors": ["site", "distance_km"], "notes": ""}],
+  "hypotheses": [], "confidence": 0.95, "costs": {}, "notes": ""}}"""
+good_answer = """
+```json
+{
+  "objective": {"question": "What goes with late orders?",
+    "targets": [{"target": "late", "predictors": ["site", "distance_km"], "notes": ""}],
+    "hypotheses": [], "confidence": 0.95,
+    "costs": {"late": {"yes": {"no": 400}, "no": {"yes": 25}}, "units": "dollars"},
+    "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"objective.costs.late.yes.no" = 400
+"objective.costs.late.no.yes" = 25
+"objective.costs.units" = "dollars"
+
+[[task]]
+id = "T0210"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+For my explore run, add the days between order_date and ship_date as a Predictor, and flag the
+holidays listed in holidays.csv.
+"""
+start_workflow = "explore"
+good_answer = """
+```json
+{
+  "columns": {"grouping_columns": [], "period_columns": [], "kinds": [],
+    "features": {"date_pairs": [["order_date", "ship_date"]], "holidays": "holidays.csv"},
+    "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"columns.features.date_pairs" = [["order_date", "ship_date"]]
+"columns.features.holidays" = "holidays.csv"
+
+[[task]]
+id = "T0211"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+In my effects run, what would happen if every site had a staffing level of 12? And what if
+the discount were 0.1 everywhere? Ask the Run file for both.
+"""
+start_workflow = "effects"
+good_answer = """
+```json
+{
+  "effects": {"outcome_time_column": null, "follow_up_days": null, "keyless_lag_days": 0,
+    "search_time_limit_minutes": 10,
+    "what_if": [{"node": "staffing", "value": 12}, {"node": "discount", "value": 0.1}],
+    "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"effects.what_if.0.node" = "staffing"
+"effects.what_if.0.value" = 12
+"effects.what_if.1.node" = "discount"
+"effects.what_if.1.value" = 0.1

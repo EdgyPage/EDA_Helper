@@ -374,7 +374,9 @@ def _search_path_html(links: report.ReportLinks, target: str) -> str:
 def _stage_as_shown(rows: pd.DataFrame) -> pd.DataFrame:
     """One stage's trials as its table shows them, each stand-in's choice marked "(frozen)"."""
     options = rows["option"].astype(str)
-    options = options.where(~rows["chosen"].astype(bool), options + " (frozen)")
+    # A stage's table holds one row a trial, a count the search's budget bounds.
+    frozen = options.str.cat(others=[" (frozen)"] * len(options))
+    options = options.where(~rows["chosen"].astype(bool), frozen)
     return pd.DataFrame({"stand-in model": rows["stand_in"].to_numpy(),
                          "option": options.to_numpy(),
                          "Validation score": rows["validation_score"].to_numpy(),

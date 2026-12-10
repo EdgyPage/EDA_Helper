@@ -81,6 +81,8 @@ each name checked against the suite's tables:
 - a model's name, such as `naive_bayes`, fitted for every Target whose type it reads;
 - a run rule, such as `western_electric_2`, read on every control chart;
 - `control_chart:<column>`, a control chart of that Predictor;
+- `capability:<column>:<LSL>:<USL>[:<target>]`, the capability of the Target or a Predictor
+  against its spec limits, read beside its control chart;
 - `one_proportion:<Target>:<share>` or `one_variance:<Target>:<standard deviation>`, a
   Target against a standard value;
 - `two_way_anova:<first>:<second>`, or with `:interaction` after them, the two-way ANOVA of
