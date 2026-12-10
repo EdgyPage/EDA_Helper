@@ -77,6 +77,24 @@ def confirmation(inputs: StepInputs) -> StepResult:
 # --- Confirmation -----------------------------------------------------------------------------
 
 
+def _segment_parts_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
+                      held_out: ModelRows
+                      ) -> tuple[list[str], dict[str, str], tuple[_PartRows, _PartRows]]:
+    """What the Segments step found its Segments with, read again for the Confirmation part:
+    the grouping columns, each view's discovery model, and the Validation and Confirmation
+    parts' rows."""
+    segment_profile = artifact_of(inputs.earlier["segments_and_leads"],
+                                  artifact_id_of(SEGMENTS_PROFILE, rows.target)).data
+    grouping = segment_profile["grouping"]
+    period_columns = segment_profile.get("period_columns", {})
+    unusual_rows = _unusual_row_numbers(inputs, profile)
+    parts = (_part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping,
+                           period_columns, unusual_rows=unusual_rows),
+             _part_rows_of(inputs.study_folder, profile, held_out, CONFIRMATION, grouping,
+                           period_columns, unusual_rows=unusual_rows))
+    return grouping, segment_profile.get("discovery_models", {}), parts
+
+
 def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     """The chosen models scored once on the Confirmation part, the decision from the stated
     costs checked there, the found and worst-looking Segments scored there again, and, with
@@ -95,15 +113,7 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
                                           unavailable=unavailable)
     result.artifacts.extend(_search_gain_artifacts(held_out, scores, boards))
     met = [{"chosen_fits": len(scored), "K": max(1, len(rows.classes))}]
-    segment_profile = artifact_of(earlier, artifact_id_of(SEGMENTS_PROFILE, target)).data
-    grouping = segment_profile["grouping"]
-    period_columns = segment_profile.get("period_columns", {})
-    discovery_models = segment_profile.get("discovery_models", {})
-    unusual_rows = _unusual_row_numbers(inputs, profile)
-    parts = (_part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping,
-                           period_columns, unusual_rows=unusual_rows),
-             _part_rows_of(inputs.study_folder, profile, held_out, CONFIRMATION, grouping,
-                           period_columns, unusual_rows=unusual_rows))
+    grouping, discovery_models, parts = _segment_parts_of(inputs, profile, rows, held_out)
     validation_scores = artifact_of(inputs.earlier["models"],
                                      artifact_id_of("table:model-scores", target)).data
     later_views = {view.label: view for view in _later_views_of(rows, scores)}
