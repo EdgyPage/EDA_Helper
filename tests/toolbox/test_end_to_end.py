@@ -16,7 +16,8 @@
 Each Report passes every check of `report_checks.py` (every Citation and every other packet
 link opening its file among them), and lists each step's run time and memory peak. Each
 finished run rebuilds the same Report from its checkpoints. A second effects run also resumes
-inside a step, and a third takes a Dashboard edit.
+inside a step, a second explore run resumes after stopping in the middle of its guided search,
+and a third effects run takes a Dashboard edit.
 
 The example Study's Periods are never kept by the timeline's test (its blocks of neighbouring
 weeks are long), so periods proposes no Period column and writes no Derived set on it.
@@ -45,7 +46,7 @@ import pytest
 import eda_helper as eh
 import eda_helper.run as runner
 import report_checks
-from eda_helper import intervals, run_file, workflows
+from eda_helper import intervals, run_file, search, workflows
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
 from eda_helper.records import StepInputs, StepResult
 from eda_helper.run import RECORD_FILE, Run
@@ -452,14 +453,20 @@ ESTIMATE_SENTENCE = re.compile(
 ESTIMATE_TABLE = re.compile(
     r'<div class="artifact-table numbers"><p><b>table:run-plan-estimate</b>.*?</div></div>',
     re.DOTALL)
+# The Search plan's allowance and the fits it plans, read at the seconds per operation of the
+# Study's latest finished run of the Workflow.
+SEARCH_ALLOWANCE = re.compile(
+    r"At the seconds per operation of this Workflow&#x27;s latest finished run in the Study, "
+    r"it allows about [^<]*? model fits\.")
 
 
 def comparable_text_of(done: Ran) -> str:
     """The Report's text with what differs from run to run taken out: the run's own name and
-    folder, its Run summary, whose times differ every run, and the Run plan's time estimate,
-    which differs with the runs the Study held before it."""
+    folder, its Run summary, whose times differ every run, and the Run plan's time estimate
+    and the Search plan's allowance, which differ with the runs the Study held before it."""
     text = done.text.replace(done.folder.name, "<run>")
     text = ESTIMATE_SENTENCE.sub("<estimate>", text)
+    text = SEARCH_ALLOWANCE.sub("<allowance>", text)
     text = ESTIMATE_TABLE.sub("<estimate table>", text)
     return re.sub(r'<section id="run-times-and-versions">.*?</section>', "", text,
                   flags=re.DOTALL)
@@ -489,6 +496,56 @@ def test_a_run_stopped_inside_a_step_carries_on_and_writes_the_same_report(
     resumed = go_to_the_end(run, "effects")
     assert "late: done before, kept from its Checkpoint." in resumed.printed[0]
     assert comparable_text_of(resumed) == comparable_text_of(estimated)
+
+
+STAGE_FITS_BEFORE_THE_STOP = 2
+
+
+@contextlib.contextmanager
+def stopped_mid_search(fits: int) -> Iterator[None]:
+    """The guided search stopping after `fits` of its stage fits, as a person's interrupt
+    stops it, for as long as the block runs."""
+    real = search.run_search
+
+    def stopping(*args: object, fit_stage: Callable[..., object], **kwargs: object) -> object:
+        fitted = 0
+
+        def fit_then_stop(*fit_args: object) -> object:
+            nonlocal fitted
+            if fitted == fits:
+                raise Stopped(f"stopped mid-search after {fits} stage fits")
+            fitted += 1
+            return fit_stage(*fit_args)
+        return real(*args, fit_stage=fit_then_stop, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(search, "run_search", stopping)
+        yield
+
+
+def explore_answered_as(study: Study, explored: Ran) -> Run:
+    """A new explore run of the orders holding `explored`'s Decisions from the start."""
+    run = new_run(study, "explore", "orders")
+    edit_run_file(run, explore_the_orders)
+    answered = run_file.read_run_file(explored.folder / "run.json")["decisions"]
+    edit_run_file(run, lambda content: content.update(decisions=answered))
+    return run
+
+
+def test_explore_stopped_mid_search_carries_on_and_writes_the_same_report(
+        study: Study, explored: Ran) -> None:
+    # Compared with a run never stopped that starts the same way, its Decisions given before
+    # its first go: the first explore run answered them at its stops.
+    with fewer_resamples():
+        never_stopped = go_to_the_end(explore_answered_as(study, explored), "explore")
+        run = explore_answered_as(study, explored)
+        with (stopped_mid_search(STAGE_FITS_BEFORE_THE_STOP),
+              pytest.raises(Stopped, match="mid-search")):
+            printed_by(run.go)
+        assert not (run._folder / "report.html").is_file()
+        resumed = go_to_the_end(run, "explore")
+    assert "done before, kept from its Checkpoint." in resumed.printed[0]
+    assert comparable_text_of(resumed) == comparable_text_of(never_stopped)
 
 
 # --- A Dashboard edit -------------------------------------------------------------------------

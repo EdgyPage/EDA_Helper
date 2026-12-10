@@ -233,17 +233,81 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A method's stated cost at a run's sizes | `costs.method_cost_of` (12) |
 | A Workflow step's stated cost at a run's sizes | `costs.step_cost_of` (12) |
 | A method's big O as text | `costs.big_o_of` (12) |
+| Naming a Test ledger row within a shared Artifact | `suite_tests.ledger_id_of` (0.3's 05) |
+| A rote feature's defaults, leakage rules and guide entries | `features.FEATURE_CATALOG` (0.3's 07) |
+| Fitting and saving a rote feature's parameters | `features.fit_features` (0.3's 07) |
+| Replaying a fitted rote feature | `features.apply_feature` (0.3's 07) |
+| A category level's Training count at each row | `encodings.frequency_encoding_of` (0.3's 08) |
+| Whether a model tries target encoding at a given level count | `encodings.uses_target_encoding` (0.3's 08) |
+| A category level's Training Target mean at each row, outside that row's Unit | `encodings.target_encoding_of` (0.3's 08) |
+| Those means with their distinct outside Unit support and fallback use | `encodings.target_encoding_evidence_of` (0.3's 08) |
+| A decided category order as integer codes, or as an indicator at or above a threshold | `encodings.ordered_codes_of`, `encodings.threshold_indicator_of` (0.3's 08) |
+| The character count or the first characters of an identifier or text value | `encodings.identifier_length_of`, `encodings.identifier_prefix_of` (0.3's 08) |
+| A numeric value's Training group mean and deviation from it | `group_features.training_group_means_and_deviations` (0.3's 09) |
+| Placing boxes and connecting arcs in a diagram | `charts_findings._diagram_layout` (0.3's 10) |
+| Drawing one calibration panel and its curves | `charts_findings._calibration_panel` (0.3's 10) |
+| Fitting a Training balance variant, with grouped scoring for resampled fits | `augmentation.training_fit_of`, `augmentation.out_of_fold_repair_of` (0.3's 11) |
+| Checking the calibration of repaired chances (each curve by `suite_models.calibration_curve_of`, whole-Unit intervals by `intervals.unit_resampled_intervals_of`) | `augmentation.validation_calibration_of` (0.3's 11) |
+| Present values on the normal scale by rank, tied values taking their mean rank | `graph_data.normal_scores_of` (0.3's 12) |
+| Comparing a partial correlation with its own threshold, only when measured | `graph_data.PartialCorrelation.reaches_threshold`, `falls_below_threshold` (0.3's 12) |
+| Screening and ranking Training interaction candidates | `interactions.screen_of` (0.3's 13) |
+| Which rows match a fitted interaction rule | `interactions.rule_indicator_of` (0.3's 13) |
+| The mean and individual prediction lines when a number Predictor varies | `understanding.model_curve_of` (0.3's 14) |
+| Validation scores at increasing Training sizes and the paired last-step change | `understanding.learning_curve_of` (0.3's 14) |
+| Comparing an added numeric shape with its original model on matched Validation rows | `suite_models.feature_validation_of`, `suite_models.compare_feature_on_validation` (0.3's 15) |
+| Independent generated terms for an explanatory model | `streamed_fits.independent_generated_terms` (0.3's 15) |
+| Replaying a saved pointwise feature on row-aligned source columns | `model_cards.pointwise_feature_columns` (0.3's 15) |
+| The Guided search's stages and runner-up checks | `search.run_search` (0.3's 17) |
+| A Checkpoint for work inside a step | `checkpoints.write_nested_checkpoint`, `checkpoints.nested_result` (0.3's 17) |
+| Warnings for named Model library rows that are out | `run_file.out_model_warnings` (0.3's 18) |
+| How one set of rows differs from the rest, with medians and shares | `segments.row_group_contrasts_of` (0.3's 19) |
+| Predictor distributions compared with the reference part or year by PSI | `drift.psi_between_parts`, `drift.psi_between_years` (both through `drift._stability_table`) (0.3's 20) |
+| Fitting and scoring each adversarial comparison of Split parts | `drift.adversarial_validation_of` (0.3's 20) |
+| A fitted combination's values in input row order | `suite_transforms.training_combination_values_of` (0.3's 21) |
+| A category's level order from Training row counts | `suite_transforms.ranked_training_levels_of` (0.3's 21) |
+| A Validation gain and its paired interval over whole Units | `interactions._paired_gain_of` (0.3's 21) |
+| The draw count and cutoff resolution before testing interaction candidates | `interactions.validation_interaction_draws_of` (0.3's 21) |
+| The guided search's first-round model settings | `halving.candidates_of` (0.3's 23) |
+| Comparing model settings on successively larger Training samples | `halving.run_halving` (0.3's 23) |
+| Fingerprinting row positions or Unit codes | `checkpoints.rows_fingerprint` (0.3's 23) |
+| Reading and writing a Target's nested Models Checkpoints | `checkpoints.ModelsCheckpoints` (0.3's 23) |
+| A seeded row order whose prefixes give nested samples | `cache.nested_sample_positions` (0.3's 23) |
+| Which reduction variants a model can try | `reduction.reduction_choices` (0.3's 24) |
+| Fitting a Predictor reduction on given Training rows | `reduction.fit_reduction` (0.3's 24) |
+| Fitting supervised Predictor reductions in Training Unit folds | `reduction.reduction_folds_of` (0.3's 24) |
+| Calibrating number prediction intervals and class prediction sets on the Validation part | `conformal.calibrate_intervals`, `conformal.calibrate_sets` (0.3's 25) |
+| Fitting and replaying both Training quantile ends for a skewed Target | `conformal.quantile_ends_of`, `conformal.QuantileEnds.predict` (0.3's 25) |
+| Prediction coverage overall and by Segment on Confirmation | `conformal.coverage_by_segment` (0.3's 25) |
+| Choosing and assessing decisions from business costs | `error_costs.decisions_from_costs` (0.3's 26) |
+| Applying a saved Validation decision rule to Confirmation | `error_costs.decision_with_confirmation` (0.3's 26) |
+| The fills a search may try | `missing_data.fill_choices` (0.3's 29) |
+| Fitting and replaying one search fill | `missing_data.fitted_search_fill` (0.3's 29) |
+| Comparing search fills with dropping rows on paired Validation rows | `missing_data.compare_fill_choices` (0.3's 29) |
+| Whether a Target's models predict an interval or a set | `steps_explore_models._interval_kind` (0.3's 35) |
+| A `suite.budget`'s minutes, or the default's | `search.budget_minutes_of` (0.3's 36) |
+| A budget in words, with its hours from an hour up | `search.budget_text` (0.3's 36) |
+| A budget as the search spends it, operations or a first run's fits | `search.allowance_of` (0.3's 36) |
+| Splitting an allowance over stages by stated cost | `search.split_allowance` (0.3's 36) |
+| The past-budget warning | `search.past_budget_warning` (0.3's 36) |
+| Each search stage's options for a Target type | `search.stage_options_of` (0.3's 36) |
+| This run's seconds per operation from its lines so far | `run_summary.seconds_per_operation_of` (0.3's 36) |
+| The rate a plan spends its budget at, from the latest finished run | `run_plan._latest_step_rate` (0.3's 36) |
+| The Search plan Artifact | `run_plan.search_plan_artifact` (0.3's 36) |
+| What the search cost Artifact, and its warning read back | `run_summary.search_cost_artifact`, `run_summary.search_cost_warning` (0.3's 36) |
+| The units the Objective states its costs in | `steps_explore_models._cost_units_of` (0.3's 37) |
+| The Validation rows two runs' Splits share, None where they differ | `comparing.paired_rows_of` (0.3's 45) |
+| The models a paired difference compares: each run's chosen, then each shared name and Predictor list | `comparing.models_compared` (0.3's 45) |
+| Each error measure's paired difference between two runs, newer less earlier, on the same Unit resamples | `comparing.paired_differences_of` (0.3's 45) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.
 
-While the 0.2 build runs, a ticket that adds a recurring task doesn't edit this table, which
+While a build runs, a ticket that adds a recurring task doesn't edit this table, which
 several tickets would otherwise change at once: it writes the task's row, in this table's
 form, under "Rows for the one-function table" in its own Comments, beside the function it adds.
-The release check (0.2's build ticket 47) adds every such row here. Until then, a builder looking
-for a task's function reads this table and those Comments
-(`.scratch/eda-helper-v0.2-build/issues/`); "use the function a ticket's Comments name" is a
-finding too.
+The build's release check (0.2's 47, 0.3's 48) adds every such row here. Until then, a builder
+looking for a task's function reads this table and those Comments
+(`.scratch/<build>/issues/`); "use the function a ticket's Comments name" is a finding too.
 
 ### One way per recurring choice
 
