@@ -61,6 +61,11 @@ _RULE_TOLERANCE = 0.001
 # Keep reusable packed indicators within 16 MiB, even when the fit has many trees.
 _RULE_INDICATOR_CACHE_BYTES = 16 * 2**20
 
+# The fewest Units of a level whose Validation rows hold more than one Predictor value for its
+# slope's contrast to be read: a Unit-clustered interval needs that many clusters with a
+# slope of their own.
+SLOPE_CLUSTERS = 2
+
 _TABLE_COLUMNS = ["first", "second", "conditions", "fast_score", "sources", "weight", "rank"]
 _TEST_COLUMNS = ["rank", "first", "second", "conditions", "sources", "operation",
                  "name", "score", "training_n", "n", "units", "fitted_models", "resamples",
@@ -135,6 +140,16 @@ class SlopeContrast:
     difference: float
     interval: tuple[float, float]
     n: int
+
+
+
+@dataclass(frozen=True, kw_only=True)
+class _ValidationSlopes:
+    """A test's Validation slope contrast, None where it has none, and the sentence saying
+    why one is skipped for a thin level, "" where none is skipped so."""
+
+    contrast: SlopeContrast | None = None
+    skipped: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -725,34 +740,38 @@ def _fit_test_of(
         return replace(evidence, note="The fits need finite predictions and Validation losses.")
     gain, interval, p_value = _paired_gain_of(fit.gains, unit_codes, evidence.units,
                                              settings, weights)
-    note = f"{fit.note} {settings.draws.note}".strip()
     slopes = _validation_slopes_of(evidence, rows, predictors, validation, group,
-                                  settings.level)
+                                   settings.level)
+    note = " ".join(part for part in (fit.note, settings.draws.note, slopes.skipped) if part)
     return replace(evidence, gain=gain, interval=interval, p_value=p_value, note=note,
-                   slopes=slopes, resamples=settings.draws.draws_per_test)
+                   slopes=slopes.contrast, resamples=settings.draws.draws_per_test)
 
 
 def _validation_slopes_of(
     test: _FeatureTest, rows: _ValidationRows, predictors: dict[str, np.ndarray],
     validation: np.ndarray, group: pd.Series | None, level: float,
-) -> SlopeContrast | None:
-    """Compare Training-selected levels on Validation alone, with whole-Unit inference."""
+) -> _ValidationSlopes:
+    """Compare Training-selected levels on Validation alone, with whole-Unit inference,
+    or say why a contrast is skipped where a level has fewer than `SLOPE_CLUSTERS` Units whose
+    rows hold more than one Predictor value, which leaves its slope no clustered spread to
+    read."""
     if (test.operation != "slope by level" or group is None
             or EXPLANATORY_ROWS[rows.score_type] != "ols"):
-        return None
+        return _ValidationSlopes()
     codes, labels = pd.factorize(group, sort=True)
     chosen = ranked_training_levels_of(codes, len(labels), rows.source_training)[:2]
     if len(chosen) < 2:
-        return None
+        return _ValidationSlopes()
     observed = codes[rows.positions]
     used = validation & np.isin(observed, chosen)
     units = rows.units[used]
     first = observed[used] == chosen[0]
     x = predictors[test.predictors[0]][used]
     scale = np.max(np.abs(x), initial=0)
-    if (not scale or not np.isfinite(scale)
-            or any(len(np.unique(units[member])) < 2 for member in (first, ~first))):
-        return None
+    skipped = _thin_level_sentence(x, units, first, [str(labels[code]) for code in chosen],
+                                   test.predictors[0])
+    if skipped or not scale or not np.isfinite(scale):
+        return _ValidationSlopes(skipped=skipped)
     x = x / scale
     x = x - np.median(x)
     design = {"predictor": x, "first level": first.astype(float),
@@ -761,7 +780,7 @@ def _validation_slopes_of(
         fit = streamed_fits.ols_fit(rows.values[used], design, standard_errors="clustered",
                                     clusters=units, level=level)
     except (Refused, np.linalg.LinAlgError):
-        return None
+        return _ValidationSlopes()
     with np.errstate(over="ignore", invalid="ignore"):
         low, high = (float(bound / scale) for bound in
                      (fit.interval_low[-1], fit.interval_high[-1]))
@@ -769,10 +788,25 @@ def _validation_slopes_of(
                               (fit.coefficients[1], fit.coefficients[-1]))
     first_slope = second + difference
     if not all(math.isfinite(item) for item in (low, high, first_slope, second, difference)):
-        return None
-    return SlopeContrast(first=str(labels[chosen[0]]), second=str(labels[chosen[1]]),
-                         first_slope=first_slope, second_slope=second,
-                         difference=difference, interval=(low, high), n=fit.rows_used)
+        return _ValidationSlopes()
+    return _ValidationSlopes(contrast=SlopeContrast(
+        first=str(labels[chosen[0]]), second=str(labels[chosen[1]]), first_slope=first_slope,
+        second_slope=second, difference=difference, interval=(low, high), n=fit.rows_used))
+
+
+def _thin_level_sentence(x: np.ndarray, units: np.ndarray, first: np.ndarray,
+                         names: list[str], predictor: str) -> str:
+    """Why a slope contrast of the two levels `names` (`first` marking the first's rows) is
+    skipped: one has fewer than `SLOPE_CLUSTERS` Units whose rows hold more than one value of
+    `predictor`, `x`; "" where neither has."""
+    for member, name in zip((first, ~first), names, strict=True):
+        varying = pd.Series(x[member]).groupby(units[member]).nunique()
+        if int((varying > 1).sum()) < SLOPE_CLUSTERS:
+            return (f"No slope contrast: on Validation, fewer than "
+                    f"{number_text(SLOPE_CLUSTERS)} Units in the level '{name}' hold more than "
+                    f"one value of {predictor}, so its slope's interval, which treats each "
+                    "Unit's rows as one group, can't be read.")
+    return ""
 
 
 def _positive_validation_weights(weights: np.ndarray | None,

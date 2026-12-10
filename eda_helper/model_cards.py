@@ -39,7 +39,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import pandas as pd
 
-from . import encodings, features, group_features, interactions, text_features
+from . import encodings, features, group_features, interactions, locations, text_features
 from .artifacts import artifact_id_of, id_name_of, json_number_of
 from .augmentation import Oversampling, training_fit_of
 from .bayesian_network import NetworkFit
@@ -675,9 +675,95 @@ def pointwise_feature_columns(columns: dict[str, pd.Series], feature: RoteFeatur
         values = parts[kind.replace(" ", "_")].to_numpy()
     elif kind == features.BAG_OF_WORDS:
         return _bag_of_words_columns(source, feature)
+    elif kind in _LOCATION_REPLAYS:
+        return _location_columns(columns, feature)
     else:
         return _replay_catalog_feature(columns, feature)
     return _single_feature_series(feature.names[0], values)
+
+
+# Each location feature's replay: from its placed rows' coordinates, in its sources' order,
+# and its saved settings, its columns' values and, for a category, its levels.
+_Replayed = tuple[list[np.ndarray], list[str] | None]
+
+
+def _replay_distance_between(places: list[np.ndarray], settings: dict[str, object]
+                             ) -> _Replayed:
+    """The distance in km between the row's two locations."""
+    return [locations.haversine_km(*places)], None
+
+
+def _replay_grid_cell(places: list[np.ndarray], settings: dict[str, object]) -> _Replayed:
+    """The row's grid cell, a category of the cells these rows fall in."""
+    cells = locations.grid_cells(*places)
+    return [cells], sorted(set(cells))
+
+
+def _replay_location_clusters(places: list[np.ndarray], settings: dict[str, object]
+                              ) -> _Replayed:
+    """The row's nearest saved cluster centre, a category of every centre."""
+    clusters = locations.LocationClusters(centres=np.asarray(settings["centres"]))
+    return ([clusters.assign(*places).astype(str)],
+            [str(number) for number in range(len(clusters.centres))])
+
+
+def _replay_nearest_site(places: list[np.ndarray], settings: dict[str, object]) -> _Replayed:
+    """The row's nearest saved site, a category of every site, and its distance in km."""
+    nearest = _nearest_saved_sites(places, settings, radius_km=None)
+    return [nearest.site, nearest.distance_km], _sites_of(settings)["name"].tolist()
+
+
+def _replay_sites_within(places: list[np.ndarray], settings: dict[str, object]) -> _Replayed:
+    """How many saved sites lie within the saved radius of the row."""
+    return [_nearest_saved_sites(places, settings, settings["radius_km"]).within_radius], None
+
+
+def _nearest_saved_sites(places: list[np.ndarray], settings: dict[str, object],
+                         radius_km: float | None) -> locations.NearestSites:
+    """The rows' nearest sites among those the settings saved; none where no row is placed."""
+    if len(places[0]) == 0:
+        return locations.NearestSites(site=np.array([], dtype=object),
+                                      distance_km=np.array([]), within_radius=np.array([]))
+    return locations.nearest_sites(*places, _sites_of(settings), radius_km)
+
+
+_LOCATION_REPLAYS = {
+    features.DISTANCE_BETWEEN: _replay_distance_between,
+    features.NEAREST_SITE: _replay_nearest_site,
+    features.SITES_WITHIN: _replay_sites_within,
+    features.GRID_CELL: _replay_grid_cell,
+    features.LOCATION_CLUSTERS: _replay_location_clusters,
+}
+
+
+def _location_columns(columns: dict[str, pd.Series], feature: RoteFeature
+                      ) -> dict[str, pd.Series]:
+    """Replay a saved location feature on these rows from each row's own place and the
+    feature's saved settings; a row missing a coordinate gets a missing value."""
+    coordinates = [columns[name].to_numpy(dtype=np.float64) for name in feature.sources]
+    present = np.logical_and.reduce([np.isfinite(values) for values in coordinates])
+    replay = _LOCATION_REPLAYS[feature.kind]
+    values_by_column, levels = replay([values[present] for values in coordinates],
+                                      feature.parameters)
+    return {name: _placed_values_filled_in(name, values, present, levels)
+            for name, values in zip(feature.names, values_by_column, strict=True)}
+
+
+def _placed_values_filled_in(name: str, values: np.ndarray, present: np.ndarray,
+                             levels: list[str] | None) -> pd.Series:
+    """A replayed column on every row: the placed rows' `values`, missing on the rest."""
+    if values.dtype.kind in "fiu":
+        filled = np.full(len(present), np.nan)
+        filled[present] = values
+        return pd.Series(filled, name=name, copy=False)
+    codes = np.full(len(present), -1, dtype=np.int64)
+    codes[present] = pd.Index(levels).get_indexer(values)
+    return pd.Series(pd.Categorical.from_codes(codes, levels), name=name)
+
+
+def _sites_of(settings: dict[str, object]) -> pd.DataFrame:
+    """The sites a feature's settings saved, as `locations.read_sites` reads them."""
+    return pd.DataFrame(settings["sites"], columns=locations.SITE_COLUMNS)
 
 
 def _replay_catalog_feature(columns: dict[str, pd.Series], feature: RoteFeature

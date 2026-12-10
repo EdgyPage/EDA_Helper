@@ -118,11 +118,11 @@ To check by hand, give a folder holding main's tree:
 
 ## Writing tasks
 
-The repo holds 113 tasks, by task file (keep these counts as tasks are added):
+The repo holds 122 tasks, by task file (keep these counts as tasks are added):
 
 | Task file | Tasks |
 |---|---|
-| `00-start-here` | 13 |
+| `00-start-here` | 16 |
 | `01-studies-and-runs` | 7 |
 | `02-writing-a-run-file` | 11 |
 | `03-a-cleaning-script` | 6 |
@@ -132,8 +132,8 @@ The repo holds 113 tasks, by task file (keep these counts as tasks are added):
 | `07-fixing-a-refusal` | 10 |
 | `08-choosing-models` | 9 |
 | `09-graphs-and-notes` | 6 |
-| `10-a-run-s-models-afterwards` | 6 |
-| `11-describe-and-comparing-runs` | 6 |
+| `10-a-run-s-models-afterwards` | 9 |
+| `11-describe-and-comparing-runs` | 9 |
 | `12-an-experiment-run` | 6 |
 | `13-a-forecast-run` | 7 |
 

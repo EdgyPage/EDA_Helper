@@ -23,6 +23,7 @@ from .conformal import coverage_by_segment
 from .leads import leads_of
 from .model_cards import card_id_of
 from .records import ArtifactData, Claim, StepInputs, StepResult
+from .run_file import smallest_difference_of
 from .run_plan import add_result
 from .run_summary import gathered_sizes, segment_sizes_of
 from .segments import (
@@ -110,7 +111,6 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
         return StepResult(artifacts=[
             _time_to_event_segments_of(inputs, profile, CONFIRMATION, grouping)])
     rows, fits = _rows_and_fits_again_of(inputs, profile)
-    earlier = inputs.earlier["segments_and_leads"]
     chosen, boards = _confirmation_candidates_of(inputs, rows)
     persistence = profile["years_of_history"] >= YEARS_TO_TEST_PERSISTENCE
     scored = chosen
@@ -140,10 +140,9 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
         found, _ = _found_segments_of(parts[0], view, discovery, profile, grouping)
         segment_rules.update({segment.name: replace(segment, rows=no_positions)
                               for segment in found if segment.kind != "cluster"})
-        segments_later = _segments_again(earlier, profile, parts, found,
+        segments_later = _segments_again(inputs, profile, parts, found,
                                          (view, later_views[view.label]), best, grouping,
-                                         rows.level,
-                                         _models_fit_of(inputs, fits, target))
+                                         rows.level, _models_fit_of(inputs, fits, target))
         add_result(result, segments_later)
         met.append(segments_later.sizes)
         del found
@@ -543,7 +542,7 @@ def _confirmation_claim(target: str, row: dict[str, object], scores_id: str,
                  guide_entries=list(CONFIRMATION_ENTRIES))
 
 
-def _segments_again(earlier: StepResult, profile: dict[str, object],
+def _segments_again(inputs: StepInputs, profile: dict[str, object],
                     parts: tuple[_PartRows, _PartRows], found: list[Segment],
                     views: tuple[_View, _View], best: str,
                     grouping: list[str],
@@ -552,9 +551,11 @@ def _segments_again(earlier: StepResult, profile: dict[str, object],
     re-formed on the Confirmation part and scored there with the best overall model; with
     three years of history, the Leads, their persistence tested there, each sentence saying
     `models_fit` where suite.only narrowed the run. Each interval and test is at confidence
-    `level`."""
+    `level`, and each Segment is marked against the Objective's smallest difference."""
     view, later = views
     target = profile["target"]
+    smallest_difference = smallest_difference_of(inputs.run_file["objective"], target)
+    earlier = inputs.earlier["segments_and_leads"]
     tables = {name: artifact_of(earlier, artifact_id_of("table:segments", target, view.label,
                                                         name)).data
               for name in view.predicted}
@@ -564,7 +565,7 @@ def _segments_again(earlier: StepResult, profile: dict[str, object],
     reformed = _reformed_segments_of(found, set(picked["segment"]), parts, grouping)
     scored = segment_table_of(reformed, later.actual, later.predicted[best], parts[1].units,
                               parts[1].periods, yes_no=view.yes_no, seed=SEED, level=level,
-                              part="Confirmation")
+                              smallest_difference=smallest_difference, part="Confirmation")
     reformed_names = {segment.name for segment in reformed}
     not_reformed = [str(name) for name in picked["segment"] if name not in reformed_names]
     table_id = artifact_id_of("table:segments-confirmation", target, view.label)
@@ -583,7 +584,7 @@ def _segments_again(earlier: StepResult, profile: dict[str, object],
             or not view.predicted.keys() <= later.predicted.keys()):
         return result
     add_result(result, _persisting_leads(found, tables, parts, views, best, profile, grouping,
-                                         level, models_fit))
+                                         level, smallest_difference, models_fit))
     return result
 
 
@@ -602,10 +603,12 @@ def _not_reformed_sentence(picked: int, not_reformed: list[str]) -> str:
 def _persisting_leads(found: list[Segment], tables: dict[str, pd.DataFrame],
                       parts: tuple[_PartRows, _PartRows], views: tuple[_View, _View],
                       best: str, profile: dict[str, object], grouping: list[str],
-                      level: float, models_fit: int | None) -> StepResult:
+                      level: float, smallest_difference: float | None,
+                      models_fit: int | None) -> StepResult:
     """The Leads among the Segments that can be re-formed on the Confirmation part, the
-    latest year, where their persistence is tested at confidence `level`; `models_fit` as
-    `_leads_artifact` takes it."""
+    latest year, where their persistence is tested at confidence `level`, each Segment marked
+    against the Objective's `smallest_difference`; `models_fit` as `_leads_artifact` takes
+    it."""
     view, later = views
     every_name = {segment.name for segment in found}
     reformable = _reformed_segments_of(found, every_name, parts, grouping)
@@ -615,6 +618,7 @@ def _persisting_leads(found: list[Segment], tables: dict[str, pd.DataFrame],
     later_tables = {model: segment_table_of(reformable, later.actual, predicted,
                                             parts[1].units, parts[1].periods,
                                             yes_no=view.yes_no, seed=SEED, level=level,
+                                            smallest_difference=smallest_difference,
                                             part="Confirmation")
                     for model, predicted in later.predicted.items() if model in tables}
     leads = leads_of(kept, shown, parts[0].table, view.actual, view.predicted[best],

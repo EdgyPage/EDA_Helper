@@ -91,6 +91,8 @@ from .wording import count_of, joined_as_list
 RAW_PROFILE_ID = "profile:raw-data"
 CLEANING_SCRIPTS_ID = "table:cleaning-scripts"
 TYPES_FORM_ID = "table:types-form"
+# The characters of a free-text example the Types form shows, after its length.
+FREE_TEXT_OPENING = 40
 CONFIRMED_TYPES_FORM_ID = "table:types-form-confirmed"
 _FEATURE_STATUS = {"on": "on", "proposed": "proposed by a check", "named": "when named"}
 PROFILE_ID = "profile:columns"
@@ -768,7 +770,9 @@ def _rows_of(profiles: list[ColumnProfile]) -> int:
 
 def _types_form(profiles: list[ColumnProfile],
                 decided: dict[str, dict[str, object]] | None = None) -> pd.DataFrame:
-    """Make the Types form's rows and preview features for the type offered or confirmed."""
+    """Make the Types form's rows and preview features for the type offered or confirmed. A
+    free-text column's examples are shown by their lengths and openings
+    (`_free_text_example_of`), never whole."""
     rows = []
     for profile in profiles:
         share = None
@@ -780,11 +784,15 @@ def _types_form(profiles: list[ColumnProfile],
         row = {"column": profile.column, "proposed_type": profile.proposed_type,
                "share_parsed": share, "rows_checked": profile.rows_checked,
                "missing_markers": "; ".join(profile.missing_markers),
-               "distinct": distinct, "examples": "; ".join(profile.examples)}
+               "distinct": distinct}
         column_type = profile.proposed_type
         if decided is not None:
             column_type = str(decided[profile.column]["type"])
             row["confirmed_type"] = column_type
+        examples = profile.examples
+        if column_type == TEXT_TYPE:
+            examples = [_free_text_example_of(example) for example in examples]
+        row["examples"] = "; ".join(examples)
         row["will get"] = "; ".join(
             f"{entry.name} ({_FEATURE_STATUS[entry.default]})"
             for entry in FEATURE_CATALOG if column_type in entry.column_types
@@ -795,6 +803,17 @@ def _types_form(profiles: list[ColumnProfile],
     if decided is not None:
         columns.append("confirmed_type")
     return pd.DataFrame(rows, columns=[*columns, "will get"])
+
+
+def _free_text_example_of(value: str) -> str:
+    """How the Types form shows one free-text example: its length in characters and words
+    and its first `FREE_TEXT_OPENING` characters, "55 characters, 11 words: \"Arrived late,
+    the box was crushed on one\"...", never the whole of a longer value."""
+    opening = f'"{value[:FREE_TEXT_OPENING]}"'
+    if len(value) > FREE_TEXT_OPENING:
+        opening += "..."
+    words = count_of(len(value.split()), "word")
+    return f"{count_of(len(value), 'character')}, {words}: {opening}"
 
 
 def _kind_hint_sentence(profile: ColumnProfile, kind: str) -> str:

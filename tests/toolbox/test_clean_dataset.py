@@ -171,6 +171,21 @@ def test_to_csv_writes_a_timestamp_to_the_second(tmp_path: Path) -> None:
         "shipped,part", "2024-03-01 08:15:42,training", ",validation"]
 
 
+def test_to_csv_writes_a_coordinate_as_a_number(tmp_path: Path) -> None:
+    raw = pd.DataFrame({"store_lat": ["51.5", "0"], "store_lon": ["-0.125", "2.35"]})
+    cache.write_column_cache([raw], {"store_lat": {"type": "latitude"},
+                                     "store_lon": {"type": "longitude"}}, tmp_path / "cache")
+    (tmp_path / "run.json").write_text("{}", encoding="utf-8")
+    clean_dataset.write_clean_dataset(
+        tmp_path / "clean-stores-1", cache_folder=tmp_path / "cache",
+        cached_columns=["store_lat", "store_lon"], new_columns={},
+        part=pd.Series(["training", "validation"]), lineage={}, profile={},
+        run_file=tmp_path / "run.json")
+    eh.to_csv(tmp_path / "clean-stores-1", tmp_path / "stores.csv")
+    assert (tmp_path / "stores.csv").read_text(encoding="utf-8").splitlines() == [
+        "store_lat,store_lon,part", "51.5,-0.125,training", ",2.35,validation"]
+
+
 def test_to_csv_refuses_to_overwrite_a_file_or_to_read_a_folder_that_is_not_one(
         tmp_path: Path) -> None:
     folder = write_example(tmp_path)

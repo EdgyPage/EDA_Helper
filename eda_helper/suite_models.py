@@ -933,13 +933,7 @@ def fitted_models_of(rows: ModelRows, added: list[str] | None = None,
     fit_warnings = []
     for set_name in rows.predictor_sets:
         for row in rows_for(rows.target_type, added):
-            if quantile_coefficients is not None and row.name in QUANTILE_ROWS:
-                table = quantile_coefficients.get(model_name_of(row.name, set_name))
-                # No table: the earlier fit failed, and its call gave the warning.
-                if table is not None:
-                    fits.append(quantile_model_of(row.name, rows, set_name, table))
-                continue
-            fit, warnings_of_fit = fit_with_warnings(row, rows, set_name)
+            fit, warnings_of_fit = fit_or_rebuild(row, rows, set_name, quantile_coefficients)
             if fit is not None:
                 fits.append(fit)
             fit_warnings += warnings_of_fit
@@ -948,6 +942,26 @@ def fitted_models_of(rows: ModelRows, added: list[str] | None = None,
         if rows.target_type not in row.target_types:
             fit_warnings.append(_not_for_this_target_sentence(row, rows))
     return ModelFits(fits=fits, warnings=fit_warnings)
+
+
+def fit_or_rebuild(row: ModelRow, rows: ModelRows, set_name: str,
+                   quantile_coefficients: dict[str, pd.DataFrame] | None
+                   ) -> tuple[FittedModel | None, list[str]]:
+    """The model `row` on the list of Predictors `set_name` of `rows`, with its warnings
+    (`fit_with_warnings`); a quantile one is rebuilt from its table in
+    `quantile_coefficients` where that is given, and is None with no warning where it holds
+    no table (its earlier fit failed, and that call gave the warning)."""
+    if quantile_coefficients is not None and row.name in QUANTILE_ROWS:
+        table = quantile_coefficients.get(model_name_of(row.name, set_name))
+        return (None if table is None
+                else quantile_model_of(row.name, rows, set_name, table)), []
+    return fit_with_warnings(row, rows, set_name)
+
+
+def merged_fits(first: ModelFits, second: ModelFits) -> ModelFits:
+    """The fits and warnings of `first`, then those of `second`."""
+    return ModelFits(fits=[*first.fits, *second.fits],
+                     warnings=[*first.warnings, *second.warnings])
 
 
 def _not_for_this_target_sentence(row: ModelRow, rows: ModelRows) -> str:
@@ -976,12 +990,7 @@ def fit_with_warnings(row: ModelRow, rows: ModelRows,
                 row, set_name, f"its library can't fit it with the settings the Run file's "
                                f"suite.settings gives it ({failure}).")]
     library_warnings = _library_warnings_of(caught, row.name, set_name)
-    if fit.aliased_terms:
-        terms = _first_five_listed(list(fit.aliased_terms))
-        library_warnings.append(f"{row.title} on the {set_name} Predictors could not estimate "
-                                f"separate coefficients for {terms}. On the Training rows "
-                                "these generated terms repeat information already in the fit "
-                                "or never vary.")
+    library_warnings += _unestimated_sentences(row, rows, set_name, fit.aliased_terms)
     if (isinstance(fit.estimator, StreamedFit) and fit.estimator.standard_error_kind == "HC3"
             and np.isnan(fit.estimator.standard_errors).all()):
         library_warnings.append(f"{row.title} on the {set_name} Predictors made predictions. "
@@ -1004,6 +1013,36 @@ def _library_warnings_of(caught: list[warnings.WarningMessage], row_name: str,
         if sentence not in library_warnings:
             library_warnings.append(sentence)
     return library_warnings
+
+
+def _unestimated_sentences(row: ModelRow, rows: ModelRows, set_name: str,
+                           aliased: tuple[str, ...]) -> list[str]:
+    """The warnings for the terms `aliased` a fit of `row` on `rows` could not estimate,
+    whose coefficients have blank errors: one for any fill's indicator, which never varies on
+    the rows the fit read (a quantile fit's sample, where it reads one) or repeats other terms
+    there, and one for any other generated term, which repeats what the fit holds or never
+    varies."""
+    indicators = {fill.indicator for fill in rows.fills}
+    filled = [term for term in aliased if term in indicators]
+    generated = [term for term in aliased if term not in indicators]
+    opening = (f"{row.title} on the {set_name} Predictors could not estimate separate "
+               "coefficients")
+    sentences = []
+    if filled:
+        read = "the Training rows it read"
+        sample = rows.quantile_sample
+        if row.name in QUANTILE_ROWS and sample.size < sample.population:
+            read = (f"the sample of {count_of(sample.size, 'Training row')} it read, of "
+                    f"{number_text(sample.population)}")
+        sentences.append(f"{opening} for {_first_five_listed(filled)}, each marking the rows "
+                         f"a fill gave a value. Each never varies on {read}, or repeats "
+                         "other terms there, so its coefficient is shown as 0 with blank "
+                         "standard errors.")
+    if generated:
+        sentences.append(f"{opening} for {_first_five_listed(generated)}. On the Training rows "
+                         "these generated terms repeat information already in the fit or "
+                         "never vary.")
+    return sentences
 
 
 def _failed_fit_sentence(row: ModelRow, set_name: str, reason: str) -> str:

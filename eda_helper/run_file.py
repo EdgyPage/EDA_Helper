@@ -605,6 +605,15 @@ def is_time_to_event(target: object) -> bool:
     return isinstance(target, dict)
 
 
+def smallest_difference_of(objective: dict[str, object], target: str) -> float | None:
+    """The smallest difference in `target` the Objective says matters, or None where it
+    states none."""
+    for entry in objective["targets"]:
+        if target_name(entry["target"]) == target and "smallest_difference" in entry:
+            return float(entry["smallest_difference"])
+    return None
+
+
 def target_name(target: str | dict[str, str]) -> str:
     """A valid Target's name, as the Run plan and the Report name it: its column, or a
     time-to-event Target's two columns, such as "signup_date to churn_date" or "days_open

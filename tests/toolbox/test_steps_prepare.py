@@ -433,6 +433,77 @@ def test_the_types_form_lists_a_free_text_columns_text_features(tmp_path: Path) 
     assert listed == ["characters (on)", "words (on)", "empty or missing (on)",
                       "bag of words (proposed by a check)", "TF-IDF (when named)"]
 
+
+def test_the_types_form_shows_a_free_text_example_by_its_length_and_first_40_characters(
+        tmp_path: Path) -> None:
+    raw = commented_orders()
+    run = new_prepare_run(tmp_path, {"orders.csv": raw})
+    printed_by(run.go)
+    path = run._folder / "packet" / "table" / "types-form.csv"
+    form = {row["column"]: row for row in csv.DictReader(io.StringIO(
+        path.read_text(encoding="utf-8")))}
+    shown = form["comment"]["examples"]
+    # The profile keeps the first five values seen, each its own here (an order number).
+    first = raw["comment"].head(5).to_list()
+    assert any(len(value) > 40 for value in first)
+    for value in first:
+        assert value[:40] in shown, (value, shown)
+        assert str(len(value)) in shown, (value, shown)
+        assert str(len(value.split())) in shown, (value, shown)
+        if len(value) > 40:
+            assert value not in shown, (value, shown)
+    # Any other column's examples are its raw values, as before.
+    assert raw["order_id"].iloc[0] in form["order_id"]["examples"]
+
+
+def placed_orders(rows: int = 2_190) -> pd.DataFrame:
+    """`small_orders` with each order's store, `store_lat` and `store_lon`, one of 12 places,
+    written to six decimals."""
+    raw = small_orders(rows)
+    rng = np.random.default_rng(24)
+    lats = np.round(rng.uniform(47.0, 48.0, 12), 6)
+    lons = np.round(rng.uniform(-123.0, -121.5, 12), 6)
+    store = rng.integers(0, 12, rows)
+    raw["store_lat"] = [f"{value:.6f}" for value in lats[store]]
+    raw["store_lon"] = [f"{value:.6f}" for value in lons[store]]
+    return raw
+
+
+# Location features: the distance between two named locations is on; a Study's sites give
+# the nearest site (proposed) and, with a named radius, the sites within it; the grid cell is
+# proposed; clusters run only when named.
+LOCATION_FEATURES = ["distance between locations (on)", "nearest site (proposed by a check)",
+                     "sites within radius (when named)", "grid cell (proposed by a check)",
+                     "location clusters (when named)"]
+
+
+def test_the_types_form_lists_a_coordinates_location_features(tmp_path: Path) -> None:
+    run = new_prepare_run(tmp_path, {"orders.csv": placed_orders()})
+    printed_by(run.go)
+    path = run._folder / "packet" / "table" / "types-form.csv"
+    form = {row["column"]: row for row in csv.DictReader(io.StringIO(
+        path.read_text(encoding="utf-8")))}
+    for column, kind in (("store_lat", "latitude"), ("store_lon", "longitude")):
+        assert form[column]["proposed_type"] == kind
+        assert form[column]["will get"].split("; ") == LOCATION_FEATURES, column
+
+
+def test_an_accepted_coordinate_type_is_kept_as_a_number_in_the_clean_dataset(
+        tmp_path: Path) -> None:
+    raw = placed_orders()
+    run = new_prepare_run(tmp_path, {"orders.csv": raw})
+    printed_by(run.go)
+    for column in ("store_lat", "store_lon"):
+        printed_by(lambda column=column: run.decide(f"type:{column}", "accept",
+                                                    reason="The stores' places, in degrees."))
+    with stub_report_in_place():
+        go_to_the_end(run)
+    columns = open_clean_dataset(clean_folder_of(tmp_path / "study"))
+    for column in ("store_lat", "store_lon"):
+        assert columns[column].dtype == np.float64, column
+        assert np.allclose(np.sort(columns[column].to_numpy()),
+                           np.sort(raw[column].astype(float).to_numpy()))
+
 # --- Nothing reads a Target before the Split; re-running redoes only what changed -------------
 
 

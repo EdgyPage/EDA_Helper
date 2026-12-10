@@ -26,7 +26,8 @@ file alone, in a new chat.
   and out and the columns it added, removed or changed.
 - **Types form**: the table prepare writes once it has proposed the types (its Artifact
   `table:types-form`, shown in its Report): one row per column with its proposed type,
-  missing markers and up to five of its values, made to be pasted here.
+  missing markers and up to five of its values (a free-text value as its characters, words
+  and first 40 characters), made to be pasted here.
 
 ## Patterns: when the person says X, do Y
 
@@ -71,7 +72,8 @@ file alone, in a new chat.
 - **R11** A change that needs rows from more than one chunk, such as dropping repeated rows,
   filling a value down, sorting or a total, stays out of the script: say so, and write
   nothing for it. Filling missing values for an explore run's models: file
-  `08-choosing-models.md` (`columns.fills`).
+  `08-choosing-models.md` (`columns.fills`). Days between two dates, holidays or earlier
+  values per Unit: `columns.features`, file `02-writing-a-run-file.md`.
 - **R12** Ask for the source's file name, its column names and the values to fix as written,
   and the column's Types form row once prepare has written one; never rows of data.
 

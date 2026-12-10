@@ -19,6 +19,7 @@ from .cache import read_column_index
 from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset
 from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
 from .records import ArtifactData, Sample, StepInputs, StepResult
+from .run_file import smallest_difference_of
 from .refusals import refuse
 from .run_plan import BASELINE_ROW, add_result, is_period_set
 from .run_summary import gathered_sizes, segment_sizes_of
@@ -108,6 +109,7 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
     discovery = _segment_profile_of(target, grouping, period_columns, len(validation.positions))
     result = StepResult(artifacts=[discovery])
     met = [{"K": max(1, len(rows.classes))}]
+    smallest = smallest_difference_of(inputs.run_file["objective"], target)
     for view in _views_of(rows, fits, validation.positions):
         best = _best_overall_of(scores, view)
         kept = set(setup.get("interaction_models", []))
@@ -124,7 +126,7 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
         met.append(segment_sizes_of(found, len(view.predicted)))
         tables = {name: segment_table_of(found, view.actual, predicted, validation.units,
                                          validation.periods, yes_no=view.yes_no, seed=SEED,
-                                         level=rows.level)
+                                         level=rows.level, smallest_difference=smallest)
                   for name, predicted in view.predicted.items()}
         discovery.data["compared_models"][view.label] = list(tables)
         interaction = _interaction_segments_of(

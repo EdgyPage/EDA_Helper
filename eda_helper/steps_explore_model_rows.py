@@ -33,9 +33,9 @@ WEIGHTS_SENTENCE = (f"Every overall score is weighted by {WEIGHT_COLUMN}, each r
 
 def _unvarying_sentence(columns: list[str]) -> str:
     """The Report's warning naming the model `columns` left out since each never varies on
-    the Training part, such as a free-text part or a fill's indicator."""
-    return ("Left out, since each never varies on the Training part and so tells a model "
-            f"nothing: {joined_as_list(columns)}.")
+    the Training rows the models read, such as a free-text part or a fill's indicator."""
+    return ("Left out, since each never varies on the Training rows the models read and so "
+            f"tells a model nothing: {joined_as_list(columns)}.")
 
 
 def _model_columns_of(study_folder: Path, profile: dict[str, object],

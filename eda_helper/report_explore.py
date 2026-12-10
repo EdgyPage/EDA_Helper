@@ -81,7 +81,7 @@ from .report_explore_cards import _cards_html
 from .report_explore_confirmation import _confirmation_html
 from .report_explore_distributions import _distributions_html
 from .report_explore_drift import _unusual_and_drift_sections
-from .report_explore_features import _text_html
+from .report_explore_features import _locations_html, _text_html
 from .report_explore_grid import _associations_html, _ranked_html, _time_to_event_html
 from .report_explore_models import _interaction_guide, _models_html, _search_path_html
 from .report_explore_opening import _opening_html, _run_plan_html, _summary_claims_of
@@ -272,6 +272,7 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
               "cards": _cards_html(inputs, links, profile),
               "search": _search_path_html(links, target),
               "text": _text_html(links, target),
+              "locations": _locations_html(links, target),
               "segments": _segments_html(links, profile, views, segment_claims),
               "leads": _leads_html(links, profile, views),
               "confirmation": _confirmation_html(inputs, links, profile, views,

@@ -315,6 +315,18 @@ date or a category's frequency.
 A Predictor made from two Predictors together so a model can represent their joint
 relationship with the Target, such as how the relationship with order size varies by site.
 
+**Location**:
+A place a row names by a latitude and a longitude column paired together. A Location is read
+only through features made from it, never as its raw coordinates.
+_Avoid_: coordinates, geo point
+
+**Grid cell**:
+The square, about 50 km on each side, a Location falls in, used as a category.
+
+**Location cluster**:
+One of a few groups of a Location's places, each around a centre, that a row's place is
+nearest; used as a category.
+
 **Artifact**:
 A file a run writes that holds one result: a table, a plot, or a test's output.
 _Avoid_: output, result file

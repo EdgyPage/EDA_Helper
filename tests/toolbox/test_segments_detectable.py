@@ -9,13 +9,15 @@ site has 40 Validation rows from 5 Units and its "few" site 300 rows from 3.
 
 from __future__ import annotations
 
+import inspect
 import math
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from eda_helper import intervals, segments, segments_detectable
-from eda_helper.text import number_text
+from eda_helper.text import number_text, percent_text
 
 from test_segments import planted_rows, table_of
 
@@ -79,8 +81,91 @@ def test_the_report_lines_name_each_marked_segment_with_its_mark() -> None:
 
 def test_the_segment_table_holds_the_reading_s_columns() -> None:
     table = _site_table()
-    added = segments_detectable.columns_of(table.drop(columns=[DETECTABLE, FEW_ROWS],
-                                                      errors="ignore"))
+    added = segments_detectable.columns_of(
+        table.drop(columns=[DETECTABLE, FEW_ROWS, segments_detectable.FEW_ROWS_WHY],
+                   errors="ignore"), level=0.95, smallest_difference=None)
     assert {DETECTABLE, FEW_ROWS} <= set(added.columns)
     assert set(added.columns) <= set(table.columns)
     assert segments.READINGS[0] is segments_detectable
+
+
+# The run's level (`objective.confidence`) the tests below read the Segment table at, other
+# than the 95% the reading once assumed.
+RUN_LEVEL = 0.90
+
+
+def _site_table_at(level: float, smallest_difference: float | None, *,
+                   column: str = "site") -> pd.DataFrame:
+    """`_site_table`'s Segments, read at the run's `level` against the Objective's
+    `smallest_difference` (None where the Target states none). With `column` "half" the
+    Segments are two halves of the rows instead, alternate rows each, one of whose
+    detectable differences is within twice the every-row one."""
+    rows = planted_rows()
+    rows = rows[rows["site"] != "harbour"].reset_index(drop=True)
+    rows["half"] = np.where(np.arange(len(rows)) % 2 == 0, "even", "odd")
+    return segments.segment_table_of(
+        segments.naive_segments_of(rows, [column], None), rows["actual"].to_numpy(),
+        rows["predicted"].to_numpy(), rows["unit"].to_numpy(), rows["order_date"].to_numpy(),
+        yes_no=False, seed=5, level=level, smallest_difference=smallest_difference)
+
+
+def test_each_reading_s_columns_take_the_run_s_level_and_smallest_difference() -> None:
+    for reading in segments.READINGS:
+        parameters = inspect.signature(reading.columns_of).parameters
+        assert {"level", "smallest_difference"} <= parameters.keys(), reading.__name__
+
+
+def test_the_detectable_difference_is_read_at_the_run_s_level_not_a_fixed_95() -> None:
+    table = _site_table_at(RUN_LEVEL, None).set_index("segment")
+    read = 0
+    for name, row in table.iterrows():
+        low, high = row["p90_error_low"], row["p90_error_high"]
+        if math.isnan(low) or math.isnan(high):
+            continue
+        expected = intervals.detectable_difference_of((high - low) / 2, level=RUN_LEVEL)
+        assert row[DETECTABLE] == pytest.approx(expected, rel=1e-6), name
+        assert row[DETECTABLE] != pytest.approx(
+            intervals.detectable_difference_of((high - low) / 2, level=0.95), rel=1e-3), name
+        read += 1
+    assert read > 1
+
+
+def test_the_report_line_names_the_run_s_level() -> None:
+    table = _site_table_at(RUN_LEVEL, None)
+    lines = segments_detectable.report_lines_of(table)
+    (tiny,) = [line for line in lines if "site = tiny" in line]
+    assert "at 95%" not in tiny, tiny
+    assert percent_text(RUN_LEVEL) in tiny or percent_text(1 - RUN_LEVEL) in tiny, tiny
+
+
+def _past_smallest_difference_only() -> tuple[pd.DataFrame, float, str]:
+    """The halves' table at the run's level with a `smallest_difference` just under one
+    Segment's detectable difference that is within twice the every-row one, with that
+    Segment's name."""
+    plain = _site_table_at(RUN_LEVEL, None, column="half").set_index("segment")
+    overall = _overall_detectable(plain)
+    within = plain.drop(index="overall")
+    within = within[within[DETECTABLE] <= segments_detectable.FLAG_RATIO * overall]
+    assert not within.empty
+    name = str(within[DETECTABLE].idxmax())
+    smallest = float(within.loc[name, DETECTABLE]) * 0.99
+    return _site_table_at(RUN_LEVEL, smallest, column="half"), smallest, name
+
+
+def test_a_segment_past_the_objective_s_smallest_difference_is_marked() -> None:
+    table, smallest, name = _past_smallest_difference_only()
+    table = table.set_index("segment")
+    assert table.loc[name, FEW_ROWS].startswith(MARK), table.loc[name]
+    overall = _overall_detectable(table)
+    for segment, row in table.drop(index="overall").iterrows():
+        past = (not math.isnan(row[DETECTABLE])
+                and (row[DETECTABLE] > segments_detectable.FLAG_RATIO * overall
+                     or row[DETECTABLE] > smallest))
+        assert (row[FEW_ROWS] != "") == past, segment
+
+
+def test_the_report_line_of_a_segment_past_the_smallest_difference_names_it() -> None:
+    table, smallest, name = _past_smallest_difference_only()
+    lines = [line for line in segments_detectable.report_lines_of(table) if name in line]
+    assert len(lines) == 1, lines
+    assert number_text(smallest) in lines[0], lines[0]

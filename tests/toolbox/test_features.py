@@ -39,6 +39,11 @@ from eda_helper.steps_prepare import WAS_MISSING_SHARE
         "characters": "on", "words": "on", "empty or missing": "on",
         "bag of words": "proposed", "TF-IDF": "named",
     }),
+    # A paired coordinate is read only through these: it never enters a model as a number.
+    *((kind, {
+        "distance between locations": "on", "nearest site": "proposed",
+        "sites within radius": "named", "grid cell": "proposed", "location clusters": "named",
+    }) for kind in ("latitude", "longitude")),
 ])
 def test_catalog_tells_a_run_what_each_type_gets(
         column_type: str, expected: dict[str, str]) -> None:
@@ -54,6 +59,17 @@ def test_each_text_feature_names_a_guide_entry_the_guide_holds() -> None:
             if "free text" in entry.column_types}
     assert {"characters", "words", "empty or missing", "bag of words", "TF-IDF"} <= set(text)
     for entry in text.values():
+        assert (guide / f"{entry.guide_entry}.md").is_file(), (entry.name, entry.guide_entry)
+
+
+def test_each_location_feature_names_a_guide_entry_the_guide_holds() -> None:
+    guide = Path(__file__).resolve().parents[2] / "docs" / "guide"
+    placed = {entry.name: entry for entry in features.FEATURE_CATALOG
+              if {"latitude", "longitude"} & set(entry.column_types)}
+    assert set(placed) == {"distance between locations", "nearest site", "sites within radius",
+                           "grid cell", "location clusters"}
+    for entry in placed.values():
+        assert set(entry.column_types) == {"latitude", "longitude"}, entry.name
         assert (guide / f"{entry.guide_entry}.md").is_file(), (entry.name, entry.guide_entry)
 
 

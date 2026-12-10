@@ -1,0 +1,158 @@
+"""What 0.3 adds to the Copilot files' index, `copilot/00-start-here.md`, and the pointers in
+the files 0.3 leaves alone (0.3 build ticket 47, G16).
+
+The checks every Copilot file keeps (its header's version, at most 9,000 characters, the
+instruction rules' shape, ids given once, no banned wording, dev and held-out tasks) run over
+the whole folder in `test_copilot_files.py`, every task's good answer passes in
+`test_copilot_eval.py`, and that file holds `docs/copilot-eval.md`'s task counts to the repo.
+This file pins what 0.3 adds to file 00:
+
+- Its Terms define each word 0.3 added to the glossary.
+- Its Index sends each thing 0.3 teaches to the file that teaches it, and its Rules break the
+  ties 0.3 makes: a "what if" written in the Run file or read in a Report, a prediction
+  interval in a Report or on new rows, drift and unusual rows in an explore run's Report or a
+  describe run's.
+- Every id it gave keeps its meaning: each Index line loads the file it loaded, and each rule
+  still names the files it named.
+- Its task set gains 2 to 4 routing tasks to the files 0.3 changed, held-out ones among them.
+- Neither 00 nor the files given only a pointer name a planning record.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+import copilot_eval
+
+ROOT = Path(__file__).resolve().parents[2]
+COPILOT = ROOT / "copilot"
+START_HERE = COPILOT / "00-start-here.md"
+# The files 0.3 leaves alone but for a one-line pointer to a file it changed.
+POINTER_ONLY = ("01-studies-and-runs.md", "03-a-cleaning-script.md",
+                "04-answering-proposals.md", "07-fixing-a-refusal.md", "09-graphs-and-notes.md")
+# The files 0.3 changed, which its new routing tasks send a person to.
+CHANGED_IN_0_3 = ("02", "05", "06", "08", "10", "11")
+# What a shipped file never names: a planning record, its tickets, gaps or questions.
+# Ids match by case, so a Study named "q3-review" is no question id.
+PLANNING_RECORD = re.compile(r"\.scratch|(?i:\bticket\b|build map)|\bG\d+\b|\bD\d\d\b|"
+                             r"\bQ\d+\b|\bv0\d?b-\d+")
+# The words 0.3 added to the glossary (CONTEXT.md), which 00's Terms define.
+WORDS_ADDED_IN_0_3 = ("Guided search", "Stage", "Stand-in model", "Plain fit", "Variant",
+                      "Leaderboard", "Search plan", "Budget", "Markov blanket",
+                      "Bayesian network", "Unusual rows", "Drift", "Prediction interval",
+                      "Prediction set", "Model curve", "Interaction feature", "Rote feature")
+# What 0.3 teaches, by the words a person would type, and the file each is taught in: some
+# Index line that loads that file names it.
+TOPICS = {
+    "search": "08", "budget": "08", "fit_weights": "08",
+    "costs": "02", "what_if": "02",
+    "learning curve": "05",
+    "markov blanket": "06", "what if": "06",
+    "prediction interval": "10", "prediction set": "10",
+    "paired difference": "11", "drift": "11",
+}
+# The ties 0.3 makes between two files, by a word each tie's requests share: a rule naming
+# the word names both files.
+TIES = {"what if": ("02", "06"), "interval": ("05", "10"), "drift": ("05", "11")}
+# Each Index line 0.2 left, and the file it loads.
+INDEX_IN_0_2 = {f"P{number}": f"{number:02d}" for number in range(1, 12)}
+# Each rule 0.2 left, and the files it names.
+RULES_IN_0_2 = {"R1": ("07",), "R2": ("03", "04"), "R3": ("03", "02"), "R4": ("02",),
+                "R5": ("06", "02"), "R6": ("06", "05"), "R7": ("01", "04"), "R8": (),
+                "R10": ("08", "02"), "R11": ("09", "05"), "R12": ("10",), "R13": ("11",)}
+# The other ids 00 gave, which it keeps.
+OTHER_IDS = ("R9", "A1", "A2", "C1", "C2", "C3", "C4")
+# An Index row of file 00: `| P8 | "words", ... | 08 |`, its id, its words and its file.
+INDEX_ROW = re.compile(r"^\| (P\d+) \|(.*)\| (\d\d) \|[ \t]*$", re.MULTILINE)
+# A rule of file 00, `- **R14** ...`, its number.
+RULE_ID = re.compile(r"^- \*\*R(\d+)\*\*", re.MULTILINE)
+# The tasks 0.2 left in 00's set, T0001 to T0013.
+TASKS_BEFORE_0_3 = 13
+
+
+def text_of(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def section_of(text: str, heading: str) -> str:
+    """The text under a file's `## heading`, up to the next heading of its level."""
+    return text.split(f"\n## {heading}", 1)[1].split("\n## ", 1)[0]
+
+
+def rule_text(rule_id: str) -> str:
+    """The text of 00's bullet `- **<rule_id>**`, its wrapped lines joined."""
+    found = re.search(rf"^- \*\*{rule_id}\*\*(.*?)(?=^- \*\*|^#|\Z)", text_of(START_HERE),
+                      re.MULTILINE | re.DOTALL)
+    assert found, rule_id
+    return " ".join(found.group(1).split())
+
+
+def index_rows() -> list[tuple[str, str, str]]:
+    return INDEX_ROW.findall(section_of(text_of(START_HERE), "Index"))
+
+
+def names_file(text: str, number: str) -> bool:
+    return re.search(rf"\b{number}\b", text) is not None
+
+
+def tasks_added() -> list[copilot_eval.Task]:
+    task_file = ROOT / copilot_eval.TASKS / "00-start-here.toml"
+    tasks = copilot_eval.tasks_from_text(task_file.read_text(encoding="utf-8"), task_file.name)
+    return [task for task in tasks if int(task.id[-2:]) > TASKS_BEFORE_0_3]
+
+
+@pytest.mark.parametrize("word", WORDS_ADDED_IN_0_3)
+def test_start_here_s_terms_define_each_0_3_word(word: str) -> None:
+    glossary = text_of(ROOT / "CONTEXT.md")
+    assert f"**{word}**:" in glossary, word
+    terms = section_of(text_of(START_HERE), "Terms").lower()
+    assert f"**{word.lower()}**" in terms, word
+
+
+@pytest.mark.parametrize("topic", TOPICS)
+def test_start_here_s_index_sends_each_0_3_topic_to_the_file_teaching_it(topic: str) -> None:
+    loading = [words.lower() for _, words, number in index_rows() if number == TOPICS[topic]]
+    assert any(topic in words for words in loading), (topic, TOPICS[topic])
+
+
+@pytest.mark.parametrize("word", TIES)
+def test_start_here_has_a_new_rule_for_each_tie_0_3_makes(word: str) -> None:
+    new_rules = [rule_text(f"R{number}") for number in RULE_ID.findall(text_of(START_HERE))
+                 if int(number) > 13]
+    fitting = [rule for rule in new_rules if word in rule.lower()]
+    assert any(all(names_file(rule, number) for number in TIES[word]) for rule in fitting), (
+        word, new_rules)
+
+
+def test_start_here_s_index_lines_each_load_the_file_they_loaded() -> None:
+    loads = {row_id: number for row_id, _, number in index_rows()}
+    assert {row_id: loads.get(row_id) for row_id in INDEX_IN_0_2} == INDEX_IN_0_2
+
+
+@pytest.mark.parametrize("rule_id", RULES_IN_0_2)
+def test_start_here_s_rules_each_still_name_the_files_they_named(rule_id: str) -> None:
+    rule = rule_text(rule_id)
+    assert all(names_file(rule, number) for number in RULES_IN_0_2[rule_id]), (rule_id, rule)
+
+
+@pytest.mark.parametrize("given", OTHER_IDS)
+def test_start_here_keeps_its_other_ids(given: str) -> None:
+    assert re.search(rf"^- \*\*{given}\*\*", text_of(START_HERE), re.MULTILINE), given
+
+
+def test_start_here_gains_two_to_four_routing_tasks_to_the_files_0_3_changed() -> None:
+    added = tasks_added()
+    assert 2 <= len(added) <= 4, [task.id for task in added]
+    assert {task.kind for task in added} == {"routing"}
+    assert "held_out" in {task.split for task in added}
+    routes = {number for task in added for number in task.routes_to}
+    assert routes <= set(CHANGED_IN_0_3), routes
+    assert len(routes) >= 2, routes
+
+
+@pytest.mark.parametrize("name", ("00-start-here.md", *POINTER_ONLY))
+def test_no_file_names_a_planning_record(name: str) -> None:
+    assert PLANNING_RECORD.findall(text_of(COPILOT / name)) == []

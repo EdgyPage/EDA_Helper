@@ -60,7 +60,7 @@ from .steps_explore_features import (
     _rote_features_of, _rote_inputs, _with_rote_features,
 )
 from .steps_explore_interactions import (
-    _check_plain_alongside, _keep_interaction_models, _read_interaction_sources,
+    _check_plain_alongside, _kept_interaction_fits_again, _read_interaction_sources,
     _replayed_interactions, _with_interaction_fits, tried_with_interactions_sentence,
 )
 from .steps_explore_model_rows import (
@@ -75,9 +75,10 @@ from .suite_models import (
     complete_follow_up_of,
     complete_rows_sentence,
     elastic_net_inference_of, fill_lineage_of, fill_training_rows_of, fills_table_of,
-    fit_with_warnings, fitting_rows_of, model_checks_of, model_name_of, model_proposals_of,
-    model_row, pooling_lineage_of, prediction_ranking_of, predictions_of, quantile_model_of,
-    ranking_keys_of, time_to_event_fits_of, time_to_event_scores_of, validation_scores_of,
+    fit_with_warnings, fitting_rows_of, merged_fits, model_checks_of, model_name_of,
+    model_proposals_of, model_row, pooling_lineage_of, prediction_ranking_of, predictions_of,
+    quantile_model_of, ranking_keys_of, time_to_event_fits_of, time_to_event_scores_of,
+    validation_scores_of,
 )
 from .text import number_text, percent_text
 
@@ -1070,28 +1071,6 @@ def _saved_network_of(study_folder: Path, profile: dict[str, object],
     return _explore_network_of(study_folder, profile, graph, types, level, setup["settings"])
 
 
-def _rows_and_fits_of(columns: dict[str, pd.Series], profile: dict[str, object],
-                      sets: dict[str, list[str]], added: list[str], level: float,
-                      quantile_coefficients: dict[str, pd.DataFrame] | None = None, *,
-                      only: list[str] | None = None, settings: dict[str, object],
-                      fills: dict[str, str], generated: frozenset[str] = frozenset(),
-                      unpooled: frozenset[str] = frozenset(),
-                      network: _ExploreNetwork | None = None
-                      ) -> tuple[ModelRows, ModelFits]:
-    """The rows the Target's models read from `columns` (`_model_columns_of`), every
-    part's, their missing values filled as `fills` says, with the rows the Split left out
-    (`split_left_out`, where the Clean dataset has it) taken out and counted apart, each
-    row's stratum weight (`split_stratum_weight`, where it has it) weighting every overall
-    score, and the models fitted on them: the same each time, given the same lists. Where
-    `quantile_coefficients` is given, each quantile model is rebuilt from its table there, not
-    fitted again. Every interval on the rows is at confidence `level`. Where `only` lists the
-    models suite.only chose, only those, the models `added` and the baseline are kept. Each
-    fit reads its settings from `settings`, the Run file's `suite.settings`."""
-    rows = _model_rows_from(columns, profile, sets, level, settings, fills, seed=SEED,
-                            generated=generated, unpooled=unpooled)
-    return _fit_model_rows(rows, added, only, quantile_coefficients, network)
-
-
 def _model_rows_again_of(study_folder: Path, profile: dict[str, object],
                          setup: dict[str, object], *, seed: int, level: float,
                          model: str | None = None) -> ModelRows:
@@ -1288,26 +1267,31 @@ def _combination_artifacts(run_file: dict[str, object], target: str,
 def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> tuple[ModelRows,
                                                                            ModelFits]:
     """The Target's models fitted again from the models step's lists of Predictors and models
-    added, at the run's confidence level; each quantile model, the slowest to fit, is
-    rebuilt from the coefficients the models step fitted, which gives the same predictions,
-    since a prediction reads only the coefficients."""
+    added, at the run's confidence level, with interactions only those the models step kept
+    with them; each quantile model, the slowest to fit, is rebuilt from the coefficients the
+    models step fitted, which gives the same predictions, since a prediction reads only the
+    coefficients."""
     setup = artifact_of(inputs.earlier["models"],
                         artifact_id_of(MODELS_PROFILE, profile["target"])).data
     saved = setup.get("features", [])
     level = intervals.confidence_of(inputs.run_file)
     network = _saved_network_of(inputs.study_folder, profile, setup, level)
     columns = _replay_model_columns(inputs.study_folder, profile, setup, level=level)
-    rows, fits = _rows_and_fits_of(
-                             columns, profile, setup["predictor_sets"],
-                             setup["added"], level,
-                             _quantile_coefficients_of(inputs.earlier["models"],
-                                                       profile["target"],
-                                                       setup["predictor_sets"]),
-                             only=setup["only"], settings=setup["settings"],
-                             fills=setup["fills"], generated=_generated_model_names(setup),
-                             unpooled=_saved_feature_names(saved, "quantile bins"),
-                             network=network)
-    fits = _keep_interaction_models(fits, setup)
+    quantile_coefficients = _quantile_coefficients_of(
+        inputs.earlier["models"], profile["target"], setup["predictor_sets"])
+    rows = _model_rows_from(columns, profile, setup["predictor_sets"], level,
+                            setup["settings"], setup["fills"], seed=SEED,
+                            generated=_generated_model_names(setup),
+                            unpooled=_saved_feature_names(saved, "quantile bins"))
+    # Every model is fitted again on the plain lists, and only the kept ones with
+    # interactions, so the interaction list is set aside for the first fit. The lists are
+    # the rows' own, which carry each fill's indicator where it varies, as the fits read.
+    sets = rows.predictor_sets
+    plain = {name: listed for name, listed in sets.items() if name != WITH_INTERACTIONS}
+    plain_rows, fits = _fit_model_rows(replace(rows, predictor_sets=plain), setup["added"],
+                                       setup["only"], quantile_coefficients, network)
+    rows = replace(plain_rows, predictor_sets=sets)
+    fits = merged_fits(fits, _kept_interaction_fits_again(rows, setup, quantile_coefficients))
     rows, searched = _searched_again(rows, columns, setup, fit=True)
     return rows, replace(fits, fits=[*fits.fits, *searched])
 

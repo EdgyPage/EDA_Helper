@@ -1,7 +1,7 @@
 # Performance at size for 0.4
 
 Type: task
-Status: open
+Status: out-of-scope
 Blocked by: 16, 19, 21, 22, 23, 24, 26, 27, 29
 
 ## What to build
@@ -27,3 +27,6 @@ D09 (0.2's performance work list).
 
 ## Comments
 
+- **Out of scope** (the user, 2026-12-10): performance at size moves to a later version, and the
+  1,000,000-row confirmation is dropped as a requirement of this build. 35 no longer waits on
+  this ticket. 0.3's 41 holds the measurements taken so far.

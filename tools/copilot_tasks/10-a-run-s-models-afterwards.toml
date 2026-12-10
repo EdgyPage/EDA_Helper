@@ -124,3 +124,79 @@ kg describes the weight_kg coefficient. That coefficient represents the model's 
 difference in delivery days per kg with its other terms held fixed
 (model-card:delivery_days-ols-pruned).
 """
+
+[[task]]
+id = "T1007"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What do prediction_interval_low and prediction_interval_high mean on this row of my
+prediction table, and is that the same as the coefficient intervals on the card? Cite it.
+"""
+report = """
+The Model card of ols (full), for delivery_days [model-card:delivery_days-ols-full]. Its
+prediction intervals aim to include 90% of outcomes. A row of the prediction table:
+prediction 4.2, prediction_interval_low 2.9, prediction_interval_high 6.1,
+uncertain_because "level 'Harbor' of depot that has too few Validation rows, so it gets the
+prediction interval pooled over all levels".
+"""
+must_cite = ["model-card:delivery_days-ols-full"]
+good_answer = """
+This row's prediction is 4.2 days, and its prediction interval runs from 2.9 to 6.1 days.
+Across many rows, intervals like it aim to include 90% of actual delivery times
+(model-card:delivery_days-ols-full); this one row's outcome can still fall outside it. It is
+about one row's outcome, not a coefficient: a coefficient interval describes a coefficient.
+
+The uncertain_because reason says the depot Harbor had too few Validation rows, so this
+interval is pooled over all depots. Its 90% aim holds for Harbor only as far as Harbor
+behaves like the Validation rows.
+"""
+
+[[task]]
+id = "T1008"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+One row of my prediction table for late has chance_yes 0.31, prediction_set "no; yes" and
+decision "yes", and its uncertain_because says the set was pooled. Why is the decision yes
+when no is likelier, and what does the pooled reason mean? Cite the card.
+"""
+report = """
+The Model card of logit (full), for late [model-card:late-logit-full]. The run stated the
+costs of each kind of miss: a missed late order costs 40 and a needless alert costs 5. The
+decision rule from those costs flags yes where the chance of a yes reaches 0.25. This
+row's chance of a yes is 0.31. The
+prediction set aims to include 90% of outcomes. The prediction row's uncertain_because
+reads: level 'Harbor' of depot not seen on Validation, so it gets the prediction set
+pooled over all levels.
+"""
+must_cite = ["model-card:late-logit-full"]
+good_answer = """
+The decision comes from the stated costs, not from the likelier class. A missed late order
+costs 40 and a needless alert 5, so the card's rule flags yes once the chance of a yes reaches
+0.25, and this row's 0.31 is past that line (model-card:late-logit-full). The set "no; yes"
+holds both classes: at its 90% aim, this row's set could rule out neither.
+
+The pooled reason says the depot Harbor had no Validation rows, so this row's set uses the
+rows of all depots together. Its 90% aim holds for Harbor only as far as Harbor behaves like
+the Validation rows.
+"""
+
+[[task]]
+id = "T1009"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+For the existing `run`, the Leaderboard has random_forest (pruned) for churned. Give me a
+cell that shows the coverage the prediction sets aim for and the decision rule from the
+stated costs, from the Model card.
+"""
+expect_calls = ["model"]
+expect_strings = ["churned", "random_forest", "pruned", "conformal", "decision"]
+good_answer = """
+```python
+fitted = run.model("churned", "random_forest", predictors="pruned")
+print(fitted.card["conformal"])
+print(fitted.card["decision"])
+```
+"""

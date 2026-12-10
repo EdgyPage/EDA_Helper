@@ -8,14 +8,16 @@ Source checked: no
 ## What it is
 
 The mean number of days a Unit goes without the event up to a horizon: 365 days, the last
-horizon, unless the Run file gives another. It is the area under the Kaplan-Meier curve up to
+horizon a Kaplan-Meier curve is read at. It is the area under the Kaplan-Meier curve up to
 that horizon. Unlike the plain mean time to the event, it can be read while some Units are
 still waiting at the data's end (censored), since it never looks past the horizon.
 
 ## When the Toolbox runs or proposes it
 
-explore gives it for a Target of kind time to event, for each level of a category Predictor
-drawn as a Kaplan-Meier curve, and the difference between two levels with its interval.
+explore gives it for a Target of kind time to event. For a category Predictor, each level
+drawn as a Kaplan-Meier curve gets its own, and the level the longest without the event is
+compared with the level the shortest, as a difference with its interval. For a number
+Predictor, the rows above its median are compared with the rest the same way.
 
 ## What it assumes, and how the Toolbox checks
 
