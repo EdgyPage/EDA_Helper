@@ -468,3 +468,6 @@ any item is open.
 - 73b0fbe: clean
 - f75f81f: clean
 - b4800bd: D42
+- 4744f77: clean
+- 5ac89e7: clean (merges f75f81f, reviewed clean; no diff beyond it)
+- bb6686b: D42 (merges b4800bd; no diff beyond it)
