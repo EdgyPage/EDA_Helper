@@ -1143,9 +1143,35 @@ def ranked_rows_of(result: StepResult, target: str) -> set[str]:
     return {row_of[model] for board in boards for model in board["model"]} - {BASELINE_ROW}
 
 
-def test_a_narrowed_run_fits_exactly_the_models_its_list_names(explored: Explored) -> None:
+@dataclasses.dataclass
+class Narrowed:
+    """The models step run on `explored` with its Run file narrowed to NARROWED: its result,
+    and each file of the run's `models/` folder with its time written, before and after."""
+
+    result: StepResult
+    models_before: dict[Path, int]
+    models_after: dict[Path, int]
+
+
+def models_written(explored: Explored) -> dict[Path, int]:
+    """Each file of the explore run's `models/` folder, with its time written."""
+    models = explored.run_folder / "models"
+    return {path: path.stat().st_mtime_ns for path in models.rglob("*")}
+
+
+@pytest.fixture(scope="module")
+def narrowed(explored: Explored) -> Narrowed:
+    """The models step run once on `explored` narrowed to NARROWED, for the tests that read
+    what a narrowed run fits, ranks, warns and hands the runner."""
+    before = models_written(explored)
     with fewer_resamples():
         result = steps_explore_models.models(narrowed_inputs(explored, NARROWED))
+    return Narrowed(result=result, models_before=before, models_after=models_written(explored))
+
+
+def test_a_narrowed_run_fits_exactly_the_models_its_list_names(explored: Explored,
+                                                               narrowed: Narrowed) -> None:
+    result = narrowed.result
     for target in TARGETS:
         expected = listed_for(explored, target, NARROWED)
         assert fitted_rows_of(result, target) == expected, target
@@ -1153,9 +1179,8 @@ def test_a_narrowed_run_fits_exactly_the_models_its_list_names(explored: Explore
             f"{target}: the leaderboard ranks only the models fitted")
 
 
-def test_a_listed_model_that_fits_no_target_is_skipped_saying_why(explored: Explored) -> None:
-    with fewer_resamples():
-        result = steps_explore_models.models(narrowed_inputs(explored, NARROWED))
+def test_a_listed_model_that_fits_no_target_is_skipped_saying_why(narrowed: Narrowed) -> None:
+    result = narrowed.result
     for target in TARGETS:
         assert "poisson" not in fitted_rows_of(result, target)
     warnings = [str(warning) for item in result.artifacts
@@ -1777,9 +1802,8 @@ def test_a_card_of_a_model_with_no_formula_holds_its_importances_and_versions(
 
 
 def test_a_narrowed_run_s_cards_say_suite_only_chose_each_listed_model(
-        explored: Explored) -> None:
-    with fewer_resamples():
-        result = steps_explore_models.models(narrowed_inputs(explored, NARROWED))
+        narrowed: Narrowed) -> None:
+    result = narrowed.result
     for target in TARGETS:
         cards = model_cards_in(result, target)
         assert cards, target
@@ -1831,12 +1855,9 @@ def test_each_saved_model_s_hash_is_kept_in_models_json_and_on_its_card(
 
 
 def test_the_models_step_hands_each_model_to_the_runner_and_writes_none(
-        explored: Explored) -> None:
-    models = explored.run_folder / "models"
-    before = {path: path.stat().st_mtime_ns for path in models.rglob("*")}
-    with fewer_resamples():
-        result = steps_explore_models.models(narrowed_inputs(explored, NARROWED))
-    assert {path: path.stat().st_mtime_ns for path in models.rglob("*")} == before
+        narrowed: Narrowed) -> None:
+    assert narrowed.models_after == narrowed.models_before
+    result = narrowed.result
     handed = [item for item in result.study_items
               if isinstance(item, ModelToWrite)]
     assert sorted((item.target, item.fit.row, item.fit.predictor_set) for item in handed) == (
