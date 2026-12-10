@@ -1,7 +1,7 @@
 # Model cards for 0.3, and one loader for every layer
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 31, 32, 38, G21 (beside 39, the user, 2026-12-08: the cards record 38's search)
 
 Blocked by 32 for `run.py` and 39 for `steps_explore.py` and `report_explore.py`.
@@ -58,3 +58,4 @@ D23 Q22; D25 Q7; D26 Q6; D34 Q22; D21 Q6; D20 Q16 (the exact refit, as 0.2 built
 - Maintainer's authorization (2026-12-10), applied: the two tests-phase assertions in `test_steps_explore_search.py` were confirmed against the code as the test's defects (`fit_baseline` reads no Predictor by design; the search reads `interactions[:int(choice)]`, a cap, and an interaction's Predictors are its entry's `made` columns, such as `<name>=<level>`). The choices test now checks the count `<=` the choice, every entry's `made` non-empty, and the `made` columns among the card's Predictors; the design test asserts the baseline's Predictors are empty and checks every other fit's list. The tree rules: `conformal_of` and `_with_named_interactions`'s `rebuilt` are plain loops, and `_fitted_with_of` reads the cost decision with `artifact_of(..., missing_ok=True)`, the one reader of an Artifact by id, in place of `next` with a default.
 - Outside Files, accepted by the maintainer: the replay's move touched `steps_explore_features.py`, `steps_explore_interactions.py`, `steps_explore_model_rows.py`, `steps_explore_models.py` and `report_explore_cards.py`, and the tests phase edited `test_steps_explore_features.py` and `test_steps_explore_search.py`.
 - Stop 7, wording only: `run.model`'s docstring says the refit fits the run's choices from the Model card and Clean dataset, never searching again (a Bayesian network from the run's settings), and that a search's candidate such as "ols (searched 1)" can't be opened there (`predictors` takes "full" or "pruned", `rules.json`'s `model_predictor_sets`). Opening a searched candidate is a behaviour change, left for the user.
+- Finish (maintainer's session, 2026-12-10): built in 4accab2, dev merged in d51a6ae (one conflict, `test_steps_explore_features.py`'s imports, kept both sides'; dev's fill-indicator fix and the quantile `_statsmodels_table` tuple needed nothing of 40's code). The tests near the change pass: `test_model_cards`, `test_predictions`, `test_report_explore`, `test_steps_explore`, `test_steps_explore_features`, `test_steps_explore_search`, `test_suite_models` and `tests/repo`, 2005 passed (`-n 4`). No test file was added. Left for the user: splitting the replay out of `model_cards.py` into its own module, the glossary's word "rebuilt" (stop 11), whether the card's cost-weighted rule sentence should state the calibration check, and opening a search's candidate with `run.model` (stop 7's behaviour).
