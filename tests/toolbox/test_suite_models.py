@@ -1469,6 +1469,34 @@ def test_a_fill_on_a_predictor_the_training_part_never_misses_adds_no_indicator(
     assert suite_models.fitted_models_of(rows).warnings == []
 
 
+def test_a_fill_s_indicator_that_never_varies_on_the_training_rows_read_is_left_out() -> None:
+    # x1 is missing on Training only where x2, which no fill names, is missing too, so no
+    # Training row the models read holds a filled x1: its indicator would be 0 on each, a
+    # constant beside the model's own. Validation and Confirmation still miss x1.
+    columns = planted_columns("numeric")
+    training = columns["part"].array.codes == TRAINING
+    missing = np.arange(len(training)) % 10 == 0
+    x1, x2 = columns["x1"].to_numpy().copy(), columns["x2"].to_numpy().copy()
+    x1[missing] = np.nan
+    x2[missing & training] = np.nan
+    columns |= {"x1": pd.Series(x1, name="x1"), "x2": pd.Series(x2, name="x2")}
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7, level=0.95,
+                                      fills={"x1": "median"})
+    assert "x1_was_missing" not in rows.predictors
+    assert rows.predictor_sets["full"] == SETS["full"]
+    assert [fill.indicator for fill in rows.fills] == [None]
+    assert rows.unvarying_indicators == ["x1_was_missing"]
+    assert suite_models.fitted_models_of(rows).warnings == []
+
+
+def test_a_fill_s_indicator_that_varies_on_the_training_rows_read_is_kept() -> None:
+    columns, _ = with_missing_x1(planted_columns("numeric"))
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7, level=0.95,
+                                      fills={"x1": "median"})
+    assert "x1_was_missing" in rows.predictor_sets["full"]
+    assert rows.unvarying_indicators == []
+
+
 def test_a_fill_of_a_column_no_list_reads_changes_nothing() -> None:
     rows = suite_models.model_rows_of(planted_columns("numeric"), "target", "numeric", SETS,
                                       seed=7, level=0.95, fills={"not_offered": "median"})

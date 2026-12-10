@@ -21,6 +21,7 @@ from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import (
     FittedModel, ModelFits, ModelRows, fitted_models_of, model_row, model_rows_of, rows_for,
 )
+from .wording import joined_as_list
 
 
 # What the models' scores captions, and explore's Report where the scores show, say where the
@@ -28,6 +29,13 @@ from .suite_models import (
 WEIGHTS_SENTENCE = (f"Every overall score is weighted by {WEIGHT_COLUMN}, each row's stratum's "
                     "share of all the data over its share in its part, so it estimates the mix "
                     "of strata in all the data; a Segment's score is not weighted.")
+
+
+def _unvarying_sentence(columns: list[str]) -> str:
+    """The Report's warning naming the model `columns` left out since each never varies on
+    the Training part, such as a free-text part or a fill's indicator."""
+    return ("Left out, since each never varies on the Training part and so tells a model "
+            f"nothing: {joined_as_list(columns)}.")
 
 
 def _model_columns_of(study_folder: Path, profile: dict[str, object],
