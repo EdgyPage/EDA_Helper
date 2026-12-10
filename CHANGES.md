@@ -28,7 +28,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   the fitting rows, settings, performance and Predictor importances. Each compared model
   gives a prediction interval for a number Target, or a set of likely classes, set on the
   Validation part; the Confirmation part shows how often they held the outcome, overall and
-  by Segment, with a warning where they held it less often than promised.
+  by Segment, with a warning where they held it less often than promised. A quantile model
+  leaves out a generated feature that repeats the others, as robust regression does, and says
+  which it could not estimate separately, so its fit finishes the same way on every computer.
 - **Model settings and names.** In a saved Run file, use `gamma_regression` for `gamma` and
   `negative_binomial_regression` for `negative_binomial`. Valid settings outside the suggested
   range stay in the Run file with a warning. The Model library explains incompatible models
