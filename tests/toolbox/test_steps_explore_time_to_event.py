@@ -253,3 +253,11 @@ def test_the_report_s_models_part_reads_cox_against_kaplan_meier_by_harrell_s_c(
         assert f'href="#guide-{entry}"' in models, entry
     for day in HORIZONS:
         assert f"{day} days" in models, day
+
+
+def test_the_report_s_model_cards_part_points_to_the_scores_and_not_to_no_model(
+        churned: Written) -> None:
+    cards = _part(churned, "cards")
+    assert "No model was fitted" not in cards
+    assert "scored in the Models part above" in cards
+    assert "come in a later version" in cards
