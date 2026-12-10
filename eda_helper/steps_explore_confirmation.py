@@ -38,7 +38,7 @@ from .steps_explore_model_rows import _shared_scoring_rows, _weights_sentence_of
 from .error_costs import CostAssessment, decision_with_confirmation
 from .steps_explore_models import (
     CONFIRMATION_COST_CONFUSION, CONFIRMATION_COST_DECISION, COST_DECISION,
-    PREDICTION_INTERVALS, cost_units_of, _calibrations_of, _cost_caption_of, _cost_claim_of,
+    PREDICTION_INTERVALS, _cost_units_of, _calibrations_of, _cost_caption_of, _cost_claim_of,
     _cost_classes_of, _cost_decision_of, _cost_decision_table_of, _cost_matrix_of,
     _cost_rule_of, _coverage_hits_of, _decision_rows_of, _filled_n_sentence_of,
     _grouping_table, _interval_kind, _mapped_model_names_of, _predicted_ends_of,
@@ -223,7 +223,7 @@ def _cost_check_of(inputs: StepInputs, profile: dict[str, object], fits: ModelFi
         scores.predictions[model]))
     if confirmed.confirmation is None:
         return result
-    units = cost_units_of(inputs.run_file)
+    units = _cost_units_of(inputs.run_file)
     checked_id = artifact_id_of(CONFIRMATION_COST_DECISION, target)
     caption = _cost_caption_of(rows, model, units, "Confirmation")
     result.artifacts.append(_table_artifact(

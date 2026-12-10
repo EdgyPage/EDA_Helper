@@ -40,7 +40,7 @@ from .steps_explore_interactions import (
 from .steps_explore_model_rows import WEIGHTS_SENTENCE
 from .steps_explore_models import (
     COST_CURVE, COST_CURVE_GRAPH, COST_DECISION, LEARNING_CURVE_DATA, MODEL_CURVE_DATA,
-    SCORE_DETAIL_IDS, _pooled_levels_id, cost_units_of,
+    SCORE_DETAIL_IDS, _pooled_levels_id, _cost_units_of,
 )
 from .suite_models import BAYESIAN_NETWORK_ROW, model_row
 from .text import number_text
@@ -143,7 +143,7 @@ def _cost_curve_html(inputs: StepInputs, links: report.ReportLinks,
                       expected_costs=table["expected_cost"].tolist(),
                       intervals=list(zip(table["low"], table["high"], strict=True)),
                       chosen_threshold=float(decision["threshold"]),
-                      units=cost_units_of(inputs.run_file))
+                      units=_cost_units_of(inputs.run_file))
     chart = cost_curve_chart(curve, artifact_id_of(COST_CURVE_GRAPH, target),
                              drawn_for=report.drawn_from(links, source.id))
     return [_figure_drawn_from(chart, source, links)]

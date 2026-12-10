@@ -656,7 +656,7 @@ def _cost_matrix_of(run_file: dict[str, object],
     return matrix
 
 
-def cost_units_of(run_file: dict[str, object]) -> str:
+def _cost_units_of(run_file: dict[str, object]) -> str:
     """The units the Objective states its costs in (`objective.costs.units`); "" where it
     states none."""
     return str(run_file["objective"]["costs"].get("units", ""))
@@ -734,7 +734,7 @@ def _cost_decision_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
             rows.values[positions].astype(np.int64), chances, chances, validation.units,
             seed=SEED, level=rows.level, weights=weights)
     return decisions_from_costs(validation, matrix, classes=_cost_classes_of(rows),
-                                units=cost_units_of(inputs.run_file),
+                                units=_cost_units_of(inputs.run_file),
                                 yes_no=yes_no, calibration=calibration, level=rows.level,
                                 seed=SEED)
 
@@ -803,7 +803,7 @@ def _cost_decision_result(inputs: StepInputs, profile: dict[str, object], rows: 
     if not candidates:
         return result
     target = rows.target
-    units = cost_units_of(inputs.run_file)
+    units = _cost_units_of(inputs.run_file)
     model, decision = _cost_decision_chosen_of(inputs, profile, rows, matrix, scores,
                                                candidates)
     decision_id = artifact_id_of(COST_DECISION, target)
