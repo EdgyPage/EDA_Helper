@@ -338,9 +338,9 @@ def test_compared_with_html_refuses_as_the_report_does(study_folder: Path) -> No
 @pytest.mark.slow
 def test_two_runs_of_the_example_give_the_section_read_from_their_data_packets(
         tmp_path: Path) -> None:
-    from test_report_explore import inputs_kept
-    from test_steps_explore import (UNITS, decide_warned, fewer_resamples, go_to_the_end,
-                                    new_explore_run, prepared_study)
+    from explore_walks import (inputs_kept)
+    from explore_walks import (UNITS, decide_warned, fewer_resamples, go_to_the_end,
+                               new_explore_run, prepared_study)
 
     targets = {"order_value": ["site", "items", "distance_km"]}
     folder = prepared_study(tmp_path / "study")
