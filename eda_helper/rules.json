@@ -81,6 +81,7 @@
     "budget",
     "fit_weights",
     "interactions",
+    "interaction_models",
     "coverage",
     "notes"
    ],
@@ -500,6 +501,10 @@
     0,
     50
    ],
+   "suite.interaction_models": [
+    1,
+    10
+   ],
    "suite.coverage": [
     0.8,
     0.99
@@ -599,6 +604,7 @@
      "budget": null,
      "fit_weights": null,
      "interactions": 10,
+     "interaction_models": 3,
      "coverage": 0.9
     },
     "effects": {

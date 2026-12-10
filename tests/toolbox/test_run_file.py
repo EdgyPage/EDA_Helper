@@ -106,7 +106,7 @@ ADDED_DEFAULTS = {
     "objective": {"costs": {}},
     "columns": {"features": {}, "locations": [], "keep_levels": {}},
     "suite": {"search": "default", "pin": {}, "budget": None, "fit_weights": None,
-              "interactions": 10, "coverage": 0.9},
+              "interactions": 10, "interaction_models": 3, "coverage": 0.9},
     "effects": {"what_if": []},
 }
 
@@ -161,6 +161,9 @@ def test_explore_accepts_named_techniques_feature_requests_and_costs() -> None:
     ("suite", "budget", "overnight", "suite.budget", "minutes"),
     ("suite", "fit_weights", True, "suite.fit_weights", "stratum"),
     ("suite", "interactions", 1.5, "suite.interactions", "whole number"),
+    ("suite", "interaction_models", 1.5, "suite.interaction_models", "whole number"),
+    ("suite", "interaction_models", True, "suite.interaction_models", "whole number"),
+    ("suite", "interaction_models", "3", "suite.interaction_models", "whole number"),
     ("suite", "coverage", "90%", "suite.coverage", "number"),
     ("suite", "add", ["learning_curve:invented"], "suite.add", "model"),
     ("columns", "features", {"date_pairs": [["ordered"]]}, "columns.features", "date"),
@@ -194,6 +197,30 @@ def test_more_than_twenty_five_interactions_warns_about_memory() -> None:
     assert run_file.problems_in_run_file(written) == []
     assert any("suite.interactions" in warning and "memory" in warning.lower()
                for warning in run_file.warnings_in_run_file(written))
+
+
+def test_interaction_models_in_its_range_runs_with_no_warning() -> None:
+    low, high = run_file.RANGES["suite.interaction_models"]
+    assert 1 <= low <= 3 <= high
+    for count in (low, 3, high):
+        written = a_run_file()
+        written["suite"]["interaction_models"] = count
+        assert run_file.problems_in_run_file(written) == []
+        assert run_file.warnings_in_run_file(written) == []
+
+
+def test_interaction_models_outside_its_range_warns_and_is_used_as_written(
+        tmp_path: Path) -> None:
+    low, high = run_file.RANGES["suite.interaction_models"]
+    written = a_run_file()
+    written["suite"]["interaction_models"] = high + 1
+    assert run_file.problems_in_run_file(written) == []
+    [warning] = [warning for warning in run_file.warnings_in_run_file(written)
+                 if "suite.interaction_models" in warning]
+    assert str(high + 1) in warning and str(low) in warning and str(high) in warning
+    path = tmp_path / "run.json"
+    path.write_text(json.dumps(written), encoding="utf-8")
+    assert run_file.read_run_file(path)["suite"]["interaction_models"] == high + 1
 
 
 @pytest.mark.parametrize("key", ["only", "add"])
@@ -964,7 +991,7 @@ def test_a_list_of_names_is_said_with_and_a_choice_with_or() -> None:
         'suite: "skip" and "drop" aren\'t part of it; it holds only "add", "only", '
         '"settings", "leaderboard", "winner_min_first_share", "winner_max_lead_share", '
         '"winner_small_bin_share", "winner_min_distinct", "search", "pin", "budget", '
-        '"fit_weights", "interactions", "coverage" and "notes".')
+        '"fit_weights", "interactions", "interaction_models", "coverage" and "notes".')
 
 
 # --- The keys a Run file gained later, each read at its default --------------------------

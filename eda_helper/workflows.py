@@ -215,6 +215,7 @@ EXPLORE = Workflow(
                     "effects.outcome_time_column", "suite.add",
                     "suite.only", "suite.settings", "suite.leaderboard", "suite.search",
                     "suite.pin", "suite.budget", "suite.fit_weights", "suite.interactions",
+                    "suite.interaction_models",
                     "suite.coverage", "combinations", "decisions"),
              decision=True,
              reuse_on_rejection=steps_explore_models.OPTIONAL_MODEL_PROPOSAL_PREFIXES),

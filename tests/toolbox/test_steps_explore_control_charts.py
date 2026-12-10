@@ -97,6 +97,7 @@ def fills_run_file(capability: list[str]) -> dict[str, object]:
     content["inputs"]["clean_datasets"] = [DATASET]
     content["suite"]["add"] = capability
     content["suite"]["search"] = "off"
+    content["suite"]["interaction_models"] = 1
     return content
 
 

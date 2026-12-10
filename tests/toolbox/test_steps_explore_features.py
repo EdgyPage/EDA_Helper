@@ -41,9 +41,9 @@ from test_run_plan import explore_run_file, prepare_run_file
 from test_suite_models import many_predictor_rows
 from explore_walks import (ACCEPTED, decide_warned, edit_run_file, fewer_resamples,
                            go_to_the_end, new_explore_run, printed_by, read_content)
-from test_steps_explore import (_rote_feature_inputs, _rote_feature_rows, _rote_model_result,
-                                card_id_of, interaction_study, model_cards_in, packet_table,
-                                understanding_inputs)
+from test_steps_explore import (BASELINE_ROW, _rote_feature_inputs, _rote_feature_rows,
+                                _rote_model_result, card_id_of, interaction_study,
+                                model_cards_in, packet_table, understanding_inputs)
 
 
 # --- Rote features after the Split -----------------------------------------------------------
@@ -74,24 +74,90 @@ def test_zero_interactions_skips_the_screen(tmp_path: Path) -> None:
     assert not any(item.id.startswith("interaction:") for item in result.proposals)
 
 
-def test_saved_interactions_fit_the_plain_and_augmented_suite_together(
+def test_saved_interactions_fit_the_plain_sets_first_then_the_augmented_on_the_same_rows(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     inputs = interaction_study(tmp_path)
-    inputs.run_file["combinations"] = [{
-        "name": "staff by site", "operation": "slope by level", "columns": ["staff", "site"],
-        "notes": "",
-    }]
-    calls = []
-    original = steps_explore_model_rows.fitted_models_of
-
-    def track(rows, *args, **kwargs):
-        calls.append(tuple(rows.predictor_sets))
-        return original(rows, *args, **kwargs)
-
-    monkeypatch.setattr(steps_explore_model_rows, "fitted_models_of", track)
+    inputs.run_file["combinations"] = [STAFF_BY_SITE]
+    tried = fits_tried(monkeypatch)
     with fewer_resamples():
         steps_explore_models.models(inputs)
-    assert calls == [("full", "with interactions")]
+    ols = [(listed, rows) for row, listed, rows in tried if row == "ols"]
+    listed = [name for name, _ in ols]
+    assert listed.count(steps_explore.WITH_INTERACTIONS) == 1
+    first = listed.index(steps_explore.WITH_INTERACTIONS)
+    assert "full" in listed[:first]
+    plain = next(rows for name, rows in reversed(ols[:first]) if name == "full")
+    augmented = ols[first][1]
+    assert np.array_equal(plain.part, augmented.part)
+    assert np.array_equal(plain.values, augmented.values, equal_nan=True)
+
+
+# The saved interaction the top-models tests fit.
+STAFF_BY_SITE = {"name": "staff by site", "operation": "slope by level",
+                 "columns": ["staff", "site"], "notes": ""}
+# The compared models the top-models tests fit, each helped by the planted interaction.
+TOP_MODELS_SUITE = ["ols", "shallow_tree", "gradient_boosting"]
+
+
+def fits_tried(monkeypatch: pytest.MonkeyPatch
+               ) -> list[tuple[str, str, suite_models.ModelRows]]:
+    """Every model fit the run tries from here on, in order: its row's name, its list of
+    Predictors and the rows it was fitted on, whatever the fit gives."""
+    tried = []
+
+    def spied(row: suite_models.ModelRow) -> suite_models.ModelRow:
+        def fit(rows: suite_models.ModelRows, set_name: str) -> suite_models.FittedModel:
+            tried.append((row.name, set_name, rows))
+            return row.fit(rows, set_name)
+        return dataclasses.replace(row, fit=fit)
+
+    monkeypatch.setattr(suite_models, "MODELS",
+                        tuple(spied(row) for row in suite_models.MODELS))
+    return tried
+
+
+def top_models_inputs(folder: Path, count: int) -> StepInputs:
+    """`interaction_study` with its interaction saved, fitting TOP_MODELS_SUITE, and the
+    interaction fits for the top `count` of them."""
+    inputs = interaction_study(folder)
+    inputs.run_file["combinations"] = [STAFF_BY_SITE]
+    inputs.run_file["suite"].update(only=list(TOP_MODELS_SUITE),
+                                    settings={"gradient_boosting": {"iterations": 20}},
+                                    interaction_models=count)
+    return inputs
+
+
+def plain_ranking_of(board: pd.DataFrame) -> list[str]:
+    """The rows of the compared plain fits on a leaderboard, best first."""
+    return [name.removesuffix(" (full)") for name in board["model"]
+            if name.endswith(" (full)") and name != f"{BASELINE_ROW} (full)"]
+
+
+@pytest.mark.parametrize("setting", ["one", "two", "past the range"])
+def test_only_the_top_plain_models_on_validation_are_tried_with_interactions(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, setting: str) -> None:
+    # One, a middle value, and a number past both the range and the model count, which the
+    # run uses as written: every compared model is then tried, as before the setting.
+    count = (run_file.RANGES["suite.interaction_models"][1] + 1
+             if setting == "past the range" else {"one": 1, "two": 2}[setting])
+    inputs = top_models_inputs(tmp_path, count)
+    tried = fits_tried(monkeypatch)
+    with fewer_resamples():
+        result = steps_explore_models.models(inputs)
+    leaderboard = {item.id: item for item in result.artifacts}[
+        artifact_id_of("table:leaderboard", "value")]
+    plain = plain_ranking_of(leaderboard.data)
+    assert sorted(plain) == sorted(TOP_MODELS_SUITE)
+    interacted = {row for row, listed, _ in tried
+                  if listed == steps_explore.WITH_INTERACTIONS
+                  and row not in (BASELINE_ROW, *steps_explore.NOT_COMPARED_ROWS)}
+    assert interacted == set(plain[:count])
+    left = plain[count:]
+    assert ("not tried with interactions" in leaderboard.caption) == bool(left), (
+        leaderboard.caption)
+    # The Run summary counts only the fits made: one plain fit for each model left out.
+    for row in left:
+        assert result.sizes[f"{row}_fits"] == 1, row
 
 
 def test_accept_all_saves_and_replays_a_fitted_interaction(tmp_path: Path) -> None:
@@ -177,7 +243,9 @@ def test_two_targets_accept_the_same_interaction_with_a_median_fill(tmp_path: Pa
     assert len({item["name"] for item in recipes}) == 2
     for target in ("value", "second_value"):
         board = packet_table(run._folder / "packet" / "table" / f"leaderboard-{target}.csv")
-        assert "ols (with interactions)" in set(board["model"])
+        # suite.interaction_models is 1: the best plain model alone is tried with them.
+        assert any(name.endswith(f"({steps_explore.WITH_INTERACTIONS})")
+                   for name in board["model"])
 
 
 def test_explore_points_a_segment_lead_to_the_kept_interaction(tmp_path: Path) -> None:
@@ -201,21 +269,32 @@ def test_explore_points_a_segment_lead_to_the_kept_interaction(tmp_path: Path) -
 
 def test_confirmation_reforms_segments_from_the_saved_discovery_model(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    plain = "ols (full)"
-    augmented = "ols (with interactions)"
+    # suite.interaction_models is 1: the model tried with interactions is whichever plain
+    # model ranks best, so the test reads its name from the models predicted.
     original_best = steps_explore_segments._best_overall_of
     original_found = steps_explore_segments._found_segments_of
     discoveries = []
+    augmented_models = set()
+
+    def pair_of(view) -> tuple[str, str] | None:
+        for name in view.predicted:
+            if name.endswith(f"({steps_explore.WITH_INTERACTIONS})"):
+                augmented_models.add(name)
+                plain = name.replace(f"({steps_explore.WITH_INTERACTIONS})", "(full)")
+                return (plain, name) if plain in view.predicted else None
+        return None
 
     def best(scores, view):
-        if {plain, augmented} <= view.predicted.keys():
-            return plain
-        if augmented in view.predicted:
-            return augmented
+        pair = pair_of(view)
+        if pair is not None:
+            return pair[0]
+        augmented = [name for name in view.predicted if name in augmented_models]
+        if augmented:
+            return augmented[0]
         return original_best(scores, view)
 
     def find(validation, view, model, profile, grouping):
-        if {plain, augmented} <= view.predicted.keys():
+        if pair_of(view) is not None:
             discoveries.append(model)
         return original_found(validation, view, model, profile, grouping)
 
@@ -224,6 +303,7 @@ def test_confirmation_reforms_segments_from_the_saved_discovery_model(
         monkeypatch.setattr(module, "_found_segments_of", find)
     _fitted_interaction_run(tmp_path / "study", localized=True)
 
+    [augmented] = augmented_models
     assert discoveries == [augmented, augmented]
 
 
@@ -520,6 +600,7 @@ def _kept_copy_inputs(folder: Path, table: pd.DataFrame, unit: str | None,
                                clean_datasets=[clean_folder.name])
     content["suite"]["only"] = ["ols"]
     content["suite"]["search"] = "off"
+    content["suite"]["interaction_models"] = 1
     inputs = StepInputs(run_file=content, study_folder=folder)
     return dataclasses.replace(inputs, earlier={
         steps_explore.STEP_TWO: steps_explore_dataset.clean_dataset_and_objective(inputs),
