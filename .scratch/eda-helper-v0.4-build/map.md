@@ -60,9 +60,12 @@ only by 33.
   `study.py`: 03, 28. `run_plan.py`: 03, 13.
 - Explore's Report assembly: 03 stubs every 0.4 section; later tickets fill their own section
   modules and don't edit the assembly.
-- `docs/agents/standards.md`, `CHANGES.md`, `eda_helper/guide.html`: 35 only, from each
+- `docs/agents/standards.md`, `CHANGES.md`: 35 only, from each
   ticket's Comments ("Rows for the one-function table", "For CHANGES.md"). Each ticket writes
   its own `docs/guide/*.md` entries.
+- `eda_helper/guide.html` is generated (`tools/build_guide.py`) from `docs/guide/`: a ticket that adds
+  or changes a guide entry regenerates it, as `dashboard.html` (the maintainer, 2026-12-09: links to
+  new entries failed until 35); a merge conflict in it is resolved by regenerating.
 - The Copilot files (`copilot/`) and their tasks (`tools/copilot_tasks/`): 30, 31, 32, 34.
 - **Simulated Copilot rounds run once, in 35** (the user, 2026-12-08): 0.3's Copilot tickets
   and 30, 31, 32 and 34 keep the structural checks and their tasks; 35 runs the rounds for
@@ -245,6 +248,8 @@ queue on `segments.py`.
 - [33 Performance at size for 0.4](issues/33-performance-at-size.md)
 - [34 Copilot file 00 and the pointers](issues/34-copilot-file-00-and-pointers.md)
 - [35 The 0.4 release check](issues/35-the-0.4-release-check.md)
+- [36 Interaction fits for the top models only](issues/36-interaction-fits-for-the-top-models.md)
+- [37 The user's answers of 2026-12-09](issues/37-the-user-s-answers-of-2026-12-09.md)
 
 ## Decisions so far
 

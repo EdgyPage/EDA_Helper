@@ -258,9 +258,9 @@ flowchart TD
 | 2 | Profile where values are missing: how many in each column, and which columns go missing together | `steps_describe.missingness` | nothing |  |
 | 3 | Measure how strongly each pair of columns is associated, ranked by effect size, the strongest with intervals | `steps_describe.associations` | objective.confidence, columns.fills, inputs |  |
 | 4 | Find clusters of columns that overlap (collinearity), with each column's variance inflation factor (VIF) | `steps_describe.collinearity` | columns.fills, inputs |  |
-| 5 | Find groups of rows alike, each described by how it differs from the rest | `steps_describe.row_groups` | columns.grouping_columns, inputs |  |
+| 5 | Find groups of rows alike, each described by how it differs from the rest | `steps_describe.row_groups` | objective.confidence, columns.grouping_columns, inputs |  |
 | 6 | Find unusual rows and measure drift | `steps_describe.unusual_rows_and_drift` | objective.confidence, inputs, suite.add |  |
-| 7 | Chart each column week by week (control charts), when the data has a date | `steps_describe.weekly_charts` | columns.period_columns, inputs |  |
+| 7 | Chart each column week by week (control charts), when the data has a date | `steps_describe.weekly_charts` | objective.confidence, columns.period_columns, inputs, suite.add |  |
 | 8 | Measure the strongest pairs, found on the Training part, once on the Confirmation part | `steps_describe.confirmation` | objective.confidence |  |
 | 9 | Write the Report | `report_describe.describe_report` | objective, inputs, graphs, compare_with |  |
 

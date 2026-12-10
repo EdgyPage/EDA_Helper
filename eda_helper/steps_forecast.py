@@ -122,8 +122,7 @@ def weekly_series(inputs: StepInputs) -> StepResult:
     series_count = sum(table.data["series"].nunique() for table in artifacts)
     return StepResult(artifacts=artifacts,
                       sizes={"n": len(columns[section["date"]]),
-                             "forecast_measures": len(section["measures"]),
-                             "forecasts": series_count, "W": weeks})
+                             "forecast_series": series_count, "forecast_weeks": weeks})
 
 
 def forecasts(inputs: StepInputs) -> StepResult:
@@ -144,8 +143,8 @@ def forecasts(inputs: StepInputs) -> StepResult:
         for level, forecast in by_level.items():
             artifacts += _forecast_artifacts(name, level, forecast, len(series[level]))
     return StepResult(artifacts=artifacts,
-                      sizes={"forecasts": series_count, "W": weeks,
-                             "horizon": section["horizon"]})
+                      sizes={"forecast_series": series_count, "forecast_weeks": weeks,
+                             "horizon_weeks": section["horizon"]})
 
 
 # --- What the steps read and make -------------------------------------------------------------
