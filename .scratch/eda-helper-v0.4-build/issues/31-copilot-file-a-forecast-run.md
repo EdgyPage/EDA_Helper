@@ -1,7 +1,7 @@
 # Copilot file: a forecast run
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 23, 28
 
 ## What to build
@@ -35,3 +35,4 @@ G7.
 - Declined: renaming `test_the_folder_holds_files_00_to_03...` and deriving its allowed set from one list predate this ticket and are a refactor of a test file it doesn't own; a test tying R3/R11's 7, 52 and 4-52 to `TOP_LEVELS`, `SEASON_WEEKS` and `HORIZON_RANGE` is a fair follow-up, left out to keep this ticket's tests as the tests phase wrote them.
 - Still open, outside Files (reviewers' first findings): `docs/copilot-eval.md` line 121 (89 to 96) and its `13-a-forecast-run | 7` row, which no open ticket owns and `test_copilot_eval.py::test_the_guide_gives_the_task_counts_the_repo_holds` needs; `copilot/00-start-here.md`'s routing to 13 is ticket 34's (its Files hold 00), not this one's. The beginner reader and the code-review answers belong to the finish phase.
 - Wording (beginner reader, [report](../reports/31-beginner-reader.md); its worktree path written as `<user folder>/...` so no tracked file holds a local path): fixed stops 1 (R11 also matches "needs more than <n> weeks"), 2 (horizon is (weeks - 52) / 2 rounded down; under 4 means more history), 4 (count counts dated rows; the column only names the series), 5 (MASE glossed as the guide defines it: seasonal naive's mean miss over the weeks before Confirmation, compared with seasonal naive's MASE, not 1), 7 (more than 8 values; `Other (<n> levels)`), 8 (the last <horizon> weeks), 9 (Training defined in R13) and 10 (Artifact id in Terms). Left for the user: stop 3 (what `objective.confidence` does here), 6 (glosses for ETS, ARIMA, STL), 9's second case (a short series runs ARIMA without the year's shape), 11 (the `Copy` header is every Copilot file's), 12 (explaining the combined Ljung-Box and known-inputs p), 13 and the Toolbox's own overclaims ("beat", "no sign"), and T1304's good answer dropping the 4,210 vs 5,880.
+- 2026-12-09, the maintainer: merged dev (30's file 12) into the branch; `ADDED_IN_0_4` holds both 0.4 files, and `docs/copilot-eval.md` counts 102 tasks with a 13-a-forecast-run row. tests/repo passes.
