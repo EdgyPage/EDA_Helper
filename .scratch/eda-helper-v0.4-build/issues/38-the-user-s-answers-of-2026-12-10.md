@@ -41,3 +41,4 @@ p-values from SciPy's `studentized_range.sf`.
 - [ ] The tests near each change and `tests/repo` pass.
 
 ## Comments
+- 2026-12-10: first bullet (a fill indicator that never varies on Training) done in b4800bd, merged as bb6686b.
