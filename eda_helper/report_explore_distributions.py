@@ -45,7 +45,7 @@ def _distributions_html(inputs: StepInputs, links: report.ReportLinks,
         shown += _level_figures(levels, profile, links)
     shown += _fits_html(links, profile)
     shown += _boxes_html(inputs, links, target)
-    shown += _control_charts_html(inputs, links, target)
+    shown += _control_charts_html(inputs, links, profile)
     return "\n".join(shown)
 
 

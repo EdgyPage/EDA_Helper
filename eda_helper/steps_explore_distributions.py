@@ -11,13 +11,14 @@ import pandas as pd
 
 from .artifacts import artifact_id_of
 from .cache import exact_quantiles
+from .intervals import confidence_of
 from .records import ArtifactData, StepInputs, StepResult
 from .run_summary import weeks_of
 from .steps_explore import (
     BOX_NAMES, BOX_QUANTILES, CATEGORY_TYPES, MEASURE_TYPES, SEED, _analysis_columns,
     _check_suite_names, _for_each_target, _profile_of,
 )
-from .steps_explore_control_charts import _chart_artifacts
+from .steps_explore_control_charts import _charts_and_capabilities
 from .suite_distributions import (
     DistributionFits, fits_of, fits_table_of, levels_table_of, quantiles_table_of,
 )
@@ -58,7 +59,11 @@ def _distributions_of(inputs: StepInputs, target: str) -> StepResult:
         result.artifacts.append(_fits_artifact(target, name, fits))
         result.samples.append(fits.sample)
     result.artifacts.extend(_box_artifacts(profile, columns))
-    result.artifacts.extend(_chart_artifacts(inputs.run_file["suite"]["add"], profile, columns))
+    charts, sizes = _charts_and_capabilities(inputs.run_file["suite"]["add"], profile, columns,
+                                             inputs.study_folder,
+                                             confidence_of(inputs.run_file))
+    result.artifacts.extend(charts)
+    result.sizes.update(sizes)
     return result
 
 
