@@ -96,7 +96,7 @@
   "tests/toolbox/test_report_describe.py": 18.5,
   "tests/toolbox/test_report_effects.py": 42.0,
   "tests/toolbox/test_report_experiment.py": 10.4,
-  "tests/toolbox/test_report_explore.py": 316.0,
+  "tests/toolbox/test_report_explore.py": 163.4,
   "tests/toolbox/test_report_explore_99.py": 3.5,
   "tests/toolbox/test_report_explore_control_charts.py": 0.9,
   "tests/toolbox/test_report_explore_features.py": 19.1,
@@ -157,7 +157,7 @@
  },
  "walk": {
   "tests/toolbox/test_report_describe.py": 43.8,
-  "tests/toolbox/test_report_explore.py": 545.6,
+  "tests/toolbox/test_report_explore.py": 152.8,
   "tests/toolbox/test_report_explore_99.py": 626.5,
   "tests/toolbox/test_report_explore_fills.py": 334.3,
   "tests/toolbox/test_report_explore_full.py": 545.6,
