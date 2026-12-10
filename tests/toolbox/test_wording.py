@@ -1,7 +1,8 @@
 """The banned wording and the fixed sentences, `eda_helper/wording.py`: each banned phrase is
 found in a sentence and not in its allowed form, causal verbs are allowed only in effects'
-text inside "If the drawn graph is right", and each fixed sentence fills its slots and passes
-the banned check."""
+text inside "If the drawn graph is right", and in an experiment run's text inside "Since
+<factor> was assigned at random" for a Factor only, and each fixed sentence fills its slots
+and passes the banned check."""
 
 from __future__ import annotations
 
@@ -362,6 +363,85 @@ def test_a_direction_that_is_neither_higher_nor_lower_is_refused() -> None:
         _against_the_best(direction="later")
 
 
+# --- The Factor clause: an experiment run's causal claims -----------------------------------
+
+# A claim about a Factor, in causal words, and the sentence the Factor clause opens with it.
+FACTOR_CLAIM = "the compact layout drives late_rate down by 2.1 points (95.0% CI 1.2 to 3.0)"
+
+
+def _factor_found(text: str, factors: list[str]) -> list[str]:
+    """The banned phrases in an experiment run's `text` whose Factors are `factors`,
+    lower-cased."""
+    return [phrase.lower() for phrase in wording.banned_phrases_in(
+        text, is_effects=False, inside_conditional=False, factors=factors)]
+
+
+def test_the_factor_clause_opens_a_claim_about_a_factor() -> None:
+    sentence = wording.factor_clause_sentence("layout", FACTOR_CLAIM)
+
+    assert sentence == f"Since layout was assigned at random, {FACTOR_CLAIM}."
+
+
+def test_causal_words_are_allowed_inside_the_factor_clause_of_a_factor() -> None:
+    sentence = wording.factor_clause_sentence("layout", FACTOR_CLAIM)
+
+    assert _factor_found(sentence, ["layout", "shift"]) == []
+
+
+def test_causal_words_inside_the_clause_of_a_column_that_is_no_factor_are_banned() -> None:
+    sentence = wording.factor_clause_sentence("layout", FACTOR_CLAIM)
+
+    assert _factor_found(sentence, []) == ["drives"]
+    assert _factor_found(sentence, ["shift"]) == ["drives"]
+    assert _factor_found(sentence, ["lay"]) == ["drives"]
+
+
+def test_the_factor_clause_reaches_no_further_than_its_own_sentence() -> None:
+    text = (f"{wording.factor_clause_sentence('layout', 'late_rate fell by 2.1 points')} "
+            "Staffing drives late_rate too.")
+
+    assert _factor_found(text, ["layout"]) == ["drives"]
+
+
+def test_wording_banned_everywhere_stays_banned_inside_the_factor_clause() -> None:
+    sentence = wording.factor_clause_sentence("layout", "the drop is significant")
+
+    assert _factor_found(sentence, ["layout"]) == ["significant"]
+
+
+def test_a_factor_named_with_the_signs_a_pattern_reads_opens_its_own_clause() -> None:
+    sentence = wording.factor_clause_sentence("dose (mg)", FACTOR_CLAIM)
+
+    assert _factor_found(sentence, ["dose (mg)"]) == []
+    assert _factor_found(sentence, ["dose"]) == ["drives"]
+
+
+def test_outside_an_experiment_run_no_factor_is_named_and_the_clause_allows_nothing() -> None:
+    sentence = wording.factor_clause_sentence("layout", FACTOR_CLAIM)
+
+    assert _found(sentence) == ["drives"]
+    assert _found(sentence, is_effects=True) == ["drives"]
+
+
+def test_an_effect_of_being_assigned_opens_with_the_clause_and_says_intent_to_treat() -> None:
+    claim = "the compact layout changed late_rate by -2.1 points (95.0% CI -3.0 to -1.2)"
+    sentence = wording.factor_clause_sentence("layout", claim, intent_to_treat=True)
+
+    assert sentence.startswith("Since layout was assigned at random, ")
+    assert claim in sentence
+    assert "intent to treat" in sentence
+    assert "being assigned" in sentence
+    assert sentence.endswith(".")
+    assert _factor_found(sentence, ["layout"]) == []
+
+
+def test_without_intent_to_treat_the_claim_never_says_it() -> None:
+    sentence = wording.factor_clause_sentence("layout", FACTOR_CLAIM)
+
+    assert "intent to treat" not in sentence
+    assert "being assigned" not in sentence
+
+
 def _every_fixed_sentence() -> list[str]:
     """Each fixed sentence, filled with plain slot values."""
     every_row = Sample(rows=np.arange(10), population=10, size=10, method="every row", seed=1)
@@ -387,6 +467,7 @@ def _every_fixed_sentence() -> list[str]:
         wording.level_against_best_text("north", "east", exposure="site",
                                         target="delivery days", difference="1.2 days",
                                         interval=("0.9", "1.5"), direction="higher"),
+        wording.factor_clause_sentence("layout", "late_rate fell by 2.1 points"),
     ]
 
 

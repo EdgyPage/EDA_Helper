@@ -19,9 +19,10 @@ model added after that would score the Confirmation part a second time. effects 
 drawn graph and searches the data for one on every run; the searched graph is a Proposal of the
 next Causal graph version, for a later run, so this run doesn't wait on it. describe needs
 no Target and no Run plan: it describes each column and how the columns relate. experiment
-and forecast each read their own Run file section, which no other Workflow reads; experiment's
-steps are still to come, so it has one step that says so. forecast reads every row of one
-dated Clean dataset and cuts its own Split from the weeks.
+and forecast each read their own Run file section, which no other Workflow reads. experiment
+reads every row of one Clean dataset, since its Factors were assigned at random, and cuts no
+Split; it runs its checks before it reads any effect. forecast reads every row of one dated
+Clean dataset and cuts its own Split from the weeks.
 
 A step reads a key rather than its whole section where a change to the rest of the section
 must not run it again: explore reads the models' choices (`suite.only`, `suite.settings`,
@@ -45,12 +46,14 @@ from typing import NoReturn
 from . import (
     report_describe,
     report_effects,
+    report_experiment,
     report_explore,
     report_forecast,
     report_periods,
     report_prepare,
     steps_describe,
     steps_effects,
+    steps_experiment,
     steps_explore_confirmation,
     steps_explore_dataset,
     steps_explore_distributions,
@@ -346,11 +349,6 @@ DESCRIBE = Workflow(
 )
 
 
-def _refuse_experiment_run(inputs: StepInputs) -> NoReturn:
-    """Refuse an experiment run, whose steps are still to come."""
-    _refuse_not_built(inputs)
-
-
 def _refuse_not_built(inputs: StepInputs) -> NoReturn:
     """Refuse a step or Report of a Workflow whose steps are still to come: the run can be
     set up but not yet run."""
@@ -367,11 +365,26 @@ EXPERIMENT = Workflow(
     end_goal="how much each factor changes each Target, with the experiment's checks, in a "
              "Report",
     steps=(
-        Step(function=_refuse_experiment_run,
-             title="Read the Clean dataset and the experiment's design",
-             reads=(*OBJECTIVE_READS, "inputs", "columns", "experiment")),
+        Step(function=steps_experiment.experiment_design,
+             title="Read the Clean dataset, every row of it, and the experiment's design",
+             reads=("inputs", "experiment")),
+        Step(function=steps_experiment.experiment_checks,
+             title="Run the experiment's checks first: the sample ratio against the plan and "
+                   "each factor's groups' balance before treatment",
+             reads=("inputs", "experiment")),
+        Step(function=steps_experiment.experiment_effects,
+             title="Read each factor's effects, Target by Target, with the ANOVA: each "
+                   "declared hypothesis tested once, adjusted by Holm's method, the rest "
+                   "exploratory",
+             reads=("objective.targets", "objective.hypotheses", "objective.confidence",
+                    "inputs", "experiment")),
+        Step(function=steps_experiment.best_levels,
+             title="Compare each factor's levels with the best level, each level's spread "
+                   "adjusted by the other factors",
+             reads=("objective.targets", "objective.hypotheses", "objective.confidence",
+                    "inputs", "experiment")),
     ),
-    report=_refuse_not_built,
+    report=report_experiment.experiment_report,
     report_reads=("objective", "inputs", "experiment", "compare_with", "decisions"),
 )
 
