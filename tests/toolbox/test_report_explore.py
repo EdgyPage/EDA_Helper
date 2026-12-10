@@ -2,14 +2,18 @@
 the end of an explore run, as a person runs one: `go`, then `accept_all`, then `go` again,
 until the Report is written.
 
-The tests read the Report of one explore run of the example Study (`eh.example_study`), prepared
-to its Clean dataset and explored with three Targets (a number, a yes/no and an ordered
-category), as build ticket 41's tests run it: the same Targets, hypothesis, Grouping column and
-suite names, the suite's bootstraps drawn `RESAMPLES` times, made once for the file: at a tenth
-of the example's orders fitting SMALL_SUITE (`example`), or, for the tests that need what the
-full example plants found, at its full size and suite (`example_full`). A test that needs
-another shape of run writes the Report again from that run's step results, changed as its test
-says: the fills' Report from its models step run again with more values missing.
+Most tests read the Report of one explore run of the example Study (`eh.example_study`),
+prepared to its Clean dataset and explored with three Targets (a number, a yes/no and an ordered
+category), at a tenth of the example's orders fitting SMALL_SUITE (`example`): build ticket 41's
+tests' own run (`explore_walks.walked_example`), walked with the suite's bootstraps drawn
+`RESAMPLES` times, its Report written from the run's Checkpoints. A test that needs another
+shape of run writes the Report again from that run's step results, changed as its test says.
+
+The tests of other walks are in files of their own, so pytest-xdist (`--dist loadscope`) runs
+each walk on its own worker: the full example's Report (`test_report_explore_full.py`), that
+run narrowed by suite.only (`test_report_explore_narrowed.py`), its models step run again with
+more values missing and filled (`test_report_explore_fills.py`), and a run at the confidence
+level 0.99 (`test_report_explore_99.py`).
 """
 
 from __future__ import annotations
@@ -20,10 +24,7 @@ import html
 import math
 import re
 import shutil
-import warnings
 from collections import Counter
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
@@ -31,85 +32,33 @@ import pytest
 
 import report_checks
 from test_chart_contract import report_contract_problems_in
-import eda_helper as eh
 from eda_helper import (intervals, page, report, report_explore, report_explore_grid,
                         report_explore_models, report_explore_segments, report_explore_shared,
                         run_file, search, segments, steps_explore, steps_explore_model_rows,
-                        steps_explore_models, suite_models, suite_tests, text, wording)
+                        steps_explore_models, suite_tests, text, wording)
 from eda_helper import workflows
 from eda_helper.artifacts import artifact_id_of, write_artifact
 from eda_helper.paths import PACKET_FOLDER
-from eda_helper.records import (ArtifactData, Claim, Decision, LedgerEntry, StepInputs,
+from eda_helper.records import (ArtifactData, Claim, LedgerEntry, StepInputs,
                                 StepResult)
-from eda_helper.run_plan import warning_ledger_entries
 from test_report import assert_claim_ledger_row, claim_blocks_of
 from test_segments import LONE_WINNER, number_candidates
-from test_steps_explore import (
+from explore_walks import (
+    Written,
+    written_example,
     HYPOTHESES,
-    HYPOTHESIS,
-    MISSINGNESS_FOUND,
-    NARROWED,
-    SMALL_SUITE,
-    SUITE_ADD,
     TARGETS,
-    UNITS,
-    RESAMPLES,
+    fewer_resamples,
+)
+from test_steps_explore import (
+    MISSINGNESS_FOUND,
     SEARCH_GAIN,
     card_id_of,
-    decide_warned,
-    edit_run_file,
-    example_explore_run,
-    fewer_resamples,
-    go_to_the_end,
-    keep_hypotheses_predictors,
-    models_with_planted_missing,
-    narrowed_run_file,
-    new_explore_run,
-    prepared_example,
-    prepared_small_example,
-    printed_by,
-    read_content,
     understanding_inputs,
 )
 
+
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
-# The Report's sections, in the article's order.
-SECTIONS = ["summary", "run-plan", "unusual-rows-and-drift", "targets",
-            "target-order_5f_value", "target-late", "target-priority", "lineage",
-            "what-it-read", "run-times-and-versions", "test-ledger", "methods"]
-
-
-@dataclasses.dataclass
-class Written:
-    """An explore run's Report as the runner wrote it, its text, and the inputs it was
-    written from."""
-
-    report_file: Path
-    text: str
-    inputs: StepInputs
-
-
-@contextmanager
-def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
-    """explore's Workflow with its real Report, each StepInputs it is given kept in `kept`,
-    for as long as the block runs."""
-
-    def kept_and_written(inputs: StepInputs) -> report.ReportPage:
-        kept.append(inputs)
-        return report_explore.explore_report(inputs)
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setitem(workflows.WORKFLOWS, "explore",
-                      dataclasses.replace(workflows.EXPLORE, report=kept_and_written))
-        yield
-
-
-@pytest.fixture(scope="module")
-def example_full(tmp_path_factory: pytest.TempPathFactory) -> Written:
-    """The example's explore run and its Report, at its full size and suite: for the tests
-    that need what it plants found."""
-    folder = prepared_example(tmp_path_factory, tmp_path_factory.mktemp("example") / "study")
-    return written_to_the_end(folder)
 
 
 @pytest.fixture(scope="module")
@@ -117,22 +66,8 @@ def example(tmp_path_factory: pytest.TempPathFactory) -> Written:
     """The same run and Report of a smaller example fitting only SMALL_SUITE, as
     `test_steps_explore.explored` runs it: for the tests that read the Report's shape,
     not what the run finds."""
-    folder = prepared_small_example(tmp_path_factory,
-                                    tmp_path_factory.mktemp("example-small") / "study")
-    return written_to_the_end(folder, only=SMALL_SUITE, decide=keep_hypotheses_predictors)
-
-
-def written_to_the_end(folder: Path, *, only: list[str] | None = None,
-                       decide: Callable[[eh.run.Run], None] = decide_warned) -> Written:
-    """The explore run of the prepared Study in `folder` with TARGETS, HYPOTHESES and
-    SUITE_ADD, fitting `only` those models where named, run to its end and its Report."""
-    run = example_explore_run(folder, only=only)
-    kept: list[StepInputs] = []
-    with inputs_kept(kept), fewer_resamples():
-        go_to_the_end(run, decide)
-    report_file = run._folder / "report.html"
-    return Written(report_file=report_file, text=report_file.read_text(encoding="utf-8"),
-                   inputs=kept[-1])
+    return written_example(tmp_path_factory, tmp_path_factory.mktemp("example-small"),
+                           small=True)
 
 
 def written_again(example: Written, inputs: StepInputs, name: str) -> Written:
@@ -414,11 +349,6 @@ def test_the_example_report_draws_one_undirected_graph_of_the_number_columns(
     assert "related once every other number column is adjusted for" in words
 
 
-def test_its_sections_come_in_the_article_s_order(example_full: Written) -> None:
-    anchors = re.findall(r'<section id="([^"]+)">', example_full.text)
-    assert [anchor for anchor in anchors if not anchor.startswith("guide-")] == SECTIONS
-
-
 def test_each_target_s_section_has_its_parts_in_order(example: Written) -> None:
     for target in TARGETS:
         body = section_of(example.text, report.target_anchor_of(target))
@@ -549,26 +479,6 @@ def test_a_rejected_leave_out_s_warning_shows_with_the_findings_it_was_made_from
     assert "table:run-plan-leakage" in proposal
 
 
-def test_a_run_plan_warning_s_reason_shows_with_its_proposal_and_in_the_ledger(
-        example_full: Written) -> None:
-    inputs = copy.deepcopy(example_full.inputs)
-    planned = inputs.earlier["run_plan_proposal"]
-    (proposal,) = planned.proposals
-    proposal = dataclasses.replace(proposal, warn=["site has one level over 95% of the rows."])
-    inputs.earlier["run_plan_proposal"] = dataclasses.replace(planned, proposals=[proposal])
-    reason = "Checked with the sites' managers: one site does most of the work."
-    inputs.run_file["decisions"]["run-plan"].update(reason=reason, made_in_bulk=False)
-    decision = Decision(proposal_id="run-plan", **inputs.run_file["decisions"]["run-plan"])
-    run_record = inputs.earlier[report.RUN_RECORD]
-    inputs.earlier[report.RUN_RECORD] = dataclasses.replace(
-        run_record, ledger_entries=[*run_record.ledger_entries,
-                                    *warning_ledger_entries(proposal, decision)])
-    written = written_again(example_full, inputs, "warned.html")
-    assert "site has one level over 95% of the rows." in section_of(written.text, "run-plan")
-    assert html.escape(reason, quote=True) in section_of(written.text, "test-ledger")
-    assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
-
-
 def test_each_target_s_predictors_link_their_lineage_with_prepare_s_transforms(
         example: Written) -> None:
     read = part_of(example.text, "order_value", "read")
@@ -607,15 +517,6 @@ def test_each_category_s_levels_are_drawn_from_the_levels_table(example: Written
     assert int(harbour.group(1).replace(",", "")) == int(rows.iloc[0])
 
 
-def test_each_measure_s_fits_come_as_read_then_transformed(example_full: Written) -> None:
-    distributions = part_of(example_full.text, "order_value", "distributions")
-    fitted = re.findall(r"<b>table:fits-order_value-([a-z_]+)</b>", distributions)
-    for column in ("order_value", "distance_km", "travel_minutes", "fuel_cost"):
-        assert fitted[fitted.index(column) + 1] == f"{column}_log", fitted
-    assert "<b>table:quantiles-order_value</b>" in distributions
-    assert "<b>table:box-order_value-site</b>" in distributions
-
-
 def test_each_weekly_control_chart_is_drawn_with_its_unusual_weeks_said(
         example: Written) -> None:
     distributions = part_of(example.text, "order_value", "distributions")
@@ -628,25 +529,6 @@ def test_each_weekly_control_chart_is_drawn_with_its_unusual_weeks_said(
 
 
 # --- Predictors ranked, associations, collinearity --------------------------------------------
-
-
-def test_the_predictors_are_ranked_by_effect_size_each_opening_to_its_claim(
-        example_full: Written) -> None:
-    ranked = part_of(example_full.text, "order_value", "ranked")
-    assert "graph:effect-sizes-order_value" in ranked
-    ranking = artifact_of(example_full.inputs, "table:tests-ranked-order_value").data
-    lines = re.findall(r"<summary>(\d+)\. ([^:<]+):", ranked)
-    declared = [name for hypothesis in HYPOTHESES if hypothesis["target"] == "order_value"
-                for name in hypothesis["predictors"]]
-    # The declared hypotheses are ranked apart, first; then the exploratory Predictors.
-    assert {name for _, name in lines[:len(declared)]} == set(declared)
-    assert lines[len(declared):] == [(str(rank), name) for rank, name in zip(
-        ranking["rank"], ranking["predictor"], strict=True)]
-    assert "Assumptions checked" in ranked
-    late = part_of(example_full.text, "late", "ranked")
-    assert "one_proportion" in late
-    assert re.search(r"<summary>1\. site: [^<]* 13\.\d+ percentage points \(95\.0% CI", late), (
-        "a yes/no Target's share is written in percentage points")
 
 
 def test_a_yes_no_target_s_ranking_says_how_an_odds_ratio_s_interval_is_chosen(
@@ -778,10 +660,8 @@ def test_the_model_checks_show_their_reasons_and_decided_proposals_inline(
     assert "<code>order_value</code>" in models
 
 
-# --- Segments, Leads and the Confirmation part ------------------------------------------------
-
-
 # --- The leaderboard -------------------------------------------------------------------------
+
 
 # The planted lone winner's sentence: the family holding slots 2 to 9 named, then the winner,
 # the only one of its family in the top 10.
@@ -868,8 +748,8 @@ def test_the_leaderboard_shows_as_many_slots_as_the_run_file_names(
     assert re.search(r"slots 2 to 5[^.]*the only one of its family in the top 5", models)
 
 
-
 # --- The search beside the plain fit ----------------------------------------------------------
+
 
 # What the Report says where the winner's gain over the plain fit has an interval holding 0.
 NOT_CONFIRMED = ("the search's gain wasn't confirmed: the plain fit does about as well on the "
@@ -946,15 +826,6 @@ def test_the_leaderboard_shows_each_candidate_s_stage_choices_and_the_plain_fit(
     assert "plain fit" in shown(top), "the plain fit's row, marked"
 
 
-@pytest.mark.slow
-def test_the_example_report_at_search_off_passes_every_honesty_check(
-        example_full: Written) -> None:
-    # The walks run with the search off (`example_explore_run`), so the full one is this run.
-    assert read_content(example_full.report_file.parent)["suite"]["search"] == "off"
-    report_file = example_full.report_file
-    assert report_checks.problems_in_report(report_file, is_effects=False) == []
-    assert NOT_CONFIRMED not in report_file.read_text(encoding="utf-8")
-
 def test_segment_gaps_are_drawn_as_dots_for_every_view(example: Written) -> None:
     for target, views in (("order_value", 1), ("late", 1), ("priority", 3)):
         segments = part_of(example.text, target, "segments")
@@ -964,7 +835,6 @@ def test_segment_gaps_are_drawn_as_dots_for_every_view(example: Written) -> None
         for graph in graphs:
             assert "<rect" not in graph
             assert 'class="dot' in graph
-
 
 
 def with_period_segment_columns(example: Written, columns: list[str]) -> StepInputs:
@@ -1123,25 +993,6 @@ def test_the_example_s_tested_predictor_claims_link_their_own_p_values(
                               if claim.primary else r"after Benjamini-Hochberg over [\d,]+ "
                               r"tests?")
                 assert re.search(adjustment, report_checks.text_of(block))
-
-
-@pytest.mark.slow
-def test_a_claim_finishes_its_interval_and_n_with_the_ledgers_p_value(
-        example_at_99: Written) -> None:
-    root = report_checks.tree_of(example_at_99.text)
-    tested = _tested_predictor_claims(example_at_99)
-    tiny = [(claim, entry) for claim, entry in tested
-            if entry.p_value is not None and entry.p_value < 0.001
-            and claim.interval is not None
-            and claim.effect_in_units is not None and claim.units == "dollars"
-            and claim.interval[0] != float("-inf") and claim.interval[1] != float("inf")]
-    assert tiny
-    claim, _ = tiny[0]
-    blocks = claim_blocks_of(root, claim.text)
-    assert blocks
-    for block in blocks:
-        sentence = report_checks.text_of(block)
-        assert re.search(r"\(99(?:\.0)?% interval [^;]*, n = [\d,]+; p < 0\.001", sentence)
 
 
 def test_a_test_of_a_found_segment_has_a_claim_with_its_p_values(example: Written) -> None:
@@ -1353,294 +1204,11 @@ def test_what_explore_read_writes_its_years_and_rows_as_every_number_a_person_re
     assert f"Training part ({training} rows)" in read
 
 
-# --- The run's confidence level ---------------------------------------------------------------
-
-
-@pytest.fixture(scope="module")
-def example_at_99(tmp_path_factory: pytest.TempPathFactory) -> Written:
-    """The example's explore run at the confidence level 0.99, its bootstraps drawn
-    `RESAMPLES` times."""
-    folder = prepared_example(tmp_path_factory,
-                              tmp_path_factory.mktemp("example-99") / "study")
-    slug = "first-look-explore"
-    first = new_explore_run(folder, TARGETS, slug=slug, hypotheses=[HYPOTHESIS],
-                            grouping=["site"], suite_add=SUITE_ADD, units=UNITS)
-
-    def set_the_level(content: dict[str, object]) -> None:
-        content["objective"]["confidence"] = 0.99
-
-    edit_run_file(first._folder, set_the_level)
-    opened = []
-    printed_by(lambda: opened.append(eh.open_study(folder).open_run(slug)))
-    kept: list[StepInputs] = []
-    with (inputs_kept(kept), fewer_resamples(), pytest.MonkeyPatch.context() as patch):
-        patch.setattr(intervals, "MORE_RESAMPLES", RESAMPLES)
-        go_to_the_end(opened[0], decide_warned)
-    report_file = opened[0]._folder / "report.html"
-    return Written(report_file=report_file, text=report_file.read_text(encoding="utf-8"),
-                   inputs=kept[-1])
-
-
-@pytest.mark.slow
-def test_a_run_at_99_writes_its_level_and_never_95(example_at_99: Written) -> None:
-    plain = shown(example_at_99.text)
-    assert ("Every interval here is a 99.0% interval. Hypothesis tests are judged at 1.0%."
-            in plain)
-    # The Methods appendix's guide entries keep their worked examples' own "95%".
-    assert "95.0%" not in report_checks.text_outside_methods_of(example_at_99.text)
-    assert "99.0% CI" in plain and "99.0% interval" in plain
-
-
-# --- A run narrowed by the Run file's suite.only ----------------------------------------------
-
-
-def go_to_the_end_keeping_the_list(run: eh.run.Run) -> None:
-    """Call `go` until the run is done, rejecting each model Proposal (so the run fits only
-    the models its list names) and accepting the rest."""
-    for _ in range(8):
-        if "The run is done" in printed_by(run.go):
-            return
-        content = run_file.read_run_file(run._folder / "run.json")
-        for proposal in content["proposals"]:
-            if proposal["id"].startswith("model:") and proposal["id"] not in (
-                    content["decisions"]):
-                printed_by(lambda proposal_id=proposal["id"]: run.decide(
-                    proposal_id, "reject", reason="The run fits only the models it names."))
-        printed_by(run.accept_all)
-        printed_by(lambda: decide_warned(run))
-    raise AssertionError("The narrowed run never finished.")
-
-
-@pytest.fixture(scope="module")
-def narrowed(example_full: Written, tmp_path_factory: pytest.TempPathFactory) -> Written:
-    """The example's explore run, copied and run again narrowed to the models NARROWED
-    names."""
-    folder = tmp_path_factory.mktemp("narrowed") / "study"
-    shutil.copytree(example_full.report_file.parent.parent, folder)
-    opened = []
-    printed_by(lambda: opened.append(eh.open_study(folder).open_run("first-look-explore")))
-    run = opened[0]
-    edit_run_file(run._folder, lambda content: narrowed_run_file(content, NARROWED))
-    kept: list[StepInputs] = []
-    # The rerun reaches the Confirmation part again, which warns that it was opened twice.
-    with inputs_kept(kept), fewer_resamples(), warnings.catch_warnings():
-        warnings.filterwarnings("ignore", "The Confirmation part has now been opened",
-                                UserWarning)
-        go_to_the_end_keeping_the_list(run)
-    report_file = run._folder / "report.html"
-    return Written(report_file=report_file, text=report_file.read_text(encoding="utf-8"),
-                   inputs=kept[-1])
-
-
-def fitted_in(written: Written) -> list[str]:
-    """The models of NARROWED that read some Target of the run's, by their Run file names."""
-    types = {artifact_of(written.inputs, f"profile:explore-{target}").data["target_type"]
-             for target in TARGETS}
-    return [name for name in NARROWED
-            if types & set(suite_models.model_row(name).target_types)]
-
-
-def names_model(words: str, name: str) -> bool:
-    """Whether `words` name the model `name`, by its Run file name or its title."""
-    row = suite_models.model_row(name)
-    return re.search(rf"(?<![a-z_]){re.escape(name)}(?![a-z_])", words) is not None or (
-        row.title in words)
-
-
-def test_a_narrowed_report_passes_every_honesty_check(narrowed: Written) -> None:
-    assert report_checks.problems_in_report(narrowed.report_file, is_effects=False) == []
-
-
-def test_a_narrowed_report_opens_saying_how_many_models_it_fit_and_which(
-        narrowed: Written) -> None:
-    summary = shown(section_of(narrowed.text, "summary"))
-    match = re.search(r"This run fit (\d+) of (\d+) models: ([^.]*)", summary)
-    assert match is not None, summary[:600]
-    fitted = fitted_in(narrowed)
-    assert int(match.group(1)) == len(fitted), "Poisson regression fits no Target, so isn't"
-    assert int(match.group(2)) > len(fitted)
-    for name in fitted:
-        assert names_model(match.group(3), name), name
-    assert not names_model(match.group(3), "poisson")
-    assert wording.banned_phrases_in(match.group(0), is_effects=False,
-                                     inside_conditional=False) == []
-
-
-def test_every_comparison_in_a_narrowed_report_names_only_the_models_fitted(
-        narrowed: Written) -> None:
-    plain = shown(narrowed.text)
-    fitted = set(fitted_in(narrowed)) | {"baseline"}
-    for row in suite_models.MODELS:
-        if row.name not in fitted:
-            for set_name in ("full", "pruned"):
-                assert f"{row.name} ({set_name})" not in plain, row.name
-    for target in TARGETS:
-        models = shown(part_of(narrowed.text, target, "models"))
-        assert any(f"{name} (full)" in models for name in fitted - {"baseline"}), target
-
-
-def test_a_narrowed_run_s_leads_are_still_found_worded_among_the_models_fit(
-        narrowed: Written) -> None:
-    leads_part = part_of(narrowed.text, "order_value", "leads")
-    found = artifact_of(narrowed.inputs, "table:leads-order_value").data
-    assert len(found) >= 1, "the planted Lead at harbour, among the models fit"
-    for row in found.to_dict("records"):
-        assert re.search(r"among the \d+ models fit", row["sentence"]), row["sentence"]
-        assert html.escape(row["sentence"], quote=True) in leads_part
-
-
 # --- Settings changed in the Run file ---------------------------------------------------------
-# The models part opens with one line per setting the Run file's suite.settings changes from
-# its default, and the model's name in each table carries a mark linking to that line.
-
-CHANGED_SETTINGS = {"gradient_boosting": {"iterations": 300, "leaves": 31},
-                    "shallow_tree": {"depth": 4}}
-BOOSTING_LINE = "Gradient boosting: 300 iterations (default 100), set in the Run file."
-
-
-@pytest.fixture(scope="module")
-def with_settings(example_full: Written) -> Written:
-    """The example's Report written again with gradient boosting's iterations and the shallow
-    tree's depth changed in its Run file, and gradient boosting's leaves set to their
-    default."""
-    planted = copy.deepcopy(example_full.inputs)
-    planted.run_file["suite"]["settings"] = copy.deepcopy(CHANGED_SETTINGS)
-    return written_again(example_full, planted, "with-settings.html")
-
-
-def line_anchor(models: str, line: str) -> str:
-    """The id of the element holding `line` in the models part's HTML `models`."""
-    start = page.escaped_text(line.split(":", 1)[0]) + ":"
-    assert start in models, "the line is in the models part"
-    at = models.index(start)
-    ids = re.findall(r'id="([^"]+)"', models[:at])
-    assert ids, "the line has an anchor"
-    return ids[-1]
-
-
-def test_a_report_with_settings_changed_passes_every_honesty_check(
-        with_settings: Written) -> None:
-    assert report_checks.problems_in_report(with_settings.report_file, is_effects=False) == []
-
-
-@pytest.mark.parametrize("target", TARGETS)
-def test_the_models_part_opens_with_one_line_per_changed_setting(with_settings: Written,
-                                                                 target: str) -> None:
-    models = part_of(with_settings.text, target, "models")
-    read = shown(models)
-    assert read.count(BOOSTING_LINE) == 1
-    assert read.count("set in the Run file.") == 2, "leaves, set to its default, isn't changed"
-    assert re.search(r"depth 4 \(default 3\), set in the Run file\.", read)
-    scores = artifact_id_of("table:model-scores", target)
-    assert models.index("set in the Run file.") < models.index(scores), "the part opens with it"
-
-
-@pytest.mark.parametrize("target", TARGETS)
-def test_each_table_marks_a_model_whose_setting_changed_linking_to_its_line(
-        with_settings: Written, target: str) -> None:
-    models = part_of(with_settings.text, target, "models")
-    anchor = line_anchor(models, BOOSTING_LINE)
-    assert with_settings.text.count(f'id="{anchor}"') == 1, "one anchor on the whole page"
-    scores_at = models.index(artifact_id_of("table:model-scores", target))
-    assert f'href="#{anchor}"' in models[scores_at:], "the scores table marks it"
-    board = artifact_id_of("table:leaderboard", target, "Low" if target == "priority" else "")
-    board_at = models.index(board)
-    assert f'href="#{anchor}"' in models[board_at:], "the leaderboard marks it"
 
 
 def test_a_run_of_every_default_states_no_setting(example: Written) -> None:
     assert "set in the Run file" not in shown(example.text)
-
-
-def test_the_settings_lines_pass_the_banned_wording_check(with_settings: Written) -> None:
-    read = shown(part_of(with_settings.text, "order_value", "models"))
-    lines = re.findall(r"[^.]*set in the Run file\.", read)
-    assert lines
-    for line in lines:
-        assert wording.banned_phrases_in(line, is_effects=False,
-                                         inside_conditional=False) == []
-
-
-# --- Fills ------------------------------------------------------------------------------------
-
-
-FILL_SENTENCE = (r"filled with the Training median [\d.,]+ where missing \([\d,]+ rows\); "
-                 r"distance_km_was_missing marks them")
-
-
-@pytest.fixture(scope="module")
-def with_fills(example_full: Written) -> Written:
-    """The example's Report written again after its models step ran again with more of the
-    example's values missing (`test_steps_explore.PLANTED_MISSING`) and the Run file's
-    columns.fills filling distance_km with its median: order_value's models fill it, and
-    late's, reading distance_km_log, would drop more than 10% of the Training part and
-    propose a fill. Its own Data packet keeps the other steps' Artifacts and holds the rerun's
-    model Artifacts and the graphs this Report drew."""
-    content = read_content(example_full.report_file.parent)
-    content["columns"]["fills"] = {"distance_km": "median"}
-    planted = copy.deepcopy(example_full.inputs)
-    planted.earlier["models"] = models_with_planted_missing(
-        dataclasses.replace(planted, run_file=content))
-    report_file = example_full.report_file.parent / "fills" / "with-fills.html"
-    packet = report_file.parent / PACKET_FOLDER
-    shutil.copytree(example_full.report_file.parent / PACKET_FOLDER, packet)
-    for item in planted.earlier["models"].artifacts:
-        write_artifact(item, packet)
-    written = report_explore.explore_report(planted)
-    for chart in written.charts:
-        write_artifact(chart.artifact, packet, graph_css=chart.css)
-    report_file.write_text(written.text, encoding="utf-8")
-    return Written(report_file=report_file, text=written.text, inputs=planted)
-
-
-def test_a_report_with_fills_passes_every_honesty_check(with_fills: Written) -> None:
-    assert report_checks.problems_in_report(with_fills.report_file, is_effects=False) == []
-
-
-def test_a_model_score_s_n_says_how_many_of_its_rows_hold_a_filled_value(
-        with_fills: Written) -> None:
-    models = shown(part_of(with_fills.text, "order_value", "models"))
-    scores = artifact_of(with_fills.inputs, artifact_id_of("table:model-scores", "order_value"))
-    stated = rf"n = {re.escape(text.number_text(scores.n))} rows \([\d,]+ with a filled value\)"
-    assert re.search(stated, models), "the scores' n counts the rows holding a filled value"
-
-
-def test_a_filled_predictor_s_lineage_says_its_fill_and_its_indicator(
-        with_fills: Written) -> None:
-    assert re.search(FILL_SENTENCE, shown(section_of(with_fills.text, "lineage")))
-
-
-def test_a_fill_proposal_shows_in_its_target_s_models_part(with_fills: Written) -> None:
-    models = part_of(with_fills.text, "late", "models")
-    assert "<code>fill:late</code>" in models
-    read = shown(models)
-    assert "distance_km_log" in read
-    assert "median" in read
-
-
-def test_the_fills_link_their_guide_entry_once_the_guide_page_holds_it(
-        with_fills: Written) -> None:
-    links = report.links_of(with_fills.inputs, [])
-    lacking = dataclasses.replace(links, guide_titles={
-        name: title for name, title in links.guide_titles.items()
-        if name != report_explore_models.FILL_ENTRY})
-    without = report_explore_models._fills_html(with_fills.inputs, lacking, "late")
-    assert without, "late's models propose a fill"
-    assert all(report_explore_models.FILL_ENTRY not in part for part in without), (
-        "no link opens an entry the guide page lacks")
-    titles = links.guide_titles | {report_explore_models.FILL_ENTRY: "Filling missing values"}
-    held = dataclasses.replace(links, guide_titles=titles)
-    linked = "\n".join(report_explore_models._fills_html(with_fills.inputs, held, "late"))
-    assert f'href="#guide-{report_explore_models.FILL_ENTRY}"' in linked
-
-
-def test_the_fill_wording_passes_the_banned_wording_check(with_fills: Written) -> None:
-    lineage = shown(section_of(with_fills.text, "lineage"))
-    sentences = re.findall(FILL_SENTENCE, lineage)
-    assert sentences
-    for sentence in sentences:
-        assert wording.banned_phrases_in(sentence, is_effects=False,
-                                         inside_conditional=False) == []
 
 
 # --- Model cards ------------------------------------------------------------------------------
@@ -1732,13 +1300,6 @@ def test_the_shallow_tree_s_card_shows_each_of_its_rules(example: Written) -> No
         assert rule["rule"] in read, rule["rule"]
 
 
-def test_a_card_shows_every_setting_with_its_default_beside_it(example_full: Written) -> None:
-    read = shown(part_of(example_full.text, "order_value", "cards"))
-    for setting in run_file.SETTINGS["gradient_boosting"].values():
-        line = f"{setting.shown_as(setting.default)} (default {setting.default_text})"
-        assert line in read, line
-
-
 def test_a_card_with_no_formula_shows_its_permutation_importances_and_their_sample(
         example: Written) -> None:
     read = shown(part_of(example.text, "late", "cards"))
@@ -1749,14 +1310,3 @@ def test_a_card_with_no_formula_shows_its_permutation_importances_and_their_samp
     assert "Validation" in read
     for entry in card["importances"]["table"]:
         assert text.number_text(entry["importance"]) in read, entry["predictor"]
-
-
-def test_a_narrowed_report_s_cards_say_suite_only_chose_their_models(narrowed: Written) -> None:
-    for target in TARGETS:
-        read = shown(part_of(narrowed.text, target, "cards"))
-        assert "chosen by suite.only" in read, target
-
-
-def test_a_default_report_s_cards_say_nothing_of_suite_only(example_full: Written) -> None:
-    for target in TARGETS:
-        assert "chosen by suite.only" not in shown(part_of(example_full.text, target, "cards"))

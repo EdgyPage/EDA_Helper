@@ -45,7 +45,7 @@ from eda_helper.artifacts import artifact_id_of, packet_path_of
 from eda_helper.records import ArtifactData, Claim, StepInputs, StepResult
 from eda_helper.run import RECORD_FILE
 from eda_helper.text import number_text
-from test_steps_explore import edit_run_file, fewer_resamples, prepared_example, printed_by
+from explore_walks import edit_run_file, fewer_resamples, prepared_example, printed_by
 from test_steps_describe import (
     CAPABILITY_COLUMN, CAPABILITY_NAME, EMAIL, NOTES_CAPABILITY, RARE_TERM, TEXT_BY_SITE,
     describe_steps_of, notes_run_file, write_text_and_measure,

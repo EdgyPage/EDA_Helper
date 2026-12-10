@@ -39,7 +39,7 @@ from eda_helper import (
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.intervals import holm_adjusted
 from eda_helper.records import ArtifactData, Claim, LedgerEntry, StepInputs, StepResult
-from test_steps_explore import edit_run_file, go_to_the_end, prepared_study, printed_by
+from explore_walks import edit_run_file, go_to_the_end, prepared_study, printed_by
 
 STUB_REPORT = "<!DOCTYPE html><title>experiment's stub Report</title>"
 # The factorial's Factors, its Target and the column measured before each run.

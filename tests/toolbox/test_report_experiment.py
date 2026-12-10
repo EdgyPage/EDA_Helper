@@ -39,7 +39,7 @@ from test_steps_experiment import (
     factor_clause,
     prepared_factorial,
 )
-from test_steps_explore import prepared_study
+from explore_walks import prepared_study
 
 # What a planning record's name looks like, which nothing that ships names.
 PLANNING_RECORD = re.compile(r"\b(?:D\d{2}|v0\db-\d+|v1b-\d+)\b|\bticket\b|work computer",

@@ -38,7 +38,7 @@ from eda_helper.text import number_text
 
 import scaling
 from test_run_summary import recorded_lines, stated_work_not_counted
-from test_steps_explore import edit_run_file, fewer_resamples, prepared_example, printed_by
+from explore_walks import (edit_run_file, fewer_resamples, prepared_example, printed_by)
 
 # The columns described, or the measures among them, filled in as 0 in a line's big O.
 COLUMNS_DESCRIBED_AS_0 = re.compile(r"(?<![A-Za-z_])p(_m)? = 0(?![\d.,])")

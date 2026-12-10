@@ -27,7 +27,7 @@ import report_checks
 from eda_helper import forecasting, report_forecast
 from eda_helper.text import number_text
 from test_chart_contract import report_contract_problems_in
-from test_steps_explore import prepared_example, prepared_study
+from explore_walks import prepared_example, prepared_study
 from test_steps_forecast import EXAMPLE_MEASURES, Forecasted, expected_forecasts, forecast_run
 
 # The Statistics guide's entries the Report links, one for each method it names.

@@ -1,0 +1,76 @@
+"""explore's quantile models on the example Study at its full size and suite (`explored_full`,
+`explore_walks.walked_example`): each fitted once by the models step and only predicted after.
+A file of its own, as its test runs the models step again on the full example, so
+pytest-xdist runs it beside the other files' walks.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+
+import pandas as pd
+import pytest
+from statsmodels.regression.quantile_regression import QuantReg
+
+from eda_helper import (steps_explore_confirmation, steps_explore_models,
+                        steps_explore_segments)
+from eda_helper.records import (
+    ArtifactData,
+    StepInputs,
+)
+
+from explore_walks import (Explored, explored_example, fewer_resamples, read_content)
+
+
+@pytest.fixture(scope="module")
+def explored_full(tmp_path_factory: pytest.TempPathFactory) -> Explored:
+    """The example Study's explore run, at its full size and suite, as
+    `test_steps_explore_full.explored_full` reads it."""
+    return explored_example(tmp_path_factory, tmp_path_factory.mktemp("example"))
+
+
+# --- The leaderboard: every model ranked per Target, and what Confirmation checks -------------
+
+
+def test_each_quantile_model_is_fitted_once_by_the_models_step_and_only_predicted_after(
+        explored_full: Explored) -> None:
+    # The Segments and the Confirmation part's steps rebuild each quantile model from the
+    # coefficients the models step fitted: its fits took most of explore's model time at a
+    # million rows, three times over.
+    inputs = StepInputs(run_file=read_content(explored_full.run_folder),
+                        earlier=explored_full.results, study_folder=explored_full.study_folder)
+    quantiles = []
+    real_fit = QuantReg.fit
+
+    def counted_fit(model: QuantReg, *args: object, **kwargs: object) -> object:
+        quantiles.append(kwargs["q"])
+        return real_fit(model, *args, **kwargs)
+
+    plain = json.loads(json.dumps(inputs.run_file))
+    plain["suite"]["search"] = "off"
+    with fewer_resamples(), pytest.MonkeyPatch.context() as patch:
+        patch.setattr(QuantReg, "fit", counted_fit)
+        steps_explore_models.models(dataclasses.replace(inputs, run_file=plain))
+        # order_value is the one number Target, its plain fit's models on the full and pruned
+        # Predictors and with the accepted interactions.
+        assert sorted(quantiles) == [0.5, 0.5, 0.5, 0.9, 0.9, 0.9]
+        quantiles.clear()
+        later = {step.__name__: step(inputs)
+                 for step in (steps_explore_segments.segments_and_leads,
+                              steps_explore_confirmation.confirmation)}
+    assert quantiles == []
+    for step, result in later.items():
+        check_same_artifacts(result.artifacts, explored_full.results[step].artifacts)
+
+
+def check_same_artifacts(made: list[ArtifactData], kept: list[ArtifactData]) -> None:
+    """Fail unless the Artifacts `made` again are those `kept` from the run, each table and
+    value the same."""
+    assert [item.id for item in made] == [item.id for item in kept]
+    for again, before in zip(made, kept, strict=True):
+        if isinstance(before.data, pd.DataFrame):
+            pd.testing.assert_frame_equal(again.data, before.data, check_exact=True)
+        else:
+            assert again.data == before.data, before.id
+        assert (again.caption, again.n) == (before.caption, before.n), before.id

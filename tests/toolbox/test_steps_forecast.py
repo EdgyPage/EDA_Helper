@@ -25,7 +25,7 @@ import eda_helper as eh
 from eda_helper import forecasting, report, report_forecast, steps_forecast, workflows
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.records import ArtifactData, StepInputs, StepResult
-from test_steps_explore import edit_run_file, go_to_the_end, prepared_example, printed_by
+from explore_walks import edit_run_file, go_to_the_end, prepared_example, printed_by
 
 STUB_REPORT = "<!DOCTYPE html><title>forecast's stub Report</title>"
 # The example's measures forecast, each with how a week totals it.
