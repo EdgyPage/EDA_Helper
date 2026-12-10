@@ -51,7 +51,7 @@ from .charts_findings import SEGMENT_MEASURES
 from .intervals import confidence_of, estimates_with_unit_intervals_of, level_text
 from .paths import PACKET_FOLDER, RUN_FILE
 from .refusals import refuse
-from .run_file import changes_between, read_run_file
+from .run_file import changes_between, read_run_file, target_name
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .segments import error_statistics_of
 from .split import VALIDATION
@@ -93,7 +93,7 @@ class _ComparedRun:
     @property
     def targets(self) -> list[str]:
         """The Targets the run's Objective names, in its order."""
-        return [str(entry["target"]) for entry in self.run_file["objective"]["targets"]]
+        return [target_name(entry["target"]) for entry in self.run_file["objective"]["targets"]]
 
 
 def compared_with_html(study_folder: Path, run: str, earlier: str) -> str:

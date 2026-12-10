@@ -67,11 +67,14 @@ def _opening_html(inputs: StepInputs, links: report.ReportLinks,
     declared = len([claim for claim in inputs.earlier[TESTED].claims if claim.primary])
     checked = len([claim for claim in inputs.earlier[CONFIRMATION].claims
                    if claim.checked_on_confirmation])
+    last = "to score the models chosen on the Validation part"
+    if all(profile["time_to_event"] is not None for profile in profiles):
+        last = "to read the follow-up in its Segments"
     return (f"{_models_fit_html(links, profiles)}<p>This explore run read the Clean dataset "
             f"{page.escaped_text(', '.join(datasets))} for "
             f"{count_of(len(profiles), 'Target')}, each with its own section: {targets}. Every "
             "step but the last read only the Training and Validation parts; the last opened "
-            "the Confirmation part to score the models chosen on the Validation part. "
+            f"the Confirmation part {last}. "
             f"{page.escaped_text(_openings_said_of(links, profiles))} Of its "
             f"{count_of(len(claims), 'claim')}: {declared} primary, on a declared hypothesis; "
             f"{checked} checked on the Confirmation part, the chosen models' scores, "

@@ -47,7 +47,7 @@ from .steps_explore_models import (
 from .steps_explore_segments import (
     _PartRows, _View, _best_overall_of, _class_views_of, _compared_predictions_of,
     _found_segments_of, _leads_artifact, _models_fit_of, _part_rows_of,
-    _unusual_row_numbers, _views_from_predictions_of,
+    _time_to_event_segments_of, _unusual_row_numbers, _views_from_predictions_of,
 )
 from .suite_models import (
     CLASS_TYPES, NUMBER_TYPES, ModelRows, ModelScores, complete_rows_sentence,
@@ -101,8 +101,14 @@ def _segment_parts_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
 def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     """The chosen models scored once on the Confirmation part, the decision from the stated
     costs checked there, the found and worst-looking Segments scored there again, and, with
-    three years or more, the Leads."""
+    three years or more, the Leads. A time-to-event Target has no model to score: its
+    Segments are read again on the Confirmation part by how long until the event happens."""
     profile = _profile_of(inputs.earlier, target)
+    if profile["time_to_event"] is not None:
+        grouping = artifact_of(inputs.earlier["segments_and_leads"],
+                               artifact_id_of(SEGMENTS_PROFILE, target)).data["grouping"]
+        return StepResult(artifacts=[
+            _time_to_event_segments_of(inputs, profile, CONFIRMATION, grouping)])
     rows, fits = _rows_and_fits_again_of(inputs, profile)
     earlier = inputs.earlier["segments_and_leads"]
     chosen, boards = _confirmation_candidates_of(inputs, rows)

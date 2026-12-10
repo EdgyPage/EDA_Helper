@@ -9,7 +9,7 @@ from dataclasses import replace
 
 import pandas as pd
 
-from . import intervals, page, report
+from . import intervals, page, report, segments_survival
 from .artifacts import artifact_id_of
 from .charts_distributions import Chart
 from .charts_findings import segment_gaps_chart
@@ -20,7 +20,7 @@ from .report_explore_shared import (
 from .segments import (FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS, UNUSUAL_SEGMENT, found_note_of,
                        reading_lines_of)
 from .steps_explore import MODELS_PROFILE, SEGMENTS_PROFILE
-from .steps_explore_segments import INTERACTION_SEGMENTS
+from .steps_explore_segments import INTERACTION_SEGMENTS, TIME_TO_EVENT_SEGMENTS
 from .text import number_text
 from .wording import count_of, joined_as_list
 
@@ -38,8 +38,11 @@ def _segments_html(links: report.ReportLinks, profile: dict[str, object], views:
                    claims_by_table: dict[str, list[Claim]]) -> str:
     """For each view, the best overall model's misses in each Segment of the Validation rows,
     drawn as dots with intervals, the best model in each Segment, and the Segments under the
-    floors, named as using the overall model."""
+    floors, named as using the overall model; for a time-to-event Target, how long until the
+    event in each Segment (`_time_to_event_segments_html`)."""
     target = str(profile["target"])
+    if profile["time_to_event"] is not None:
+        return _time_to_event_segments_html(links, target, VALIDATION_PART)
     shown = ["<p>Segments are groups of Validation rows: one for each value of a Grouping "
              "column and month (naive), those a tree and a scan find where large misses "
              "gather, and groups of rows with similar Predictor values, "
@@ -77,6 +80,25 @@ def _segments_html(links: report.ReportLinks, profile: dict[str, object], views:
         shown += [f"<p>{page.escaped_text(line)}</p>" for line in reading_lines_of(table.data)]
         shown.append(_best_models_html(best, overall, links))
         shown.append(_segment_evidence_html(links, target, view, claims_by_table))
+    return "\n".join(shown)
+
+
+def _time_to_event_segments_html(links: report.ReportLinks, target: str, part: str) -> str:
+    """A time-to-event Target's Segments of the `part` part's rows ("Validation" or
+    "Confirmation"), one for each level of a Grouping column, each read by how long until its
+    event happens: the table, then each Segment's sentence
+    (`segments_survival.report_lines_of`), which the table's file in the Data packet holds
+    beside each row."""
+    table = links.artifacts[artifact_id_of(TIME_TO_EVENT_SEGMENTS, target, part.lower())]
+    figures = table.data.drop(columns=[segments_survival.EVENT, segments_survival.READING])
+    shown = [f"<p>Segments are groups of {part} rows, one for each level of a Grouping "
+             "column (naive), and one of every row (overall). A time-to-event Target's "
+             "Segments are read by how long until the event happens in each, with its "
+             f"censored Units counted until the data's end, not by a model's misses. "
+             f"{_guide_links(('kaplan-meier', 'rmst'), links)}</p>",
+             _table_html(replace(table, data=figures))]
+    shown += [f"<p>{page.escaped_text(line)}</p>"
+              for line in segments_survival.report_lines_of(table.data)]
     return "\n".join(shown)
 
 

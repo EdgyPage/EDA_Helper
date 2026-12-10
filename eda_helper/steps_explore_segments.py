@@ -13,10 +13,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import intervals
+from . import intervals, segments_survival, survival
 from .artifacts import artifact_id_of, artifact_of
 from .cache import read_column_index
-from .clean_dataset import PARTS, open_clean_dataset
+from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset
 from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
 from .records import ArtifactData, Sample, StepInputs, StepResult
 from .refusals import refuse
@@ -30,7 +30,7 @@ from .segments import (
 from .steps_explore import (
     MEASURE_TYPES, MODELS_PROFILE, NOT_COMPARED_ROWS, SEED, SEGMENTS_PROFILE,
     UNUSUAL_ROWS_ID, VALIDATION, WITH_INTERACTIONS, YEARS_TO_TEST_PERSISTENCE, _columns_at,
-    _for_each_target, _profile_of, _table_artifact, _whose_of,
+    _event_words_of, _for_each_target, _profile_of, _table_artifact, _whose_of,
 )
 from .steps_explore_models import _rows_and_fits_again_of
 from .suite_models import CLASS_TYPES, NUMBER_TYPES, ModelFits, ModelRows, predictions_of
@@ -39,6 +39,8 @@ from .wording import joined_as_list
 
 
 INTERACTION_SEGMENTS = "table:interaction-segments"
+# A time-to-event Target's Segment table, by its part: how long until the event in each.
+TIME_TO_EVENT_SEGMENTS = "table:time-to-event-segments"
 # The Leads table's columns.
 LEAD_COLUMNS = ["segment", "sentence", "error_here", "error_overall", "gap_closed_by_columns",
                 "not_passed", "data_problems"]
@@ -46,7 +48,7 @@ LEAD_COLUMNS = ["segment", "sentence", "error_here", "error_overall", "gap_close
 
 def segments_and_leads(inputs: StepInputs) -> StepResult:
     """Segments and Leads, with the best model per Segment."""
-    return _for_each_target(inputs, _segments_of)
+    return _for_each_target(inputs, _segments_of_kind)
 
 
 # --- Segments and Leads -----------------------------------------------------------------------
@@ -79,6 +81,19 @@ class _PartRows:
     time_column: str | None
     period_columns: dict[str, PeriodReader]
     unusual: Segment | None = None
+
+
+def _segments_of_kind(inputs: StepInputs, target: str) -> StepResult:
+    """One Target's Segments, read by its kind: by the compared models' misses
+    (`_segments_of`), or for a time-to-event Target, by how long until the event happens in
+    each (`_time_to_event_segments_of`)."""
+    profile = _profile_of(inputs.earlier, target)
+    if profile["time_to_event"] is None:
+        return _segments_of(inputs, target)
+    grouping = _grouping_of(inputs.run_file)
+    segments = _time_to_event_segments_of(inputs, profile, VALIDATION, grouping)
+    return StepResult(artifacts=[_segment_profile_of(target, grouping, {}, segments.n),
+                                 segments], sizes={"K": 1})
 
 
 def _segments_of(inputs: StepInputs, target: str) -> StepResult:
@@ -130,6 +145,43 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
             result.artifacts.append(_leads_artifact(profile, view, leads, "Validation",
                                                     _models_fit_of(inputs, fits, target)))
     return replace(result, sizes=gathered_sizes(met))
+
+
+def _grouping_of(run_file: dict[str, object]) -> list[str]:
+    """The Grouping columns the Run file names that aren't also Period columns."""
+    columns = run_file["columns"]
+    return [name for name in columns["grouping_columns"]
+            if name not in columns["period_columns"]]
+
+
+def _time_to_event_segments_of(inputs: StepInputs, profile: dict[str, object], part: str,
+                               grouping: list[str]) -> ArtifactData:
+    """A time-to-event Target's Segments, read by their follow-up rather than a model's
+    misses: one for each level of each of `grouping`, on the `part` part's rows (VALIDATION,
+    or CONFIRMATION when the last step reads them again), each with how long until its event
+    happens (`segments_survival.segment_table_of`), one row per Unit followed."""
+    target = str(profile["target"])
+    level = intervals.confidence_of(inputs.run_file)
+    split = open_clean_dataset(inputs.study_folder / profile["dataset"], [PART_COLUMN])
+    positions = np.flatnonzero(np.asarray(split[PART_COLUMN].astype(str)) == part)
+    unit = profile["unit_key"]
+    names = [*profile["time_to_event"].values(), *grouping, *([unit] if unit else [])]
+    table = pd.DataFrame(_columns_at(inputs.study_folder, profile, names, positions))
+    durations = survival.durations_of(table, profile["time_to_event"], unit=unit)
+    found = [(segment.name, segment.kind, segment.positions)
+             for segment in naive_segments_of(table, grouping, None)]
+    segments = segments_survival.segment_table_of(
+        found, durations, event=_event_words_of(profile["time_to_event"]), level=level)
+    title = part.capitalize()
+    return ArtifactData(
+        id=artifact_id_of(TIME_TO_EVENT_SEGMENTS, target, part), kind="table",
+        title=f"How long until the event in each {title} Segment of {target}",
+        caption=(f"Each Segment of the {title} rows, one for each level of a Grouping column: "
+                 "its Units followed, those whose event was seen and those censored at the "
+                 "data's end, its median days to the event and its restricted mean days "
+                 f"without it in {segments_survival.RESTRICTED_SPAN}, each "
+                 f"with its {intervals.level_text(level)} interval."),
+        n=len(durations.time), data=segments)
 
 
 def _validation_segment_rows_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows

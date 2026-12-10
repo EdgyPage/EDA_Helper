@@ -1,7 +1,9 @@
-"""The *Predictors ranked by effect size* and *Associations* parts of each Target's section
-in explore's Report: the effect sizes (drawn), the ranking tables, each Predictor opening to
-its claim, the tests the Run file names, the association matrix, the Target's blanket and the
-shared number graph.
+"""The *Predictors ranked by effect size*, *Associations* and *Time to event* parts of each
+Target's section in explore's Report: the effect sizes (drawn), the ranking tables, each
+Predictor opening to its claim, the tests the Run file names, the association matrix, the
+Target's blanket and the shared number graph; and for a time-to-event Target, its censoring
+in counts, its Kaplan-Meier curves (drawn) of every Unit and by each category Predictor's
+levels, each level's share without the event at each horizon and its median days.
 """
 
 from __future__ import annotations
@@ -12,17 +14,20 @@ from dataclasses import replace
 import numpy as np
 import pandas as pd
 
-from . import intervals, page, report
+from . import intervals, page, report, survival
 from .artifacts import artifact_id_of
-from .charts_distributions import association_heatmap_chart
+from .charts_distributions import Chart, association_heatmap_chart
 from .charts_findings import effect_sizes_chart, undirected_graph_chart
+from .charts_time import kaplan_meier_chart
 from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
 from .records import ArtifactData, Claim, StepInputs, UndirectedEdge
 from .report_explore_shared import (
     TESTED, YES_NO_TYPES, _figure_drawn_from, _guide_links, _number_of, _table_html,
 )
 from .run_plan import BLANKET_SOURCE, BLANKET_TABLE
+from .steps_explore import _event_words_of
 from .steps_explore_dataset import NUMBER_GRAPH_FIT
+from .steps_explore_grid import CURVES, FOLLOW_UP, LEVELS
 from .suite_tests import TESTS
 from .text import number_text
 from .wording import count_of, joined_as_list, level_words
@@ -199,7 +204,8 @@ def _is_number(value: object) -> bool:
 def _effects_figure(inputs: StepInputs, links: report.ReportLinks,
                     rankings: list[ArtifactData], profile: dict[str, object]) -> str:
     """Each ranked Predictor's effect sizes with their intervals, in the Target's units (as the
-    Run file names them, or "<Target>'s units" where it names none) and standardized, drawn with
+    Run file names them, days for a time-to-event Target, or "<Target>'s units" where it
+    names none) and standardized, drawn with
     `charts_findings`' effect sizes from each ranked test's Artifact; empty where no test gave
     one. A measure comparing two levels names them beside its Predictor, so Predictors of one
     measure share an axis."""
@@ -207,6 +213,8 @@ def _effects_figure(inputs: StepInputs, links: report.ReportLinks,
     unit, scale = f"{target}'s units", 1.0
     if profile["units"] != "":
         unit = str(profile["units"])
+    if profile["time_to_event"] is not None:
+        unit = "days"
     if profile["target_type"] in YES_NO_TYPES:
         unit, scale = "percentage points", 100.0
     labels = []
@@ -366,3 +374,98 @@ def _number_graph_sample_html(data: dict[str, object], fitted_rows: int) -> str:
         missing_rows = count_of(incomplete, "eligible Training row")
     return (f"{marked} {scope} It used {fitted} with complete values. "
             f"{missing_rows} had a missing or non-finite value.")
+
+
+# --- Time to event ----------------------------------------------------------------------------
+
+
+def _time_to_event_html(links: report.ReportLinks, profile: dict[str, object]) -> str:
+    """A time-to-event Target's part: how many Units were censored, in counts, with any
+    warning on the follow-up; then the Kaplan-Meier curves of every Unit and of each category
+    Predictor's levels (drawn), each with its levels' table, and, by a Predictor, each
+    level's share without the event at each horizon, against the others, and its median
+    days. Empty for any other Target."""
+    if profile["time_to_event"] is None:
+        return ""
+    target = str(profile["target"])
+    follow_up = links.artifacts[artifact_id_of(FOLLOW_UP, target)].data
+    event = page.escaped_text(_event_words_of(profile["time_to_event"]))
+    censoring = survival.censoring_sentence(int(follow_up["censored"]),
+                                            int(follow_up["followed"]), noun="Units",
+                                            event=event)
+    said = [censoring, *(page.escaped_text(warning) for warning in follow_up["warnings"]),
+            "Each curve steps down at each day an event was seen; a censored Unit leaves it "
+            "without a step.", _guide_links(("kaplan-meier", "log-rank", "rmst"), links)]
+    shown = [f"<p>{' '.join(said)}</p>"]
+    for name in ["", *follow_up["by"]]:
+        curves = links.artifacts[artifact_id_of(CURVES, target, name)]
+        levels = links.artifacts[artifact_id_of(LEVELS, target, name)]
+        if name:
+            shown.append(f"<h4>By {page.escaped_text(name)}</h4>")
+        shown.append(_figure_drawn_from(
+            _kaplan_meier_chart_of(links, target, name, curves, levels, follow_up), curves,
+            links))
+        if name:
+            rows = levels.data.to_dict("records")
+            sentences = [_horizon_sentence(day, rows, event) for day in follow_up["horizons"]]
+            shown.append(f"<p>{' '.join(sentences)}</p>")
+            shown.append(f"<p>{_medians_sentence(rows, event)}</p>")
+        shown.append(_table_html(levels))
+    return "\n".join(shown)
+
+
+def _kaplan_meier_chart_of(links: report.ReportLinks, target: str, name: str,
+                           curves: ArtifactData, levels: ArtifactData,
+                           follow_up: dict[str, object]) -> Chart:
+    """The Kaplan-Meier chart of one view, drawn from its curves' table and its levels'
+    medians, its caption's counts the follow-up's."""
+    drawn = []
+    for row in levels.data.to_dict("records"):
+        group, steps = None, curves.data[curves.data["group"] == ""]
+        if name:
+            group = str(row["level"])
+            steps = curves.data[curves.data["group"] == group]
+        drawn.append(survival.Curve(
+            group=group, time=steps["day"].to_numpy(float),
+            share=steps["share"].to_numpy(float), lower=steps["lower"].to_numpy(float),
+            upper=steps["upper"].to_numpy(float), median=float(row["median days"]),
+            median_interval=(float(row["median low"]), float(row["median high"]))))
+    followed = int(follow_up["followed"])
+    counted = survival.Durations(
+        rows=np.arange(followed), time=np.zeros(followed), event=np.zeros(followed, bool),
+        entry=np.zeros(followed), censored=int(follow_up["censored"]),
+        delayed=int(follow_up["delayed"]), left_out=int(follow_up["left_out"]), warnings=[])
+    return kaplan_meier_chart(counted, drawn, target,
+                              artifact_id_of("graph:kaplan-meier", target, name),
+                              group_column=name or None,
+                              drawn_for=report.drawn_from(links, curves.id))
+
+
+def _horizon_sentence(day: int, rows: list[dict[str, object]], event: str) -> str:
+    """Each level's share of Units without the `event` (HTML) at `day`, as HTML, the level
+    the most without it first and the rest against it."""
+    shares = [(page.escaped_text(str(row["level"])), float(row[f"share at {day} days"]),
+               (float(row[f"share at {day} days low"]),
+                float(row[f"share at {day} days high"]))) for row in rows]
+    shares.sort(key=lambda share: -share[1])
+    return survival.share_at_horizon_sentence(day, shares, noun="Units", event=event)
+
+
+def _medians_sentence(rows: list[dict[str, object]], event: str) -> str:
+    """Each level's median days until half its Units had the `event` (HTML), with its
+    interval, or that half hadn't by the last day followed, as HTML."""
+    medians = []
+    for row in rows:
+        median = float(row["median days"])
+        name = page.escaped_text(str(row["level"]))
+        if np.isnan(median):
+            medians.append(f"{name} not reached")
+            continue
+        low, high = float(row["median low"]), float(row["median high"])
+        interval = ""
+        if np.isfinite(low) and np.isfinite(high):
+            interval = f" ({number_text(low)} to {number_text(high)})"
+        medians.append(f"{name} {number_text(median)} days{interval}")
+    return (f"The median days until half the Units had {event}, by level: "
+            f"{joined_as_list(medians)}. Not reached means half hadn't by the last day "
+            "followed.")

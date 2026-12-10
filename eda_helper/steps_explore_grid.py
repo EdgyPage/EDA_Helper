@@ -2,18 +2,24 @@
 Predictors with each effect size, the declared hypotheses tested apart with Holm's
 adjustment, the differences where a Predictor is missing, the association matrix, and the
 tests the suite names (`steps_explore` says how the claims are adjusted).
+
+A time-to-event Target's grid is its own (`_time_to_event_grid_of`): Kaplan-Meier curves by
+level with the log-rank test for a category Predictor, a one-term Cox model for a number
+Predictor, each with its hazard ratio and its restricted mean difference in days, ranked by
+that difference and adjusted by Benjamini-Hochberg across them; with the follow-up whole and
+each category Predictor's curves and levels, which the Report's time-to-event part reads.
 """
 
 from __future__ import annotations
 
 import math
 from collections import Counter
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
 
-from . import intervals
+from . import intervals, segments_survival, survival
 from .artifacts import artifact_id_of, json_number_of
 from .associations import association_matrix
 from .missing_data import MissingDifference, missing_difference_sentence, missing_differences
@@ -23,10 +29,12 @@ from .run_plan import add_result
 from .run_summary import gathered_sizes
 from .steps_explore import (
     CATEGORY_TYPES, MEASURE_TYPES, SEED, YES_NO_TYPES, _analysis_columns, _arguments_of,
-    _check_suite_names, _interval_of, _profile_of, _targets_of,
+    _check_suite_names, _interval_of, _profile_of, _target_columns_of, _targets_of,
 )
-from .suite_tests import STANDARD_TESTS, TESTS, Outcome, grid_of, two_way_anova
-from .text import number_text, percent_text
+from .suite_tests import (
+    RANKING_COLUMNS, STANDARD_TESTS, TESTS, Outcome, grid_of, two_way_anova,
+)
+from .text import number_text, p_value_text, percent_text
 from .wording import count_of, not_detected_sentence
 
 
@@ -51,13 +59,24 @@ DETECTABLE_CLAUSES = "With these rows,"
 # so carry any warning given on it.
 NOT_DETECTED_OPENING = ("Not detected: the interval holds 0, and the figures after this are "
                         "read from it.")
+# A time-to-event Target's tests, by the name the Test ledger and its ranking give each, with
+# the Statistics guide entry each links, and the restricted mean's entry.
+LOG_RANK, COX = "log-rank", "cox"
+TIME_TO_EVENT_ENTRIES = {LOG_RANK: "log-rank", COX: "cox"}
+RESTRICTED_MEAN_ENTRY = "rmst"
+# A time-to-event Target's follow-up whole, and each category Predictor's Kaplan-Meier curves
+# and the figures of each level, which the Report's time-to-event part reads.
+FOLLOW_UP = "profile:follow-up"
+CURVES = "table:kaplan-meier"
+LEVELS = "table:time-to-event-levels"
 
 
 def predictors_against_targets(inputs: StepInputs) -> StepResult:
     """Each Predictor against each Target: the test grid, the association matrix, and the
     Target's difference where each Predictor is missing, each interval and test at the run's
     confidence level. The grid's exploratory tests and the missingness findings of a Target
-    are one family, adjusted together."""
+    are one family, adjusted together. A time-to-event Target's grid is its own
+    (`_time_to_event_grid_of`)."""
     _check_suite_names(inputs.run_file["suite"]["add"])
     level = intervals.confidence_of(inputs.run_file)
     result = StepResult()
@@ -65,11 +84,15 @@ def predictors_against_targets(inputs: StepInputs) -> StepResult:
     for target in _targets_of(inputs):
         profile = _profile_of(inputs.earlier, target)
         predictors = profile["predictors"]
-        names = [target, *predictors]
+        time_to_event = profile["time_to_event"]
+        names = [*_target_columns_of(target, time_to_event), *predictors]
         if profile["unit_key"] is not None:
             names.append(profile["unit_key"])
         columns = _analysis_columns(inputs.study_folder, profile, names)
         met.append(_pair_sizes_of(columns, profile))
+        if time_to_event is not None:
+            add_result(result, _time_to_event_grid_of(columns, profile, level))
+            continue
         declared = _declared_predictors(inputs.run_file["objective"], target)
         rest = [name for name in predictors if name not in declared]
         units_of = {target: profile["units"]}
@@ -507,3 +530,299 @@ def _guide_entry_of(test: str) -> str:
     if entries:
         return entries[0]
     return TWO_WAY_ANOVA_ENTRY
+
+
+# --- A time-to-event Target's grid ------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class _TimeToEventTest:
+    """One Predictor's test against a time-to-event Target: the `test` (`LOG_RANK` or
+    `COX`), its `statistic` in words and its p-value, on `n` Units; the hazard ratio
+    (`hazard`, as `hazard_measure` says) and the restricted mean difference in days
+    (`restricted`, as `restricted_measure` says), each with its interval; and any `warning`
+    on the hazards' proportionality."""
+    predictor: str
+    test: str
+    statistic: str
+    p_value: float
+    n: int
+    hazard: survival.Estimate
+    hazard_measure: str
+    restricted: survival.Estimate
+    restricted_measure: str
+    warning: str | None
+
+
+def _time_to_event_grid_of(columns: dict[str, pd.Series], profile: dict[str, object],
+                           level: float) -> StepResult:
+    """A time-to-event Target's grid: each Predictor's test as an Artifact, a Test ledger
+    entry and an exploratory claim, ranked by its restricted mean difference with
+    Benjamini-Hochberg's adjustment across them; then the follow-up whole and each category
+    Predictor's curves and figures (`_follow_up_artifacts_of`). A category is tested by
+    `_log_rank_test_of` where its rows hold two levels or more, a number by `_cox_test_of`
+    where they hold a spread; a Predictor with neither isn't tested. One row per Unit is
+    followed, its first, where the profile names a Unit key."""
+    target = str(profile["target"])
+    durations = survival.durations_of(pd.DataFrame(columns), profile["time_to_event"],
+                                      unit=profile["unit_key"])
+    tests, drawn = [], {}
+    for name in profile["predictors"]:
+        if profile["types"][name] in CATEGORY_TYPES:
+            groups = _levels_as_text(columns[name])
+            levels = _drawn_levels_of(durations, groups)
+            if len(levels) >= 2:
+                drawn[name] = (groups, levels)
+                tests.append(_log_rank_test_of(durations, groups, levels, name, level))
+            continue
+        numbers = pd.to_numeric(columns[name], errors="coerce").astype(float)
+        if numbers.nunique() >= 2:
+            tests.append(_cox_test_of(durations, numbers, name, level))
+    adjusted = intervals.benjamini_hochberg_adjusted([test.p_value for test in tests])
+    result = StepResult(artifacts=[_time_to_event_ranking(target, tests, adjusted)])
+    for test, adjusted_p_value in zip(tests, adjusted, strict=True):
+        add_result(result, _time_to_event_test_result(target, test, adjusted_p_value, level))
+    add_result(result, _follow_up_artifacts_of(durations, drawn, profile, level))
+    return result
+
+
+def _log_rank_test_of(durations: survival.Durations, groups: pd.Series, levels: list[str],
+                      name: str, level: float) -> _TimeToEventTest:
+    """The category `name`'s log-rank test across its `levels` drawn, its rows' levels as
+    text `groups`, against the Target's follow-up `durations`, with the hazard ratio and the
+    restricted mean difference of the level the longest without the event against the
+    shortest."""
+    longest, shortest = _extreme_levels_of(durations, groups, levels, level)
+    log_rank = survival.log_rank_of(durations, groups)
+    return _TimeToEventTest(
+        predictor=name, test=LOG_RANK, p_value=log_rank.p_value,
+        n=int(pd.notna(groups.to_numpy()[durations.rows]).sum()),
+        statistic=(f"chi-square {number_text(log_rank.statistic)} on "
+                   f"{count_of(log_rank.degrees_of_freedom, 'degree')} of freedom"),
+        hazard=survival.hazard_ratio_of(durations, groups, longest, shortest, level=level),
+        hazard_measure=f"hazard ratio ({longest} over {shortest})",
+        restricted=survival.restricted_mean_difference_of(durations, groups, longest, shortest,
+                                                          level=level),
+        restricted_measure=_restricted_measure(f"{longest} less {shortest}"),
+        warning=None)
+
+
+def _cox_test_of(durations: survival.Durations, numbers: pd.Series, name: str,
+                 level: float) -> _TimeToEventTest:
+    """The number `name`'s one-term Cox model against the Target's follow-up `durations`:
+    its hazard ratio per one more, the restricted mean difference of the rows above its
+    median against the rest (at or above it against those below, where none is above), and
+    a warning where its hazards may not be proportional."""
+    middle = float(numbers.median())
+    higher = numbers > middle
+    upper, lower = f"above {number_text(middle)}", f"{number_text(middle)} or under"
+    if not higher.any():
+        higher = numbers >= middle
+        upper, lower = f"{number_text(middle)} or more", f"under {number_text(middle)}"
+    halves = pd.Series(np.where(higher, upper, lower),
+                       dtype="object").where(numbers.notna(), None)
+    cox = survival.cox_of(durations, numbers, level=level)
+    has_value = numbers.notna().to_numpy()[durations.rows]
+    return _TimeToEventTest(
+        predictor=name, test=COX, p_value=float(cox.p_value), n=int(has_value.sum()),
+        statistic="the Wald test of its one term", hazard=cox,
+        hazard_measure=f"hazard ratio per one more {name}",
+        restricted=survival.restricted_mean_difference_of(durations, halves, upper, lower,
+                                                          level=level),
+        restricted_measure=_restricted_measure(f"{name} {upper} less {lower}"),
+        warning=survival.proportional_hazards_warning(durations.at(has_value), numbers,
+                                                      level=level))
+
+
+def _levels_as_text(values: pd.Series) -> pd.Series:
+    """A category's levels as text, a missing value as None, so a yes/no's levels read as
+    the category's do."""
+    return values.astype("object").astype(str).where(values.notna(), None)
+
+
+def _drawn_levels_of(durations: survival.Durations, groups: pd.Series) -> list[str]:
+    """The levels of `groups` the survival methods read: the `survival.KAPLAN_MEIER_LEVELS`
+    largest among the rows `durations` kept, largest first."""
+    kept = groups.to_numpy()[durations.rows]
+    counts = pd.Series(kept).value_counts()
+    return [str(level) for level in counts.index[:survival.KAPLAN_MEIER_LEVELS]]
+
+
+def _extreme_levels_of(durations: survival.Durations, groups: pd.Series, levels: list[str],
+                       level: float) -> tuple[str, str]:
+    """Of `levels`, the one with the longest restricted mean time to the event and the one
+    with the shortest, each read against the largest level."""
+    first, *rest = levels
+    against_first = {first: 0.0} | {
+        other: survival.restricted_mean_difference_of(durations, groups, other, first,
+                                                      level=level).estimate
+        for other in rest}
+    return (max(against_first, key=against_first.get),
+            min(against_first, key=against_first.get))
+
+
+def _restricted_measure(compared: str) -> str:
+    """The measure of a restricted mean difference in days, with what it compares."""
+    return (f"restricted mean difference to {number_text(survival.HORIZON_DAYS[-1])} days "
+            f"({compared})")
+
+
+def _time_to_event_ranking(target: str, tests: list[_TimeToEventTest],
+                           adjusted: list[float]) -> ArtifactData:
+    """A time-to-event Target's Predictors ranked by the size of their restricted mean
+    difference in days, as the grid's ranking table holds its columns, the hazard ratio in
+    place of a standardized effect."""
+    rows = [[test.predictor, test.test, test.restricted_measure, test.restricted.estimate,
+             *test.restricted.interval, test.hazard_measure, test.hazard.estimate,
+             *test.hazard.interval, test.p_value, adjusted_p_value, test.n, "", math.nan,
+             None, "the restricted mean difference in days", ""]
+            for test, adjusted_p_value in zip(tests, adjusted, strict=True)]
+    ranking = pd.DataFrame(rows, columns=RANKING_COLUMNS[1:])
+    ranking = ranking.iloc[ranking["estimate"].abs().sort_values(
+        ascending=False, na_position="last").index].reset_index(drop=True)
+    ranking.insert(0, "rank", range(1, len(ranking) + 1))
+    return ArtifactData(
+        id=artifact_id_of("table:tests-ranked", target), kind="table",
+        title=f"{target}'s Predictors ranked by effect size",
+        caption=(f"Each Predictor of {target}, ranked by the size of its restricted mean "
+                 "difference in days, with its hazard ratio and Benjamini-Hochberg's adjusted "
+                 "p-value across them."),
+        n=int(ranking["n"].max()) if len(ranking) else 0, data=ranking)
+
+
+def _time_to_event_test_result(target: str, test: _TimeToEventTest, adjusted_p_value: float,
+                               level: float) -> StepResult:
+    """One Predictor's test against a time-to-event Target as an Artifact, a Test ledger
+    entry carrying its hazard ratio, and an exploratory claim that says its hazard ratio and
+    its restricted mean difference, each with its interval at confidence `level`."""
+    artifact_id = artifact_id_of("test:grid", target, test.predictor, test.test)
+    hazard = _interval_of(*test.hazard.interval)
+    restricted = test.restricted
+    restricted_low, restricted_high = restricted.interval
+    note = ("Exploratory, with Benjamini-Hochberg's adjustment across the Target's Predictors. "
+            "The restricted mean is the mean days without the event within "
+            f"{segments_survival.RESTRICTED_SPAN}.")
+    if test.test == LOG_RANK:
+        note += (" The two levels compared were chosen as the longest and the shortest "
+                 "without the event, so their difference is the largest among the levels.")
+    said = note
+    if test.warning is not None:
+        said += f" {test.warning}"
+    in_units = {"measure": test.restricted_measure,
+                "estimate": json_number_of(restricted.estimate),
+                "95% interval": [json_number_of(bound) for bound in restricted.interval],
+                "interval method": "Wald, from the Kaplan-Meier curve's variance",
+                "n": test.n}
+    data = {"test": test.test, "target": target, "predictor": test.predictor,
+            "statistic": test.statistic, "p-value": json_number_of(test.p_value),
+            "n": test.n, "hazard ratio": {
+                "measure": test.hazard_measure,
+                "estimate": json_number_of(test.hazard.estimate),
+                "95% interval": [json_number_of(bound) for bound in test.hazard.interval]},
+            "in units": in_units, "note": said}
+    interval_words = intervals.level_text(level)
+    text = (f"{test.predictor} against {target}: by the {_test_words(test.test)} "
+            f"({test.statistic}, {p_value_text(test.p_value)}), the {test.hazard_measure} is "
+            f"{number_text(test.hazard.estimate)} ({interval_words} interval "
+            f"{number_text(hazard[0])} to {number_text(hazard[1])}), and the "
+            f"{test.restricted_measure} is {number_text(restricted.estimate)} days "
+            f"({number_text(restricted_low)} to {number_text(restricted_high)}). {said}")
+    entries = [TIME_TO_EVENT_ENTRIES[test.test], RESTRICTED_MEAN_ENTRY, "benjamini-hochberg"]
+    return StepResult(
+        artifacts=[ArtifactData(id=artifact_id, kind="test result",
+                                title=f"{test.predictor} against {target}", caption=note,
+                                n=test.n, data=data)],
+        ledger_entries=[LedgerEntry(
+            method=test.test, family="exploratory", shown=True, target=target,
+            columns=[test.predictor], n=test.n,
+            estimate=json_number_of(test.hazard.estimate), interval=hazard,
+            p_value=json_number_of(test.p_value),
+            adjusted_p_value=json_number_of(adjusted_p_value), artifact_id=artifact_id,
+            note=f"The estimate is the {test.hazard_measure}.")],
+        claims=[Claim(text=text, n=test.n, primary=False, citations=[artifact_id],
+                      target=target, estimate=json_number_of(test.hazard.estimate),
+                      interval=hazard, guide_entries=entries, ledger_id=artifact_id)])
+
+
+def _test_words(test: str) -> str:
+    """A time-to-event test, as a claim names it."""
+    return "log-rank test" if test == LOG_RANK else "one-term Cox model"
+
+
+def _follow_up_artifacts_of(durations: survival.Durations,
+                            drawn: dict[str, tuple[pd.Series, list[str]]],
+                            profile: dict[str, object], level: float) -> StepResult:
+    """What the Report's time-to-event part draws and reads: the follow-up whole
+    (`FOLLOW_UP`: the Units followed, censored, entered late and left out, with the warnings
+    on them), and the Kaplan-Meier curves (`CURVES`) and each level's figures (`LEVELS`) of
+    every Unit together and of each category Predictor `drawn`, by its rows' levels as text
+    and its levels drawn."""
+    target = str(profile["target"])
+    follow_up = {"target": target, "followed": len(durations.time),
+                 "censored": durations.censored, "delayed": durations.delayed,
+                 "left_out": durations.left_out, "warnings": durations.warnings,
+                 "horizons": list(survival.HORIZON_DAYS), "unit_key": profile["unit_key"],
+                 "by": list(drawn)}
+    result = StepResult()
+    views = [("", [(None, np.ones(len(durations.time), dtype=bool))])]
+    for name, (groups, levels) in drawn.items():
+        kept = groups.to_numpy()[durations.rows]
+        views.append((name, [(each, kept == each) for each in levels]))
+    for name, parts in views:
+        curves, rows = [], []
+        for each, in_level in parts:
+            part = durations.at(in_level)
+            curve = replace(survival.kaplan_meier_of(part, level=level)[0], group=each)
+            curves.append(curve)
+            rows.append(_level_row(curve, part, level))
+        whose = f"{target} by {name}" if name else target
+        result.artifacts.extend([
+            ArtifactData(id=artifact_id_of(CURVES, target, name), kind="table",
+                         title=f"The Kaplan-Meier curves of {whose}",
+                         caption=(f"Each step of each curve: from each day on, the share of "
+                                  "Units still without the event, with its "
+                                  f"{intervals.level_text(level)} log-log band."),
+                         n=len(durations.time), data=_curves_table(curves)),
+            ArtifactData(id=artifact_id_of(LEVELS, target, name), kind="table",
+                         title=f"How long until the event, {whose}",
+                         caption=("Each curve's Units, events and censored Units, its median "
+                                  "days to the event, its share without the event at each "
+                                  "horizon, and its restricted mean days without the event, "
+                                  f"each with its {intervals.level_text(level)} interval."),
+                         n=len(durations.time), data=pd.DataFrame(rows))])
+    result.artifacts.insert(0, ArtifactData(
+        id=artifact_id_of(FOLLOW_UP, target), kind="test result",
+        title=f"The follow-up of {target}",
+        caption=("The Units followed until the event or the data's end, those censored there, "
+                 "those that entered late, and the rows left out for no usable follow-up."),
+        n=len(durations.time), data=follow_up))
+    return result
+
+
+def _level_row(curve: survival.Curve, part: survival.Durations, level: float
+               ) -> dict[str, object]:
+    """One curve's row of the `LEVELS` table, its level "every Unit" for the curve of every
+    Unit (`curve.group` None)."""
+    name = curve.group
+    if name is None:
+        name = "every Unit"
+    row = {"level": name, "units": len(part.time), "events": int(part.event.sum()),
+           "censored": part.censored}
+    row |= segments_survival.figures_of(curve, survival.restricted_mean_of(part, level=level))
+    for day, (share, low, high) in curve.at_horizons.items():
+        row |= {f"share at {day} days": share, f"share at {day} days low": low,
+                f"share at {day} days high": high}
+    return row
+
+
+def _curves_table(curves: list[survival.Curve]) -> pd.DataFrame:
+    """Every step of `curves`, one row each: its group ("" for the curve of every Unit,
+    whose `group` is None), day, share and band."""
+    steps = []
+    for curve in curves:
+        group = curve.group
+        if group is None:
+            group = ""
+        steps.append(pd.DataFrame({"group": group, "day": curve.time, "share": curve.share,
+                                   "lower": curve.lower, "upper": curve.upper}))
+    return pd.concat(steps, ignore_index=True)

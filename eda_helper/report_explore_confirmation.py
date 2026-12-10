@@ -15,7 +15,9 @@ from .records import ArtifactData, Claim, StepInputs
 from .report_explore_models import (
     _chosen_models_of, _cost_decision_html, _errors_figure, _score_details_html,
 )
-from .report_explore_segments import _gaps_chart, _segment_comparisons_html
+from .report_explore_segments import (
+    _gaps_chart, _segment_comparisons_html, _time_to_event_segments_html,
+)
 from .steps_explore_confirmation import SEARCH_GAIN
 from .text import number_text
 from .wording import level_words
@@ -38,9 +40,12 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
     """How many times the Confirmation part was opened for the Target, the chosen models'
     scores there (drawn, with their confusion matrices or error distributions, and their
     claims), the decision from the stated costs checked there, and the found Segments scored
-    again there."""
+    again there; for a time-to-event Target, its Segments read again there."""
     target = str(profile["target"])
     shown = [_openings_html(links, target)]
+    if profile["time_to_event"] is not None:
+        shown.append(_time_to_event_segments_html(links, target, CONFIRMATION_PART))
+        return "\n".join(shown)
     scores = links.artifacts.get(artifact_id_of("table:confirmation-scores", target))
     if scores is not None:
         shown += [_errors_figure(scores, view, links) for view in views]
