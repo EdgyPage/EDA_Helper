@@ -118,7 +118,7 @@ from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
 from .costs import model_cost_of, settings_to_lower
 from .halving import RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS
-from .run_file import OUT, models_fitted_by, read_run_file, target_name
+from .run_file import OUT, is_time_to_event, models_fitted_by, read_run_file, target_name
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
                           earlier_rates, estimate_text, gathered_sizes, operations_text,
@@ -217,9 +217,11 @@ SUITE_WORKFLOWS = ("explore",)
 @dataclass(frozen=True, kw_only=True)
 class _Roles:
     """The column roles and inputs a Run file names, as the plan reads them: each Target with
-    the Predictors offered for it, in order, and the tagged kind of each column."""
+    the Predictors offered for it, in order, the columns of each time-to-event Target by its
+    name (`run_file.target_name`), and the tagged kind of each column."""
 
     predictors: dict[str, list[str]]
+    time_to_event: dict[str, list[str]]
     grouping_columns: list[str]
     period_columns: list[str]
     clean_datasets: list[str]
@@ -530,12 +532,17 @@ def _roles_of(run_file: dict[str, object]) -> _Roles:
     inputs = run_file["inputs"]
     columns = run_file["columns"]
     predictors = {}
+    time_to_event = {}
     for target in objective["targets"]:
-        predictors[target_name(target["target"])] = list(target["predictors"])
+        name = target_name(target["target"])
+        predictors[name] = list(target["predictors"])
+        if is_time_to_event(target["target"]):
+            time_to_event[name] = list(target["target"].values())
     kinds = {}
     for tagged in columns["kinds"]:
         kinds[tagged["column"]] = tagged["kind"]
-    return _Roles(predictors=predictors, grouping_columns=list(columns["grouping_columns"]),
+    return _Roles(predictors=predictors, time_to_event=time_to_event,
+                  grouping_columns=list(columns["grouping_columns"]),
                   period_columns=list(columns["period_columns"]),
                   clean_datasets=list(inputs["clean_datasets"]),
                   derived_sets=list(inputs["derived_sets"]), kinds=kinds)
@@ -596,8 +603,11 @@ def _section_kind(section: _Section) -> str:
 
 def _role_columns(roles: _Roles) -> list[str]:
     """The columns whose roles the plan checks, each once, in the order the Run file names
-    them: Targets, Grouping columns, Period columns."""
-    named = [*roles.predictors, *roles.grouping_columns, *roles.period_columns]
+    them: Targets (a time-to-event Target's columns), Grouping columns, Period columns."""
+    targets = []
+    for target in roles.predictors:
+        targets += roles.time_to_event.get(target, [target])
+    named = [*targets, *roles.grouping_columns, *roles.period_columns]
     return list(dict.fromkeys(named))
 
 
@@ -1604,6 +1614,9 @@ def _role_of(column: str, roles: _Roles) -> str:
     """The first role the Run file names `column` for."""
     if column in roles.predictors:
         return "Target"
+    for target, columns in roles.time_to_event.items():
+        if column in columns:
+            return f"column of the Target {target}"
     if column in roles.grouping_columns:
         return "Grouping column"
     return "Period column"

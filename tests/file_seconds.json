@@ -131,6 +131,7 @@
   "tests/toolbox/test_steps_explore_full.py": 443.4,
   "tests/toolbox/test_steps_explore_quantiles.py": 247.5,
   "tests/toolbox/test_steps_explore_search.py": 353.4,
+  "tests/toolbox/test_steps_explore_time_to_event.py": 9.2,
   "tests/toolbox/test_steps_forecast.py": 24.5,
   "tests/toolbox/test_steps_periods.py": 232.0,
   "tests/toolbox/test_steps_prepare.py": 88.6,

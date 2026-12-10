@@ -101,7 +101,7 @@ from .paths import PACKET_FOLDER
 from .records import GRAPH_REQUEST, ArtifactData, Claim, Decision, GraphRequest, LedgerEntry
 from .records import LineageEntry, Proposal, StepInputs, StepResult
 from .refusals import Refused, refuse
-from .run_file import LATER_KEYS, MODEL_GRAPH_KIND, MOST_GRAPHS, target_units_of
+from .run_file import LATER_KEYS, MODEL_GRAPH_KIND, MOST_GRAPHS, target_name, target_units_of
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .rules import sentence_of
 from .run_summary import SEARCH_COST_ID, search_cost_warning
@@ -1239,7 +1239,7 @@ def _names_json(inputs: StepInputs, links: ReportLinks, lineage: list[LineageEnt
     names = [*data_names, *links.predictors, *inputs.columns]
     objective = inputs.run_file.get("objective", {})
     for target in objective.get("targets", []):
-        names += [target["target"], *target["predictors"]]
+        names += [target_name(target["target"]), *target["predictors"]]
     for values in inputs.run_file.get("inputs", {}).values():
         if isinstance(values, list):
             names += values

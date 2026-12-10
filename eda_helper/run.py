@@ -149,6 +149,7 @@ from .run_file import (
     models_fitted_by,
     read_edit,
     read_run_file,
+    target_name,
     warnings_in_run_file,
     write_run_file,
 )
@@ -542,7 +543,7 @@ def _write_step_model(run_folder: Path, item: ModelToWrite, result: StepResult,
 def _model_folders_of(run_file: dict[str, object]) -> set[Path]:
     """The folders under `models/` of the Targets named in the Run file."""
     targets = run_file["objective"]["targets"]
-    return {model_target_folder_of(target["target"]) for target in targets}
+    return {model_target_folder_of(target_name(target["target"])) for target in targets}
 
 
 def _keep_models_of_targets(run_folder: Path, content: dict[str, object]) -> None:
@@ -625,7 +626,7 @@ def _pieces_of(step: Step, content: dict[str, object]
         by_target = []
         for piece, piece_content in pieces:
             for target in piece_content["objective"]["targets"]:
-                by_target.append(((*piece, target["target"]),
+                by_target.append(((*piece, target_name(target["target"])),
                                   _with_target(piece_content, target)))
         if by_target:
             pieces = by_target
@@ -1203,7 +1204,7 @@ def _fitted_graph_models(run_folder: Path, run_file: dict[str, object]) -> dict[
     """The saved Leaderboard names, by Target, without opening any fits or data."""
     if run_file["workflow"] != "explore":
         return {}
-    targets = {model_target_folder_of(row["target"]): row["target"]
+    targets = {model_target_folder_of(target_name(row["target"])): target_name(row["target"])
                for row in run_file["objective"]["targets"]}
     fitted: dict[str, list[str]] = {}
     for path in sorted(read_model_hashes(run_folder)):
@@ -1401,7 +1402,7 @@ def _overview_row(folder_name: str, run_files: dict[str, dict[str, object]],
     question = run_file["objective"]["question"]
     if not question:
         question = "No question written yet"
-    targets = [target["target"] for target in run_file["objective"]["targets"]]
+    targets = [target_name(target["target"]) for target in run_file["objective"]["targets"]]
     no_targets = "none yet"
     if run_file["workflow"] == "prepare":
         no_targets = "not used by prepare"

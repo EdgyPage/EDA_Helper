@@ -177,8 +177,10 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
     """One Target's models, on every Predictor offered and on those its pruning Decisions
     keep, scored on the Validation part, with their checks and Proposals: every default, or,
     where `only` gives the Target's list, only those (`best_from` naming the earlier run
-    "best" read them from)."""
+    "best" read them from). A time-to-event Target has none: its grid reads it."""
     profile = _profile_of(inputs.earlier, target)
+    if profile["time_to_event"] is not None:
+        return StepResult()
     pruning = [proposal for proposal in inputs.earlier[PRUNING_STEP].proposals
                if proposal.id.startswith(f"prune:{target}:")]
     sets, entries = _predictor_sets_of(inputs, profile, pruning)

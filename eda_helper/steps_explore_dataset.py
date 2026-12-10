@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import survival
 from .artifacts import artifact_id_of
 from .cache import exact_quantiles
 from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, eligible_part_rows, open_clean_dataset
@@ -24,13 +25,13 @@ from .lineage import decision_in, read_lineage, stands
 from .paths import RUN_FILE
 from .records import ArtifactData, LineageEntry, Proposal, StepInputs, StepResult
 from .refusals import refuse
-from .run_file import read_run_file, target_units_of
+from .run_file import read_run_file, target_name, target_units_of
 from .run_plan import LEAVE_OUT_PREFIX, may_have_kept_copies, prepared_split_unit, unit_keys_of
 from .steps_explore import (
     BOX_NAMES, BOX_QUANTILES, CONFIRMATION, DATE_TYPES, MEASURE_TYPES, PROFILE, SEED,
     STEP_TWO, TRAINING, VALIDATION, _analysis_columns, _check_types, _column_types_of,
-    _feature_origins, _left_out_of, _opened_columns, _raw_columns_of, _rote_unit_codes,
-    _targets_of,
+    TIME_TO_EVENT_TYPE, _feature_origins, _left_out_of, _opened_columns, _raw_columns_of,
+    _rote_unit_codes, _target_columns_of, _targets_of, _time_to_event_of,
 )
 from .steps_prepare import SPLIT_PROPOSAL_ID, _kept_change
 from .suite_transforms import numbers_of
@@ -140,7 +141,7 @@ def _predictors_named(run_file: dict[str, object], target: str) -> list[str]:
     """The Predictors the Objective offers `target`, less each one a Decision left out."""
     left_out = _left_out_of(run_file, target)
     for entry in run_file["objective"]["targets"]:
-        if entry["target"] == target:
+        if target_name(entry["target"]) == target:
             return [name for name in entry["predictors"] if name not in left_out]
     refuse(f"The Objective has no Target named {target!r}. Check the Target's name in the Run "
            "file's objective.targets.")
@@ -151,20 +152,22 @@ def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
     Predictor offered, each column's type, its Unit key, date, transforms, top levels and raw
     columns, its rows by part, its years of history, and the units the Objective names for it
     ("" for none), with its free-text Predictors apart in `text_predictors`, since only the
-    models step reads them; refused where no dataset holds them all, or where a column's type
-    can't take its role."""
+    models step reads them, and a time-to-event Target's columns in `time_to_event` (None for
+    a column Target); refused where no dataset holds them all, or where a column's type can't
+    take its role."""
     predictors = _predictors_named(inputs.run_file, target)
-    names = [target, *predictors]
+    time_to_event = _time_to_event_of(inputs.run_file, target)
+    names = [*_target_columns_of(target, time_to_event), *predictors]
     named = inputs.run_file["inputs"]
     for dataset in named["clean_datasets"]:
         types, derived, sources = _column_types_of(
             inputs.study_folder, dataset, named["derived_sets"])
         if all(name in types for name in names):
-            _check_types(target, predictors, types)
+            _check_types(target, predictors, types, time_to_event)
             text = [name for name in predictors if types[name] == TEXT_TYPE]
             read = [name for name in predictors if name not in text]
             profile = _profile_of_dataset(inputs.study_folder, dataset, derived, target,
-                                          read, types)
+                                          read, types, time_to_event)
             profile["text_predictors"] = text
             profile["feature_types"] = types
             profile["column_sources"] = {name: sources[name] for name in names}
@@ -176,7 +179,8 @@ def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
 
 
 def _profile_of_dataset(study_folder: Path, dataset: str, derived: list[str], target: str,
-                        predictors: list[str], types: dict[str, str]) -> dict[str, object]:
+                        predictors: list[str], types: dict[str, str],
+                        time_to_event: dict[str, str] | None) -> dict[str, object]:
     """`_profile_made`'s profile, from the Clean dataset `dataset` that holds the Target."""
     folder = study_folder / dataset
     prepare_run_file = read_run_file(folder / RUN_FILE)
@@ -190,12 +194,16 @@ def _profile_of_dataset(study_folder: Path, dataset: str, derived: list[str], ta
     if known_split_unit and split_unit in columns:
         unit_key = split_unit
     date_column = _date_column_of(prepare_run_file, types)
-    names = [target, *predictors]
+    names = [*_target_columns_of(target, time_to_event), *predictors]
     transforms = _transforms_of(lineage, names)
     parts = pd.Series(columns[PART_COLUMN]).value_counts()
+    read_types = {name: types[name] for name in [*names, *transforms] if name in types}
+    if time_to_event:
+        read_types[target] = TIME_TO_EVENT_TYPE
     return {"target": target, "dataset": dataset, "derived_sets": derived,
-            "target_type": types[target], "predictors": predictors,
-            "types": {name: types[name] for name in [*names, *transforms] if name in types},
+            "target_type": read_types[target],
+            "time_to_event": time_to_event, "predictors": predictors,
+            "types": read_types,
             "unit_key": unit_key, "date_column": date_column,
             "split_date": prepare_run_file["split"]["date_column"],
             "split_unit": split_unit,
@@ -348,22 +356,48 @@ def _check_hypotheses(run_file: dict[str, object], target: str,
 
 def _target_by_part_artifact(study_folder: Path, profile: dict[str, object]) -> ArtifactData:
     """The Target's spread in the Training and Validation parts, side by side: the Split's
-    balance on the Target, once it is known (prepare's checks never read a Target)."""
+    balance on the Target, once it is known (prepare's checks never read a Target). A
+    time-to-event Target's is its follow-up in each part (`_follow_up_by_part`)."""
     target = profile["target"]
-    columns = _analysis_columns(study_folder, profile, [target, PART_COLUMN])
+    time_to_event = profile["time_to_event"]
+    columns = _analysis_columns(study_folder, profile,
+                                [*_target_columns_of(target, time_to_event), PART_COLUMN])
     part = np.asarray(columns[PART_COLUMN].astype(str))
-    rows = []
-    for name in (TRAINING, VALIDATION):
-        in_part = columns[target][part == name]
-        rows.append({"part": name} | _summary_of(in_part, profile["target_type"]))
+    what = "quantiles (or each level's share)"
+    if time_to_event is not None:
+        rows = _follow_up_by_part(pd.DataFrame(columns), time_to_event, part)
+        what = "follow-up (its rows with an event, those censored, and the days followed)"
+    else:
+        rows = [{"part": name} | _summary_of(columns[target][part == name],
+                                             profile["target_type"])
+                for name in (TRAINING, VALIDATION)]
     return ArtifactData(
         id=artifact_id_of("table:target-by-part", target), kind="table",
         title=f"{target} in the Training and Validation parts",
-        caption=(f"{target}'s quantiles (or each level's share) in the Training and the "
-                 "Validation part: parts drawn alike should hold it alike, so compare them. "
-                 "The Confirmation part "
+        caption=(f"{target}'s {what} in the Training and the Validation part: parts drawn "
+                 "alike should hold it alike, so compare them. The Confirmation part "
                  "stays unopened until the last step."),
         n=len(part), data=pd.DataFrame(rows))
+
+
+def _follow_up_by_part(table: pd.DataFrame, time_to_event: dict[str, str],
+                       part: np.ndarray) -> list[dict[str, object]]:
+    """A time-to-event Target's follow-up in the Training and the Validation part: each
+    part's rows, those left out for no usable follow-up, those whose event was seen, those
+    censored, and the five quantiles of the days followed, every row censored at the data's
+    end (`survival.durations_of`)."""
+    durations = survival.durations_of(table, time_to_event)
+    kept_part = part[durations.rows]
+    rows = []
+    for name in (TRAINING, VALIDATION):
+        in_part = kept_part == name
+        events = int(durations.event[in_part].sum())
+        days = exact_quantiles(durations.time[in_part], BOX_QUANTILES)
+        rows.append({"part": name, "rows": int((part == name).sum()),
+                     "missing": int((part == name).sum() - in_part.sum()), "events": events,
+                     "censored": int(in_part.sum()) - events}
+                    | {f"days {box}": day for box, day in zip(BOX_NAMES, days, strict=True)})
+    return rows
 
 
 def _summary_of(series: pd.Series, column_type: str) -> dict[str, object]:
