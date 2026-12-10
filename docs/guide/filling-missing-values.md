@@ -41,10 +41,11 @@ the mean or the mode instead, answer the Proposal with each column's fill, such 
 When explore uses the guided Search for fills, it can try dropping incomplete rows, filling
 number Predictors with the Training mean, median or mode, or giving category Predictors
 their own "(missing)" level.
-Each Predictor with a filled Training row has a missing indicator, including categories.
-For number Predictors complete on Training, a selected numeric fill can still supply a value
-on later rows. The model fits no indicator for that Predictor because it has no filled
-Training rows. Those later filled rows count toward coverage.
+Each filled number Predictor has a missing indicator where it varies on the Training rows a
+model reads; a category's missing rows take its "(missing)" level instead.
+For number Predictors complete on those Training rows, a selected numeric fill can still
+supply a value on later rows. The model fits no indicator for that Predictor because it never
+varies on the Training rows the model reads. Those later filled rows count toward coverage.
 
 The Search keeps a fill only when its Validation loss is lower than the loss from dropping
 rows. Both losses use the same rows with a measured Target and a prediction from each fit.
