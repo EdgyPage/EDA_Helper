@@ -10,7 +10,9 @@ Source checked: yes
 The simplest prediction there is, which reads no Predictor at all. For a number Target it
 predicts the Training part's median for every row. For a yes/no Target it gives every row the
 same chance of a yes, the share of yes in the Training part; for a Target of several classes,
-each class's share. Its most common class is what it would name for every row.
+each class's share. Its most common class is what it would name for every row. For a Target of
+kind time to event, it is one Kaplan-Meier curve over every Training Unit (see that entry): every
+Unit gets the same risk, and the same share without the event at each horizon.
 
 Every other model is measured against it. A model that can't beat the baseline on rows it wasn't
 fitted on, by more than the interval's width, adds nothing those rows can show.
@@ -34,7 +36,8 @@ against.
 It has none of its own; it is the yardstick. Its median error says how far a prediction with no
 information misses: "with no Predictors, the median miss is 22 minutes (95% interval 20 to 24, n
 = 4,100 Validation rows)". For a yes/no Target its AUC is 0.5 by design, since it ranks no row
-above another.
+above another, and for a time-to-event Target so is its Harrell's C (see Concordance), for the
+same reason.
 
 ## What it can't tell you
 

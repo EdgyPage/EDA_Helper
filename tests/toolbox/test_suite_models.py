@@ -187,11 +187,12 @@ def test_an_unknown_row_or_target_type_is_refused() -> None:
 
 # --- The Model library's rows -----------------------------------------------------------------
 
-# The original Model library rows, in the table's order. The Gamma and negative binomial
+# The original Model library rows, in the table's order, with cox, a time-to-event Target's
+# model, after the quantile regressions. The Gamma and negative binomial
 # regressions have distinct names from their distributions. The linear SVR and the approximate
 # kernel SVM run when named beside the linear SVM.
 LIBRARY = ("baseline", "ols", "logit", "multinomial_logit", "ordered_logit", "poisson",
-           "gradient_boosting", "shallow_tree", "quantile_median", "quantile_p90",
+           "gradient_boosting", "shallow_tree", "quantile_median", "quantile_p90", "cox",
            "gamma_regression", "log_ols", "negative_binomial_regression", "robust_regression",
            "elastic_net", "random_forest", "naive_bayes", "lda", "qda", "knn", "linear_svm",
            "linear_svr", "approximate_kernel_svm", "kernel_svm", "uncapped_random_forest",
@@ -208,6 +209,7 @@ FAMILIES = {
     "gamma_regression": "generalized linear",
     "negative_binomial_regression": "generalized linear",
     "quantile_median": "quantile regression", "quantile_p90": "quantile regression",
+    "cox": "time to event",
     "shallow_tree": "single tree",
     "gradient_boosting": "boosted trees",
     "random_forest": "forests", "uncapped_random_forest": "forests",
@@ -250,10 +252,65 @@ def test_the_bayesian_network_runs_when_named_for_any_target_type() -> None:
     model = suite_models.model_row("bayesian_network")
     assert model.tier == run_file.RUN_WHEN_NAMED
     assert model.family == "graphical model"
-    assert set(model.target_types) == set(suite_models.TARGET_TYPES)
+    assert set(model.target_types) == set(suite_models.TARGET_TYPES) - {"time_to_event"}
     for target_type in model.target_types:
         assert model not in suite_models.rows_for(target_type)
         assert model in suite_models.rows_for(target_type, ["bayesian_network"])
+
+
+# --- A time-to-event Target's rows: the baseline and cox -------------------------------------
+
+
+def test_a_time_to_event_target_runs_the_baseline_and_cox_alone() -> None:
+    assert "time_to_event" in suite_models.TARGET_TYPES
+    assert [row.name for row in suite_models.rows_for("time_to_event")] == ["baseline", "cox"]
+    reading = [row.name for row in suite_models.MODELS if "time_to_event" in row.target_types]
+    assert reading == ["baseline", "cox"]
+
+
+def test_the_cox_row_is_always_run_in_the_time_to_event_family() -> None:
+    row = suite_models.model_row("cox")
+    assert row.title == "Cox proportional hazards"
+    assert row.target_types == ("time_to_event",)
+    assert row.tier == run_file.ALWAYS_RUN
+    assert row.family == "time to event"
+    assert row.guide_entry == "cox"
+    assert "cox" in run_file.ALLOWED_VALUES["models"]
+
+
+def test_the_baseline_of_a_time_to_event_target_is_kaplan_meier_overall() -> None:
+    row = suite_models.model_row("baseline")
+    assert "time_to_event" in row.target_types
+    assert "Kaplan-Meier" in row.purpose
+
+
+def test_cox_is_stated_with_a_cost_on_its_newton_steps_and_training_rows() -> None:
+    sizes = rules.RULES["costs"]["sizes"]
+    assert sizes["cox_fits"]["default"] == 0
+    assert sizes["cox_iterations"]["default"] == 100
+    big_o = costs.big_o_of("cox")
+    assert "cox_iterations" in big_o and "n_tr" in big_o
+    at_a_million = {**AT_A_MILLION_ROWS, "cox_iterations": 100, "survival_horizons": 3}
+    cost = costs.method_cost_of("cox", at_a_million)
+    doubled = costs.method_cost_of("cox", {**at_a_million, "n_tr": 2 * at_a_million["n_tr"]})
+    assert cost.operations > 0
+    assert doubled.operations >= 2 * cost.operations
+
+
+def test_explore_s_models_step_calls_cox_and_harrell_c_once_for_each_cox_fit() -> None:
+    calls = {entry["method"]: entry["powers"]
+             for entry in rules.RULES["costs"]["steps"]["explore"]["models"]}
+    assert calls["cox"] == {"cox_fits": 1}
+    assert calls["harrell_c"] == {"cox_fits": 1}
+
+
+def test_the_guide_describes_the_library_s_cox_and_a_time_to_event_baseline() -> None:
+    cox = (GUIDE / "cox.md").read_text(encoding="utf-8")
+    runs_as = next(line for line in cox.splitlines() if line.startswith("Runs as:"))
+    assert "suite_models: cox" in runs_as
+    assert "Harrell" in cox
+    baseline = (GUIDE / "baseline-model.md").read_text(encoding="utf-8")
+    assert "Kaplan-Meier" in baseline
 
 
 @pytest.mark.parametrize("name", OUT_GRAPHICAL_MODELS)

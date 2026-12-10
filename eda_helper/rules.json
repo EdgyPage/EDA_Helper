@@ -444,6 +444,7 @@
     "shallow_tree",
     "quantile_median",
     "quantile_p90",
+    "cox",
     "gamma_regression",
     "log_ols",
     "negative_binomial_regression",
@@ -1335,6 +1336,14 @@
     "meaning": "times the step fits the Bayesian network on a drawn graph",
     "default": 0
    },
+   "cox_fits": {
+    "meaning": "times the run fits cox: once for each time-to-event Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "cox_iterations": {
+    "meaning": "the most Newton steps statsmodels' PHReg takes fitting cox",
+    "default": 100
+   },
    "models_fit": {
     "meaning": "models fit, over every Target",
     "sum_of": [
@@ -1348,6 +1357,7 @@
      "shallow_tree_fits",
      "quantile_median_fits",
      "quantile_p90_fits",
+     "cox_fits",
      "gamma_regression_fits",
      "log_ols_fits",
      "negative_binomial_regression_fits",
@@ -2607,6 +2617,42 @@
      }
     ],
     "source": "statsmodels 0.14.6 QuantReg: reweighted least squares, each step X'WX and its inverse; own count"
+   },
+   "cox": {
+    "big_o": "O(cox_iterations·n_tr·q²) + O(n_tr·log n_tr)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "cox_iterations": 1,
+       "n_tr": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      },
+      "log": "n_tr"
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "n_tr": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 64,
+      "powers": {
+       "n_tr": 1
+      }
+     }
+    ],
+    "source": "statsmodels 0.14.6 PHReg: the Training rows sorted by time once, then each Newton step's Hessian summed over the risk sets, each row's q² terms once; the Validation rows' risk and share at each horizon, O(survival_horizons·n_v·q), left out as small beside the fit; own count"
    },
    "gamma_regression": {
     "big_o": "O((glm_passes+1)·n_tr·q²) + O(q³)",
@@ -7537,6 +7583,20 @@
       }
      },
      {
+      "method": "cox",
+      "coefficient": 1,
+      "powers": {
+       "cox_fits": 1
+      }
+     },
+     {
+      "method": "harrell_c",
+      "coefficient": 1,
+      "powers": {
+       "cox_fits": 1
+      }
+     },
+     {
       "method": "gamma_regression",
       "coefficient": 1,
       "powers": {
@@ -8624,13 +8684,14 @@
    {
     "name": "baseline",
     "title": "The baseline",
-    "purpose": "The simplest guess, the Training part's median or each class's share, which every model should beat.",
+    "purpose": "The simplest guess, which every model should beat: the Training median, each class's share, or one Kaplan-Meier curve.",
     "target_types": [
      "numeric",
      "integer",
      "boolean",
      "categorical",
-     "ordinal"
+     "ordinal",
+     "time_to_event"
     ],
     "tier": "always run",
     "family": "baseline",
@@ -8783,6 +8844,17 @@
     "tier": "always run",
     "family": "quantile regression",
     "guide_entry": "quantile-regression"
+   },
+   {
+    "name": "cox",
+    "title": "Cox proportional hazards",
+    "purpose": "Which Units have the event sooner: each Unit's hazard read from its Predictors, and their order scored by Harrell's C.",
+    "target_types": [
+     "time_to_event"
+    ],
+    "tier": "always run",
+    "family": "time to event",
+    "guide_entry": "cox"
    },
    {
     "name": "gamma_regression",

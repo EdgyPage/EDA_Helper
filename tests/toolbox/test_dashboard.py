@@ -543,7 +543,7 @@ NODE_NEW_KEYS_PROBLEMS = [
     'columns.fills: " " isn\'t a column name; each key is the name of a column to fill.',
     'suite.only: "deep_thought" isn\'t a model. The models are "baseline", "ols", "logit", '
     '"multinomial_logit", "ordered_logit", "poisson", "gradient_boosting", "shallow_tree", '
-    '"quantile_median", "quantile_p90", "gamma_regression", "log_ols", '
+    '"quantile_median", "quantile_p90", "cox", "gamma_regression", "log_ols", '
     '"negative_binomial_regression", "robust_regression", "elastic_net", "random_forest", '
     '"naive_bayes", "lda", "qda", '
     '"knn", "linear_svm", "linear_svr", "approximate_kernel_svm", "kernel_svm", '
@@ -962,6 +962,7 @@ PAGE_MODEL_COSTS = {
                         [80144000000.0, 48000000.0, ["sample_rows"]]],
     "quantile_p90": [[80144000000.0, 48000000.0, ["sample_rows"]],
                      [80144000000.0, 48000000.0, ["sample_rows"]]],
+    "cox": [[96011516761.7851, 422400000.0, []], [96011516761.7851, 422400000.0, []]],
     "gamma_regression": [[96960064000.0, 16012800.0, []], [96960064000.0, 16012800.0, []]],
     "log_ols": [[1944064000.0, 20812800.0, []], [1944064000.0, 20812800.0, []]],
     "negative_binomial_regression": [[96960064000.0, 16012800.0, []],
@@ -1591,7 +1592,7 @@ NODE_0_4_PROBLEMS: list[dict[str, object]] = [
             "suite.add: \"capability:width::\" needs to be a model (\"baseline\", \"ols\", "
             "\"logit\", \"multinomial_logit\", \"ordered_logit\", \"poisson\", "
             "\"gradient_boosting\", \"shallow_tree\", \"quantile_median\", \"quantile_p90\", "
-            "\"gamma_regression\", \"log_ols\", \"negative_binomial_regression\", "
+            "\"cox\", \"gamma_regression\", \"log_ols\", \"negative_binomial_regression\", "
             "\"robust_regression\", \"elastic_net\", \"random_forest\", \"naive_bayes\", "
             "\"lda\", \"qda\", \"knn\", \"linear_svm\", \"linear_svr\", "
             "\"approximate_kernel_svm\", \"kernel_svm\", \"uncapped_random_forest\", "
@@ -1608,7 +1609,7 @@ NODE_0_4_PROBLEMS: list[dict[str, object]] = [
             "suite.add: \"capability:width:low:10.5\" needs to be a model (\"baseline\", "
             "\"ols\", \"logit\", \"multinomial_logit\", \"ordered_logit\", \"poisson\", "
             "\"gradient_boosting\", \"shallow_tree\", \"quantile_median\", \"quantile_p90\", "
-            "\"gamma_regression\", \"log_ols\", \"negative_binomial_regression\", "
+            "\"cox\", \"gamma_regression\", \"log_ols\", \"negative_binomial_regression\", "
             "\"robust_regression\", \"elastic_net\", \"random_forest\", \"naive_bayes\", "
             "\"lda\", \"qda\", \"knn\", \"linear_svm\", \"linear_svr\", "
             "\"approximate_kernel_svm\", \"kernel_svm\", \"uncapped_random_forest\", "
