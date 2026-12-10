@@ -37,6 +37,8 @@ Objective: write the `graphs` section and show where a Report note goes. Load th
 | `"calibration"` | a yes/no model's chances against how often yes happens | null | null | null | a `table:calibration-...` id |
 | `"effects"` | each Node's estimated change in the Target, under each Causal graph | null | null | null | a `table:node-effects-...` id |
 | `"model_curve"` | a fitted model's predictions across one Predictor | number or yes/no Target | number Predictor | null | null |
+| `"pareto"` | which few levels hold most rows, or most of `x`'s sum | category | number or null | null | null |
+| `"main_effects"`, `"interaction"`, `"effects_pareto"`, `"half_normal"` | how an experiment's Factors move a number Target | number | Factor | second Factor (`"interaction"` needs one) or null | null |
 
 A column's type is the one its Clean dataset's `columns.json` gives: number, category or date.
 
@@ -56,8 +58,9 @@ A column's type is the one its Clean dataset's `columns.json` gives: number, cat
 - **R2** `y` is the column the table's `y` names; `x` the column its `x` names. For `"box"`,
   `y` is the number column and `x` the category. For `"heatmap"`, `y` is the category the
   person names first.
-- **R3** `group` is a category column, only for `"weekly_line"`, "one line for each X"; the
-  graph shows up to 8 of its levels, past that the 7 with the most rows and "Other".
+- **R3** `group` is a category column, only for `"weekly_line"` ("one line for each X") and the
+  experiment kinds (a second Factor); a graph shows up to 8 of its levels, past that the 7
+  with the most rows and "Other".
 - **R4** For `model_curve`, use `["validation"]`. Otherwise use `["training"]`, `["validation"]`
   or `["training", "validation"]` for both parts or when none are named.
 - **R5** `table` is the Data packet table's id exactly as the person gives it, for
@@ -70,7 +73,8 @@ A column's type is the one its Clean dataset's `columns.json` gives: number, cat
   "The kinds that fit".
 - **R9** For "the Confirmation part": write `parts` by R4.
 - **R10** For "isn't among the columns": spell the column as the refusal's list spells it.
-- **R11** For "takes no group": set `group` to `null`.
+- **R11** For "takes no group": set `group` to `null`. For "needs a group": set it to the
+  second Factor.
 
 ## Rules for notes
 
