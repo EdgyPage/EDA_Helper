@@ -25,7 +25,10 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Explore models.** The Model library shows the available models and settings, including
   linear and approximate-kernel support vector models. The leaderboard shows the models
   compared, each family's best and the models picked for Confirmation. Model cards describe
-  the fitting rows, settings, performance and Predictor importances.
+  the fitting rows, settings, performance and Predictor importances. Each compared model
+  gives a prediction interval for a number Target, or a set of likely classes, set on the
+  Validation part; the Confirmation part shows how often they held the outcome, overall and
+  by Segment, with a warning where they held it less often than promised.
 - **Model settings and names.** In a saved Run file, use `gamma_regression` for `gamma` and
   `negative_binomial_regression` for `negative_binomial`. Valid settings outside the suggested
   range stay in the Run file with a warning. The Model library explains incompatible models
