@@ -25,7 +25,10 @@ from .cleaning import _name_without_ending, cleaned_raw_chunks
 from .column_types import ColumnProfile
 from .lineage import decision_in, read_lineage, script_hash_of, stands
 from .missing_data import Fill
-from .model_cards import card_id_of
+from .model_cards import (
+    RoteFeature, card_id_of, design_of, feature_recipes_of, pointwise_feature_columns,
+    refit_of,
+)
 from .paths import CLEANING_FOLDER, PACKET_FOLDER, RUN_FILE
 from .period_search import OUTSIDE, period_column_from_labels
 from .read import free_memory_bytes, rows_per_chunk
@@ -34,9 +37,6 @@ from .refusals import Refused, refuse
 from .run_file import MODEL_PREDICTOR_SETS, read_run_file
 from .segments import SegmentCondition, rows_meeting
 from .steps_explore import MODELS_PROFILE, PROFILE
-from .steps_explore_features import (
-    _pointwise_feature_columns, _RoteFeature, _saved_feature_recipes,
-)
 from .steps_explore_models import _curve_rows_again_of, _model_rows_again_of
 from .steps_prepare import _decided_types, _kept_change
 from .suite_models import FittedModel as ModelFit
@@ -331,11 +331,19 @@ def read_model_rows(run_folder: Path, card: dict[str, object], *,
 
 def _refit_saved_model(run_folder: Path, target: str, model: str, predictors: str,
                        card: dict[str, object]) -> FittedModel:
-    """Refit one model on the rows and settings the original run used."""
-    rows = read_model_rows(run_folder, card)
-    fit = model_row(model).fit(rows, predictors)
+    """Refit one model on the rows and at the choices the original run used: from its Model
+    card and the Clean dataset alone (`model_cards.refit_of`), never searching again. A
+    Bayesian network, and a model whose card holds no design (written before cards did),
+    is fitted again from the models step's record in the Data packet."""
+    if card["model"] == BAYESIAN_NETWORK_ROW or "design" not in card:
+        fit = model_row(model).fit(read_model_rows(run_folder, card), predictors)
+        source = "the run's settings, Clean dataset and seed"
+    else:
+        columns = open_clean_dataset(run_folder.parent / str(card["dataset"]))
+        fit = refit_of(card, design_of(card, columns))
+        source = "its Model card and the run's Clean dataset, at the choices the run made"
     print(f"The installed libraries couldn't read the saved {model} model. "
-          f"Fitted it again for {target} from the run's Clean dataset, settings and seed. "
+          f"Fitted it again for {target} from {source}. "
           "The file stayed in place. The Model card's hash is for that saved file.")
     return FittedModel(_fit=fit, _card=card, _run_folder=run_folder)
 
@@ -359,7 +367,7 @@ class _Replay:
     rows: ModelRows
     raw_types: dict[str, dict[str, object]]
     transforms: list[_Transform]
-    features: list[_RoteFeature]
+    features: list[RoteFeature]
     top_levels: dict[str, dict[str, object]]
     seen_levels: dict[str, np.ndarray]
     pooled_levels: dict[str, str]
@@ -413,12 +421,12 @@ def _replay_of(model: FittedModel) -> _Replay:
 
 
 def _pointwise_recipes(folder: Path, target: str, needed: list[str]
-                        ) -> tuple[list[_RoteFeature], list[str]]:
+                        ) -> tuple[list[RoteFeature], list[str]]:
     """Recover saved feature recipes for new rows and the original columns they read."""
     setup = _read_packet_json(folder, artifact_id_of(MODELS_PROFILE, target))
     fitted = []
     sources = set(needed)
-    for feature in reversed(_saved_feature_recipes(setup)):
+    for feature in reversed(feature_recipes_of(setup)):
         if not sources.intersection(feature.names):
             continue
         if feature.kind in ("group aggregates", "lags and rolling windows"):
@@ -614,7 +622,7 @@ def _prepared_chunk(raw: pd.DataFrame, replay: _Replay,
         columns[name] = row.function(transform_inputs, proposal, transform.change,
                                      proposal.artifact_ids[0]).values
     for feature in replay.features:
-        columns.update(_pointwise_feature_columns(columns, feature))
+        columns.update(pointwise_feature_columns(columns, feature))
     return columns
 
 

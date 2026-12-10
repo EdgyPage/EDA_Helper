@@ -19,7 +19,7 @@ import report_checks
 
 import eda_helper as eh
 from eda_helper import cache as column_cache
-from eda_helper import (clean_dataset, intervals, run_file)
+from eda_helper import (clean_dataset, intervals, model_cards, run_file)
 from eda_helper import run_plan
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_features, steps_explore_model_rows,
@@ -874,7 +874,7 @@ def test_rote_level_payload_reads_older_record_shapes_with_the_same_values() -> 
     new = {"levels": [1.25, 3.5], "values": [3, 8], "missing": 2}
     for saved in (old, new):
         np.testing.assert_array_equal(
-            steps_explore_features._replay_level_counts(columns, saved, missing=True),
+            model_cards._replay_level_counts(columns, saved, missing=True),
             [3, 2, 0, 8])
 
 
@@ -902,19 +902,19 @@ def test_rote_explicit_missing_mapped_values_do_not_use_the_unseen_fallback() ->
            {"level": None, "value": None}]
     new = {"levels": [1.25, 3.5], "values": [None, 8], "missing": None, "has_missing": True}
     for saved in (old, new):
-        values, missing = steps_explore_features._decode_level_payload(saved, "value")
-        actual = steps_explore_features._level_values_from(columns, values, fallback=7,
+        values, missing = model_cards._decode_level_payload(saved, "value")
+        actual = model_cards._level_values_from(columns, values, fallback=7,
                                                            missing=missing)
         np.testing.assert_array_equal(actual, [np.nan, np.nan, 7, 8])
 
 
 def test_rote_pointwise_replay_transforms_the_saved_fill_without_erasing_missingness() -> None:
     columns = {"amount": pd.Series([np.nan, 3., 20.])}
-    feature = steps_explore_features._RoteFeature(
+    feature = model_cards.RoteFeature(
         kind="clipping", sources=("amount",), names=("amount_clipping",),
         parameters={"bounds": [0., 10.], "source_fill": 15.})
-    (saved,) = steps_explore_features._saved_feature_recipes({"features": [feature.saved()]})
-    values = steps_explore_features._pointwise_feature_columns(columns, saved)
+    (saved,) = model_cards.feature_recipes_of({"features": [feature.saved()]})
+    values = model_cards.pointwise_feature_columns(columns, saved)
     assert values["amount_clipping"].tolist() == [10., 3., 10.]
     assert columns["amount"].isna().tolist() == [True, False, False]
 

@@ -31,7 +31,10 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
-from eda_helper import period_search, predictions, read, suite_models
+from eda_helper import (model_cards, period_search, predictions, read, search, steps_explore,
+                        suite_models)
+from eda_helper.artifacts import artifact_id_of, citation_file_of
+from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.read import raw_chunks
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
@@ -477,6 +480,32 @@ def test_a_loaded_model_and_one_fitted_again_predict_the_same(
     assert len(positions) > 0
     np.testing.assert_allclose(suite_models.predictions_of(refitted._fit, rows, positions),
                                suite_models.predictions_of(loaded._fit, rows, positions),
+                               rtol=1e-9, atol=1e-12)
+
+
+@pytest.mark.parametrize(("target", "model"), COMPARED)
+def test_fitting_again_reads_the_card_and_the_clean_dataset_alone_never_searching(
+        saved: FinishedRun, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str,
+        model: str) -> None:
+    loaded, _ = model_of(saved, target, model)
+    changed = copied(saved, tmp_path)
+    unreadable_by_the_libraries(changed.run_folder, target, model)
+    # The models step's own record of its choices is gone: the card holds what the fit needs.
+    setup = artifact_id_of(steps_explore.MODELS_PROFILE, target)
+    citation_file_of(setup, changed.run_folder / "packet").unlink()
+
+    def searched_again(*_args: object, **_options: object) -> None:
+        raise AssertionError("an exact refit fits the card's choices, never a new search")
+
+    monkeypatch.setattr(search, "run_search", searched_again)
+    refitted, printed = model_of(changed, target, model)
+    assert fitted_again(printed), printed
+    columns = open_clean_dataset(changed.study_folder / str(refitted.card["dataset"]))
+    design = model_cards.design_of(refitted.card, columns)
+    positions = np.flatnonzero(design.part == suite_models.VALIDATION)
+    assert len(positions) > 0
+    np.testing.assert_allclose(suite_models.predictions_of(refitted._fit, design, positions),
+                               suite_models.predictions_of(loaded._fit, design, positions),
                                rtol=1e-9, atol=1e-12)
 
 
