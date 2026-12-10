@@ -538,7 +538,9 @@ def claim_html(claim: Claim, links: ReportLinks, *, group_label: str | None = No
                   "can see it was looked at; don't rest a conclusion on it.</p>")
     methods = "not linked to the Statistics guide"
     if claim.guide_entries:
-        methods = ", ".join(guide_link(entry, links) for entry in claim.guide_entries)
+        # An entry the bundled guide doesn't hold yet is named plainly, by its file's name.
+        methods = ", ".join(guide_link(entry, links, fallback=entry.replace("-", " "))
+                            for entry in claim.guide_entries)
     return (f'<div class="{" ".join(classes)}">'
             f'<p class="claim-text">{badge}{page.escaped_text(claim.text)}</p>'
             f'<p class="claim-numbers">{numbers}</p>'

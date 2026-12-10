@@ -1382,3 +1382,91 @@ def test_the_plan_reads_a_time_to_event_target_by_its_columns(
     assert len(added) == 2
     assert all(column in added[0] and column in added[1] for column in columns), added
     assert added[1].startswith(added[0]) and added[1].endswith(" by site")
+
+
+# --- The detectable difference before anything runs -------------------------------------------
+
+# Three sites, each meeting the floors, the smallest with a sixth of the rows.
+DETECTABLE_SITE_ROWS = {"north": 1200, "south": 800, "small": 400}
+
+
+def detectable_of(study: Path, table: pd.DataFrame) -> tuple[float, float, str]:
+    """The Run plan's detectable difference for revenue over every row and for its smallest
+    Segment, read from its own section's row, and the Proposal's evidence."""
+    study.mkdir(parents=True, exist_ok=True)
+    write_clean_dataset(study, table, TYPES)
+    explore = explore_run_file(targets={"revenue": ["staff", "site"]}, grouping=["site"],
+                               periods=[], clean_datasets=[CLEAN])
+    result = plan_of(study, explore)
+    row = section_table(result).loc["revenue"]
+    return (float(row["detectable_difference"]),
+            float(row["smallest_segment_detectable_difference"]),
+            result.proposals[0].evidence)
+
+
+def _revenue_scaled(table: pd.DataFrame, rows: np.ndarray, times: float) -> pd.DataFrame:
+    """`table` with revenue on `rows` times `times`, as Raw data strings."""
+    scaled = table.copy()
+    revenue = scaled["revenue"].astype(float).to_numpy()
+    revenue[rows] *= times
+    scaled["revenue"] = [f"{value:.2f}" for value in revenue]
+    return scaled
+
+
+def test_the_run_plan_shows_each_target_s_detectable_difference_and_its_smallest_segment_s(
+        tmp_path: Path) -> None:
+    every_row, smallest, evidence = detectable_of(tmp_path, orders_table(DETECTABLE_SITE_ROWS))
+    assert math.isfinite(every_row) and every_row > 0
+    # The smallest site holds a sixth of the rows: its detectable difference is about the
+    # square root of 6 times the one over every row.
+    assert 2.2 < smallest / every_row < 2.8
+    assert "detectable difference" in evidence
+
+
+def test_the_run_plan_s_detectable_difference_reads_training_s_spread(tmp_path: Path) -> None:
+    table = orders_table(DETECTABLE_SITE_ROWS)
+    # write_clean_dataset puts every even row in Training and every odd row in Validation.
+    training = np.arange(len(table)) % 2 == 0
+    first = detectable_of(tmp_path / "first", table)[:2]
+    wider_elsewhere = detectable_of(tmp_path / "elsewhere",
+                                    _revenue_scaled(table, ~training, 5.0))[:2]
+    wider_training = detectable_of(tmp_path / "training",
+                                   _revenue_scaled(table, training, 3.0))[:2]
+    assert wider_elsewhere == pytest.approx(first, rel=1e-9)
+    assert wider_training == pytest.approx([3.0 * value for value in first], rel=1e-3)
+
+
+@pytest.mark.parametrize("name", ["FLOOR_ROWS", "FLOOR_UNITS"])
+def test_the_segment_floors_are_one_constant_each(name: str) -> None:
+    folder = Path(run_plan.__file__).parent
+    written = [path.name for path in sorted(folder.glob("*.py"))
+               if re.search(rf"^{name}\s*=", path.read_text(encoding="utf-8"), re.MULTILINE)]
+    assert len(written) == 1, written
+
+
+def detectable_job(rows: int, groupings: int) -> Callable[[], None]:
+    """Read a Target's detectable differences on `rows` rows with `groupings` Grouping
+    columns of 50 groups each, the columns already loaded."""
+    rng = np.random.default_rng(13)
+    columns = {"target": pd.Series(rng.normal(10, 2, rows))}
+    grouping = [f"group_{index}" for index in range(groupings)]
+    for name in grouping:
+        columns[name] = pd.Series(rng.integers(0, 50, rows).astype(str))
+    dataset = SimpleNamespace(columns=columns, types={"target": "numeric"},
+                              in_training=np.arange(rows) % 2 == 0,
+                              in_validation=np.arange(rows) % 2 == 1)
+    roles = SimpleNamespace(grouping_columns=grouping)
+
+    def read() -> None:
+        every_row, smallest = run_plan._detectable_of(run_plan._Section(target="target"),
+                                                      dataset, roles, 0.95).values()
+        assert smallest > every_row
+
+    return read
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_the_detectable_difference_s_runtime_tracks_rows_and_its_peak_the_groupings() -> None:
+    scaling.check_time_scales(lambda rows: detectable_job(rows, 4), scaling.ROWS)
+    scaling.check_peak_flat(lambda groupings: detectable_job(250_000, groupings), (4, 8))
