@@ -73,8 +73,6 @@ ANSWER_CONSTANTS = [
     ("capability", "QQ_CORRELATION_FLOOR", 0.99),
     ("capability", "CAPABILITY_BENCHMARK", 1.33),
     ("charts_quality", "PARETO_BARS", 20),
-    ("segments_detectable", "DETECTABLE_Z", 2.80),
-    ("segments_detectable", "INTERVAL_Z", 1.96),
     ("segments_detectable", "FLAG_RATIO", 2),
     ("best_level", "LEVELS_SHOWN", 8),
     ("best_level", "LEVELS_KEPT", 7),

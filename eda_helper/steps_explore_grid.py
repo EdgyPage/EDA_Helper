@@ -18,6 +18,7 @@ from .artifacts import artifact_id_of, json_number_of
 from .associations import association_matrix
 from .missing_data import MissingDifference, missing_difference_sentence, missing_differences
 from .records import ArtifactData, Claim, LedgerEntry, StepInputs, StepResult
+from .run_file import target_name
 from .run_plan import add_result
 from .run_summary import gathered_sizes
 from .steps_explore import (
@@ -25,8 +26,8 @@ from .steps_explore import (
     _check_suite_names, _interval_of, _profile_of, _targets_of,
 )
 from .suite_tests import STANDARD_TESTS, TESTS, Outcome, grid_of, two_way_anova
-from .text import number_text
-from .wording import count_of
+from .text import number_text, percent_text
+from .wording import count_of, not_detected_sentence
 
 
 # The pairs of a Target and a Predictor the test grid tests, by kind, as the stated costs
@@ -41,6 +42,15 @@ MISSINGNESS = "missingness"
 MISSINGNESS_ENTRY = "missingness-and-the-target"
 # The Statistics guide entry of the two-way ANOVA, a named test no tests table has a row for.
 TWO_WAY_ANOVA_ENTRY = "two-way-anova"
+# The Statistics guide entry a not-detected claim links for its detectable difference, and
+# the opening of `wording.not_detected_sentence`'s clauses on it, which such a claim takes
+# after its own sentences, since they already give its estimate and interval.
+DETECTABLE_ENTRY = "detectable-difference"
+DETECTABLE_CLAUSES = "With these rows,"
+# What a not-detected claim says before those clauses, which are read from its interval and
+# so carry any warning given on it.
+NOT_DETECTED_OPENING = ("Not detected: the interval holds 0, and the figures after this are "
+                        "read from it.")
 
 
 def predictors_against_targets(inputs: StepInputs) -> StepResult:
@@ -63,10 +73,12 @@ def predictors_against_targets(inputs: StepInputs) -> StepResult:
         declared = _declared_predictors(inputs.run_file["objective"], target)
         rest = [name for name in predictors if name not in declared]
         units_of = {target: profile["units"]}
+        smallest = _smallest_difference_of(inputs.run_file["objective"], target)
         exploratory = StepResult()
         if rest:
             exploratory = grid_of(columns, {target: rest}, SEED, profile["unit_key"],
                                   level=level, units_of=units_of)
+            exploratory = _with_detectable(exploratory, smallest, level, {})
         add_result(exploratory, _missingness_of(columns, profile, level))
         add_result(result, _adjusted_as_one_family(exploratory, target))
         if declared:
@@ -74,6 +86,7 @@ def predictors_against_targets(inputs: StepInputs) -> StepResult:
             tested = grid_of(columns, {target: declared}, SEED, profile["unit_key"],
                              level=level, units_of=units_of,
                              directions_of={target: directions})
+            tested = _with_detectable(tested, smallest, level, _holm_levels_of(tested, level))
             add_result(result, _as_declared(tested, inputs.run_file["objective"], target))
         result.artifacts.append(_associations_artifact(columns, target, predictors, level))
         add_result(result, _named_tests_of(inputs.run_file["suite"]["add"], profile,
@@ -135,6 +148,115 @@ def _as_declared(tested: StepResult, objective: dict[str, object], target: str) 
                 text += f" Declared before the run as: \"{hypothesis['claim']}\""
         claims.append(replace(claim, primary=True, text=text))
     return replace(tested, artifacts=artifacts, ledger_entries=entries, claims=claims)
+
+
+def _smallest_difference_of(objective: dict[str, object], target: str) -> float | None:
+    """The smallest difference in `target` the Objective says matters, or None where it
+    states none."""
+    for entry in objective["targets"]:
+        if target_name(entry["target"]) == target and "smallest_difference" in entry:
+            return float(entry["smallest_difference"])
+    return None
+
+
+def _holm_levels_of(tested: StepResult, level: float) -> dict[str, float]:
+    """The level Holm's step-down judges each of the declared tests `tested` at, by its Test
+    ledger id: the run's significance level over the number of tests not yet passed, so the
+    smallest p-value of three is judged at a third of it."""
+    p_values = {entry.artifact_id: entry.p_value for entry in tested.ledger_entries
+                if entry.adjusted_p_value is not None and entry.p_value is not None}
+    ordered = sorted(p_values, key=p_values.get)
+    bar = intervals.significance_level_of(level)
+    return {ledger_id: bar / (len(ordered) - rank) for rank, ledger_id in enumerate(ordered)}
+
+
+def _with_detectable(tested: StepResult, smallest: float | None, level: float,
+                     judged_at_of: dict[str, float]) -> StepResult:
+    """`tested`, each claim whose interval in the Target's units holds 0 followed by
+    `NOT_DETECTED_OPENING` and the clauses of `wording.not_detected_sentence`: the difference
+    its rows would have found 80% of the time, judged at its level in `judged_at_of` (by Test
+    ledger id; 1 minus `level` where absent), which the claim names where it isn't that,
+    and, with a `smallest` difference the Objective states, the power to find it and, where
+    the 90% interval sits within it, that the groups are alike, or, on a one-sided test,
+    that it gives no power."""
+    return replace(tested, claims=[_with_detectable_clauses(claim, smallest, level,
+                                                            judged_at_of)
+                                   for claim in tested.claims])
+
+
+def _with_detectable_clauses(claim: Claim, smallest: float | None, level: float,
+                             judged_at_of: dict[str, float]) -> Claim:
+    """`claim` with `_with_detectable`'s clauses, where its effect wasn't detected: its
+    interval in the Target's units holds 0 and has at least one finite end to read."""
+    if claim.effect_in_units is None or claim.interval is None:
+        return claim
+    low, high = claim.interval
+    if not low <= 0 <= high:
+        return claim
+    if math.isinf(low) and math.isinf(high):
+        return claim
+    judged_at = judged_at_of.get(claim.ledger_id, intervals.significance_level_of(level))
+    if math.isinf(low) or math.isinf(high):
+        figures = _one_sided_figures(claim, level, judged_at)
+    else:
+        figures = _two_sided_figures(claim, smallest, level, judged_at)
+    sentence = not_detected_sentence(
+        f"an effect on {claim.target}", _in_units(claim.effect_in_units, claim.units),
+        (number_text(low), number_text(high)), claim.n, level=level, **figures)
+    clauses = sentence[sentence.index(DETECTABLE_CLAUSES):]
+    if judged_at != intervals.significance_level_of(level):
+        clauses += (" As one of the declared hypotheses, it is judged at Holm's level, "
+                    f"{percent_text(judged_at)}.")
+    if smallest is not None and "smallest_difference" not in figures:
+        clauses += (" Its test is one-sided, so it gives no power to find the smallest "
+                    "difference you said matters.")
+    return replace(claim, text=f"{claim.text} {NOT_DETECTED_OPENING} {clauses}",
+                   guide_entries=[*claim.guide_entries, DETECTABLE_ENTRY])
+
+
+def _one_sided_figures(claim: Claim, level: float, judged_at: float) -> dict[str, str]:
+    """`not_detected_sentence`'s figures for a claim tested one-sided, as a declared
+    hypothesis can be, judged at `judged_at`: its interval has one finite bound, so its
+    detectable difference is read from that bound's reach from the estimate, a one-sided
+    test's at twice the two-sided level. It gets no power to find a stated difference nor the
+    alike sentence, both written of two-sided tests."""
+    low, high = claim.interval
+    bound = high if math.isinf(low) else low
+    detectable = intervals.detectable_difference_of(
+        abs(bound - claim.effect_in_units), level=2 * level - 1, judged_at=2 * judged_at)
+    return {"detectable": _in_units(detectable, claim.units)}
+
+
+def _two_sided_figures(claim: Claim, smallest: float | None, level: float,
+                       judged_at: float) -> dict[str, object]:
+    """`not_detected_sentence`'s figures for a claim tested two-sided, judged at `judged_at`:
+    its detectable difference, and with a `smallest` difference the Objective states, the
+    power to find it and whether its 90% interval sits within it."""
+    low, high = claim.interval
+    half_width = (high - low) / 2
+    detectable = intervals.detectable_difference_of(half_width, level=level,
+                                                    judged_at=judged_at)
+    figures: dict[str, object] = {"detectable": _in_units(detectable, claim.units)}
+    if smallest is not None:
+        figures |= {"smallest_difference": _in_units(smallest, claim.units),
+                    "power": intervals.power_to_find(smallest, half_width, level=level,
+                                                     judged_at=judged_at),
+                    "alike": intervals.is_alike(_interval_at_90(claim, level), smallest)}
+    return figures
+
+
+def _interval_at_90(claim: Claim, level: float) -> tuple[float, float]:
+    """A claim's interval at 90%, the level the two one-sided tests at 5% read, from its
+    interval at `level`: each end's reach from the estimate scaled by the two levels' z."""
+    estimate = claim.effect_in_units
+    low, high = claim.interval
+    scale = intervals.normal_reach_of(0.90) / intervals.normal_reach_of(level)
+    return (estimate - (estimate - low) * scale, estimate + (high - estimate) * scale)
+
+
+def _in_units(value: float, units: str) -> str:
+    """A number in a claim's `units`, as "0.6 days", or bare where it names none."""
+    return f"{number_text(value)} {units}".strip()
 
 
 def _missingness_of(columns: dict[str, pd.Series], profile: dict[str, object],

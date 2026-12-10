@@ -1040,7 +1040,8 @@ def _small_segment_table() -> pd.DataFrame:
 @pytest.mark.parametrize("position", range(3))
 def test_each_segment_reading_gives_columns_row_for_row_with_the_table(position: int) -> None:
     reading = _reading_modules()[position]
-    table = _small_segment_table()
+    finished = _small_segment_table()
+    table = finished.drop(columns=reading.columns_of(finished).columns)
     added = reading.columns_of(table)
     assert isinstance(added, pd.DataFrame)
     assert added.index.equals(table.index)

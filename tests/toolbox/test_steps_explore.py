@@ -917,6 +917,145 @@ def test_a_target_s_named_units_are_written_where_its_misses_and_effects_are(
     assert not any("dollars" in claim.text for claim in late)
 
 
+# --- The detectable difference in the grid's not-detected claims ------------------------------
+
+# The clause every not-detected claim carries, after its detectable difference in the Target's
+# units: "With these rows, a difference of 0.6 days or more would have been found 80.0% of the
+# time; a smaller one could be missed."
+DETECTABLE_CLAUSE = re.compile(
+    r"With these rows, a difference of (\S+)(?: ([a-z ]+?))? or more would have been found "
+    r"80\.0% of the time; a smaller one could be missed\.")
+
+
+def _is_not_detected(claim: Claim) -> bool:
+    """Whether a grid claim in the Target's units has an interval holding 0."""
+    if claim.effect_in_units is None or claim.interval is None:
+        return False
+    low, high = claim.interval
+    return low <= 0 <= high
+
+
+def _detectable_in(claim: Claim) -> tuple[float, str]:
+    """The detectable difference a claim's clause writes, and the units after it."""
+    found = DETECTABLE_CLAUSE.search(claim.text)
+    assert found is not None, claim.text
+    return float(found.group(1).replace(",", "").replace("\N{MINUS SIGN}", "-")), (
+        found.group(2) or "")
+
+
+def detectable_grid_inputs(folder: Path, *, smallest: float | None = None,
+                           hypotheses: list[dict[str, object]] | None = None) -> StepInputs:
+    """The grid's inputs over synthetic rows: a Target in days with no link to site or amount
+    and a strong one to signal, `smallest` the smallest difference the Objective says
+    matters, where given, and the declared `hypotheses`."""
+    table = _rote_feature_rows(240, 0)
+    rng = np.random.default_rng(13)
+    table["value"] = rng.normal(10.0, 1.0, len(table))
+    table["signal"] = table["value"] + rng.normal(0.0, 0.5, len(table))
+    inputs = _rote_feature_inputs(folder, table, ["site", "amount", "signal"])
+    content = json.loads(json.dumps(inputs.run_file))
+    (entry,) = content["objective"]["targets"]
+    entry["units"] = "days"
+    if smallest is not None:
+        entry["smallest_difference"] = smallest
+    content["objective"]["hypotheses"] = hypotheses or []
+    inputs = dataclasses.replace(inputs, run_file=content)
+    earlier = dict(inputs.earlier)
+    earlier[steps_explore.STEP_TWO] = steps_explore_dataset.clean_dataset_and_objective(inputs)
+    return dataclasses.replace(inputs, earlier=earlier)
+
+
+def detectable_grid_of(folder: Path, **settings: object) -> StepResult:
+    """The grid step's result over `detectable_grid_inputs`."""
+    with fewer_resamples():
+        return steps_explore_grid.predictors_against_targets(
+            detectable_grid_inputs(folder, **settings))
+
+
+def _grid_claims(result: StepResult) -> list[Claim]:
+    """The grid's claims of value against its Predictors."""
+    return [claim for claim in result.claims if claim.text.startswith("value by ")]
+
+
+def test_a_not_detected_claim_says_what_difference_its_rows_would_have_found(
+        tmp_path: Path) -> None:
+    claims = _grid_claims(detectable_grid_of(tmp_path))
+    missed = [claim for claim in claims if _is_not_detected(claim)]
+    assert missed, [claim.text for claim in claims]
+    for claim in missed:
+        low, high = claim.interval
+        detectable, units = _detectable_in(claim)
+        assert detectable == pytest.approx(
+            intervals.detectable_difference_of((high - low) / 2, level=0.95), rel=2e-3)
+        assert units == "days"
+        assert "detectable-difference" in claim.guide_entries
+        assert "the smallest you said matters" not in claim.text
+
+
+def test_a_detected_claim_carries_no_detectable_clause(tmp_path: Path) -> None:
+    claims = _grid_claims(detectable_grid_of(tmp_path))
+    (signal,) = [claim for claim in claims if claim.text.startswith("value by signal")]
+    assert not _is_not_detected(signal)
+    assert DETECTABLE_CLAUSE.search(signal.text) is None
+
+
+def test_a_declared_hypothesis_s_detectable_difference_is_at_holm_s_level(
+        tmp_path: Path) -> None:
+    hypotheses = [{"target": "value", "predictors": [name], "direction": "two-sided",
+                   "claim": f"Value differs by {name}.", "notes": ""}
+                  for name in ("site", "amount")]
+    result = detectable_grid_of(tmp_path, hypotheses=hypotheses)
+    p_values = {entry.columns[0]: entry.p_value for entry in result.ledger_entries
+                if entry.family == "declared" and entry.adjusted_p_value is not None}
+    ordered = sorted(p_values, key=p_values.get)
+    for rank, name in enumerate(ordered):
+        (claim,) = [claim for claim in result.claims
+                    if claim.primary and claim.text.startswith(f"value by {name}")]
+        if not _is_not_detected(claim):
+            continue
+        low, high = claim.interval
+        holm = 0.05 / (len(ordered) - rank)
+        assert _detectable_in(claim)[0] == pytest.approx(
+            intervals.detectable_difference_of((high - low) / 2, level=0.95, judged_at=holm),
+            rel=2e-3), name
+
+
+def test_a_stated_smallest_difference_adds_the_power_to_find_it_and_says_alike_within_it(
+        tmp_path: Path) -> None:
+    claims = _grid_claims(detectable_grid_of(tmp_path, smallest=5.0))
+    missed = [claim for claim in claims if _is_not_detected(claim)]
+    assert missed
+    for claim in missed:
+        assert DETECTABLE_CLAUSE.search(claim.text) is not None
+        assert ("A difference of 5 days, the smallest you said matters, would have been "
+                "found 100.0% of the time.") in claim.text
+        assert "Any difference is smaller than 5 days, the smallest you said matters." in (
+            claim.text)
+
+
+def test_groups_are_never_called_alike_where_the_interval_reaches_past_the_stated_difference(
+        tmp_path: Path) -> None:
+    claims = _grid_claims(detectable_grid_of(tmp_path, smallest=0.001))
+    missed = [claim for claim in claims if _is_not_detected(claim)]
+    assert missed
+    for claim in missed:
+        assert re.search(r"A difference of 0\.001 days, the smallest you said matters, would "
+                         r"have been found \d+\.\d% of the time\.", claim.text), claim.text
+        assert "Any difference is smaller than" not in claim.text
+
+
+def test_every_not_detected_claim_of_the_example_carries_the_detectable_clause(
+        explored: Explored) -> None:
+    claims = explored.results["predictors_against_targets"].claims
+    missed = [claim for claim in claims if _is_not_detected(claim)]
+    assert missed
+    for claim in claims:
+        if claim.effect_in_units is None:
+            continue
+        has_clause = DETECTABLE_CLAUSE.search(claim.text) is not None
+        assert has_clause == _is_not_detected(claim), claim.text
+
+
 def test_the_confirmation_part_is_opened_once_per_target(explored: Explored) -> None:
     record = json.loads((explored.run_folder / "run-record.json").read_text(encoding="utf-8"))
     pieces = [opening["piece"] for opening in record["confirmation_openings"]]
