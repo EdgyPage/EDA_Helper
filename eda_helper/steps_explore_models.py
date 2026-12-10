@@ -39,7 +39,7 @@ from .missing_data import FILL_PROPOSAL_PREFIX, fill_costs_of, fill_proposal_of,
 from .model_cards import model_card_of
 from .records import (
     ArtifactData, Claim, LineageEntry, ModelToWrite, Proposal, Sample, SearchCandidate,
-    StepInputs, StepResult,
+    SearchStageResult, StepInputs, StepResult,
 )
 from .refusals import refuse
 from .run_file import FILLS, OUT, SETTINGS
@@ -47,7 +47,8 @@ from .run_plan import BASELINE_ROW, BEST, add_result, best_of_latest_run, column
 from .run_summary import model_sizes_of
 from .segments import leaderboard_of, leaderboard_slots_of, ranking_measures_of, ranking_rule_of
 from .steps_explore import (
-    CONFIRMATION, MODELS_PROFILE, NOT_COMPARED_ROWS, SEED, TRAINING, VALIDATION,
+    CONFIRMATION, MODELS_PROFILE, NOT_COMPARED_ROWS, SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS,
+    SEARCH_STAGES, SEED, TRAINING, VALIDATION,
     WITH_INTERACTIONS, _check_suite_names, _columns_at, _every_predictor_in, _interval_of,
     _predictor_sets_of, _profile_of,
     _table_artifact, _targets_of, _whose_of,
@@ -204,7 +205,8 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
              "fills": fills, "features": saved_features}
     rows, plain = _with_interaction_fits(
         inputs, profile, columns, rows, setup, result, network)
-    rows, fits = _with_search(inputs, rows, plain, setup, result.proposals, columns)
+    rows, fits, path = _with_search(inputs, rows, plain, setup, result.proposals, columns)
+    result.artifacts.extend(path)
     result.sizes.update(model_sizes_of(rows, fits.fits))
     result.sizes.update(network.sizes)
     if rows.graph_rows is not None:
@@ -1213,13 +1215,15 @@ class _SearchRows:
     features the plain fit made; `interactions`, each interaction's columns, best first by the
     screen; `elastic_net`, the Predictors elastic net keeps, where it fits; `pin`, each pinned
     model's choices by stage; `training` and `validation`, their rows' positions; and
-    `losses`, each Validation loss measured, by what it was fitted on (`_validation_loss_of`),
+    `losses`, each Validation loss measured, by what it was fitted on (`_score_on_validation`),
     so a fit the search asks for again, as halving's rounds do when every Training row fits
     under their row limits, is fitted once; `current`, the one candidate whose runner-up
     choices are being checked, fitted once for all its checks; and `best_fits`, each model's
     best fit on every Training row so far, with what tells it apart and its loss, so the
     search's winner of each model isn't fitted again: one fit for each model, however many
-    candidates the budget buys."""
+    candidates the budget buys; `path_losses`, each Validation loss the stages and the
+    halving asked for, in order (None where it had none), and `halving_candidates`, each
+    candidate the halving scored: the search's path, for its Report."""
 
     rows: ModelRows
     plain: dict[str, str]
@@ -1235,6 +1239,8 @@ class _SearchRows:
     current: dict[tuple[object, ...], FittedModel | None] = field(default_factory=dict)
     best_fits: dict[str, tuple[tuple[object, ...], float, FittedModel]] = field(
         default_factory=dict)
+    path_losses: list[float | None] = field(default_factory=list)
+    halving_candidates: list[SearchCandidate] = field(default_factory=list)
 
     def listed(self, choices: dict[str, str]) -> list[str]:
         """The Predictors a candidate with stage `choices` reads, the plain fit's at any stage
@@ -1257,9 +1263,11 @@ class _SearchRows:
 
 def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
                  setup: dict[str, object], proposals: list[Proposal],
-                 columns: dict[str, pd.Series]) -> tuple[ModelRows, ModelFits]:
+                 columns: dict[str, pd.Series]
+                 ) -> tuple[ModelRows, ModelFits, list[ArtifactData]]:
     """The plain fit's `fits` with the guided search's candidates beside them, on `rows` with
-    each candidate's list of Predictors: none where the Run file's `suite.search` is "off".
+    each candidate's list of Predictors, and the search's path (`_search_path_artifacts`):
+    none where the Run file's `suite.search` is "off".
     Each model the plain fit fitted is searched: its stages (`search.run_search`) choose the
     interactions, Predictor list, rote features and class balance on the Validation part, two
     stand-in models trying each option, then successive halving tries its settings within the
@@ -1274,7 +1282,7 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
                           "plain_fit": True} for fit in fits.fits}
     setup["search"] = {"interactions": [], "lists": {}, "candidates": [], "choices": choices}
     if suite["search"] == "off":
-        return rows, fits
+        return rows, fits, []
     found, warnings = _search_rows_of(inputs, rows, setup, proposals, columns, plain)
     _seed_plain_losses(found, fits.fits)
     searched = [fit.row for fit in fits.fits
@@ -1284,17 +1292,117 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
                  and rows.target_type in model_row(model).target_types]
     models = {model: model_row(model).family for model in dict.fromkeys(searched)}
     pinned = {model: found.pin[model] for model in models if model in found.pin}
-    _, candidates = search.run_search(
-        rows.target_type, found.options, found.training, found.validation, models=models,
-        fit_stage=partial(_stage_loss, found), halve=partial(_halved, found, suite),
-        check_runner_up=partial(_runner_up, found), pinned=pinned,
-        fit_pinned=partial(_pinned_candidate, found), seed=SEED,
-        budget_minutes=search.budget_minutes_of(suite["budget"]))
+    stages, candidates, past_budget = _searched_with_budget(found, suite, models, pinned)
     searched, fit_warnings = _searched_fits_of(found, _best_of_each_model(candidates),
                                                fits.fits, setup)
     warnings += fit_warnings
-    return _with_lists(found.rows, setup), ModelFits(fits=[*fits.fits, *searched],
-                                                     warnings=[*fits.warnings, *warnings])
+    return (_with_lists(found.rows, setup),
+            ModelFits(fits=[*fits.fits, *searched], warnings=[*fits.warnings, *warnings]),
+            _search_path_artifacts(found, stages, past_budget))
+
+
+def _searched_with_budget(found: _SearchRows, suite: dict[str, object], models: dict[str, str],
+                          pinned: dict[str, dict[str, str]]
+                          ) -> tuple[list[SearchStageResult], list[SearchCandidate],
+                                     str | None]:
+    """`search.run_search`'s stages and candidates for `models`, with the warning it gave
+    where it went past its budget (`search.past_budget_warning`), or None: every warning it
+    gave is given again, as it was."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        stages, candidates = search.run_search(
+            found.rows.target_type, found.options, found.training, found.validation,
+            models=models, fit_stage=partial(_stage_loss, found),
+            halve=partial(_halve, found, suite), check_runner_up=partial(_runner_up, found),
+            pinned=pinned, fit_pinned=partial(_pinned_candidate, found), seed=SEED,
+            budget_minutes=search.budget_minutes_of(suite["budget"]))
+    past_budget = None
+    for given in caught:
+        warnings.warn_explicit(given.message, given.category, given.filename, given.lineno)
+        if _PAST_BUDGET in str(given.message):
+            past_budget = str(given.message)
+    return stages, candidates, past_budget
+
+
+# The past-budget warning's sentences after its first, which tell it apart: taken from
+# `search.past_budget_warning` itself, so its wording is written in one place.
+_PAST_BUDGET = search.past_budget_warning(0.0, 1.0).partition(". ")[2]
+
+
+def _search_path_artifacts(found: _SearchRows, stages: list[SearchStageResult],
+                           past_budget: str | None) -> list[ArtifactData]:
+    """The search's path for its Report: its stages (`_search_stages_table`), the halving's
+    rounds (`_search_rungs_table`), the best Validation score so far by fits spent
+    (`_search_path_table`), and how many candidates the halving tried, with the past-budget
+    warning or None (SEARCH_PROFILE)."""
+    target = found.rows.target
+    return [
+        _search_stages_table(target, stages),
+        _search_rungs_table(target, found.halving_candidates),
+        _search_path_table(target, found.path_losses),
+        ArtifactData(id=artifact_id_of(SEARCH_PROFILE, target), kind="test result",
+                     title=f"The search of {target}",
+                     caption="How many candidates the halving tried, and the warning where the "
+                             "search went past its budget.",
+                     n=len(found.validation),
+                     data={"candidates": len(found.halving_candidates),
+                           "past_budget": past_budget})]
+
+
+def _search_stages_table(target: str, stages: list[SearchStageResult]) -> ArtifactData:
+    """Each stage's options with each stand-in's Validation score and interval, and whether
+    the stand-in chose it (SEARCH_STAGES)."""
+    trials = []
+    for stage in stages:
+        for trial in stage.trials:
+            low, high = trial.validation_interval
+            trials.append({"stage": stage.stage, "option": trial.option,
+                           "stand_in": trial.stand_in,
+                           "validation_score": trial.validation_score,
+                           "validation_low": low, "validation_high": high,
+                           "chosen": stage.choices.get(trial.stand_in) == trial.option})
+    table = pd.DataFrame(trials, columns=["stage", "option", "stand_in", "validation_score",
+                                          "validation_low", "validation_high", "chosen"])
+    return _table_artifact(
+        artifact_id_of(SEARCH_STAGES, target), f"The search's stages for {target}", table,
+        "Each option of each stage, the Validation score each stand-in model had with it and "
+        "its interval (smaller is better), and the option each stand-in chose, frozen for the "
+        "stages after it.")
+
+
+def _search_rungs_table(target: str, candidates: list[SearchCandidate]) -> ArtifactData:
+    """How many of each model's halving `candidates` entered each round and how many went on
+    (SEARCH_RUNGS)."""
+    rungs = []
+    for model in dict.fromkeys(candidate.model for candidate in candidates):
+        reached = np.array([candidate.rung for candidate in candidates
+                            if candidate.model == model])
+        rungs += [{"model": model, "rung": rung, "entered": int((reached >= rung).sum()),
+                   "went_on": int((reached > rung).sum())}
+                  for rung in range(1, int(reached.max()) + 1)]
+    return _table_artifact(
+        artifact_id_of(SEARCH_RUNGS, target), f"The halving's rounds for {target}",
+        pd.DataFrame(rungs, columns=["model", "rung", "entered", "went_on"]),
+        "How many of each model's candidates entered each round of successive halving, and how "
+        "many went on to the next.")
+
+
+def _search_path_table(target: str, losses: list[float | None]) -> ArtifactData:
+    """The best of `losses` so far at each count of fits spent where it improved, and at the
+    last (SEARCH_PATH)."""
+    path = []
+    for spent, loss in enumerate(losses, start=1):
+        if loss is not None and (not path or loss < path[-1]["best_validation_score"]):
+            path.append({"fits_spent": spent, "best_validation_score": loss})
+    if path and path[-1]["fits_spent"] < len(losses):
+        path.append({"fits_spent": len(losses),
+                     "best_validation_score": path[-1]["best_validation_score"]})
+    return _table_artifact(
+        artifact_id_of(SEARCH_PATH, target),
+        f"The search's best Validation score so far for {target}",
+        pd.DataFrame(path, columns=["fits_spent", "best_validation_score"]),
+        "The best Validation score the stages and the halving had found after each count of "
+        "fits, where it improved and at the last fit.")
 
 
 def _plain_choices_of(rows: ModelRows, setup: dict[str, object]) -> dict[str, str]:
@@ -1536,15 +1644,16 @@ def _stage_loss(found: _SearchRows, stage: str, stand_in: str, choices: dict[str
     vetted = {}
     if stand_in == search.TREE_STAND_IN:
         vetted = dict(search.TREE_STAND_IN_SETTINGS)
-    return _validation_loss_of(found, stand_in, choices, vetted, training, validation)
+    return _score_on_validation(found, stand_in, choices, vetted, training, validation)
 
 
-def _halved(found: _SearchRows, suite: dict[str, object],
+def _halve(found: _SearchRows, suite: dict[str, object],
             choices: dict[str, dict[str, str]]) -> list[SearchCandidate]:
     """Successive halving over the settings of each model the stages gave `choices`, as many
     as the `suite.budget` buys after the stages' fits, read as fits of each model at its
     defaults (`search.allowance_of`'s fits: no seconds per operation is read here yet), at
-    least each model's default."""
+    least each model's default; it keeps the candidates it scored in
+    `found.halving_candidates` for the search's path, and returns them."""
     models = {model: model_row(model).family for model in choices}
     allowance = search.allowance_of(suite["budget"], None)
     stage_fits = 2 * sum(len(options) for options in found.options.values())
@@ -1564,10 +1673,12 @@ def _halved(found: _SearchRows, suite: dict[str, object],
     # Every planned candidate may reach every round: the allowance the rounds spend within.
     most = sum(_fit_operations(found, candidate.model, candidate.settings,
                                len(found.training)) for candidate in planned)
-    return run_halving(
+    halved = run_halving(
         planned, found.training, found.validation,
         fit=partial(_settings_loss, found), fit_cost=partial(_rung_operations, found),
         allowance=most * len(RUNG_TRAINING_ROWS), units=found.rows.units, seed=SEED)
+    found.halving_candidates.extend(halved)
+    return halved
 
 
 def _fit_operations(found: _SearchRows, model: str, settings: dict[str, object],
@@ -1594,7 +1705,7 @@ def _settings_loss(found: _SearchRows, model: str, choices: dict[str, str],
                    settings: dict[str, object], training: np.ndarray, validation: np.ndarray
                    ) -> tuple[float, tuple[float, float]] | None:
     """A halving candidate's Validation loss: `model` at `settings` with stage `choices`."""
-    return _validation_loss_of(found, model, choices, settings, training, validation)
+    return _score_on_validation(found, model, choices, settings, training, validation)
 
 
 def _choice_key(found: _SearchRows, model: str, choices: dict[str, str],
@@ -1608,13 +1719,14 @@ def _choice_key(found: _SearchRows, model: str, choices: dict[str, str],
             tuple(sorted((name, str(value)) for name, value in read.items())))
 
 
-def _validation_loss_of(found: _SearchRows, model: str, choices: dict[str, str],
+def _score_on_validation(found: _SearchRows, model: str, choices: dict[str, str],
                         settings: dict[str, object], training: np.ndarray,
                         validation: np.ndarray) -> tuple[float, tuple[float, float]] | None:
     """`model`'s loss on the Validation rows at `validation` (`_loss_of`), fitted at
     `settings` with stage `choices` on the Training rows at `training`: measured once for
     each list of Predictors, class balance, settings and rows, and read from `found.losses`
-    after."""
+    after. Every loss asked for, measured or read, goes on `found.path_losses`, the
+    search's path counting each as a fit spent, as the halving charges it."""
     key = (*_choice_key(found, model, choices, settings), training.tobytes(),
            validation.tobytes())
     if key not in found.losses:
@@ -1622,7 +1734,9 @@ def _validation_loss_of(found: _SearchRows, model: str, choices: dict[str, str],
         found.losses[key] = None if fit is None else _loss_of(found.rows, validation, [fit])
         if fit is not None:
             _keep_if_best(found, key, fit)
-    return found.losses[key]
+    loss = found.losses[key]
+    found.path_losses.append(None if loss is None else loss[0])
+    return loss
 
 
 def _keep_if_best(found: _SearchRows, key: tuple[object, ...], fit: FittedModel) -> None:
