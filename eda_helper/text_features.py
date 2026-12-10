@@ -238,7 +238,7 @@ def _confirmation_log_odds_of(text: pd.Series, groups: pd.Series, confirmation: 
     sample = _known_sample_of(groups, confirmation)
     vectorizer = _vectorizer(stop_words, False, vocabulary=terms, binary=True)
     present = vectorizer.transform(masked_text_of(text.iloc[sample]))
-    codes = pd.Categorical(groups.iloc[sample], categories=levels).codes
+    codes = levels.get_indexer(groups.iloc[sample])
     checked = _level_counts_of(present[codes >= 0], codes[codes >= 0], len(levels))
     with np.errstate(divide="ignore", invalid="ignore"):
         log_odds, _ = _term_log_odds_of(checked, shares)

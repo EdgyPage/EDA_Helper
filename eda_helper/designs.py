@@ -208,7 +208,7 @@ def _levels_of(values: pd.Series, column: str) -> list[object]:
 
 def _codes_of(values: pd.Series, levels: list[object]) -> np.ndarray:
     """Each row's level as its place in `levels`, -1 where it has none."""
-    return np.asarray(pd.Categorical(values, categories=levels).codes, dtype=np.int64)
+    return np.asarray(pd.Index(levels).get_indexer(values), dtype=np.int64)
 
 
 def _kind_of(factors: list[str], sizes: list[int], counts: np.ndarray) -> str:
