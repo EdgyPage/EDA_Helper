@@ -10,9 +10,13 @@ file's path under `models/` (such as `late/logit-full.pkl`) to its hash, and on 
 
 The tests run one short explore run to its end, on a small synthetic Study of orders the test
 makes, its models narrowed to OLS, Logit and kNN (kNN, like the baseline, holds Training
-values), and read it after. A test
-that changes a saved file works on its own copy of the Study. The loader's own tests use an
-unreadable file and an inert number to check path and hash validation.
+values), with `region` its Grouping column and a stated cost for each wrong decision on
+`late`, and read it after. `predict` replays each model's rows from its Model card
+(`model_cards.design_of`) and writes, beside each prediction, its calibrated prediction
+interval (`prediction_interval_low`, `prediction_interval_high`) or a class Target's
+`prediction_set` (the classes joined by "; "), and a `decision` where the run stated costs.
+A test that changes a saved file works on its own copy of the Study. The loader's own tests
+use an unreadable file and an inert number to check path and hash validation.
 """
 
 from __future__ import annotations
@@ -52,6 +56,11 @@ from explore_walks import (
     stub_report_in_place,
 )
 
+# Each wrong decision's cost on late: a missed late order costs 400, a false alarm 50.
+COSTS = {"late": {"yes": {"no": 400}, "no": {"yes": 50}}, "units": "$"}
+GROUPING = ["region"]
+# The prediction table's interval, for every model of a number Target.
+INTERVAL = ["prediction_interval_low", "prediction_interval_high"]
 TARGETS = {
     "order_value": ["site", "channel", "items", "distance_km_log"],
     "late": ["site", "channel", "items", "distance_km_log"],
@@ -73,7 +82,8 @@ CLEAN_SCRIPT = """def clean(chunk):
 def small_orders(rows: int = 3_000, seed: int = 4) -> pd.DataFrame:
     """Small synthetic orders over a year at four sites, each order its own Unit: a value
     that grows with the items and the distance, and a yes/no of being late that grows with the
-    distance."""
+    distance. Nearly every order is in the central region, so that region alone has enough
+    Validation rows for its own interval."""
     rng = np.random.default_rng(seed)
     days = pd.Timestamp("2025-01-01") + pd.to_timedelta(rng.integers(0, 365, rows), "D")
     sites = rng.choice(["north", "south", "east", "west"], rows)
@@ -87,7 +97,8 @@ def small_orders(rows: int = 3_000, seed: int = 4) -> pd.DataFrame:
         "order_date": days.strftime("%Y-%m-%d"), "site": sites, "channel": channels,
         "items": items.astype(str), "distance_km": np.round(distance, 2).astype(str),
         "order_value": np.round(value, 2).astype(str),
-        "late": np.where(late, "true", "false")})
+        "late": np.where(late, "true", "false"),
+        "region": np.where(rng.random(rows) < 0.97, "central", "outlying")})
     orders.loc[::43, "items"] = ""
     orders.loc[::21, "channel"] = "invalid channel flag"
     return orders
@@ -111,12 +122,30 @@ def saved(tmp_path_factory: pytest.TempPathFactory) -> FinishedRun:
     run = opened_run(folder, "first-look")
     edit_run_file(run._folder, _prepare_orders)
     go_to_the_end(run, _decide_orders)
-    run = new_explore_run(folder, TARGETS, slug=SLUG)
+    run = new_explore_run(folder, TARGETS, slug=SLUG, grouping=GROUPING, costs=COSTS)
     edit_run_file(run._folder, _explore_orders)
     run = opened_run(folder, SLUG)
     with stub_report_in_place([]), fewer_resamples():
-        go_to_the_end(run, decide_warned)
+        _go_to_the_end_without_group_aggregates(run)
     return FinishedRun(study_folder=folder, run_folder=run._folder)
+
+
+def _go_to_the_end_without_group_aggregates(run: Run) -> None:
+    """Finish the run accepting its Proposals, but rejecting each group aggregate feature the
+    Grouping column offers, which a new Raw data file can't be predicted with."""
+    for _ in range(8):
+        if "The run is done" in printed_by(run.go):
+            return
+        content = read_content(run._folder)
+        for proposal in content["proposals"]:
+            change = proposal["change"]
+            if (isinstance(change, dict) and change.get("feature") == "group aggregates"
+                    and proposal["id"] not in content["decisions"]):
+                printed_by(lambda proposal=proposal: run.decide(
+                    proposal["id"], "reject", reason="Predicted on new Raw data later."))
+        printed_by(run.accept_all)
+        printed_by(lambda: decide_warned(run))
+    raise AssertionError("The run never finished.")
 
 
 def _prepare_orders(content: dict[str, object]) -> None:
@@ -408,9 +437,10 @@ def test_prediction_chunks_shrink_when_the_design_or_class_count_grows(
 
 
 @pytest.mark.scaling
+@pytest.mark.parametrize(("target", "model"), [("order_value", "ols"), ("late", "logit")])
 def test_predict_scales_with_rows_and_keeps_its_peak_flat(
-        saved: FinishedRun, tmp_path: Path) -> None:
-    fitted, _ = model_of(saved, "order_value", "ols")
+        saved: FinishedRun, tmp_path: Path, target: str, model: str) -> None:
+    fitted, _ = model_of(saved, target, model)
     raw = small_orders(1_000).drop(columns=["order_value", "late"])
     paths = {}
     for size in ROWS:
@@ -427,6 +457,170 @@ def test_predict_scales_with_rows_and_keeps_its_peak_flat(
 
     check_time_scales(job_at, ROWS)
     check_peak_flat(job_at, ROWS)
+
+
+# --- The prediction interval or set, and the decision ----------------------------------------
+
+
+def prediction_table_of(fitted: predictions.FittedModel, raw: pd.DataFrame, path: Path
+                        ) -> pd.DataFrame:
+    """The prediction table `fitted.predict` writes for the Raw rows `raw`, as strings."""
+    raw.to_csv(path, index=False)
+    found = []
+    printed_by(lambda: found.append(fitted.predict(path)))
+    return pd.concat([chunk for _, chunk in raw_chunks([found[0]])], ignore_index=True)
+
+
+def part_positions(saved: FinishedRun, fitted: predictions.FittedModel, part: int
+                   ) -> np.ndarray:
+    """The positions of the Raw rows the run put in `part`, from the model's card alone."""
+    columns = open_clean_dataset(saved.study_folder / str(fitted.card["dataset"]))
+    design = model_cards.design_of(fitted.card, columns)
+    return np.flatnonzero(design.part == part)
+
+
+def held_back(saved: FinishedRun, fitted: predictions.FittedModel
+              ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The Raw rows of the run's Confirmation part without their Targets, and with them."""
+    orders = small_orders().iloc[part_positions(saved, fitted, suite_models.CONFIRMATION)]
+    return orders.drop(columns=list(TARGETS)), orders
+
+
+def confirmation_coverage(saved: FinishedRun, target: str, model: str) -> float:
+    """The share of Confirmation rows the run itself found `model`'s intervals or sets cover."""
+    path = citation_file_of(artifact_id_of("table:confirmation-coverage", target),
+                            saved.run_folder / "packet")
+    table = pd.concat([chunk for _, chunk in raw_chunks([path])], ignore_index=True)
+    row = table[(table["model"] == model) & (table["segment"] == "All rows")]
+    assert len(row) == 1, table
+    return float(row["measured_coverage"].iloc[0])
+
+
+def set_of(text: object) -> set[str]:
+    """The classes of one `prediction_set` cell; an empty set is an empty cell."""
+    return set() if pd.isna(text) else set(str(text).split("; "))
+
+
+@pytest.mark.parametrize("model", ["ols", "knn"])
+def test_every_model_s_table_gives_its_prediction_interval(saved: FinishedRun, tmp_path: Path,
+                                                          model: str) -> None:
+    fitted, _ = model_of(saved, "order_value", model)
+    raw = small_orders(40, seed=9).drop(columns=list(TARGETS))
+    output = prediction_table_of(fitted, raw, tmp_path / "new.csv")
+    assert set(INTERVAL) <= set(output.columns), output.columns
+    assert not {"interval_low", "interval_high", "prediction_set"} & set(output.columns)
+    predicted = output["prediction"].notna()
+    assert predicted.any()
+    low, high = (output[name].astype(float) for name in INTERVAL)
+    assert low[predicted].notna().all() and high[predicted].notna().all()
+    assert (low[predicted] <= high[predicted]).all()
+    assert low[~predicted].isna().all() and high[~predicted].isna().all()
+
+
+@pytest.mark.parametrize("model", ["ols", "knn"])
+def test_on_the_held_back_rows_the_intervals_cover_about_what_was_promised(
+        saved: FinishedRun, tmp_path: Path, model: str) -> None:
+    fitted, _ = model_of(saved, "order_value", model)
+    raw, orders = held_back(saved, fitted)
+    output = prediction_table_of(fitted, raw, tmp_path / "held-back.csv")
+    actual = orders["order_value"].astype(float).to_numpy()
+    low, high = (output[name].astype(float).to_numpy() for name in INTERVAL)
+    covered = (low <= actual) & (actual <= high)
+    promised = fitted.card["conformal"]["coverage"]
+    assert promised - 0.06 <= covered.mean() <= promised + 0.06, covered.mean()
+    # The same intervals the run's own Confirmation check measured.
+    run_coverage = confirmation_coverage(saved, "order_value", fitted._fit.name)
+    assert abs(covered.mean() - run_coverage) <= 2 / len(covered)
+
+
+def test_a_class_target_s_table_gives_each_row_its_prediction_set(
+        saved: FinishedRun, tmp_path: Path) -> None:
+    fitted, _ = model_of(saved, "late", "logit")
+    raw, orders = held_back(saved, fitted)
+    output = prediction_table_of(fitted, raw, tmp_path / "held-back.csv")
+    assert "prediction_set" in output.columns
+    assert not set(INTERVAL) & set(output.columns)
+    sets = [set_of(text) for text in output["prediction_set"]]
+    assert all(found <= {"no", "yes"} for found in sets)
+    actual = np.where(orders["late"] == "true", "yes", "no")
+    covered = np.array([label in found for label, found in zip(actual, sets, strict=True)])
+    promised = fitted.card["conformal"]["coverage"]
+    assert promised - 0.06 <= covered.mean() <= promised + 0.06, covered.mean()
+    run_coverage = confirmation_coverage(saved, "late", fitted._fit.name)
+    assert abs(covered.mean() - run_coverage) <= 2 / len(covered)
+
+
+def test_each_decision_follows_the_card_s_threshold_from_the_stated_costs(
+        saved: FinishedRun, tmp_path: Path) -> None:
+    decided = [fitted for fitted, _ in (model_of(saved, "late", model) for model in ONLY
+                                        if model != "ols")
+               if fitted.card["decision"] is not None]
+    assert decided, "the run states costs on late, so its chosen model's card has a rule"
+    fitted = decided[0]
+    threshold = fitted.card["decision"]["threshold"]
+    assert threshold is not None
+    raw, _ = held_back(saved, fitted)
+    output = prediction_table_of(fitted, raw, tmp_path / "held-back.csv")
+    chance = output["chance_yes"].astype(float).to_numpy()
+    expected = np.where(chance >= threshold, "yes", "no")
+    assert output["decision"].tolist() == expected.tolist()
+    assert set(expected) == {"yes", "no"}, "the held-back rows fall on both sides"
+
+
+def test_a_target_without_stated_costs_gets_no_decision_column(
+        saved: FinishedRun, tmp_path: Path) -> None:
+    fitted, _ = model_of(saved, "order_value", "ols")
+    output = prediction_table_of(fitted, small_orders(20, seed=9).drop(columns=list(TARGETS)),
+                                 tmp_path / "new.csv")
+    assert "decision" not in output.columns
+
+
+def test_a_grouping_level_never_seen_gets_the_pooled_interval_and_says_so(
+        saved: FinishedRun, tmp_path: Path) -> None:
+    fitted, _ = model_of(saved, "order_value", "ols")
+    levels = fitted.card["conformal"]["levels"]
+    outlying = [level for level in levels
+                if level["grouping_column"] == "region" and level["level"] == "outlying"]
+    assert outlying and outlying[0]["uses_pooled"], levels
+    raw = small_orders(3, seed=9).drop(columns=list(TARGETS))
+    raw = raw.iloc[[0, 0, 0]].reset_index(drop=True)
+    raw["items"] = "5"
+    raw["channel"] = "true"
+    raw["region"] = ["central", "outlying", "unseen region"]
+    output = prediction_table_of(fitted, raw, tmp_path / "new.csv")
+    assert output["prediction"].notna().all()
+    low, high = (output[name].astype(float).to_numpy() for name in INTERVAL)
+    # An unseen level gets the same pooled interval width as a level too small for its own;
+    # region is a Predictor too, so the two rows' predictions differ.
+    np.testing.assert_allclose(high[2] - low[2], high[1] - low[1])
+    pooled = [level for level in levels if level["grouping_column"] == ""]
+    if not levels[0].get("quantile_ends"):
+        np.testing.assert_allclose(high[2] - low[2], 2 * pooled[0]["half_width"])
+    reason = output["uncertain_because"].iloc[2]
+    assert "'unseen region'" in reason and "region" in reason, reason
+    assert "pooled" in reason, reason
+    assert pd.isna(output["uncertain_because"].iloc[0]) or "region" not in str(
+        output["uncertain_because"].iloc[0])
+
+
+@pytest.mark.parametrize(("target", "model"), [("order_value", "ols"), ("late", "logit")])
+def test_predict_replays_each_row_from_the_model_card_alone(
+        saved: FinishedRun, tmp_path: Path, target: str, model: str) -> None:
+    loaded, _ = model_of(saved, target, model)
+    changed = copied(saved, tmp_path)
+    # The models step's own record is gone: the card holds what the replay needs.
+    setup = artifact_id_of(steps_explore.MODELS_PROFILE, target)
+    citation_file_of(setup, changed.run_folder / "packet").unlink()
+    fitted, _ = model_of(changed, target, model)
+    columns = open_clean_dataset(changed.study_folder / str(fitted.card["dataset"]))
+    design = model_cards.design_of(fitted.card, columns)
+    positions = np.flatnonzero(design.part == suite_models.VALIDATION)
+    raw = small_orders().iloc[positions].drop(columns=list(TARGETS))
+    output = prediction_table_of(fitted, raw, tmp_path / "validation.csv")
+    expected = suite_models.predictions_of(loaded._fit, design, positions)
+    column = "chance_yes" if target == "late" else "prediction"
+    np.testing.assert_allclose(output[column].astype(float).to_numpy(), expected,
+                               rtol=1e-9, atol=1e-12)
 
 
 def test_every_saved_model_loads_with_its_card_the_same_as_its_json_copy(
