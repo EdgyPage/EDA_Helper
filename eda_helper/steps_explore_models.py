@@ -1700,7 +1700,7 @@ def _prediction_intervals_artifact(rows: ModelRows,
     quantile ends; for a Target of classes it is a chance threshold. `unfit` says why a
     skewed Target's quantile fits weren't used."""
     number = rows.target_type in NUMBER_TYPES
-    value = "quantile" if number else "threshold"
+    value = "half_width" if number else "threshold"
     sign = 1 if number else -1
     counts = {} if grouping is None else {name: _level_counts_of(grouping[name])
                                           for name in grouping}
@@ -1721,7 +1721,7 @@ def _prediction_intervals_artifact(rows: ModelRows,
                 value: np.where(small, pooled, sign * scores.to_numpy(dtype=float))}))
     table = (pd.concat(tables, ignore_index=True) if tables
              else pd.DataFrame(columns=[*PREDICTION_INTERVAL_COLUMNS, value]))
-    table.insert(5, "coverage", coverage)
+    table.insert(5, "target_coverage", coverage)
     if number:
         table["quantile_ends"] = uses_ends
     kind = _interval_kind(rows.target_type)

@@ -115,8 +115,10 @@ def _coverage_html(coverage: ArtifactData, profile: dict[str, object],
     data = coverage.data
     kind = _interval_kind(str(profile["target_type"]))
     entry = ("conformal-prediction-intervals" if kind == "interval" else "prediction-sets",)
-    empty = ("" if kind == "set" else " An interval whose calibrated lower end lies above "
-             "its upper end is empty and holds no outcome.")
+    note = (" A baseline gives every row the same chances, so where its calibrated "
+            "threshold is reached by every class, its set holds every class and covers "
+            "every outcome (100.0%)." if kind == "set" else " An interval whose calibrated "
+            "lower end lies above its upper end is empty and holds no outcome.")
     holds = "range of outcomes" if kind == "interval" else "set of classes"
     target = percent_text(float(data["promised"].iloc[0]))
     unit = profile["unit_key"]
@@ -128,12 +130,12 @@ def _coverage_html(coverage: ArtifactData, profile: dict[str, object],
              f"interval. Its coverage target, which the coverage column calls the share "
              f"promised, is {target}: each {kind} was calibrated on the "
              f"Validation part to hold {target} of outcomes, which assumes outcomes on the "
-             f"Validation part and on new rows are comparable.{empty} Here each is checked "
+             f"Validation part and on new rows are comparable.{note} Here each is checked "
              "on the Confirmation part: the share it held, with the "
-             f"{intervals.level_text(links.level)} uncertainty interval around that share in "
-             f"brackets ({resampled}). A warning marks a share whose whole uncertainty "
+             f"{intervals.level_text(links.level)} confidence interval around that share in "
+             f"brackets ({resampled}). A warning marks a share whose whole confidence "
              "interval falls below the coverage target. Where there are too few distinct "
-             "Units, or the Unit resamples give no spread, a share has no uncertainty "
+             "Units, or the Unit resamples give no spread, a share has no confidence "
              "interval: its coverage says which, and its warning is left undecided. Evidence: "
              f"{report.citation_chips([coverage.id], links)} "
              f"{_available_guide_links(entry, links)}</p>")
@@ -156,9 +158,9 @@ def _coverage_html(coverage: ArtifactData, profile: dict[str, object],
 
 
 def _coverage_warnings(data: pd.DataFrame) -> pd.Series:
-    """Each coverage row's warning, or undecided where no uncertainty interval was
+    """Each coverage row's warning, or undecided where no confidence interval was
     measured."""
     warned = data["warning"].fillna("").astype(str)
     undecided = (warned == "") & (data["rows"] > 0) & ~np.isfinite(data["lower"].astype(float))
-    return warned.mask(undecided, "Undecided: no uncertainty interval, for the reason the "
+    return warned.mask(undecided, "Undecided: no confidence interval, for the reason the "
                                   "coverage column gives.")

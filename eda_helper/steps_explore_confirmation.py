@@ -93,13 +93,9 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     met = [{"chosen_fits": len(scored), "K": max(1, len(rows.classes))}]
     segment_profile = artifact_of(earlier, artifact_id_of(SEGMENTS_PROFILE, target)).data
     grouping = segment_profile["grouping"]
-    period_columns = segment_profile.get("period_columns", {})
     discovery_models = segment_profile.get("discovery_models", {})
-    unusual_rows = _unusual_row_numbers(inputs, profile)
-    parts = (_part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping,
-                           period_columns, unusual_rows=unusual_rows),
-             _part_rows_of(inputs.study_folder, profile, held_out, CONFIRMATION, grouping,
-                           period_columns, unusual_rows=unusual_rows))
+    parts = _validation_and_confirmation_rows(inputs, profile, (rows, held_out),
+                                              segment_profile)
     validation_scores = artifact_of(inputs.earlier["models"],
                                      artifact_id_of("table:model-scores", target)).data
     later_views = {view.label: view for view in _later_views_of(rows, scores)}
@@ -131,6 +127,22 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     return replace(result, sizes=gathered_sizes(met))
 
 
+def _validation_and_confirmation_rows(inputs: StepInputs, profile: dict[str, object],
+                                      rows_and_held_out: tuple[ModelRows, ModelRows],
+                                      segment_profile: dict[str, object]
+                                      ) -> tuple[_PartRows, _PartRows]:
+    """The Validation part's rows of `rows` and the Confirmation part's of `held_out`, with
+    the Grouping and Period columns the Segments step saved in `segment_profile`."""
+    rows, held_out = rows_and_held_out
+    grouping = segment_profile["grouping"]
+    period_columns = segment_profile.get("period_columns", {})
+    unusual_rows = _unusual_row_numbers(inputs, profile)
+    return (_part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping,
+                          period_columns, unusual_rows=unusual_rows),
+            _part_rows_of(inputs.study_folder, profile, held_out, CONFIRMATION, grouping,
+                          period_columns, unusual_rows=unusual_rows))
+
+
 def _coverage_of(inputs: StepInputs, rows: ModelRows, held_out: ModelRows,
                  scores: ModelScores, validation_predictions: dict[str, np.ndarray],
                  parts: tuple[_PartRows, _PartRows]) -> ArtifactData:
@@ -145,7 +157,7 @@ def _coverage_of(inputs: StepInputs, rows: ModelRows, held_out: ModelRows,
     profile = _profile_of(inputs.earlier, rows.target)
     calibrated = artifact_of(inputs.earlier["models"],
                              artifact_id_of(PREDICTION_INTERVALS, rows.target)).data
-    coverage = float(calibrated["coverage"].iloc[0])
+    coverage = float(calibrated["target_coverage"].iloc[0])
     names = list(dict.fromkeys(name for name in calibrated["grouping_column"]
                                if isinstance(name, str) and name))
     ends = _saved_quantile_ends_of(rows, artifact_of(
@@ -167,7 +179,7 @@ def _coverage_of(inputs: StepInputs, rows: ModelRows, held_out: ModelRows,
                                     coverage=coverage, level=rows.level, seed=SEED,
                                     time_blocked=_time_blocked(profile))
         table.insert(0, "model", model)
-        tables.append(table)
+        tables.append(table.rename(columns={"coverage": "measured_coverage"}))
     kind = _interval_kind(rows.target_type)
     return _table_artifact(
         artifact_id_of("table:confirmation-coverage", rows.target),

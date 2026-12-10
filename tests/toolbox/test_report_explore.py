@@ -475,7 +475,7 @@ def test_each_confirmation_part_states_prediction_interval_coverage_per_segment(
     for segment in set(coverage["segment"]):
         assert segment in read, segment
     for row in coverage[coverage["segment"] == "All rows"].itertuples():
-        assert text.percent_text(row.coverage) in read, row.model
+        assert text.percent_text(row.measured_coverage) in read, row.model
         if math.isfinite(row.lower):
             low = text.percent_text(row.lower).removesuffix("%")
             high = text.percent_text(row.upper).removesuffix("%")
@@ -911,7 +911,9 @@ def test_a_confirmed_search_gain_says_nothing_of_the_plain_fit_doing_as_well(
         example: Written) -> None:
     written = written_again(example, with_search_gain(example.inputs, 0.2, 0.9),
                             "gain-confirmed.html")
-    assert NOT_CONFIRMED not in shown(written.text)
+    # The Confirmation part, where the sentence would be: the Report's leaderboard guide
+    # entry quotes it, to say what it means.
+    assert NOT_CONFIRMED not in shown(part_of(written.text, "order_value", "confirmation"))
 
 
 def test_the_leaderboard_shows_each_candidate_s_stage_choices_and_the_plain_fit(

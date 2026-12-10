@@ -1058,13 +1058,15 @@ def confirmation_sites(explored: Explored) -> set[str]:
 
 @pytest.mark.parametrize("target", TARGETS)
 def test_the_models_step_calibrates_each_model_s_interval_on_validation_by_site(
-        explored: Explored, target: str) -> None:
-    table = artifact(explored, artifact_id_of("table:prediction-intervals", target)).data
-    assert set(table["model"]) >= confirmation_models(explored, target)
-    assert set(table["coverage"]) == {conformal.DEFAULT_COVERAGE}
+        explored_full: Explored, target: str) -> None:
+    # The full example: the smaller one's sites are each under the Validation rows a level
+    # needs to be calibrated alone.
+    table = artifact(explored_full, artifact_id_of("table:prediction-intervals", target)).data
+    assert set(table["model"]) >= confirmation_models(explored_full, target)
+    assert set(table["target_coverage"]) == {conformal.DEFAULT_COVERAGE}
     # A number Target's interval is a half width, or a calibrated widening of its fitted
     # quantile ends; a class Target's set keeps each class whose chance reaches a threshold.
-    value = "quantile" if target == "order_value" else "threshold"
+    value = "half_width" if target == "order_value" else "threshold"
     some_level_alone = False
     for model, rows in table.groupby("model"):
         pooled = rows[rows["grouping_column"] == ""]
@@ -1092,7 +1094,7 @@ def test_confirmation_states_each_model_s_coverage_per_segment_on_its_one_openin
     item = artifact(explored, artifact_id_of("table:confirmation-coverage", target))
     assert item in explored.results["confirmation"].artifacts
     coverage = item.data
-    assert {"model", "segment", "rows", "coverage", "lower", "upper", "promised",
+    assert {"model", "segment", "rows", "measured_coverage", "lower", "upper", "promised",
             "sentence", "warning"} <= set(coverage.columns)
     assert set(coverage["model"]) == confirmation_models(explored, target)
     assert set(coverage["promised"]) == {conformal.DEFAULT_COVERAGE}
@@ -1100,7 +1102,7 @@ def test_confirmation_states_each_model_s_coverage_per_segment_on_its_one_openin
         assert rows["segment"].iloc[0] == "All rows", model
         assert set(rows["segment"]) >= {"All rows"} | confirmation_sites(explored), model
         pooled = rows.iloc[0]
-        assert pooled["rows"] > 0 and 0 <= pooled["coverage"] <= 1, model
+        assert pooled["rows"] > 0 and 0 <= pooled["measured_coverage"] <= 1, model
         assert "90.0%" in pooled["sentence"], model
 
 
@@ -1151,7 +1153,7 @@ def test_a_planted_segment_under_its_coverage_gets_the_warning_and_drift_sentenc
         split_date="order_date", coverage=0.8)
     packet = run_folder / "packet" / "table"
     calibration = packet_table(packet / "prediction-intervals-value.csv")
-    assert set(calibration["coverage"]) == {0.8}
+    assert set(calibration["target_coverage"]) == {0.8}
     assert not calibration["quantile_ends"].astype(bool).any(), "the Target isn't skewed"
     coverage = packet_table(packet / "confirmation-coverage-value.csv")
     ols = coverage[coverage["model"].str.startswith("ols")].set_index("segment")
@@ -1361,8 +1363,9 @@ def test_each_quantile_model_is_fitted_once_by_the_models_step_and_only_predicte
         patch.setattr(QuantReg, "fit", counted_fit)
         steps_explore_models.models(dataclasses.replace(inputs, run_file=plain))
         # order_value is the one number Target, its plain fit's models on the full and pruned
-        # Predictors and with the accepted interactions.
-        assert sorted(quantiles) == [0.5, 0.5, 0.5, 0.9, 0.9, 0.9]
+        # Predictors and with the accepted interactions; and the skewed Target's CQR low end
+        # (0.05 at 90% coverage), whose fit doesn't converge, so its high end is never tried.
+        assert sorted(quantiles) == [0.05, 0.5, 0.5, 0.5, 0.9, 0.9, 0.9]
         quantiles.clear()
         later = {step.__name__: step(inputs)
                  for step in (steps_explore_segments.segments_and_leads,
