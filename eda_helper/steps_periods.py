@@ -58,7 +58,7 @@ from .records import (
     StepResult,
 )
 from .refusals import refuse
-from .run_file import read_run_file
+from .run_file import read_run_file, smallest_difference_of
 from .run_plan import LEADS_MODEL_TYPES, PERIOD_SET_KIND, column_types_of
 from .run_plan import run_plan_result, unit_keys_of
 from .run_summary import MODEL_FITS, gathered_sizes, model_sizes_of, segment_sizes_of
@@ -183,8 +183,8 @@ def dated_clean_dataset(inputs: StepInputs) -> StepResult:
         for date in dates:
             result.artifacts.extend(_grid_artifact(dataset, date, column)
                                     for column in grouping)
-        met += _add_leads(result, dataset, targets, grouping, _years_of(dataset, dates),
-                          intervals.confidence_of(run_file))
+        met += _add_leads(result, dataset, run_file["objective"], grouping,
+                          _years_of(dataset, dates), intervals.confidence_of(run_file))
     result.artifacts[:0] = [_searches_artifact(_with_unique_stems(searches)),
                             _dated_data_artifact(read_rows)]
     return replace(result, sizes=gathered_sizes(met))
@@ -572,21 +572,23 @@ def _grid_artifact(dataset: _Dataset, date: str, column: str) -> ArtifactData:
         n=int(dated.sum()), data=table)
 
 
-def _add_leads(result: StepResult, dataset: _Dataset, targets: list[dict[str, object]],
+def _add_leads(result: StepResult, dataset: _Dataset, objective: dict[str, object],
                grouping: list[str], years: float, level: float) -> list[dict[str, float]]:
-    """Add to `result` each Target's Leads by each Grouping column: the groups where every
-    always-run model misses measurably more, on the Validation part, at confidence `level`.
+    """Add to `result` each of the `objective`'s Targets' Leads by each Grouping column: the
+    groups where every always-run model misses measurably more, on the Validation part, at
+    confidence `level`.
     Gives the sizes each Target's models and each Grouping column's Segments met."""
     met: list[dict[str, float]] = []
     if len(grouping) == 0:
         return met
-    for target in targets:
+    for target in objective["targets"]:
         misses = _misses_of(dataset, str(target["target"]), list(target["predictors"]),
                             level)
         met.append(misses.sizes)
         for column in grouping:
             met.append(_add_column_leads(result, dataset, target, column, misses, years,
-                                         level))
+                                         level, smallest_difference_of(
+                                             objective, str(target["target"]))))
     return met
 
 
@@ -624,12 +626,12 @@ def _misses_of(dataset: _Dataset, target: str, predictors: list[str],
 
 def _add_column_leads(result: StepResult, dataset: _Dataset, target: dict[str, object],
                       column: str, misses: _Misses, years: float,
-                      level: float) -> dict[str, float]:
+                      level: float, smallest_difference: float | None) -> dict[str, float]:
     """Add to `result` the Leads of one Target among the groups of one Grouping column: each
     model's misses in each group, the Leads table, a claim for each Lead and a Test ledger
-    entry for each group each model ranks, each interval and test at confidence `level`.
-    Gives the sizes its Segments met (`run_summary.segment_sizes_of`), none where there
-    are no misses to compare."""
+    entry for each group each model ranks, each interval and test at confidence `level`, each
+    group marked against the Objective's `smallest_difference`. Gives the sizes its Segments
+    met (`run_summary.segment_sizes_of`), none where there are no misses to compare."""
     name = id_name_of_parts(dataset.name, str(target["target"]), column)
     leads_id = artifact_id_of("table:leads", name)
     found, sentence = [], misses.why_none
@@ -645,7 +647,8 @@ def _add_column_leads(result: StepResult, dataset: _Dataset, target: dict[str, o
         sizes = segment_sizes_of(named, len(misses.predicted))
         tables = {model: segments.segment_table_of(named, misses.actual, predicted,
                                                    misses.units, None, yes_no=misses.yes_no,
-                                                   seed=SEED, level=level)
+                                                   seed=SEED, level=level,
+                                                   smallest_difference=smallest_difference)
                   for model, predicted in misses.predicted.items()}
         best = segments.best_models_of(tables, yes_no=misses.yes_no)
         overall = str(best.loc[best["segment"] == "overall", "best_model"].iloc[0])

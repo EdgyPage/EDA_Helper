@@ -30,8 +30,8 @@ from .steps_explore_model_rows import (
     _ExploreNetwork, _fit_model_rows, _model_rows_from, _saved_feature_names,
 )
 from .suite_models import (
-    BAYESIAN_NETWORK_ROW, NUMBER_TYPES, FittedModel, ModelFits, ModelRows, fit_with_warnings,
-    model_row, predictions_of,
+    BAYESIAN_NETWORK_ROW, NUMBER_TYPES, FittedModel, ModelFits, ModelRows, fit_or_rebuild,
+    fit_with_warnings, model_name_of, model_row, predictions_of,
 )
 from .suite_tests import grid_of, ledger_id_of
 from .text import number_text
@@ -343,12 +343,24 @@ def _listed_title(name: str) -> str:
     return f"t{title[1:]}" if title.startswith("The ") else title
 
 
-def _keep_interaction_models(fits: ModelFits, setup: dict[str, object]) -> ModelFits:
-    """Retain the model names that beat their plain fits on the original Validation run."""
-    names = set(setup.get("interaction_models", []))
-    kept = [fit for fit in fits.fits
-            if fit.predictor_set != WITH_INTERACTIONS or fit.name in names]
-    return replace(fits, fits=kept)
+def _kept_interaction_fits_again(rows: ModelRows, setup: dict[str, object],
+                                 quantile_coefficients: dict[str, pd.DataFrame]) -> ModelFits:
+    """Only the models the models step kept with interactions (`setup`'s
+    `interaction_models`, those that beat their plain fits on Validation), fitted again on
+    `rows` for a later step; each quantile one is rebuilt from its table in
+    `quantile_coefficients` (`fit_or_rebuild`)."""
+    kept = set(setup.get("interaction_models", []))
+    fits, warnings = [], []
+    for name in setup.get("tried_with_interactions", []):
+        model = model_name_of(name, WITH_INTERACTIONS)
+        if model not in kept:
+            continue
+        fit, fit_warnings = fit_or_rebuild(model_row(name), rows, WITH_INTERACTIONS,
+                                           quantile_coefficients)
+        if fit is not None:
+            fits.append(fit)
+        warnings += fit_warnings
+    return ModelFits(fits=fits, warnings=warnings)
 
 
 def _check_plain_alongside(leaderboard: ArtifactData, names: list[str]) -> ArtifactData:

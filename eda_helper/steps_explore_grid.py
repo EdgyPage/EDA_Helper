@@ -24,7 +24,7 @@ from .artifacts import artifact_id_of, json_number_of
 from .associations import association_matrix
 from .missing_data import MissingDifference, missing_difference_sentence, missing_differences
 from .records import ArtifactData, Claim, LedgerEntry, StepInputs, StepResult
-from .run_file import target_name
+from .run_file import smallest_difference_of
 from .run_plan import add_result
 from .run_summary import gathered_sizes
 from .steps_explore import (
@@ -96,7 +96,7 @@ def predictors_against_targets(inputs: StepInputs) -> StepResult:
         declared = _declared_predictors(inputs.run_file["objective"], target)
         rest = [name for name in predictors if name not in declared]
         units_of = {target: profile["units"]}
-        smallest = _smallest_difference_of(inputs.run_file["objective"], target)
+        smallest = smallest_difference_of(inputs.run_file["objective"], target)
         exploratory = StepResult()
         if rest:
             exploratory = grid_of(columns, {target: rest}, SEED, profile["unit_key"],
@@ -171,15 +171,6 @@ def _as_declared(tested: StepResult, objective: dict[str, object], target: str) 
                 text += f" Declared before the run as: \"{hypothesis['claim']}\""
         claims.append(replace(claim, primary=True, text=text))
     return replace(tested, artifacts=artifacts, ledger_entries=entries, claims=claims)
-
-
-def _smallest_difference_of(objective: dict[str, object], target: str) -> float | None:
-    """The smallest difference in `target` the Objective says matters, or None where it
-    states none."""
-    for entry in objective["targets"]:
-        if target_name(entry["target"]) == target and "smallest_difference" in entry:
-            return float(entry["smallest_difference"])
-    return None
 
 
 def _holm_levels_of(tested: StepResult, level: float) -> dict[str, float]:

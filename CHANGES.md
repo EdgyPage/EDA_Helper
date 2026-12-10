@@ -31,12 +31,15 @@ comes first. The version is the one `eda_helper/version.txt` names.
   answer's rows apart. When a text column predicts too well, the leakage check names the
   terms behind it. The Report warns of each text column left out because it never varies or
   the bag of words predicts it. Identifier length and prefix are offered for identifiers only.
+  The Types form shows each free-text example by its characters, its words and its first 40
+  characters, never the whole value.
 - **The detectable difference.** Each claim the Report says was not detected gives the
   difference its rows would have found 80% of the time. The Run plan gives, for each number
   or yes/no Target, the shift in its mean the Validation rows would find, on every row and on
   the smallest group of any Grouping column. The Segment table adds each Segment's
-  `detectable_difference`, and marks `few_rows` on a Segment whose figure is over twice the
-  overall one; the Report names each marked Segment.
+  `detectable_difference`, read at the run's confidence level, and marks `few_rows` on a
+  Segment whose figure is over twice the overall one or over the Target's
+  `smallest_difference`; the Report names each marked Segment and what marked it.
 - **Explore models.** The Model library shows the available models and settings, including
   linear and approximate-kernel support vector models. The leaderboard shows the models
   compared, each family's best and the models picked for Confirmation. Model cards describe
@@ -45,10 +48,16 @@ comes first. The version is the one `eda_helper/version.txt` names.
   Validation part; the Confirmation part shows how often they held the outcome, overall and
   by Segment, with a warning where they held it less often than promised. A quantile model
   leaves out a generated feature that repeats the others, as robust regression does, and says
-  which it could not estimate separately, so its fit finishes the same way on every computer.
-  The interactions you accept are fitted only for the compared models that score best on
-  Validation without them: 3 by default, set by `suite.interaction_models`. The Report and
-  the leaderboard name the models tried with interactions and those that were not.
+  which it could not estimate separately, so its fit finishes the same way on every computer;
+  a fill's indicator that never varies on the quantile fit's sample of Training rows is named
+  as such, with that sample's size. The interactions you accept are fitted only for the
+  compared models that score best on Validation without them: 3 by default, set by
+  `suite.interaction_models`. The Run plan's time estimate names those fits as projected
+  work, outside the time it counts. Segments and Confirmation fit interactions again only
+  for the models whose fit with interactions beat their fit without them on Validation. The
+  Report and the leaderboard name the models tried with interactions and those that were
+  not. The interaction screen skips a Validation slope contrast where a level has fewer than
+  2 Units whose rows hold more than one Predictor value, and its table says why.
 - **Model settings and names.** In a saved Run file, use `gamma_regression` for `gamma` and
   `negative_binomial_regression` for `negative_binomial`. Valid settings outside the suggested
   range stay in the Run file with a warning. The Model library explains incompatible models

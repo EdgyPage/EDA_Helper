@@ -924,6 +924,36 @@ def test_an_explore_plan_says_how_many_models_get_interaction_fits(
                for sentence in sentences), said
 
 
+def models_estimate_of(folder: Path, interactions: int, interaction_models: int) -> str:
+    """The models step's row of an explore plan's time estimate, its counted and projected
+    work, for one Target, at `suite.interactions` and `suite.interaction_models`."""
+    explore = explore_run_file(targets={"revenue": ["staff", "site"]}, grouping=["site"],
+                               periods=[], clean_datasets=[CLEAN])
+    explore["suite"].update(interactions=interactions, interaction_models=interaction_models)
+    result = plan_of(folder, explore)
+    (estimate,) = [artifact for artifact in result.artifacts
+                   if artifact.id == run_plan.ESTIMATE_ARTIFACT_ID]
+    (row,) = estimate.data[estimate.data["step"] == "models"].to_dict("records")
+    return " ".join(str(row.get(column, "")) for column in ("operations", "projected_work"))
+
+
+@pytest.mark.parametrize("count", [1, 4])
+def test_the_plan_s_estimate_counts_interaction_fits_for_the_best_models_only(
+        tmp_path: Path, count: int) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    said = models_estimate_of(tmp_path, 10, count)
+    sentences = re.split(r"(?<=[.:])\s+", " ".join(said.split()))
+    assert any("interaction" in sentence.lower() and re.search(rf"\b{count}\b", sentence)
+               for sentence in sentences), said
+
+
+def test_the_plan_s_estimate_counts_no_interaction_fits_with_no_interactions(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    assert "interaction" not in models_estimate_of(tmp_path, 0, 3).lower()
+    assert "interaction" in models_estimate_of(tmp_path, 10, 3).lower()
+
+
 def test_a_plan_with_the_search_off_has_no_search_plan(tmp_path: Path) -> None:
     write_clean_dataset(tmp_path, orders_table(), TYPES)
     assert search_plan_of(tmp_path, search_setting="off") is None

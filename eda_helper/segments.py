@@ -528,7 +528,8 @@ def _segments_by_codes(codes: np.ndarray, names: list[str], columns: list[str],
 
 def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.ndarray,
                      units: np.ndarray, periods: np.ndarray | None, *, yes_no: bool,
-                     seed: int, level: float, part: str = "Validation") -> pd.DataFrame:
+                     seed: int, level: float, smallest_difference: float | None = None,
+                     part: str = "Validation") -> pd.DataFrame:
     """One row per Segment, after one for every row ("overall"), for one model: its rows, Units
     and periods (the spans of `periods` it covers, a date's calendar months), each of
     `error_measures_of`'s measures with its interval at confidence `level` resampling whole
@@ -557,7 +558,8 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     `winners_curse_sentence` cautions about. The overall row comes first, then the ranked
     Segments by `gap`, largest first, then those under the floors, then those found by
     clustering. Each of `TABLE_READINGS` then adds its columns, read from the finished
-    table."""
+    table at `level` against the Objective's `smallest_difference` for the Target (None where
+    it states none)."""
     overall_p90 = p90_miss_of(actual - predicted)
     period_codes = None
     if periods is not None:
@@ -577,8 +579,9 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     table = table.sort_values(["order", "gap"], ascending=[True, False], na_position="last",
                               kind="stable")
     table = table.drop(columns="order").reset_index(drop=True)
-    return pd.concat([table, *(reading.columns_of(table) for reading in TABLE_READINGS)],
-                     axis=1)
+    return pd.concat([table, *(reading.columns_of(table, level=level,
+                                                   smallest_difference=smallest_difference)
+                               for reading in TABLE_READINGS)], axis=1)
 
 
 def reading_lines_of(table: pd.DataFrame) -> list[str]:

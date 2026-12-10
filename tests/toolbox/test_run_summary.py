@@ -320,7 +320,7 @@ def test_zero_counted_work_with_projected_work_and_an_earlier_rate(tmp_path: Pat
     step = "unusual_rows_and_drift"
     plant_finished_run(tmp_path, 1, 0.01, {step: 100})
     estimate = run_plan._estimate_artifact(
-        {"n_tr": 600_000, "p": 39}, tmp_path, "explore").data
+        {"n_tr": 600_000, "p": 39}, tmp_path, "explore", {}).data
     unusual = estimate.set_index("step").loc[step]
     assert unusual["operations"] == 0
     assert "480 million operations per fit" in unusual["projected_work"]

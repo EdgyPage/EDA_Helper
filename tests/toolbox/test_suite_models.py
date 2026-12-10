@@ -522,6 +522,40 @@ def test_a_quantile_term_that_never_varies_gets_blank_errors_and_the_could_not_e
                for sentence in sentences)
 
 
+def test_a_fill_indicator_unvarying_on_the_quantile_sample_is_named_as_such_with_the_sample(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # x1 misses one Training row, so its fill's indicator varies on Training and is kept, but
+    # the quantile fit's sample, here shrunk to 100 rows, leaves that row out: the indicator
+    # is all 0 there. The warning names it as a fill's indicator, never a generated term, and
+    # names the sample it never varies on. It is passed among the generated Predictors, whose
+    # rank rule leaves an all-0 column out on any numpy, so the fit reports it every time.
+    monkeypatch.setattr(suite_models, "QUANTILE_SAMPLE_ROWS", 100)
+    columns = planted_columns("numeric")
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, unit_key="unit",
+                                      seed=7, level=0.95)
+    training = np.flatnonzero(rows.part == TRAINING)
+    sampled = training[rows.quantile_sample.rows]
+    left_out = np.setdiff1d(training, sampled)[0]
+    x1 = columns["x1"].to_numpy().copy()
+    x1[left_out] = np.nan
+    columns = {**columns, "x1": pd.Series(x1, name="x1")}
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, unit_key="unit",
+                                      seed=7, level=0.95, fills={"x1": "median"},
+                                      generated=frozenset({"x1_was_missing"}))
+    assert "x1_was_missing" in rows.predictor_sets["full"]
+    name = suite_models.QUANTILE_ROWS[0]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fit, sentences = suite_models.fit_with_warnings(suite_models.model_row(name), rows,
+                                                        "full")
+    assert fit is not None
+    assert fit.aliased_terms == ("x1_was_missing",)
+    (sentence,) = [each for each in sentences if "x1_was_missing" in each]
+    assert "generated term" not in sentence, sentence
+    assert "fill" in sentence.lower(), sentence
+    assert "sample" in sentence.lower(), sentence
+
+
 def test_a_statsmodels_variance_a_rounding_error_below_0_gives_blank_errors() -> None:
     # The example's fill indicator, all 0 on its quantile sample, came out at -3.7e-24.
     rng = np.random.default_rng(3)

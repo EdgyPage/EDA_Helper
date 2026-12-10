@@ -32,7 +32,10 @@ lowest and at the highest. A step with no earlier rate takes the median of the o
 rates. The Proposal says "about 25 minutes (15 to 40)" (`run_summary.estimate_text`); with no
 finished run, each step's share of the work and no minutes; and where the time at the highest
 rates is more than 3 times the time at the lowest, that it can't estimate yet, with the
-shares. A step whose count reads a size known only once it runs is left out.
+shares. A step whose count reads a size known only once it runs is left out. An explore
+plan's estimate names, as the models step's projected work, the interaction fits for the
+`suite.interaction_models` best compared models, which the plan reads; they are outside the
+counted shares and seconds.
 
 **The checks.** Refuse, so the plan can't be accepted until the Run file changes: a Grouping
 column that is an identifier (a different value on nearly every row, or typed one in prepare)
@@ -298,15 +301,17 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
     datasets = [_opened_dataset(inputs.study_folder, name, roles.derived_sets)
                 for name in roles.clean_datasets]
     sizes = sizes_of(inputs.run_file, dataset_sizes_of(inputs.run_file, inputs.study_folder))
-    estimate = _estimate_artifact(sizes, inputs.study_folder, workflow)
+    estimate = _estimate_artifact(sizes, inputs.study_folder, workflow,
+                                  inputs.run_file.get("suite", {}))
     leakage_refusals = []
     if workflow in LEAKAGE_REFUSAL_WORKFLOWS:
         leakage_refusals = _leakage_refusals(inputs.run_file, inputs.study_folder, roles,
                                              datasets)
     # The runner hands the plan only the Run file's sections it reads, never suite.only or
     # suite.settings (a change to either reruns from the models step, not from here): the plan
-    # warns of each fit's memory, names the earlier run's models, and says how many models
-    # are fitted with interactions, where it is given the whole Run file.
+    # warns of each fit's memory and names the earlier run's models where it is given the
+    # whole Run file. It reads suite.interaction_models, so its estimate and Proposal say how
+    # many models are fitted with interactions.
     memory_warnings = []
     if workflow in SUITE_WORKFLOWS and "suite" in inputs.run_file:
         memory_warnings = memory_warnings_of(
@@ -992,12 +997,13 @@ def _planned_history_unit(prepare: dict[str, object]) -> str | None:
     return unit
 
 
-def _estimate_artifact(sizes: dict[str, float], study_folder: Path,
-                       workflow: str) -> ArtifactData:
+def _estimate_artifact(sizes: dict[str, float], study_folder: Path, workflow: str,
+                       suite: dict[str, object]) -> ArtifactData:
     """Each step's counted operations at the run's `sizes` (`run_summary.sizes_of`),
     its share of the counted work, and its seconds at the median, lowest and highest
-    historical rates for `workflow` in `study_folder`. Projected work has its own column.
-    Shares and seconds are NaN when the counted total is zero."""
+    historical rates for `workflow` in `study_folder`. Projected work has its own column,
+    an explore run's models step's naming the interaction fits of the Run file's `suite`
+    (`_interaction_fits_text`). Shares and seconds are NaN when the counted total is zero."""
     operations = pd.Series(step_operations_of(workflow, sizes), dtype=float)
     rates = pd.DataFrame(earlier_rates(study_folder, workflow, EARLIER_RUNS),
                          columns=operations.index, dtype=float)
@@ -1011,6 +1017,10 @@ def _estimate_artifact(sizes: dict[str, float], study_folder: Path,
     for column in ESTIMATE_SECONDS:
         table[column] = operations * per_step[column] if total else np.nan
     projected = projected_work_of(workflow, sizes)
+    interaction_fits = _interaction_fits_text(suite)
+    if workflow == "explore" and interaction_fits:
+        projected[MODELS_STAGE] = " ".join(
+            text for text in (projected.get(MODELS_STAGE, ""), interaction_fits) if text)
     if projected:
         table["projected_work"] = pd.Series(projected).reindex(table.index).fillna("")
     table = table.reset_index(drop=True)
@@ -2152,6 +2162,20 @@ def _best_sentence(best: BestOfEarlierRun) -> str:
             f"the top slots of each leaderboard of the latest finished explore run in the "
             f"Study, {best.run}, with the baseline every model is measured against: "
             f"{'; '.join(each)}.")
+
+
+def _interaction_fits_text(suite: dict[str, object]) -> str:
+    """The interaction fits an explore run's models step adds, read from its `suite`: for
+    each Target, one fit of each of the `suite.interaction_models` compared models scoring
+    best on Validation without interactions; "" where the plan isn't given that key or
+    `suite.interactions` is 0, so no interaction is fitted."""
+    if "interaction_models" not in suite or suite.get("interactions") == 0:
+        return ""
+    models = int(suite["interaction_models"])
+    return (f"Up to {count_of(models, 'more fit')} for each Target, where the screen accepts "
+            f"interactions: suite.interaction_models is {number_text(models)}, so only the "
+            f"{number_text(models)} compared models scoring best on Validation without "
+            "interactions are fitted again with them.")
 
 
 def _add_interaction_models_sentence(result: StepResult, suite: dict[str, object],

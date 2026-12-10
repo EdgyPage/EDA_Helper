@@ -11,6 +11,7 @@ import tracemalloc
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -159,6 +160,41 @@ def test_only_the_top_plain_models_on_validation_are_tried_with_interactions(
     # The Run summary counts only the fits made: one plain fit for each model left out.
     for row in left:
         assert result.sizes[f"{row}_fits"] == 1, row
+
+
+def test_the_segments_and_confirmation_replay_fits_interactions_for_the_kept_models_only(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Two of the three compared models are tried with interactions; the replay the Segments
+    # and Confirmation steps share fits them again only for those the models step kept.
+    inputs = top_models_inputs(tmp_path, 2)
+    with fewer_resamples():
+        result = steps_explore_models.models(inputs)
+    setup = {item.id: item for item in result.artifacts}[
+        artifact_id_of(steps_explore.MODELS_PROFILE, "value")].data
+    kept = set(setup.get("interaction_models", []))
+    later = dataclasses.replace(inputs, earlier={**inputs.earlier, "models": result})
+    tried = fits_tried(monkeypatch)
+    _, fits = steps_explore_models._rows_and_fits_again_of(
+        later, steps_explore._profile_of(later.earlier, "value"))
+    replayed = {row for row, listed, _ in tried if listed == steps_explore.WITH_INTERACTIONS}
+    interacted = [fit for fit in fits.fits
+                  if fit.predictor_set == steps_explore.WITH_INTERACTIONS]
+    assert {fit.name for fit in interacted} == kept
+    assert replayed == {fit.row for fit in interacted}, (replayed, kept)
+
+
+def test_the_report_warning_names_the_training_rows_the_models_read() -> None:
+    # A fill's indicator is left out where the Training rows the models read never vary in
+    # it, which can be so where the Training part as a whole does vary.
+    rows = SimpleNamespace(target="value", fills={}, unvarying_indicators=["staff_was_missing"],
+                           part=np.zeros(10, dtype=np.int8))
+    result = steps_explore_models._fills_result(rows, None, None)
+    (warning,) = [item for item in result.artifacts
+                  if item.id == artifact_id_of(steps_explore_models.FILL_WARNING, "value")]
+    sentence = warning.data["warning"]
+    assert "staff_was_missing" in sentence
+    assert "the Training rows the models read" in sentence, sentence
+    assert "the Training part" not in sentence, sentence
 
 
 def test_accept_all_saves_and_replays_a_fitted_interaction(tmp_path: Path) -> None:

@@ -1067,8 +1067,9 @@ def _small_segment_table() -> pd.DataFrame:
 def test_each_segment_reading_gives_columns_row_for_row_with_the_table(position: int) -> None:
     reading = _table_reading_modules()[position]
     finished = _small_segment_table()
-    table = finished.drop(columns=reading.columns_of(finished).columns)
-    added = reading.columns_of(table)
+    table = finished.drop(columns=reading.columns_of(
+        finished, level=0.95, smallest_difference=None).columns)
+    added = reading.columns_of(table, level=0.95, smallest_difference=None)
     assert isinstance(added, pd.DataFrame)
     assert added.index.equals(table.index)
     assert not set(added.columns) & set(table.columns)
@@ -1088,7 +1089,8 @@ def test_the_segment_table_carries_each_reading_s_columns(
     reading = _table_reading_modules()[position]
     column = f"planted_{reading.__name__.rsplit('.', 1)[-1]}"
 
-    def planted(table: pd.DataFrame) -> pd.DataFrame:
+    def planted(table: pd.DataFrame, *, level: float,
+                smallest_difference: float | None) -> pd.DataFrame:
         return pd.DataFrame({column: "read " + table["segment"].astype(str)},
                             index=table.index)
 

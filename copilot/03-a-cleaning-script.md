@@ -26,7 +26,8 @@ file alone, in a new chat.
   and out and the columns it added, removed or changed.
 - **Types form**: the table prepare writes once it has proposed the types (its Artifact
   `table:types-form`, shown in its Report): one row per column with its proposed type,
-  missing markers and up to five of its values, made to be pasted here.
+  missing markers and up to five of its values (a free-text value as its characters, words
+  and first 40 characters), made to be pasted here.
 
 ## Patterns: when the person says X, do Y
 
