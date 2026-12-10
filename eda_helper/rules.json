@@ -1021,6 +1021,15 @@
    "searches": {
     "meaning": "Periods searches: one for each date column, Target and group of rows searched"
    },
+   "forecast_measures": {
+    "meaning": "measures a forecast's Run file section names"
+   },
+   "forecasts": {
+    "meaning": "weekly series a forecast forecasts: each measure, at each level kept of its Grouping column"
+   },
+   "horizon": {
+    "meaning": "weeks a forecast carries forward, and holds out twice: to compare the methods on and to score the kept one on"
+   },
    "u": {
     "meaning": "Units of the effects' Unit table"
    },
@@ -6505,6 +6514,57 @@
      }
     ],
     "source": "Try the active counts from the budget, rejecting repeated Training cut points and bins with too few distinct Training Units. Check candidates one at a time. The fit work covers viable candidates and the unbinned fit at their actual widths, including Validation predictions. Charge the Validation measure and interval for each fit separately."
+   },
+   "weekly_series": {
+    "big_o": "O(n·forecast_measures)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "forecast_measures": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 32,
+      "powers": {
+       "chunk_values": 1
+      }
+     }
+    ],
+    "source": "each measure's rows read once in fixed-size chunks, each week's total and rows added up; own count"
+   },
+   "forecast_methods": {
+    "big_o": "O(1000·forecasts·W) + O(4·forecasts·W·horizon)",
+    "time": [
+     {
+      "coefficient": 1000,
+      "powers": {
+       "forecasts": 1,
+       "W": 1
+      }
+     },
+     {
+      "coefficient": 4,
+      "powers": {
+       "forecasts": 1,
+       "W": 1,
+       "horizon": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "W": 1,
+       "horizon": 1
+      }
+     }
+    ],
+    "source": "about 20 fits a series on Training (ETS's trends and ARIMA's orders chosen by AIC, about 50 iterations over the weeks each), then each of 4 methods' forecasts from every Validation week with its parameters held, and 2 refits; own count"
    }
   },
   "steps": {
@@ -7713,6 +7773,29 @@
       "powers": {
        "strongest_pairs": 1
       }
+     }
+    ]
+   },
+   "forecast": {
+    "dated_clean_dataset": [
+     {
+      "method": "read_clean_dataset",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "weekly_series": [
+     {
+      "method": "weekly_series",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "forecasts": [
+     {
+      "method": "forecast_methods",
+      "coefficient": 1,
+      "powers": {}
      }
     ]
    }

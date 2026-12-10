@@ -350,15 +350,21 @@ def forecast_of(series: pd.Series, *, measure: str, horizon: int = HORIZON_WEEKS
                f"two held-out parts of {count_of(horizon, 'week')}; this series has "
                f"{len(weeks)}.")
     seasonal = len(weeks) >= SEASONAL_YEARS * WEEKS_PER_YEAR
+    # STL is refitted at every rolling origin, so its earliest history, Training, needs the
+    # two years, not only the whole series.
+    decomposed = training >= SEASONAL_YEARS * SEASON_WEEKS
     if not seasonal:
         notes.append(f"The series covers {len(weeks)} weeks, under {SEASONAL_YEARS} years, so "
                     "STL was left out and ARIMA ran without the year's shape: each needs "
                     f"{SEASONAL_YEARS} years to see the year's shape twice.")
+    elif not decomposed:
+        notes.append(f"STL was left out: it needs {SEASONAL_YEARS} years of Training weeks to "
+                    f"see the year's shape twice, and Training holds {training}.")
     forward_weeks = pd.date_range(series.index[-1] + pd.Timedelta(weeks=1), periods=horizon,
                                   freq="7D")
     inputs = _known_inputs(series.index.append(forward_weeks), seasonal=seasonal,
                            holidays=holidays, training_weeks=training)
-    methods = [method for method in METHODS if seasonal or method != STL]
+    methods = [method for method in METHODS if decomposed or method != STL]
     scored = _scored(methods, weeks, inputs, training, horizon, notes)
     scale = _naive_scale(weeks[:before_confirmation])
     table = pd.DataFrame({"mae": [np.mean(np.abs(each.errors)) for each in scored.values()]},

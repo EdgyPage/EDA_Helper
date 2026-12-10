@@ -166,6 +166,14 @@ def test_under_two_years_the_seasonal_methods_are_skipped_with_a_warning() -> No
     assert any("2 years" in warning for warning in forecast.warnings)
 
 
+def test_stl_needs_two_years_of_training_not_only_of_the_series() -> None:
+    forecast = forecasting.forecast_of(seasonal_weeks(5, years=2.05), measure="orders")
+    assert "STL" not in forecast.methods.index
+    assert {"seasonal naive", "ETS", "ARIMA"} <= set(forecast.methods.index)
+    assert any("Training holds" in warning for warning in forecast.warnings)
+    assert not any("couldn't be fitted" in warning for warning in forecast.warnings)
+
+
 def test_holidays_are_known_future_inputs() -> None:
     weeks = pd.date_range("2023-01-02", periods=80, freq="W-MON")
     holidays = tuple(str(monday.date() + pd.Timedelta(days=2)) for monday in weeks[3::6])

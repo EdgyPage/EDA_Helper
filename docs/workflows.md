@@ -305,15 +305,21 @@ flowchart TD
     m0(["a dated Clean dataset"])
     m1(["the measures to forecast, in the Run file's forecast section"])
     s1["1. Read the dated Clean dataset and the measures to forecast"]
-    s2["2. Write the Report"]
+    s2["2. Build each measure's weekly series, one for each level of the Grouping column, and cut its weeks into Training, Validation and Confirmation (the forecast's own Split)"]
+    s3["3. Compare the methods on the Validation weeks, score the kept one once on the Confirmation weeks, and forecast it forward with its intervals"]
+    s4["4. Write the Report"]
     goal(["each measure's forecast for the weeks ahead, with its intervals, in a Report"])
     m0 --> s1
     m1 --> s1
     s1 --> s2
-    s2 --> goal
+    s2 --> s3
+    s3 --> s4
+    s4 --> goal
 ```
 
 | # | Step | Function | Reads from the Run file | Decision |
 |---|---|---|---|---|
-| 1 | Read the dated Clean dataset and the measures to forecast | `workflows._refuse_forecast_run` | objective.confidence, inputs, columns, forecast |  |
-| 2 | Write the Report | `workflows._refuse_not_built` | objective, inputs, forecast, compare_with, decisions |  |
+| 1 | Read the dated Clean dataset and the measures to forecast | `steps_forecast.dated_clean_dataset` | inputs, forecast |  |
+| 2 | Build each measure's weekly series, one for each level of the Grouping column, and cut its weeks into Training, Validation and Confirmation (the forecast's own Split) | `steps_forecast.weekly_series` | inputs, forecast |  |
+| 3 | Compare the methods on the Validation weeks, score the kept one once on the Confirmation weeks, and forecast it forward with its intervals | `steps_forecast.forecasts` | forecast |  |
+| 4 | Write the Report | `report_forecast.forecast_report` | objective, inputs, forecast, compare_with, decisions |  |
