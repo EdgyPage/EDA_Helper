@@ -105,6 +105,27 @@ def test_ols_clustered_by_day_matches_statsmodels() -> None:
     assert fit.t_df == 59
 
 
+@pytest.mark.parametrize("seed", range(20))
+def test_a_clustered_variance_the_clusters_leave_no_spread_never_rounds_below_0(
+        seed: int) -> None:
+    # Two groups' lines, as the slope contrast fits them: the second group's two clusters each
+    # hold one predictor value, so its line runs through both clusters' means and leaves its
+    # intercept and slope no spread between clusters. Worked out as bread × middle × bread,
+    # their variances round to about ±1e-32, and a square root of one below 0 warns.
+    rng = np.random.default_rng(seed)
+    predictor = np.repeat([0.0, 0.0, 0.0, 0.7, 0.77], [1, 4, 4, 4, 4])
+    predictor[9:13] = rng.uniform(-1, 1)
+    first = np.repeat([1.0, 1.0, 0.0, 1.0, 0.0], [1, 4, 4, 4, 4])
+    target = rng.normal(size=17) + 20 * (np.arange(17) >= 9)
+    clusters = np.repeat([104, 105, 106, 157, 158], [1, 4, 4, 4, 4])
+    fit = streamed_fits.ols_fit(
+        target, {"predictor": predictor, "first level": first,
+                 "slope contrast": predictor * first},
+        standard_errors="clustered", clusters=clusters, level=0.95)
+    assert (np.diag(fit.covariance) >= 0).all()
+    assert np.isfinite(fit.standard_errors).all()
+
+
 @pytest.mark.parametrize("standard_errors", ["classical", "HC3", "clustered"])
 def test_ols_gives_the_same_fit_for_any_chunk_size(standard_errors: str) -> None:
     table = _table(3001, seed=4)

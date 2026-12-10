@@ -203,16 +203,17 @@ def ols_fit(target: np.ndarray, predictors: dict[str, np.ndarray], *,
                 flags = flags[selected]
             if flags.any():
                 original = _original_hc3_design(triangle, terms, flags)
-        middle, cluster_count = _least_squares_middle(
+        middle, cluster_sums = _least_squares_middle(
             target, predictors, levels, clusters, rows_per_chunk, coefficients, inverse,
             selected, original=original)
-        if middle is None:
-            covariance = np.full_like(inverse, np.nan)
+        if cluster_sums is not None:
+            cluster_count = len(cluster_sums)
+            t_df = cluster_count - 1
+            covariance = _clustered_sandwich_of(inverse, cluster_sums, rows_used, len(terms))
         else:
-            covariance = _sandwich_of(inverse, middle, cluster_count, rows_used, len(terms))
+            covariance = (np.full_like(inverse, np.nan) if middle is None
+                          else _sandwich_of(inverse, middle))
         passes = 2
-    if cluster_count is not None:
-        t_df = cluster_count - 1
     fit = _fit_of(
         model="OLS", terms=terms, coefficients=coefficients, covariance=covariance,
         standard_error_kind=standard_errors, t_df=t_df, residual_df=residual_df,
@@ -227,12 +228,12 @@ def _least_squares_middle(target: np.ndarray, predictors: dict[str, np.ndarray],
                           rows_per_chunk: int, coefficients: np.ndarray,
                           inverse: np.ndarray, selected: list[int] | None, *,
                           original: tuple[np.ndarray, np.ndarray] | None
-                          ) -> tuple[np.ndarray | None, int | None]:
-    """The middle of least squares' robust sandwich, from a second pass over the rows once the
-    coefficients are known, and the number of clusters, or None without them. Without
-    clusters it is HC3's: the sum over rows of x xᵀ e² / (1 - h)², where e is the row's
-    residual and h its leverage, x (XᵀX)⁻¹ xᵀ. With them it is the sum over clusters of the
-    outer product of each cluster's summed x e."""
+                          ) -> tuple[np.ndarray | None, np.ndarray | None]:
+    """What least squares' robust sandwich is made of, from a second pass over the rows once
+    the coefficients are known. Without clusters it is HC3's middle, and None for the
+    clusters: the sum over rows of x xᵀ e² / (1 - h)², where e is the row's residual and h its
+    leverage, x (XᵀX)⁻¹ xᵀ. With them it is None for the middle and each cluster's summed
+    x e, one row a cluster."""
     middle = np.zeros_like(inverse)
     cluster_sums: dict[object, np.ndarray] = {}
     defined = True
@@ -253,7 +254,7 @@ def _least_squares_middle(target: np.ndarray, predictors: dict[str, np.ndarray],
             _add_cluster_sums(cluster_sums, chunk.clusters, scores)
     if clusters is None:
         return middle if defined else None, None
-    return _cluster_middle_of(cluster_sums), len(cluster_sums)
+    return None, _stacked(cluster_sums)
 
 
 def _original_hc3_design(triangle: np.ndarray, terms: list[str], generated: np.ndarray
@@ -304,20 +305,26 @@ def _add_cluster_sums(cluster_sums: dict[object, np.ndarray], labels: np.ndarray
             cluster_sums[label] = row_sum
 
 
-def _cluster_middle_of(cluster_sums: dict[object, np.ndarray]) -> np.ndarray:
-    """The sum over clusters of the outer product of each cluster's summed scores."""
-    sums = np.array(list(cluster_sums.values()))
-    return sums.T @ sums
+def _stacked(cluster_sums: dict[object, np.ndarray]) -> np.ndarray:
+    """Each cluster's summed scores, one row a cluster."""
+    return np.array(list(cluster_sums.values()))
 
 
-def _sandwich_of(bread: np.ndarray, middle: np.ndarray, cluster_count: int | None,
-                 rows_used: int, term_count: int) -> np.ndarray:
-    """The robust covariance bread × middle × bread. Clustered, it is scaled by the
-    small-sample correction G/(G-1) × (n-1)/(n-k) for G clusters, n rows and k terms, as
-    statsmodels and Stata scale it (Cameron and Miller 2015)."""
-    covariance = bread @ middle @ bread
-    if cluster_count is None:
-        return covariance
+def _sandwich_of(bread: np.ndarray, middle: np.ndarray) -> np.ndarray:
+    """The robust covariance bread × middle × bread."""
+    return bread @ middle @ bread
+
+
+def _clustered_sandwich_of(bread: np.ndarray, cluster_sums: np.ndarray, rows_used: int,
+                           term_count: int) -> np.ndarray:
+    """The clustered covariance bread × middle × bread, the middle the sum over clusters of
+    the outer product of each cluster's summed scores (`cluster_sums`, one row a cluster),
+    scaled by the small-sample correction G/(G-1) × (n-1)/(n-k) for G clusters, n rows and k
+    terms, as statsmodels and Stata scale it (Cameron and Miller 2015). It is worked out as
+    Hᵀ H, H each cluster's sums times the bread, so each variance is a sum of squares: where
+    the clusters leave a coefficient no spread at all, such as two clusters each with one
+    value of the predictor, rounding can't take its variance below 0."""
+    cluster_count = len(cluster_sums)
     if cluster_count < 2:
         refuse("Every complete row is in one cluster (one group of rows that may move "
                "together, such as one day's rows), so clustered standard errors can't be "
@@ -325,7 +332,8 @@ def _sandwich_of(bread: np.ndarray, middle: np.ndarray, cluster_count: int | Non
                "for other standard errors.")
     correction = (cluster_count / (cluster_count - 1)
                   * (rows_used - 1) / (rows_used - term_count))
-    return correction * covariance
+    half = cluster_sums @ bread
+    return correction * (half.T @ half)
 
 
 def glm_fit(family: str, target: np.ndarray, predictors: dict[str, np.ndarray], *,
@@ -377,13 +385,12 @@ def glm_fit(family: str, target: np.ndarray, predictors: dict[str, np.ndarray], 
     t_df = None
     cluster_count = None
     if standard_errors == "HC0":
-        covariance = _sandwich_of(np.linalg.inv(final.observed_information), final.middle,
-                                  None, final.rows_used, len(terms))
+        covariance = _sandwich_of(np.linalg.inv(final.observed_information), final.middle)
     if standard_errors == "clustered":
         cluster_count = len(final.cluster_sums)
-        covariance = _sandwich_of(np.linalg.inv(final.observed_information),
-                                  _cluster_middle_of(final.cluster_sums), cluster_count,
-                                  final.rows_used, len(terms))
+        covariance = _clustered_sandwich_of(np.linalg.inv(final.observed_information),
+                                            _stacked(final.cluster_sums), final.rows_used,
+                                            len(terms))
         t_df = cluster_count - 1
     model_alpha = None
     if family == "negative binomial":
