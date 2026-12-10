@@ -16,18 +16,22 @@ import math
 import re
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 import pandas as pd
 import pytest
 
 from eda_helper import (
     bayesian_network,
+    capability,
     costs,
     drift,
+    forecasting,
     graphical_models,
     halving,
     interactions,
     intervals,
+    locations,
     outliers,
     period_search,
     period_tests,
@@ -43,10 +47,13 @@ from eda_helper import (
     suite_distributions,
     suite_models,
     suite_tests,
+    survival,
+    text_features,
     understanding,
     workflows,
 )
 from eda_helper.records import StepInputs
+from scaling import FLAT_PEAK_GROWTH, GROWTH_LIMIT, ROWS
 from test_run_plan import write_clean_dataset
 
 COSTS = rules.RULES["costs"]
@@ -57,6 +64,11 @@ MODEL_NAMES = {row.name for row in suite_models.MODELS}
 # the default shares of 0.6, 0.2 and 0.2.
 AT_A_MILLION_ROWS = {"n": 1_000_000, "n_tv": 800_000, "n_tr": 600_000, "n_v": 200_000,
                      "n_c": 200_000, "p": 39, "q": 40, "K": 1}
+
+
+def calls_of(workflow: str, step: str) -> dict[str, dict[str, int]]:
+    """Each method a Workflow's step calls in the stated costs, with the powers of its calls."""
+    return {entry["method"]: entry["powers"] for entry in COSTS["steps"][workflow][step]}
 
 
 def log2_of(value: float) -> float:
@@ -505,9 +517,123 @@ def test_every_step_with_a_cost_is_a_workflow_s_step() -> None:
     ("effects", "node_effects", {"bayesian_network", "what_if"}),
 ])
 def test_v03_steps_price_their_new_work(workflow: str, step: str, methods: set[str]) -> None:
-    called = {entry["method"] for entry in COSTS["steps"][workflow][step]}
+    called = set(calls_of(workflow, step))
     assert methods <= called
     assert "empty_step" not in called
+
+
+# --- Each 0.4 method's stated cost grows as its scaling test measures ------------------------
+
+# Each 0.4 method, by the Workflow that runs it. A method of a Workflow not yet built may wait
+# for its steps; once the Workflow is built, a step reads it.
+V04_METHODS = {
+    "capability_week_resampling": "explore",
+    "mcb": "explore",
+    "kaplan_meier": "explore",
+    "harrell_c": "explore",
+    "bag_of_words": "explore",
+    "tfidf": "explore",
+    "top_terms": "explore",
+    "nearest_site": "explore",
+    "location_clusters": "explore",
+    "weekly_series": "forecast",
+    "rolling_origins_seasonal_naive": "forecast",
+    "rolling_origins_ets": "forecast",
+    "rolling_origins_arima": "forecast",
+    "rolling_origins_stl": "forecast",
+    "experiment_fits": "experiment",
+    "experiment_balance": "experiment",
+}
+
+# A run at the scaling tests' first size: 250,000 rows in the Split's default shares, ten
+# columns, a number Target, 52 weeks, and one of each count the 0.4 methods read. A 0.4 cost
+# reads only these sizes and those with a default or a rule to work them out.
+AT_THE_SCALING_ROWS = {
+    "n": ROWS[0], "n_tv": 200_000, "n_tr": 150_000, "n_v": 50_000, "n_c": 50_000,
+    "c": 10, "p": 9, "q": 10, "K": 1, "k": 8, "W": 52, "spread_periods": 50,
+    "sites": 1_000, "forecast_series": 2, "forecast_weeks": 156, "balance_columns": 4,
+}
+ROW_SIZES = {name: AT_THE_SCALING_ROWS[name] for name in ("n", "n_tv", "n_tr", "n_v", "n_c")}
+
+class ScalingTest(NamedTuple):
+    """A scaling test of a 0.4 method: the sizes it doubles, from where they start, and
+    whether it holds the peak flat as they double."""
+
+    method: str
+    start: dict[str, int]
+    peak_flat: bool
+
+
+V04_GROWTH = [
+    ScalingTest("capability_week_resampling", ROW_SIZES, peak_flat=False),
+    ScalingTest("capability_week_resampling", {"W": 52}, peak_flat=True),
+    ScalingTest("mcb", ROW_SIZES, peak_flat=False),
+    ScalingTest("mcb", {"k": 500}, peak_flat=True),
+    ScalingTest("mcb", {"spread_periods": 500}, peak_flat=True),
+    ScalingTest("kaplan_meier", ROW_SIZES, peak_flat=False),
+    ScalingTest("kaplan_meier", {"k": 4}, peak_flat=True),
+    ScalingTest("harrell_c", ROW_SIZES, peak_flat=False),
+    ScalingTest("bag_of_words", ROW_SIZES, peak_flat=True),
+    ScalingTest("bag_of_words", {"text_terms": 50}, peak_flat=True),
+    ScalingTest("top_terms", ROW_SIZES, peak_flat=False),
+    ScalingTest("nearest_site", ROW_SIZES, peak_flat=False),
+    ScalingTest("nearest_site", {"sites": 1_000}, peak_flat=True),
+    ScalingTest("weekly_series", ROW_SIZES, peak_flat=True),
+    *[ScalingTest(f"rolling_origins_{method}", {"forecast_series": 2}, peak_flat=True)
+      for method in ("seasonal_naive", "ets", "arima", "stl")],
+    ScalingTest("experiment_fits", ROW_SIZES, peak_flat=False),
+    ScalingTest("experiment_balance", {"balance_columns": 4}, peak_flat=True),
+]
+
+
+def growth_test_id(test: ScalingTest) -> str:
+    """The method and the sizes its scaling test doubles, as `mcb-k`."""
+    return "-".join([test.method, *test.start])
+
+
+@pytest.mark.parametrize("name", list(V04_METHODS))
+def test_each_v04_method_counts_its_stated_terms(name: str) -> None:
+    assert name in COSTS["methods"], f"the 0.4 method {name} has no stated cost in rules.json"
+    assert costs.big_o_of(name).startswith("O(")
+    method = costs._method_of(name)
+    assert method["time"] and method["memory"] and method["source"].strip(), name
+    stated = costs.method_cost_of(name, AT_THE_SCALING_ROWS)
+    assert stated.operations > 0
+    assert stated.memory_bytes > 0
+    assert stated.operations == pytest.approx(worked_total(method["time"], stated.sizes))
+    assert stated.memory_bytes == pytest.approx(worked_total(method["memory"], stated.sizes))
+
+
+@pytest.mark.parametrize(("name", "start", "peak_flat"), V04_GROWTH,
+                         ids=[growth_test_id(test) for test in V04_GROWTH])
+def test_each_v04_cost_grows_as_its_scaling_test_measures(name: str, start: dict[str, int],
+                                                          peak_flat: bool) -> None:
+    """Doubling what the method's scaling test doubles grows the stated operations, by at most
+    the scaling tests' bound; where the test holds the peak flat, the stated memory stays flat
+    by the same rule."""
+    before = costs.method_cost_of(name, AT_THE_SCALING_ROWS | start)
+    after = costs.method_cost_of(
+        name, AT_THE_SCALING_ROWS | {size: 2 * value for size, value in start.items()})
+    growth = after.operations / before.operations
+    assert 1 < growth <= GROWTH_LIMIT, f"{name}'s stated time grows {growth:.2f} times"
+    if peak_flat:
+        assert after.memory_bytes <= FLAT_PEAK_GROWTH * before.memory_bytes, (
+            f"{name}'s stated memory grows "
+            f"{after.memory_bytes / before.memory_bytes:.2f} times")
+
+
+def test_harrell_s_c_counts_its_sort_of_every_validation_row() -> None:
+    """Harrell's C is written by ranks, O(n log n): a term of rows times their log, and no
+    term of rows squared, as a count of every pair would be."""
+    terms = costs._method_of("harrell_c")["time"]
+    assert any(term.get("log") in ROW_SIZES and set(term["powers"]) & set(ROW_SIZES)
+               for term in terms)
+    assert all(power < 2 for term in terms for size, power in term["powers"].items()
+               if size in ROW_SIZES)
+
+
+def test_confirmation_scores_by_harrell_s_c() -> None:
+    assert "harrell_c" in calls_of("explore", "confirmation")
 
 
 @pytest.mark.parametrize("workflow", ["explore", "describe"])
@@ -627,9 +753,12 @@ def test_a_size_worked_out_from_others_names_only_sizes_before_it() -> None:
 
 
 def test_every_method_is_read_by_a_step_or_is_a_model_row() -> None:
+    """Or is a method of a Workflow not built yet, whose steps come with it."""
     called = {called["method"] for steps in COSTS["steps"].values()
               for calls in steps.values() for called in calls}
-    assert set(COSTS["methods"]) - called - MODEL_NAMES == set()
+    waiting = {name for name, workflow in V04_METHODS.items()
+               if workflow not in workflows.BUILT_WORKFLOWS}
+    assert set(COSTS["methods"]) - called - MODEL_NAMES - waiting == set()
 
 
 # --- The sizes the code fixes are the code's own numbers -----------------------------------
@@ -681,6 +810,15 @@ CODE_SIZES = {
        for rung, rows in enumerate(halving.RUNG_TRAINING_ROWS, start=1)},
     **{f"learning_curve_{fit}_rows": rows
        for fit, rows in enumerate(understanding.LEARNING_CURVE_ROWS, start=1)},
+    "percentile_method_values": capability.PERCENTILE_METHOD_VALUES,
+    "kaplan_meier_levels": survival.KAPLAN_MEIER_LEVELS,
+    "survival_horizons": len(survival.HORIZON_DAYS),
+    "text_sample_rows": text_features.SAMPLE_ROWS,
+    "text_terms": text_features.TERMS,
+    "terms_per_level": text_features.TERMS_PER_LEVEL,
+    "tfidf_components": text_features.TFIDF_COMPONENTS,
+    "most_location_clusters": locations.MOST_CLUSTERS,
+    "horizon_weeks": forecasting.HORIZON_WEEKS,
 }
 
 
