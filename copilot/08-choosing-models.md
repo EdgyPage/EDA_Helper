@@ -93,10 +93,10 @@ warnings, and read the leaderboard and the search's path. Load this file alone, 
 
 - **R10** `columns.fills` names, by column, `"mean"`, `"median"` or `"mode"` for a number,
   or `"missing_level"` for a category.
-- **R11** `suite.interactions` is how many interactions are kept, 10 (0 for none; past
-  25 warns). `suite.fit_weights` is `null`, or `"stratum"` to give each stratum the Split
-  drew its original share of the fit. `suite.coverage` is the share of future outcomes a
-  prediction interval aims to cover, 0.9 (0.8 to 0.99).
+- **R11** `suite.interactions` keeps 10 interactions (0: none; over 25 warns), fit by
+  the best `suite.interaction_models` models, 3 (1 to 10). `suite.fit_weights`: `null`, or
+  `"stratum"` to give each stratum its original share of the fit. `suite.coverage`: the
+  share of outcomes an interval aims at, 0.9 (0.8 to 0.99).
 
 ## Rules for warnings, refusals and reading
 
