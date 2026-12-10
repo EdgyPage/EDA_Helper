@@ -19,7 +19,7 @@ from . import survival
 from .artifacts import artifact_id_of
 from .cache import exact_quantiles
 from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, eligible_part_rows, open_clean_dataset
-from .features import TEXT_TYPE
+from .features import PLACE_TYPES, TEXT_TYPE
 from .graphical_models import gaussian_graphical_model_of
 from .lineage import decision_in, read_lineage, stands
 from .paths import RUN_FILE
@@ -151,9 +151,10 @@ def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
     """What explore reads for `target`: the first Clean dataset named that holds it and every
     Predictor offered, each column's type, its Unit key, date, transforms, top levels and raw
     columns, its rows by part, its years of history, and the units the Objective names for it
-    ("" for none), with its free-text Predictors apart in `text_predictors`, since only the
-    models step reads them, and a time-to-event Target's columns in `time_to_event` (None for
-    a column Target); refused where no dataset holds them all, or where a column's type can't
+    ("" for none), with its free-text Predictors apart in `text_predictors` and its latitudes
+    and longitudes in `place_predictors`, since only the models step reads them, through
+    their features, and a time-to-event Target's columns in `time_to_event` (None for a
+    column Target); refused where no dataset holds them all, or where a column's type can't
     take its role."""
     predictors = _predictors_named(inputs.run_file, target)
     time_to_event = _time_to_event_of(inputs.run_file, target)
@@ -165,10 +166,12 @@ def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
         if all(name in types for name in names):
             _check_types(target, predictors, types, time_to_event)
             text = [name for name in predictors if types[name] == TEXT_TYPE]
-            read = [name for name in predictors if name not in text]
+            places = [name for name in predictors if types[name] in PLACE_TYPES]
+            read = [name for name in predictors if name not in (*text, *places)]
             profile = _profile_of_dataset(inputs.study_folder, dataset, derived, target,
                                           read, types, time_to_event)
             profile["text_predictors"] = text
+            profile["place_predictors"] = places
             profile["feature_types"] = types
             profile["column_sources"] = {name: sources[name] for name in names}
             profile["units"] = target_units_of(inputs.run_file["objective"]).get(target, "")

@@ -210,7 +210,7 @@ EXPLORE = Workflow(
              title="Fit the models on every Predictor offered and on those kept after pruning, "
                    "scored on the Validation part, and propose models beyond those always run "
                    "(such as the Gamma model or log-OLS) where the model checks find a reason",
-             reads=("objective", "columns.fills", "columns.features",
+             reads=("objective", "columns.fills", "columns.features", "columns.locations",
                     "columns.grouping_columns", "columns.period_columns",
                     "effects.outcome_time_column", "suite.add",
                     "suite.only", "suite.settings", "suite.leaderboard", "suite.search",

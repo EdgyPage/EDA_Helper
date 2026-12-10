@@ -16,8 +16,11 @@ over.
 
 ## When the Toolbox runs or proposes it
 
-The Toolbox's hexbin, `hexbin_chart`, draws one measure against another. No Report draws it
-yet; this entry explains it for when a Report shows one.
+The Toolbox's hexbin, `charts_distributions.hexbin_chart`, draws one measure against another.
+Explore's Report draws a hexbin of place for each location a Target's Predictors pair:
+latitude up the side, longitude across the bottom, each hexagon shaded by its rows and, for
+a Target with a mean, by that mean. That one draws no dots, and leaves out any hexagon of
+fewer than 10 rows, so no one row's place is shown.
 
 ## What it assumes, and how the Toolbox checks
 

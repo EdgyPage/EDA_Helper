@@ -8,10 +8,22 @@ words and whether it is empty or missing, always; its bag of words once a Decisi
 Proposal; its TF-IDF components where `columns.features.tfidf` names it; and, for a yes/no
 Target, its top terms (`table:top-terms`), found on the Training part, each term past the
 privacy floor.
+
+A latitude or longitude is read only through the features of the location `columns.locations`
+pairs it in, never as a number: the distance between each two locations, always; with the
+Study's sites file, the nearest site and its distance once a Decision accepts its Proposal,
+and the sites within `columns.features.radius_km` where it is named; the grid cell once a
+Decision accepts its Proposal; and the clusters `columns.features.location_clusters` names.
+Each location also gets the inputs of its two views (`table:place-hexagons`,
+`table:target-by-distance`): its Training rows in hexagons of at least 10 rows, by rows and by
+the Target's mean, and the Target by distance to the nearest site; and the check of
+Validation's rows against Training's places (`test:places`). No row's coordinate is kept in
+any Artifact.
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
@@ -20,7 +32,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import encodings, features, group_features, intervals, text_features
+from . import encodings, features, group_features, intervals, locations, text_features
 from .artifacts import artifact_id_of, json_number_of
 from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PARTS
 from .collinearity import PRUNE_VIF
@@ -38,7 +50,7 @@ from .run_file import read_run_file
 from .run_plan import may_have_kept_copies, prepared_split_unit
 from .steps_explore import (
     CATEGORY_TYPES, CONFIRMATION, DATE_TYPES, MEASURE_TYPES, MODELS_PROFILE, SEED, TRAINING,
-    YES_NO_TYPES,
+    VALIDATION, YES_NO_TYPES,
     _every_predictor_in, _feature_origins, _left_out_of, _opened_columns, _rote_unit_codes,
 )
 from .steps_explore_model_rows import (_left_out_column_of, _model_rows_from,
@@ -49,13 +61,18 @@ from .suite_models import (
     compare_feature_on_validation, feature_validation_of, fill_training_rows_of, model_row,
     rows_for, target_numbers_of,
 )
-from .text import number_text
+from .text import number_text, percent_text
 from .wording import count_of, joined_as_list
 
 
 FEATURE_PROPOSAL_PREFIX = "feature:"
 FEATURE_TABLE = "table:made-features"
 TOP_TERMS = "table:top-terms"
+# Each location's views and Validation's check against Training's places, then the two tables
+# its views are drawn from.
+PLACES = "test:places"
+PLACE_HEXAGONS = "table:place-hexagons"
+TARGET_BY_DISTANCE = "table:target-by-distance"
 
 
 def _with_source_fill(feature: RoteFeature, value: float | None) -> RoteFeature:
@@ -72,6 +89,15 @@ class _RoteResult:
 
 
 @dataclass(frozen=True, kw_only=True)
+class _Location:
+    """A location `columns.locations` names: its name and its latitude and longitude columns."""
+
+    name: str
+    lat: str
+    lon: str
+
+
+@dataclass(frozen=True, kw_only=True)
 class _FeatureSources:
     predictors: list[str]
     dates: list[str]
@@ -80,12 +106,14 @@ class _FeatureSources:
     history: list[str]
     identifiers: list[str]
     free_text: list[str]
+    places: list[str]
+    located: list[_Location]
     outcome_date: str | None
 
     def columns(self, *, include_outcome: bool = True) -> list[str]:
         """Every source the models step needs to open for the catalog."""
         names = [*self.predictors, *self.dates, *self.groups, *self.history, *self.identifiers,
-                 *self.free_text]
+                 *self.free_text, *self.places]
         if include_outcome and self.outcome_date is not None:
             names.append(self.outcome_date)
         return list(dict.fromkeys(names))
@@ -120,6 +148,7 @@ def _rote_features_of(inputs: StepInputs, profile: dict[str, object],
                        sources.identifiers, chosen=chosen, added=added, fills=fills)
     for name in sources.free_text:
         _add_free_text_features(inputs, context, result, columns, name)
+    _add_location_features(inputs, context, result, columns, sources.places, sources.located)
     _record_made_features(context, result)
     return result
 
@@ -144,7 +173,9 @@ def _traceable_feature_sources(context: RoteInputs, result: _RoteResult,
                    pairs=[pair for pair in sources.pairs if not missing.intersection(pair)],
                    groups=traced(sources.groups), history=traced(sources.history),
                    identifiers=traced(sources.identifiers),
-                   free_text=traced(sources.free_text))
+                   free_text=traced(sources.free_text), places=traced(sources.places),
+                   located=[location for location in sources.located
+                            if not missing.intersection((location.lat, location.lon))])
 
 
 def _feature_sources(inputs: StepInputs, profile: dict[str, object], predictors: list[str]
@@ -169,10 +200,14 @@ def _feature_sources(inputs: StepInputs, profile: dict[str, object], predictors:
     identifiers = [name for name, kind in source_types.items()
                    if kind == "identifier" and name != unit and name not in blocked]
     free_text = [name for name in profile.get("text_predictors", []) if name not in blocked]
+    places = [name for name in profile.get("place_predictors", []) if name not in blocked]
+    located = [_Location(name=item["name"], lat=item["lat"], lon=item["lon"])
+               for item in run["columns"].get("locations", [])
+               if item["lat"] in places and item["lon"] in places]
     return _FeatureSources(predictors=[name for name in predictors if name not in blocked],
                            dates=[name for name in dates if name not in blocked], pairs=pairs,
                            groups=groups, history=history, identifiers=identifiers,
-                           free_text=free_text,
+                           free_text=free_text, places=places, located=located,
                            outcome_date=run.get("effects", {}).get("outcome_time_column"))
 
 
@@ -1098,3 +1133,202 @@ def _add_top_terms(context: RoteInputs, result: _RoteResult, name: str,
                  f"than {number_text(text_features.PRIVACY_ROWS)} rows of "
                  f"{number_text(text_features.PRIVACY_UNITS)} Units is never shown."),
         n=int(context.training.sum()), data=table))
+
+
+# --- Locations, read only through their features ----------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Placed:
+    """A location's latitude and longitude on every row, the rows that hold both, and the
+    Training rows among them."""
+
+    lat: np.ndarray
+    lon: np.ndarray
+    present: np.ndarray
+    training: np.ndarray
+
+    def training_places(self) -> tuple[np.ndarray, np.ndarray]:
+        """The Training rows' latitudes and longitudes."""
+        return self.lat[self.training], self.lon[self.training]
+
+
+def _add_location_features(inputs: StepInputs, context: RoteInputs, result: _RoteResult,
+                           columns: dict[str, pd.Series], places: list[str],
+                           located: list[_Location]) -> None:
+    """The features of each location `located` names and its views' inputs."""
+    _warn_unpaired(context, result, places, located)
+    if not located:
+        return
+    _check_locations(context.profile["feature_types"], located)
+    config = inputs.run_file["columns"].get("features", {})
+    sites = locations.read_sites(inputs.study_folder)
+    for first, second in itertools.combinations(located, 2):
+        _add_rote_feature(context, result, columns, RoteFeature(
+            kind=features.DISTANCE_BETWEEN,
+            sources=(first.lat, first.lon, second.lat, second.lon),
+            names=(f"{first.name}_to_{second.name}_km",), parameters={}))
+    radius = config.get("radius_km")
+    if radius is not None and sites is None:
+        _feature_warning(context, result, "Sites within radius needs the Study's sites file, "
+                         "and the Study has none, so no location gets it.")
+    clusters = config.get("location_clusters", {})
+    for location in located:
+        placed = _placed_rows(context, location)
+        if sites is not None:
+            _propose_nearest_site(inputs, context, result, columns, location, placed, sites)
+            if radius is not None:
+                _add_rote_feature(context, result, columns, RoteFeature(
+                    kind=features.SITES_WITHIN, sources=(location.lat, location.lon),
+                    names=(f"{location.name}_sites_within_{radius}_km",),
+                    parameters={"radius_km": radius, "sites": _sites_saved(sites)}))
+        _propose_grid_cell(inputs, context, result, columns, location, placed)
+        if location.name in clusters:
+            _add_location_clusters(context, result, columns, location, placed,
+                                   clusters[location.name])
+        _add_place_views(context, result, location, placed, sites)
+
+
+def _warn_unpaired(context: RoteInputs, result: _RoteResult, places: list[str],
+                   located: list[_Location]) -> None:
+    """Warn of each latitude or longitude offered that no location pairs, which no model
+    reads."""
+    paired = {location.lat for location in located} | {location.lon for location in located}
+    unpaired = [name for name in places if name not in paired]
+    if unpaired:
+        _feature_warning(context, result, f"No model reads {joined_as_list(unpaired)}: a "
+                         "latitude or longitude is read only through its location's "
+                         "features, and columns.locations pairs none of them. Pair each "
+                         "latitude with its longitude there.")
+
+
+def _check_locations(types: dict[str, str], located: list[_Location]) -> None:
+    """Refuse a location that doesn't pair a latitude column with a longitude column."""
+    for location in located:
+        if types[location.lat] != "latitude" or types[location.lon] != "longitude":
+            refuse(f"The location {location.name!r} in columns.locations pairs "
+                   f"{location.lat} ({types[location.lat]}) with {location.lon} "
+                   f"({types[location.lon]}). Give its lat a latitude column and its lon a "
+                   "longitude column.")
+
+
+def _placed_rows(context: RoteInputs, location: _Location) -> _Placed:
+    """A location's places on every row, the rows that hold both coordinates, and the
+    Training rows among them."""
+    lat = context.columns[location.lat].to_numpy(dtype=np.float64)
+    lon = context.columns[location.lon].to_numpy(dtype=np.float64)
+    present = np.isfinite(lat) & np.isfinite(lon)
+    return _Placed(lat=lat, lon=lon, present=present, training=context.training & present)
+
+
+def _sites_saved(sites: pd.DataFrame) -> list[list[object]]:
+    """The Study's sites as a feature's settings save them: each site's name, lat and lon."""
+    return sites[locations.SITE_COLUMNS].astype({"name": str}).to_numpy(dtype=object).tolist()
+
+
+def _propose_nearest_site(inputs: StepInputs, context: RoteInputs, result: _RoteResult,
+                          columns: dict[str, pd.Series], location: _Location, placed: _Placed,
+                          sites: pd.DataFrame) -> None:
+    """Propose each row's nearest site and its distance, with each site's Training rows."""
+    if not placed.training.any():
+        return
+    nearest = locations.nearest_sites(*placed.training_places(), sites)
+    table = (pd.DataFrame({"site": nearest.site, "km": nearest.distance_km})
+             .groupby("site", sort=False)
+             .agg(**{"Training rows": ("km", "size"), "median km": ("km", "median")})
+             .reindex(sites["name"].astype(str)).dropna().reset_index())
+    feature = RoteFeature(
+        kind=features.NEAREST_SITE, sources=(location.lat, location.lon),
+        names=(f"{location.name}_nearest_site", f"{location.name}_nearest_site_km"),
+        parameters={"sites": _sites_saved(sites)})
+    _propose_feature(inputs, context, result, columns, feature,
+                     f"The Study's sites file lists {count_of(len(sites), 'site')}. Give each "
+                     f"row the site nearest its {location.name} and the distance to it in km, "
+                     "from its own place.", table, int(placed.training.sum()))
+
+
+def _propose_grid_cell(inputs: StepInputs, context: RoteInputs, result: _RoteResult,
+                       columns: dict[str, pd.Series], location: _Location,
+                       placed: _Placed) -> None:
+    """Propose each row's grid cell where the location's Training rows fall in two or more,
+    with each cell's Training rows."""
+    cells = pd.Series(locations.grid_cells(*placed.training_places())).value_counts()
+    if len(cells) < 2:
+        return
+    feature = RoteFeature(kind=features.GRID_CELL, sources=(location.lat, location.lon),
+                           names=(f"{location.name}_grid_cell",),
+                           parameters={"cell_km": locations.GRID_CELL_KM})
+    _propose_feature(inputs, context, result, columns, feature,
+                     f"The Training rows' {location.name} places fall in "
+                     f"{count_of(len(cells), 'grid cell')} of "
+                     f"{number_text(locations.GRID_CELL_KM)} km. Give each row its cell, a "
+                     "category made from its own place.",
+                     cells.rename_axis("grid cell").reset_index(name="Training rows"),
+                     int(placed.training.sum()))
+
+
+def _add_location_clusters(context: RoteInputs, result: _RoteResult,
+                           columns: dict[str, pd.Series], location: _Location, placed: _Placed,
+                           count: int) -> None:
+    """Add the location's clusters the Run file names, `count` of them at most, fitted on
+    the Training rows' places."""
+    if not placed.training.any():
+        return
+    fitted = locations.fit_location_clusters(*placed.training_places(), count, seed=SEED)
+    _add_rote_feature(context, result, columns, RoteFeature(
+        kind=features.LOCATION_CLUSTERS, sources=(location.lat, location.lon),
+        names=(f"{location.name}_cluster",), parameters={"centres": fitted.centres.tolist()}))
+
+
+def _add_place_views(context: RoteInputs, result: _RoteResult, location: _Location,
+                     placed: _Placed, sites: pd.DataFrame | None) -> None:
+    """The inputs of the location's two views, from its Training rows: the hexagons, and,
+    where the Target is a measure or a yes/no, the Target's mean in each and, where the Study
+    has sites, the Target by distance to the nearest site; and Validation's check against
+    Training's places. No row's coordinate is kept."""
+    target = context.profile["target"]
+    validation = (context.eligible & placed.present
+                  & (context.columns[PART_COLUMN] == VALIDATION).to_numpy())
+    numbers, classes = target_numbers_of(context.columns[target],
+                                         context.profile["target_type"])
+    # The Training rows' Target as numbers to average, or None for a Target of many classes.
+    target_means_of = None if len(classes) > 2 else numbers[placed.training]
+    placed_training_rows = int(placed.training.sum())
+    cells = locations.hexagon_cells(*placed.training_places(), target_means_of)
+    its_mean = "" if target_means_of is None else f" and its mean {target}"
+    result.result.artifacts.append(ArtifactData(
+        id=artifact_id_of(PLACE_HEXAGONS, target, location.name), kind="table",
+        title=f"{location.name}'s Training rows in hexagons",
+        caption=(f"The Training rows gathered in hexagons by {location.lat} and "
+                 f"{location.lon}: each hexagon's centre (x, the longitude times the "
+                 "cosine of the mean latitude, so a step across covers as many km as a step "
+                 f"up, and y, the latitude), its rows{its_mean}. A hexagon of fewer than "
+                 f"{number_text(locations.HEXAGON_FLOOR_ROWS)} rows is left out, so no one "
+                 "row's place is kept."),
+        n=placed_training_rows, data=cells))
+    if sites is not None and target_means_of is not None and placed_training_rows > 0:
+        nearest = locations.nearest_sites(*placed.training_places(), sites)
+        result.result.artifacts.append(ArtifactData(
+            id=artifact_id_of(TARGET_BY_DISTANCE, target, location.name), kind="table",
+            title=f"Mean {target} by {location.name}'s distance to the nearest site",
+            caption=(f"The Training rows' mean {target} in "
+                     f"{number_text(locations.DISTANCE_BINS)} bins of their {location.name}'s "
+                     "distance to the nearest site, each holding about as many rows as the "
+                     "others: each bin's mean distance in km, its rows and its mean."),
+            n=placed_training_rows,
+            data=locations.target_by_distance(nearest.distance_km, target_means_of)))
+    overlap = locations.place_overlap(*placed.training_places(), placed.lat[validation],
+                                      placed.lon[validation])
+    result.result.artifacts.append(ArtifactData(
+        id=artifact_id_of(PLACES, target, location.name), kind="test result",
+        title=f"Validation's rows near Training's {location.name} places",
+        caption=(f"{location.name}'s hexagons leave out "
+                 f"{count_of(placed_training_rows - int(cells['rows'].sum()), 'Training row')} "
+                 f"placed in a hexagon of fewer than "
+                 f"{number_text(locations.HEXAGON_FLOOR_ROWS)} rows. "
+                 f"{percent_text(overlap.near_share)} of Validation's rows sit within "
+                 f"{number_text(locations.NEAR_KM)} km of a Training row."),
+        n=int(validation.sum()),
+        data={"location": location.name, "latitude": location.lat,
+              "longitude": location.lon, "near_share": overlap.near_share,
+              "warning": overlap.warning}))
