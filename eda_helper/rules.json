@@ -2159,12 +2159,15 @@
    "balance_columns": {
     "meaning": "columns an experiment's balance check reads"
    },
+   "factors": {
+    "meaning": "Factors an experiment reads"
+   },
    "capability_week_resampling_calls": {
     "meaning": "times the step runs capability: once for each column the Run file names for capability",
     "default": 0
    },
    "mcb_calls": {
-    "meaning": "times the step runs the comparison with the best level: once for each Target",
+    "meaning": "times the step runs the comparison with the best level: once for each Target, and in experiment once for each Target and Factor",
     "default": 0
    },
    "kaplan_meier_calls": {
@@ -8553,6 +8556,57 @@
       "method": "rolling_origins_stl",
       "coefficient": 1,
       "powers": {}
+     }
+    ]
+   },
+   "experiment": {
+    "experiment_design": [
+     {
+      "method": "read_clean_dataset",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "experiment_checks": [
+     {
+      "method": "read_clean_dataset",
+      "coefficient": 1,
+      "powers": {}
+     },
+     {
+      "method": "experiment_balance",
+      "coefficient": 1,
+      "powers": {
+       "factors": 1
+      }
+     }
+    ],
+    "experiment_effects": [
+     {
+      "method": "read_clean_dataset",
+      "coefficient": 1,
+      "powers": {}
+     },
+     {
+      "method": "experiment_fits",
+      "coefficient": 1,
+      "powers": {
+       "targets": 1
+      }
+     }
+    ],
+    "best_levels": [
+     {
+      "method": "read_clean_dataset",
+      "coefficient": 1,
+      "powers": {}
+     },
+     {
+      "method": "mcb",
+      "coefficient": 1,
+      "powers": {
+       "mcb_calls": 1
+      }
      }
     ]
    }
