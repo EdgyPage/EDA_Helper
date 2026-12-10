@@ -47,6 +47,7 @@ any item is open.
 - [x] D31 | 8d8026d | glossary | "process capability" (Cpk/Pp, `capability.capability_of`, `docs/guide/process-capability.md`) and "detectable difference" (2a5a3e7: `intervals`, `wording`, `docs/guide/detectable-difference.md`) are new domain words that `CONTEXT.md` has no entry for. Define both, or settle which ticket writes them (the 0.4 map reserves `CONTEXT.md` to ticket 02). - closed by 9141c18 (No-drift)
 - [x] D32 (8b3dbb1) | fa24d60 | statistics-guide | `docs/guide/stl.md` lines 17-19 say the forecast Workflow fits STL on every series covering 2 years and leaves it out only under 2 years. `forecasting.forecast_of` now also leaves STL out where the Training weeks hold under 2 years (`decomposed = training >= SEASONAL_YEARS * SEASON_WEEKS`, with its own note), though the series covers them. State that STL needs 2 years of Training weeks, as the new note does.
 - [x] D33 | 93650de | copilot | `copilot/09-graphs-and-notes.md`: its Graph menu table (lines 28-40) stops at `model_curve` and omits the five kinds 25 added (`pareto`, `main_effects`, `interaction`, `effects_pareto`, `half_normal`, with `pareto`'s optional `x` and the experiment kinds' `group`, required for `interaction`); R1 says every kind is in the table, R3 says `group` is only for `"weekly_line"`, and the `needs_group` refusal has no repair rule. Add the rows, widen R3, add an R for the refusal. Fixed in 2247ee6.
+- [x] D34 (45ea005) | ae155dd | change-notes | `CHANGES.md` (Unreleased, the Explore models line) says nothing of the new prediction intervals and sets: Explore's Confirmation now reports how often each model's interval or set held the outcome, overall and by Segment, with warnings. Add a plain-words line.
 
 ## Reviewed commits
 
@@ -437,3 +438,5 @@ any item is open.
 - 29f3237: clean
 - 37a1013: clean
 - 2247ee6: clean
+- ae155dd: D34
+- bf9c5c1: clean
