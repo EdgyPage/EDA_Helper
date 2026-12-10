@@ -1236,6 +1236,9 @@ def test_a_target_without_costs_gets_no_decision(explored: Explored) -> None:
 
 def test_the_validation_decision_is_an_exploratory_claim_in_the_targets_units(
         explored: Explored) -> None:
+    entries = {"late": ["threshold-from-costs", "cost-curve", "calibration-curve",
+                        "unit-resampled-interval"],
+               "priority": ["cost-weighted-rule", "unit-resampled-interval"]}
     for target, start in (("late", "At a threshold of "), ("priority", "On Validation, ")):
         decision_id = artifact_id_of("table:cost-decision", target)
         (claim,) = [claim for claim in explored.results["models"].claims
@@ -1249,6 +1252,7 @@ def test_the_validation_decision_is_an_exploratory_claim_in_the_targets_units(
         assert claim.units == "dollars"
         assert claim.estimate == pytest.approx(row["cost"])
         assert claim.interval == pytest.approx((row["cost_low"], row["cost_high"]))
+        assert claim.guide_entries == entries[target]
 
 
 def test_the_decision_is_checked_once_on_confirmation_with_its_confusion_matrix_redrawn(

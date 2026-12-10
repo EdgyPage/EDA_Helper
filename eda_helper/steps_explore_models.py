@@ -85,8 +85,12 @@ COST_CURVE = "table:cost-curve"
 COST_CURVE_GRAPH = "graph:cost-curve"
 CONFIRMATION_COST_DECISION = "table:confirmation-cost-decision"
 CONFIRMATION_COST_CONFUSION = "table:confirmation-cost-confusion"
-# The Statistics guide entries of a decision's Claim.
-COST_ENTRIES = ("unit-resampled-interval",)
+# The Statistics guide entries of a decision's Claim, by its rule (`_cost_rule_of`).
+COST_ENTRIES = {
+    "threshold": ("threshold-from-costs", "cost-curve", "calibration-curve",
+                  "unit-resampled-interval"),
+    "cost-weighted": ("cost-weighted-rule", "unit-resampled-interval"),
+}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -840,17 +844,18 @@ def _cost_claim_of(rows: ModelRows, decision: CostDecision, assessed: CostAssess
                    citations: list[str], units: str, n: int) -> Claim:
     """The exploratory Claim of a decision from the stated costs as `assessed` on one part,
     its estimate the expected cost per row; greyed, with the warning, where there is none."""
+    entries = list(COST_ENTRIES[_cost_rule_of(rows)])
     if assessed is None:
         warning = decision.warning or "No decision could be chosen from the costs."
         return Claim(text=f"No decision was chosen from your costs for {rows.target}.", n=n,
                      primary=False, citations=citations, target=rows.target, units=units,
-                     guide_entries=list(COST_ENTRIES),
+                     guide_entries=entries,
                      greyed_reason=f"{warning[0].lower()}{warning[1:]}")
     return Claim(text=decision.sentence, n=n, primary=False,
                  citations=citations, target=rows.target, estimate=assessed.cost,
                  interval=_interval_of(*assessed.cost_interval),
                  effect_in_units=assessed.cost, units=units,
-                 guide_entries=list(COST_ENTRIES))
+                 guide_entries=entries)
 
 
 def _pruned_sentence_of(sets: dict[str, list[str]]) -> str:
