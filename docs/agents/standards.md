@@ -152,7 +152,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Each run folder in a Study | `run.runs_of` (01) |
 | Run file sections and keys read by a step or Report | `workflows.run_file_sections` (11) |
 | Warnings on a valid Run file | `run_file.warnings_in_run_file` (11) |
-| The Study's Causal graph files, in version order | `run._causal_graph_files` (22) |
+| The Study's Causal graph files, in version order | `graph.causal_graph_files` (22) |
 | The most common patterns of columns missing together, with their rows | `missing_data.missing_patterns` (28, 31) |
 | A Target's difference where each Predictor is missing, with its Unit-resampled interval and p-value | `missing_data.missing_differences` (28, 31) |
 | One missingness finding as a sentence | `missing_data.missing_difference_sentence` (28, 31) |
@@ -169,7 +169,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A Model card's Artifact id | `model_cards.card_id_of` (38) |
 | A Model card | `model_cards.model_card_of` (38) |
 | The shallow tree's rules | `suite_models.tree_rules_of` (38) |
-| Permutation importance | `suite_models.permutation_importances_of` (38) |
+| Permutation importance | `understanding.permutation_importances_of` (38) |
 | A row's log loss | `suite_models._log_losses_of` (38) |
 | The smearing factor for log-OLS | `suite_models.log_ols_smearing_of` (38) |
 | Reading Analyst notes from notes.md | `notes.read_notes` (39) |
