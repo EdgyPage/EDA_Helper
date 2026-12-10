@@ -787,7 +787,7 @@ def _cost_caption_of(rows: ModelRows, model: str, units: str, part: str) -> str:
             f"({number_text(intervals.resamples_of(rows.level))} resamples, seed {SEED}). "
             "The most_likely columns are the cost of deciding by the most likely class, and "
             "each _low and _high an interval's ends; a warning, where there is one, says why "
-            "the decision is in doubt. Each row counts once, with no weights." + reads)
+            f"the decision is in doubt. Each row counts once, with no weights.{reads}")
 
 
 def _cost_decision_result(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
