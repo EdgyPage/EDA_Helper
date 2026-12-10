@@ -81,6 +81,18 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Copilot files.** The Index points to help with model settings, graphs and notes, opening
   saved models, Describe and comparing runs. The Run file instructions cover confidence
   levels and one-sided hypotheses.
+- **Time to event in Explore.** A Target of kind time to event runs through Explore: each
+  Predictor is tested with the log-rank test and a Cox model, with its hazard ratio and the
+  difference in restricted mean time up to 365 days. Each level gets a Kaplan-Meier curve,
+  and the Report says how many Units are censored. The `cox` model is fitted beside a
+  Kaplan-Meier baseline, scored by Harrell's C with its interval and checked at 30, 90 and 365
+  days. Model cards and predictions for `cox` come in a later version.
+- **Locations.** A latitude and a longitude column paired in `columns.locations` give
+  location features: the distance between locations, the nearest site, the sites within a
+  radius, a grid cell and location clusters. No row's raw coordinates are written to a
+  Report, a Data packet or the Dashboard. Explore's Report draws where rows fall, and warns
+  when over half of Validation's rows sit within 1 km of a Training row, since its score is
+  then of places the model has seen.
 
 ## 0.1.0
 
