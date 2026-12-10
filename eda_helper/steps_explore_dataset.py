@@ -18,6 +18,7 @@ import pandas as pd
 from .artifacts import artifact_id_of
 from .cache import exact_quantiles
 from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, eligible_part_rows, open_clean_dataset
+from .features import TEXT_TYPE
 from .graphical_models import gaussian_graphical_model_of
 from .lineage import decision_in, read_lineage, stands
 from .paths import RUN_FILE
@@ -149,8 +150,9 @@ def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
     """What explore reads for `target`: the first Clean dataset named that holds it and every
     Predictor offered, each column's type, its Unit key, date, transforms, top levels and raw
     columns, its rows by part, its years of history, and the units the Objective names for it
-    ("" for none); refused where no dataset holds them all, or where a column's type can't
-    take its role."""
+    ("" for none), with its free-text Predictors apart in `text_predictors`, since only the
+    models step reads them; refused where no dataset holds them all, or where a column's type
+    can't take its role."""
     predictors = _predictors_named(inputs.run_file, target)
     names = [target, *predictors]
     named = inputs.run_file["inputs"]
@@ -159,8 +161,11 @@ def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
             inputs.study_folder, dataset, named["derived_sets"])
         if all(name in types for name in names):
             _check_types(target, predictors, types)
+            text = [name for name in predictors if types[name] == TEXT_TYPE]
+            read = [name for name in predictors if name not in text]
             profile = _profile_of_dataset(inputs.study_folder, dataset, derived, target,
-                                          predictors, types)
+                                          read, types)
+            profile["text_predictors"] = text
             profile["feature_types"] = types
             profile["column_sources"] = {name: sources[name] for name in names}
             profile["units"] = target_units_of(inputs.run_file["objective"]).get(target, "")

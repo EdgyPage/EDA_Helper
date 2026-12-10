@@ -76,6 +76,7 @@ from .report_explore_cards import _cards_html
 from .report_explore_confirmation import _confirmation_html
 from .report_explore_distributions import _distributions_html
 from .report_explore_drift import _unusual_and_drift_sections
+from .report_explore_features import _text_html
 from .report_explore_grid import _associations_html, _ranked_html
 from .report_explore_models import _interaction_guide, _models_html
 from .report_explore_opening import _opening_html, _run_plan_html, _summary_claims_of
@@ -261,7 +262,7 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     for key, heading in PARTS:
         parts.append((key, heading))
         for later_key, later_heading in LATER_PARTS.get(key, ()):
-            bodies[later_key] = _later_part_html(later_key)
+            bodies[later_key] = _later_part_html(later_key, links, target)
             if bodies[later_key]:
                 parts.append((later_key, later_heading))
     index = "".join(f'<li><a href="#{report.target_anchor_of(target)}-{key}">'
@@ -272,10 +273,11 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     return "\n".join(shown)
 
 
-def _later_part_html(key: str) -> str:
-    """The body of the part `key` of `LATER_PARTS`: empty, so not shown, until its section
-    module fills it."""
-    del key
+def _later_part_html(key: str, links: report.ReportLinks, target: str) -> str:
+    """The body of the part `key` of `LATER_PARTS` for `target`: the text part's top terms,
+    and the others empty, so not shown, until their section module fills them."""
+    if key == "text":
+        return _text_html(links, target)
     return ""
 
 

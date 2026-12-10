@@ -1,8 +1,9 @@
-"""Make date and number Predictors from the rote feature catalog."""
+"""Make date and number Predictors from the rote feature catalog, which also lists what a
+free-text Predictor gets (made by `text_features`)."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -11,13 +12,21 @@ import pandas as pd
 from scipy.interpolate import BSpline
 
 from .cache import exact_quantiles
+from .collinearity import PRUNE_VIF
 from .paths import HOLIDAYS_FOLDER
 from .period_search import days_of, iso_years_and_weeks, weekday_of
 from .read import free_memory_bytes, raw_chunks, rows_per_chunk
 from .refusals import refuse
+from .text_features import BagOfWords
 
 # The parts of a date offered as Predictors. The hour needs a time.
 DATE_PARTS = ("month", "quarter", "week of year", "weekend", "hour")
+# A free-text column's own parts, each made from its row alone, and its two term readings.
+# Free text's column type, as prepare gives it.
+TEXT_TYPE = "free text"
+TEXT_PARTS = ("characters", "words", "empty or missing")
+BAG_OF_WORDS = "bag of words"
+TFIDF = "TF-IDF"
 # The lower and upper Training quantiles used to clip a number Predictor.
 CLIPPING_QUANTILES = (0.01, 0.99)
 
@@ -33,6 +42,8 @@ _OUTLIER_SHARE = 0.01
 _OUTLIER_IQRS = 3
 _SPLINE_KNOT_COUNT = 4
 _SPLINE_DEGREE = 3
+# The rows of a bag of words' term columns made at once, for every reader of them.
+TERM_BATCH_ROWS = 50_000
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -80,12 +91,24 @@ FEATURE_CATALOG: tuple[FeatureEntry, ...] = (
     FeatureEntry(name="threshold indicators", column_types=("ordinal",), default="proposed",
                  guide_entry="threshold-indicators",
                  leakage_rule="Choose the cutoff from Training levels in the decided order."),
-    FeatureEntry(name="length", column_types=("identifier", "free text"), default="proposed",
+    FeatureEntry(name="length", column_types=("identifier",), default="proposed",
                  guide_entry="identifier-length",
                  leakage_rule="Use only this row's text as known at prediction time."),
-    FeatureEntry(name="prefix", column_types=("identifier", "free text"), default="proposed",
+    FeatureEntry(name="prefix", column_types=("identifier",), default="proposed",
                  guide_entry="identifier-prefix",
                  leakage_rule="Use only this row's text as known at prediction time."),
+    *(FeatureEntry(name=name, column_types=(TEXT_TYPE,), default="on",
+                   guide_entry="bag-of-words",
+                   leakage_rule="Use only this row's text as known at prediction time.")
+      for name in TEXT_PARTS),
+    FeatureEntry(name=BAG_OF_WORDS, column_types=(TEXT_TYPE,), default="proposed",
+                 guide_entry="bag-of-words",
+                 leakage_rule="Fit the terms on Training rows only, and use only text written "
+                              "before the outcome."),
+    FeatureEntry(name=TFIDF, column_types=(TEXT_TYPE,), default="named",
+                 guide_entry="bag-of-words",
+                 leakage_rule="Fit the weights and components on Training rows only, and use "
+                              "only text written before the outcome."),
     FeatureEntry(name="group count", column_types=(), default="on",
                  guide_entry="group-aggregates",
                  leakage_rule="Count the Grouping column's rows on Training only."),
@@ -373,3 +396,52 @@ def _spline_basis(values: np.ndarray, knots: np.ndarray, batch_rows: int | None)
                 bounded, basis_knots, degree, extrapolate=True,
             ).toarray()
     return result
+
+
+def term_batches_of(bag: BagOfWords, text: pd.Series, rows: np.ndarray,
+                    batch_rows: int = TERM_BATCH_ROWS
+                    ) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """The positions `rows` of `text`, `batch_rows` at a time, each batch with its bag's 0 or
+    1 term columns, so memory stays flat as rows grow."""
+    for start in range(0, len(rows), batch_rows):
+        batch = rows[start:start + batch_rows]
+        yield batch, bag.transform(text.iloc[batch]).to_numpy(np.float64)
+
+
+def term_cross_products_of(bag: BagOfWords, text: pd.Series, rows: np.ndarray,
+                           values: np.ndarray | None = None,
+                           batch_rows: int = TERM_BATCH_ROWS) -> np.ndarray:
+    """The cross products D'D (each pair of columns' sum of products), for D the design on
+    the positions `rows` of `text`: a column of ones, then the bag's 0 or 1 term columns,
+    then the column or columns `values` (a row for each row of `text`) where given, made
+    `batch_rows` rows at a time (`term_batches_of`)."""
+    width = len(bag.terms) + 1
+    if values is not None:
+        width += 1 if values.ndim == 1 else values.shape[1]
+    crossed = np.zeros((width, width))
+    for batch, terms in term_batches_of(bag, text, rows, batch_rows):
+        columns = [np.ones(len(batch)), terms]
+        if values is not None:
+            columns.append(values[batch])
+        design = np.column_stack(columns)
+        crossed += design.T @ design
+    return crossed
+
+
+def distinct_columns_of(crossed: np.ndarray, kept: list[int],
+                        candidates: Iterable[int]) -> list[int]:
+    """`kept` and, in order, each of the `candidates` that the columns kept before it leave at
+    least a tenth of its spread unexplained (a variance inflation factor under
+    `collinearity.PRUNE_VIF`), read from a design's cross products `crossed`
+    (`term_cross_products_of`), whose column 0 is the ones. A model can't tell apart columns
+    that nearly always move together, such as the terms "refund" and "issued", and a logit's
+    fit can fail on them."""
+    kept = list(kept)
+    for index in candidates:
+        spread = crossed[index, index] - crossed[0, index] ** 2 / crossed[0, 0]
+        known = crossed[np.ix_(kept, kept)]
+        weights = np.linalg.lstsq(known, crossed[kept, index], rcond=None)[0]
+        unexplained = crossed[index, index] - crossed[index, kept] @ weights
+        if spread > 0 and unexplained >= spread / PRUNE_VIF:
+            kept.append(index)
+    return kept

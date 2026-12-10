@@ -1892,11 +1892,15 @@ def _rote_feature_rows(rows_per_part: int, width: int) -> pd.DataFrame:
 def _rote_feature_inputs(folder: Path, table: pd.DataFrame, predictors: list[str], *,
                          named: bool = False, grouping: bool = False,
                          part: pd.Series | None = None,
-                         split_date: str | None = "order_date") -> StepInputs:
-    """Write a synthetic Clean dataset with known parts, then run Explore's read step."""
+                         split_date: str | None = "order_date",
+                         text: tuple[str, ...] = ()) -> StepInputs:
+    """Write a synthetic Clean dataset with known parts, its `text` columns free text, then
+    run Explore's read step."""
     types = {name: {"type": "numeric"} for name in table}
     for name in ("site", "vendor"):
         types[name] = {"type": "categorical"}
+    for name in text:
+        types[name] = {"type": "free text"}
     for name in ("order_date", "ship_date"):
         types[name] = {"type": "date"}
     types["unit_id"] = {"type": "identifier"}
@@ -2365,6 +2369,95 @@ def test_rote_named_features_enter_the_design_only_when_requested(tmp_path: Path
             assert entry.step == "models"
             assert "earlier" in entry.reason.lower()
 
+
+
+# --- A free-text Predictor is read only through its features ---------------------------------
+
+
+def _commented_rows(rows_per_part: int = 416) -> tuple[pd.DataFrame, list[str]]:
+    """`_rote_feature_rows` with `comment`, free text: "damaged" on most rows of the upper
+    half of value and "fine" on most of the rest, an order number making each value its own,
+    and some empty and some missing. Return the table and its raw comments."""
+    table = _rote_feature_rows(rows_per_part, 0)
+    position = np.arange(len(table)) % rows_per_part
+    rng = np.random.default_rng(14)
+    upper = (position >= rows_per_part // 2) ^ (rng.random(len(table)) < 0.15)
+    words = np.where(upper, "the parcel arrived damaged", "the box arrived fine")
+    comments = [f"{word} for order {row}" for row, word in enumerate(words)]
+    table["comment"] = pd.Series(comments, dtype=object)
+    table.loc[position % 17 == 0, "comment"] = ""
+    table.loc[position % 19 == 0, "comment"] = None
+    return table, [value for value in table["comment"] if value]
+
+
+def _commented_inputs(folder: Path, *, tfidf: bool = False) -> StepInputs:
+    """`_rote_feature_inputs` of `_commented_rows`, offering amount and comment, with the
+    comment's TF-IDF named where `tfidf`."""
+    table, _ = _commented_rows()
+    inputs = _rote_feature_inputs(folder, table, ["amount", "comment"], text=("comment",))
+    if tfidf:
+        inputs.run_file["columns"]["features"] = {"tfidf": ["comment"]}
+    return inputs
+
+
+def _ols_predictors(result: StepResult) -> set[str]:
+    return {entry["name"] for entry in _rote_ols_card(result).data["predictors"]}
+
+
+def test_a_free_text_predictor_is_fitted_through_its_on_features_never_itself(
+        tmp_path: Path) -> None:
+    result = _rote_model_result(_commented_inputs(tmp_path))
+    names = _ols_predictors(result)
+    assert "comment" not in names
+    from_comment = [_rote_words(name) for name in names if name.startswith("comment")]
+    for feature in ("characters", "words", "empty or missing"):
+        assert any(feature in name for name in from_comment), (feature, names)
+    made = next(item for item in result.artifacts
+                if item.id == artifact_id_of(steps_explore_features.FEATURE_TABLE, "value"))
+    assert {"characters", "words", "empty or missing"} <= set(made.data["feature"])
+
+
+def test_a_bag_of_words_is_proposed_and_adds_a_column_per_kept_term_once_accepted(
+        tmp_path: Path) -> None:
+    inputs = _commented_inputs(tmp_path)
+    result = _rote_model_result(inputs)
+    proposal = _rote_proposal(result, "comment", "bag of words")
+    assert not any("damaged" in name for name in _ols_predictors(result))
+    accepted = _ols_predictors(_rote_model_result(inputs, (proposal, "accept")))
+    assert any("damaged" in name for name in accepted), accepted
+    rejected = _ols_predictors(_rote_model_result(inputs, (proposal, "reject")))
+    assert not any("damaged" in name for name in rejected)
+
+
+def test_tf_idf_components_are_fitted_only_where_the_run_file_names_them(
+        tmp_path: Path) -> None:
+    plain = _ols_predictors(_rote_model_result(_commented_inputs(tmp_path / "plain")))
+    named = _ols_predictors(_rote_model_result(_commented_inputs(tmp_path / "named",
+                                                                 tfidf=True)))
+    assert not any("tf idf" in _rote_words(name) or "tfidf" in name for name in plain)
+    added = named - plain
+    assert any("tf idf" in _rote_words(name) or "tfidf" in name for name in added), named
+
+
+def test_no_raw_text_value_reaches_the_models_step_s_artifacts_or_proposals(
+        tmp_path: Path) -> None:
+    inputs = _commented_inputs(tmp_path)
+    result = _rote_model_result(inputs)
+    proposal = _rote_proposal(result, "comment", "bag of words")
+    accepted = _rote_model_result(inputs, (proposal, "accept"))
+    _, raw = _commented_rows()
+    written = []
+    for step in (result, accepted):
+        for item in step.artifacts:
+            data = item.data
+            if isinstance(data, pd.DataFrame):
+                data = data.to_csv(index=False)
+            written.append(f"{item.title} {item.caption} {json.dumps(data, default=str)}")
+        written += [f"{item.evidence} {json.dumps(item.change, default=str)}"
+                    for item in step.proposals]
+        written += [entry.reason for entry in step.lineage_entries]
+    text = "\n".join(written)
+    assert not [value for value in raw if value in text]
 
 def test_rote_proposed_clipping_and_group_aggregates_cite_their_checks(tmp_path: Path) -> None:
     inputs = _rote_feature_inputs(tmp_path, _rote_feature_rows(416, 1), ["amount", "reading_0"],

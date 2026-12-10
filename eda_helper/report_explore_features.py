@@ -1,5 +1,6 @@
 """The features part of the *Models* in explore's Report: the features the models step made,
-with their recipes, and its feature Proposals.
+with their recipes, and its feature Proposals; and the *Text* part after it: the words of
+each free-text Predictor that set a yes/no Target's levels apart.
 """
 
 from __future__ import annotations
@@ -8,9 +9,11 @@ from . import page, report
 from .artifacts import artifact_id_of
 from .features import FEATURE_CATALOG
 from .records import StepInputs
-from .report_explore_shared import MODELS, _guide_links
+from .report_explore_shared import MODELS, _guide_links, _table_html
 from .steps_explore import MODELS_PROFILE
-from .steps_explore_features import FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE
+from .steps_explore_features import FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE, TOP_TERMS
+
+TOP_TERMS_ENTRY = "top-terms"
 
 
 def _features_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> list[str]:
@@ -40,3 +43,18 @@ def _features_html(inputs: StepInputs, links: report.ReportLinks, target: str) -
     if guides:
         shown.append(f"<p>{_guide_links(guides, links)}</p>")
     return shown
+
+
+def _text_html(links: report.ReportLinks, target: str) -> str:
+    """Each free-text Predictor's top terms for the yes/no Target `target`, with the table they
+    came from; empty where the models step found none."""
+    prefix = f"{artifact_id_of(TOP_TERMS, target)}-"
+    shown = []
+    for key, artifact in links.artifacts.items():
+        if key.startswith(prefix):
+            shown.append(f"<p>{page.escaped_text(artifact.caption)} "
+                         f"{report.citation_chips([artifact.id], links)}</p>")
+            shown.append(_table_html(artifact))
+    if shown and TOP_TERMS_ENTRY in links.guide_titles:
+        shown.append(f"<p>{_guide_links((TOP_TERMS_ENTRY,), links)}</p>")
+    return "\n".join(shown)

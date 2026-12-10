@@ -128,6 +128,44 @@ def test_a_category_column_that_copies_the_target_is_too_good(
                        "late_word").problem == leakage.TOO_GOOD
 
 
+
+def noted(columns: dict[str, pd.Series]) -> tuple[dict[str, pd.Series], list[str]]:
+    """`columns` with two free-text notes, each value its own (an order number in it): a
+    `late_note` written after the outcome ("refund issued" on each late order), with a rare
+    word on 10 late rows, and a `plain_note` whose words have nothing to do with lateness.
+    Return them with the notes' raw values."""
+    late = columns["late"].to_numpy().astype(bool)
+    rows = len(late)
+    rng = np.random.default_rng(3)
+    late_note = np.where(late, "refund issued after the delivery of order",
+                         "customer asked about the delivery window of order").astype(object)
+    rare = np.flatnonzero(late)[:10]
+    late_note[rare] = "refund issued to zanzibar after the delivery of order"
+    late_note = [f"{note} {row}" for row, note in enumerate(late_note)]
+    plain = np.array(["parcel left at the door", "box handed to the customer",
+                      "driver rang the bell twice"])[rng.integers(0, 3, rows)]
+    plain_note = [f"{note} for order {row}" for row, note in enumerate(plain)]
+    with_notes = dict(columns)
+    with_notes["late_note"] = pd.Series(pd.Categorical(late_note))
+    with_notes["plain_note"] = pd.Series(pd.Categorical(plain_note))
+    return with_notes, [*late_note, *plain_note]
+
+
+TEXT_TYPES = TYPES | {"late_note": "free text", "plain_note": "free text"}
+
+
+def test_a_too_good_text_predictor_is_named_with_its_terms_and_no_raw_value(
+        columns: dict[str, pd.Series]) -> None:
+    with_notes, raw = noted(columns)
+    findings = found(with_notes, "late", ["late_note", "plain_note", "staff"], TEXT_TYPES)
+    finding = the_finding(findings, "late_note")
+    assert finding.problem == leakage.TOO_GOOD
+    assert "refund" in finding.sentence and "issued" in finding.sentence
+    # A term in fewer than 20 rows is never shown, and no raw value is.
+    assert "zanzibar" not in finding.sentence
+    assert not any(value in finding.sentence for value in raw)
+    assert [item.column for item in findings] == ["late_note"]
+
 def test_a_predictor_that_helps_honestly_is_left_in(columns: dict[str, pd.Series]) -> None:
     # staff and region each predict revenue a little; noise not at all.
     assert found(columns, "revenue", ["staff", "region", "noise"]) == []

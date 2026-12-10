@@ -408,6 +408,31 @@ def test_the_types_form_lists_each_columns_catalog_features(finished: Finished) 
                 assert labels[feature.default] in listed, (row["column"], feature.default)
 
 
+
+def commented_orders(rows: int = 2_190) -> pd.DataFrame:
+    """`small_orders` with `comment`, free text: a few words, most of them spaced, and an
+    order number, so nearly every value is its own."""
+    raw = small_orders(rows)
+    rng = np.random.default_rng(11)
+    words = np.array(["parcel arrived damaged", "driver left it at the door",
+                      "customer asked to change the delivery window", "box was fine"])
+    raw["comment"] = [f"{words[index]} for order {row}"
+                      for row, index in enumerate(rng.integers(0, len(words), rows))]
+    return raw
+
+
+def test_the_types_form_lists_a_free_text_columns_text_features(tmp_path: Path) -> None:
+    run = new_prepare_run(tmp_path, {"orders.csv": commented_orders()})
+    printed_by(run.go)
+    path = run._folder / "packet" / "table" / "types-form.csv"
+    form = {row["column"]: row for row in csv.DictReader(io.StringIO(
+        path.read_text(encoding="utf-8")))}
+    comment = form["comment"]
+    assert comment["proposed_type"] == "free text"
+    listed = comment["will get"].split("; ")
+    assert listed == ["characters (on)", "words (on)", "empty or missing (on)",
+                      "bag of words (proposed by a check)", "TF-IDF (when named)"]
+
 # --- Nothing reads a Target before the Split; re-running redoes only what changed -------------
 
 

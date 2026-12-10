@@ -12,6 +12,7 @@ import pytest
 
 import scaling
 from eda_helper import features
+from eda_helper.text_features import BagOfWords
 from eda_helper.refusals import Refused
 from eda_helper.steps_prepare import WAS_MISSING_SHARE
 
@@ -33,6 +34,11 @@ from eda_helper.steps_prepare import WAS_MISSING_SHARE
         "missing indicator": "on", "clipping": "proposed", "quantile bins": "proposed",
         "splines": "proposed",
     }),
+    # Free text is read only through these: its raw value never enters a model.
+    ("free text", {
+        "characters": "on", "words": "on", "empty or missing": "on",
+        "bag of words": "proposed", "TF-IDF": "named",
+    }),
 ])
 def test_catalog_tells_a_run_what_each_type_gets(
         column_type: str, expected: dict[str, str]) -> None:
@@ -40,6 +46,15 @@ def test_catalog_tells_a_run_what_each_type_gets(
     assert len({entry.name for entry in entries}) == len(entries)
     assert {entry.name: entry.default for entry in entries} == expected
     assert all(entry.leakage_rule and entry.guide_entry for entry in entries)
+
+
+def test_each_text_feature_names_a_guide_entry_the_guide_holds() -> None:
+    guide = Path(__file__).resolve().parents[2] / "docs" / "guide"
+    text = {entry.name: entry for entry in features.FEATURE_CATALOG
+            if "free text" in entry.column_types}
+    assert {"characters", "words", "empty or missing", "bag of words", "TF-IDF"} <= set(text)
+    for entry in text.values():
+        assert (guide / f"{entry.guide_entry}.md").is_file(), (entry.name, entry.guide_entry)
 
 
 def test_date_parts_keep_iso_weeks_and_only_timestamps_get_an_hour() -> None:
@@ -299,6 +314,26 @@ def test_spline_replay_matches_across_batches_and_outside_training_bounds() -> N
         np.testing.assert_array_equal(batched, basis)
 
 
+_BAG = BagOfWords(terms=("refund", "late"), pairs=False, stop_words=(), sample_rows=4)
+
+
+def _notes(rows: int) -> pd.Series:
+    """Synthetic notes that hold each of `_BAG`'s terms on some rows."""
+    return pd.Series(np.resize(np.array(["refund issued", "late again", "fine", None],
+                                         dtype=object), rows))
+
+
+def test_term_cross_products_match_across_batches() -> None:
+    text = _notes(9)
+    rows = np.array([0, 1, 2, 3, 5, 8])
+    values = np.arange(9, dtype=np.float64)
+    whole = features.term_cross_products_of(_BAG, text, rows, values)
+    assert whole[0, 0] == len(rows)
+    for batch_rows in (1, 2, 4):
+        np.testing.assert_array_equal(
+            features.term_cross_products_of(_BAG, text, rows, values, batch_rows=batch_rows),
+            whole)
+
 @pytest.mark.parametrize(("outliers", "expected"), [(1, set()), (2, {"clipping"})])
 def test_clipping_is_proposed_above_one_percent_training_outliers(
         outliers: int, expected: set[str]) -> None:
@@ -421,3 +456,4 @@ def test_spline_replay_bounds_working_memory_as_rows_double() -> None:
         print(f"Spline replay at {rows:,} rows: {basis.nbytes:,} output bytes, "
               f"{working_peak:,} traced working bytes")
     assert working_peaks[1] <= scaling.FLAT_PEAK_GROWTH * working_peaks[0]
+
