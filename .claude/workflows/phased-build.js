@@ -14,7 +14,9 @@ export const meta = {
 
 // args: { tip, python, scratch, workers, build: '.scratch/eda-helper-v0.2-build',
 //         decisions: '.scratch/eda-helper-v0.2/issues', tag: '0.2-build',
-//         tickets: [{ n, file, worktree, full, userFacing }], checkpoints }
+//         tickets: [{ n, file, worktree, full, userFacing, from }], checkpoints }
+// from: the phase a ticket resumes at ('implement', 'nearby', 'review', 'reader' or 'finish'),
+// when a stopped build's earlier phases are already in its worktree; omitted, it starts at 'tests'.
 // checkpoints: true where the build map runs the repo-wide suites only at its checkpoints, so a
 // ticket finishes on the tests near its change instead of the whole plain suite.
 const { tip, python, scratch, workers, build, decisions, tag, checkpoints } = args
@@ -33,6 +35,11 @@ Keep your context small, since every call re-sends all you've read:
   \`grep -n -A12 "^____\\|^E " ... | head -80\`);
 - make a repeated mechanical edit with one script, not one Edit per site;
 - run long commands in the foreground with a timeout; never poll background output.
+
+Run tests sparingly: a pytest call whose tests use an explore walk fixture costs many minutes.
+While you work, run only the tests in question by node id (\`file::test\`) or \`-k\`, never a
+whole test file, and never \`--full\`; make a batch of edits, then run once. The workflow runs
+the files near the change itself, once, after this phase.
 
 Change only the ticket's \`## Files\`, plus these routine edits outside them, each noted in one
 line under the ticket's \`## Comments\`: updating a caller, in any file, to a signature or return
@@ -92,21 +99,44 @@ const nearbyTests = (t) =>
 // unless the map runs it only at checkpoints), 'slow' (--full over the nearby files, at
 // the end, for a ticket that changes memory, run time, Report size or a whole Workflow's run).
 // The whole --full suite runs once on dev after merges, not per ticket.
+// 'failed' reruns only the tests the last run failed, by node id, after a fix round; 'slow' runs
+// only the slow tests near the change (--slow-only), since its plain tests have just passed.
 const suiteCommand = (t, scope) => {
   const pytest = `"${python}" -m pytest -n ${workers} -q -p no:cacheprovider -rfE`
   if (scope === 'whole') return pytest
+  if (scope === 'failed') return `${pytest} $(cat "${scratch}/t${t.n}/failed.txt")`
   const files = `$(cat "${scratch}/t${t.n}/nearby.txt")`
-  return `${nearbyTests(t)} && ${pytest}${scope === 'slow' ? ' --full' : ''} ${files}${scope === 'nearby' ? ' tests/repo' : ''}`
+  return `${nearbyTests(t)} && ${pytest}${scope === 'slow' ? ' --full --slow-only' : ''} ${files}${scope === 'nearby' ? ' tests/repo' : ''}`
+}
+
+// A fingerprint of the ticket's code and tests (the change, leaving out the ticket's own notes),
+// so a run is skipped when nothing it tests has changed since it last passed.
+const fingerprint = (t) =>
+  `git -C "${t.worktree}" diff ${tip} -- . ':!.scratch' | sha1sum | cut -c1-40`
+
+// The shell line a suite phase runs: skips a scope whose last green run saw this same code,
+// and records the code's fingerprint on each green run.
+const runCommand = (t, scope) => {
+  const dir = `${scratch}/t${t.n}`
+  const green = `${dir}/green-${scope}.txt`
+  const run = `${suiteCommand(t, scope)} > "${dir}/suite.txt" 2>&1; code=$?; echo "exit $code" >> "${dir}/suite.txt"; ` +
+    `[ $code = 0 ] && ${fingerprint(t)} > "${green}"`
+  return `cd "${t.worktree}" && mkdir -p "${dir}" && ` +
+    `if [ -f "${green}" ] && [ "$(${fingerprint(t)})" = "$(cat "${green}")" ]; then ` +
+    `echo "unchanged since this scope last passed: skipped" > "${dir}/suite.txt"; echo "exit 0" >> "${dir}/suite.txt"; ` +
+    `else ${run}; fi; true`
 }
 
 async function runSuite(t, scope) {
   return agent(`${RULES(t)}
 
 This phase only runs tests and reports; change nothing. Run, with a 40-minute timeout:
-\`cd "${t.worktree}" && mkdir -p "${scratch}/t${t.n}" && ${suiteCommand(t, scope)} > "${scratch}/t${t.n}/suite.txt" 2>&1; echo "exit $?" >> "${scratch}/t${t.n}/suite.txt"\`
-The last line holds pytest's exit code: 0 is a pass, whatever else the output shows or lacks.
+\`${runCommand(t, scope)}\`
+The last line holds pytest's exit code: 0 is a pass, whatever else the output shows or lacks
+(a run skipped because nothing it tests changed since it passed says so, and exits 0).
 On a fail, list the FAILED and ERROR lines (\`grep -E "^(FAILED|ERROR)"\`) and read each one's
-assertion. Report every failing test.`,
+assertion. Report every failing test, and write their node ids, one per line, to
+\`${scratch}/t${t.n}/failed.txt\`.`,
     { label: `${scope} ${t.n}`, phase: 'Suite', schema: SUITE, effort: 'low', agentType: 'builder' })
 }
 
@@ -121,9 +151,13 @@ const words = (text) => (text ?? '').split(/\s+/).filter(Boolean).length
 const MAX_FIX_ROUNDS = 3
 const blocked = {}
 
+// Runs the scope once; after each fix round only the tests that failed rerun. The finish's run
+// of the tests near the change then catches anything a fix broke elsewhere.
 async function suiteUntilGreen(t, scope) {
+  let first = true
   for (;;) {
-    const result = await runSuite(t, scope)
+    const result = await runSuite(t, first ? scope : 'failed')
+    first = false
     if (!result || result.passed || blocked[t.n] || statsOf(t).fixRounds >= MAX_FIX_ROUNDS) return result
     statsOf(t).fixRounds += 1
     const round = statsOf(t).fixRounds
@@ -132,7 +166,7 @@ async function suiteUntilGreen(t, scope) {
 
 This phase fixes the failing tests below, nothing else. Find each failure's cause in the
 ticket's change (\`git diff ${tip}\`) and fix the code, or the test where the ticket's new
-behaviour makes the old expectation wrong. Rerun only those test files until they pass.
+behaviour makes the old expectation wrong. Rerun only those tests, by node id, until they pass.
 Never weaken a test the tests phase wrote (its diff: \`${scratch}/t${t.n}/tests-phase.diff\`) to
 make it pass: no loosened assertion, deleted test or case, or wider tolerance. If such a test is
 right, fix the code; if it is truly wrong, say why in one line under the ticket's Comments.
@@ -147,10 +181,13 @@ ${result.failures.map(f => `- ${f.test}: ${f.error}`).join('\n')}`,
   }
 }
 
+const PHASES = ['tests', 'implement', 'nearby', 'review', 'reader', 'finish']
+const runs = (t, phase) => PHASES.indexOf(t.from ?? 'tests') <= PHASES.indexOf(phase)
+
 const results = await pipeline(
   args.tickets,
 
-  t => agent(`${RULES(t)}
+  t => !runs(t, 'tests') ? { summary: "written earlier: see the ticket's Comments" } : agent(`${RULES(t)}
 
 PHASE: TESTS. Read the ticket, the build map's Notes it needs
 (\`${build}/map.md\`), and the \`## Answer\` and \`## Comments\` of each
@@ -162,17 +199,19 @@ the tests and the seam they test. Write no implementation. Last, save the tests'
 phases: \`git diff ${tip} > "${scratch}/t${t.n}/tests-phase.diff"\`.`,
     { label: `tests ${t.n}`, phase: 'Tests', schema: NOTE, agentType: 'builder' }),
 
-  (tests, t) => agent(`${RULES(t)}
+  (tests, t) => !runs(t, 'implement') ? tests : agent(`${RULES(t)}
 
 PHASE: IMPLEMENT. The tests phase wrote failing tests (its note: ${tests?.summary ?? 'see Comments'}).
 Implement the ticket so they pass, following \`docs/agents/standards.md\` (read only the sections
-you need). Rerun only the test files your change touches until they pass. Add one line to the
+you need). Rerun only the tests the tests phase wrote (their node ids, from
+\`${scratch}/t${t.n}/tests-phase.diff\`) until they pass. Add one line to the
 ticket's Comments on what you built and any choice the ticket left open.`,
     { label: `implement ${t.n}`, phase: 'Implement', schema: NOTE, agentType: 'builder' }),
 
-  async (_, t) => ({ nearby: await suiteUntilGreen(t, 'nearby') }),
+  async (_, t) => ({ nearby: runs(t, 'nearby') ? await suiteUntilGreen(t, 'nearby') : null }),
 
   async (suites, t) => {
+    if (!runs(t, 'review')) return { suites }
     const diff = `\`git -C "${t.worktree}" diff ${tip}\` (the ticket's whole change; new files show via git add -N)`
     const [standards, spec] = await parallel([
       () => agent(`Review the change ${diff} against this repo's standards:
@@ -191,7 +230,7 @@ versions. Under 400 words.`,
     const fixed = await agent(`${RULES(t)}
 
 PHASE: REVIEW FIXES. Two reviewers read the ticket's change. Fix each finding that holds; answer
-each you decline, in one line under the ticket's Comments with why. Rerun the test files you touch.
+each you decline, in one line under the ticket's Comments with why. Rerun only the tests you touch, by node id.
 
 ## Standards
 ${standards ?? '(no report)'}
@@ -204,7 +243,7 @@ ${spec ?? '(no report)'}`, { label: `review fixes ${t.n}`, phase: 'Review', sche
   },
 
   async (prior, t) => {
-    if (!t.userFacing) return prior
+    if (!t.userFacing || !runs(t, 'reader')) return prior
     const report = await agent(`Read what a user sees that build ticket ${t.n} (\`${t.worktree}/${t.file}\`)
 changes, in the worktree \`${t.worktree}\`: the diff is \`git -C "${t.worktree}" diff ${tip}\`.
 Read the changed docstrings, printouts, refusals, Report sentences and guide or Copilot text as
@@ -216,7 +255,7 @@ your agent definition describes, and report every place you had to stop and stud
 PHASE: WORDING. Save the beginner reader's report below verbatim as
 \`${build}/reports/${t.n}-beginner-reader.md\` and link it from the ticket.
 Fix its small wording stops yourself. A fix that would change what a sentence claims you leave
-undone and list in outsideFiles as "for the user: ...". Rerun the test files you touch.
+undone and list in outsideFiles as "for the user: ...". Rerun only the tests you touch, by node id.
 
 ${report ?? '(no report)'}`, { label: `wording ${t.n}`, phase: 'Reader', schema: NOTE, agentType: 'builder' })
     return { ...prior, reader: fixed }
