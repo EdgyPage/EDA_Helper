@@ -17,8 +17,8 @@ from .records import ArtifactData, Claim
 from .report_explore_shared import (
     VALIDATION_PART, _View, _figure_drawn_from, _guide_links, _number_of, _table_html,
 )
-from .segments import (FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS, UNUSUAL_SEGMENT, found_note_of,
-                       reading_lines_of)
+from .segments import (BEST_MODELS_PREFIX, FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS,
+                       UNUSUAL_SEGMENT, found_note_of, reading_lines_of)
 from .steps_explore import MODELS_PROFILE, SEGMENTS_PROFILE
 from .steps_explore_segments import INTERACTION_SEGMENTS, TIME_TO_EVENT_SEGMENTS
 from .text import number_text
@@ -66,7 +66,7 @@ def _segments_html(links: report.ReportLinks, profile: dict[str, object], views:
     for view in views:
         if view.label:
             shown.append(f"<h4>{page.escaped_text(view.whose)}, against the rest</h4>")
-        best = links.artifacts.get(artifact_id_of("table:best-models", target, view.label))
+        best = links.artifacts.get(artifact_id_of(BEST_MODELS_PREFIX, target, view.label))
         if best is None:
             shown.append("<p>No Segment was formed for this view.</p>")
             continue
@@ -243,7 +243,7 @@ def _leads_html(links: report.ReportLinks, profile: dict[str, object],
                          "missed by more than overall by every model. Evidence: "
                          f"{report.citation_chips([leads.id], links)}</p>")
             continue
-        best = links.artifacts[artifact_id_of("table:best-models", target, view.label)]
+        best = links.artifacts[artifact_id_of(BEST_MODELS_PREFIX, target, view.label)]
         segments = links.artifacts[artifact_id_of("table:segments", target, view.label,
                                                  _overall_best_of(best))].data
         shown += [_lead_html(row, segments, leads, links)

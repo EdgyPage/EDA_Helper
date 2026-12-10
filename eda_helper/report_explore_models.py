@@ -35,7 +35,8 @@ from .report_explore_shared import (
 )
 from .run_file import SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting
 from .run_plan import BASELINE_ROW, FITTED_MODEL_NAME
-from .segments import leaderboard_slots_of, ranking_measures_of, ranking_rule_of
+from .segments import (BEST_MODELS_PREFIX, leaderboard_slots_of, ranking_measures_of,
+                       ranking_rule_of)
 from .steps_explore import (
     MODELS_PROFILE, SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS, SEARCH_STAGES,
 )
@@ -736,7 +737,7 @@ def _chosen_models_of(links: report.ReportLinks, target: str, views: list[_View]
     written."""
     chosen = []
     for view in views:
-        best = links.artifacts.get(artifact_id_of("table:best-models", target, view.label))
+        best = links.artifacts.get(artifact_id_of(BEST_MODELS_PREFIX, target, view.label))
         if best is not None:
             chosen += [str(model) for model in best.data["best_model"]]
     return list(dict.fromkeys(chosen))

@@ -42,7 +42,7 @@ from .read import free_memory_bytes, rows_per_chunk
 from .records import CleaningScriptRecord, LineageEntry, Proposal
 from .refusals import Refused, refuse
 from .run_file import MODEL_PREDICTOR_SETS, read_run_file
-from .segments import SegmentCondition, rows_meeting
+from .segments import BEST_MODELS_PREFIX, SegmentCondition, rows_meeting
 from .steps_explore import MODELS_PROFILE, NOT_COMPARED_ROWS, PROFILE
 from .steps_explore_models import (
     _curve_rows_again_of, _level_labels_of, _model_rows_again_of,
@@ -408,10 +408,6 @@ def _trained_rows_of(run_folder: Path, card: dict[str, object]) -> ModelRows:
 
 
 # --- The paired difference between two runs --------------------------------------------------
-
-
-# The best models table of each Target, and of each class of a Target of classes.
-BEST_MODELS_PREFIX = "table:best-models"
 
 
 def paired_targets_of(run_folder: Path, earlier_folder: Path,
