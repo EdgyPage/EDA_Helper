@@ -1,22 +1,31 @@
 """The explore walks the explore tests read, and the helpers that walk them.
 
 A walk is a run of a Study taken from its first `go` to its Report as a person takes it: `go`,
-then `accept_all` or `decide`, then `go` again. The example Study's explore walks
-(`walked_example`: at its full size and suite, or at a tenth of its orders fitting
-SMALL_SUITE) and its prepare walk (`prepared_example`) are each walked once per test session
-and copied into each fixture that reads them (`walked_runs`), for test_steps_explore's and
-test_report_explore's files alike: the steps' tests read the stub Report's step results
-(`explored_example`), the Report's tests the real Report the runner writes from the same run's
-Checkpoints (`written_example`). The suite's bootstraps draw RESAMPLES resamples in every walk
-rather than 2,000; the steps are the real ones.
+then `accept_all` or `decide`, then `go` again. Each walk a module-scoped fixture reads is made
+once for the code that makes it and kept on disk between test sessions (`walked_runs`, keyed on
+the Toolbox and this module, the SOURCES), and copied into each fixture that reads it: the
+example Study's prepare walk (`prepared_example`) and explore walks (`walked_example`: at its
+full size and suite, or at a tenth of its orders fitting SMALL_SUITE), that run narrowed by
+suite.only (`narrowed_written`) or at the confidence level 0.99 (`written_at_99`), and the
+planted Markov blankets' (`planted_blanket_walked`); and the models step run again with more of
+the example's values missing (`planted_models_of`, `report_fills_models`), kept as its
+Checkpoint keeps it (`kept_result`). test_steps_explore's and test_report_explore's files read
+the same explore walks: the steps' tests the stub Report's step results (`explored_example`),
+the Report's tests the real Report the runner writes from the same run's Checkpoints
+(`written_example`). Every walk's code is here, so a change to it makes the walks again.
+
+The suite's bootstraps draw RESAMPLES resamples in every walk rather than 2,000; the steps are
+the real ones.
 """
 
 from __future__ import annotations
 
 import contextlib
+import copy
 import dataclasses
 import io
 import json
+import warnings
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -31,6 +40,7 @@ from eda_helper import (clean_dataset, intervals, report, report_explore, report
                         steps_explore_dataset, steps_explore_model_rows, steps_explore_models,
                         steps_explore_segments, suite_models, workflows)
 from eda_helper import example as example_data
+from eda_helper.checkpoints import saved_result, write_checkpoint
 from eda_helper.records import StepInputs, StepResult
 from eda_helper.run import Run
 
@@ -38,6 +48,10 @@ import walked_runs
 from test_run_plan import prepare_run_file
 
 
+# The test modules whose code makes the walks kept between sessions (`walked_runs`): this one;
+# the planted Markov blankets' also take test_run_plan's prepare Run file.
+SOURCES = (Path(__file__),)
+BLANKET_SOURCES = (*SOURCES, Path(__file__).with_name("test_run_plan.py"))
 # The bootstraps' resamples in every walk: enough for an interval, few enough to run fast.
 RESAMPLES = 20
 
@@ -196,14 +210,16 @@ def prepared_study(folder: Path, raw: dict[str, pd.DataFrame] | None = None,
 
 
 def prepared_example(factory: pytest.TempPathFactory, folder: Path) -> Path:
-    """`prepared_study(folder)` for the example Study, its prepare run walked once per test
-    session (`walked_runs`) and copied into `folder`."""
-    return walked_runs.copied_build(factory, "prepared-example", prepared_study, folder)
+    """`prepared_study(folder)` for the example Study, its prepare run walked once for the
+    code that makes it (`walked_runs`) and copied into `folder`."""
+    return walked_runs.copied_build(factory, "prepared-example", prepared_study, folder,
+                                    sources=SOURCES)
 
 
 def prepared_small_example(factory: pytest.TempPathFactory, folder: Path) -> Path:
     """`prepared_example`, of an example Study whose sites take a tenth of the orders (about
-    5,000): the same columns, problems and Split, prepared once per test session."""
+    5,000): the same columns, problems and Split, prepared once for the code
+    that makes it."""
 
     def prepared_small(tree: Path) -> Path:
         with pytest.MonkeyPatch.context() as patch:
@@ -212,7 +228,8 @@ def prepared_small_example(factory: pytest.TempPathFactory, folder: Path) -> Pat
                            example_data.QUIET_DAY_ORDERS.items()})
             return prepared_study(tree)
 
-    return walked_runs.copied_build(factory, "prepared-small-example", prepared_small, folder)
+    return walked_runs.copied_build(factory, "prepared-small-example", prepared_small, folder,
+                                    sources=SOURCES)
 
 
 def opened_run(folder: Path, slug: str) -> Run:
@@ -292,8 +309,8 @@ WALK_RECORD = "walk.json"
 def walked_example(factory: pytest.TempPathFactory, into: Path, *,
                    small: bool = False) -> Path:
     """The example's explore run `explored_to_the_end` walks, at its full size and suite, or,
-    where `small`, of `prepared_small_example` fitting SMALL_SUITE: walked once per test
-    session (`walked_runs`) and copied into `into`, its Study at `into / "study"`, its
+    where `small`, of `prepared_small_example` fitting SMALL_SUITE: walked once for the code
+    that makes it (`walked_runs`) and copied into `into`, its Study at `into / "study"`, its
     WALK_RECORD beside it. It holds the stub Report: each fixture writes its own Report from
     the run's Checkpoints (`report_rebuilt`). Return the run's folder."""
 
@@ -310,7 +327,7 @@ def walked_example(factory: pytest.TempPathFactory, into: Path, *,
         (tree / WALK_RECORD).write_text(json.dumps(record), encoding="utf-8")
 
     name = "explored-small-example" if small else "explored-example"
-    walked_runs.copied_build(factory, name, walk, into)
+    walked_runs.copied_build(factory, name, walk, into, sources=SOURCES)
     record = json.loads((into / WALK_RECORD).read_text(encoding="utf-8"))
     return into / record["run_folder"]
 
@@ -545,16 +562,140 @@ def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
 
 def written_example(factory: pytest.TempPathFactory, into: Path, *,
                     small: bool = False) -> Written:
-    """The explore run `walked_example` walks once per test session for the steps' and
-    the Report's tests, copied into `into`, and the Report the runner writes from its
-    Checkpoints."""
-    run_folder = walked_example(factory, into, small=small)
+    """The explore run `walked_example` walks once for the steps' and the Report's tests,
+    copied into `into`, and the Report the runner writes from its Checkpoints."""
+    return report_written(walked_example(factory, into, small=small))
+
+
+def report_written(run_folder: Path) -> Written:
+    """The explore run in `run_folder`, done before, and the Report the runner writes again
+    from its Checkpoints."""
     kept: list[StepInputs] = []
     with inputs_kept(kept):
         report_rebuilt(run_folder)
     report_file = run_folder / "report.html"
     return Written(report_file=report_file, text=report_file.read_text(encoding="utf-8"),
                    inputs=kept[-1])
+
+
+def run_folder_in(folder: Path) -> Path:
+    """The one explore run's folder of the Study in `folder`."""
+    (run_folder,) = folder.glob("run-explore-*")
+    return run_folder
+
+
+def narrowed_written(factory: pytest.TempPathFactory) -> Written:
+    """The example's full explore run (`written_example`), copied and run again narrowed to
+    the models NARROWED names, and its Report: walked once for the code that makes it."""
+
+    def walk(tree: Path) -> None:
+        written_example(factory, tree)
+        run = opened_run(tree / "study", "first-look-explore")
+        edit_run_file(run._folder, lambda content: narrowed_run_file(content, NARROWED))
+        # The rerun reaches the Confirmation part again, which warns that it was opened twice.
+        with fewer_resamples(), warnings.catch_warnings():
+            warnings.filterwarnings("ignore", "The Confirmation part has now been opened",
+                                    UserWarning)
+            go_to_the_end_keeping_the_list(run)
+
+    into = factory.mktemp("narrowed")
+    walked_runs.copied_build(factory, "narrowed-example", walk, into, sources=SOURCES)
+    return report_written(run_folder_in(into / "study"))
+
+
+def written_at_99(factory: pytest.TempPathFactory) -> Written:
+    """The example's explore run at the confidence level 0.99, its bootstraps drawn
+    RESAMPLES times, and its Report: walked once for the code that makes it."""
+
+    def walk(tree: Path) -> None:
+        folder = prepared_example(factory, tree / "study")
+        slug = "first-look-explore"
+        first = new_explore_run(folder, TARGETS, slug=slug, hypotheses=[HYPOTHESIS],
+                                grouping=["site"], suite_add=SUITE_ADD, units=UNITS)
+
+        def set_the_level(content: dict[str, object]) -> None:
+            content["objective"]["confidence"] = 0.99
+
+        edit_run_file(first._folder, set_the_level)
+        with fewer_resamples(), more_resamples_as_few():
+            go_to_the_end(opened_run(folder, slug), decide_warned)
+
+    into = factory.mktemp("example-99")
+    walked_runs.copied_build(factory, "explored-example-99", walk, into, sources=SOURCES)
+    with more_resamples_as_few():
+        return report_written(run_folder_in(into / "study"))
+
+
+@contextlib.contextmanager
+def more_resamples_as_few() -> Iterator[None]:
+    """The bootstraps at a level past 97.5% drawn RESAMPLES times too, for as long as the
+    block runs."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(intervals, "MORE_RESAMPLES", RESAMPLES)
+        yield
+
+
+def kept_result(factory: pytest.TempPathFactory, name: str,
+                result_of: Callable[[], StepResult]) -> StepResult:
+    """`result_of()`, a step's result, made once for the code that makes it (`walked_runs`)
+    and kept as the step's Checkpoint keeps it: all but its study items and sizes."""
+
+    def build(tree: Path) -> None:
+        write_checkpoint(tree, name, name, result_of())
+
+    into = factory.mktemp(name)
+    walked_runs.copied_build(factory, name, build, into, sources=SOURCES)
+    result = saved_result(into, name, name)
+    assert result is not None, name
+    return result
+
+
+def planted_models_of(factory: pytest.TempPathFactory, explored_full: Explored, *,
+                      filled: bool = False) -> StepResult:
+    """`order_value_models_planted` of the full example's explore run (`explored_full`), the
+    fill it proposes accepted where `filled`: made once for the code that makes it."""
+
+    def accept_the_fill(content: dict[str, object]) -> None:
+        content["decisions"]["fill:order_value"] = dict(ACCEPTED)
+
+    return kept_result(factory, "filled-models" if filled else "planted-models",
+                       lambda: order_value_models_planted(
+                           explored_full, accept_the_fill if filled else None))
+
+
+def report_fills_models(factory: pytest.TempPathFactory, example_full: Written) -> StepResult:
+    """The models step of the full example's explore run (`example_full`, its Report's
+    inputs) run again with PLANTED_MISSING planted and the Run file's columns.fills filling
+    distance_km with its median: made once for the code that makes it."""
+
+    def models() -> StepResult:
+        content = read_content(example_full.report_file.parent)
+        content["columns"]["fills"] = {"distance_km": "median"}
+        planted = copy.deepcopy(example_full.inputs)
+        return models_with_planted_missing(dataclasses.replace(planted, run_file=content))
+
+    return kept_result(factory, "report-fills-models", models)
+
+
+def planted_blanket_walked(factory: pytest.TempPathFactory) -> Run:
+    """The planted Markov blankets' explore run (`planted_blanket_run`) gone to its end,
+    rejecting each warned Proposal: walked once for the code that makes it."""
+
+    def keep_columns(run: Run) -> None:
+        content = read_content(run._folder)
+        for proposal in content["proposals"]:
+            if proposal["warn"] and proposal["id"] not in content["decisions"]:
+                run.decide(proposal["id"], "reject", reason="Checked the recording time.")
+
+    def walk(tree: Path) -> None:
+        run = planted_blanket_run(tree / "study")
+        with fewer_resamples():
+            go_to_the_end(run, keep_columns)
+
+    into = factory.mktemp("blanket")
+    walked_runs.copied_build(factory, "planted-blanket", walk, into, sources=BLANKET_SOURCES)
+    run_folder = run_folder_in(into / "study")
+    return opened_run(run_folder.parent, run_folder.name)
 
 
 def go_to_the_end_keeping_the_list(run: eh.run.Run) -> None:

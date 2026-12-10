@@ -25,10 +25,9 @@ from eda_helper.records import (
     StepResult,
 )
 
-from explore_walks import (ACCEPTED, decide_warned, edit_run_file, Explored, explored_example,
-                           fewer_resamples, go_to_the_end, new_explore_run,
-                           order_value_models_planted, read_content, stub_report_in_place,
-                           TARGETS)
+from explore_walks import (decide_warned, edit_run_file, Explored, explored_example,
+                           fewer_resamples, go_to_the_end, new_explore_run, planted_models_of,
+                           read_content, stub_report_in_place, TARGETS)
 from test_steps_explore import (leaderboard, leaderboard_size, LEADERBOARD_VIEWS,
                                 model_cards_in)
 
@@ -146,17 +145,15 @@ def test_explore_forms_segments_when_the_only_predictor_is_a_period_column(
 
 
 @pytest.fixture(scope="module")
-def planted_models(explored_full: Explored) -> StepResult:
-    return order_value_models_planted(explored_full)
+def planted_models(explored_full: Explored,
+                   tmp_path_factory: pytest.TempPathFactory) -> StepResult:
+    return planted_models_of(tmp_path_factory, explored_full)
 
 
 @pytest.fixture(scope="module")
-def filled_models(explored_full: Explored) -> StepResult:
-
-    def accept_the_fill(content: dict[str, object]) -> None:
-        content["decisions"]["fill:order_value"] = dict(ACCEPTED)
-
-    return order_value_models_planted(explored_full, accept_the_fill)
+def filled_models(explored_full: Explored,
+                  tmp_path_factory: pytest.TempPathFactory) -> StepResult:
+    return planted_models_of(tmp_path_factory, explored_full, filled=True)
 
 
 def fill_proposals(result: StepResult) -> list[Proposal]:

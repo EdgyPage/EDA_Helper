@@ -6,18 +6,12 @@ from __future__ import annotations
 
 import html
 import re
-import shutil
-import warnings
 
 import pytest
 
 import report_checks
-import eda_helper as eh
 from eda_helper import (suite_models, wording)
-from eda_helper.records import (StepInputs)
-from explore_walks import (edit_run_file, fewer_resamples, go_to_the_end_keeping_the_list,
-                           inputs_kept, NARROWED, narrowed_run_file, printed_by, TARGETS,
-                           Written, written_example)
+from explore_walks import (NARROWED, narrowed_written, TARGETS, Written, written_example)
 from test_report_explore import (artifact_of, part_of, section_of, shown)
 
 
@@ -32,24 +26,10 @@ def example_full(tmp_path_factory: pytest.TempPathFactory) -> Written:
 
 
 @pytest.fixture(scope="module")
-def narrowed(example_full: Written, tmp_path_factory: pytest.TempPathFactory) -> Written:
+def narrowed(tmp_path_factory: pytest.TempPathFactory) -> Written:
     """The example's explore run, copied and run again narrowed to the models NARROWED
     names."""
-    folder = tmp_path_factory.mktemp("narrowed") / "study"
-    shutil.copytree(example_full.report_file.parent.parent, folder)
-    opened = []
-    printed_by(lambda: opened.append(eh.open_study(folder).open_run("first-look-explore")))
-    run = opened[0]
-    edit_run_file(run._folder, lambda content: narrowed_run_file(content, NARROWED))
-    kept: list[StepInputs] = []
-    # The rerun reaches the Confirmation part again, which warns that it was opened twice.
-    with inputs_kept(kept), fewer_resamples(), warnings.catch_warnings():
-        warnings.filterwarnings("ignore", "The Confirmation part has now been opened",
-                                UserWarning)
-        go_to_the_end_keeping_the_list(run)
-    report_file = run._folder / "report.html"
-    return Written(report_file=report_file, text=report_file.read_text(encoding="utf-8"),
-                   inputs=kept[-1])
+    return narrowed_written(tmp_path_factory)
 
 
 def fitted_in(written: Written) -> list[str]:

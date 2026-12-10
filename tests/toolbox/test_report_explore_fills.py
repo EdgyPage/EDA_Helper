@@ -16,7 +16,7 @@ import report_checks
 from eda_helper import (report, report_explore, report_explore_models, text, wording)
 from eda_helper.artifacts import artifact_id_of, write_artifact
 from eda_helper.paths import PACKET_FOLDER
-from explore_walks import (models_with_planted_missing, read_content, Written, written_example)
+from explore_walks import (report_fills_models, Written, written_example)
 from test_report_explore import (artifact_of, part_of, section_of, shown)
 
 
@@ -35,18 +35,15 @@ def example_full(tmp_path_factory: pytest.TempPathFactory) -> Written:
 
 
 @pytest.fixture(scope="module")
-def with_fills(example_full: Written) -> Written:
+def with_fills(example_full: Written, tmp_path_factory: pytest.TempPathFactory) -> Written:
     """The example's Report written again after its models step ran again with more of the
     example's values missing (`test_steps_explore.PLANTED_MISSING`) and the Run file's
     columns.fills filling distance_km with its median: order_value's models fill it, and
     late's, reading distance_km_log, would drop more than 10% of the Training part and
     propose a fill. Its own Data packet keeps the other steps' Artifacts and holds the rerun's
     model Artifacts and the graphs this Report drew."""
-    content = read_content(example_full.report_file.parent)
-    content["columns"]["fills"] = {"distance_km": "median"}
     planted = copy.deepcopy(example_full.inputs)
-    planted.earlier["models"] = models_with_planted_missing(
-        dataclasses.replace(planted, run_file=content))
+    planted.earlier["models"] = report_fills_models(tmp_path_factory, example_full)
     report_file = example_full.report_file.parent / "fills" / "with-fills.html"
     packet = report_file.parent / PACKET_FOLDER
     shutil.copytree(example_full.report_file.parent / PACKET_FOLDER, packet)

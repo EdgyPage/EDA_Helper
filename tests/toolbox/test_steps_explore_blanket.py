@@ -25,7 +25,8 @@ from eda_helper.records import (
 from eda_helper.run import Run
 
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
-                           planted_blanket_run, printed_by, read_content)
+                           planted_blanket_run, planted_blanket_walked, printed_by,
+                           read_content)
 
 
 # --- Markov blankets found from the Split ----------------------------------------------------
@@ -33,17 +34,7 @@ from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_
 
 @pytest.fixture(scope="module")
 def planted_blanket(tmp_path_factory: pytest.TempPathFactory) -> Run:
-    run = planted_blanket_run(tmp_path_factory.mktemp("blanket") / "study")
-
-    def keep_columns(run: Run) -> None:
-        content = read_content(run._folder)
-        for proposal in content["proposals"]:
-            if proposal["warn"] and proposal["id"] not in content["decisions"]:
-                run.decide(proposal["id"], "reject", reason="Checked the recording time.")
-
-    with fewer_resamples():
-        go_to_the_end(run, keep_columns)
-    return run
+    return planted_blanket_walked(tmp_path_factory)
 
 
 def test_explore_warns_and_offers_to_leave_out_a_found_child_without_refusing(
