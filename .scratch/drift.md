@@ -55,6 +55,7 @@ any item is open.
 - [x] D39 (2b3b553) | 62a0843 | change-notes | `CHANGES.md` (Unreleased) says nothing of the detectable difference in the Run plan (each Target's shift in its mean found 80% of the time, on all Validation rows and on the smallest Grouping group) or of the Segment table's `detectable_difference` and `few rows` mark on a Segment whose figure is over twice the overall one. Add a plain-words line.
 - [x] D40 (2b3b553) | 62a0843 | statistics-guide | `docs/guide/detectable-difference.md` says the figure is read from the claim's own interval and "needs nothing the Report doesn't already show", and that it is given beside "every claim the Report says was not detected"; the Run plan now reads it from Training's spread with each row independent (`run_plan._detectable_of`), and the Segment table reads it from the 90th-percentile error's interval and marks few-row Segments (`segments_detectable`). Add both readings to "When the Toolbox runs or proposes it" and the assumptions.
 - [x] D41 (2b3b553) | 3b8dec0 | statistics-guide | `docs/guide/identifier-length.md` (title, "What it is", line 10) and `docs/guide/identifier-prefix.md` (title, line 10, line 42) say length and prefix apply to identifier "or text" values; `features.py` now offers both only for identifiers (`column_types=("identifier",)`), and a free-text Predictor gets characters, words and empty-or-missing instead (`docs/guide/bag-of-words.md`). Drop the text wording.
+- [x] D42 (4744f77) | b4800bd | statistics-guide | `docs/guide/filling-missing-values.md` line 44 says "Each Predictor with a filled Training row has a missing indicator, including categories"; since b4800bd an indicator is left out where it never varies on the Training rows a model reads (and only number Predictors get one, per lines 16-18, CONTEXT.md and CHANGES.md). Say "Each number Predictor ... has a missing indicator where it varies on the Training rows a model reads" (then regenerate `eda_helper/guide.html` line ~1379).
 
 ## Reviewed commits
 
@@ -465,3 +466,5 @@ any item is open.
 - 8c6552c: clean
 - 2b3b553: clean
 - 73b0fbe: clean
+- f75f81f: clean
+- b4800bd: D42
