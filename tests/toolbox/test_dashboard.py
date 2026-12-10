@@ -1324,9 +1324,10 @@ def test_the_page_reads_each_column_type_as_the_graph_menu_does() -> None:
 # type, alone or by an `x` column of each type: the kinds it offers, in the menu's order, none
 # where no kind fits.
 PAGE_KINDS_THAT_FIT = {
-    "number": ["histogram", "qq"], "category": ["bar"], "date": [],
-    "number by number": ["binned_scatter", "hexbin"], "number by category": ["box"],
-    "number by date": ["weekly_line"], "category by number": [],
+    "number": ["histogram", "qq"], "category": ["bar", "pareto"], "date": [],
+    "number by number": ["binned_scatter", "hexbin"],
+    "number by category": ["box", "main_effects", "effects_pareto", "half_normal"],
+    "number by date": ["weekly_line"], "category by number": ["pareto"],
     "category by category": ["heatmap"], "category by date": [], "date by number": [],
     "date by category": [], "date by date": []}
 

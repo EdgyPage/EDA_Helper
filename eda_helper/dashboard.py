@@ -159,6 +159,12 @@ GRAPH_SKETCHES = {
     "qq": "M4 25L36 3 M7 24h0 M11 20h0 M15 17h0 M20 13h0 M25 10h0 M30 7h0 M34 3h0",
     "calibration": "M4 25L36 3 M4 25Q14 24 20 14T36 3",
     "effects": "M18 2V26 M8 6H24 M16 6h0 M12 14H30 M21 14h0 M5 22H17 M11 22h0",
+    "pareto": "M4 26V8H11V26 M13 26V14H20V26 M22 26V19H29V26 M31 26V23H37V26 "
+              "M7 8L16 4L25 3L34 2",
+    "main_effects": "M20 3V26 M3 20L10 10L17 14 M23 8L30 18L37 12",
+    "interaction": "M4 22L36 6 M4 8L36 20 M4 22h0 M36 6h0 M4 8h0 M36 20h0",
+    "effects_pareto": "M4 4H34V9H4Z M4 11.5H24V16.5H4Z M4 19H12V24H4Z M28 2V26",
+    "half_normal": "M4 25L28 12 M7 24h0 M11 22h0 M15 20h0 M19 18h0 M24 15h0 M30 7h0 M35 3h0",
 }
 
 
@@ -4369,8 +4375,9 @@ function menuKind(name) {
 // by an `x` column of the type `xType` (null for no `x`), as graph_menu.kinds_that_fit gives
 // them.
 function kindsThatFit(yType, xType) {
-  return GRAPH_MENU.kinds.filter(
-    kind => kind.table === null && kind.y === yType && kind.x === xType).map(kind => kind.name);
+  return GRAPH_MENU.kinds.filter(kind => kind.table === null && kind.y === yType
+    && (kind.x === xType || (xType === null && kind.x_optional === true)))
+    .map(kind => kind.name);
 }
 
 // The kinds of the Graph menu, in its order, drawn from the Data packet table `tableId`, as
@@ -4608,12 +4615,14 @@ function columnsOffer(pick, choose) {
   if (kinds.includes(pick.kind) && menuKind(pick.kind).group) {
     const groups = columns.filter(column => column.type === 'category'
       && column.name !== pick.y && column.name !== pick.x).map(column => column.name);
+    const required = menuKind(pick.kind).group_required === true;
     if (!groups.includes(pick.group)) {
-      pick.group = '';
+      pick.group = required && groups.length > 0 ? groups[0] : '';
     }
+    const none = required ? [] : [['', 'None']];
     controls.push(pickLabelled('Grouped by (a category)', pickSelect('group',
-      [['', 'None'], ...groups.map(group => [group, group])], pick.group, choose('group'))));
-    if (pick.group !== '') {
+      [...none, ...groups.map(group => [group, group])], pick.group, choose('group'))));
+    if (pick.group !== '' && !required) {
       controls.push(make('p', {className: 'help'}, [graphRequestSentence('top_and_other',
         {most: GRAPH_MENU.most_group_levels, top: GRAPH_MENU.most_group_levels - 1})]));
     }
