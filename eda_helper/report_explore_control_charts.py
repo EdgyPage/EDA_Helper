@@ -1,5 +1,7 @@
 """The weekly control charts of explore's Report (drawn), with a sentence for each week
-outside its limits; describe's Report draws its charts with them too.
+outside its limits; describe's Report draws its charts with them too. Beside each column's
+chart, its process capability where the suite asks for it: its wording, its graph against the
+spec limits, drawn from the values the step read, and its table.
 """
 
 from __future__ import annotations
@@ -9,9 +11,15 @@ import numpy as np
 from . import page, report
 from .artifacts import artifact_id_of
 from .charts_findings import CONTROL_CHART_WORDS, control_chart
+from .charts_quality import capability_chart
 from .records import ArtifactData, StepInputs
 from .report_explore_shared import (
-    DISTRIBUTIONS, _artifacts_from, _figure_drawn_from, _guide_links, _number_of,
+    DISTRIBUTIONS, _artifacts_from, _available_guide_links, _evidence, _figure_drawn_from,
+    _guide_links, _number_of, _table_html,
+)
+from .steps_explore import _analysis_columns
+from .steps_explore_control_charts import (
+    CapabilityAsked, _capabilities_asked, _capability_of, _capability_units,
 )
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
 from .wording import count_of, unusual_point_sentence
@@ -21,12 +29,20 @@ from .wording import count_of, unusual_point_sentence
 BEYOND_THE_LIMITS = "western_electric_1"
 # The Statistics guide's entries this part links.
 CONTROL_CHART_ENTRIES = ("i-mr-chart", "western-electric-rules")
+CAPABILITY_ENTRIES = ("process-capability",)
 
 
 def _control_charts_html(inputs: StepInputs, links: report.ReportLinks,
-                         target: str) -> list[str]:
+                         profile: dict[str, object]) -> list[str]:
     """Each weekly control chart, drawn from its table, and a sentence for each week beyond
-    its limits."""
+    its limits; after each, its column's capability where the suite asks for it, and then
+    each capability with no chart (with no date, none is charted)."""
+    target = str(profile["target"])
+    asked = {request.column: request
+             for request in _capabilities_asked(inputs.run_file["suite"]["add"], profile)}
+    units = None
+    if asked:
+        units = _capability_units(inputs.study_folder, profile)
     shown = []
     for table in _artifacts_from(inputs, DISTRIBUTIONS, artifact_id_of("table:control-chart",
                                                                        target)):
@@ -39,7 +55,32 @@ def _control_charts_html(inputs: StepInputs, links: report.ReportLinks,
                      f"{_guide_links(CONTROL_CHART_ENTRIES, links)}</p>")
         shown.append(_figure_drawn_from(drawn, table, links))
         shown.append(_unusual_weeks_html(chart, name))
+        if name in asked:
+            shown.append(_capability_html(asked.pop(name), inputs, links, profile, units))
+    shown += [_capability_html(request, inputs, links, profile, units)
+              for request in asked.values()]
     return shown
+
+
+def _capability_html(request: CapabilityAsked, inputs: StepInputs, links: report.ReportLinks,
+                     profile: dict[str, object], units: np.ndarray | None) -> str:
+    """A measure's capability against its spec limits, as `request` asks for it: its
+    guide link, its graph, drawn from the values the step read (the Training and Validation
+    rows, with `units` their Units), and its table, whose caption gives its wording, the
+    share outside spec first."""
+    table = links.artifacts[request.table_id]
+    date = profile["date_column"]
+    names = [request.column]
+    if date is not None:
+        names.append(date)
+    columns = _analysis_columns(inputs.study_folder, profile, names)
+    values, capability = _capability_of(request, columns, units, date, links.level)
+    chart = capability_chart(values, capability, request.column, request.graph_id,
+                             drawn_for=report.drawn_from(links, table.id))
+    guide = _available_guide_links(CAPABILITY_ENTRIES, links)
+    return "\n".join([f"<p>{guide}</p>" if guide else "",
+                      _figure_drawn_from(chart, table, links), _evidence([table.id], links),
+                      _table_html(table)])
 
 
 def _control_chart_of(table: ArtifactData) -> ControlChart:

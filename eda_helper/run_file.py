@@ -86,8 +86,13 @@ newline, so the Dashboard computes the same hash from the same content.
   Use null for the default. `fit_weights` is null for a fit without the Split's weights,
   or "stratum" to give each group defined by the Split its original share of influence
   in the fit. `interactions` keeps 10 by default, with 0 to turn them off and a memory
-  warning above 25. `coverage` is the share of future outcomes a prediction interval
-  aims to cover, 0.9 by default, with a warning outside 0.8 to 0.99.
+  warning above 25. `interaction_models`, 3 by default, is how many of the compared
+  models (the leaderboard's, less the baseline, the Bayesian network and the 90th
+  percentile's quantile regression) are also fitted with those interactions, those scoring
+  best on Validation without them first, with a warning outside 1 to 10; a number at or
+  past the count of compared models fits every one. `coverage` is the share
+  of future outcomes a prediction interval aims to cover, 0.9 by default, with a warning
+  outside 0.8 to 0.99.
 - `combinations`: new Predictors, each a `name`, an `operation` ("ratio" or "difference" of
   two columns in order, or "product" or "sum" of two or more) and its `columns`. Explore
   also accepts requests for combinations fitted on Training rows. Order the number before
@@ -344,10 +349,11 @@ def _with_later_keys(run_file: dict[str, object]) -> dict[str, object]:
                 filled[section].setdefault(key, copy.deepcopy(default))
     suite = filled.get("suite")
     if isinstance(suite, dict):
-        interactions = suite["interactions"]
-        if (isinstance(interactions, float) and interactions.is_integer()
-                and abs(interactions) <= LARGEST_WHOLE_NUMBER):
-            suite["interactions"] = int(interactions)
+        for key in ("interactions", "interaction_models"):
+            count = suite[key]
+            if (isinstance(count, float) and count.is_integer()
+                    and abs(count) <= LARGEST_WHOLE_NUMBER):
+                suite[key] = int(count)
     objective = filled.get("objective")
     if isinstance(objective, dict):
         _fill_item_defaults(objective.get("hypotheses"), LATER_KEYS["hypothesis"])
@@ -1012,6 +1018,9 @@ def _search_warnings(suite: dict[str, object]) -> list[str]:
     interactions = suite["interactions"]
     warnings = _outside_range_warnings("suite.interactions", interactions,
                                        "suite_interactions_outside")
+    warnings += _outside_range_warnings("suite.interaction_models",
+                                        suite["interaction_models"],
+                                        "suite_interactions_outside")
     warnings += _outside_range_warnings("suite.coverage", suite["coverage"],
                                         "suite_coverage_outside")
     most = RUN_FILE_RULES["interaction_memory_threshold"]
@@ -1584,9 +1593,10 @@ def _search_problems(suite: dict[str, object]) -> list[str]:
     if suite["fit_weights"] is not None:
         problems += _one_of_problems("suite.fit_weights", suite["fit_weights"],
                                     ALLOWED_VALUES["fit_weights"])
-    if not _is_whole_number(suite["interactions"]):
-        problems.append(_sentence("whole_number_type", label="suite.interactions",
-                                  value=_json_of(suite["interactions"])))
+    for key in ("interactions", "interaction_models"):
+        if not _is_whole_number(suite[key]):
+            problems.append(_sentence("whole_number_type", label=f"suite.{key}",
+                                      value=_json_of(suite[key])))
     if not _is_round_trip_number(suite["coverage"]):
         problems.append(_sentence("number", label="suite.coverage",
                                   value=_json_of(suite["coverage"])))

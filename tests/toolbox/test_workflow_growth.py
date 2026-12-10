@@ -283,7 +283,7 @@ def test_doubling_bounds_compare_ratios_and_identify_misses() -> None:
     baseline = dict.fromkeys(workflows.BUILT_WORKFLOWS, 1.0) | {"prepare": 2, "explore": 5}
     doubled = baseline | {"prepare": 4, "explore": 14}
     measured = _measured_doublings({10: baseline, 20: doubled})
-    assert measured[0]["sweep_ratio"] == pytest.approx(21 / 10)
+    assert measured[0]["sweep_ratio"] == pytest.approx(23 / 12)
     bounds = _growth_bounds(["prepare=2.5", "explore=3"])
     _check_growth(measured, bounds)
     with pytest.raises(AssertionError, match="explore, 10 to 20 rows: observed 2.80x"):

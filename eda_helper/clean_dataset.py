@@ -129,7 +129,7 @@ def write_clean_dataset(folder: Path, *, cache_folder: Path, cached_columns: lis
     _check_row_for_row(new_columns | {PART_COLUMN: part}, rows, "the Clean dataset")
     if split_units is not None:
         _check_split_units(split_units, rows)
-    part_codes = pd.Categorical(part, categories=PARTS).codes
+    part_codes = pd.Index(PARTS).get_indexer(part)
     if np.any(part_codes < 0):
         refuse("The Split's part column holds a value that is missing or isn't one of "
                f"{', '.join(PARTS)}: every row must be in one of those parts.")

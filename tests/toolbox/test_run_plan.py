@@ -909,6 +909,21 @@ def test_with_a_finished_run_the_search_plan_spends_a_planted_budget_as_operatio
     assert f"{search.FIRST_RUN_FITS} fits" not in plan.caption
 
 
+@pytest.mark.parametrize("count", [1, 4])
+def test_an_explore_plan_says_how_many_models_get_interaction_fits(
+        tmp_path: Path, count: int) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    explore = explore_run_file(targets={"revenue": ["staff", "site"]}, grouping=["site"],
+                               periods=[], clean_datasets=[CLEAN])
+    explore["suite"]["interaction_models"] = count
+    result = plan_of(tmp_path, explore)
+    said = " ".join([result.proposals[0].evidence,
+                     *(artifact.caption for artifact in result.artifacts)])
+    sentences = re.split(r"(?<=[.:])\s+", " ".join(said.split()))
+    assert any("interaction" in sentence.lower() and re.search(rf"\b{count}\b", sentence)
+               for sentence in sentences), said
+
+
 def test_a_plan_with_the_search_off_has_no_search_plan(tmp_path: Path) -> None:
     write_clean_dataset(tmp_path, orders_table(), TYPES)
     assert search_plan_of(tmp_path, search_setting="off") is None

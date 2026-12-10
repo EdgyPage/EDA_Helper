@@ -16,6 +16,18 @@ lines P8 to P11 and rules R10 to R13, keeps every id it gave, and its Terms hold
 words; each old file points to a new one; 01 teaches `run.model` and the take-away
 Dashboard, 05 the Run summary, and 07 a warning in the run's output; and their task sets
 hold the new routing, Run summary and warning tasks.
+
+For 0.4 (build ticket 30; G7), file 12 teaches an experiment run: it names the `experiment`
+Workflow and each key of its Run file section, its JSON blocks are an experiment's sections
+the Run file check takes, it teaches the experiment's checks before its effects by the
+Artifacts the Report cites, and nothing in it names a planning record; its task set edits an
+experiment's Run file and explains an experiment's Report.
+
+For 0.3 (build ticket 43; G16), file 05 teaches each part 0.3 adds to a Report, by its
+Artifact id or name, and has a rule writing a p-value last, after the interval and n; file 06
+shows the data's Markov blanket beside the drawn graph's and words "what if" inside "If the
+drawn graph is right". Neither names a planning record, and each task set gains two to four
+tasks explaining them, held-out ones among them.
 """
 
 from __future__ import annotations
@@ -33,7 +45,17 @@ from eda_helper.cleaning import cleaning_script_records
 from eda_helper.run import Run, take_away_name
 from eda_helper.run_file import SECTION_KEYS, SECTIONS, WORKFLOWS, problems_in_run_file
 from eda_helper.run_file import starting_run_file
+from eda_helper.run_plan import BLANKET_TABLE, LEADERBOARD_PREFIX
 from eda_helper.run_summary import ARTIFACT_ID as RUN_SUMMARY_ARTIFACT
+from eda_helper.steps_describe import GGM_ID
+from eda_helper.steps_effects import BLANKETS_ID, WHAT_IF_ID
+from eda_helper.steps_experiment import (BALANCE_ID, BEST_PREFIX, EFFECTS_PREFIX,
+                                         SAMPLE_RATIO_ID)
+from eda_helper.steps_explore import (ADVERSARIAL_ID, PSI_PARTS_ID, PSI_YEARS_ID, SEARCH_PATH,
+                                      UNUSUAL_ROWS_ID)
+from eda_helper.steps_explore_interactions import ACCEPTED_INTERACTIONS
+from eda_helper.steps_explore_models import COST_DECISION, CONFIRMATION_COST_DECISION
+from eda_helper.steps_explore_segments import INTERACTION_SEGMENTS
 from eda_helper.wording import banned_phrases_in
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,6 +71,8 @@ PLANNED = ("00-start-here.md", "01-studies-and-runs.md", "02-writing-a-run-file.
 # The four files 0.2 adds (0.2-43 Q1): 08 is ticket 41's, 09 and 11 ticket 43's, 10 ticket 46's.
 ADDED_IN_0_2 = ("08-choosing-models.md", "09-graphs-and-notes.md",
                 "10-a-run-s-models-afterwards.md", "11-describe-and-comparing-runs.md")
+# The files 0.4 adds (G7), each a Workflow's run: 12 is build ticket 30's, 13 ticket 31's.
+ADDED_IN_0_4 = ("12-an-experiment-run.md", "13-a-forecast-run.md")
 START_HERE = COPILOT / "00-start-here.md"
 STUDIES_AND_RUNS = COPILOT / "01-studies-and-runs.md"
 RUN_FILE = COPILOT / "02-writing-a-run-file.md"
@@ -102,7 +126,7 @@ def plain_signature(name: str) -> str:
 def test_the_folder_holds_files_00_to_03_and_each_file_is_one_of_the_planned() -> None:
     names = [path.name for path in FILES]
     assert names[:4] == list(PLANNED[:4])
-    assert set(names) <= {*PLANNED, *ADDED_IN_0_2}
+    assert set(names) <= {*PLANNED, *ADDED_IN_0_2, *ADDED_IN_0_4}
 
 
 def test_start_here_names_each_of_the_twelve_files() -> None:
@@ -209,7 +233,8 @@ def test_each_json_block_is_sections_the_run_file_check_takes() -> None:
     for code in blocks:
         sections = json.loads(code)
         assert set(sections) <= set(SECTIONS)
-        workflow = sections.get("workflow", "explore")
+        # A block of the effects section is an effects run's; any other, an explore run's.
+        workflow = sections.get("workflow", "effects" if "effects" in sections else "explore")
         assert problems_in_run_file({**starting_run_file(workflow), **sections}) == []
 
 
@@ -361,3 +386,166 @@ def test_reading_a_report_s_tasks_explain_a_run_summary() -> None:
 def test_fixing_a_refusal_s_tasks_include_a_warning() -> None:
     tasks = tasks_of("07-fixing-a-refusal")
     assert any("Warning:" in task.prompt and "Refused:" not in task.prompt for task in tasks)
+
+
+EXPERIMENT_RUN = COPILOT / "12-an-experiment-run.md"
+# What a shipped file never names: a planning record, its tickets, gaps or questions.
+PLANNING_RECORD = re.compile(r"\.scratch|\bticket\b|\bG\d+\b|\bD\d\d\b|\bQ\d+\b|"
+                             r"\bv0\d?b-\d+|build map", re.IGNORECASE)
+
+
+def test_the_folder_holds_the_experiment_run_file() -> None:
+    assert EXPERIMENT_RUN in FILES
+
+
+def test_the_experiment_run_file_names_its_workflow_and_each_key_of_its_section() -> None:
+    text = text_of(EXPERIMENT_RUN)
+    assert '"experiment"' in text
+    for key in SECTION_KEYS["experiment"]:
+        if key != "notes":
+            assert f"`experiment.{key}`" in text, key
+
+
+def test_the_experiment_run_file_names_only_the_run_file_s_keys() -> None:
+    named = DOTTED_NAME.findall(text_of(EXPERIMENT_RUN))
+    assert named
+    for section, key in named:
+        if section in SECTIONS:
+            assert key in SECTION_KEYS.get(section, ()), f"{section}.{key}"
+
+
+def test_each_json_block_of_the_experiment_run_file_is_an_experiment_s_sections() -> None:
+    blocks = blocks_of(EXPERIMENT_RUN, "json")
+    assert any("experiment" in json.loads(code) for code in blocks)
+    for code in blocks:
+        sections = json.loads(code)
+        assert set(sections) <= set(SECTIONS)
+        assert sections.get("workflow", "experiment") == "experiment"
+        assert problems_in_run_file({**starting_run_file("experiment"), **sections}) == []
+
+
+def test_the_experiment_run_file_teaches_the_checks_before_the_effects() -> None:
+    text = text_of(EXPERIMENT_RUN)
+    for artifact in (SAMPLE_RATIO_ID, BALANCE_ID, EFFECTS_PREFIX, BEST_PREFIX):
+        assert f"`{artifact}" in text, artifact
+    steps = section_of(text, "Steps")
+    assert steps.index(SAMPLE_RATIO_ID) < steps.index(EFFECTS_PREFIX)
+    assert steps.index(BALANCE_ID) < steps.index(EFFECTS_PREFIX)
+
+
+def test_the_experiment_run_file_names_no_planning_record() -> None:
+    assert PLANNING_RECORD.findall(text_of(EXPERIMENT_RUN)) == []
+
+
+def test_the_experiment_run_s_tasks_edit_an_experiment_s_run_file() -> None:
+    edits = [task for task in tasks_of(EXPERIMENT_RUN.stem) if task.kind == "run_file_edit"]
+    assert any(task.start_workflow == "experiment"
+               and any(path.startswith("experiment.") for path in task.expect)
+               for task in edits)
+    assert {task.split for task in edits} == {"dev", "held_out"}
+
+
+def test_the_experiment_run_s_tasks_explain_an_experiment_s_report() -> None:
+    assert any(task.kind == "report_explanation"
+               and (SAMPLE_RATIO_ID in task.report or BALANCE_ID in task.report)
+               for task in tasks_of(EXPERIMENT_RUN.stem))
+
+
+# 0.3's Reports, taught in 05 and 06 (build ticket 43; G16). Each part of explore's and
+# describe's Reports 0.3 adds, by the Artifact ids or words 05 names it with: any one will do.
+COVERAGE_ID = "table:confirmation-coverage"
+REPORT_PARTS_ADDED = {
+    "the search's path": (SEARCH_PATH, "The search's path"),
+    "the leaderboard": (LEADERBOARD_PREFIX,),
+    "the plain fit": ("plain fit",),
+    "kept interactions": (ACCEPTED_INTERACTIONS,),
+    "an interaction's Segment column": (INTERACTION_SEGMENTS,),
+    "permutation importance": ("permutation importance",),
+    "model curves": ("model curve",),
+    "learning curves": ("learning curve",),
+    "conformal coverage": (COVERAGE_ID,),
+    "decisions from error costs": (COST_DECISION, CONFIRMATION_COST_DECISION),
+    "unusual rows": (UNUSUAL_ROWS_ID,),
+    "drift": (PSI_PARTS_ID, PSI_YEARS_ID),
+    "adversarial validation": (ADVERSARIAL_ID,),
+    "the Markov blanket": (BLANKET_TABLE,),
+    "the Gaussian graphical model": (GGM_ID,),
+}
+CAUSAL_GRAPH = COPILOT / EFFECTS_FILE
+# The tasks each file held before 0.3: its new tasks are numbered after them.
+TASKS_BEFORE_0_3 = {READING_A_REPORT.stem: 9, CAUSAL_GRAPH.stem: 5}
+
+
+def flat_text(path: Path) -> str:
+    """A Copilot file's text with its line breaks and runs of spaces as one space."""
+    return " ".join(text_of(path).split())
+
+
+def tasks_added_in_0_3(stem: str) -> list[copilot_eval.Task]:
+    return [task for task in tasks_of(stem)
+            if int(task.id[-2:]) > TASKS_BEFORE_0_3[stem]]
+
+
+def passages_of(path: Path) -> list[str]:
+    """A file's paragraphs and bullets, each with its wrapped lines joined."""
+    pieces = re.split(r"\n\s*\n|\n(?=- |\d+\. )", text_of(path))
+    return [" ".join(piece.split()) for piece in pieces]
+
+
+@pytest.mark.parametrize("part", REPORT_PARTS_ADDED)
+def test_reading_a_report_teaches_each_part_0_3_adds(part: str) -> None:
+    text = flat_text(READING_A_REPORT).lower()
+    assert any(name.lower() in text for name in REPORT_PARTS_ADDED[part]), part
+
+
+def test_reading_a_report_has_a_rule_writing_the_p_value_last() -> None:
+    rules = section_of(text_of(READING_A_REPORT), "Rules")
+    bullets = [" ".join(found.split()) for found in
+               re.findall(r"^- \*\*R\d+\*\*(.*?)(?=^- \*\*|\Z)", rules,
+                          re.MULTILINE | re.DOTALL)]
+    p_value_rules = [bullet for bullet in bullets if "p-value" in bullet.lower()]
+    assert any("last" in rule and "interval" in rule and re.search(r"\bn\b", rule)
+               for rule in p_value_rules), p_value_rules
+
+
+def test_the_causal_graph_puts_the_data_s_blanket_beside_the_drawn_graph_s() -> None:
+    passages = [passage for passage in passages_of(CAUSAL_GRAPH) if BLANKETS_ID in passage]
+    assert any("Only in the graph" in passage and "Only in the data" in passage
+               for passage in passages), passages
+
+
+def test_the_causal_graph_words_what_if_inside_if_the_drawn_graph_is_right() -> None:
+    text = flat_text(CAUSAL_GRAPH)
+    assert "`effects.what_if`" in text
+    passages = [passage for passage in passages_of(CAUSAL_GRAPH) if WHAT_IF_ID in passage]
+    assert passages
+    assert all("If the drawn graph is right" in passage for passage in passages), passages
+
+
+@pytest.mark.parametrize("path", [READING_A_REPORT, CAUSAL_GRAPH], ids=lambda path: path.name)
+def test_reading_a_report_and_the_causal_graph_name_no_planning_record(path: Path) -> None:
+    assert PLANNING_RECORD.findall(text_of(path)) == []
+
+
+@pytest.mark.parametrize("path", [READING_A_REPORT, CAUSAL_GRAPH], ids=lambda path: path.name)
+def test_two_to_four_new_tasks_in_each_file_s_set_some_held_out(path: Path) -> None:
+    added = tasks_added_in_0_3(path.stem)
+    assert 2 <= len(added) <= 4, [task.id for task in added]
+    assert "held_out" in {task.split for task in added}
+
+
+def test_reading_a_report_s_new_tasks_explain_parts_0_3_adds() -> None:
+    names = [name for names in REPORT_PARTS_ADDED.values() for name in names
+             if ":" in name]
+    added = tasks_added_in_0_3(READING_A_REPORT.stem)
+    assert added
+    for task in added:
+        assert task.kind == "report_explanation", task.id
+        assert any(name in task.report for name in names), task.id
+
+
+def test_the_causal_graph_s_new_tasks_explain_the_blanket_and_what_if() -> None:
+    added = tasks_added_in_0_3(CAUSAL_GRAPH.stem)
+    explained = [task for task in added if task.kind == "report_explanation"]
+    assert any(BLANKETS_ID in task.report for task in explained)
+    assert any(WHAT_IF_ID in task.report and task.is_effects for task in explained)

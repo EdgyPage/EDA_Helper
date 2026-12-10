@@ -14,7 +14,8 @@ Its own sections, between the shell's Summary and its Lineage:
   - *Distributions*, shown whole rather than as one average: each measure's
     quantiles, each category's rows at each level (drawn), each measure's distribution fits
     as read and after its transform, the box plots' five numbers per level, and the weekly
-    control charts (drawn), with a sentence for each week outside its limits.
+    control charts (drawn), with a sentence for each week outside its limits, and each
+    `capability:` measure's capability beside its chart (`table:capability-...`).
   - *Predictors ranked by effect size*: the effect sizes (drawn), the ranking tables, and each
     Predictor opening to its claim: its tests, the assumptions checked and its interval; then
     the tests the Run file names.
@@ -32,6 +33,10 @@ Its own sections, between the shell's Summary and its Lineage:
     transforms, pooled levels and fills; its settings beside their defaults; its seed and
     sample; and its formula with every coefficient's interval, its rules (the shallow tree),
     or its permutation importances on a stated Validation sample.
+  - *The search's path*, where the search ran: a table per stage of each option's Validation
+    score for each stand-in model, its choice marked "(frozen)"; how many candidates entered
+    each halving round and went on; the best Validation score so far by fits spent (drawn);
+    the sentence on choosing the best of the candidates tried; and the past-budget warning.
   - *Segments*: for each view (the Target, or each class against the rest) the best overall
     model's misses in each Segment, drawn as dots with intervals; the best model per Segment;
     the Segments under the floors named as using the overall model.
@@ -77,7 +82,7 @@ from .report_explore_confirmation import _confirmation_html
 from .report_explore_distributions import _distributions_html
 from .report_explore_drift import _unusual_and_drift_sections
 from .report_explore_grid import _associations_html, _ranked_html
-from .report_explore_models import _interaction_guide, _models_html
+from .report_explore_models import _interaction_guide, _models_html, _search_path_html
 from .report_explore_opening import _opening_html, _run_plan_html, _summary_claims_of
 from .report_explore_pruning import _collinearity_html
 from .report_explore_read import _read_html
@@ -105,13 +110,14 @@ PARTS = (("read", "What explore read"), ("distributions", "Distributions"),
          ("collinearity", "Collinearity and pruning"), ("models", "Models"),
          ("cards", "Model cards"), ("segments", "Segments"), ("leads", "Leads"),
          ("confirmation", "The Confirmation part"))
-# The parts a Target's section gains in 0.4, each after the part it follows and shown only
-# where its body holds something: process capability after the distributions, time to event
-# after the associations, text and locations after the models. Each body is empty until its
-# section module fills it.
-LATER_PARTS = {"distributions": (("capability", "Process capability"),),
-               "associations": (("time_to_event", "Time to event"),),
-               "models": (("text", "Text"), ("locations", "Locations"))}
+# The parts a Target's section shows only where its body holds something, each after the
+# part it follows. The search's path follows the model cards, where the search ran. The parts
+# it gains in 0.4 have no body until their section modules fill them: time to event after
+# the associations, text and locations after the models. Process capability is drawn inside
+# the distributions, beside each control chart.
+LATER_PARTS = {"associations": (("time_to_event", "Time to event"),),
+               "models": (("text", "Text"), ("locations", "Locations")),
+               "cards": (("search", "The search's path"),)}
 # The Report's own CSS, after the shell's and the graphs'.
 EXPLORE_CSS = """\
 .part-index{font-size:14px} .part-index li{display:inline;margin-right:12px}
@@ -253,6 +259,7 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
               "collinearity": _collinearity_html(inputs, links, target),
               "models": _models_html(inputs, links, lineage, profile, views),
               "cards": _cards_html(inputs, links, profile),
+              "search": _search_path_html(links, target),
               "segments": _segments_html(links, profile, views, segment_claims),
               "leads": _leads_html(links, profile, views),
               "confirmation": _confirmation_html(inputs, links, profile, views,
@@ -261,8 +268,7 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     for key, heading in PARTS:
         parts.append((key, heading))
         for later_key, later_heading in LATER_PARTS.get(key, ()):
-            bodies[later_key] = _later_part_html(later_key)
-            if bodies[later_key]:
+            if bodies.get(later_key):
                 parts.append((later_key, later_heading))
     index = "".join(f'<li><a href="#{report.target_anchor_of(target)}-{key}">'
                     f"{page.escaped_text(heading)}</a></li>" for key, heading in parts)
@@ -270,13 +276,6 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     for key, heading in parts:
         shown += [_part_heading(target, key, heading), bodies[key]]
     return "\n".join(shown)
-
-
-def _later_part_html(key: str) -> str:
-    """The body of the part `key` of `LATER_PARTS`: empty, so not shown, until its section
-    module fills it."""
-    del key
-    return ""
 
 
 def _claims_by_table(claims: list[Claim]) -> dict[str, list[Claim]]:

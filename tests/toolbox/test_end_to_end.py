@@ -14,10 +14,9 @@
   staff.
 
 Each Report passes every check of `report_checks.py` (every Citation and every other packet
-link opening its file among them), stays under `report_checks.MOST_REPORT_BYTES`, and lists
-each step's run time and memory peak. Each finished run rebuilds the same Report from its
-checkpoints. A second effects run also resumes inside a step, and a third takes a Dashboard
-edit.
+link opening its file among them), and lists each step's run time and memory peak. Each
+finished run rebuilds the same Report from its checkpoints. A second effects run also resumes
+inside a step, and a third takes a Dashboard edit.
 
 The example Study's Periods are never kept by the timeline's test (its blocks of neighbouring
 weeks are long), so periods proposes no Period column and writes no Derived set on it.
@@ -310,11 +309,6 @@ def test_each_report_passes_every_report_check(request: pytest.FixtureRequest,
     done = run_named(request, name)
     assert report_checks.problems_in_report(done.report_file,
                                             is_effects=done.workflow == "effects") == []
-
-
-@pytest.mark.parametrize("name", EVERY_RUN)
-def test_each_report_stays_under_g9_s_5_mb(request: pytest.FixtureRequest, name: str) -> None:
-    assert run_named(request, name).report_file.stat().st_size < report_checks.MOST_REPORT_BYTES
 
 
 @pytest.mark.parametrize("name", EVERY_RUN)

@@ -331,6 +331,20 @@ def _pattern_p(history: np.ndarray, inputs: np.ndarray) -> float:
 
 # The forecast.
 
+def _season_notes(weeks: int, training: int, *, seasonal: bool, decomposed: bool
+                  ) -> list[str]:
+    """Why STL, or the year's shape, was left out: each needs the year's shape twice, and
+    STL, refitted at every rolling origin, needs it in Training."""
+    if not seasonal:
+        return [f"The series covers {weeks} weeks, under {SEASONAL_YEARS} years, so STL was "
+                "left out and ARIMA ran without the year's shape: each needs "
+                f"{SEASONAL_YEARS} years to see the year's shape twice."]
+    if not decomposed:
+        return [f"STL was left out: it needs {SEASONAL_YEARS} years of Training weeks to see "
+                f"the year's shape twice, and Training holds {training}."]
+    return []
+
+
 def forecast_of(series: pd.Series, *, measure: str, horizon: int = HORIZON_WEEKS,
                 holidays: Iterable[str] = ()) -> Forecast:
     """Forecast one weekly series, indexed by each week's Monday, `horizon` weeks forward
@@ -350,15 +364,13 @@ def forecast_of(series: pd.Series, *, measure: str, horizon: int = HORIZON_WEEKS
                f"two held-out parts of {count_of(horizon, 'week')}; this series has "
                f"{len(weeks)}.")
     seasonal = len(weeks) >= SEASONAL_YEARS * WEEKS_PER_YEAR
-    if not seasonal:
-        notes.append(f"The series covers {len(weeks)} weeks, under {SEASONAL_YEARS} years, so "
-                    "STL was left out and ARIMA ran without the year's shape: each needs "
-                    f"{SEASONAL_YEARS} years to see the year's shape twice.")
+    decomposed = training >= SEASONAL_YEARS * SEASON_WEEKS  # STL refits from Training on
+    notes += _season_notes(len(weeks), training, seasonal=seasonal, decomposed=decomposed)
     forward_weeks = pd.date_range(series.index[-1] + pd.Timedelta(weeks=1), periods=horizon,
                                   freq="7D")
     inputs = _known_inputs(series.index.append(forward_weeks), seasonal=seasonal,
                            holidays=holidays, training_weeks=training)
-    methods = [method for method in METHODS if seasonal or method != STL]
+    methods = [method for method in METHODS if decomposed or method != STL]
     scored = _scored(methods, weeks, inputs, training, horizon, notes)
     scale = _naive_scale(weeks[:before_confirmation])
     table = pd.DataFrame({"mae": [np.mean(np.abs(each.errors)) for each in scored.values()]},

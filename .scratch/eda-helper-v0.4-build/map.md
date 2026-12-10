@@ -60,9 +60,12 @@ only by 33.
   `study.py`: 03, 28. `run_plan.py`: 03, 13.
 - Explore's Report assembly: 03 stubs every 0.4 section; later tickets fill their own section
   modules and don't edit the assembly.
-- `docs/agents/standards.md`, `CHANGES.md`, `eda_helper/guide.html`: 35 only, from each
+- `docs/agents/standards.md`, `CHANGES.md`: 35 only, from each
   ticket's Comments ("Rows for the one-function table", "For CHANGES.md"). Each ticket writes
   its own `docs/guide/*.md` entries.
+- `eda_helper/guide.html` is generated (`tools/build_guide.py`) from `docs/guide/`: a ticket that adds
+  or changes a guide entry regenerates it, as `dashboard.html` (the maintainer, 2026-12-09: links to
+  new entries failed until 35); a merge conflict in it is resolved by regenerating.
 - The Copilot files (`copilot/`) and their tasks (`tools/copilot_tasks/`): 30, 31, 32, 34.
 - **Simulated Copilot rounds run once, in 35** (the user, 2026-12-08): 0.3's Copilot tickets
   and 30, 31, 32 and 34 keep the structural checks and their tasks; 35 runs the rounds for
@@ -100,6 +103,11 @@ verification and of `AGENTS.md`'s default checks.
   1. 0.3's release check (`v03b-48`). The 0.4 explore split proves the Example Report unchanged
      against this green tree.
   2. After 0.4's stage 3 (the contract, the Run file's keys and the first modules).
+     Run 2026-12-09 at 4919421: 25 failures, fixed on `fix/checkpoint-2` (merged as bffb8b9):
+     the not-yet-built experiment and forecast Workflows broke the runtime profile and the
+     cost tests (`workflows.BUILT_WORKFLOWS`), effects linked a guide entry 35 hasn't built,
+     and four stale tests; the threshold-cost timing was a flake under load. The failing files
+     and `tests/repo` reran at 2,965 passed. The Report bound was raised to 8 MB (f4b4150).
   3. After 0.4's stage 6 (most of the wiring).
   4. 0.4's release check (35), with the simulated Copilot rounds.
 - Record each checkpoint's commit and results in this map, as 0.3's stage checks were recorded.
@@ -240,6 +248,8 @@ queue on `segments.py`.
 - [33 Performance at size for 0.4](issues/33-performance-at-size.md)
 - [34 Copilot file 00 and the pointers](issues/34-copilot-file-00-and-pointers.md)
 - [35 The 0.4 release check](issues/35-the-0.4-release-check.md)
+- [36 Interaction fits for the top models only](issues/36-interaction-fits-for-the-top-models.md)
+- [37 The user's answers of 2026-12-09](issues/37-the-user-s-answers-of-2026-12-09.md)
 
 ## Decisions so far
 
@@ -250,14 +260,6 @@ queue on `segments.py`.
 - **CI's 30-minute job budget** (0.2's D09 Q8): the last hosted run's oldest-version jobs
   were cancelled at 30 minutes, after the scaling and memory tests had already moved to their
   own jobs. Raising the budget or splitting the jobs further is the user's.
-- **A compact Report beside the full one** (the user, 2026-12-09, raising the Report bound to
-  8 MB: "Maybe you want to make a compact and fuller version of the report"). Open: what the
-  compact one keeps (the Summary, the winner and family bests, the Segment and hypothesis
-  claims?) and drops (every model's card, the Test ledger's rows, the searched models'
-  evidence?); whether every run writes both or the Run file chooses; whether the compact one
-  cites into the full one or straight into the Data packet. Ticket it once the user has
-  answered; it touches every Workflow's Report assembly, so it lands after 35's release check
-  or as its own stage.
 
 ## Out of scope
 
@@ -267,3 +269,7 @@ queue on `segments.py`.
   surfaces, mixtures, Taguchi, sequential tests and making a design; a season of 52 inside
   SARIMA or ETS; repeated events; language models, embeddings, stemming and the hashing
   vectorizer; counting the dataset's own rows within a radius, geocoding and basemaps).
+- **Report kinds** (the user, 2026-12-09): the Report is split into several deliverables (a
+  compact one beside the full one among them) in a later version, once 0.4's sections are
+  written, since it refactors every Workflow's Report assembly. Until then a Report's size has
+  no bound; the size tests are removed.

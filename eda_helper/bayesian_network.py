@@ -267,7 +267,7 @@ def _prediction_values(name: str, series: pd.Series, design: suite_models.ModelR
     pooled = design.pooled.loc[design.pooled["predictor"] == name, "level"]
     if len(pooled):
         values = values.mask(values.isin(pooled), levels[-1])
-    return pd.Categorical(values, categories=levels).codes
+    return pd.Index(levels).get_indexer(values)
 
 
 def what_if_of(network: NetworkFit, graph: CausalGraph, target: str, *,

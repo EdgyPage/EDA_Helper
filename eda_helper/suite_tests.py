@@ -104,6 +104,26 @@ FEWEST_LEVELS = 2
 # degrees of freedom.
 P_VALUE_INFINITE_DF = 10_000
 CRITICAL_VALUE_INFINITE_DF = 1_000
+# Games-Howell's critical values (`studentized_range_quantiles`): Newton's method stops once a
+# step moves a quantile by under QUANTILE_TOLERANCE of itself, and leaves a quantile to SciPy
+# after QUANTILE_STEPS, working QUANTILE_BLOCK quantiles at a time (each step then holds a few
+# arrays of 4 MB). Each step's integrals are Gauss-Legendre sums of QUADRATURE_NODES points:
+# over a standard normal out to NORMAL_EDGE standard deviations either side, and over the
+# spread where it and the range have a chance above NEGLIGIBLE of being lower, with the range
+# certainly below WIDEST_RANGE. With these, every quantile from 2 to 200 groups, at 1 to 1,000
+# degrees of freedom and levels 0.8 to 0.999, is within 1e-6 of itself of SciPy's (1e-7 up to
+# 100 groups).
+QUANTILE_TOLERANCE = 1e-10
+QUANTILE_STEPS = 50
+QUANTILE_BLOCK = 32
+QUADRATURE_NODES = 128
+NORMAL_EDGE = 9.0
+NEGLIGIBLE = 1e-15
+WIDEST_RANGE = 20.0
+_RANGE_NODES, _RANGE_WEIGHTS = np.polynomial.legendre.leggauss(QUADRATURE_NODES)
+_RANGE_NODES = _RANGE_NODES * NORMAL_EDGE
+_RANGE_WEIGHTS = _RANGE_WEIGHTS * NORMAL_EDGE * stats.norm.pdf(_RANGE_NODES)
+_SPREAD_NODES, _SPREAD_WEIGHTS = np.polynomial.legendre.leggauss(QUADRATURE_NODES)
 
 # The shapes a Target and a Predictor make together.
 TWO_MEASURES = "two measures"
@@ -673,7 +693,7 @@ def welch_anova(pair: Pair, seed: int, level: float) -> Outcome:
     result = anova_oneway(values, labels, use_var="unequal")
     in_units = None
     if pair.measured_is_target and pair.target_kind == "number":
-        in_units = _largest_gap_of(games_howell_table(pair.groups, pair.levels, level),
+        in_units = _largest_gap_of(_games_howell_intervals(pair.groups, pair.levels, level),
                                    len(pair.target))
     assumption = _means_assumption(pair)
     note = _spreads_note(pair.groups, "Welch's ANOVA", level)
@@ -711,8 +731,20 @@ def games_howell_table(groups: list[np.ndarray], levels: list[str],
     freedom, and the p-value and the interval at confidence `level` from the studentized range
     over all the groups, so each allows for every pair. Every pair is worked out at once:
     the p-values in one call, at infinite degrees of freedom past `P_VALUE_INFINITE_DF`, and
-    the critical values once per distinct whole number of degrees of freedom
-    (`_critical_values_of`)."""
+    the intervals by `_games_howell_intervals`."""
+    table = _games_howell_intervals(groups, levels, level)
+    df = table["df"].to_numpy()
+    p_value_df = np.where(df > P_VALUE_INFINITE_DF, np.inf, df)
+    table["p_value"] = stats.studentized_range.sf(
+        np.abs(table["t"].to_numpy()) * math.sqrt(2), len(groups), p_value_df)
+    return table
+
+
+def _games_howell_intervals(groups: list[np.ndarray], levels: list[str],
+                            level: float) -> pd.DataFrame:
+    """`games_howell_table` without its p-values, the slow part, which Welch's ANOVA's
+    largest gap doesn't read: each pair's difference, interval, t and degrees of freedom, the
+    critical values from `_critical_values_of`."""
     sizes = np.array([len(group) for group in groups], dtype=np.float64)
     means = np.array([group.mean() for group in groups])
     shares = np.array([group.var(ddof=1) for group in groups]) / sizes
@@ -722,26 +754,105 @@ def games_howell_table(groups: list[np.ndarray], levels: list[str],
     df = (shares[first] + shares[second]) ** 2 / (shares[first] ** 2 / (sizes[first] - 1)
                                                   + shares[second] ** 2 / (sizes[second] - 1))
     difference = means[second] - means[first]
-    p_value_df = np.where(df > P_VALUE_INFINITE_DF, np.inf, df)
-    p_values = stats.studentized_range.sf(np.abs(difference) / error * math.sqrt(2),
-                                          len(groups), p_value_df)
     margin = _critical_values_of(level, len(groups), df) / math.sqrt(2) * error
     names = np.array(levels, dtype=object)
     return pd.DataFrame({"first": names[first], "second": names[second],
                          "difference": difference, "low": difference - margin,
-                         "high": difference + margin, "t": difference / error, "df": df,
-                         "p_value": p_values})
+                         "high": difference + margin, "t": difference / error, "df": df})
 
 
 def _critical_values_of(level: float, groups: int, df: np.ndarray) -> np.ndarray:
     """The studentized range's critical value at confidence `level` for `groups` groups, at
     each of `df`, the pairs' degrees of freedom, rounded down to a whole number, or infinite
-    past `CRITICAL_VALUE_INFINITE_DF`: worked out once per distinct value, since each is a
-    slow numerical search."""
+    past `CRITICAL_VALUE_INFINITE_DF`: each distinct value worked out once, all at once
+    (`studentized_range_quantiles`)."""
     whole = np.floor(df)
     whole[df > CRITICAL_VALUE_INFINITE_DF] = np.inf
-    distinct, positions = np.unique(whole, return_inverse=True)
-    return stats.studentized_range.ppf(level, groups, distinct)[positions]
+    distinct, where = np.unique(whole, return_inverse=True)
+    return studentized_range_quantiles(level, groups, distinct)[where]
+
+
+def studentized_range_quantiles(level: float, groups: int, df: np.ndarray) -> np.ndarray:
+    """The studentized range's quantile at `level` for `groups` groups at each of `df`, the
+    degrees of freedom: SciPy's `studentized_range.ppf`, worked out for every value at once.
+    At infinite degrees of freedom it is SciPy's, a quick one-dimensional integral. Elsewhere
+    Newton's method starts there and steps on the log of the quantile, where the upper tail's
+    log is close to a straight line, until a step moves it by under QUANTILE_TOLERANCE;
+    `_studentized_range_tail` gives each step's tail and density. SciPy's own search takes
+    about fifteen of its numerical integrals for each value; this takes five or so steps for
+    QUANTILE_BLOCK values together, which bounds the memory a step takes."""
+    df = np.asarray(df, dtype=np.float64)
+    infinite_df = float(stats.studentized_range.ppf(level, groups, np.inf))
+    quantiles = np.full(df.shape, infinite_df)
+    for start in range(0, len(df), QUANTILE_BLOCK):
+        block = slice(start, start + QUANTILE_BLOCK)
+        quantiles[block] = _quantiles_from(quantiles[block], level, groups, df[block])
+    return quantiles
+
+
+def _quantiles_from(start: np.ndarray, level: float, groups: int,
+                    df: np.ndarray) -> np.ndarray:
+    """`studentized_range_quantiles` at each of `df`, by Newton's method from `start`; a
+    value not settled in QUANTILE_STEPS steps is SciPy's own."""
+    log_quantile = np.log(start)
+    moving = np.isfinite(df)
+    for _ in range(QUANTILE_STEPS):
+        if not moving.any():
+            return np.exp(log_quantile)
+        quantile = np.exp(log_quantile[moving])
+        tail, density = _studentized_range_tail(quantile, groups, df[moving])
+        step = (np.log(tail) - math.log1p(-level)) * tail / (density * quantile)
+        log_quantile[moving] += step
+        moving[moving] = np.abs(step) > QUANTILE_TOLERANCE
+    log_quantile[moving] = np.log(stats.studentized_range.ppf(level, groups, df[moving]))
+    return np.exp(log_quantile)
+
+
+def _studentized_range_tail(quantile: np.ndarray, groups: int,
+                            df: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The studentized range's upper tail beyond each of `quantile` for `groups` groups, at
+    each of `df`, finite degrees of freedom, and its density there. The studentized range is
+    the range of `groups` standard normals over an independent spread s, the square root of
+    a chi-square over its degrees of freedom; its distribution is the range's
+    (`_normal_range_distribution`) at quantile times s, averaged over s. The average is a
+    Gauss-Legendre sum on the log of s, over where both s and the range at quantile times s
+    have a chance above NEGLIGIBLE of being lower, and the range is not certainly below
+    quantile times s: past WIDEST_RANGE it is, so that part adds s's own upper tail there."""
+    # The range is below width w with a chance under groups (w / sqrt(2 pi))^(groups - 1),
+    # under NEGLIGIBLE below `narrowest`.
+    narrowest = math.sqrt(2 * math.pi) * (NEGLIGIBLE / groups) ** (1 / (groups - 1))
+    low = np.maximum(np.log(stats.chi2.ppf(NEGLIGIBLE, df) / df) / 2,
+                     np.log(narrowest / quantile))
+    high = np.minimum(np.log(stats.chi2.isf(NEGLIGIBLE, df) / df) / 2,
+                      np.log(WIDEST_RANGE / quantile))
+    # Where s is almost certainly too small for the range to reach, a span left to sum over.
+    low = np.minimum(low, high - 1)
+    half = (high - low) / 2
+    log_spread = ((low + high) / 2)[:, None] + half[:, None] * _SPREAD_NODES
+    spread = np.exp(log_spread)
+    shape = df[:, None] / 2
+    # s's density on the log of s: 2 (df/2)^(df/2) / Gamma(df/2) s^df exp(-df s^2 / 2).
+    log_density = (shape * np.log(shape) - special.gammaln(shape) + math.log(2)
+                   + 2 * shape * log_spread - shape * spread ** 2)
+    weights = _SPREAD_WEIGHTS * half[:, None] * np.exp(log_density)
+    below, density = _normal_range_distribution(quantile[:, None] * spread, groups)
+    beyond = stats.chi2.sf(df * (WIDEST_RANGE / quantile) ** 2, df)
+    tail = 1 - np.sum(weights * below, axis=1) - beyond
+    return tail, np.sum(weights * spread * density, axis=1)
+
+
+def _normal_range_distribution(width: np.ndarray, groups: int) -> tuple[np.ndarray, np.ndarray]:
+    """The chance that the range of `groups` standard normals is below each of `width`, and
+    its density there: the integral over z of groups phi(z) (Phi(z) - Phi(z - width))^(groups
+    - 1), the highest at z and the rest within `width` below it, as a Gauss-Legendre sum over
+    z from -NORMAL_EDGE to NORMAL_EDGE."""
+    shifted = _RANGE_NODES - width[..., None]
+    within = special.ndtr(_RANGE_NODES) - special.ndtr(shifted)
+    all_but_one = within ** (groups - 2)
+    below = groups * np.sum(_RANGE_WEIGHTS * all_but_one * within, axis=-1)
+    density = groups * (groups - 1) * np.sum(
+        _RANGE_WEIGHTS * stats.norm.pdf(shifted) * all_but_one, axis=-1)
+    return below, density
 
 
 def kruskal_wallis(pair: Pair, seed: int, level: float) -> Outcome:

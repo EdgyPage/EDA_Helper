@@ -125,3 +125,53 @@ fixed too, it changes that share by 0.8 percentage points, with a 95% interval f
 1.9, both from 9,812 Units (table:node-effects-late). The Report doesn't say which graph is
 right: that is the drawing's question, and the graph checks in the Report are where to look.
 """
+
+# Build ticket 43 wrote T0606 and T0607, on the data's Markov blanket beside the drawn
+# graph's and on "What if", the held-out one before the file was tuned.
+
+[[task]]
+id = "T0606"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What does this blanket part mean for my graph? Should I add weather?
+"""
+report = """
+Markov blanket, under causal-graph-2. The drawn blanket includes columns from the Target Node's
+parents, children and the children's other parents. [record:markov-blankets]
+In both – staff_hours, order_volume.
+Only in the graph – promo.
+Only in the data – weather.
+"""
+is_effects = true
+must_cite = ["record:markov-blankets"]
+good_answer = """
+Under causal-graph-2, staff_hours and order_volume are in both the drawn graph's Markov blanket
+and the data's; promo is only in the graph, and weather only in the data
+(record:markov-blankets). The drawn blanket is the Target Node's parents, its children and the
+children's other parents, so weather is linked to the Target in the data but is not in your
+drawn graph's blanket. Whether to draw a weather Node in the next version is your choice.
+"""
+
+[[task]]
+id = "T0607"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+So if we staffed 8 hours everywhere, deliveries would take 3.4 days? Can I promise that?
+"""
+report = """
+What if. Each interval shows how the result varies when we resample the simulated Units. It
+holds the drawn graph and fitted regressions fixed. [table:what-if-causal-graph-2-delivery_days]
+If the drawn graph is right and complete, if staff_hours were set to 8 for every Unit, the mean
+of delivery_days would be 3.4 (95% interval 3.2 to 3.6), from 5,000 simulated Units.
+"""
+is_effects = true
+must_cite = ["table:what-if-causal-graph-2-delivery_days"]
+good_answer = """
+If the drawn graph is right and complete, setting staff_hours to 8 for every Unit gives a mean
+delivery_days of 3.4, with a 95% interval from 3.2 to 3.6, from 5,000 simulated Units
+(table:what-if-causal-graph-2-delivery_days). The interval only resamples the simulated Units,
+holding the drawn graph and its fitted regressions fixed, so the number holds only as far as the
+graph is right; the Report makes no promise beyond that.
+"""

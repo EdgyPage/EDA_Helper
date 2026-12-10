@@ -352,6 +352,10 @@ def _fit_lasso(scores: np.ndarray, folds: list[tuple[np.ndarray, np.ndarray]]
         # from itself for the unused standard deviation of the fold scores.
         warnings.filterwarnings("ignore", "invalid value encountered in subtract",
                                 RuntimeWarning, r"numpy\.(?:_core|core)\._methods$")
+        # A candidate that diverges leaves not-a-number where scikit-learn 1.5 warns instead
+        # of raising: its score is not finite, so it is never kept (_penalty_was_scored).
+        warnings.filterwarnings("ignore", "invalid value encountered in multiply",
+                                RuntimeWarning, r"sklearn\.covariance\._graph_lasso$")
         estimator.fit(scores)
     return estimator
 

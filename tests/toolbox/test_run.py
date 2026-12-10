@@ -1329,6 +1329,21 @@ def test_the_runner_saves_each_model_a_step_hands_it_with_its_hash(
     assert not list(packet.rglob("*.pkl"))
 
 
+def test_a_rerun_s_models_replace_the_target_s_old_files_in_the_models_folder(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_models_step(monkeypatch, 1)
+    run, run_folder = started_run(tmp_path, [TARGETS[0]])
+    models = run_folder / "models"
+    (models / "revenue").mkdir(parents=True)
+    (models / "revenue" / "ols (searched 3)-full.pkl").write_bytes(b"an earlier sitting's fit")
+    (models / "models.json").write_text(
+        json.dumps({"revenue/ols (searched 3)-full.pkl": "0" * 64}), encoding="utf-8")
+    run.go()
+    recorded = json.loads((models / "models.json").read_text(encoding="utf-8"))
+    saved = sorted(path.relative_to(models).as_posix() for path in models.rglob("*.pkl"))
+    assert saved == sorted(recorded) == ["revenue/model_0-full.pkl"]
+
+
 def test_the_runner_releases_each_fit_before_saving_or_fitting_another(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     last_written: weakref.ReferenceType[suite_models.FittedModel] | None = None

@@ -190,3 +190,86 @@ good_answer = """
 [task.expect]
 "suite.settings.gradient_boosting.iterations" = 1000
 "suite.leaderboard" = 50
+
+# Ticket 42 wrote the tasks below, on the search, before the file was tuned.
+
+[[task]]
+id = "T0807"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+I want explore to try more versions of each model this time. Give its search 90 minutes of
+work, and keep everything else as it is.
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+`suite.budget` is the work the search may spend, in minutes; it guides how much the search
+tries and never stops the run. Changing it reruns explore from its models step.
+
+```json
+{
+  "suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10,
+            "search": "default", "pin": {}, "budget": "90 minutes", "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"suite.search" = "default"
+"suite.budget" = "90 minutes"
+
+[[task]]
+id = "T0808"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+For logit, don't let the search choose: keep the pruned list of Predictors and fill missing
+values with the median. Let the search choose for every other model.
+"""
+start_sections = """{"objective": {"question": "What goes with a late order?",
+  "targets": [{"target": "late", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+`suite.pin` fixes a model's choices, so logit skips the search; the other models are still
+searched.
+
+```json
+{
+  "suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10, "search": "default",
+            "pin": {"logit": {"fills": "median", "predictors": "pruned"}}, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"suite.pin.logit.predictors" = "pruned"
+"suite.pin.logit.fills" = "median"
+
+[[task]]
+id = "T0809"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What did the search do for late orders, and should I trust the best score it found? Two or
+three sentences.
+"""
+report = """
+The search tried each stage's options with two stand-in models; at the predictors stage both
+kept "pruned" (frozen) [table:search-stages-late]. The best Validation log loss so far fell
+from 0.412 to 0.371 over 48 fits spent [table:search-path-late]. Choosing the best of 12
+candidates on the Validation part flatters its score there; the Confirmation part's score,
+checked once, is the fair one.
+"""
+must_cite = ["table:search-path-late"]
+good_answer = """
+The search tried each stage's options with two stand-in models, and both kept the pruned list
+of Predictors (table:search-stages-late). Its best Validation log loss fell from 0.412 to 0.371
+over 48 fits (table:search-path-late). That best was chosen from 12 candidates, which flatters
+its Validation score; the Confirmation part's score is the fair one.
+"""

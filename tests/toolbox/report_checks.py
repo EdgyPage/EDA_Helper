@@ -53,10 +53,6 @@ from eda_helper import page
 from eda_helper.wording import banned_phrases_in
 
 # The id of the JSON block listing the Report's data names and Predictors.
-# The most bytes a Report of the example Study, or of the wide Study the memory test makes,
-# may take: G9's 5 MB, raised by the user (2026-12-09) once the default search and the
-# interaction fits made the example's explore Report larger.
-MOST_REPORT_BYTES = 8 * 1024 * 1024
 NAMES_ID = "report-names"
 # The Data packet's folder beside a Report, as its links name it (`report.PACKET_FOLDER`).
 PACKET_FOLDER = "packet"

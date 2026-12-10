@@ -29,12 +29,12 @@ from .steps_explore_model_rows import (
     _ExploreNetwork, _fit_model_rows, _model_rows_from, _saved_feature_names,
 )
 from .suite_models import (
-    NUMBER_TYPES, FittedModel, ModelFits, ModelRows, fit_with_warnings, model_row,
-    predictions_of,
+    BAYESIAN_NETWORK_ROW, NUMBER_TYPES, FittedModel, ModelFits, ModelRows, fit_with_warnings,
+    model_row, predictions_of,
 )
 from .suite_tests import grid_of, ledger_id_of
 from .text import number_text
-from .wording import joined_as_list, sample_size_text
+from .wording import count_of, joined_as_list, sample_size_text
 
 
 INTERACTION_SCREEN = "table:interaction-screen"
@@ -47,7 +47,9 @@ def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
                            setup: dict[str, object], result: StepResult,
                            network: _ExploreNetwork
                            ) -> tuple[ModelRows, ModelFits]:
-    """Fit the suite once on shared rows and keep only improved interaction models."""
+    """Fit the plain Predictor sets on rows shared with the interactions, then the accepted
+    interactions for the `suite.interaction_models` best compared models on Validation alone,
+    and keep only the interaction models that outrank their plain fits."""
     named = _saved_interactions_for(inputs.run_file, rows.target)
     offered = setup["predictor_sets"]["full"]
     expanded, entries, warnings = rows, [], []
@@ -55,7 +57,10 @@ def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
         _read_interaction_sources(inputs.study_folder, profile, columns, named)
         expanded, entries, warnings = _expanded_interaction_rows(
             columns, profile, rows, setup, named)
-    scored, fits = _fit_model_rows(expanded, setup["added"], setup["only"], None, network)
+    plain_sets = {name: listed for name, listed in expanded.predictor_sets.items()
+                  if name != WITH_INTERACTIONS}
+    scored, fits = _fit_model_rows(replace(expanded, predictor_sets=plain_sets),
+                                   setup["added"], setup["only"], None, network)
     if inputs.run_file["suite"].get("interactions", interactions.DEFAULT_INTERACTIONS):
         made = _proposed_feature_names(rows.target, setup["features"], result.proposals)
         screened = rows if not made else replace(rows, predictor_sets={
@@ -73,10 +78,21 @@ def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
         result.lineage_entries.extend(
             _interaction_lineage(entries, lineage, inputs, matched, history))
     if expanded is not rows:
-        kept = _better_interaction_fits(scored, fits.fits)
+        scored = replace(scored, predictor_sets=expanded.predictor_sets)
+        compared = _ranked_plain_rows(scored, fits.fits)
+        tried = compared[:inputs.run_file["suite"]["interaction_models"]]
+        setup.update(tried_with_interactions=tried,
+                     not_tried_with_interactions=compared[len(tried):])
+        augmented = []
+        for name in tried:
+            fit, fit_warnings = fit_with_warnings(model_row(name), expanded, WITH_INTERACTIONS)
+            if fit is not None:
+                augmented.append(fit)
+            warnings += fit_warnings
+        kept = _better_interaction_fits(scored, [*fits.fits, *augmented])
         setup["interaction_models"] = [fit.name for fit in kept]
-    return scored, _keep_interaction_models(
-        replace(fits, warnings=[*fits.warnings, *warnings]), setup)
+        fits = replace(fits, fits=[*fits.fits, *kept])
+    return scored, replace(fits, warnings=[*fits.warnings, *warnings])
 
 
 def _without(names: list[str], made: set[str]) -> list[str]:
@@ -262,36 +278,85 @@ def _replayed_interactions(columns: dict[str, pd.Series], rows: ModelRows,
                                  recipes=recipes)
 
 
-def _better_interaction_fits(rows: ModelRows, tried: list[FittedModel]) -> list[FittedModel]:
-    """Keep each augmented fit that outranks its plain fit on Validation."""
+def _compared_plain_fits(fits: list[FittedModel]) -> dict[str, FittedModel]:
+    """Each compared model's plain fit on every Predictor offered, by its row: no baseline,
+    nothing in `NOT_COMPARED_ROWS`, and only rows the interactions can be fitted with."""
+    return {fit.row: fit for fit in fits if fit.predictor_set == "full"
+            and fit.row not in (BASELINE_ROW, BAYESIAN_NETWORK_ROW, *NOT_COMPARED_ROWS)}
+
+
+def _validation_ranking_keys(rows: ModelRows, fits: list[FittedModel]
+                             ) -> dict[str, tuple[float, float]]:
+    """Each of `fits`' ranking values on the Validation part, by its name, from the
+    leaderboard's own ranking measures (`ranking_values_of`, lower ranks higher); empty
+    where the Target is a class of more than two or the Validation part is empty."""
     if rows.target_type not in NUMBER_TYPES and rows.target_type != "boolean":
-        return []
+        return {}
     positions = np.flatnonzero(rows.part == PARTS.index(VALIDATION))
     if not len(positions):
-        return []
+        return {}
     yes_no = rows.target_type == "boolean"
     leading, breaker = ranking_measures_of(yes_no)
     actual = rows.values[positions]
     weights = None if rows.weights is None else rows.weights[positions]
     units = positions if rows.units is None else rows.units[positions]
     counts = np.ones((1, len(np.unique(units))), dtype=np.int32)
-    baseline = {fit.row: fit for fit in tried if fit.predictor_set == "full"
-                and fit.row not in (BASELINE_ROW, *NOT_COMPARED_ROWS)}
-    kept = []
-    for fit in tried:
-        if fit.predictor_set != WITH_INTERACTIONS or fit.row not in baseline:
-            continue
-        original = predictions_of(baseline[fit.row], rows, positions)
-        augmented = predictions_of(fit, rows, positions)
-        before = error_statistics_of(actual, original, units, yes_no=yes_no,
-                                     weights=weights)(counts)
-        after = error_statistics_of(actual, augmented, units, yes_no=yes_no,
-                                    weights=weights)(counts)
-        plain_key = ranking_values_of(before[leading][0], before[breaker][0], yes_no=yes_no)
-        new_key = ranking_values_of(after[leading][0], after[breaker][0], yes_no=yes_no)
-        if new_key < plain_key:
-            kept.append(fit)
-    return kept
+    keys = {}
+    for fit in fits:
+        statistics = error_statistics_of(actual, predictions_of(fit, rows, positions), units,
+                                         yes_no=yes_no, weights=weights)(counts)
+        keys[fit.name] = ranking_values_of(statistics[leading][0], statistics[breaker][0],
+                                           yes_no=yes_no)
+    return keys
+
+
+def _ranked_plain_rows(rows: ModelRows, fits: list[FittedModel]) -> list[str]:
+    """The compared models' rows (`_compared_plain_fits`), best plain fit on Validation
+    first; none where their Validation ranking can't be read."""
+    plain = _compared_plain_fits(fits)
+    keys = _validation_ranking_keys(rows, list(plain.values()))
+    return sorted((row for row, fit in plain.items() if fit.name in keys),
+                  key=lambda row: keys[plain[row].name])
+
+
+def _better_interaction_fits(rows: ModelRows, tried: list[FittedModel]) -> list[FittedModel]:
+    """Keep each augmented fit that outranks its plain fit on Validation."""
+    plain = _compared_plain_fits(tried)
+    pairs = [(fit, plain[fit.row]) for fit in tried
+             if fit.predictor_set == WITH_INTERACTIONS and fit.row in plain]
+    keys = _validation_ranking_keys(rows, [*(fit for fit, _ in pairs),
+                                           *(original for _, original in pairs)])
+    return [fit for fit, original in pairs
+            if fit.name in keys and keys[fit.name] < keys[original.name]]
+
+
+def tried_with_interactions_sentence(setup: dict[str, object]) -> str:
+    """Which compared models a Target's models step fitted with the accepted interactions
+    (`suite.interaction_models` of them, best on Validation without interactions first) and
+    which it did not try with them; empty where it fitted no interaction."""
+    if "tried_with_interactions" not in setup:
+        return ""
+    tried = [_listed_title(name) for name in setup["tried_with_interactions"]]
+    left = [_listed_title(name) for name in setup["not_tried_with_interactions"]]
+    said = []
+    if tried:
+        listed = joined_as_list(tried)
+        verb = "was" if len(tried) == 1 else "were"
+        models = count_of(len(tried), "compared model")
+        said.append(f"{listed[0].upper()}{listed[1:]} {verb} fitted with the interactions you "
+                    f"accepted, as the {models} that scored best on Validation without them "
+                    "(suite.interaction_models sets how many).")
+    if left:
+        said.append(f"These compared models were not tried with interactions: "
+                    f"{joined_as_list(left)}.")
+    return " ".join(said)
+
+
+def _listed_title(name: str) -> str:
+    """A model's title as it reads inside a list: "the shallow tree", not "The shallow
+    tree"."""
+    title = model_row(name).title
+    return f"t{title[1:]}" if title.startswith("The ") else title
 
 
 def _keep_interaction_models(fits: ModelFits, setup: dict[str, object]) -> ModelFits:

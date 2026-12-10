@@ -301,10 +301,10 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
     if workflow in LEAKAGE_REFUSAL_WORKFLOWS:
         leakage_refusals = _leakage_refusals(inputs.run_file, inputs.study_folder, roles,
                                              datasets)
-    # The runner hands the plan only the Run file's sections it reads, never suite (a change
-    # to suite.only or suite.settings reruns from the models step, not from here): the plan
-    # warns of each fit's memory, and names the earlier run's models, where it is given the
-    # whole Run file.
+    # The runner hands the plan only the Run file's sections it reads, never suite.only or
+    # suite.settings (a change to either reruns from the models step, not from here): the plan
+    # warns of each fit's memory, names the earlier run's models, and says how many models
+    # are fitted with interactions, where it is given the whole Run file.
     memory_warnings = []
     if workflow in SUITE_WORKFLOWS and "suite" in inputs.run_file:
         memory_warnings = memory_warnings_of(
@@ -323,6 +323,7 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
         plan = result.proposals[0]
         result.proposals[0] = dataclasses.replace(
             plan, evidence=f"{plan.evidence} {_best_sentence(best)}")
+    _add_interaction_models_sentence(result, suite, workflow)
     if workflow in LEAVE_OUT_WORKFLOWS:
         add_result(result, _explore_leakage(roles, datasets, confidence_of(inputs.run_file)))
     return result
@@ -2138,6 +2139,21 @@ def _best_sentence(best: BestOfEarlierRun) -> str:
             f"the top slots of each leaderboard of the latest finished explore run in the "
             f"Study, {best.run}, with the baseline every model is measured against: "
             f"{'; '.join(each)}.")
+
+
+def _add_interaction_models_sentence(result: StepResult, suite: dict[str, object],
+                                     workflow: str) -> None:
+    """Say in an explore plan's Proposal how many models the run fits with the accepted
+    interactions, where the plan is given `suite.interaction_models`."""
+    if workflow != "explore" or "interaction_models" not in suite:
+        return
+    plan = result.proposals[0]
+    result.proposals[0] = dataclasses.replace(
+        plan, evidence=f"{plan.evidence} suite.interaction_models is "
+                       f"{number_text(suite['interaction_models'])}, so the run fits the "
+                       "accepted interactions only for that many compared models, those "
+                       "scoring best on Validation without them, or for every one where "
+                       "fewer are compared.")
 
 
 # Plain sentences
