@@ -18,10 +18,12 @@ from .artifacts import artifact_id_of
 from .cache import Histogram
 from .charts_distributions import Chart, histogram_chart_of, in_units_of
 from .charts_findings import model_errors_chart
-from .charts_models import learning_curve_chart, model_curve_chart
+from .charts_models import cost_curve_chart, learning_curve_chart, model_curve_chart
 from .charts_winner import charts_from_tables
 from .costs import reads_setting
-from .records import ArtifactData, LearningCurve, LineageEntry, ModelCurve, Proposal, StepInputs
+from .records import (
+    ArtifactData, CostCurve, LearningCurve, LineageEntry, ModelCurve, Proposal, StepInputs,
+)
 from .report_explore_features import _features_html
 from .report_explore_shared import (
     CLASS_TYPES, CONFIRMATION_PART, MODELS, NOT_COMPARED_ROWS, VALIDATION_PART,
@@ -37,7 +39,8 @@ from .steps_explore_interactions import (
 )
 from .steps_explore_model_rows import WEIGHTS_SENTENCE
 from .steps_explore_models import (
-    LEARNING_CURVE_DATA, MODEL_CURVE_DATA, SCORE_DETAIL_IDS, _pooled_levels_id,
+    COST_CURVE, COST_CURVE_GRAPH, COST_DECISION, LEARNING_CURVE_DATA, MODEL_CURVE_DATA,
+    SCORE_DETAIL_IDS, _pooled_levels_id, cost_units_of,
 )
 from .suite_models import BAYESIAN_NETWORK_ROW, model_row
 from .text import number_text
@@ -93,6 +96,9 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
         models = [str(model) for model in scores.data["model"].unique()]
         shown += _score_details_html(links, target, VALIDATION_PART, models,
                                      _chosen_models_of(links, target, views))
+        shown += _cost_decision_html(inputs, links, MODELS,
+                                     artifact_id_of(COST_DECISION, target))
+        shown += _cost_curve_html(inputs, links, target)
     for model in ("", BAYESIAN_NETWORK_ROW):
         pooled = links.artifacts.get(_pooled_levels_id(target, model))
         if pooled is not None:
@@ -107,6 +113,40 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
                                 yes_no=profile["target_type"] == "boolean")
     shown += _learning_curves_html(inputs, links, target)
     return "\n".join(shown)
+
+
+def _cost_decision_html(inputs: StepInputs, links: report.ReportLinks, step: str,
+                        decision_id: str) -> list[str]:
+    """A decision from the stated costs, as the step `step` assessed it on its part: its
+    Claim, the expected cost per row against deciding by the most likely class, and its
+    table; nothing where the step made none."""
+    decision = links.artifacts.get(decision_id)
+    if decision is None:
+        return []
+    claims = [claim for claim in inputs.earlier[step].claims if decision_id in claim.citations]
+    shown = [report.claim_html(claim, links, effect_label="Expected cost per row")
+             for claim in claims]
+    shown.append(_table_html(decision))
+    return shown
+
+
+def _cost_curve_html(inputs: StepInputs, links: report.ReportLinks,
+                     target: str) -> list[str]:
+    """A yes/no Target's expected cost per row at each decision threshold, drawn with the
+    threshold chosen on the Validation part; nothing where there is no curve."""
+    source = links.artifacts.get(artifact_id_of(COST_CURVE, target))
+    if source is None:
+        return []
+    (decision,) = links.artifacts[artifact_id_of(COST_DECISION, target)].data.to_dict("records")
+    table = source.data
+    curve = CostCurve(thresholds=table["threshold"].tolist(),
+                      expected_costs=table["expected_cost"].tolist(),
+                      intervals=list(zip(table["low"], table["high"], strict=True)),
+                      chosen_threshold=float(decision["threshold"]),
+                      units=cost_units_of(inputs.run_file))
+    chart = cost_curve_chart(curve, artifact_id_of(COST_CURVE_GRAPH, target),
+                             drawn_for=report.drawn_from(links, source.id))
+    return [_figure_drawn_from(chart, source, links)]
 
 
 def _interactions_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> list[str]:

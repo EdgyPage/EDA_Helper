@@ -1,7 +1,7 @@
 """The *Confirmation part* of each Target's section in explore's Report: how many times it
 was opened, the chosen models' scores there (drawn), their confusion matrices or error
-distributions, the search's gain over the plain fit, their claims, and the found Segments
-scored again.
+distributions, the search's gain over the plain fit, their claims, the decision from the
+stated costs checked there, and the found Segments scored again.
 """
 
 from __future__ import annotations
@@ -9,7 +9,9 @@ from __future__ import annotations
 from . import page, report
 from .artifacts import artifact_id_of
 from .records import ArtifactData, Claim, StepInputs
-from .report_explore_models import _chosen_models_of, _errors_figure, _score_details_html
+from .report_explore_models import (
+    _chosen_models_of, _cost_decision_html, _errors_figure, _score_details_html,
+)
 from .report_explore_segments import _gaps_chart, _segment_comparisons_html
 from .steps_explore_confirmation import SEARCH_GAIN
 from .text import number_text
@@ -18,6 +20,7 @@ from .report_explore_shared import (
     CONFIRMATION, CONFIRMATION_PART, _View, _artifacts_from, _figure_drawn_from,
     _openings_count_of, _openings_sentence, _table_html,
 )
+from .steps_explore_models import CONFIRMATION_COST_CONFUSION, CONFIRMATION_COST_DECISION
 
 
 # --- The Confirmation part --------------------------------------------------------------------
@@ -28,7 +31,8 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
                        claims_by_table: dict[str, list[Claim]]) -> str:
     """How many times the Confirmation part was opened for the Target, the chosen models'
     scores there (drawn, with their confusion matrices or error distributions, and their
-    claims), and the found Segments scored again there."""
+    claims), the decision from the stated costs checked there, and the found Segments scored
+    again there."""
     target = str(profile["target"])
     shown = [_openings_html(links, target)]
     scores = links.artifacts.get(artifact_id_of("table:confirmation-scores", target))
@@ -47,6 +51,11 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
                      "run chose these models itself on the Validation part and only a "
                      "hypothesis the Objective declared before the run can be primary.</p>")
         shown.append(report.claims_html(claims, links))
+    shown += _cost_decision_html(inputs, links, CONFIRMATION,
+                                 artifact_id_of(CONFIRMATION_COST_DECISION, target))
+    redrawn = links.artifacts.get(artifact_id_of(CONFIRMATION_COST_CONFUSION, target))
+    if redrawn is not None:
+        shown.append(_table_html(redrawn))
     for view in views:
         again = links.artifacts.get(artifact_id_of("table:segments-confirmation", target,
                                                view.label))

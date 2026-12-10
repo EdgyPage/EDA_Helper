@@ -24,6 +24,7 @@ import io
 import json
 import re
 import shutil
+import sys
 import tracemalloc
 import warnings
 from collections import Counter
@@ -39,6 +40,7 @@ from statsmodels.regression.quantile_regression import QuantReg
 
 import eda_helper as eh
 from eda_helper import cache as column_cache
+from eda_helper import augmentation
 from eda_helper import example as example_data
 from eda_helper import (clean_dataset, intervals, leads, model_cards, report, report_explore,
                         report_explore_models, run_file, steps_explore_interactions)
@@ -155,6 +157,16 @@ TARGETS = {
 }
 # The units the Run file names for a Target (0.2 ticket 19 Q16); late and priority name none.
 UNITS = {"order_value": "dollars"}
+# The stated costs of a decision, in dollars, by actual class and then decided class: missing a
+# late order costs 400 and a false alarm 50, so a calibrated model's cheapest cutoff for
+# deciding "yes" is near 50 / 450, far below 0.5; and deciding a High priority order is Low or
+# Medium costs far more than the other misses, so the cost-weighted rule decides High more
+# often than the most likely class does.
+COSTS = {"units": "dollars",
+         "late": {"no": {"no": 0, "yes": 50}, "yes": {"no": 400, "yes": 0}},
+         "priority": {"Low": {"Low": 0, "Medium": 20, "High": 40},
+                      "Medium": {"Low": 150, "Medium": 0, "High": 20},
+                      "High": {"Low": 600, "Medium": 300, "High": 0}}}
 HYPOTHESIS = {"target": "order_value", "predictors": ["priority"],
               "claim": "Orders of higher priority are worth more.", "notes": ""}
 # A declared hypothesis per direction: one the data bear out one-sided, one whose estimate goes
@@ -318,10 +330,12 @@ def new_explore_run(folder: Path, targets: dict[str, list[str]], *, slug: str = 
                     hypotheses: list[dict[str, object]] | None = None,
                     grouping: list[str] | None = None,
                     suite_add: list[str] | None = None,
-                    units: dict[str, str] | None = None) -> Run:
+                    units: dict[str, str] | None = None,
+                    costs: dict[str, object] | None = None) -> Run:
     """A new explore run of the Study in `folder`, reading its Clean dataset, with `targets`
-    and their Predictors, and the `units` named for some of them. Its `suite.search` is "off":
-    a test of the search turns it on in a run of its own, so no walk repeats the search."""
+    and their Predictors, the `units` named for some of them, and the stated `costs` of
+    deciding some of them, where given. Its `suite.search` is "off": a test of the search
+    turns it on in a run of its own, so no walk repeats the search."""
     if units is None:
         units = {}
     printed_by(lambda: _study(folder).new_run("explore", slug))
@@ -341,6 +355,7 @@ def new_explore_run(folder: Path, targets: dict[str, list[str]], *, slug: str = 
         content["inputs"]["clean_datasets"] = [clean_folder.name]
         content["columns"]["grouping_columns"] = grouping or []
         content["suite"]["add"] = suite_add or []
+        content["objective"]["costs"] = costs or {}
         content["suite"]["search"] = "off"
 
     edit_run_file(run_folder, write_objective)
@@ -410,7 +425,8 @@ def example_explore_run(folder: Path, *, only: list[str] | None = None) -> Run:
     SUITE_ADD, fitting `only` those models where named: the one place the shared walks'
     suite settings are written."""
     run = new_explore_run(folder, TARGETS, slug="first-look-explore", hypotheses=HYPOTHESES,
-                          grouping=["site"], suite_add=SUITE_ADD, units=UNITS)
+                          grouping=["site"], suite_add=SUITE_ADD, units=UNITS,
+                          costs=COSTS)
     if only is not None:
         edit_run_file(run._folder, lambda content: content["suite"].update(only=only))
     return run
@@ -1145,6 +1161,175 @@ def test_each_model_of_classes_gets_a_confusion_matrix_on_both_parts(
                 assert matrix.n == int(matrix.data["rows"].sum())
     for prefix in ("table:error-percentiles", "table:error-bins"):
         assert not any(item.startswith(f"{prefix}-late") for item in artifact_ids(explored))
+
+
+# --- Decisions from the stated costs: chosen on Validation, checked once on Confirmation ------
+
+
+def cost_row_of(explored: Explored, prefix: str, target: str) -> dict[str, object]:
+    """The one row of `target`'s table of decisions from the stated costs, `prefix` naming the
+    part's table: the Validation choice or its Confirmation check."""
+    (row,) = artifact(explored, artifact_id_of(prefix, target)).data.to_dict("records")
+    return row
+
+
+def step_ids_of(explored: Explored, step: str) -> set[str]:
+    """The ids of the Artifacts one step of the run made."""
+    return {item.id for item in explored.results[step].artifacts}
+
+
+def assert_inside_its_interval(row: dict[str, object], value: str, low: str,
+                               high: str) -> None:
+    """The row's `value` is a number inside its interval from `low` to `high`."""
+    assert np.isfinite(row[value]), (value, row)
+    assert row[low] <= row[value] <= row[high], (value, row)
+
+
+def test_a_yes_no_target_with_costs_gets_its_threshold_from_validation_with_intervals(
+        explored: Explored) -> None:
+    decision_id = artifact_id_of("table:cost-decision", "late")
+    assert decision_id in step_ids_of(explored, "models")
+    row = cost_row_of(explored, "table:cost-decision", "late")
+    assert row["rule"] == "threshold"
+    assert row["warning"] == ""
+    assert row["model"] in scored_models_of(explored, "late")
+    # A miss costs 400 and a false alarm 50: the cheapest cutoff is near 0.11, not 0.5.
+    assert 0.02 < row["threshold"] < 0.3
+    assert_inside_its_interval(row, "threshold", "threshold_low", "threshold_high")
+    assert_inside_its_interval(row, "cost", "cost_low", "cost_high")
+    assert_inside_its_interval(row, "most_likely_cost", "most_likely_low", "most_likely_high")
+    assert row["cost"] < row["most_likely_cost"]
+    assert "dollars" in artifact(explored, decision_id).caption
+
+
+def test_a_yes_no_target_s_cost_curve_travels_with_the_models_step(
+        explored: Explored) -> None:
+    curve_id = artifact_id_of("table:cost-curve", "late")
+    assert curve_id in step_ids_of(explored, "models")
+    curve = artifact(explored, curve_id).data
+    assert list(curve.columns) == ["threshold", "expected_cost", "low", "high"]
+    assert 2 <= len(curve) <= 101
+    assert curve["threshold"].is_monotonic_increasing
+    assert (curve["low"] <= curve["expected_cost"]).all()
+    assert (curve["expected_cost"] <= curve["high"]).all()
+    assert not any(item.startswith("table:cost-curve-priority")
+                   for item in artifact_ids(explored))
+
+
+def test_a_three_class_target_gets_the_cost_weighted_rule_against_the_most_likely_class(
+        explored: Explored) -> None:
+    assert artifact_id_of("table:cost-decision", "priority") in step_ids_of(explored, "models")
+    row = cost_row_of(explored, "table:cost-decision", "priority")
+    assert row["rule"] == "cost-weighted"
+    assert pd.isna(row["threshold"])
+    assert row["model"] in scored_models_of(explored, "priority")
+    assert_inside_its_interval(row, "cost", "cost_low", "cost_high")
+    assert_inside_its_interval(row, "most_likely_cost", "most_likely_low", "most_likely_high")
+    assert row["cost"] <= row["most_likely_cost"]
+
+
+def test_a_target_without_costs_gets_no_decision(explored: Explored) -> None:
+    assert not any(item.startswith(("table:cost-decision-order_value",
+                                    "table:confirmation-cost-decision-order_value"))
+                   for item in artifact_ids(explored))
+
+
+def test_the_validation_decision_is_an_exploratory_claim_in_the_targets_units(
+        explored: Explored) -> None:
+    entries = {"late": ["threshold-from-costs", "cost-curve", "calibration-curve",
+                        "unit-resampled-interval"],
+               "priority": ["cost-weighted-rule", "unit-resampled-interval"]}
+    for target, start in (("late", "At a threshold of "), ("priority", "On Validation, ")):
+        decision_id = artifact_id_of("table:cost-decision", target)
+        (claim,) = [claim for claim in explored.results["models"].claims
+                    if decision_id in claim.citations]
+        row = cost_row_of(explored, "table:cost-decision", target)
+        assert claim.target == target
+        assert not claim.primary and not claim.checked_on_confirmation
+        assert claim.greyed_reason is None
+        assert claim.text.startswith(start)
+        assert "dollars" in claim.text
+        assert claim.units == "dollars"
+        assert claim.estimate == pytest.approx(row["cost"])
+        assert claim.interval == pytest.approx((row["cost_low"], row["cost_high"]))
+        assert claim.guide_entries == entries[target]
+
+
+def test_the_decision_is_checked_once_on_confirmation_with_its_confusion_matrix_redrawn(
+        explored: Explored) -> None:
+    confirmation_ids = step_ids_of(explored, "confirmation")
+    for target in ("late", "priority"):
+        checked_id = artifact_id_of("table:confirmation-cost-decision", target)
+        assert checked_id in confirmation_ids
+        chosen = cost_row_of(explored, "table:cost-decision", target)
+        row = cost_row_of(explored, "table:confirmation-cost-decision", target)
+        assert row["model"] == chosen["model"]
+        assert row["rule"] == chosen["rule"]
+        if target == "late":
+            assert row["threshold"] == chosen["threshold"]
+        assert_inside_its_interval(row, "cost", "cost_low", "cost_high")
+        assert_inside_its_interval(row, "most_likely_cost", "most_likely_low",
+                                   "most_likely_high")
+        assert "Checked on Confirmation" in artifact(explored, checked_id).caption
+        (claim,) = [claim for claim in explored.results["confirmation"].claims
+                    if checked_id in claim.citations]
+        assert claim.checked_on_confirmation and not claim.primary
+        assert claim.estimate == pytest.approx(row["cost"])
+        redrawn_id = artifact_id_of("table:confirmation-cost-confusion", target)
+        assert redrawn_id in confirmation_ids
+        redrawn = artifact(explored, redrawn_id)
+        most_likely = artifact(explored, artifact_id_of("table:confirmation-confusion", target,
+                                                        row["model"]))
+        assert list(redrawn.data.columns) == list(most_likely.data.columns)
+        assert redrawn.data["rows"].tolist() == most_likely.data["rows"].tolist()
+        assert redrawn.n == most_likely.n
+        assert "Checked on Confirmation" in redrawn.caption
+    # Below 0.5, the threshold decides "yes" for more rows than the most likely class does.
+    model = cost_row_of(explored, "table:cost-decision", "late")["model"]
+    redrawn = artifact(explored, artifact_id_of("table:confirmation-cost-confusion", "late"))
+    most_likely = artifact(explored, artifact_id_of("table:confirmation-confusion", "late",
+                                                    model))
+    assert redrawn.data["predicted yes"].sum() > most_likely.data["predicted yes"].sum()
+
+
+PLANTED_CALIBRATION_WARNING = "The planted chances run too high to be read as they are."
+
+
+@contextlib.contextmanager
+def calibration_failing() -> Iterator[None]:
+    """Every Validation calibration check fails with PLANTED_CALIBRATION_WARNING, wherever a
+    module of the Toolbox reads it from, for as long as the block runs."""
+    checked = augmentation.validation_calibration_of
+
+    def failing(*args: object, **kwargs: object) -> augmentation.ValidationCalibration:
+        return dataclasses.replace(checked(*args, **kwargs), passed=False,
+                                   warning=PLANTED_CALIBRATION_WARNING)
+
+    with pytest.MonkeyPatch.context() as patch:
+        for name, module in list(sys.modules.items()):
+            if name.startswith("eda_helper") and getattr(
+                    module, "validation_calibration_of", None) is checked:
+                patch.setattr(module, "validation_calibration_of", failing)
+        yield
+
+
+def test_a_yes_no_threshold_whose_calibration_fails_is_greyed_with_its_warning(
+        explored: Explored) -> None:
+    content = read_content(explored.run_folder)
+    content["objective"]["targets"] = [entry for entry in content["objective"]["targets"]
+                                       if entry["target"] == "late"]
+    inputs = StepInputs(run_file=content, earlier=explored.results,
+                        study_folder=explored.study_folder)
+    with calibration_failing(), fewer_resamples():
+        result = steps_explore_models.models(inputs)
+
+    decision_id = artifact_id_of("table:cost-decision", "late")
+    (decision,) = [item for item in result.artifacts if item.id == decision_id]
+    (row,) = decision.data.to_dict("records")
+    assert PLANTED_CALIBRATION_WARNING in row["warning"]
+    (claim,) = [claim for claim in result.claims if decision_id in claim.citations]
+    assert claim.greyed_reason is not None
+    assert PLANTED_CALIBRATION_WARNING in claim.greyed_reason
 
 
 def test_a_number_target_s_errors_are_shown_whole_on_both_parts(explored: Explored) -> None:
