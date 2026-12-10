@@ -5,6 +5,7 @@ shard, balanced by CI's own times.
 
 from __future__ import annotations
 
+import argparse
 import re
 import textwrap
 from pathlib import Path
@@ -12,6 +13,7 @@ from pathlib import Path
 import pytest
 
 import ci_shards
+import conftest
 from ci_shards import Group, Measured
 
 WORKFLOW = ci_shards.ROOT / ".github" / "workflows" / "dev.yml"
@@ -177,6 +179,43 @@ def test_a_job_starts_the_file_holding_its_worker_longest_first() -> None:
     plan = ci_shards.plan_of([group("a.py", 100.0), group("b.py", 50.0, walk=200.0),
                               group("c.py", 100.0)], 1)
     assert plan.order() == ["b.py", "a.py", "c.py"]
+
+
+class Worker:
+    """A pytest-xdist worker as its scheduler sees it, keeping the tests it is sent."""
+
+    def __init__(self, name: str, collection: list[str]) -> None:
+        self.gateway = argparse.Namespace(id=name)
+        self.collection = collection
+        self.shutting_down = False
+        self.sent: list[str] = []
+
+    def send_runtest_some(self, indices: list[int]) -> None:
+        self.sent += [self.collection[at] for at in indices]
+
+    def shutdown(self) -> None:
+        self.shutting_down = True
+
+
+def test_a_shard_hands_its_files_out_in_order_and_one_waiting_on_its_first_test_the_quickest(
+        ) -> None:
+    # The shard's order, the slowest first: one test waiting on its walks, then the rest.
+    collection = ["walk.py::a", *(f"big.py::{at}" for at in "abcde"),
+                  *(f"mid.py::{at}" for at in "abc"), "quick.py::a"]
+    config = argparse.Namespace(option=argparse.Namespace(loadscopereorder=True),
+                                getvalue={"tx": ["2*popen"]}.get)
+    scheduler = conftest.ShardScheduling(config)
+    first, second = Worker("gw0", collection), Worker("gw1", collection)
+    for worker in (first, second):
+        scheduler.add_node(worker)
+        scheduler.add_node_collection(worker, collection)
+    scheduler.schedule()
+    # loadscope would start big.py, its most tests, first, and give walk.py's worker mid.py.
+    assert first.sent == ["walk.py::a", "quick.py::a"]
+    assert second.sent == [f"big.py::{at}" for at in "abcde"]
+    for at in range(3):
+        scheduler.mark_test_complete(second, collection.index(f"big.py::{'abc'[at]}"))
+    assert second.sent[5:] == [f"mid.py::{at}" for at in "abc"]
 
 
 def test_a_file_with_no_measured_time_counts_as_the_median_file() -> None:

@@ -19,6 +19,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from xdist.remote import Producer
+from xdist.scheduler import LoadScopeScheduling
+from xdist.scheduler.protocol import Scheduling
 from xdist.workermanage import WorkerController
 
 import ci_shards
@@ -149,6 +152,40 @@ def keep_one_shard(config: pytest.Config, items: list[pytest.Item], shard: str) 
     place = {name: at for at, name in enumerate(plan.order())}
     items[:] = sorted((item for item in items if plan.shard[file_of(item)] == number),
                       key=lambda item: place[file_of(item)])
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_make_scheduler(config: pytest.Config, log: Producer) -> Scheduling | None:
+    """With `--shard`, under `--dist loadscope`, the files go to the workers in the order
+    `keep_one_shard` gives them (`ShardScheduling`)."""
+    if config.getoption("--shard") is None or config.getvalue("dist") != "loadscope":
+        return None
+    return ShardScheduling(config, log)
+
+
+class ShardScheduling(LoadScopeScheduling):
+    """`--dist loadscope` (each test file whole on one worker) handing a shard's files out in
+    the order `keep_one_shard` gives them, the slowest first, and the quickest file left to a
+    worker whose file has yet to finish a test.
+
+    loadscope as it stands would sort the files by their count of tests, putting a file of one
+    test that waits twenty minutes for its walks last. And a worker runs a test only once it
+    holds the next one (pytest's `nextitem`), so loadscope gives a worker whose file has two
+    tests or fewer left another file at once, which waits behind them: behind a test that waits
+    on a walk, the next slowest file waited on CI too, the two in a row longer than the job."""
+
+    def __init__(self, config: pytest.Config, log: Producer | None = None) -> None:
+        super().__init__(config, log)
+        config.option.loadscopereorder = False
+
+    def _assign_work_unit(self, node: WorkerController) -> None:
+        """Give `node` the first file waiting, or the last (the quickest) when the files it
+        holds have yet to finish a test."""
+        held = [work for work in self.assigned_work.get(node, {}).values()
+                if not all(work.values())]
+        if held and not any(any(work.values()) for work in held):
+            self.workqueue.move_to_end(next(reversed(self.workqueue)), last=False)
+        super()._assign_work_unit(node)
 
 
 def is_slow(item: pytest.Item) -> bool:

@@ -22,7 +22,9 @@ is for the slowest job. The memory and scaling tests run on one job each and cou
 A job's minutes are estimated as its start, then the longer of its WORKERS workers' share of
 its groups' time and its slowest file: that file's wait for its walks and its own tests, all on
 the one worker pytest-xdist's `--dist loadscope` gives a file. A job hands its files to its
-workers slowest first (`Plan.order`), so the slowest start at once. The shards are found the
+workers slowest first (`Plan.order`, kept by `tests/conftest.py`'s `ShardScheduling`), so the
+slowest start at once, and a worker whose file is still waiting on its walks holds only the
+quickest file left behind it. The shards are found the
 same way every time: the groups, slowest first (by their first file's name where two take as
 long), each to the shard whose estimate is least with it (the lowest number where two tie). A
 file no log measured counts as the median measured file.
