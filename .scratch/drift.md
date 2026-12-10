@@ -50,6 +50,7 @@ any item is open.
 - [x] D34 (45ea005) | ae155dd | change-notes | `CHANGES.md` (Unreleased, the Explore models line) says nothing of the new prediction intervals and sets: Explore's Confirmation now reports how often each model's interval or set held the outcome, overall and by Segment, with warnings. Add a plain-words line.
 - [x] D35 (b06214b) | 22ccfc2 | docstring | `eda_helper/steps_explore.py` lines 79-88, the docstring's "The suite's names" list of what `suite.add` takes, omits `capability:<column>:<LSL>:<USL>[:<target>]`, which explore's distributions step now reads (`steps_explore_control_charts._capabilities_asked`); add it, with its Target-or-Predictor number column and its weekly or Pp/Ppk reading.
 - [x] D36 (b06214b) | 22ccfc2 | docstring | `eda_helper/report_explore.py` lines 112-116 (the comment above `LATER_PARTS`) says process capability is a part that has no body "until their section modules fill them", and the module docstring's Distributions bullet (lines 14-17) lists no capability; but the capability is now drawn inside the Distributions part, beside each column's control chart (`report_explore_control_charts._capability_html`), so the "capability" LATER_PARTS entry never shows. Say so in the comment and docstring, and drop the empty entry or move the body there.
+- [x] D37 (c6f92ae) | eea781b | copilot | `copilot/08-choosing-models.md` R11 (line 96) lists `suite.interactions`, `suite.fit_weights` and `suite.coverage` but not the new Run file field `suite.interaction_models` (3 by default, 1 to 10, warns outside; how many compared models are also fitted with the accepted interactions, best on Validation without them first). Add it to R11, and to P7 (line 49) if P7 covers interactions.
 
 ## Reviewed commits
 
@@ -450,3 +451,6 @@ any item is open.
 - ffc8494: clean
 - f90ab40: clean
 - b06214b: clean
+- d16e481: clean
+- 7430bb4: clean
+- eea781b: D37
