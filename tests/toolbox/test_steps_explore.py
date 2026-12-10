@@ -3,11 +3,12 @@
 the Report is written.
 
 Most tests read one explore run of the example Study (`eh.example_study`), prepared to its Clean
-dataset and then explored with three Targets (a number, a yes/no and an ordered category), made
-once for the file. Most read it at a tenth of the example's orders fitting SMALL_SUITE
-(`explored`); the tests that need what the full example plants found read it at its full size
-and suite (`explored_full`). explore's Report is ticket 45's, so each run here writes a stub
-Report in its place, which keeps every step's result for the tests to read. The suite's
+dataset and then explored with three Targets (a number, a yes/no and an ordered category),
+walked once per test session and shared with test_report_explore (`walked_example`). Most read
+it at a tenth of the example's orders fitting SMALL_SUITE (`explored`); the tests that need
+what the full example plants found read it at its full size and suite (`explored_full`).
+explore's Report is ticket 45's, so each run here writes a stub Report in its place, which
+keeps every step's result for the tests to read. The suite's
 bootstraps draw `RESAMPLES` resamples here rather than 2,000, so the file runs in minutes; the
 steps are the real ones. One test explores three years of small synthetic orders, where a Lead's
 persistence can be tested on the Confirmation part. The fills' tests run the models step again
@@ -380,8 +381,7 @@ def packet_files(run_folder: Path) -> list[str]:
 def explored_full(tmp_path_factory: pytest.TempPathFactory) -> Explored:
     """The example Study's explore run, at its full size and suite: for the tests that need
     what it plants found."""
-    folder = prepared_example(tmp_path_factory, tmp_path_factory.mktemp("example") / "study")
-    return explored_to_the_end(folder)
+    return explored_example(tmp_path_factory, tmp_path_factory.mktemp("example"))
 
 
 @pytest.fixture(scope="module")
@@ -389,9 +389,62 @@ def explored(tmp_path_factory: pytest.TempPathFactory) -> Explored:
     """The same explore run of a smaller example (`prepared_small_example`) fitting only
     SMALL_SUITE: for the tests that read the run's shape (its stops, files, ids and wording),
     not what it finds."""
-    folder = prepared_small_example(tmp_path_factory,
-                                    tmp_path_factory.mktemp("example-small") / "study")
-    return explored_to_the_end(folder, only=SMALL_SUITE, decide=keep_hypotheses_predictors)
+    return explored_example(tmp_path_factory, tmp_path_factory.mktemp("example-small"),
+                            small=True)
+
+
+# What a shared walk kept beside its Study: its run's folder in the Study, what each `go`
+# printed, the packet at each stop and the models each Confirmation scoring was given.
+WALK_RECORD = "walk.json"
+
+
+def walked_example(factory: pytest.TempPathFactory, into: Path, *,
+                   small: bool = False) -> Path:
+    """The example's explore run `explored_to_the_end` walks, at its full size and suite, or,
+    where `small`, of `prepared_small_example` fitting SMALL_SUITE: walked once per test
+    session (`walked_runs`) and copied into `into`, its Study at `into / "study"`, its
+    WALK_RECORD beside it. It holds the stub Report: each fixture writes its own Report from
+    the run's Checkpoints (`report_rebuilt`). Return the run's folder."""
+
+    def walk(tree: Path) -> None:
+        if small:
+            folder = prepared_small_example(factory, tree / "study")
+            walked = explored_to_the_end(folder, only=SMALL_SUITE,
+                                         decide=keep_hypotheses_predictors)
+        else:
+            walked = explored_to_the_end(prepared_example(factory, tree / "study"))
+        record = {"run_folder": walked.run_folder.relative_to(tree).as_posix(),
+                  "printed": walked.printed, "packet_at_stops": walked.packet_at_stops,
+                  "confirmed": walked.confirmed}
+        (tree / WALK_RECORD).write_text(json.dumps(record), encoding="utf-8")
+
+    name = "explored-small-example" if small else "explored-example"
+    walked_runs.copied_build(factory, name, walk, into)
+    record = json.loads((into / WALK_RECORD).read_text(encoding="utf-8"))
+    return into / record["run_folder"]
+
+
+def report_rebuilt(run_folder: Path) -> None:
+    """Call `go` on the explore run in `run_folder`, done before, so the Workflow's Report,
+    as the caller has set it, is written again from the run's Checkpoints: no step runs."""
+    run = _opened_run(run_folder.parent, run_folder.name)
+    with fewer_resamples():
+        printed = printed_by(run.go)
+    assert "Report rebuilt; no step ran." in printed, printed
+
+
+def explored_example(factory: pytest.TempPathFactory, into: Path, *,
+                     small: bool = False) -> Explored:
+    """`walked_example`'s run, as `explored_to_the_end` gave it: its stub Report written again
+    from its Checkpoints, which gives every step's result."""
+    run_folder = walked_example(factory, into, small=small)
+    record = json.loads((into / WALK_RECORD).read_text(encoding="utf-8"))
+    results: list[dict[str, StepResult]] = []
+    with stub_report_in_place(results, winner_charts=True):
+        report_rebuilt(run_folder)
+    return Explored(study_folder=run_folder.parent, run_folder=run_folder,
+                    printed=record["printed"], packet_at_stops=record["packet_at_stops"],
+                    results=results[-1], confirmed=record["confirmed"])
 
 
 def keep_hypotheses_predictors(run: Run) -> None:

@@ -4,8 +4,9 @@ until the Report is written.
 
 The tests read the Report of one explore run of the example Study (`eh.example_study`), prepared
 to its Clean dataset and explored with three Targets (a number, a yes/no and an ordered
-category), as build ticket 41's tests run it: the same Targets, hypothesis, Grouping column and
-suite names, the suite's bootstraps drawn `RESAMPLES` times, made once for the file: at a tenth
+category): build ticket 41's tests' own run (`test_steps_explore.walked_example`), walked once
+per test session for both files, its Report written from the run's Checkpoints. It is walked
+with the suite's bootstraps drawn `RESAMPLES` times: at a tenth
 of the example's orders fitting SMALL_SUITE (`example`), or, for the tests that need what the
 full example plants found, at its full size and suite (`example_full`). A test that needs
 another shape of run writes the Report again from that run's step results, changed as its test
@@ -22,7 +23,7 @@ import re
 import shutil
 import warnings
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -49,7 +50,6 @@ from test_steps_explore import (
     HYPOTHESIS,
     MISSINGNESS_FOUND,
     NARROWED,
-    SMALL_SUITE,
     SUITE_ADD,
     TARGETS,
     UNITS,
@@ -58,18 +58,17 @@ from test_steps_explore import (
     card_id_of,
     decide_warned,
     edit_run_file,
-    example_explore_run,
     fewer_resamples,
     go_to_the_end,
-    keep_hypotheses_predictors,
     models_with_planted_missing,
     narrowed_run_file,
     new_explore_run,
     prepared_example,
-    prepared_small_example,
     printed_by,
     read_content,
+    report_rebuilt,
     understanding_inputs,
+    walked_example,
 )
 
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
@@ -108,8 +107,7 @@ def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
 def example_full(tmp_path_factory: pytest.TempPathFactory) -> Written:
     """The example's explore run and its Report, at its full size and suite: for the tests
     that need what it plants found."""
-    folder = prepared_example(tmp_path_factory, tmp_path_factory.mktemp("example") / "study")
-    return written_to_the_end(folder)
+    return written_example(tmp_path_factory, tmp_path_factory.mktemp("example"))
 
 
 @pytest.fixture(scope="module")
@@ -117,20 +115,19 @@ def example(tmp_path_factory: pytest.TempPathFactory) -> Written:
     """The same run and Report of a smaller example fitting only SMALL_SUITE, as
     `test_steps_explore.explored` runs it: for the tests that read the Report's shape,
     not what the run finds."""
-    folder = prepared_small_example(tmp_path_factory,
-                                    tmp_path_factory.mktemp("example-small") / "study")
-    return written_to_the_end(folder, only=SMALL_SUITE, decide=keep_hypotheses_predictors)
+    return written_example(tmp_path_factory, tmp_path_factory.mktemp("example-small"),
+                           small=True)
 
 
-def written_to_the_end(folder: Path, *, only: list[str] | None = None,
-                       decide: Callable[[eh.run.Run], None] = decide_warned) -> Written:
-    """The explore run of the prepared Study in `folder` with TARGETS, HYPOTHESES and
-    SUITE_ADD, fitting `only` those models where named, run to its end and its Report."""
-    run = example_explore_run(folder, only=only)
+def written_example(factory: pytest.TempPathFactory, into: Path, *,
+                    small: bool = False) -> Written:
+    """The explore run `test_steps_explore.walked_example` walks once per test session for
+    both files, copied into `into`, and the Report the runner writes from its Checkpoints."""
+    run_folder = walked_example(factory, into, small=small)
     kept: list[StepInputs] = []
-    with inputs_kept(kept), fewer_resamples():
-        go_to_the_end(run, decide)
-    report_file = run._folder / "report.html"
+    with inputs_kept(kept):
+        report_rebuilt(run_folder)
+    report_file = run_folder / "report.html"
     return Written(report_file=report_file, text=report_file.read_text(encoding="utf-8"),
                    inputs=kept[-1])
 
