@@ -294,7 +294,8 @@ def effects_of(columns: Mapping[str, pd.Series], design: Design, target: str, *,
     standard errors are clustered by it. Where `compliance` (yes where a row got its
     assignment) says some rows didn't, each effect is of being assigned (intent to treat).
     Each interval is at confidence `level`. The result's `effects` is a table indexed by term,
-    with `effect`, `lower` and `upper`.
+    with `effect`, `lower`, `upper` and `subtracted`, the level a main effect subtracts, so its
+    sign can be read ("" for an interaction, which subtracts no one level).
 
     >>> result = designs.effects_of(rows, design, "yield")
     """
@@ -478,7 +479,7 @@ def _least_squares_effects(formula: str, rows: pd.DataFrame, design: Design,
         if covariance is not None:
             margin = t_value * math.sqrt(difference @ covariance @ difference)
         records[name] = {"effect": effect, "lower": effect - margin, "upper": effect + margin}
-    return _effects_table(records), anova, fitted
+    return _effects_table(records, design), anova, fitted
 
 
 def _logit_effects(formula: str, rows: pd.DataFrame, design: Design,
@@ -503,18 +504,30 @@ def _logit_effects(formula: str, rows: pd.DataFrame, design: Design,
         effect = 100 * (chance_high - chance_low)
         margin = 100 * z_value * math.sqrt(gradient @ covariance @ gradient)
         records[name] = {"effect": effect, "lower": effect - margin, "upper": effect + margin}
-    return _effects_table(records), None, fitted
+    return _effects_table(records, design), None, fitted
 
 
 def _chance(log_odds: float) -> float:
     return float(1 / (1 + math.exp(-log_odds)))
 
 
-def _effects_table(records: dict[str, dict[str, float]]) -> pd.DataFrame:
+def _effects_table(records: dict[str, dict[str, float]], design: Design) -> pd.DataFrame:
+    """The effects by term, each with the level it subtracts: a main effect's Factor's first
+    level, and "" for an interaction."""
     table = pd.DataFrame.from_dict(records, orient="index",
                                    columns=["effect", "lower", "upper"])
+    table["subtracted"] = [_subtracted_level(term, design) for term in table.index]
     table.index.name = "term"
     return table
+
+
+def _subtracted_level(term: str, design: Design) -> str:
+    """The level a main effect's term subtracts, its Factor's first, or "" for an
+    interaction."""
+    for factor in design.factors:
+        if term == factor or term.startswith(f"{factor}: "):
+            return str(design.levels[factor][0])
+    return ""
 
 
 def _anova_name(term: str, design: Design) -> str:

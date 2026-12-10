@@ -109,6 +109,25 @@ def number_text(value: float, *, pastable: bool = False, decimals: int | None = 
     return text.replace("-", MINUS)
 
 
+def texts_at_one_precision(first: float, *rest: float) -> list[str]:
+    """The texts of numbers one sentence holds, at one precision: `first` as `number_text`
+    writes it, each of `rest` to as many decimal places, so an estimate and its interval
+    read alike. Where `first` isn't written as plain digits (a word or an exponent), each
+    is written as `number_text` writes it."""
+    shown = number_text(first)
+    if not _plain_digits(shown):
+        return [shown, *(number_text(value) for value in rest)]
+    places = shown.partition(".")[2]
+    return [shown, *(number_text(value, decimals=len(places)) for value in rest)]
+
+
+def _plain_digits(shown: str) -> bool:
+    """Whether a number's text is digits alone, with thousands commas, a sign and a decimal
+    point: so its decimal places can be counted."""
+    whole, _, places = shown.partition(".")
+    return whole.replace(",", "").lstrip(MINUS).isdigit() and (not places or places.isdigit())
+
+
 def p_value_text(value: float, *, label: bool = True) -> str:
     """Write a p-value to three decimal places and show the cutoff below 0.001."""
     if not math.isfinite(value):
@@ -119,16 +138,19 @@ def p_value_text(value: float, *, label: bool = True) -> str:
     return f"p = {shown}" if label else shown
 
 
-def percent_text(proportion: float, *, round_down: bool = False) -> str:
+def percent_text(proportion: float, *, round_down: bool = False,
+                 whole_bare: bool = False) -> str:
     """Write a proportion with one decimal percentage place.
 
-    Use `round_down` where the displayed share must stay at or below the given value.
+    Use `round_down` where the displayed share must stay at or below the given value, and
+    `whole_bare` to write a whole percent with no ".0" ("95%", but "99.9%").
     """
     if not math.isfinite(proportion):
         return number_text(proportion)
     if round_down:
         proportion = math.floor(math.nextafter(proportion * 1000, math.inf)) / 1000
-    return f"{100 * proportion:.1f}%".replace("-", MINUS)
+    text = f"{100 * proportion:.1f}%".replace("-", MINUS)
+    return text.replace(".0%", "%") if whole_bare else text
 
 
 def duration_text(value: float, unit: str | None = "second") -> str:

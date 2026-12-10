@@ -89,8 +89,9 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
 
 def _search_gain_html(gain: ArtifactData, links: report.ReportLinks) -> str:
     """How much better each view's winner, a search's candidate, scored than the best plain
-    fit on the Confirmation part, with its paired interval; where that holds 0, that the
-    search's gain wasn't confirmed."""
+    fit on the Confirmation part, with its paired interval; where that holds 0, that no
+    difference was shown, never that the two do as well; where it lies wholly below 0, that
+    the plain fit did better."""
     sentences = []
     for row in gain.data.to_dict("records"):
         measure = "median error" if row["measure"] == "median_error" else "AUC"
@@ -104,7 +105,10 @@ def _search_gain_html(gain: ArtifactData, links: report.ReportLinks) -> str:
                     "the paired difference on the same Unit resamples).")
         if row["gain_low"] <= 0 <= row["gain_high"]:
             sentence += (" Its interval includes 0, so the search's gain wasn't confirmed: "
-                         "the plain fit does about as well on the Confirmation part.")
+                         "no difference was shown between the two on the Confirmation part.")
+        elif row["gain_high"] < 0:
+            sentence += (" Its interval lies wholly below 0: the plain fit did better on the "
+                         "Confirmation part than the search's winner.")
         sentences.append(page.escaped_text(sentence))
     return (f"<p>{' '.join(sentences)} {report.citation_chips([gain.id], links)} "
             f'(<span class="n">n = {number_text(gain.n)}</span> Confirmation rows).</p>')

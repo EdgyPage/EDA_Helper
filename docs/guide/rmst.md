@@ -7,16 +7,18 @@ Source checked: no
 
 ## What it is
 
-The mean number of days a Unit goes without the event up to a horizon: 365 days, the last
-horizon a Kaplan-Meier curve is read at. It is the area under the Kaplan-Meier curve up to
+How many days a Unit goes without the event up to a horizon, on average. The horizon is 365
+days, the last a Kaplan-Meier curve is read at, and it is fixed; no Run file key changes it. It is the area under the Kaplan-Meier curve up to
 that horizon. Unlike the plain mean time to the event, it can be read while some Units are
 still waiting at the data's end (censored), since it never looks past the horizon.
 
 ## When the Toolbox runs or proposes it
 
 explore gives it for a Target of kind time to event. For a category Predictor, each level
-drawn as a Kaplan-Meier curve gets its own, and the level the longest without the event is
-compared with the level the shortest, as a difference with its interval. For a number
+drawn as a Kaplan-Meier curve gets its own, and the best level is compared with the worst by
+the Target's `better` (fewer days is better where `better` is lower, more where it is higher),
+as a difference with its interval; with no `better`, the level the longest without the event
+is compared with the level the shortest. The hazard ratio compares the same two. For a number
 Predictor, the rows above its median are compared with the rest the same way.
 
 ## What it assumes, and how the Toolbox checks
@@ -24,7 +26,9 @@ Predictor, the rows above its median are compared with the rest the same way.
 - The data rules of the Kaplan-Meier curve: one row per Unit, late entry, a zero or negative
   time left out, and censoring that has nothing to do with the event.
 - Units followed up to the horizon: where every Unit of a group left the data before day
-  365, the curve stops early and the area past it is read as the curve's last share.
+  365, the curve stops early and the area past it is read as the curve's last share. The
+  Toolbox warns where the horizon passes a compared group's last day followed, since no Unit
+  of that group is followed over that area.
 - No proportional hazards needed: it stays readable where the curves cross and the hazard ratio
   doesn't hold.
 

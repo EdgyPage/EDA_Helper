@@ -30,7 +30,9 @@ independent of each other. That isn't checked: rows that come in clusters, such 
 complaints from one customer, make the true interval wider than the one shown. Where a few
 large numbers make up most of a sum, a share of that sum is less sure than a share of as many
 rows, so its interval is drawn at its effective rows: the count of plain rows that would make
-the share as sure as it is, as the chart's caption says.
+the share as sure as it is, as the chart's caption says. This is the weighted interval: the
+Wilson interval of the share, read at the effective rows in place of the rows. With every row
+of the same size, the effective rows are the rows, and it is the plain interval.
 
 ## Its effect size, and how to read it
 

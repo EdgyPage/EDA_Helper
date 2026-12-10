@@ -47,7 +47,8 @@ which may not be the nearest.
 Checking every row against every site takes n × m distances for n rows and m sites. The
 Toolbox puts the sites in a ball tree, which nests them in balls on the sphere, so each row's
 search skips every ball too far to hold a nearer site: about n log m steps in place of
-n × m. The answer is the same as checking every site.
+n × m. The answer is usually the same as checking every site: where two sites are equally
+near, it may name the other.
 
 ## Sources
 

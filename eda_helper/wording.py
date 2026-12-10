@@ -8,12 +8,16 @@ text, whatever its case:
 - "proves", in any form, and "proof";
 - "accept the null";
 - "no effect" and "no difference", with or without one word between ("no real
-  difference"): write "not detected" with the interval, as `not_detected_sentence` does;
+  difference"): write "not detected" with the interval, as `not_detected_sentence` does.
+  "No difference was shown" is allowed, since it says only what the data showed (the user's
+  answer of 2026-12-09);
 - "normal" said of the data ("the residuals are normal", "normally distributed", "normality
   holds"), which only a normality test's p-value could claim. The normal distribution, by
   name, is allowed;
-- "average", in any form, since a text can't show whether the measure is skewed: write the
-  median for a skewed measure, and "mean" where the mean is meant;
+- "average", in any form but "on average", since a text can't show whether the measure is
+  skewed: write the median for a skewed measure, and "mean" where the mean is meant. "On
+  average" says a figure is a mean, such as the restricted mean days without an event (the
+  user's answer of 2026-12-09);
 - causal words ("cause" and "causes", "drives" and "driver", "impact" and "impacts", "the
   effect of" and "effect on"), outside an effects run's text, and inside it only in a
   sentence that opens "If the drawn graph is right", or a text its caller says sits inside
@@ -60,15 +64,17 @@ BANNED_EVERYWHERE = [
     r"\b(?:statistically\s+)?(?:in|non-?)?significan(?:t|tly|ce)\b",
     r"\b(?:prov(?:e|es|ed|en|ing)|proof)\b",
     r"\baccept(?:s|ed|ing)?\s+the\s+null\b",
-    # "no effect" or "no difference", one word between at most, but never "no effect size".
-    r"\bno(?:\s+\w+)?\s+(?:effects?(?!\s+sizes?\b)|differences?)\b",
+    # "no effect" or "no difference", one word between at most, but never "no effect size"
+    # and never "no difference was shown".
+    r"\bno(?:\s+\w+)?\s+(?:effects?(?!\s+sizes?\b)"
+    r"|differences?(?!\s+(?:was|were)\s+shown\b))\b",
     r"\b(?:is|are|was|were|be|looks?|appears?|seems?)\s+(?:not\s+)?"
     r"(?:approximately\s+|roughly\s+)?normal\b",
     r"\b(?:not\s+)?normally\s+distributed\b",
     r"\bnon-?normal(?:ity)?\b",
     r"\bnormality\s+(?:holds|held|is\s+met|was\s+met|is\s+confirmed|was\s+confirmed|fails"
     r"|failed)\b",
-    r"\baverag(?:e|es|ed|ing)\b",
+    r"(?<!\bon )\baverag(?:e|es|ed|ing)\b",
 ]
 
 # The causal words, banned outside an effects run's text, and inside it outside the clause
@@ -143,22 +149,26 @@ def _phrases_in_order(sentence: str, patterns: list[str]) -> list[str]:
 
 # The forms `level_words` writes a confidence level in, each a format of the level's
 # percentage, and whether it writes the level or 1 minus it (the bar a claim is judged at).
-LEVEL_FORMS = {"interval": ("{} interval", False), "CI": ("{} CI", False),
-               "judged": ("judged at {}", True)}
+LEVEL_FORMS = {"percent": ("{}", False), "interval": ("{} interval", False),
+               "CI": ("{} CI", False), "judged": ("judged at {}", True)}
 
 
 def level_words(level: float, form: str) -> str:
-    """The run's confidence `level` as a sentence writes it, in `form`: "interval" ("95.0%
-    interval"), "CI" ("99.0% CI") or "judged", 1 minus it ("judged at 1.0%").
-    The one function that writes a level in words."""
+    """The run's confidence `level` as a sentence writes it, in `form`: "percent" ("95%"),
+    "interval" ("95% interval"), "CI" ("99.9% CI") or "judged", 1 minus it ("judged at
+    1%"), a whole percent with no stray ".0". The one function that writes a level in
+    words."""
     words, judged = LEVEL_FORMS[form]
     share = 1 - level if judged else level
-    return words.format(percent_text(share))
+    return words.format(percent_text(share, whole_bare=True))
 
 
 # The share of the time a claim's detectable difference would be found: the power the
 # detectable difference is figured at.
 DETECTABLE_POWER = 0.80
+# The bar the two one-sided tests (TOST) that call groups alike are judged at, whatever the
+# run's confidence level.
+ALIKE_JUDGED_AT = 0.05
 
 
 def not_detected_sentence(looked_for: str, estimate: str, interval: tuple[str, str],
@@ -171,7 +181,8 @@ def not_detected_sentence(looked_for: str, estimate: str, interval: tuple[str, s
     written in their units, the rows it was measured on, and the `detectable` difference
     those rows would have found 80% of the time. With a `smallest_difference` the person
     stated, it adds the test's `power` to find it (the two come together) and, only where
-    TOST found the groups `alike`, that any difference is smaller than it."""
+    TOST found the groups `alike`, that any difference is smaller than it, judged at
+    ALIKE_JUDGED_AT whatever `level` is."""
     if (smallest_difference is None) != (power is None) or (alike and power is None):
         refuse("A smallest difference that matters and the power to find it come together, "
                "and groups are called alike only within a stated smallest difference, so "
@@ -181,14 +192,16 @@ def not_detected_sentence(looked_for: str, estimate: str, interval: tuple[str, s
                 f"({level_words(level, 'CI')} {low} to {high}, "
                 f"n = {number_text(n)}), and the data are consistent with any value in that "
                 f"interval. With these rows, a difference of {detectable} or more would have "
-                f"been found {percent_text(DETECTABLE_POWER)} of the time; a smaller one could "
-                "be missed.")
+                f"been found {percent_text(DETECTABLE_POWER, whole_bare=True)} of the "
+                "time; a smaller one could be missed.")
     if smallest_difference is not None:
         sentence += (f" A difference of {smallest_difference}, the smallest you said "
                      f"matters, would have been found {percent_text(power)} of the time.")
     if alike:
         sentence += (f" Any difference is smaller than {smallest_difference}, the smallest "
-                     "you said matters.")
+                     "you said matters (two one-sided tests, "
+                     f"{level_words(1 - ALIKE_JUDGED_AT, 'judged')} whatever the run's "
+                     "level).")
     return sentence
 
 
@@ -287,20 +300,27 @@ def factor_clause_sentence(factor: str, claim: str, *, intent_to_treat: bool = F
 
 def level_against_best_text(compared: str, reference: str, *, exposure: str, target: str,
                             difference: str, interval: tuple[str, str], direction: str,
-                            level: float = 0.95, is_best: bool = True) -> str:
+                            level: float = 0.95, is_best: bool = True,
+                            tied_for_best: bool = False) -> str:
     """The clause for one level of a category exposure against the level it is compared with,
     to sit inside `graph_conditional_sentence`: the Target at `exposure` `compared` would be
     `difference` (in its units, without its sign) `direction` ("higher" or "lower"), with its
     `interval` at the run's confidence `level`, than at `reference`. `reference` is named
-    "the best <exposure>", or, with `is_best` False (no direction is better), "the <exposure>
-    with the most rows". For
-    example, "delivery days at site north would be 1.2 days higher (95.0% CI 0.9 to 1.5) than
-    at site east, the best site"."""
+    "the best <exposure>"; "one of the levels of <exposure> tied for best" where
+    `tied_for_best` (other levels tie with it,
+    so the data can't separate them); or, with `is_best` False (no direction is better), "the
+    <exposure> with the most rows". For example, "delivery days at site north would be 1.2
+    days higher (95% CI 0.9 to 1.5) than at site east, the best site"."""
     if direction not in ("higher", "lower"):
         raise ValueError(f'A level is "higher" or "lower" than the level it is compared with; '
                          f"it was given {direction!r}.")
     low, high = interval
-    named = f"the best {exposure}" if is_best else f"the {exposure} with the most rows"
+    if not is_best:
+        named = f"the {exposure} with the most rows"
+    elif tied_for_best:
+        named = f"one of the levels of {exposure} tied for best"
+    else:
+        named = f"the best {exposure}"
     return (f"{target} at {exposure} {compared} would be {difference} {direction} "
             f"({level_words(level, 'CI')} {low} to {high}) than at {exposure} {reference}, "
             f"{named}")

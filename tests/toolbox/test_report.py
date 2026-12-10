@@ -472,7 +472,7 @@ def test_a_claim_gives_its_effect_in_units_first_then_standardized(run_folder: P
     shown = report.claim_html(_claims()[0], links)
     plain = html.unescape(re.sub(r"<[^>]+>", "", shown))
     assert plain.index("1.8 minutes") < plain.index("Hedges' g 0.24")
-    assert "95.0% CI 0.9 to 2.7" in plain
+    assert "95% CI 0.9 to 2.7" in plain
     assert "the two groups vary alike (did not hold)" in plain
     assert "each group has 30 rows or more (held)" in plain
 
@@ -897,8 +897,8 @@ def test_the_lineage_section_is_headed_by_what_it_lists(run_folder: Path) -> Non
 
 
 @pytest.mark.parametrize(("confidence", "sentence"), [
-    (0.95, "Every interval here is a 95.0% interval. Hypothesis tests are judged at 5.0%."),
-    (0.99, "Every interval here is a 99.0% interval. Hypothesis tests are judged at 1.0%."),
+    (0.95, "Every interval here is a 95% interval. Hypothesis tests are judged at 5%."),
+    (0.99, "Every interval here is a 99% interval. Hypothesis tests are judged at 1%."),
 ])
 def test_the_summary_states_the_run_s_level_once(run_folder: Path, confidence: float,
                                                  sentence: str) -> None:
@@ -914,9 +914,9 @@ def test_a_report_at_99_writes_no_95_anywhere(run_folder: Path) -> None:
     # own "95%"; every sentence of the Report's own is read.
     text = _report_text(run_folder, confidence=0.99)
     plain = " ".join(report_checks.text_outside_methods_of(text).split())
-    assert "95.0%" not in plain
-    assert "99.0% CI 0.9 to 2.7" in plain
-    assert "Estimate (99.0% CI)" in plain
+    assert "95%" not in plain
+    assert "99% CI 0.9 to 2.7" in plain
+    assert "Estimate (99% CI)" in plain
 
 
 # --- A one-sided result, as a declared direction gives it -------------------------------------
@@ -929,7 +929,7 @@ def test_a_one_sided_claim_s_numbers_give_its_bound_never_an_endless_end(
     claim = dataclasses.replace(_claims()[0], interval=interval)
     shown = report.claim_html(claim, report.links_of(_inputs(run_folder), PREDICTORS))
     numbers = re.search(r'<p class="claim-numbers">(.*?)</p>', shown).group(1)
-    assert f"95.0% {bound}" in numbers
+    assert f"95% {bound}" in numbers
     for end in ("inf", "endless"):
         assert not re.search(rf"\b{end}\b", numbers), (end, numbers)
 
