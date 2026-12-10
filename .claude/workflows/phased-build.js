@@ -86,13 +86,30 @@ Mysterious Name, Duplicated Code, Feature Envy, Data Clumps, Primitive Obsession
 Switches, Shotgun Surgery, Divergent Change, Speculative Generality, Message Chains, Middle Man,
 Refused Bequest.`
 
-// The test files near the ticket's change: each test file it changed or added, the test file
-// of each Toolbox module it changed or added, and tests/repo (the repo's own fast checks).
-const nearbyTests = (t) =>
+// The test files near the ticket's change, by name: each test file it changed or added, and the
+// test file of each Toolbox module it changed or added.
+const testsByName = (t) =>
   `{ git diff --name-only ${tip}; git ls-files --others --exclude-standard; } | sort -u > "${scratch}/t${t.n}/changed.txt"; ` +
   `{ grep -E '^tests/.*/test_[^/]*\\.py$' "${scratch}/t${t.n}/changed.txt"; ` +
   `grep -E '^eda_helper/[^/]*\\.py$' "${scratch}/t${t.n}/changed.txt" | sed -E 's#^eda_helper/(.*)\\.py$#tests/toolbox/test_\\1.py#'; } ` +
   `| sort -u | while read -r f; do [ -f "$f" ] && echo "$f"; done > "${scratch}/t${t.n}/nearby.txt"`
+
+// The test files near the ticket's change. Where the main checkout holds a test map
+// (tools/test_map.py, `.test-map/map.json`) built at a commit at or before the ticket's base,
+// the map's selection: the files whose tests ran the changed functions or use its changed
+// top-level names, with those by name; changed code no test reaches is listed in
+// unreached.txt. Otherwise, or if the selection fails, those by name. tests/repo (the repo's
+// own fast checks) is added by the 'nearby' scope.
+const nearbyTests = (t) => {
+  const dir = `${scratch}/t${t.n}`
+  return `map="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.test-map/map.json"; ` +
+    `if [ -f tools/test_map.py ] && [ -f "$map" ] && ` +
+    `git merge-base --is-ancestor "$("${python}" tools/test_map.py commit --map "$map")" ${tip} 2>/dev/null && ` +
+    `git diff -U0 ${tip} > "${dir}/change.diff" && ` +
+    `"${python}" tools/test_map.py select --map "$map" --new $(git ls-files --others --exclude-standard) ` +
+    `< "${dir}/change.diff" > "${dir}/selected.txt" 2> "${dir}/unreached.txt"; ` +
+    `then { grep -vx tests/repo "${dir}/selected.txt" || true; } > "${dir}/nearby.txt"; else ${testsByName(t)}; fi`
+}
 
 // Three scopes, each run at most once per green: 'nearby' (the files near the change, before
 // review, and again at the end under checkpoints), 'whole' (the plain suite, once at the end
