@@ -11,8 +11,8 @@
 # The memory test (marked `memory`) uses a roughly 100,000-row, 40-column workload on the
 # Python 3.12 minimum-library job. The Python 3.13 minimum-library job shows measured
 # growth ratios in the captured output for passing tests (`-rP`).
-# Each of the four splits its tests across 3 shards, each a job of its own, so twelve jobs in
-# all (0.4 ticket 37, Q36): `--shard I/3` keeps the test files tools/ci_shards.py gives shard I,
+# Each of the four splits its tests across 4 shards, each a job of its own, so sixteen jobs in
+# all (0.4 ticket 37, Q36): `--shard I/4` keeps the test files tools/ci_shards.py gives shard I,
 # balanced by tests/file_seconds.json's measured times, each file whole in one shard.
 # `--durations=20` lists the slowest tests, so a job near its budget shows where the time goes.
 # `main` has no CI: export only a commit whose four jobs passed here.
@@ -38,7 +38,7 @@ jobs:
       matrix:
         python: ["3.12", "3.13"]
         libraries: ["requirements.txt", "requirements-newest.txt"]
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     name: EDA Helper (Python ${{ matrix.python }}, ${{ matrix.libraries }}, shard ${{ matrix.shard }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,4 +47,4 @@ jobs:
           python-version: "${{ matrix.python }}"
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pip install -r ${{ matrix.libraries }}
-      - run: python -m pytest --full --shard ${{ matrix.shard }}/3 --durations=20 ${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && '-m "not memory" -rP' || (matrix.python == '3.12' && matrix.libraries == 'requirements.txt') && '-m "not scaling"' || '-m "not scaling and not memory"' }}
+      - run: python -m pytest --full --shard ${{ matrix.shard }}/4 --durations=20 ${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && '-m "not memory" -rP' || (matrix.python == '3.12' && matrix.libraries == 'requirements.txt') && '-m "not scaling"' || '-m "not scaling and not memory"' }}

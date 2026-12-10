@@ -29,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SECONDS_FILE = ROOT / "tests" / "file_seconds.json"
 # How many jobs each Python and library version's tests are split across (0.4 ticket 37, Q36).
-SHARDS = 3
+SHARDS = 4
 
 
 def measured_seconds() -> dict[str, float]:
