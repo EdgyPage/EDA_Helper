@@ -356,7 +356,7 @@ def _model_rows(columns: Mapping[str, pd.Series], design: Design, target: str,
     usable = rows["y"].notna().to_numpy()
     for place, factor in enumerate(design.factors):
         codes = _codes_of(columns[factor], design.levels[factor])
-        usable &= codes >= 0
+        usable = usable & (codes >= 0)
         size = len(design.levels[factor])
         if size == 2:
             rows[f"f{place}"] = 2.0 * codes - 1
@@ -365,10 +365,10 @@ def _model_rows(columns: Mapping[str, pd.Series], design: Design, target: str,
     if design.block is not None:
         block_levels = _levels_of(columns[design.block], design.block)
         codes = _codes_of(columns[design.block], block_levels)
-        usable &= codes >= 0
+        usable = usable & (codes >= 0)
         rows["block"] = _categories(codes, len(block_levels))
     if randomized_by is not None:
-        usable &= columns[randomized_by].notna().to_numpy()
+        usable = usable & columns[randomized_by].notna().to_numpy()
     rows = rows[usable]
     if pd.api.types.is_bool_dtype(rows["y"]):
         rows["y"] = rows["y"].astype(float)
