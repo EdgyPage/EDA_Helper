@@ -51,6 +51,10 @@ any item is open.
 - [x] D35 (b06214b) | 22ccfc2 | docstring | `eda_helper/steps_explore.py` lines 79-88, the docstring's "The suite's names" list of what `suite.add` takes, omits `capability:<column>:<LSL>:<USL>[:<target>]`, which explore's distributions step now reads (`steps_explore_control_charts._capabilities_asked`); add it, with its Target-or-Predictor number column and its weekly or Pp/Ppk reading.
 - [x] D36 (b06214b) | 22ccfc2 | docstring | `eda_helper/report_explore.py` lines 112-116 (the comment above `LATER_PARTS`) says process capability is a part that has no body "until their section modules fill them", and the module docstring's Distributions bullet (lines 14-17) lists no capability; but the capability is now drawn inside the Distributions part, beside each column's control chart (`report_explore_control_charts._capability_html`), so the "capability" LATER_PARTS entry never shows. Say so in the comment and docstring, and drop the empty entry or move the body there.
 - [x] D37 (c6f92ae) | eea781b | copilot | `copilot/08-choosing-models.md` R11 (line 96) lists `suite.interactions`, `suite.fit_weights` and `suite.coverage` but not the new Run file field `suite.interaction_models` (3 by default, 1 to 10, warns outside; how many compared models are also fitted with the accepted interactions, best on Validation without them first). Add it to R11, and to P7 (line 49) if P7 covers interactions.
+- [x] D38 (2b3b553) | 3b8dec0 | change-notes | `CHANGES.md` (Unreleased) says nothing of free-text Predictors: each now gets characters, words and empty-or-missing columns, a proposed bag of words (terms the others nearly predict dropped), optional TF-IDF, top terms for a yes/no Target, and the leakage audit names the terms behind a too-good text column; the Report warns of each column left out. Add a plain-words line (the Explore data checks or Prepare line).
+- [x] D39 (2b3b553) | 62a0843 | change-notes | `CHANGES.md` (Unreleased) says nothing of the detectable difference in the Run plan (each Target's shift in its mean found 80% of the time, on all Validation rows and on the smallest Grouping group) or of the Segment table's `detectable_difference` and `few rows` mark on a Segment whose figure is over twice the overall one. Add a plain-words line.
+- [x] D40 (2b3b553) | 62a0843 | statistics-guide | `docs/guide/detectable-difference.md` says the figure is read from the claim's own interval and "needs nothing the Report doesn't already show", and that it is given beside "every claim the Report says was not detected"; the Run plan now reads it from Training's spread with each row independent (`run_plan._detectable_of`), and the Segment table reads it from the 90th-percentile error's interval and marks few-row Segments (`segments_detectable`). Add both readings to "When the Toolbox runs or proposes it" and the assumptions.
+- [x] D41 (2b3b553) | 3b8dec0 | statistics-guide | `docs/guide/identifier-length.md` (title, "What it is", line 10) and `docs/guide/identifier-prefix.md` (title, line 10, line 42) say length and prefix apply to identifier "or text" values; `features.py` now offers both only for identifiers (`column_types=("identifier",)`), and a free-text Predictor gets characters, words and empty-or-missing instead (`docs/guide/bag-of-words.md`). Drop the text wording.
 
 ## Reviewed commits
 
@@ -455,3 +459,7 @@ any item is open.
 - 7430bb4: clean
 - eea781b: D37
 - c6f92ae: clean
+
+- 3b8dec0: D38, D41
+- 62a0843: D39, D40
+- 8c6552c: clean
