@@ -1152,9 +1152,9 @@ def fit_ordered_logit(rows: ModelRows, set_name: str) -> FittedModel:
     exog = design if design.shape[1] else None
     results = _OrderedLogit(target, exog, distr="logit").fit(
         method="bfgs", disp=False, maxiter=MOST_ITERATIONS)
-    fit = _sampled_model("ordered_logit", rows, set_name, results,
-                         _statsmodels_table(results, terms, rows.level))
-    return replace(fit, selected_terms=selected, aliased_terms=aliased)
+    table, unestimated = _statsmodels_table(results, terms, rows.level)
+    fit = _sampled_model("ordered_logit", rows, set_name, results, table)
+    return replace(fit, selected_terms=selected, aliased_terms=aliased + unestimated)
 
 
 class _OrderedLogit(OrderedModel):
@@ -1246,7 +1246,7 @@ def _quantile_model(row: str, quantile: float, rows: ModelRows, set_name: str) -
     design, kept_terms, _, aliased = _independent_sample_design(
         rows, predictors, positions, constant=True)
     results = QuantReg(rows.values[positions], design).fit(q=quantile)
-    coefficients = _statsmodels_table(results, kept_terms, rows.level)
+    coefficients, unestimated = _statsmodels_table(results, kept_terms, rows.level)
     if aliased:
         coefficients = (coefficients.set_index("term").reindex(_terms_of(rows, predictors))
                         .reset_index().fillna({"class": "", "coefficient": 0.0})
@@ -1254,7 +1254,7 @@ def _quantile_model(row: str, quantile: float, rows: ModelRows, set_name: str) -
     # The model keeps only its coefficients table; the fit's results, which hold the sample's
     # rows of every Predictor, are let go, since a prediction reads only the coefficients.
     return replace(quantile_model_of(row, rows, set_name, coefficients),
-                   aliased_terms=aliased)
+                   aliased_terms=aliased + unestimated)
 
 
 def _quantile_sample_of(sample: Sample, target_type: str) -> Sample:
@@ -1280,16 +1280,25 @@ def predict_quantile(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -
 
 
 def _statsmodels_table(results: OrderedResults | QuantRegResults, terms: list[str],
-                       level: float) -> pd.DataFrame:
+                       level: float) -> tuple[pd.DataFrame, tuple[str, ...]]:
     """A sampled statsmodels fit's coefficients table, the first `len(terms)` parameters,
-    each interval at confidence `level`."""
+    each interval at confidence `level`, and the terms whose variance came out 0 or below,
+    such as a fill's indicator that never varies on the sample: their standard error,
+    p-value and interval are blank, like an aliased term's."""
     count = len(terms)
-    interval = np.asarray(results.conf_int(alpha=significance_level_of(level)))[:count]
-    return pd.DataFrame({"class": "", "term": terms,
-                         "coefficient": np.asarray(results.params)[:count],
-                         "standard_error": np.asarray(results.bse)[:count],
-                         "p_value": np.asarray(results.pvalues)[:count],
-                         "interval_low": interval[:, 0], "interval_high": interval[:, 1]})
+    estimated = np.diag(np.asarray(results.cov_params()))[:count] > 0
+    # Only an unestimated term's square root and ratio are invalid, and each is blanked below.
+    with np.errstate(invalid="ignore", divide="ignore"):
+        interval = np.asarray(results.conf_int(alpha=significance_level_of(level)))[:count]
+        errors = np.asarray(results.bse)[:count]
+        p_values = np.asarray(results.pvalues)[:count]
+    blank = np.where(estimated, 1.0, np.nan)
+    table = pd.DataFrame({"class": "", "term": terms,
+                          "coefficient": np.asarray(results.params)[:count],
+                          "standard_error": errors * blank, "p_value": p_values * blank,
+                          "interval_low": interval[:, 0] * blank,
+                          "interval_high": interval[:, 1] * blank})
+    return table, tuple(term for term, kept in zip(terms, estimated, strict=True) if not kept)
 
 
 def _regression_class_codes_of(rows: ModelRows, positions: np.ndarray) -> np.ndarray:

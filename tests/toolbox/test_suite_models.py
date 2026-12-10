@@ -42,7 +42,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC, LinearSVR
 from sklearn.tree import DecisionTreeRegressor
 from statsmodels.miscmodels.ordinal_model import OrderedModel
-from statsmodels.regression.quantile_regression import QuantReg
+from statsmodels.regression.quantile_regression import QuantReg, QuantRegResults
 from statsmodels.tools.numdiff import approx_fprime
 
 from eda_helper import (costs, intervals, missing_data, rules, run_file, segments,
@@ -496,6 +496,49 @@ def test_a_quantile_fit_leaves_out_a_generated_term_that_repeats_the_others(
     assert table.loc["copy", ["standard_error", "p_value"]].isna().all()
     pd.testing.assert_frame_equal(table.drop("copy").reset_index()[without.coefficients.columns],
                                   without.coefficients)
+
+
+@pytest.mark.parametrize("name", suite_models.QUANTILE_ROWS)
+def test_a_quantile_term_that_never_varies_gets_blank_errors_and_the_could_not_estimate_warning(
+        name: str) -> None:
+    # A fill's indicator can be all 0 on the quantile fit's sample: the term's variance comes
+    # out 0 or a rounding error below it, whose square root is no standard error.
+    columns = planted_columns("numeric")
+    columns["flag"] = pd.Series(np.zeros(ROWS), name="flag")
+    sets = {"full": [*SETS["full"], "flag"]}
+    rows = suite_models.model_rows_of(columns, "target", "numeric", sets, unit_key="unit",
+                                      seed=7, level=0.95)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fit, sentences = suite_models.fit_with_warnings(suite_models.model_row(name), rows,
+                                                        "full")
+    assert fit is not None
+    table = fit.coefficients.set_index("term")
+    assert table.loc["flag", ["standard_error", "p_value", "interval_low",
+                              "interval_high"]].isna().all()
+    assert table.drop("flag")["standard_error"].gt(0).all()
+    assert fit.aliased_terms == ("flag",)
+    assert any("could not estimate separate coefficients for flag" in sentence
+               for sentence in sentences)
+
+
+def test_a_statsmodels_variance_a_rounding_error_below_0_gives_blank_errors() -> None:
+    # The example's fill indicator, all 0 on its quantile sample, came out at -3.7e-24.
+    rng = np.random.default_rng(3)
+    design = np.column_stack([np.ones(200), rng.normal(size=200), np.zeros(200)])
+    model = QuantReg(design[:, 1] + rng.normal(size=200), design)
+    fitted = model.fit(q=0.9)
+    covariance = np.asarray(fitted.normalized_cov_params).copy()
+    covariance[2, 2] = -3.7e-24
+    results = QuantRegResults(model, fitted.params, normalized_cov_params=covariance)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        table, unestimated = suite_models._statsmodels_table(
+            results, ["constant", "x", "flag"], 0.95)
+    assert unestimated == ("flag",)
+    assert table.loc[2, ["standard_error", "p_value", "interval_low",
+                         "interval_high"]].isna().all()
+    assert table.loc[:1, "standard_error"].gt(0).all()
 
 
 @pytest.mark.parametrize("name", suite_models.QUANTILE_ROWS)
