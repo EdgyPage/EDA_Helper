@@ -820,7 +820,8 @@ PAGE_SNIPPET = {
 # The Run file the page wrote, in Node.js 22, after reading SNIPPET into a new explore Run file
 # and ticking: revenue a Target; staff and site Predictors; site a Grouping column; order_date
 # a Period column; order_date tagged date and staff number. Then site's Predictor box
-# unticked, and ticked again. Its 0.3 and 0.4 keys are at their defaults.
+# unticked, and ticked again. Its 0.3 and 0.4 keys are at their defaults; re-recorded through
+# the built page's runFileText when 0.4's 36 added suite.interaction_models.
 PAGE_RUN_FILE_TEXT = (
     '{\n'
     '  "workflow": "explore",\n'
@@ -919,6 +920,7 @@ PAGE_RUN_FILE_TEXT = (
     '    "budget": null,\n'
     '    "fit_weights": null,\n'
     '    "interactions": 10,\n'
+    '    "interaction_models": 3,\n'
     '    "coverage": 0.9,\n'
     '    "notes": ""\n'
     '  },\n'
