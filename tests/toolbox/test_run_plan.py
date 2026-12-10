@@ -1407,7 +1407,7 @@ def detectable_of(study: Path, table: pd.DataFrame) -> tuple[float, float, str]:
 def _revenue_scaled(table: pd.DataFrame, rows: np.ndarray, times: float) -> pd.DataFrame:
     """`table` with revenue on `rows` times `times`, as Raw data strings."""
     scaled = table.copy()
-    revenue = scaled["revenue"].astype(float).to_numpy()
+    revenue = scaled["revenue"].astype(float).to_numpy(copy=True)
     revenue[rows] *= times
     scaled["revenue"] = [f"{value:.2f}" for value in revenue]
     return scaled
