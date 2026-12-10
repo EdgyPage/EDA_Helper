@@ -251,3 +251,87 @@ good_answer = """
 [task.expect]
 "workflow" = "explore"
 "compare_with" = "run-explore-by-depot-1"
+
+[[task]]
+id = "T1107"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+My describe run's Report has these three tables. What does each one say? Cite them.
+"""
+report = """
+Adjusted associations of number columns [table:gaussian-graphical-model]: weight_kg and
+volume_l have a partial correlation of 0.62; distance_km and delivery_days, 0.18.
+Unusual rows [table:unusual-rows]: an isolation forest scored 20,000 Training rows and
+flags 200 of them as unusual.
+Population stability index by part [table:psi-between-parts]: distance_km, 0.03 between
+Training and Validation and 0.27 between Training and Confirmation.
+"""
+must_cite = ["table:gaussian-graphical-model", "table:unusual-rows", "table:psi-between-parts"]
+good_answer = """
+In table:gaussian-graphical-model, weight_kg and volume_l have a partial correlation of 0.62
+with the other number columns held fixed, and distance_km and delivery_days 0.18. It shows
+which columns move together with the others held fixed, not why.
+
+In table:unusual-rows, the isolation forest flags 200 of the 20,000 Training rows it scored
+as the least like the rest.
+
+In table:psi-between-parts, distance_km's population stability index is 0.03 between
+Training and Validation and 0.27 between Training and Confirmation, so its values are spread
+more differently in the Confirmation part.
+"""
+
+[[task]]
+id = "T1108"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+My run's "Compared with" section says this. What does the paired difference tell me about
+the two runs' models? Cite the Report.
+"""
+report = """
+Compared with run-explore-by-depot-1. Model scores for delivery_days side by side
+[table:model-scores-delivery_days].
+The paired difference: Both runs read the same Clean dataset and the same Split, so both
+runs' models predicted the same Validation rows. Each difference is the newer run's less the
+earlier run's, its 95% interval from the same resamples of whole Units for both runs. Both
+runs chose their models on these rows, so each run's own score may be slightly flattering;
+the difference is a description of these rows.
+delivery_days: On these 4,812 Validation rows, the newer run's gradient_boosting (full)
+misses 0.4 days less at the median than the earlier run's ols (full), 95% interval 0.2 to
+0.6 days less.
+"""
+must_cite = ["table:model-scores-delivery_days"]
+good_answer = """
+Both runs' models predicted the same 4,812 Validation rows, so the paired difference sets
+them against each other row by row. On those rows, the newer run's gradient_boosting (full)
+misses 0.4 days less at the median than the earlier run's ols (full), with a 95% interval
+from 0.2 to 0.6 days less (table:model-scores-delivery_days).
+
+Both runs chose their models on these rows, so each run's own score may be slightly
+flattering: the difference describes these Validation rows only.
+"""
+
+[[task]]
+id = "T1109"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+My "Compared with" section has no paired difference, only this. Why not, and what would
+give me one? Cite the Report.
+"""
+report = """
+Compared with run-explore-by-depot-1. Model scores for late side by side
+[table:model-scores-late]: here logit (full) has AUC 0.81; in run-explore-by-depot-1, 0.78.
+The runs can't be compared row by row: the runs read clean-orders-3 and clean-orders-4, so
+their Validation rows aren't the same rows. Their scores are set side by side above.
+"""
+must_cite = ["table:model-scores-late"]
+good_answer = """
+The runs can't be compared row by row: the earlier run read clean-orders-3 and this run
+clean-orders-4, so their Validation rows aren't the same rows (table:model-scores-late).
+Their scores sit side by side only, 0.81 here and 0.78 in run-explore-by-depot-1, each on its
+own rows.
+
+Two runs that read the same Clean dataset with the same Split get a paired difference.
+"""
