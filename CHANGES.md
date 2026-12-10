@@ -22,6 +22,19 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Explore data checks.** The Run plan flags Predictors that may leak the answer. The
   missingness checks show how the Target differs where a Predictor is missing. Model fills
   are learned on Training rows, with an indicator for each filled numeric Predictor.
+- **Free text.** Each free-text Predictor gets columns for its characters, its words and
+  whether it is empty or missing. A bag of words is proposed: a 0-or-1 column for each common
+  term, leaving out terms the other terms nearly predict. TF-IDF runs when named in the Run
+  file (`columns.features.tfidf`). For a yes/no Target, Explore shows the terms that set each
+  answer's rows apart. When a text column predicts too well, the leakage check names the
+  terms behind it. The Report warns of each text column left out because it never varies or
+  the bag of words predicts it. Identifier length and prefix are offered for identifiers only.
+- **The detectable difference.** Each claim the Report says was not detected gives the
+  difference its rows would have found 80% of the time. The Run plan gives, for each number
+  or yes/no Target, the shift in its mean the Validation rows would find, on every row and on
+  the smallest group of any Grouping column. The Segment table adds each Segment's
+  `detectable_difference`, and marks `few_rows` on a Segment whose figure is over twice the
+  overall one; the Report names each marked Segment.
 - **Explore models.** The Model library shows the available models and settings, including
   linear and approximate-kernel support vector models. The leaderboard shows the models
   compared, each family's best and the models picked for Confirmation. Model cards describe

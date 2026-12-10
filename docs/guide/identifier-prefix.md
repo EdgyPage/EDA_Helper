@@ -1,4 +1,4 @@
-# Identifier and text prefix
+# Identifier prefix
 
 Level: Green Belt
 Kind: Method
@@ -7,9 +7,11 @@ Source checked: yes
 
 ## What it is
 
-A prefix takes the first few characters of an identifier or text value. A two-character prefix
-for `BB-305` is `BB`. A prefix can keep a shared code, such as a site abbreviation, when the
-rest of each identifier varies by row.
+A prefix takes the first few characters of an identifier value. A two-character prefix for
+`BB-305` is `BB`. A prefix can keep a shared code, such as a site abbreviation, when the rest
+of each identifier varies by row. It is offered for identifiers only: a free-text Predictor
+gets its characters, its words and whether it is empty or missing instead (see the bag of
+words entry).
 
 ## When the Toolbox runs or proposes it
 
@@ -39,4 +41,4 @@ depends on how the identifiers were assigned.
 
 - pandas' documentation, `Series.str.slice`,
   pandas.pydata.org/pandas-docs/version/2.2/reference/api/pandas.Series.str.slice.html, describes
-  taking a substring from each text value.
+  taking a substring from each string.

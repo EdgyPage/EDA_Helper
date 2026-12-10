@@ -10,8 +10,9 @@ Source checked: no
 
 When a test does not detect a difference, its rows may simply have been too few to see one.
 The detectable difference says how large a difference those rows would have found: the
-difference, in the Target's own units, that the test finds 80% of the time. It is read from
-the claim's own interval, so it needs nothing the Report doesn't already show.
+difference, in the Target's own units, that the test finds 80% of the time. A claim's figure
+is read from the claim's own interval, so it needs nothing the Report doesn't already show.
+The Run plan and the Segment table read it in their own ways, below.
 
 When you state, before the run, the smallest difference that matters to the business, the
 Report also gives each test's power to find that difference, and checks whether the groups
@@ -32,6 +33,21 @@ declared hypothesis: the bar Holm's adjustment sets for the hypothesis's rank, s
 for the smallest p-value of three declared hypotheses. That is stricter, so its detectable
 difference is larger: about 0.99 instead of 0.86 for the same 95% CI with a 0.6 half-width.
 
+The Run plan gives, before anything is fitted, a figure for each Target that is a number or a
+yes/no: the shift in the Target's mean from a fixed value that a two-sided test at the run's
+confidence level would find 80% of the time, on its Validation rows (where models are ranked
+and Segments read), and on the fewest Validation rows any group of a Grouping column holds,
+the smallest Segment. It has no interval to read yet, so it reads the Target's standard
+deviation on the Training rows, never the rows it will judge.
+
+The Segment table gives each Segment's detectable difference in its `detectable_difference`
+column: the shift in its 90th-percentile error that its rows would find 80% of the time in a
+two-sided test at 5%, read from that error's interval. A Segment whose figure is more than
+twice the one on every row is marked in the `few_rows` column, such as "few rows: could only
+detect 12.5 or more", and named in the Report's Segments section. It is kept in the table and
+the Report, never hidden. A yes/no Target's Segment table has no such error, so it gets no
+figure and no mark.
+
 The power and the TOST check run only where the Run file states, in its
 `smallest_difference` key, a smallest difference that matters. For two means, TOST is
 Welch's version, as statsmodels runs it; for any other measure, the groups are alike when the
@@ -42,7 +58,14 @@ whole 90% interval of the difference sits inside plus or minus the stated differ
 - **The interval is close to normal.** The detectable difference treats the interval's
   half-width as a fixed number of standard errors (1.96 at 95%). For a bootstrap interval
   that isn't symmetric, the half-width is half the distance between its ends, so the figure is a
-  guide, not an exact bar. The Toolbox doesn't check or flag this.
+  guide, not an exact bar. The Toolbox doesn't check or flag this. The Segment table reads
+  each 90th-percentile error's interval the same way, as a 95% one.
+- **Each row is independent (the Run plan's figure).** The Run plan's standard error is
+  Training's standard deviation over the square root of the rows, as if no two rows shared a
+  Unit. Where rows of one customer, order or site move together, the rows hold less
+  information than their count, and the true detectable difference is larger than the plan's.
+  The Toolbox doesn't check this in the plan; the figures the Report gives later read the
+  run's own intervals.
 - **The difference was stated before the run.** Power to find a difference picked after
   seeing the data says nothing new. The Toolbox gives power only for the difference in the
   Run file, never for the estimate itself.

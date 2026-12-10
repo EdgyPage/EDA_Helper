@@ -1,4 +1,4 @@
-# Identifier and text length
+# Identifier length
 
 Level: Green Belt
 Kind: Method
@@ -7,8 +7,10 @@ Source checked: yes
 
 ## What it is
 
-Length counts the characters in an identifier or text value. For example, `BB-305` has six
-characters, including the dash.
+Length counts the characters in an identifier value. For example, `BB-305` has six
+characters, including the dash. It is offered for identifiers only: a free-text Predictor gets
+its characters, its words and whether it is empty or missing instead (see the bag of words
+entry).
 
 ## When the Toolbox runs or proposes it
 
@@ -19,8 +21,8 @@ of both the plain fit and the guided search. The original identifier stays out o
 
 ## What it assumes, and how the Toolbox checks
 
-The calculation uses the text as stored and leaves missing values missing. It reads no Target
-or other rows. Check that the text would be available at the time the model is meant to predict.
+The calculation uses the value as stored and leaves missing values missing. It reads no Target
+or other rows. Check that the identifier would be available at the time the model is meant to predict.
 
 ## Its effect size, and how to read it
 
