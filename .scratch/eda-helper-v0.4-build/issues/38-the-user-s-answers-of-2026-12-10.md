@@ -30,6 +30,13 @@ on its own first, because CI's memory job fails until it lands; the rest are thi
   slope contrast where a level has fewer than 2 clusters with more than one Predictor value,
   and its table says why.
 
+- **The beginner reader's stops on the fill indicator**
+  (`reports/38-fill-indicator-beginner-reader.md`): the Report warning names "the Training rows
+  the models read", as `CHANGES.md` does; the "could not estimate" warning stops calling a fill
+  indicator a generated term and names the sample where it was read on one; the guide says
+  what a coefficient with blank errors means, and `filling-missing-values.md` lines 44-46 and
+  67-68 agree with the new rule.
+
 Kept as they are, by the user's answer: the "few rows" rule and its name; Games-Howell's
 p-values from SciPy's `studentized_range.sf`.
 
