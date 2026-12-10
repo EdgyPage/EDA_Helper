@@ -9192,6 +9192,58 @@
     "x": null,
     "group": false,
     "table": "table:node-effects"
+   },
+   {
+    "name": "pareto",
+    "title": "Pareto chart",
+    "purpose": "Which few levels of a category hold most of the rows, or most of a measure's sum: a bar for each level, largest first, and the cumulative share.",
+    "y": "category",
+    "x": "number",
+    "x_optional": true,
+    "group": false,
+    "table": null,
+    "guide": "pareto-chart"
+   },
+   {
+    "name": "main_effects",
+    "title": "Main effects plot",
+    "purpose": "How a number Target's mean moves across the levels of each Factor of an experiment, one panel for each Factor, the group naming a second Factor.",
+    "y": "number",
+    "x": "category",
+    "group": true,
+    "table": null,
+    "guide": "factorial-designs"
+   },
+   {
+    "name": "interaction",
+    "title": "Interaction plot",
+    "purpose": "Whether one Factor's effect on a number Target depends on another's level: the first Factor's levels across, a line for each level of the second, named as the group.",
+    "y": "number",
+    "x": "category",
+    "group": true,
+    "group_required": true,
+    "table": null,
+    "guide": "factorial-designs"
+   },
+   {
+    "name": "effects_pareto",
+    "title": "Pareto of standardized effects",
+    "purpose": "Which Factors, and their interaction, move a number Target most: each effect over its noise as a bar, largest first, the group naming a second Factor.",
+    "y": "number",
+    "x": "category",
+    "group": true,
+    "table": null,
+    "guide": "lenth-pse"
+   },
+   {
+    "name": "half_normal",
+    "title": "Half-normal plot",
+    "purpose": "Which effects of an experiment run once at each combination of 2-level Factors stand out from the noise, the group naming a second Factor.",
+    "y": "number",
+    "x": "category",
+    "group": true,
+    "table": null,
+    "guide": "lenth-pse"
    }
   ],
   "most_group_levels": 8,
@@ -9223,6 +9275,7 @@
    "model_curve_no_alternative": "Choose another Predictor or Target to see the graph kinds available in the Graph menu.",
    "no_column": "{column} isn't among the columns {read_from}, which are: {columns}.",
    "takes_no_group": "The {kind} graph takes no group, so leave out its group, {group}.",
+   "needs_group": "The {kind} graph needs a group: in the request, set `group` to the second Factor, whose levels it draws as lines.",
    "group_not_category": "The group {group} is a {column_type} column, but a group splits the graph by its levels, so it must be a category column.",
    "too_few_values": "The {kind} graph of {column} needs at least {least} values, but it has {count}."
   }
