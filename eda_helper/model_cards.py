@@ -1,5 +1,5 @@
-"""Model cards: the written record of each fitted model, so it can be read, checked and rebuilt
-after the run. `model_card_of` makes one model's card, an Artifact
+"""Model cards: the written record of each fitted model, so it can be read, checked and fitted
+again after the run. `model_card_of` makes one model's card, an Artifact
 `model-card:<target>-<model>-<predictors>` whose data is the card as JSON values: the copy the
 Data packet holds, and the one a Report's section shows in plain words. It holds no data row.
 
@@ -13,29 +13,53 @@ sample it was fitted on; and whether the Run file's `suite.only` chose it. Beyon
   Predictor's first level, the one the constant holds, so it can be rebuilt by hand; log-OLS
   also holds its smearing factor;
 - **the shallow tree** holds its rules (`suite_models.tree_rules_of`);
+- **a Bayesian network** holds each Node column's formula on its parents (`nodes`);
 - **any other model** holds the libraries' versions.
 
 Every card holds its permutation importances on a stated Validation sample
 (`understanding.permutation_importances_of`).
+
+A card made with what its model was fitted with (`FittedWith`) also holds the Clean dataset
+(`dataset`), the weights (`weights`), the rows left out (`left_out`), the components'
+loadings (`loadings`), each interaction (`interactions`) and rote feature (`features`: a
+feature made by a fixed recipe, such as an encoding or quantile bins) the model reads with its
+values fitted on Training, each search stage's choice (`choices`), the decision rule from the
+stated costs (`decision`), its calibrated interval or set at each level (`conformal`), and the
+design every model of its Target was fitted on (`design`: the recipes, top levels and
+Predictor lists its rows are rebuilt from). From these alone, `design_of` rebuilds the model's
+rows from the Clean dataset's columns, and `refit_of` fits the model again on them at its
+recorded choices, never searching again: the one replay a saved model's prediction and the
+paired difference between runs read.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+import numpy as np
 import pandas as pd
 
+from . import encodings, features, group_features, interactions, text_features
 from .artifacts import artifact_id_of, id_name_of, json_number_of
-from .records import ArtifactData, Sample
+from .augmentation import Oversampling, training_fit_of
+from .bayesian_network import NetworkFit
+from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PARTS, eligible_part_rows
+from .records import ArtifactData, Proposal, Sample
+from .refusals import Refused, refuse
 from .run_file import SETTINGS
 from .run_summary import software_versions
-from .suite_models import (FittedModel, ModelRows, log_ols_smearing_of,
-                           settings_of, tree_rules_of)
+from .search import CLASS_BALANCE_STAGE
+from .split import unit_codes_for
+from .suite_models import (BAYESIAN_NETWORK_ROW, TRAINING, FittedModel, ModelRows,
+                           fit_with_warnings, fitting_rows_of, log_ols_smearing_of, model_row,
+                           model_rows_of, settings_of, target_numbers_of, tree_rules_of)
 from .text import number_text
 from .understanding import Importances, permutation_importances_of
 
 # The prefix of a Model card's id.
 CARD_PREFIX = "model-card"
+# The most same-class neighbours a SMOTE row is drawn between, fewer where a class is smaller.
+SMOTE_NEIGHBOURS = 5
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -65,23 +89,98 @@ CLOSED_FORMS = {
 TREE_ROW = "shallow_tree"
 
 
+@dataclass(frozen=True, kw_only=True)
+class FittedWith:
+    """What a model was fitted with beyond its rows, for its card: `dataset`, the Clean
+    dataset's folder name; `design`, the record every model of the Target was fitted on
+    (`design_record_of`); `choices`, the model's choice at each search stage, whose key
+    `plain_fit` says it is the plain fit's rather than a searched candidate's; `decision`,
+    its decision rule from the stated costs, or None; and `conformal`, its calibrated
+    interval or set at each level of each Grouping column, or None."""
+
+    dataset: str
+    design: dict[str, object]
+    choices: dict[str, object]
+    decision: dict[str, object] | None = None
+    conformal: dict[str, object] | None = None
+
+
 def card_id_of(target: str, model: str = "") -> str:
     """The id of `target`'s Model card of the fitted model `model`, such as "ols (full)":
     `model-card:<target>-ols-full`; without `model`, the prefix every card of `target` has."""
     return artifact_id_of(f"{CARD_PREFIX}:{id_name_of(target)}", model)
 
 
+def design_record_of(profile: dict[str, object], setup: dict[str, object],
+                     weights: str | None) -> dict[str, object]:
+    """The record every model of a Target was fitted on, as its cards hold it, from explore's
+    profile of the Target and the models step's `setup`: the Target's type, its Unit key and
+    the Split's, each category's top levels, the weight column `weights` (or None), the
+    Predictor lists, the Run file's settings and fills, each rote feature and interaction
+    with its recipe, and the searched candidates' interactions and lists."""
+    search = setup.get("search", {})
+    searched = bool(search.get("candidates"))
+    return {"target_type": profile["target_type"], "unit_key": profile["unit_key"],
+            "split_unit": profile.get("split_unit"), "top_levels": profile["top_levels"],
+            "weights": weights, "predictor_sets": setup["predictor_sets"],
+            "settings": setup["settings"], "fills": setup["fills"],
+            "features": setup["features"], "interactions": setup.get("interactions", []),
+            "interaction_names": setup.get("interaction_names", []),
+            "search_interactions": search["interactions"] if searched else [],
+            "lists": search["lists"] if searched else {}}
+
+
+def decisions_of(table: pd.DataFrame) -> dict[str, dict[str, object]]:
+    """Each model's decision rule from the stated costs, by its name, as its card holds it,
+    from the cost decision's table: the rule, its threshold or band, and any warning."""
+    return {str(row["model"]): {
+                "rule": row["rule"], "threshold": json_number_of(row["threshold"]),
+                "threshold_low": json_number_of(row["threshold_low"]),
+                "threshold_high": json_number_of(row["threshold_high"]),
+                "warning": row["warning"]}
+            for row in table.to_dict("records")}
+
+
+def conformal_of(table: pd.DataFrame) -> dict[str, dict[str, object]]:
+    """Each model's calibrated intervals or sets, by its name, as its card holds them, from
+    the `table:prediction-intervals` table: the coverage asked for, and each level's row."""
+    held = {}
+    for model, rows in table.groupby("model", sort=False):
+        levels = rows.drop(columns=["model", "target_coverage"]).to_dict("records")
+        held[str(model)] = {
+            "coverage": json_number_of(float(rows["target_coverage"].iloc[0])),
+            "levels": [_json_record_of(level) for level in levels]}
+    return held
+
+
+def _json_record_of(record: dict[str, object]) -> dict[str, object]:
+    """One row of a table as a card's JSON holds it: each yes/no and whole number as it is, a
+    number as `json_number_of` writes it, and anything else as its text."""
+    held = {}
+    for name, value in record.items():
+        if isinstance(value, float):
+            held[name] = json_number_of(value)
+        elif value is None or isinstance(value, bool | int):
+            held[name] = value
+        else:
+            held[name] = str(value)
+    return held
+
 def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = False,
                   lineage: dict[str, list[str]] | None = None,
                   transforms: dict[str, dict[str, object]] | None = None,
-                  importances: Importances | None = None) -> ArtifactData:
+                  importances: Importances | None = None,
+                  fitted_with: FittedWith | None = None,
+                  network: NetworkFit | None = None) -> ArtifactData:
     """The Model card of `fit`, fitted on `rows`, as an Artifact whose data is its JSON copy.
 
     `chosen_by_only` says the Run file's `suite.only` chose the model. `lineage` gives each
     Predictor's Lineage, each step in words, back to its Raw data columns, and `transforms`
     the change each transformed Predictor's Decision kept (such as `{"transform": "box_cox",
     "lambda": 0.0}`), by the Predictor's name; a Predictor neither names has an empty Lineage
-    and no transform. Pass `importances` when the same evidence also selects model curves."""
+    and no transform. Pass `importances` when the same evidence also selects model curves,
+    `fitted_with` for what `design_of` and `refit_of` read, and a Bayesian network's
+    `network` for its Node formulas."""
     if lineage is None:
         lineage = {}
     if transforms is None:
@@ -97,12 +196,16 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
                        for name in fit.predictors]}
     if rows.graph_version is not None:
         card["causal_graph"] = rows.graph_version
+    if fitted_with is not None:
+        card |= _fitted_with_json(fit, rows, fitted_with)
     if fit.row in CLOSED_FORMS:
         card |= _formula_json(fit, rows)
     elif fit.row == TREE_ROW:
         card["rules"] = tree_rules_of(fit, rows)
     else:
         card["versions"] = dict(software_versions())
+    if network is not None:
+        card["nodes"] = [_node_json(column, node) for column, node in network.fits.items()]
     if importances is None:
         importances = permutation_importances_of(fit, rows)
     card["importances"] = _importances_json(importances)
@@ -110,11 +213,74 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
         id=card_id_of(rows.target, fit.name), kind="test result",
         title=f"The Model card of {fit.name}, for {rows.target}",
         caption=("What the model is and how it was fitted, so it can be read, checked and "
-                 "rebuilt: its Predictors in order with their transforms, pooled levels and "
-                 "fills, its settings beside their defaults, its seed and sample, and its "
-                 "permutation importances. A formula or tree rules are included where "
-                 "available. The card holds no data row."),
+                 "fitted again: its Predictors in order with their transforms, pooled levels "
+                 "and fills, its settings beside their defaults, its seed and sample, its "
+                 "features, each search stage's choice, and its permutation importances. "
+                 "A formula or tree rules are included where available. The card holds no "
+                 "data row."),
         n=fit.rows_used, data=card)
+
+
+def _fitted_with_json(fit: FittedModel, rows: ModelRows,
+                      fitted_with: FittedWith) -> dict[str, object]:
+    """The card's record of what `fit` was fitted with: its Clean dataset, weights, rows
+    left out, loadings, interactions, rote features, choices, decision rule, calibrated
+    intervals and the Target's design."""
+    design = fitted_with.design
+    reads = set(fit.predictors)
+    made = [item for item in design["features"] if reads.intersection(item["names"])]
+    loadings = {item["sources"][0]: item["parameters"]["loadings"] for item in made
+                if item["kind"] == features.TFIDF and "loadings" in item["parameters"]}
+    return {
+        "dataset": fitted_with.dataset,
+        "weights": {"column": design["weights"],
+                    "class_balance": fitted_with.choices.get(CLASS_BALANCE_STAGE, "none")},
+        "left_out": {"column": rows.left_out_column,
+                     "parts": rows.counts[["part", "rows", "left_out", "incomplete",
+                                           "marked_left_out"]].to_dict("records")},
+        "loadings": loadings or None,
+        "interactions": _interactions_read(fit, design),
+        "features": made, "choices": fitted_with.choices, "decision": fitted_with.decision,
+        "conformal": fitted_with.conformal, "design": design}
+
+
+def _interactions_read(fit: FittedModel, design: dict[str, object]) -> list[dict[str, object]]:
+    """Each interaction `fit` reads, as its recipe (a Run file combination), with `made`, the
+    Predictors it makes that the fit reads: the interaction itself, or one column per level
+    for an interaction by a category's level ("<name>=<level>")."""
+    read = []
+    for item in [*design["interactions"], *design["search_interactions"]]:
+        name = str(item["name"])
+        made = [predictor for predictor in fit.predictors
+                if predictor == name or predictor.startswith(f"{name}=")]
+        if made:
+            read.append(item | {"made": made})
+    return read
+
+
+def _node_json(column: str, fit: FittedModel) -> dict[str, object]:
+    """One Bayesian network Node column's entry, read from its fit alone: its parents, its
+    model, its formula on them, on the scale its `link` names (None for a model without a
+    formula), and each coefficient with its interval; one formula per class where the model
+    has one for each."""
+    node: dict[str, object] = {"column": column, "parents": list(fit.predictors),
+                               "model": fit.row}
+    table = fit.coefficients
+    if table is None or table.empty:
+        parents = ", ".join(fit.predictors) or "no parent"
+        return node | {"formula": f"{column} from {parents}, by {model_row(fit.row).title}",
+                       "link": None, "coefficients": []}
+    classes = table.groupby("class", sort=False) if "class" in table else [("", table)]
+    formulas = [f"{column} = {_right_side_of(terms)}" if not label
+                else f"{column} ({label}) = {_right_side_of(terms)}"
+                for label, terms in classes]
+    link = CLOSED_FORMS[fit.row].link if fit.row in CLOSED_FORMS else None
+    return node | {"formula": "; ".join(formulas), "link": link,
+                   "coefficients": [{"term": str(row["term"]),
+                                     "coefficient": json_number_of(row["coefficient"]),
+                                     "interval_low": json_number_of(row.get("interval_low")),
+                                     "interval_high": json_number_of(row.get("interval_high"))}
+                                    for row in table.to_dict("records")]}
 
 
 def _importances_json(importances: Importances) -> dict[str, object]:
@@ -198,3 +364,512 @@ def terms_text_of(terms: pd.Series) -> pd.Series:
     term as it is."""
     parts = terms.astype(str).str.partition("=")
     return parts[0].where(parts[1] == "", "[" + parts[0] + " = " + parts[2] + "]")
+
+# --- The design a card rebuilds, and its exact refit -----------------------------------------
+
+
+def design_of(card: dict[str, object], columns: dict[str, pd.Series]) -> ModelRows:
+    """The rows `card`'s model read, rebuilt from the Clean dataset's `columns`
+    (`clean_dataset.open_clean_dataset`) by the card alone: its rote features made again from
+    their recipes, each category read at its top levels, the rows of every Predictor list
+    with their fills, the interactions fitted on Training again, and the searched lists.
+    Each row's Unit, which the rote features fitted on Training by Unit (target encoding,
+    TF-IDF) read, comes from the Split's Unit key."""
+    if card["model"] == BAYESIAN_NETWORK_ROW:
+        refuse("A Bayesian network's rows come from its Causal graph's Nodes, not one list of "
+               "Predictors, so its card can't rebuild them. Open it with run.model, which "
+               "fits it again from the run's Causal graph.")
+    design = card["design"]
+    columns, generated = _with_rote_features(card, dict(columns))
+    for name, top in design["top_levels"].items():
+        if name in columns:
+            columns[name] = with_top_levels(columns[name], top["levels"], top["other"])
+    columns, generated = _with_named_interactions(card, columns, generated)
+    rows = _design_rows_of(card, columns, design["predictor_sets"], generated)
+    searched = design["search_interactions"]
+    rows, _, rebuilt = with_interaction_columns(rows, columns, searched)
+    if len(rebuilt) != len(searched):
+        refuse(f"{len(searched) - len(rebuilt)} of the {len(searched)} interactions the "
+               "search fitted could not be fitted again: on these columns, each makes a "
+               "category or is missing on a row the models read. Check that the Clean "
+               f"dataset the Model card names, {card['dataset']}, is as the run left it.")
+    return replace(rows, predictor_sets={**rows.predictor_sets, **design["lists"]})
+
+
+def refit_of(card: dict[str, object], rows: ModelRows) -> FittedModel:
+    """`card`'s model fitted again on `rows` (`design_of`) at the choices its card records,
+    never searching again: a plain fit as the run fitted it, and a searched candidate on its
+    list, at its settings and with its class balance, on every Training row."""
+    model, set_name = str(card["model"]), str(card["predictor_set"])
+    choices = card["choices"]
+    if choices["plain_fit"]:
+        return model_row(model).fit(rows, set_name)
+    settings = {each["setting"]: each["value"] for each in card["settings"]}
+    fit, warnings = fitted_on_list(
+        rows, model, set_name, rows.predictor_sets[set_name],
+        str(choices.get(CLASS_BALANCE_STAGE, "none")), settings,
+        np.flatnonzero(rows.part == TRAINING))
+    if fit is None:
+        refuse(" ".join([f"{model_row(model).title} could not be fitted again from its "
+                         "Model card.", *warnings]))
+    return fit
+
+
+def _with_rote_features(card: dict[str, object], columns: dict[str, pd.Series]
+                        ) -> tuple[dict[str, pd.Series], frozenset[str]]:
+    """`columns` with each rote feature of `card`'s design made again from its recipe, and
+    the names of the columns made."""
+    recipes = feature_recipes_of(card["design"])
+    if recipes:
+        context = _design_context(card, columns)
+        for feature in recipes:
+            columns.update(replay_rote_feature(context, feature))
+    return columns, frozenset().union(*(feature.names for feature in recipes))
+
+
+def _with_named_interactions(card: dict[str, object], columns: dict[str, pd.Series],
+                             generated: frozenset[str]
+                             ) -> tuple[dict[str, pd.Series], frozenset[str]]:
+    """`columns` with each interaction the Run file names fitted again on the Training rows
+    of the Predictor lists that don't read one, and `generated` with their names; refused
+    where one can't be rebuilt."""
+    design = card["design"]
+    named = design["interactions"]
+    if not named:
+        return columns, generated
+    names = set(design["interaction_names"])
+    without = {name: listed for name, listed in design["predictor_sets"].items()
+               if names.isdisjoint(listed)}
+    rows = _design_rows_of(card, columns, without, generated)
+    replayed, warnings = interaction_columns_of(columns, rows, named)
+    rebuilt = {}
+    for _, made in replayed:
+        rebuilt.update(made)
+    if not names <= set(rebuilt):
+        refuse(" ".join(["The fitted interactions could not be rebuilt.", *warnings]))
+    return columns | rebuilt, generated | names
+
+def _design_rows_of(card: dict[str, object], columns: dict[str, pd.Series],
+                    sets: dict[str, list[str]], generated: frozenset[str]) -> ModelRows:
+    """The rows of the Predictor lists `sets` from `columns`, at the card's seed, level,
+    settings and fills, with the Split's rows left out and its weights where they are."""
+    design = card["design"]
+    unpooled = frozenset().union(*(feature["names"] for feature in design["features"]
+                                   if feature["kind"] == "quantile bins"))
+    missing = sorted({card["target"]}.union(*sets.values()).difference(columns))
+    if missing:
+        refuse(f"The Clean dataset holds no column {missing[0]!r}, which the model reads. "
+               f"Check that the Clean dataset the Model card names, {card['dataset']}, is as "
+               "the run left it, with the columns its Derived sets added.")
+    return model_rows_of(
+        columns, str(card["target"]), str(design["target_type"]), sets,
+        unit_key=design["unit_key"], seed=int(card["seed"]), level=float(card["level"]),
+        left_out=LEFT_OUT_COLUMN if LEFT_OUT_COLUMN in columns else None,
+        weights=design["weights"], settings=design["settings"], fills=design["fills"],
+        generated=generated, unpooled=unpooled)
+
+
+def _design_context(card: dict[str, object], columns: dict[str, pd.Series]) -> RoteInputs:
+    """What the rote features are made again from: the columns, the Training and eligible
+    rows (the Split's, less those it left out) and each row's Unit."""
+    design = card["design"]
+    part = columns[PART_COLUMN]
+    eligible = part.notna().to_numpy()
+    if LEFT_OUT_COLUMN in columns:
+        eligible = eligible & ~columns[LEFT_OUT_COLUMN].isin([True]).to_numpy()
+    training = eligible & (part == PARTS[TRAINING]).to_numpy()
+    units = unit_codes_for(columns, design["split_unit"], len(training))
+    return RoteInputs(columns=columns,
+                      profile={"target": card["target"], "target_type": design["target_type"]},
+                      training=training, eligible=eligible, units=units)
+
+
+def interaction_columns_of(columns: dict[str, pd.Series], rows: ModelRows,
+                           named: list[dict[str, object]]
+                           ) -> tuple[list[tuple[dict[str, object], dict[str, pd.Series]]],
+                                      list[str]]:
+    """Each saved interaction of `named` (Run file combinations) fitted again on the Training
+    rows `rows` read, as the models step fitted it, with its columns by name, in order; and a
+    warning for each skipped, which can no longer be fitted."""
+    training = eligible_part_rows(columns, PARTS[TRAINING]) & np.isfinite(rows.values)
+    target = np.where(training, rows.values, np.nan)
+    units = interactions.interaction_units_of(len(target), rows.units)
+    added: dict[str, pd.Series] = {}
+    made = []
+    warnings = []
+    for item in named:
+        parameters = item.get("parameters", {})
+        name = item["name"]
+        change = {"name": name, "operation": item["operation"], **parameters}
+        proposal = Proposal(id=parameters.get("decision_id") or f"combination:{name}",
+                            step="models", columns=item["columns"], change=change,
+                            evidence=item["notes"])
+        try:
+            values = interactions.replay_interaction_of(
+                columns | added, proposal, change, training_rows=training,
+                target=target, units=units, model_rows=rows)
+        except Refused as failure:
+            warnings.append(f"The interaction {name!r} was skipped. {failure}")
+            continue
+        if not values:
+            warnings.append(f"Interaction {name!r} no longer meets its Training conditions.")
+            continue
+        series = {output: pd.Series(column, index=columns[rows.target].index, name=output)
+                  for output, column in values.items()}
+        added |= series
+        made.append((item, series))
+    return made, warnings
+
+
+def with_interaction_columns(rows: ModelRows, columns: dict[str, pd.Series],
+                             items: list[dict[str, object]]
+                             ) -> tuple[ModelRows, list[list[str]], list[dict[str, object]]]:
+    """`rows` with each interaction of `items` (Run file combinations) fitted on Training as
+    the plain fit's are, and added as a generated Predictor (a term repeating others is left
+    out of a fit, not refused); with each one's columns, in order, and the items kept: one
+    making a category, or a value missing on a row the models read, is left out, as it can't
+    join the rows the plain fit was fitted on."""
+    predictors = dict(rows.predictors)
+    made = []
+    kept = []
+    for item in items:
+        replayed, _ = interaction_columns_of(columns, rows, [item])
+        made_columns = replayed[0][1] if replayed else {}
+        values = {name: series.to_numpy(dtype=float, na_value=np.nan)
+                  for name, series in made_columns.items()
+                  if not isinstance(series.dtype, pd.CategoricalDtype)
+                  and series.dtype != object}
+        if not values or len(values) != len(made_columns) or not all(
+                np.isfinite(column[rows.part >= 0]).all() for column in values.values()):
+            continue
+        predictors.update(values)
+        made.append(list(values))
+        kept.append(item)
+    generated = rows.generated.union(*made)
+    return replace(rows, predictors=predictors, generated=generated), made, kept
+
+
+def fitted_on_list(rows: ModelRows, model: str, set_name: str, listed: list[str], method: str,
+                   settings: dict[str, object], training: np.ndarray
+                   ) -> tuple[FittedModel | None, list[str]]:
+    """`model` fitted on the Predictors `listed`, named `set_name`, at `settings`, with class
+    balance `method`, on the Training rows at `training`; None, with the reason, where it
+    can't be. Its n counts the real Training rows alone."""
+    rows = replace(rows, predictor_sets={**rows.predictor_sets, set_name: listed},
+                   settings={**rows.settings, model: dict(settings)})
+    fitting, warning = _class_balanced_rows(rows, listed, method, training)
+    if fitting is None:
+        return None, [f"{model_row(model).title} with {method.replace('_', ' ')} wasn't "
+                      f"fitted: {warning}"]
+    fit, warnings = fit_with_warnings(model_row(model), fitting, set_name)
+    if fit is not None and method != "none":
+        # The rows added to the fit are never counted: its n is the real Training rows'.
+        real = fitting_rows_of(rows, training)
+        fit = replace(fit, rows_used=min(fit.rows_used, len(training)),
+                      sample=None if fit.sample is None else real.sample)
+    return fit, warnings
+
+
+def _class_balanced_rows(rows: ModelRows, listed: list[str], method: str,
+                         training: np.ndarray) -> tuple[ModelRows | None, str]:
+    """The rows a fit with class balance `method` reads: the Training rows at `training`, and
+    for oversampling the rows it adds (`augmentation.training_fit_of`), SMOTE's categories, on
+    a list that holds any, each voted by the neighbours (SMOTE-NC); None, with the reason,
+    where the method can't run on these rows."""
+    if method == "none":
+        return fitting_rows_of(rows, training), ""
+    target = rows.values[training]
+    categorical = [place for place, name in enumerate(listed) if name in rows.levels]
+    if method == "smote" and categorical:
+        method = "smote_nc"
+    neighbours = None
+    if method != "random_oversampling":
+        smallest = int(np.unique(target, return_counts=True)[1].min())
+        neighbours = min(SMOTE_NEIGHBOURS, smallest - 1)
+    matrix = np.column_stack([rows.predictors[name][training].astype(float) for name in listed])
+    made = training_fit_of(matrix, target, seed=rows.seed, method=method,
+                           categorical=categorical,
+                           oversampling=Oversampling(ratio=1.0, neighbours=neighbours,
+                                                     category_ties="random"))
+    if made.warning:
+        return None, made.warning
+    added = made.synthetic
+    synthetic = {name: made.predictors[added, place] for place, name in enumerate(listed)}
+    return fitting_rows_of(rows, training, synthetic=synthetic,
+                           target=made.target[added]), ""
+
+
+# --- Rote features made again from their recipes ----------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class RoteFeature:
+    """A fitted catalog feature, with the original columns and the names models read."""
+
+    kind: str
+    sources: tuple[str, ...]
+    names: tuple[str, ...]
+    parameters: dict[str, object]
+
+    def saved(self) -> dict[str, object]:
+        """The stored recipe, sharing the parameter payload until it is written."""
+        return {"kind": self.kind, "sources": self.sources, "names": self.names,
+                "parameters": self.parameters}
+
+
+def feature_recipes_of(record: dict[str, object]) -> list[RoteFeature]:
+    """The rote features `record` saves under "features": the models step's setup, a
+    card's design (`design_record_of`), or an older run's models profile, which may save
+    none."""
+    return [RoteFeature(kind=item["kind"], sources=tuple(item["sources"]),
+                        names=tuple(item["names"]), parameters=item["parameters"])
+            for item in record.get("features", [])]
+
+
+@dataclass(frozen=True, kw_only=True)
+class RoteInputs:
+    """Row-aligned source columns and masks shared by catalog feature fits."""
+
+    columns: dict[str, pd.Series]
+    profile: dict[str, object]
+    training: np.ndarray
+    eligible: np.ndarray
+    units: np.ndarray | None
+    bin_units: np.ndarray | pd.arrays.IntegerArray | None = None
+
+
+def replay_rote_feature(context: RoteInputs, feature: RoteFeature) -> dict[str, pd.Series]:
+    """Make one saved feature on these rows."""
+    if feature.kind == "group aggregates":
+        return _replay_group_aggregates(context, feature)
+    if feature.kind == "lags and rolling windows":
+        return _replay_history(context, feature)
+    if feature.kind == "target encoding":
+        return _replay_target_encoding(context, feature)
+    if feature.kind == features.TFIDF:
+        return _tfidf_columns(context, feature)
+    return pointwise_feature_columns(context.columns, feature)
+
+
+def pointwise_feature_columns(columns: dict[str, pd.Series], feature: RoteFeature
+                              ) -> dict[str, pd.Series]:
+    """Use saved Training parameters to make a feature on independent new rows."""
+    source = columns[feature.sources[0]]
+    kind = feature.kind
+    if kind in ("frequency encoding", "group count"):
+        counts = feature.parameters["training_counts"]
+        values = _replay_level_counts(source, counts, missing=kind == "frequency encoding")
+    elif kind == "ordered codes":
+        values = encodings.ordered_codes_of(source)
+    elif kind == "threshold indicators":
+        values = encodings.threshold_indicator_of(source, feature.parameters["threshold"])
+    elif kind == "length":
+        values = encodings.identifier_length_of(source)
+    elif kind == "prefix":
+        prefix = encodings.identifier_prefix_of(source, feature.parameters["length"])
+        values = pd.Categorical(prefix)
+    elif kind == "target encoding":
+        return _target_mapping_columns(source, feature)
+    elif kind in features.TEXT_PARTS:
+        parts = text_features.basic_features_of(source.astype(object))
+        values = parts[kind.replace(" ", "_")].to_numpy()
+    elif kind == features.BAG_OF_WORDS:
+        return _bag_of_words_columns(source, feature)
+    else:
+        return _replay_catalog_feature(columns, feature)
+    return _single_feature_series(feature.names[0], values)
+
+
+def _replay_catalog_feature(columns: dict[str, pd.Series], feature: RoteFeature
+                            ) -> dict[str, pd.Series]:
+    """Replay one fitted date or numeric feature as its model columns."""
+    fitted = features.FittedFeature(name=feature.kind, columns=feature.sources,
+                                    parameters=feature.parameters)
+    arrays = {name: columns[name].to_numpy() for name in feature.sources}
+    if "source_fill" in feature.parameters:
+        source = feature.sources[0]
+        values = arrays[source]
+        missing = np.isnan(values)
+        if missing.any():
+            arrays[source] = np.where(missing, feature.parameters["source_fill"], values)
+    values = features.apply_feature(fitted, arrays)
+    if feature.kind == "quantile bins":
+        levels = [str(index) for index in range(len(feature.parameters["edges"]) - 1)]
+        codes = np.where(np.isfinite(values), values, -1).astype(np.int64)
+        values = pd.Categorical.from_codes(codes, levels, ordered=True)
+    if feature.kind == "splines":
+        return {name: pd.Series(values[:, index].copy(), name=name)
+                for index, name in enumerate(feature.names)}
+    return _single_feature_series(feature.names[0], values)
+
+
+def _single_feature_series(name: str, values: pd.Series | pd.Categorical | np.ndarray
+                           ) -> dict[str, pd.Series]:
+    """A model-ready column, with numeric features represented as float arrays."""
+    if not isinstance(values, pd.Categorical):
+        values = np.asarray(values, dtype=float)
+    return {name: pd.Series(values, name=name, copy=False)}
+
+
+def _replay_level_counts(
+        values: pd.Series, counts: dict[str, object] | list[dict[str, object]], *,
+        missing: bool) -> np.ndarray:
+    """Map saved Training counts to rows, with zero for a level Training never saw."""
+    fitted, missing_count = _decode_level_payload(counts, "rows")
+    if not missing:
+        missing_count = np.nan
+    return _level_values_from(values, fitted, fallback=0, missing=missing_count)
+
+
+def _decode_level_payload(payload: dict[str, object] | list[dict[str, object]], value_key: str
+                          ) -> tuple[pd.Series, float | None]:
+    """Read parallel vectors or the older list of level records."""
+    if isinstance(payload, list):
+        table = pd.DataFrame(payload, columns=["level", value_key])
+        missing = table["level"].isna()
+        missing_value = None if not missing.any() else table.loc[missing, value_key].iloc[0]
+        return table.loc[~missing].set_index("level")[value_key], missing_value
+    levels = pd.Index(payload["levels"])
+    missing_value = payload["missing"]
+    if missing_value is None and payload.get("has_missing"):
+        missing_value = np.nan
+    return pd.Series(payload["values"], index=levels, dtype=float), missing_value
+
+
+def _level_values_from(values: pd.Series, fitted: pd.Series, *,
+                       fallback: float | None, missing: float | None) -> np.ndarray:
+    """Read a saved numeric value per level, including values for missing and unseen levels."""
+    if isinstance(values.dtype, pd.CategoricalDtype):
+        codes, levels = values.cat.codes.to_numpy(), values.cat.categories
+    else:
+        codes, levels = pd.factorize(values)
+    mapped = fitted.reindex(levels, fill_value=fallback)
+    if missing is None:
+        missing = fallback if fallback is not None else np.nan
+    mapped = mapped.to_numpy(dtype=float)
+    return np.append(mapped, missing)[codes]
+
+
+def _replay_history(context: RoteInputs, feature: RoteFeature) -> dict[str, pd.Series]:
+    """Replay a saved history calculation on the row-aligned Clean dataset."""
+    value, unit, date = feature.sources
+    frame = pd.DataFrame({name: context.columns[name] for name in feature.sources}, copy=False)
+    cuts = [pd.Timestamp(day) for day in feature.parameters["cuts"]]
+    observed = group_features.lagged_features(frame, unit=unit, date=date, values=[value],
+                                              eligible_rows=context.eligible, cuts=cuts)
+    return {name: observed[name] for name in feature.names}
+
+
+def _replay_group_aggregates(context: RoteInputs, feature: RoteFeature
+                             ) -> dict[str, pd.Series]:
+    """Replay numeric summaries against this Clean dataset's observed Training values."""
+    value, group = feature.sources
+    frame = pd.DataFrame({name: context.columns[name] for name in feature.sources}, copy=False)
+    fills = {}
+    if "source_fill" in feature.parameters:
+        fills[value] = feature.parameters["source_fill"]
+    observed = group_features.group_aggregates(
+        frame, group=group, values=[value], training_rows=context.training,
+        include_proposed=True, application_fills=fills)
+    return {name: observed[name] for name in feature.names}
+
+
+def target_signal(numbers: np.ndarray, code: int | None) -> np.ndarray:
+    """Use the numeric Target, or a separate yes/no signal for one Target class."""
+    if code is None:
+        return numbers
+    return np.where(np.isfinite(numbers), numbers == code, np.nan)
+
+
+def _replay_target_encoding(context: RoteInputs, feature: RoteFeature
+                            ) -> dict[str, pd.Series]:
+    """Recreate each row's Unit-excluded encoding on its original Clean dataset."""
+    if context.units is None:
+        refuse("Replaying target encoding needs the original Split Units. Export the "
+               "Clean dataset again in Prepare to save them.")
+    target = context.profile["target"]
+    kind = context.profile["target_type"]
+    numbers, _ = target_numbers_of(context.columns[target], kind)
+    eligible = context.training & np.isfinite(numbers)
+    source = context.columns[feature.sources[0]]
+    seen_unit = np.isin(context.units, np.unique(context.units[eligible]))
+    positions = np.flatnonzero(seen_unit)
+    values = _target_mapping_columns(source, feature)
+    for name, mapping in zip(feature.names, feature.parameters["mapping"], strict=True):
+        signal = target_signal(numbers, mapping["class_code"])
+        if positions.size:
+            values[name].iloc[positions] = encodings.target_encoding_of(
+                source.iloc[positions], signal[positions], eligible[positions],
+                units=context.units[positions])
+    return values
+
+
+def _target_mapping_columns(source: pd.Series, feature: RoteFeature) -> dict[str, pd.Series]:
+    """Each Target signal's saved mean by level and fallback on new Units."""
+    values = {}
+    for name, mapping in zip(feature.names, feature.parameters["mapping"], strict=True):
+        payload = mapping["level_values"] if "level_values" in mapping else mapping["levels"]
+        levels, missing = _decode_level_payload(payload, "value")
+        fallback = mapping["unseen level fallback"]
+        encoded = _level_values_from(source, levels, fallback=fallback, missing=missing)
+        values[name] = pd.Series(encoded, name=name, copy=False)
+    return values
+
+
+def text_units(context: RoteInputs) -> np.ndarray:
+    """Each row's Split Unit, or each row a Unit of its own where the Split saved none."""
+    if context.units is None:
+        return np.arange(len(context.training))
+    return context.units
+
+
+def _bag_of_words_columns(source: pd.Series, feature: RoteFeature) -> dict[str, pd.Series]:
+    """Replay a saved bag of words: a 0 or 1 column for each of its terms."""
+    settings = feature.parameters
+    bag = text_features.BagOfWords(terms=tuple(settings["terms"]), pairs=settings["pairs"],
+                                   stop_words=tuple(settings["stop_words"]),
+                                   sample_rows=settings["sample_rows"])
+    made = bag.transform(source.astype(object))
+    return {name: pd.Series(made[term].to_numpy(dtype=float), name=name, copy=False)
+            for name, term in zip(feature.names, bag.terms, strict=True)}
+
+
+def tfidf_fit_of(context: RoteInputs, feature: RoteFeature) -> text_features.TfidfFit:
+    """The TF-IDF fit of the feature's text on its Training sample. The sample and the
+    reduction are seeded, so fitting again replays the same components."""
+    name = feature.sources[0]
+    return text_features.fit_tfidf(
+        context.columns[name].astype(object), text_units(context),
+        np.flatnonzero(context.training), stop_words=tuple(feature.parameters["stop_words"]))
+
+
+def tfidf_scores_of(context: RoteInputs, feature: RoteFeature,
+                    fit: text_features.TfidfFit) -> dict[str, pd.Series]:
+    """Each row's score on each TF-IDF component, as the feature's columns."""
+    name = feature.sources[0]
+    scores = fit.transform({name: context.columns[name].astype(object)},
+                           np.arange(len(context.training)))
+    return {column: pd.Series(scores[component].to_numpy(), name=column, copy=False)
+            for column, component in zip(feature.names, fit.components, strict=True)}
+
+
+def _tfidf_columns(context: RoteInputs, feature: RoteFeature) -> dict[str, pd.Series]:
+    """Replay saved TF-IDF components by fitting them again on the same Training sample."""
+    return tfidf_scores_of(context, feature, tfidf_fit_of(context, feature))
+
+
+# --- A category read at its top levels --------------------------------------------------------
+
+
+def with_top_levels(series: pd.Series, levels: list[str], other: str) -> pd.Series:
+    """`series`, a category, with every level but `levels` read as one level, `other`."""
+    old_levels = [str(level) for level in series.dtype.categories]
+    new_levels = [level for level in old_levels if level in levels] + [other]
+    position = {level: number for number, level in enumerate(new_levels)}
+    mapping = np.array([position.get(level, len(new_levels) - 1) for level in old_levels],
+                       dtype=np.int64)
+    codes = np.asarray(series.array.codes)
+    new_codes = np.full(len(codes), -1, dtype=np.int64)
+    present = codes >= 0
+    new_codes[present] = mapping[codes[present]]
+    return pd.Series(pd.Categorical.from_codes(new_codes, new_levels), name=series.name)

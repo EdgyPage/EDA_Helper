@@ -61,8 +61,9 @@ def _cards_html(inputs: StepInputs, links: report.ReportLinks,
 
 def _card_html(card: ArtifactData, links: report.ReportLinks, target_type: str) -> str:
     """One Model card: its model, its JSON copy's link, whether `suite.only` chose it (or, for
-    the baseline, what it predicts), its Predictors, settings, seed and sample, then its
-    formula or rules and its permutation importances."""
+    the baseline, what it predicts), its Predictors, settings, seed and sample, the decision
+    from your stated costs where it uses this model, then its formula or rules and its
+    permutation importances."""
     data = card.data
     data_file = packet_path_of(card, PACKET_FOLDER)[0]
     name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
@@ -101,8 +102,37 @@ def _card_html(card: ArtifactData, links: report.ReportLinks, target_type: str) 
             rows_text = f"every complete Training row, n = {number_text(sample.size)}"
     parts.append(f"<p>Fitted on {page.escaped_text(rows_text)}; the run's seed is "
                  f"{data['seed']}.</p>")
+    if data.get("decision") is not None:
+        parts.append(_card_decision_html(data["decision"], links))
     parts.append(_card_fit_html(data, links, compact=compact))
     return f'<div class="model-card">{"".join(parts)}</div>'
+
+
+def _card_decision_html(decision: dict[str, object], links: report.ReportLinks) -> str:
+    """How the decision from your stated costs, which uses this model, decides each row: a
+    yes where its chance of a yes is at or above the threshold chosen on Validation, with
+    that threshold's interval and any warning, or by the cost-weighted rule."""
+    warning = f" {decision['warning']}" if decision.get("warning") else ""
+    if decision["rule"] != "threshold":
+        return ("<p>The decision from your stated costs uses this model: it decides each row "
+                "by the cost-weighted rule, as the class of least expected cost under this "
+                f"model's chances.{page.escaped_text(warning)} "
+                f"{_guide_links(('cost-weighted-rule',), links)}</p>")
+    if decision["threshold"] is None:
+        return ("<p>The decision from your stated costs uses this model and a threshold on "
+                "its chance of a yes, but no threshold could be chosen."
+                f"{page.escaped_text(warning)} "
+                f"{_guide_links(('threshold-from-costs',), links)}</p>")
+    threshold = number_text(float(decision["threshold"]))
+    interval = ""
+    if decision.get("threshold_low") is not None and decision.get("threshold_high") is not None:
+        interval = (f" (interval {number_text(float(decision['threshold_low']))} to "
+                    f"{number_text(float(decision['threshold_high']))}, from choosing it "
+                    "again in each resample)")
+    return ("<p>The decision from your stated costs uses this model: it decides a row a yes "
+            f"where this model's chance of a yes is at or above a threshold of {threshold}"
+            f"{interval}, chosen on the Validation part.{page.escaped_text(warning)} "
+            f"{_guide_links(('threshold-from-costs',), links)}</p>")
 
 
 def _card_fit_html(data: dict[str, object], links: report.ReportLinks, *,

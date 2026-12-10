@@ -27,6 +27,10 @@ from .collinearity import PRUNE_VIF
 from .leakage import after_outcome_findings
 from .lineage import decision_in, stands
 from .missing_data import fitted_fill
+from .model_cards import (
+    RoteFeature, RoteInputs, replay_rote_feature, target_signal, text_units, tfidf_fit_of,
+    tfidf_scores_of,
+)
 from .paths import RUN_FILE
 from .records import ArtifactData, LineageEntry, Proposal, StepInputs, StepResult
 from .refusals import Refused, refuse
@@ -54,50 +58,16 @@ FEATURE_TABLE = "table:made-features"
 TOP_TERMS = "table:top-terms"
 
 
-@dataclass(frozen=True, kw_only=True)
-class _RoteFeature:
-    """A fitted catalog feature, with the original columns and the names models read."""
-
-    kind: str
-    sources: tuple[str, ...]
-    names: tuple[str, ...]
-    parameters: dict[str, object]
-
-    def saved(self) -> dict[str, object]:
-        """The stored recipe, sharing the parameter payload until it is written."""
-        return {"kind": self.kind, "sources": self.sources, "names": self.names,
-                "parameters": self.parameters}
-
-
-def _with_source_fill(feature: _RoteFeature, value: float | None) -> _RoteFeature:
+def _with_source_fill(feature: RoteFeature, value: float | None) -> RoteFeature:
     """Keep the model's fitted source fill for application of the feature and its replay."""
     if value is None:
         return feature
     return replace(feature, parameters=feature.parameters | {"source_fill": value})
 
 
-def _saved_feature_recipes(setup: dict[str, object]) -> list[_RoteFeature]:
-    """Read feature recipes from a models profile, including profiles from older runs."""
-    return [_RoteFeature(kind=item["kind"], sources=tuple(item["sources"]),
-                         names=tuple(item["names"]), parameters=item["parameters"])
-            for item in setup.get("features", [])]
-
-
-@dataclass(frozen=True, kw_only=True)
-class _RoteInputs:
-    """Row-aligned source columns and masks shared by catalog feature fits."""
-
-    columns: dict[str, pd.Series]
-    profile: dict[str, object]
-    training: np.ndarray
-    eligible: np.ndarray
-    units: np.ndarray | None
-    bin_units: np.ndarray | pd.arrays.IntegerArray | None = None
-
-
 @dataclass(frozen=True, kw_only=True)
 class _RoteResult:
-    features: list[_RoteFeature]
+    features: list[RoteFeature]
     result: StepResult
 
 
@@ -154,7 +124,7 @@ def _rote_features_of(inputs: StepInputs, profile: dict[str, object],
     return result
 
 
-def _traceable_feature_sources(context: _RoteInputs, result: _RoteResult,
+def _traceable_feature_sources(context: RoteInputs, result: _RoteResult,
                                sources: _FeatureSources) -> _FeatureSources:
     """Keep supplied legacy columns available while requiring Raw Lineage for new features."""
     origins = context.profile["raw_columns"]
@@ -214,7 +184,7 @@ def _configured_feature_dates(run_file: dict[str, object], profile: dict[str, ob
     return [name for name in names if types.get(name) in DATE_TYPES]
 
 
-def _blocked_feature_dates(context: _RoteInputs, result: _RoteResult, names: list[str],
+def _blocked_feature_dates(context: RoteInputs, result: _RoteResult, names: list[str],
                             outcome_date: str | None) -> set[str]:
     """Apply the existing after-outcome check to newly made calendar Predictors."""
     if outcome_date is None or outcome_date not in context.columns:
@@ -235,7 +205,7 @@ def _blocked_feature_dates(context: _RoteInputs, result: _RoteResult, names: lis
 
 
 def _rote_inputs(study_folder: Path, profile: dict[str, object],
-                 columns: dict[str, pd.Series], sources: list[str]) -> _RoteInputs:
+                 columns: dict[str, pd.Series], sources: list[str]) -> RoteInputs:
     """Open catalog sources before top-level pooling, with the Split's exact Unit identity."""
     folder = study_folder / profile["dataset"]
     if "known_split_unit" not in profile:
@@ -260,11 +230,11 @@ def _rote_inputs(study_folder: Path, profile: dict[str, object],
         eligible = eligible & ~raw[LEFT_OUT_COLUMN].isin([True]).to_numpy()
     training = eligible & (raw[PART_COLUMN] == TRAINING).to_numpy()
     units, bin_units = _rote_unit_codes(folder, profile, raw, unit, len(training))
-    return _RoteInputs(columns=raw, profile=profile, training=training, eligible=eligible,
-                       units=units, bin_units=bin_units)
+    return RoteInputs(columns=raw, profile=profile, training=training, eligible=eligible,
+                      units=units, bin_units=bin_units)
 
 
-def _check_feature_sources(context: _RoteInputs, pairs: list[tuple[str, str]],
+def _check_feature_sources(context: RoteInputs, pairs: list[tuple[str, str]],
                            lags: list[str]) -> None:
     """Check explicitly named source columns against their roles."""
     types = context.profile.get("feature_types", context.profile["types"])
@@ -278,7 +248,7 @@ def _check_feature_sources(context: _RoteInputs, pairs: list[tuple[str, str]],
             refuse(f"Choose a number Predictor for {name!r} in columns.features.lags.")
 
 
-def _add_default_features(context: _RoteInputs, result: _RoteResult,
+def _add_default_features(context: RoteInputs, result: _RoteResult,
                           columns: dict[str, pd.Series], predictors: list[str],
                           dates: list[str], pairs: list[tuple[str, str]], groups: list[str],
                           calendar: tuple[str, ...] | None) -> None:
@@ -296,11 +266,11 @@ def _add_default_features(context: _RoteInputs, result: _RoteResult,
         if types.get(name) not in CATEGORY_TYPES:
             continue
         level_counts = _level_payload(_level_counts(source, context.training))
-        _add_rote_feature(context, result, columns, _RoteFeature(
+        _add_rote_feature(context, result, columns, RoteFeature(
             kind="frequency encoding", sources=(name,), names=(f"{name}_frequency",),
             parameters={"training_counts": level_counts}))
         if types[name] == "ordinal":
-            _add_rote_feature(context, result, columns, _RoteFeature(
+            _add_rote_feature(context, result, columns, RoteFeature(
                 kind="ordered codes", sources=(name,), names=(f"{name}_ordered_code",),
                 parameters={"order": source.cat.categories.tolist()}))
     for group in groups:
@@ -308,7 +278,7 @@ def _add_default_features(context: _RoteInputs, result: _RoteResult,
             continue
         counts = _level_payload(_level_counts(
             context.columns[group], context.training, missing=False))
-        _add_rote_feature(context, result, columns, _RoteFeature(
+        _add_rote_feature(context, result, columns, RoteFeature(
             kind="group count", sources=(group,), names=(f"{group}_count",),
             parameters={"training_counts": counts}))
 
@@ -342,7 +312,7 @@ def _level_payload(series: pd.Series) -> dict[str, object]:
             "missing": missing_value, "has_missing": bool(missing.any())}
 
 
-def _fitted_rote_feature(feature: features.FittedFeature) -> _RoteFeature:
+def _fitted_rote_feature(feature: features.FittedFeature) -> RoteFeature:
     """Give a fitted date or number feature its model column names."""
     name = feature.columns[0]
     if feature.name == "days between dates":
@@ -355,12 +325,12 @@ def _fitted_rote_feature(feature: features.FittedFeature) -> _RoteFeature:
     if feature.name == "splines":
         names = tuple(f"{name}_{index}" for index in range(1, 6))
     parameters = json.loads(json.dumps(feature.parameters))
-    return _RoteFeature(kind=feature.name, sources=feature.columns, names=names,
-                        parameters=parameters)
+    return RoteFeature(kind=feature.name, sources=feature.columns, names=names,
+                       parameters=parameters)
 
 
-def _add_rote_feature(context: _RoteInputs, result: _RoteResult,
-                      columns: dict[str, pd.Series], feature: _RoteFeature, *,
+def _add_rote_feature(context: RoteInputs, result: _RoteResult,
+                      columns: dict[str, pd.Series], feature: RoteFeature, *,
                       proposal: Proposal | None = None,
                       decision: dict[str, object] | None = None,
                       made: dict[str, pd.Series] | None = None) -> None:
@@ -369,7 +339,7 @@ def _add_rote_feature(context: _RoteInputs, result: _RoteResult,
     if any(name in columns or name in context.profile.get("feature_types", {})
            for name in feature.names):
         return
-    values = _replay_rote_feature(context, feature) if made is None else made
+    values = replay_rote_feature(context, feature) if made is None else made
     if not all(series.iloc[context.training].notna().any() for series in values.values()):
         _feature_warning(context, result, f"{feature.kind.capitalize()} for "
                          f"{feature.sources[0]} had no observed Training values in one of "
@@ -423,119 +393,7 @@ def _fitted_values_text(parameters: dict[str, object]) -> str:
     return json.dumps(small, ensure_ascii=False) if small else ""
 
 
-def _replay_rote_feature(context: _RoteInputs, feature: _RoteFeature) -> dict[str, pd.Series]:
-    """Make one saved feature on these rows."""
-    if feature.kind == "group aggregates":
-        return _replay_group_aggregates(context, feature)
-    if feature.kind == "lags and rolling windows":
-        return _replay_history(context, feature)
-    if feature.kind == "target encoding":
-        return _replay_target_encoding(context, feature)
-    if feature.kind == features.TFIDF:
-        return _tfidf_columns(context, feature)
-    return _pointwise_feature_columns(context.columns, feature)
-
-
-def _pointwise_feature_columns(columns: dict[str, pd.Series], feature: _RoteFeature
-                               ) -> dict[str, pd.Series]:
-    """Use saved Training parameters to make a feature on independent new rows."""
-    source = columns[feature.sources[0]]
-    kind = feature.kind
-    if kind in ("frequency encoding", "group count"):
-        counts = feature.parameters["training_counts"]
-        values = _replay_level_counts(source, counts, missing=kind == "frequency encoding")
-    elif kind == "ordered codes":
-        values = encodings.ordered_codes_of(source)
-    elif kind == "threshold indicators":
-        values = encodings.threshold_indicator_of(source, feature.parameters["threshold"])
-    elif kind == "length":
-        values = encodings.identifier_length_of(source)
-    elif kind == "prefix":
-        prefix = encodings.identifier_prefix_of(source, feature.parameters["length"])
-        values = pd.Categorical(prefix)
-    elif kind == "target encoding":
-        return _target_mapping_columns(source, feature)
-    elif kind in features.TEXT_PARTS:
-        parts = text_features.basic_features_of(source.astype(object))
-        values = parts[kind.replace(" ", "_")].to_numpy()
-    elif kind == features.BAG_OF_WORDS:
-        return _bag_of_words_columns(source, feature)
-    else:
-        return _replay_catalog_feature(columns, feature)
-    return _single_feature_series(feature.names[0], values)
-
-
-def _replay_catalog_feature(columns: dict[str, pd.Series], feature: _RoteFeature
-                            ) -> dict[str, pd.Series]:
-    """Replay one fitted date or numeric feature as its model columns."""
-    fitted = features.FittedFeature(name=feature.kind, columns=feature.sources,
-                                    parameters=feature.parameters)
-    arrays = {name: columns[name].to_numpy() for name in feature.sources}
-    if "source_fill" in feature.parameters:
-        source = feature.sources[0]
-        values = arrays[source]
-        missing = np.isnan(values)
-        if missing.any():
-            arrays[source] = np.where(missing, feature.parameters["source_fill"], values)
-    values = features.apply_feature(fitted, arrays)
-    if feature.kind == "quantile bins":
-        levels = [str(index) for index in range(len(feature.parameters["edges"]) - 1)]
-        codes = np.where(np.isfinite(values), values, -1).astype(np.int64)
-        values = pd.Categorical.from_codes(codes, levels, ordered=True)
-    if feature.kind == "splines":
-        return {name: pd.Series(values[:, index].copy(), name=name)
-                for index, name in enumerate(feature.names)}
-    return _single_feature_series(feature.names[0], values)
-
-
-def _single_feature_series(name: str, values: pd.Series | pd.Categorical | np.ndarray
-                           ) -> dict[str, pd.Series]:
-    """A model-ready column, with numeric features represented as float arrays."""
-    if not isinstance(values, pd.Categorical):
-        values = np.asarray(values, dtype=float)
-    return {name: pd.Series(values, name=name, copy=False)}
-
-
-def _replay_level_counts(
-        values: pd.Series, counts: dict[str, object] | list[dict[str, object]], *,
-        missing: bool) -> np.ndarray:
-    """Map saved Training counts to rows, with zero for a level Training never saw."""
-    fitted, missing_count = _decode_level_payload(counts, "rows")
-    if not missing:
-        missing_count = np.nan
-    return _level_values_from(values, fitted, fallback=0, missing=missing_count)
-
-
-def _decode_level_payload(payload: dict[str, object] | list[dict[str, object]], value_key: str
-                          ) -> tuple[pd.Series, float | None]:
-    """Read parallel vectors or the older list of level records."""
-    if isinstance(payload, list):
-        table = pd.DataFrame(payload, columns=["level", value_key])
-        missing = table["level"].isna()
-        missing_value = None if not missing.any() else table.loc[missing, value_key].iloc[0]
-        return table.loc[~missing].set_index("level")[value_key], missing_value
-    levels = pd.Index(payload["levels"])
-    missing_value = payload["missing"]
-    if missing_value is None and payload.get("has_missing"):
-        missing_value = np.nan
-    return pd.Series(payload["values"], index=levels, dtype=float), missing_value
-
-
-def _level_values_from(values: pd.Series, fitted: pd.Series, *,
-                       fallback: float | None, missing: float | None) -> np.ndarray:
-    """Read a saved numeric value per level, including values for missing and unseen levels."""
-    if isinstance(values.dtype, pd.CategoricalDtype):
-        codes, levels = values.cat.codes.to_numpy(), values.cat.categories
-    else:
-        codes, levels = pd.factorize(values)
-    mapped = fitted.reindex(levels, fill_value=fallback)
-    if missing is None:
-        missing = fallback if fallback is not None else np.nan
-    mapped = mapped.to_numpy(dtype=float)
-    return np.append(mapped, missing)[codes]
-
-
-def _record_made_features(context: _RoteInputs, made: _RoteResult) -> None:
+def _record_made_features(context: RoteInputs, made: _RoteResult) -> None:
     """Keep each model feature's settings and leakage rule in the Data packet."""
     if not made.features:
         return
@@ -553,7 +411,7 @@ def _record_made_features(context: _RoteInputs, made: _RoteResult) -> None:
             for item in made.features])))
 
 
-def _with_rote_features(sets: dict[str, list[str]], features_made: list[_RoteFeature]
+def _with_rote_features(sets: dict[str, list[str]], features_made: list[RoteFeature]
                         ) -> dict[str, list[str]]:
     """Include common features and keep features of pruned Predictors out of pruned fits."""
     original = set(_every_predictor_in(sets))
@@ -569,7 +427,7 @@ def _with_rote_features(sets: dict[str, list[str]], features_made: list[_RoteFea
     return used
 
 
-def _add_history_features(study_folder: Path, context: _RoteInputs, result: _RoteResult,
+def _add_history_features(study_folder: Path, context: RoteInputs, result: _RoteResult,
                           columns: dict[str, pd.Series], requested: list[str]) -> None:
     """Add only requested history, with the same forward cuts when it is replayed."""
     if not requested:
@@ -592,13 +450,13 @@ def _add_history_features(study_folder: Path, context: _RoteInputs, result: _Rot
         names = [f"{value}_lag"]
         for day in days:
             names.extend((f"{value}_rolling_{day}d", f"{value}_rolling_{day}d_count"))
-        feature = _RoteFeature(
+        feature = RoteFeature(
             kind="lags and rolling windows", sources=(value, unit, date), names=tuple(names),
             parameters={"days": days, "cuts": cuts})
         _add_rote_feature(context, result, columns, feature)
 
 
-def _history_cuts(context: _RoteInputs, saved: dict[str, object],
+def _history_cuts(context: RoteInputs, saved: dict[str, object],
                   date: str) -> list[str] | None:
     """Use recorded forward cuts, or the separate date ranges of an older forward Split."""
     cut_dates = saved.get("split_cut_dates")
@@ -624,31 +482,7 @@ def _history_cuts(context: _RoteInputs, saved: dict[str, object],
     return cuts
 
 
-def _replay_history(context: _RoteInputs, feature: _RoteFeature) -> dict[str, pd.Series]:
-    """Replay a saved history calculation on the row-aligned Clean dataset."""
-    value, unit, date = feature.sources
-    frame = pd.DataFrame({name: context.columns[name] for name in feature.sources}, copy=False)
-    cuts = [pd.Timestamp(day) for day in feature.parameters["cuts"]]
-    observed = group_features.lagged_features(frame, unit=unit, date=date, values=[value],
-                                              eligible_rows=context.eligible, cuts=cuts)
-    return {name: observed[name] for name in feature.names}
-
-
-def _replay_group_aggregates(context: _RoteInputs, feature: _RoteFeature
-                             ) -> dict[str, pd.Series]:
-    """Replay numeric summaries against this Clean dataset's observed Training values."""
-    value, group = feature.sources
-    frame = pd.DataFrame({name: context.columns[name] for name in feature.sources}, copy=False)
-    fills = {}
-    if "source_fill" in feature.parameters:
-        fills[value] = feature.parameters["source_fill"]
-    observed = group_features.group_aggregates(
-        frame, group=group, values=[value], training_rows=context.training,
-        include_proposed=True, application_fills=fills)
-    return {name: observed[name] for name in feature.names}
-
-
-def _feature_warning(context: _RoteInputs, result: _RoteResult, sentence: str) -> None:
+def _feature_warning(context: RoteInputs, result: _RoteResult, sentence: str) -> None:
     """Keep a catalog warning available in the models section of the Report."""
     result.result.artifacts.append(ArtifactData(
         id=artifact_id_of("test:feature-warning", context.profile["target"],
@@ -657,7 +491,7 @@ def _feature_warning(context: _RoteInputs, result: _RoteResult, sentence: str) -
         n=int(context.training.sum()), data={"warning": sentence}))
 
 
-def _feature_proposals(inputs: StepInputs, context: _RoteInputs, result: _RoteResult,
+def _feature_proposals(inputs: StepInputs, context: RoteInputs, result: _RoteResult,
                        columns: dict[str, pd.Series], predictors: list[str], groups: list[str],
                        identifiers: list[str], *, chosen: list[str] | None,
                        added: list[str], fills: dict[str, str]) -> None:
@@ -707,9 +541,9 @@ def _explanatory_model_of(target_type: str, chosen: list[str] | None,
     return EXPLANATORY_ROWS[target_type]
 
 
-def _number_feature_options(context: _RoteInputs, name: str,
+def _number_feature_options(context: RoteInputs, name: str,
                             comparison: _FeatureComparison | None, fill_value: float | None
-                            ) -> Iterator[tuple[_RoteFeature, str, pd.DataFrame, int]]:
+                            ) -> Iterator[tuple[RoteFeature, str, pd.DataFrame, int]]:
     """Screen a numerical Predictor once and compare its viable shapes on Validation."""
     source = context.columns[name].to_numpy()
     seen = context.training & np.isfinite(source)
@@ -725,9 +559,9 @@ def _number_feature_options(context: _RoteInputs, name: str,
         yield from _validation_feature_options(context, name, comparison, fill_value)
 
 
-def _fitted_number_rote(context: _RoteInputs, name: str, kind: str, *,
+def _fitted_number_rote(context: RoteInputs, name: str, kind: str, *,
                         bin_count: int | None = None,
-                        fill_value: float | None = None) -> _RoteFeature | None:
+                        fill_value: float | None = None) -> RoteFeature | None:
     """Fit a Training-only numeric candidate using the catalog's feasibility checks."""
     source = context.columns[name].to_numpy()
     types = context.profile.get("feature_types", context.profile["types"])
@@ -747,7 +581,7 @@ def _fitted_number_rote(context: _RoteInputs, name: str, kind: str, *,
 class _FeatureScore:
     """A candidate's Validation evidence alongside the unbinned fit."""
 
-    feature: _RoteFeature
+    feature: RoteFeature
     count: int
     plain: tuple[float, ...]
     changed: tuple[float, ...]
@@ -769,7 +603,7 @@ class _FeatureComparison:
 
 
 def _feature_comparison_of(
-        inputs: StepInputs, context: _RoteInputs, result: _RoteResult,
+        inputs: StepInputs, context: RoteInputs, result: _RoteResult,
         columns: dict[str, pd.Series], predictors: list[str], model: str | None,
         level: float, fills: dict[str, str]) -> _FeatureComparison | None:
     """Fit the unbinned explanatory model with the offered, default and named terms."""
@@ -800,9 +634,9 @@ def _feature_comparison_of(
                               settings=settings, generated=generated, level=level)
 
 
-def _validation_feature_options(context: _RoteInputs, name: str, comparison: _FeatureComparison,
+def _validation_feature_options(context: RoteInputs, name: str, comparison: _FeatureComparison,
                                 fill_value: float | None
-                                ) -> Iterator[tuple[_RoteFeature, str, pd.DataFrame, int]]:
+                                ) -> Iterator[tuple[RoteFeature, str, pd.DataFrame, int]]:
     """Find a supported bin count and a spline that improve on the unbinned design."""
     target = context.profile["target"]
     model = comparison.plain.model.name
@@ -854,13 +688,13 @@ def _feature_score_rule(target_type: str) -> str:
     return "The table compares log loss. Lower is better."
 
 
-def _score_numeric_feature(context: _RoteInputs, design: _FeatureComparison,
-                           candidate: _RoteFeature | None, count: int
+def _score_numeric_feature(context: RoteInputs, design: _FeatureComparison,
+                           candidate: RoteFeature | None, count: int
                            ) -> _FeatureScore | None:
     """Compare one feature and release its design before the next candidate is made."""
     if candidate is None:
         return None
-    values = _replay_rote_feature(context, candidate)
+    values = replay_rote_feature(context, candidate)
     try:
         unpooled = frozenset(values) if candidate.kind == "quantile bins" else frozenset()
         sets = {"full": [*design.predictors, *values]}
@@ -900,7 +734,7 @@ def _feature_scores_table(model: str, target: str, scores: list[_FeatureScore]) 
         for item in scores])
 
 
-def _propose_group_features(inputs: StepInputs, context: _RoteInputs, result: _RoteResult,
+def _propose_group_features(inputs: StepInputs, context: RoteInputs, result: _RoteResult,
                             columns: dict[str, pd.Series], name: str, group: str,
                             fill_value: float | None) -> None:
     """Propose the Training mean, deviation and percentile rank for a named group."""
@@ -910,7 +744,7 @@ def _propose_group_features(inputs: StepInputs, context: _RoteInputs, result: _R
         return
     stem = f"{name}_by_{group}"
     counts = _level_counts(context.columns[group], observed, missing=False)
-    feature = _RoteFeature(
+    feature = RoteFeature(
         kind="group aggregates", sources=(name, group),
         names=(f"{stem}_mean", f"{stem}_deviation", f"{stem}_rank"),
         parameters={"training_reference": TRAINING, "training_counts": _level_payload(counts)})
@@ -929,8 +763,8 @@ def _feature_proposal_id(target: str, kind: str, sources: tuple[str, ...]) -> st
     return f"{FEATURE_PROPOSAL_PREFIX}{target}:{stem}"
 
 
-def _propose_feature(inputs: StepInputs, context: _RoteInputs, result: _RoteResult,
-                     columns: dict[str, pd.Series], feature: _RoteFeature, evidence: str,
+def _propose_feature(inputs: StepInputs, context: RoteInputs, result: _RoteResult,
+                     columns: dict[str, pd.Series], feature: RoteFeature, evidence: str,
                      table: pd.DataFrame, n: int) -> None:
     """Record a feature Proposal and honor its current Decision."""
     target = context.profile["target"]
@@ -965,8 +799,8 @@ def _propose_feature(inputs: StepInputs, context: _RoteInputs, result: _RoteResu
     _add_rote_feature(context, result, columns, feature, proposal=proposal, decision=decision)
 
 
-def _changed_rote_feature(context: _RoteInputs, result: _RoteResult, feature: _RoteFeature,
-                          changed: object) -> _RoteFeature | None:
+def _changed_rote_feature(context: RoteInputs, result: _RoteResult, feature: RoteFeature,
+                          changed: object) -> RoteFeature | None:
     """Allow changes to a prefix length or threshold while preserving the checked fit."""
     if isinstance(changed, dict):
         if feature.kind == "prefix" and set(changed) == {"length"}:
@@ -983,7 +817,7 @@ def _changed_rote_feature(context: _RoteInputs, result: _RoteResult, feature: _R
     return None
 
 
-def _propose_category_features(inputs: StepInputs, context: _RoteInputs, result: _RoteResult,
+def _propose_category_features(inputs: StepInputs, context: RoteInputs, result: _RoteResult,
                                columns: dict[str, pd.Series], name: str, kind: str) -> None:
     """Check ordered thresholds and the number of Training levels for target encoding."""
     source = context.columns[name]
@@ -992,7 +826,7 @@ def _propose_category_features(inputs: StepInputs, context: _RoteInputs, result:
     if kind == "ordinal" and len(observed) >= 2:
         ordered = source.cat.categories[source.cat.categories.isin(observed.index)]
         threshold = ordered[len(ordered) // 2]
-        feature = _RoteFeature(
+        feature = RoteFeature(
             kind="threshold indicators", sources=(name,), names=(f"{name}_at_or_above",),
             parameters={"threshold": threshold})
         _propose_feature(inputs, context, result, columns, feature,
@@ -1008,7 +842,7 @@ def _propose_category_features(inputs: StepInputs, context: _RoteInputs, result:
     _propose_target_encoding(inputs, context, result, columns, name, len(observed))
 
 
-def _propose_target_encoding(inputs: StepInputs, context: _RoteInputs, result: _RoteResult,
+def _propose_target_encoding(inputs: StepInputs, context: RoteInputs, result: _RoteResult,
                              columns: dict[str, pd.Series], name: str, levels: int) -> None:
     """Keep the Training mapping and the support and fallback checks for each Target signal."""
     target = context.profile["target"]
@@ -1025,14 +859,14 @@ def _propose_target_encoding(inputs: StepInputs, context: _RoteInputs, result: _
     save_mapping = stands(decision, ("accept",))
     signals = list(enumerate(classes)) if kind in CLASS_TYPES else [(None, target)]
     for code, label in signals:
-        signal = _target_signal(numbers, code)
+        signal = target_signal(numbers, code)
         mapping, evidence = _target_encoding_fit(
             context, name, signal, eligible, save_mapping=save_mapping)
         mappings.append({"class_code": code, "class": label, **mapping})
         term = f"{name}_target_mean"
         names.append(term if code is None else f"{term}_{code + 1}")
         rows += [{"target signal": label, **row} for row in evidence]
-    feature = _RoteFeature(
+    feature = RoteFeature(
         kind="target encoding", sources=(name,), names=tuple(names),
         parameters={"training_levels": levels, "mapping": mappings})
     _propose_feature(inputs, context, result, columns, feature,
@@ -1043,14 +877,7 @@ def _propose_target_encoding(inputs: StepInputs, context: _RoteInputs, result: _
                      int(eligible.sum()))
 
 
-def _target_signal(numbers: np.ndarray, code: int | None) -> np.ndarray:
-    """Use the numeric Target, or a separate yes/no signal for one Target class."""
-    if code is None:
-        return numbers
-    return np.where(np.isfinite(numbers), numbers == code, np.nan)
-
-
-def _target_encoding_fit(context: _RoteInputs, name: str, signal: np.ndarray,
+def _target_encoding_fit(context: RoteInputs, name: str, signal: np.ndarray,
                          eligible: np.ndarray, *, save_mapping: bool
                          ) -> tuple[dict[str, object], list[dict[str, object]]]:
     """Fit the persisted mapping with fresh Units and count support on real rows only."""
@@ -1098,42 +925,7 @@ def _fit_target_mapping(source: pd.Series, signal: np.ndarray, eligible: np.ndar
     return mapping, encoding
 
 
-def _replay_target_encoding(context: _RoteInputs, feature: _RoteFeature
-                            ) -> dict[str, pd.Series]:
-    """Recreate each row's Unit-excluded encoding on its original Clean dataset."""
-    if context.units is None:
-        refuse("Replaying target encoding needs the original Split Units. Export the "
-               "Clean dataset again in Prepare to save them.")
-    target = context.profile["target"]
-    kind = context.profile["target_type"]
-    numbers, _ = target_numbers_of(context.columns[target], kind)
-    eligible = context.training & np.isfinite(numbers)
-    source = context.columns[feature.sources[0]]
-    seen_unit = np.isin(context.units, np.unique(context.units[eligible]))
-    positions = np.flatnonzero(seen_unit)
-    values = _target_mapping_columns(source, feature)
-    for name, mapping in zip(feature.names, feature.parameters["mapping"], strict=True):
-        signal = _target_signal(numbers, mapping["class_code"])
-        if positions.size:
-            values[name].iloc[positions] = encodings.target_encoding_of(
-                source.iloc[positions], signal[positions], eligible[positions],
-                units=context.units[positions])
-    return values
-
-
-def _target_mapping_columns(source: pd.Series, feature: _RoteFeature) -> dict[str, pd.Series]:
-    """Each Target signal's saved mean by level and fallback on new Units."""
-    values = {}
-    for name, mapping in zip(feature.names, feature.parameters["mapping"], strict=True):
-        payload = mapping["level_values"] if "level_values" in mapping else mapping["levels"]
-        levels, missing = _decode_level_payload(payload, "value")
-        fallback = mapping["unseen level fallback"]
-        encoded = _level_values_from(source, levels, fallback=fallback, missing=missing)
-        values[name] = pd.Series(encoded, name=name, copy=False)
-    return values
-
-
-def _propose_identifier_features(inputs: StepInputs, context: _RoteInputs,
+def _propose_identifier_features(inputs: StepInputs, context: RoteInputs,
                                  result: _RoteResult, columns: dict[str, pd.Series],
                                  name: str) -> None:
     """Offer an identifier's length and prefix where its Training values vary, leaving its
@@ -1144,8 +936,8 @@ def _propose_identifier_features(inputs: StepInputs, context: _RoteInputs,
         return
     lengths = encodings.identifier_length_of(observed)
     if lengths.nunique() > 1:
-        length = _RoteFeature(kind="length", sources=(name,), names=(f"{name}_length",),
-                              parameters={})
+        length = RoteFeature(kind="length", sources=(name,), names=(f"{name}_length",),
+                             parameters={})
         table = pd.DataFrame({"shortest": [int(lengths.min())],
                               "longest": [int(lengths.max())]})
         _propose_feature(inputs, context, result, columns, length,
@@ -1155,8 +947,8 @@ def _propose_identifier_features(inputs: StepInputs, context: _RoteInputs,
     prefixes = encodings.identifier_prefix_of(observed, 1)
     distinct = prefixes.nunique()
     if 1 < distinct < observed.nunique() and distinct <= encodings.TARGET_ENCODING_LEVELS:
-        prefix = _RoteFeature(kind="prefix", sources=(name,), names=(f"{name}_prefix",),
-                              parameters={"length": 1})
+        prefix = RoteFeature(kind="prefix", sources=(name,), names=(f"{name}_prefix",),
+                             parameters={"length": 1})
         table = prefixes.value_counts().rename_axis("prefix").reset_index(name="rows")
         _propose_feature(inputs, context, result, columns, prefix,
                          "Several Training values share the same first character. Use the "
@@ -1167,7 +959,7 @@ def _propose_identifier_features(inputs: StepInputs, context: _RoteInputs,
 # --- Free text, read only through its features ------------------------------------------------
 
 
-def _add_free_text_features(inputs: StepInputs, context: _RoteInputs, result: _RoteResult,
+def _add_free_text_features(inputs: StepInputs, context: RoteInputs, result: _RoteResult,
                             columns: dict[str, pd.Series], name: str) -> None:
     """A free-text Predictor's features: its bag of words, proposed, with each term the terms
     held by more rows don't nearly make; its characters, words and whether it is empty or
@@ -1180,7 +972,7 @@ def _add_free_text_features(inputs: StepInputs, context: _RoteInputs, result: _R
     training = np.flatnonzero(context.training)
     parts = text_features.basic_features_of(text).to_numpy(np.float64)
     bag = text_features.fit_bag_of_words(
-        text, _text_units(context), training, terms=config.get("terms", text_features.TERMS),
+        text, text_units(context), training, terms=config.get("terms", text_features.TERMS),
         pairs=name in config.get("word_pairs", []), stop_words=stop_words)
     # The design's columns, by index: 0 the ones, then each term, then each part.
     design = features.term_cross_products_of(bag, text, training, parts)
@@ -1224,27 +1016,20 @@ def _text_part_columns(name: str, parts: list[str]) -> list[str]:
     return [f"{name}_{part.replace(' ', '_')}" for part in parts]
 
 
-def _add_text_part(context: _RoteInputs, result: _RoteResult, columns: dict[str, pd.Series],
+def _add_text_part(context: RoteInputs, result: _RoteResult, columns: dict[str, pd.Series],
                    name: str, part: str, values: np.ndarray) -> None:
     """Add one of a free-text Predictor's parts, `values`, with its Lineage."""
     [column] = _text_part_columns(name, [part])
     _add_rote_feature(context, result, columns,
-                      _RoteFeature(kind=part, sources=(name,), names=(column,), parameters={}),
+                      RoteFeature(kind=part, sources=(name,), names=(column,), parameters={}),
                       made={column: pd.Series(values, name=column, copy=False)})
 
 
-def _text_units(context: _RoteInputs) -> np.ndarray:
-    """Each row's Split Unit, or each row a Unit of its own where the Split saved none."""
-    if context.units is None:
-        return np.arange(len(context.training))
-    return context.units
-
-
-def _propose_bag_of_words(inputs: StepInputs, context: _RoteInputs, result: _RoteResult,
+def _propose_bag_of_words(inputs: StepInputs, context: RoteInputs, result: _RoteResult,
                           columns: dict[str, pd.Series], name: str,
                           bag: text_features.BagOfWords) -> None:
     """Propose a 0 or 1 column for each term the bag of words keeps."""
-    feature = _RoteFeature(
+    feature = RoteFeature(
         kind=features.BAG_OF_WORDS, sources=(name,),
         names=tuple(f"{name}_term_{term.replace(' ', '_')}" for term in bag.terms),
         parameters={"terms": list(bag.terms), "pairs": bag.pairs,
@@ -1261,65 +1046,42 @@ def _propose_bag_of_words(inputs: StepInputs, context: _RoteInputs, result: _Rot
                      pd.DataFrame({"term": bag.terms}), int(context.training.sum()))
 
 
-def _bag_of_words_columns(source: pd.Series, feature: _RoteFeature) -> dict[str, pd.Series]:
-    """Replay a saved bag of words: a 0 or 1 column for each of its terms."""
-    settings = feature.parameters
-    bag = text_features.BagOfWords(terms=tuple(settings["terms"]), pairs=settings["pairs"],
-                                   stop_words=tuple(settings["stop_words"]),
-                                   sample_rows=settings["sample_rows"])
-    made = bag.transform(source.astype(object))
-    return {name: pd.Series(made[term].to_numpy(dtype=float), name=name, copy=False)
-            for name, term in zip(feature.names, bag.terms, strict=True)}
-
-
-def _add_tfidf(context: _RoteInputs, result: _RoteResult, columns: dict[str, pd.Series],
+def _add_tfidf(context: RoteInputs, result: _RoteResult, columns: dict[str, pd.Series],
                name: str, stop_words: tuple[str, ...]) -> None:
     """Add the TF-IDF components the Run file names, or warn where too few words pass the
     privacy floor."""
-    stem = _RoteFeature(kind=features.TFIDF, sources=(name,), names=(),
-                        parameters={"stop_words": list(stop_words)})
+    stem = RoteFeature(kind=features.TFIDF, sources=(name,), names=(),
+                       parameters={"stop_words": list(stop_words)})
     try:
-        fit = _tfidf_fit_of(context, stem)
+        fit = tfidf_fit_of(context, stem)
     except Refused as problem:
         _feature_warning(context, result, str(problem))
         return
-    feature = replace(stem, names=tuple(f"{name}_{component}" for component in fit.components))
+    feature = replace(stem, names=tuple(f"{name}_{component}" for component in fit.components),
+                      parameters=stem.parameters | {"loadings": _loadings_record_of(fit)})
     _add_rote_feature(context, result, columns, feature,
-                      made=_tfidf_scores_of(context, feature, fit))
+                      made=tfidf_scores_of(context, feature, fit))
 
 
-def _tfidf_fit_of(context: _RoteInputs, feature: _RoteFeature) -> text_features.TfidfFit:
-    """The TF-IDF fit of the feature's text on its Training sample. The sample and the
-    reduction are seeded, so fitting again replays the same components."""
-    name = feature.sources[0]
-    return text_features.fit_tfidf(
-        context.columns[name].astype(object), _text_units(context),
-        np.flatnonzero(context.training), stop_words=tuple(feature.parameters["stop_words"]))
+def _loadings_record_of(fit: text_features.TfidfFit) -> dict[str, object]:
+    """The TF-IDF components' loadings, which the Model card of a model reading them holds:
+    the terms, and each component's loading on each term in their order. The replay fits the
+    components again on the same seeded Training sample, so it reads none of them."""
+    table = fit.loadings
+    by_component = dict(list(table.groupby("component", sort=False)))
+    return {"terms": by_component[fit.components[0]]["level"].tolist(),
+            "components": {component: by_component[component]["loading"].astype(float).tolist()
+                           for component in fit.components}}
 
 
-def _tfidf_scores_of(context: _RoteInputs, feature: _RoteFeature,
-                     fit: text_features.TfidfFit) -> dict[str, pd.Series]:
-    """Each row's score on each TF-IDF component, as the feature's columns."""
-    name = feature.sources[0]
-    scores = fit.transform({name: context.columns[name].astype(object)},
-                           np.arange(len(context.training)))
-    return {column: pd.Series(scores[component].to_numpy(), name=column, copy=False)
-            for column, component in zip(feature.names, fit.components, strict=True)}
-
-
-def _tfidf_columns(context: _RoteInputs, feature: _RoteFeature) -> dict[str, pd.Series]:
-    """Replay saved TF-IDF components by fitting them again on the same Training sample."""
-    return _tfidf_scores_of(context, feature, _tfidf_fit_of(context, feature))
-
-
-def _add_top_terms(context: _RoteInputs, result: _RoteResult, name: str,
+def _add_top_terms(context: RoteInputs, result: _RoteResult, name: str,
                    stop_words: tuple[str, ...], level: float) -> None:
     """The words of a free-text Predictor that set each level of a yes/no Target apart on the
     Training part, with intervals at `level`, each past the privacy floor
     (`text_features.PRIVACY_ROWS` rows of `PRIVACY_UNITS` Units); no text value is kept."""
     target = context.profile["target"]
     table = text_features.top_terms_of(
-        context.columns[name].astype(object), context.columns[target], _text_units(context),
+        context.columns[name].astype(object), context.columns[target], text_units(context),
         np.flatnonzero(context.training), np.array([], dtype=np.int64), level=level,
         stop_words=stop_words)
     if table.empty:

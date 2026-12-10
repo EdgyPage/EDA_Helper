@@ -13,17 +13,21 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import search
+from eda_helper import model_cards, search
 from eda_helper import (steps_explore_confirmation, steps_explore_models,
                         steps_explore_segments, suite_models)
 from eda_helper.artifacts import artifact_id_of, artifact_of
+from eda_helper.clean_dataset import open_clean_dataset
+from eda_helper.model_cards import card_id_of
 from eda_helper.records import (
+    ModelToWrite,
     StepInputs,
     StepResult,
 )
 
 import scaling
 from explore_walks import fewer_resamples
+from test_model_cards import lists_in
 from test_steps_explore import (_rote_feature_inputs, _rote_feature_rows, interaction_study,
                                 SEARCH_GAIN)
 
@@ -323,3 +327,92 @@ def test_a_search_past_its_budget_carries_the_warning_into_its_path(
 def test_a_search_within_its_budget_carries_no_warning(tmp_path: Path) -> None:
     result = searched(interaction_study(tmp_path))
     assert path_item(result, SEARCH_PROFILE)["past_budget"] is None
+
+
+# --- Model cards: every stage's choice, and the exact refit from a card -----------------------
+
+
+# A searched model's card, as its JSON copy holds it, beyond what `test_model_cards` reads:
+# - `dataset`, the Clean dataset's folder name, whose columns `model_cards.design_of` reads;
+# - `choices`, the choice at each stage of the search (`search.stage_options_of`'s stages), by
+#   stage, as the leaderboard's columns name it;
+# - `interactions`, one `{"name", ...}` per interaction feature the model reads, and `features`,
+#   one `{"name", ...}` per rote feature, with the values fitted on Training it replays with.
+# `model_cards.design_of(card, columns)` rebuilds, from the Clean dataset's `columns` and the
+# card alone, the rows the model read; `model_cards.refit_of(card, rows)` fits the card's
+# model again on them at its recorded choices, never searching again.
+
+
+def card_json_of(result: StepResult, target: str, name: str) -> dict[str, object]:
+    """The Model card of the fit `name`, such as "ols (full)", as its JSON copy holds it."""
+    card = artifact_of(result, card_id_of(target, name))
+    return json.loads(json.dumps(card.data, allow_nan=False))
+
+
+def test_each_searched_card_records_every_stage_s_choice_as_the_leaderboard_ranks_it(
+        tmp_path: Path) -> None:
+    result = searched(interaction_study(tmp_path))
+    board = board_in(result)
+    assert (~plain_rows(board)).any(), "the search's candidates, carded"
+    for row in board.to_dict("records"):
+        card = card_json_of(result, "value", str(row["model"]))
+        for stage in search.stage_options_of("numeric"):
+            assert str(card["choices"][stage]) == str(row[stage]), (row["model"], stage)
+        # The stage's choice caps the interactions read ("10", up to ten): the study may make
+        # fewer. Each entry's `made` names the Predictors it makes, such as "<name>=<level>".
+        read = card["interactions"]
+        assert len(read) <= int(row["interactions"]), row["model"]
+        made = [column for entry in read for column in entry["made"]]
+        assert all(entry["made"] for entry in read), row["model"]
+        predictors = [entry["name"] for entry in card["predictors"]]
+        assert set(made) <= set(predictors), row["model"]
+
+
+def rote_feature_study(folder: Path) -> StepInputs:
+    """A number Target with a many-level category, dates and lags: rote features to replay."""
+    table = _rote_feature_rows(320, 1)
+    return _rote_feature_inputs(folder, table, ["site", "vendor", "amount", "reading_0"],
+                                named=True)
+
+
+def smote_study(folder: Path) -> StepInputs:
+    """A rare yes whose Logit is pinned to SMOTE: a class-balanced fit to replay."""
+    inputs = rare_class_inputs(folder)
+    inputs.run_file["suite"]["add"] = ["smote"]
+    inputs.run_file["suite"]["pin"] = {"logit": {"weights": "smote"}}
+    return inputs
+
+
+STUDIES = {"interactions": interaction_study, "rote features": rote_feature_study,
+           "smote": smote_study}
+
+
+@pytest.mark.parametrize("study", list(STUDIES))
+def test_each_card_s_design_and_refit_give_its_saved_model_s_predictions(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, study: str) -> None:
+    result = searched(STUDIES[study](tmp_path))
+    saved = [item for item in result.study_items if isinstance(item, ModelToWrite)]
+    assert saved, "the models step hands its fits to the runner to save"
+
+    def searched_again(*_args: object, **_options: object) -> None:
+        raise AssertionError("a refit fits the card's choices, never a new search")
+
+    monkeypatch.setattr(search, "run_search", searched_again)
+    monkeypatch.setattr(steps_explore_models, "run_halving", searched_again)
+    for item in saved:
+        card = card_json_of(result, item.target, item.fit.name)
+        columns = open_clean_dataset(tmp_path / str(card["dataset"]))
+        design = model_cards.design_of(card, columns)
+        if item.fit.row == "baseline":  # the baseline reads no Predictor of its list
+            assert item.fit.predictors == [], item.fit.name
+        else:
+            assert design.predictor_sets[item.fit.predictor_set] == item.fit.predictors
+        positions = np.flatnonzero(design.part >= 0)
+        assert len(positions), item.fit.name
+        refit = model_cards.refit_of(card, design)
+        np.testing.assert_allclose(
+            suite_models.predictions_of(refit, design, positions),
+            suite_models.predictions_of(item.fit, design, positions),
+            rtol=1e-9, atol=1e-12, err_msg=item.fit.name)
+        longest = max(lists_in(card), key=len, default=[])
+        assert len(longest) < len(positions) / 10, f"{item.fit.name}: no list as long as rows"
