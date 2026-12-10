@@ -45,9 +45,11 @@ SciPy has it only from version 1.16 (`tukey_hsd(..., equal_var=False)`), so the 
 it on SciPy's `studentized_range` distribution; its own software checks hold each pair to that
 formula worked by hand, and to SciPy's where SciPy has it.
 
-Each value of the studentized range is a numerical integral, and its critical value `q` a
-search over many of them, so with many levels (780 pairs for 40) working each pair out on its
-own takes minutes. The Toolbox works every pair out at once. At infinite degrees of freedom
+Each value of the studentized range is a numerical integral, and SciPy finds its critical
+value `q` by a search over many of them, so with many levels (780 pairs for 40) working each
+pair out on its own takes minutes. The Toolbox works every pair out at once: the p-values in
+one call to SciPy, and the critical values all together by Newton's method on the same
+integral, which its own software checks hold to within a millionth of SciPy's `q`. At infinite degrees of freedom
 the studentized range is quick to work out, and close to its value at many degrees of freedom,
 so the Toolbox reads it there past a cut-off. The p-value and the interval take different
 cut-offs, since a p-value is read to its decimals and an interval's ends are not:

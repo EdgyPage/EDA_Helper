@@ -442,6 +442,15 @@ def test_games_howell_s_intervals_are_at_the_run_s_level(level: float) -> None:
         assert (row["low"], row["high"]) == pytest.approx((low, high))
 
 
+@pytest.mark.parametrize(("level", "groups"), [(0.95, 2), (0.99, 3), (0.95, 10), (0.90, 40)])
+def test_the_studentized_range_s_quantiles_are_scipy_s_to_a_millionth(level: float,
+                                                                      groups: int) -> None:
+    df = np.array([1.0, 2.0, 5.0, 30.0, 1_000.0, math.inf])
+    quantiles = suite_tests.studentized_range_quantiles(level, groups, df)
+    expected = [stats.studentized_range.ppf(level, groups, value) for value in df]
+    assert quantiles == pytest.approx(expected, rel=1e-6)
+
+
 def _games_howell_job_at(rows: int, levels: int) -> Callable[[], object]:
     """Games-Howell's job on `rows` rows split among `levels` levels, its groups made first."""
     rng = np.random.default_rng([16, rows, levels])
