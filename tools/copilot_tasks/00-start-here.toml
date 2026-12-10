@@ -2,6 +2,7 @@
 # The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
 # Ticket 49 wrote T0001; ticket 50 wrote T0002 to T0010, the held-out ones before tuning the file; ticket 45 wrote
 # T0011 to T0013, one for each of 0.2's rules R10, R11 and R13.
+# Ticket 47 wrote T0014 to T0016, one for each of 0.3's rules R14, R15 and R16.
 
 [[task]]
 id = "T0001"
@@ -151,6 +152,40 @@ kind = "routing"
 prompt = """
 I have a new Clean dataset but no Target in mind yet: I just want to see what is in it before I
 pick one. Later I'd like to set that run beside last month's to see what changed. Which file?
+"""
+routes_to = ["11"]
+good_answer = "11-describe-and-comparing-runs.md"
+
+[[task]]
+id = "T0014"
+split = "dev"
+kind = "routing"
+prompt = """
+My effects run reads the Causal graph I drew. I want its Report to show what if staffing
+were set to 12 on every shift. Where do I ask for that?
+"""
+routes_to = ["02"]
+good_answer = "02-writing-a-run-file.md"
+
+[[task]]
+id = "T0015"
+split = "held_out"
+kind = "routing"
+prompt = """
+I used my run's model on this week's orders. The prediction file has
+prediction_interval_low and prediction_interval_high beside each delivery_days prediction.
+What do those two columns mean for one order?
+"""
+routes_to = ["10"]
+good_answer = "10-a-run-s-models-afterwards.md"
+
+[[task]]
+id = "T0016"
+split = "held_out"
+kind = "routing"
+prompt = """
+I ran describe on this year's orders with no Target. Its Report has a drift table between
+the years, table:psi-between-years. What does it tell me?
 """
 routes_to = ["11"]
 good_answer = "11-describe-and-comparing-runs.md"

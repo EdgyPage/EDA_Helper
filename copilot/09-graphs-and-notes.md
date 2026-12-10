@@ -10,7 +10,8 @@ Objective: write the `graphs` section and show where a Report note goes. Load th
 - **Run file**: `run.json` in a run's folder, such as `run-explore-by-depot-1`.
 - **Report**: `report.html` in the run's folder.
 - **Graph request**: a `graphs` item with `kind`, `y`, `x`, `group`, `parts`, and `table`.
-  Use `null` for unused fields. A `model_curve` also takes `model`.
+  Use `null` for unused fields. A `model_curve` also takes `model`;
+  file `05-reading-a-report.md` explains the curve.
 - **Graph menu**: the kinds a Graph request may name, in the table below.
 - **Part**: one of the parts a run splits its rows into. `"training"` and `"validation"` are
   the two parts a graph draws; the Confirmation part, opened only to confirm, is drawn by no

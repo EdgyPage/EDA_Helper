@@ -1,9 +1,9 @@
 # Copilot file 07: Fixing a refusal (EDA Helper 0.1.0)
 
-**Follow the steps below in order, as written, and add nothing to them.** Find the message's
+**Follow the steps in order, as written, and add nothing to them.** Find the message's
 row in Patterns, write the fix it names, then check the Self-check.
 
-Objective: from a message a notebook cell printed, write the change it needs. Load this
+Objective: from a message a cell printed, write the change it needs. Load this
 file alone, in a new chat.
 
 ## Terms
@@ -82,7 +82,7 @@ file alone, in a new chat.
 - **R12** Ask for the whole message, the cell that ran, and the sections a Run file's fix
   names; never rows of data.
 - **R13** A `Warning:` line needs no fix: say what it says. A change the person asks for is
-  written as R4 says (`suite`: `08-choosing-models.md`;
+  written as R4 says (`suite` or the search: `08-choosing-models.md`;
   `graphs`: `09-graphs-and-notes.md`).
 
 ## Always
