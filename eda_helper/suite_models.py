@@ -1150,11 +1150,23 @@ def fit_ordered_logit(rows: ModelRows, set_name: str) -> FittedModel:
     design, terms, selected, aliased = _independent_sample_design(
         rows, predictors, positions, constant=False)
     exog = design if design.shape[1] else None
-    results = OrderedModel(target, exog, distr="logit").fit(
+    results = _OrderedLogit(target, exog, distr="logit").fit(
         method="bfgs", disp=False, maxiter=MOST_ITERATIONS)
     fit = _sampled_model("ordered_logit", rows, set_name, results,
                          _statsmodels_table(results, terms, rows.level))
     return replace(fit, selected_terms=selected, aliased_terms=aliased)
+
+
+class _OrderedLogit(OrderedModel):
+    """statsmodels' ordered Logit, its logistic distribution worked out by SciPy's `expit`
+    directly: the same numbers as SciPy's `stats.logistic`, which statsmodels reads, without
+    that object's checks on every call. The fit works out its likelihood thousands of times,
+    twice per parameter for each numerical gradient, so the checks took about a third of
+    its time."""
+
+    def cdf(self, x: np.ndarray) -> np.ndarray:
+        """The logistic distribution's cumulative chance at `x`, 0 at -inf and 1 at inf."""
+        return special.expit(x)
 
 
 def predict_ordered_logit(fit: FittedModel, rows: ModelRows,

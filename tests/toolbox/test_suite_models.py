@@ -432,6 +432,20 @@ def test_the_ordered_logit_has_no_constant_and_matches_statsmodels_on_its_sample
     assert coefficient(fit, "x1") == pytest.approx(1.0, abs=0.3)
 
 
+def test_the_ordered_logit_is_statsmodels_fit_to_the_last_digit() -> None:
+    """The ordered Logit works out its logistic distribution faster than statsmodels does,
+    and gets the same fit: every parameter and standard error, and every chance it predicts,
+    the same to the last digit."""
+    results = fit_named("ordinal", "ordered_logit").estimator
+    model = results.model
+    direct = OrderedModel(model.endog, model.exog, distr="logit").fit(
+        method="bfgs", disp=False, maxiter=suite_models.MOST_ITERATIONS)
+    np.testing.assert_array_equal(results.params, direct.params)
+    np.testing.assert_array_equal(results.bse, direct.bse)
+    np.testing.assert_array_equal(model.predict(results.params),
+                                  direct.model.predict(direct.params))
+
+
 @pytest.mark.parametrize(("row", "quantile"), [("quantile_median", 0.5),
                                                ("quantile_p90", 0.9)])
 def test_quantile_regression_matches_statsmodels_on_its_sample(row: str,
