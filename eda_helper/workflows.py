@@ -19,8 +19,9 @@ model added after that would score the Confirmation part a second time. effects 
 drawn graph and searches the data for one on every run; the searched graph is a Proposal of the
 next Causal graph version, for a later run, so this run doesn't wait on it. describe needs
 no Target and no Run plan: it describes each column and how the columns relate. experiment
-and forecast each read their own Run file section, which no other Workflow reads; their steps
-are still to come, so each has one step that says so.
+and forecast each read their own Run file section, which no other Workflow reads; experiment's
+steps are still to come, so it has one step that says so. forecast reads every row of one
+dated Clean dataset and cuts its own Split from the weeks.
 
 A step reads a key rather than its whole section where a change to the rest of the section
 must not run it again: explore reads the models' choices (`suite.only`, `suite.settings`,
@@ -45,6 +46,7 @@ from . import (
     report_describe,
     report_effects,
     report_explore,
+    report_forecast,
     report_periods,
     report_prepare,
     steps_describe,
@@ -58,6 +60,7 @@ from . import (
     steps_explore_pruning,
     steps_explore_run_plan,
     steps_explore_segments,
+    steps_forecast,
     steps_periods,
     steps_prepare,
 )
@@ -348,11 +351,6 @@ def _refuse_experiment_run(inputs: StepInputs) -> NoReturn:
     _refuse_not_built(inputs)
 
 
-def _refuse_forecast_run(inputs: StepInputs) -> NoReturn:
-    """Refuse a forecast run, whose steps are still to come."""
-    _refuse_not_built(inputs)
-
-
 def _refuse_not_built(inputs: StepInputs) -> NoReturn:
     """Refuse a step or Report of a Workflow whose steps are still to come: the run can be
     set up but not yet run."""
@@ -383,11 +381,20 @@ FORECAST = Workflow(
                      "the measures to forecast, in the Run file's forecast section"),
     end_goal="each measure's forecast for the weeks ahead, with its intervals, in a Report",
     steps=(
-        Step(function=_refuse_forecast_run,
+        Step(function=steps_forecast.dated_clean_dataset,
              title="Read the dated Clean dataset and the measures to forecast",
-             reads=("objective.confidence", "inputs", "columns", "forecast")),
+             reads=("inputs", "forecast")),
+        Step(function=steps_forecast.weekly_series,
+             title="Build each measure's weekly series, one for each level of the Grouping "
+                   "column, and cut its weeks into Training, Validation and Confirmation "
+                   "(the forecast's own Split)",
+             reads=("inputs", "forecast")),
+        Step(function=steps_forecast.forecasts,
+             title="Compare the methods on the Validation weeks, score the kept one once on "
+                   "the Confirmation weeks, and forecast it forward with its intervals",
+             reads=("forecast",)),
     ),
-    report=_refuse_not_built,
+    report=report_forecast.forecast_report,
     report_reads=("objective", "inputs", "forecast", "compare_with", "decisions"),
 )
 

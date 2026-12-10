@@ -6626,6 +6626,40 @@
     ],
     "source": "Try the active counts from the budget, rejecting repeated Training cut points and bins with too few distinct Training Units. Check candidates one at a time. The fit work covers viable candidates and the unbinned fit at their actual widths, including Validation predictions. Charge the Validation measure and interval for each fit separately."
    },
+   "weekly_series": {
+    "big_o": "O(10·n) + O(forecast_series·forecast_weeks)",
+    "time": [
+     {
+      "coefficient": 10,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "forecast_series": 1,
+       "forecast_weeks": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 64,
+      "powers": {
+       "week_chunk_rows": 1
+      }
+     },
+     {
+      "coefficient": 24,
+      "powers": {
+       "forecast_series": 1,
+       "forecast_weeks": 1
+      }
+     }
+    ],
+    "source": "each chunk of rows summed by week and level, the chunks' totals added; own count"
+   },
    "harrell_c": {
     "big_o": "O(4·B·n_v·log n_v) + O(2·n_v·log n_v)",
     "time": [
@@ -7013,40 +7047,6 @@
      }
     ],
     "source": "scikit-learn's KMeans, four starts, on each Training place as a point on the unit sphere; Lloyd's O(n·k·d·i) (Wikipedia, k-means clustering); the distinct places found by sorting; each row's nearest centre; own count"
-   },
-   "weekly_series": {
-    "big_o": "O(10·n) + O(forecast_series·forecast_weeks)",
-    "time": [
-     {
-      "coefficient": 10,
-      "powers": {
-       "n": 1
-      }
-     },
-     {
-      "coefficient": 1,
-      "powers": {
-       "forecast_series": 1,
-       "forecast_weeks": 1
-      }
-     }
-    ],
-    "memory": [
-     {
-      "coefficient": 64,
-      "powers": {
-       "week_chunk_rows": 1
-      }
-     },
-     {
-      "coefficient": 24,
-      "powers": {
-       "forecast_series": 1,
-       "forecast_weeks": 1
-      }
-     }
-    ],
-    "source": "each chunk of rows summed by week and level, the chunks' totals added; own count"
    },
    "rolling_origins_seasonal_naive": {
     "big_o": "O(forecast_series·horizon_weeks·forecast_weeks)",
@@ -8515,6 +8515,44 @@
       "powers": {
        "strongest_pairs": 1
       }
+     }
+    ]
+   },
+   "forecast": {
+    "dated_clean_dataset": [
+     {
+      "method": "read_clean_dataset",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "weekly_series": [
+     {
+      "method": "weekly_series",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "forecasts": [
+     {
+      "method": "rolling_origins_seasonal_naive",
+      "coefficient": 1,
+      "powers": {}
+     },
+     {
+      "method": "rolling_origins_ets",
+      "coefficient": 1,
+      "powers": {}
+     },
+     {
+      "method": "rolling_origins_arima",
+      "coefficient": 1,
+      "powers": {}
+     },
+     {
+      "method": "rolling_origins_stl",
+      "coefficient": 1,
+      "powers": {}
      }
     ]
    }
