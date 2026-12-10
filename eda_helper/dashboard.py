@@ -79,6 +79,7 @@ from pathlib import Path
 from . import artifacts, cache, clean_dataset, column_types, costs, graph_menu, page
 from . import report_explore_shared, rules, run_file, run_plan, steps_effects, suite_models
 from . import workflows
+from .forecasting import TOP_LEVELS
 from .paths import DASHBOARD, PACKET_FOLDER, TOOLBOX_FOLDER
 from .records import StepInputs
 from .run import RUN_FOLDER_PATTERN, TAKE_AWAY_INPUTS_ID
@@ -496,7 +497,8 @@ PERIODS_FIELD = field("periods", "Periods", "object", fields=[
 
 EXPERIMENT_FIELD = field("experiment", "The experiment Workflow", "object", fields=[
     field("factors", "Factors", "names",
-          "The columns the experiment set, such as pick_list. One per line."),
+          "Each Factor: a column the experiment set at random, such as pick_list. One per "
+          "line."),
     field("planned_shares", "Planned shares", "json",
           'The share of Units planned for each group, such as {"north": 0.5, "south": 0.5}, '
           "or null where none was planned."),
@@ -510,8 +512,8 @@ EXPERIMENT_FIELD = field("experiment", "The experiment Workflow", "object", fiel
           "A yes/no column saying whether each Unit took its treatment. Leave it empty for "
           "none."),
     field("three_way", "Three-way interactions", "json",
-          'Each set of three factors to test together, such as [["staff", "site", '
-          '"shift"]]; [] for none.'),
+          'Each set of three Factors to test together, such as [["pick_list", '
+          '"cart_type", "route"]]; [] for none.'),
     notes_field(),
 ])
 
@@ -522,8 +524,10 @@ FORECAST_FIELD = field("forecast", "The forecast Workflow", "object", fields=[
           'Each measure to forecast and how a week totals it, "sum", "mean" or "count", such '
           'as [{"measure": "revenue", "how": "sum"}].'),
     field("group", "Forecast each group of", "name_or_null",
-          "A column whose groups are each forecast, such as site. Leave it empty for one "
-          "forecast."),
+          "A Grouping column, such as site: one forecast for each of its values; past "
+          f"{TOP_LEVELS + 1} values, for its {TOP_LEVELS} with the most rows and one for the "
+          'rest together as "Other", named with how many values it holds. Leave it empty '
+          "for one forecast of all the rows."),
     field("horizon", "Weeks ahead", "whole", "How many weeks ahead to forecast, such as 13."),
     notes_field(),
 ])
@@ -595,8 +599,8 @@ PANELS: list[dict[str, object]] = [
      "intro": "How finely the run measures time when it looks for Periods.",
      "field": PERIODS_FIELD},
     {"section": "experiment", "title": "The experiment Workflow",
-     "intro": "The experiment's factors and its design: how its groups were planned and "
-              "drawn.",
+     "intro": "The experiment's Factors, the columns it set at random, and its design: "
+              "how its groups were planned and drawn.",
      "field": EXPERIMENT_FIELD},
     {"section": "forecast", "title": "The forecast Workflow",
      "intro": "What to forecast, week by week, and how many weeks ahead.",

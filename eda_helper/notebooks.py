@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 
+from .forecasting import TOP_LEVELS
 from .wording import count_of
 from .workflows import REPORT_TITLE, UNUSUAL_ROWS_AND_DRIFT_NOTE, WORKFLOWS, Workflow
 
@@ -77,6 +78,9 @@ WORDS = {
     "Declared hypothesis": "a claim about a Target that you write in the Run file before the "
                            "run sees its results. Only these can be primary findings; "
                            "everything else a run finds is exploratory.",
+    "Factor": "a column the experiment set at random, such as which pick list each picker "
+              "was given, so its groups are expected to differ only by chance in everything "
+              "else.",
     "Dashboard": "`dashboard.html` in the Study's folder: a page you open in a browser to "
                  "edit a Run file and answer Proposals. It saves your edit as a file, "
                  f"`{EDIT_FILE}`, for this notebook to apply; it runs nothing itself.",
@@ -189,13 +193,19 @@ RUN_FILE_LINES = {
     ],
     "experiment": [
         QUESTION.format(question="Does the new pick list shorten picking time?"),
-        '- `objective.targets`: each Target the experiment measures, with its factors as the '
+        '- `objective.targets`: each Target the experiment measures, with its Factors as the '
         'Predictors offered for it, such as `[{"target": "pick_minutes", "predictors": '
-        '["pick_list", "shift"], "notes": ""}]`.',
+        '["pick_list", "cart_type"], "notes": ""}]`.',
+        '- `objective.hypotheses`: at least one Declared hypothesis, or the run stops before '
+        'it reads any effects. Each names a Target and, as its `predictors`, one Factor, or '
+        'two or three Factors for their interaction, such as `[{"target": "pick_minutes", '
+        '"predictors": ["pick_list"], "claim": "The new pick list shortens picking time.", '
+        '"direction": "two-sided", "notes": ""}]`; `direction` is `"two-sided"`, '
+        '`"greater"` or `"less"`.',
         '- `inputs.clean_datasets`: the Clean dataset of the experiment, such as '
         '`["clean-trial-1"]`.',
-        '- `experiment.factors`: the columns the experiment set, such as `["pick_list", '
-        '"shift"]`.',
+        '- `experiment.factors`: each Factor, a column the experiment set at random, such as '
+        '`["pick_list", "cart_type"]`.',
     ],
     "forecast": [
         QUESTION.format(question="How many orders will each site take in the next quarter?"),
@@ -204,6 +214,10 @@ RUN_FILE_LINES = {
         '`"order_date"`.',
         '- `forecast.measures`: each measure to forecast and how a week totals it, `"sum"`, '
         '`"mean"` or `"count"`, such as `[{"measure": "order_value", "how": "sum"}]`.',
+        '- `forecast.group`: an optional Grouping column, such as `"site"`, for one forecast '
+        f'of each of its values; past {TOP_LEVELS + 1} values, of its {TOP_LEVELS} with the '
+        'most rows and one of the rest together as "Other", named with how many values it '
+        'holds. `null` for one forecast of all the rows.',
         '- `forecast.horizon`: how many weeks ahead to forecast, such as `13`.',
     ],
 }
