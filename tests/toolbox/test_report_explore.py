@@ -31,12 +31,13 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+import eda_helper as eh
 import report_checks
 from test_chart_contract import report_contract_problems_in
 from eda_helper import (intervals, page, report, report_explore, report_explore_grid,
                         report_explore_models, report_explore_segments, report_explore_shared,
                         run_file, search, segments, steps_explore, steps_explore_model_rows,
-                        steps_explore_models, suite_tests, text, wording)
+                        steps_explore_models, suite_models, suite_tests, text, wording)
 from eda_helper import workflows
 from eda_helper.artifacts import artifact_id_of, write_artifact
 from eda_helper.paths import PACKET_FOLDER
@@ -51,7 +52,9 @@ from explore_walks import (
     decide_warned,
     edit_run_file,
     go_to_the_end,
+    new_explore_run,
     opened_run,
+    read_content,
     report_written,
     run_folder_in,
     written_example,
@@ -65,8 +68,11 @@ from test_steps_explore import (
     MISSINGNESS_FOUND,
     SEARCH_GAIN,
     card_id_of,
+    interaction_study,
+    packet_table,
     understanding_inputs,
 )
+from test_steps_explore_features import TOP_MODELS_SUITE, plain_ranking_of
 
 
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
@@ -1532,3 +1538,34 @@ def test_a_card_with_no_formula_shows_its_permutation_importances_and_their_samp
     assert "Validation" in read
     for entry in card["importances"]["table"]:
         assert text.number_text(entry["importance"]) in read, entry["predictor"]
+
+
+def test_the_report_names_the_one_model_given_interaction_fits(tmp_path: Path) -> None:
+    # suite.interaction_models at 1: the accepted interaction is fitted for the best plain
+    # model alone, and the Report says which, and that the others were not tried with it.
+    folder = tmp_path / "study"
+    eh.new_study(folder)
+    interaction_study(folder)
+    run = new_explore_run(folder, {"value": ["staff", "site"]}, grouping=["site"],
+                          units={"value": "dollars"})
+
+    def configure(content: dict[str, object]) -> None:
+        content["suite"].update(only=list(TOP_MODELS_SUITE), interactions=1,
+                                settings={"gradient_boosting": {"iterations": 20}},
+                                interaction_models=1)
+
+    edit_run_file(run._folder, configure)
+    with fewer_resamples():
+        go_to_the_end(run, decide_warned)
+    assert any(item["operation"] == "slope by level"
+               for item in read_content(run._folder)["combinations"])
+    board = packet_table(run._folder / PACKET_FOLDER / "table" / "leaderboard-value.csv")
+    best, *others = plain_ranking_of(board)
+    read = shown((run._folder / "report.html").read_text(encoding="utf-8"))
+    sentences = re.split(r"(?<=[.:])\s+", " ".join(read.split()))
+    title = suite_models.model_row(best).title.lower()
+    assert any("interaction" in sentence.lower() and title in sentence.lower()
+               and re.search(r"\b(1|one)\b", sentence.lower())
+               for sentence in sentences), "the Report names the model given interaction fits"
+    assert others
+    assert "not tried with interactions" in read

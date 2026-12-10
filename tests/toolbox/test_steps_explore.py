@@ -1264,6 +1264,7 @@ def _rote_feature_inputs(folder: Path, table: pd.DataFrame, predictors: list[str
                                clean_datasets=[clean_folder.name])
     content["suite"]["only"] = ["ols"]
     content["suite"]["search"] = "off"
+    content["suite"]["interaction_models"] = 1
     if named:
         content["columns"]["features"] = {"date_pairs": [["order_date", "ship_date"]],
                                           "holidays": "dates.csv", "lags": ["amount"]}

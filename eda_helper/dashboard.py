@@ -374,6 +374,7 @@ SPLIT_FIELD = field("split", "The Split", "object", fields=[
 ])
 
 INTERACTIONS_MIN, INTERACTIONS_MAX = run_file.RANGES["suite.interactions"]
+INTERACTION_MODELS_MIN, INTERACTION_MODELS_MAX = run_file.RANGES["suite.interaction_models"]
 COVERAGE_MIN, COVERAGE_MAX = run_file.RANGES["suite.coverage"]
 SUITE_DEFAULTS = run_file.LATER_KEYS["section_keys"]["suite"]
 INTERACTION_MEMORY_THRESHOLD = run_file.RUN_FILE_RULES["interaction_memory_threshold"]
@@ -427,6 +428,12 @@ SUITE_MODEL_FIELDS = [
           f"them off. The range is {INTERACTIONS_MIN} to {INTERACTIONS_MAX}. A value "
           f"outside that range gives a warning. More than "
           f"{INTERACTION_MEMORY_THRESHOLD} can use more memory."),
+    field("interaction_models", "Models fitted with the interactions", "whole",
+          f'Fit the interactions for the {SUITE_DEFAULTS["interaction_models"]} compared '
+          f"models that score best on Validation without them, by default. The range is "
+          f"{INTERACTION_MODELS_MIN} to {INTERACTION_MODELS_MAX}. A value outside that range "
+          f"gives a warning. A number at or past the count of compared models fits every "
+          f"one."),
     field("coverage", "Prediction interval coverage", "number",
           f'The default, {SUITE_DEFAULTS["coverage"]}, asks the interval to cover '
           f'{SUITE_DEFAULTS["coverage"]:.0%} of future outcomes. Use a number from '
@@ -1378,6 +1385,8 @@ function experimentWarnings(experiment) {
 function searchWarnings(suite) {
   const warnings = outsideRangeWarnings('suite.interactions', suite.interactions,
     'suite_interactions_outside');
+  warnings.push(...outsideRangeWarnings('suite.interaction_models', suite.interaction_models,
+    'suite_interactions_outside'));
   warnings.push(...outsideRangeWarnings('suite.coverage', suite.coverage,
     'suite_coverage_outside'));
   const most = RUN_FILE.interaction_memory_threshold;
@@ -2019,9 +2028,11 @@ function searchProblems(suite) {
     problems.push(...oneOfProblems('suite.fit_weights', suite.fit_weights,
       ALLOWED_VALUES.fit_weights));
   }
-  if (!isWholeNumber(suite.interactions)) {
-    problems.push(checkSentence('whole_number_type', {label: 'suite.interactions',
-      value: jsonOf(suite.interactions)}));
+  for (const key of ['interactions', 'interaction_models']) {
+    if (!isWholeNumber(suite[key])) {
+      problems.push(checkSentence('whole_number_type', {label: `suite.${key}`,
+        value: jsonOf(suite[key])}));
+    }
   }
   if (!isNumber(suite.coverage)) {
     problems.push(checkSentence('number', {label: 'suite.coverage',

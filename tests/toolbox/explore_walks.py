@@ -258,7 +258,8 @@ def new_explore_run(folder: Path, targets: dict[str, list[str]], *, slug: str = 
     """A new explore run of the Study in `folder`, reading its Clean dataset, with `targets`
     and their Predictors, the `units` named for some of them, and the stated `costs` of
     deciding some of them, where given. Its `suite.search` is "off": a test of the search
-    turns it on in a run of its own, so no walk repeats the search."""
+    turns it on in a run of its own, so no walk repeats the search. Its
+    `suite.interaction_models` is 1: only the setting's own tests fit more."""
     if units is None:
         units = {}
     printed_by(lambda: _study(folder).new_run("explore", slug))
@@ -280,6 +281,7 @@ def new_explore_run(folder: Path, targets: dict[str, list[str]], *, slug: str = 
         content["suite"]["add"] = suite_add or []
         content["objective"]["costs"] = costs or {}
         content["suite"]["search"] = "off"
+        content["suite"]["interaction_models"] = 1
 
     edit_run_file(run_folder, write_objective)
     return opened_run(folder, slug)

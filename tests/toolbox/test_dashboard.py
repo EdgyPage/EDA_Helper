@@ -343,8 +343,8 @@ def edited_run_file() -> dict[str, object]:
 # What the page's script printed in Node 22 for `opened_run_file` and its edit: the hash it
 # computed of the opened Run file, the hash of the Run file it saved, and the Decision its
 # `decisionOf` wrote for "change" to a date read as day first, on 2026-12-03.
-NODE_BASE_HASH = "4596d36a627b92c0e1c1fa99e326cc0897652a19267c78c889e6873fdef4a7f3"
-NODE_PROPOSED_HASH = "6b887d37ab718dd4c5df05e03a3d85217ecf52a21014b7783016a1d187f34b68"
+NODE_BASE_HASH = "ee04f9093894c3a54b6833df6971c90f096b9424a0eab922bb1546862addcd1d"
+NODE_PROPOSED_HASH = "51ad720fcd426c6a08d0b1b5fc2cea427cdc03cccc207c13cd48ed0c1febdfcf"
 NODE_DECISION = {"answer": "change", "reason": "The site writes days first.",
                  "date": "2026-12-03", "new_value": {"type": "date", "format": "%d/%m/%Y"},
                  "made_in_bulk": False, "stale": False}
@@ -371,7 +371,7 @@ def test_an_edit_the_page_saves_applies_with_its_base_hash(tmp_path: Path) -> No
 
 # What the page's script printed in Node 22 for `edited_run_file` with its Target's units,
 # "dollars", named (its keys given out of order), and for units of 7 (0.2 ticket 19 Q16).
-NODE_UNITS_HASH = "216a9c08584eb8f401f4d8448374907bd0fcd832625677426e9d7b6f2ed5c24a"
+NODE_UNITS_HASH = "d3e7ce914ea4bd6b5dff1e79f82dc320fa167604b326dcf909c0c57d8262537e"
 NODE_UNITS_PROBLEMS = [
     "objective.targets item 1.units: needs the Target's units in words, such as \"dollars\" "
     "or \"minutes\", not 7; leave units out where it has none."]
@@ -488,6 +488,7 @@ def with_new_keys_broken() -> dict[str, object]:
     broken["suite"]["only"] = ["ols", "deep_thought"]
     broken["suite"]["settings"] = {"ols": 3, "gradient_boosting": {"iterations": [300]}}
     broken["suite"]["leaderboard"] = 0
+    broken["suite"]["interaction_models"] = 2.5
     broken["quality_rules"] = [{"rule": "0 <= discount", "if_failing": "drop", "notes": ""}]
     broken["graphs"] = [{"kind": "", "y": 7, "x": None, "group": None,
                          "parts": ["training", "confirmation"], "table": "model-scores"},
@@ -504,6 +505,7 @@ def with_warnings() -> dict[str, object]:
     warned["suite"]["add"] = ["ols"]
     warned["suite"]["only"] = ["ols", "gradient_boosting"]
     warned["suite"]["leaderboard"] = 60
+    warned["suite"]["interaction_models"] = 11
     box = {"kind": "box", "y": "revenue", "x": "site", "group": None,
            "parts": ["training", "validation"], "table": None}
     warned["graphs"] = [box, {**box, "parts": ["validation", "training"]}]
@@ -531,8 +533,8 @@ def with_new_keys_set() -> dict[str, object]:
 # `with_new_keys_set`, every problem it named in `with_new_keys_broken`, every problem it named
 # in a prepare Run file holding a fill and a Graph request (and an earlier run to compare with,
 # which any Workflow may name), and every warning it gave on `with_warnings`.
-NODE_EARLIER_HASH = "6b887d37ab718dd4c5df05e03a3d85217ecf52a21014b7783016a1d187f34b68"
-NODE_NEW_KEYS_HASH = "5a9dc0ab52f251440c86dc9d4e0a731af404a29983b8d96b7bda308efdae8a5a"
+NODE_EARLIER_HASH = "51ad720fcd426c6a08d0b1b5fc2cea427cdc03cccc207c13cd48ed0c1febdfcf"
+NODE_NEW_KEYS_HASH = "d2f365dc96d435c4e5bf0e9ba638bdd266de3a7b917651fb066cde6279f0ba85"
 NODE_NEW_KEYS_PROBLEMS = [
     'objective.hypotheses item 1.direction: "up" isn\'t one of "two-sided", "greater" or '
     '"less".',
@@ -553,6 +555,7 @@ NODE_NEW_KEYS_PROBLEMS = [
     'suite.settings.gradient_boosting.iterations: needs a number, text in quotes, or true or '
     'false, not [300].',
     'suite.leaderboard: needs a whole number, 1 or more, not 0.',
+    'suite.interaction_models: needs a whole number. Found 2.5.',
     'quality_rules item 1.if_failing: "drop" isn\'t one of "leave_out" or "refuse".',
     'quality_rules: only "prepare" runs read it, so leave it [] in this explore run\'s Run '
     'file.',
@@ -584,6 +587,7 @@ NODE_WARNINGS = [
     "hide a family of models behind the winner, and more make a long table. The run uses it "
     "as written.",
     'suite.only and suite.add both name "ols", and it is fitted once; name it in one of them.',
+    "suite.interaction_models: 11 is outside 1 to 10.",
     "graphs: items 1 and 2 ask for the same graph, and the run draws it once; remove one.",
 ]
 
@@ -619,7 +623,7 @@ def test_the_page_names_every_problem_of_the_new_keys_as_the_toolbox_does() -> N
 def test_the_page_gives_every_warning_as_the_toolbox_does() -> None:
     assert run_file.problems_in_run_file(with_warnings()) == []
     assert run_file.warnings_in_run_file(with_warnings()) == NODE_WARNINGS
-    assert len(NODE_WARNINGS) == 4
+    assert len(NODE_WARNINGS) == 5
 
 
 def test_a_warning_never_stops_the_edit_being_saved() -> None:
@@ -636,7 +640,8 @@ def test_the_fills_show_only_in_a_run_of_a_workflow_that_reads_them() -> None:
 
 
 @pytest.mark.parametrize(("section", "keys"), [
-    ("suite", ("search", "pin", "budget", "fit_weights", "interactions", "coverage")),
+    ("suite", ("search", "pin", "budget", "fit_weights", "interactions", "interaction_models",
+               "coverage")),
     ("objective", ("costs",)),
     ("columns", ("features",)),
     ("effects", ("what_if",)),
@@ -910,7 +915,7 @@ def test_a_take_away_carries_the_run_plan_s_counts(take_aways: TakeAways) -> Non
 # move first; the hash the page's script must print for it in Node 22, as the Toolbox does (the
 # script of 2026-12-05, before the take-away, printed
 # 5a26f2325b5b5f3d910e0b3242e3a5b7d211b80fd015dbc44176193b7cbe856d, the keys reordered).
-NODE_DIGITS_KEY_HASH = "54c138b9dd8176eda0f55b208673a831f462fba400d6cc5939207315b701be56"
+NODE_DIGITS_KEY_HASH = "29a6e51c070da1926328e814617b8e51b400e8309d96e8a6a4ed9c5293256010"
 
 
 def with_a_digits_key() -> dict[str, object]:
@@ -1525,7 +1530,7 @@ NODE_0_4_SHAPES: list[dict[str, object]] = [
             "columns.features.location_clusters: \"depot\" isn't a location named in "
             "columns.locations, so the run makes no clusters for it.",
         ],
-        "hash": "81050adf0c67245b44e34079f6e20342ddc2a62624a2506712de72dd4448a389",
+        "hash": "7db5c6c5a38b7c09a94cddf8b89d1c78d3a05b3c5d31bfdeb9edaa11777d8a94",
     },
     {
         "problems": [],
@@ -1533,7 +1538,7 @@ NODE_0_4_SHAPES: list[dict[str, object]] = [
             "experiment.planned_shares: the planned shares don't add to 1. The run checks "
             "each group's share against them as written.",
         ],
-        "hash": "a5410f7e5960db8d1e31728552615ed6c9400cab758d04fee9be720a2a67d7bf",
+        "hash": "18d7d1813b47ad5f5c0f4e7b02a71516fef111e2c09092ed4c22524e58f12f6c",
     },
     {
         "problems": [],
@@ -1541,22 +1546,22 @@ NODE_0_4_SHAPES: list[dict[str, object]] = [
             "forecast.horizon: 60 is outside 4 to 52, the range it is made for. The run uses "
             "it as written.",
         ],
-        "hash": "e82af718d740dee7317eb8a57b96147baa92a26b6e36e2a2e37891ad06d6cba9",
+        "hash": "8b59a2537a6ec6f676082e9ba9c67f5a1c847c2836e7e3aa8e3c914388df1b86",
     },
     {
         "problems": [],
         "warnings": [],
-        "hash": "6b887d37ab718dd4c5df05e03a3d85217ecf52a21014b7783016a1d187f34b68",
+        "hash": "51ad720fcd426c6a08d0b1b5fc2cea427cdc03cccc207c13cd48ed0c1febdfcf",
     },
     {
         "problems": [],
         "warnings": [],
-        "hash": "cf5805a15b601ddb844dfe5c76bfd75f60f780a7e70fc6a3397688412101bb24",
+        "hash": "4a0aea54d7564957b731b1b30eb9a283c74653b50c59c0a94f44b0e4c1e72f95",
     },
     {
         "problems": [],
         "warnings": [],
-        "hash": "7af58fffa7ce998c93421ae7db73ef964ed84d0a2b5eeb4db81523779e948e91",
+        "hash": "758cfb244158c5af688b8790d65425b86615d0ef811e1921a0513bea84c667e0",
     },
 ]
 NODE_0_4_PROBLEMS: list[dict[str, object]] = [

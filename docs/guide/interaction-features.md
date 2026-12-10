@@ -29,6 +29,17 @@ Dates enter through their derived Predictors.
 See the "Combination Predictors" entry for how Training levels are
 pooled, and how a combined category with more than 50 Training levels uses target encoding.
 
+Explore fits the interactions you accepted (from the Proposals described under "What it
+assumes, and how the Toolbox checks") only for the compared models that score best on
+Validation without them. The compared models are the leaderboard's models other than the
+baseline, the Bayesian network and quantile regression at the 90th percentile. A class
+Target with more than two levels gets no interaction fits. The Run file's
+`suite.interaction_models` sets how many models are fitted: 3 by default, with a warning
+outside 1 to 10. A number at or past the count of compared models fits every one. An
+interaction fit stays on the leaderboard only when it outranks the same model without
+interactions on Validation, by any margin. The leaderboard and the Report name the models
+that were not tried with interactions.
+
 ## What it assumes, and how the Toolbox checks
 
 The test fits a straight-line model for a number Target, a Poisson model for a count

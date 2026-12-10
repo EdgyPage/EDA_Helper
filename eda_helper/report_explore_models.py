@@ -41,6 +41,7 @@ from .steps_explore import (
 )
 from .steps_explore_interactions import (
     ACCEPTED_INTERACTIONS, INTERACTION_SCREEN, INTERACTION_TESTS,
+    tried_with_interactions_sentence,
 )
 from .steps_explore_model_rows import WEIGHTS_SENTENCE
 from .steps_explore_models import (
@@ -160,9 +161,13 @@ def _interactions_html(inputs: StepInputs, links: report.ReportLinks, target: st
     screen = artifact_id_of(INTERACTION_SCREEN, target)
     saved = artifact_id_of(ACCEPTED_INTERACTIONS, target)
     history = []
+    setup = links.artifacts.get(artifact_id_of(MODELS_PROFILE, target))
+    tried = "" if setup is None else tried_with_interactions_sentence(setup.data)
+    if tried:
+        history.append(f"<p>{page.escaped_text(tried)}</p>")
     if saved in links.artifacts:
         citation = report.citation_chips([saved], links)
-        history = [f"<p>Original evidence for accepted interactions. {citation}</p>"]
+        history.append(f"<p>Original evidence for accepted interactions. {citation}</p>")
     if tested not in links.artifacts:
         return history
     sample = page.escaped_text(links.artifacts[screen].caption)

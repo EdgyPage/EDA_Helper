@@ -29,6 +29,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   gives a prediction interval for a number Target, or a set of likely classes, set on the
   Validation part; the Confirmation part shows how often they held the outcome, overall and
   by Segment, with a warning where they held it less often than promised.
+  The interactions you accept are fitted only for the compared models that score best on
+  Validation without them: 3 by default, set by `suite.interaction_models`. The Report and
+  the leaderboard name the models tried with interactions and those that were not.
 - **Model settings and names.** In a saved Run file, use `gamma_regression` for `gamma` and
   `negative_binomial_regression` for `negative_binomial`. Valid settings outside the suggested
   range stay in the Run file with a warning. The Model library explains incompatible models

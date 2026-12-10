@@ -59,7 +59,7 @@ from .steps_explore_features import (
 )
 from .steps_explore_interactions import (
     _check_plain_alongside, _keep_interaction_models, _read_interaction_sources,
-    _replayed_interactions, _with_interaction_fits,
+    _replayed_interactions, _with_interaction_fits, tried_with_interactions_sentence,
 )
 from .steps_explore_model_rows import (
     _ExploreNetwork, _explore_network_of, _fit_model_rows, _generated_model_names,
@@ -230,6 +230,10 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
                                           setup["search"]["choices"])
     if setup.get("interaction_models"):
         leaderboards = [_check_plain_alongside(board, setup["interaction_models"])
+                        for board in leaderboards]
+    if setup.get("not_tried_with_interactions"):
+        tried = tried_with_interactions_sentence(setup)
+        leaderboards = [replace(board, caption=f"{board.caption} {tried}")
                         for board in leaderboards]
     mapped = _mapped_model_names_of(scores, [artifact.data for artifact in leaderboards])
     setup["ranking_draws"] = _saved_ranking_draws(scores, mapped)

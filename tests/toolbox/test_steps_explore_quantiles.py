@@ -53,9 +53,10 @@ def test_each_quantile_model_is_fitted_once_by_the_models_step_and_only_predicte
         patch.setattr(QuantReg, "fit", counted_fit)
         steps_explore_models.models(dataclasses.replace(inputs, run_file=plain))
         # order_value is the one number Target, its plain fit's models on the full and pruned
-        # Predictors and with the accepted interactions; and the skewed Target's CQR low end
-        # (0.05 at 90% coverage), whose fit doesn't converge, so its high end is never tried.
-        assert sorted(quantiles) == [0.05, 0.5, 0.5, 0.5, 0.9, 0.9, 0.9]
+        # Predictors: the quantile models are not compared, so none is tried with
+        # interactions; and the skewed Target's CQR low end (0.05 at 90% coverage), whose fit
+        # doesn't converge, so its high end is never tried.
+        assert sorted(quantiles) == [0.05, 0.5, 0.5, 0.9, 0.9]
         quantiles.clear()
         later = {step.__name__: step(inputs)
                  for step in (steps_explore_segments.segments_and_leads,
