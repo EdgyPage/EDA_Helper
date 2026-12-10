@@ -20,11 +20,15 @@ data goes to a temporary folder, since the code audit reads every file of the re
 
 `select` reads a diff (`git diff -U0 <base>`) on stdin, and with `--new` the untracked files,
 and prints, one per line, the test files that ran the functions the diff changes, each changed
-or new test file, each changed module's test file by name, and `tests/repo`; with `--nodes`,
-node ids in place of the map's files. A change to a module's top-level lines counts as a change
-to every function of the module. On stderr it says which changed code no test reached: a new
-function, a function no plain test runs, a file the map doesn't measure. Running git here would
-start a process, which the offline policy allows only at reviewed sites, so the diff comes in.
+or new test file, each changed module's test file by name, and `tests/repo`. A changed
+top-level line (a constant, a class attribute, an import) runs only on import, outside any
+test, so it is followed by the names it binds instead: to each function using one, in its
+module or any importing it, and each test file using one. A new or deleted Toolbox file adds
+`FOLDER_TESTS`. With `--nodes` it prints the node ids that ran changed code: fewer, but a test
+that only reads what a module-scoped fixture built is not among them, so run the files. On
+stderr it says which changed code no test reached: a new function, a function no plain test
+runs, a file the map doesn't measure (`rules.json`, a page). Running git here would start a
+process, which the offline policy allows only at reviewed sites, so the diff comes in.
 """
 
 from __future__ import annotations
@@ -37,6 +41,7 @@ import re
 import sys
 import tempfile
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -51,6 +56,9 @@ REPO_TESTS = "tests/repo"
 # The name a module's top-level lines are kept under.
 MODULE = "<module>"
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+# The tests that read the Toolbox's list of files, which a new or deleted file changes, and
+# which coverage can't see: that each of its files is imported by `eda_helper`.
+FOLDER_TESTS = ("tests/toolbox/test_public_names.py",)
 TEST_FILE = re.compile(r"^tests/.*/test_[^/]*\.py$")
 TOOLBOX_MODULE = re.compile(r"^eda_helper/([^/]*)\.py$")
 
@@ -58,13 +66,16 @@ TOOLBOX_MODULE = re.compile(r"^eda_helper/([^/]*)\.py$")
 # --- Where each line belongs ---------------------------------------------------------------
 
 
-def spans_of(source: str) -> list[tuple[str, int, int]]:
-    """Each function and method in `source`, as (name, first line, last line), its decorators
-    included; a nested one is named after those holding it (`Class.method`, `outer.inner`)."""
+def spans_of(tree: ast.Module) -> list[tuple[str, int, int]]:
+    """Each function and method in a parsed file, as (name, first line, last line), decorators
+    included; a nested one is named after those holding it (`Class.method`, `outer.inner`).
+    Only statements are looked in, since an expression holds no function definition."""
     spans: list[tuple[str, int, int]] = []
 
     def visit(node: ast.AST, prefix: str) -> None:
         for child in ast.iter_child_nodes(node):
+            if not isinstance(child, ast.stmt | ast.excepthandler | ast.match_case):
+                continue
             if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
                 name = f"{prefix}{child.name}"
                 if not isinstance(child, ast.ClassDef):
@@ -74,7 +85,7 @@ def spans_of(source: str) -> list[tuple[str, int, int]]:
             else:
                 visit(child, prefix)
 
-    visit(ast.parse(source), "")
+    visit(tree, "")
     return spans
 
 
@@ -99,7 +110,7 @@ def tests_by_function(lines: dict[str, dict[int, list[str]]],
         source = source_of(file)
         if source is None:
             continue
-        spans = spans_of(source)
+        spans = spans_of(ast.parse(source))
         for line, contexts in contexts_by_line.items():
             tests = {context for context in contexts if context}
             if tests:
@@ -208,42 +219,190 @@ def changed_functions(changed: dict[str, set[int]],
     for file, lines in changed.items():
         source = source_of(file)
         if file.endswith(".py") and file.startswith(MEASURED) and source is not None:
-            spans = spans_of(source)
+            spans = spans_of(ast.parse(source))
             functions[file] = {owner_of(line, spans) for line in lines}
     return functions
 
 
 def tests_of(file: str, function: str, test_map: dict) -> set[str] | None:
-    """The tests that ran `function` of `file`: for MODULE, those of every function of the
-    file; None where the map has none."""
-    functions = test_map["functions"]
-    if function == MODULE:
-        keys = [key for key in functions if key.startswith(f"{file}::")]
-    else:
-        keys = [f"{file}::{function}"] if f"{file}::{function}" in functions else []
-    if not keys:
+    """The tests that ran `function` of `file`, or None where the map has none."""
+    numbers = test_map["functions"].get(f"{file}::{function}")
+    if numbers is None:
         return None
-    numbers = set().union(*(functions[key] for key in keys))
     return {test_map["tests"][number] for number in numbers}
 
 
-def selection(changed: dict[str, set[int]], source_of: Callable[[str], str | None],
-              test_map: dict) -> tuple[set[str], list[str]]:
-    """The node ids that ran the changed functions, and a line for each changed part outside
-    a test file that no test reached."""
+# --- Top-level names, followed through the files that import them --------------------------
+# Coverage sees a module's top-level lines run only as it is imported, outside any test, and a
+# changed constant (a dict of the Workflows, say) changes what every function using it does,
+# in its own module and in each one importing it. So a top-level change is followed by name.
+
+
+def top_level_names(source: str, lines: set[int]) -> set[str]:
+    """The names bound by the top-level statements of `source` that hold `lines`, leaving out
+    the lines of its functions, which the map follows itself."""
+    tree = ast.parse(source)
+    spans = spans_of(tree)
+    top = {line for line in lines if owner_of(line, spans) == MODULE}
+    names: set[str] = set()
+    for statement in tree.body:
+        held = {line for line in top if statement.lineno <= line <= (statement.end_lineno or 0)}
+        if held:
+            names |= bound_names(statement, held)
+    return names
+
+
+def bound_names(statement: ast.stmt, lines: set[int]) -> set[str]:
+    """The names a top-level statement binds, changed on `lines`: its targets, the class it
+    defines, or what it imports on those lines (all it imports, where none is on them)."""
+    if isinstance(statement, ast.ClassDef):
+        return {statement.name}
+    if isinstance(statement, ast.Import | ast.ImportFrom):
+        on_lines = [alias for alias in statement.names if alias.lineno in lines]
+        return {(alias.asname or alias.name).split(".")[0]
+                for alias in on_lines or statement.names}
+    targets = getattr(statement, "targets", None) or [getattr(statement, "target", None)]
+    found = set()
+    for target in filter(None, targets):
+        found |= {node.id for node in ast.walk(target) if isinstance(node, ast.Name)}
+    return found
+
+
+def module_of(file: str) -> str:
+    """A Python file's module name: `eda_helper/workflows.py` is `eda_helper.workflows`."""
+    return file.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+
+
+@dataclass
+class Parsed:
+    """What following names needs of one file, read once: its text, functions, imports, and
+    the lines using each name, bare or as an attribute of a name (`module.NAME`)."""
+
+    source: str
+    spans: list[tuple[str, int, int]]
+    imports: list[ast.Import | ast.ImportFrom] = field(default_factory=list)
+    names: dict[str, set[int]] = field(default_factory=dict)
+    attributes: dict[tuple[str, str], set[int]] = field(default_factory=dict)
+
+
+def parsed(source: str) -> Parsed:
+    """`source` read for following names."""
+    tree = ast.parse(source)
+    read = Parsed(source, spans_of(tree))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            read.imports.append(node)
+        elif isinstance(node, ast.Name):
+            read.names.setdefault(node.id, set()).add(node.lineno)
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            read.attributes.setdefault((node.value.id, node.attr), set()).add(node.lineno)
+    return read
+
+
+def aliases(read: Parsed, file: str, module_file: str,
+            names: frozenset[str]) -> tuple[set[str], set[str]]:
+    """The names `file` uses for `names` of `module_file`, and for that module itself: by its
+    own definitions, `from ... import`, relative or not, its package's re-export, or `import
+    ... as`."""
+    module = module_of(module_file)
+    package, _, last = module.rpartition(".")
+    local = set(names) if file == module_file else set()
+    modules = set()
+    for node in read.imports:
+        if isinstance(node, ast.Import):
+            modules |= {alias.asname for alias in node.names
+                        if alias.name == module and alias.asname}
+            continue
+        source = node.module or ""
+        if node.level:
+            base = module_of(file).rsplit(".", node.level)[0]
+            source = f"{base}.{source}".rstrip(".")
+        for alias in node.names:
+            if source in (module, package) and alias.name in names:
+                local.add(alias.asname or alias.name)
+            if source == package and alias.name == last:
+                modules.add(alias.asname or alias.name)
+    return local, modules
+
+
+def referring_lines(read: Parsed, local: set[str], modules: set[str],
+                    names: frozenset[str]) -> set[int]:
+    """The lines of a file that use one of `names`, as a `local` name or an attribute of one of
+    `modules`."""
+    lines: set[int] = set()
+    for name in local:
+        lines |= read.names.get(name, set())
+    for module in modules:
+        for name in names:
+            lines |= read.attributes.get((module, name), set())
+    return lines
+
+
+def reached_by_name(file: str, names: set[str], read: dict[str, Parsed],
+                    test_map: dict) -> tuple[set[str], set[str]]:
+    """The node ids and test files that use `names`, top-level names of `file`, among the
+    files `read`: a test file using one is chosen whole, a Toolbox function using one by the
+    tests that ran it, and a top-level statement using one is followed in turn by the names it
+    binds."""
     nodes: set[str] = set()
+    test_files: set[str] = set()
+    queue, seen = [(file, frozenset(names))], set()
+    while queue:
+        item = queue.pop()
+        if item in seen:
+            continue
+        seen.add(item)
+        for other, one in read.items():
+            lines = referring_lines(one, *aliases(one, other, *item), item[1])
+            if lines and other.startswith("tests/"):
+                test_files.add(other)
+            owners = {line: owner_of(line, one.spans) for line in lines}
+            for owner in set(owners.values()) - {MODULE}:
+                nodes |= tests_of(other, owner, test_map) or set()
+            top = {line for line, owner in owners.items() if owner == MODULE}
+            if top:
+                queue.append((other, frozenset(top_level_names(one.source, top))))
+    return nodes, test_files
+
+
+def python_files(test_map: dict, changed: dict[str, set[int]]) -> list[str]:
+    """The measured Python files: those the map's functions are in, and those changed."""
+    in_map = {key.split("::", 1)[0] for key in test_map["functions"]}
+    return sorted(in_map | {file for file in changed if file.endswith(".py")})
+
+
+def selection(changed: dict[str, set[int]], source_of: Callable[[str], str | None],
+              test_map: dict) -> tuple[set[str], set[str], list[str]]:
+    """The node ids that ran the changed functions or use the changed top-level names, the
+    test files that use those names, and a line for each changed part outside a test file that
+    no test reached."""
+    nodes: set[str] = set()
+    test_files: set[str] = set()
     unreached = []
     functions = changed_functions(changed, source_of)
+    read = {}
+    if any(MODULE in owners for owners in functions.values()):
+        sources = {file: source_of(file) for file in python_files(test_map, changed)}
+        read = {file: parsed(source) for file, source in sources.items() if source}
     for file in sorted(changed):
         if file not in functions and file.startswith(TOOLBOX):
             unreached.append(f"{file}: not measured (not Python, or deleted)")
-        for function in sorted(functions.get(file, ())):
+        for function in sorted(functions.get(file, set()) - {MODULE}):
             tests = tests_of(file, function, test_map)
             if tests is None and not TEST_FILE.match(file):
                 unreached.append(f"{file}::{function}: no test reaches it")
-            elif tests is not None:
-                nodes |= tests
-    return nodes, unreached
+            nodes |= tests or set()
+        if MODULE in functions.get(file, set()):
+            names = top_level_names(source_of(file) or "", changed[file])
+            reached = reached_by_name(file, names, read, test_map)
+            nodes |= reached[0]
+            test_files |= reached[1]
+    return nodes, test_files, unreached
+
+
+def in_map(file: str, test_map: dict) -> bool:
+    """Whether the map measured `file`: a new or deleted file it can't have."""
+    return any(key.startswith(f"{file}::") for key in test_map["functions"])
 
 
 def by_name(changed: set[str]) -> set[str]:
@@ -266,8 +425,11 @@ def select(diff: str, new: list[str], source_of: Callable[[str], str | None],
     for file in new:
         source = source_of(file) or ""
         changed.setdefault(file, set()).update(range(1, source.count("\n") + 2))
-    nodes, unreached = selection(changed, source_of, test_map)
-    files = {node.split("::", 1)[0] for node in nodes} | by_name(set(changed))
+    nodes, test_files, unreached = selection(changed, source_of, test_map)
+    files = {node.split("::", 1)[0] for node in nodes} | test_files | by_name(set(changed))
+    if any(file.startswith(TOOLBOX) and file.endswith(".py") and not in_map(file, test_map)
+           for file in changed):
+        files |= set(FOLDER_TESTS)
     kept = sorted(file for file in files if source_of(file) is not None)
     return [*kept, REPO_TESTS], sorted(nodes), unreached
 
