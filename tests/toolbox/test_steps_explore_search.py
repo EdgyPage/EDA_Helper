@@ -201,3 +201,125 @@ def test_the_search_holds_memory_flat_as_its_candidates_double(tmp_path: Path) -
     inputs = search_scale_inputs(tmp_path)
     with fewer_resamples():
         scaling.check_peak_flat(lambda fits: search_with_fits_at(inputs, fits), SEARCH_FITS)
+
+
+# --- The search's path: what was tried, and why the winner won -------------------------------
+
+
+# The path's Artifacts, one of each per Target searched (`artifact_id_of(prefix, target)`):
+# - STAGES_TABLE: one row per stage, option and stand-in model, its `stage`, `option`,
+#   `stand_in`, Validation `validation_score` (a loss) with its interval `validation_low` to
+#   `validation_high`, and `chosen`, true on the option that stand-in chose there;
+# - RUNGS_TABLE: one row per model and halving round, its `model`, `rung` (1 to 3), how many of
+#   its candidates `entered` the round and how many `went_on` to the next;
+# - PATH_TABLE: the best Validation score so far, `best_validation_score`, at each count of
+#   fits spent, `fits_spent`;
+# - SEARCH_PROFILE: `candidates`, how many candidates the search tried, and `past_budget`,
+#   the warning that the search went past its budget, or None within it.
+STAGES_TABLE = "table:search-stages"
+RUNGS_TABLE = "table:search-rungs"
+PATH_TABLE = "table:search-path"
+SEARCH_PROFILE = "profile:search"
+
+
+@dataclasses.dataclass
+class Recorded:
+    """What the search's own functions returned during one models step: each stage result
+    `search.run_search` gave, and each candidate `run_halving` gave."""
+
+    stages: list[object] = dataclasses.field(default_factory=list)
+    halved: list[object] = dataclasses.field(default_factory=list)
+
+
+def recorded_search(monkeypatch: pytest.MonkeyPatch) -> Recorded:
+    """Record what `search.run_search` and the models step's `run_halving` return."""
+    recorded = Recorded()
+    run_search = search.run_search
+    run_halving = steps_explore_models.run_halving
+
+    def searched_and_kept(*args: object, **options: object) -> object:
+        stages, candidates = run_search(*args, **options)
+        recorded.stages += stages
+        return stages, candidates
+
+    def halved_and_kept(*args: object, **options: object) -> object:
+        candidates = run_halving(*args, **options)
+        recorded.halved += candidates
+        return candidates
+
+    monkeypatch.setattr(search, "run_search", searched_and_kept)
+    monkeypatch.setattr(steps_explore_models, "run_halving", halved_and_kept)
+    return recorded
+
+
+def path_item(result: StepResult, prefix: str, target: str = "value") -> object:
+    """The path's Artifact `prefix` of `target` in the models step's `result`."""
+    return artifact_of(result, artifact_id_of(prefix, target)).data
+
+
+def test_the_path_holds_each_stage_s_trials_with_intervals_and_each_stand_in_s_choice(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(interaction_study(tmp_path))
+    table = path_item(result, STAGES_TABLE)
+    assert recorded.stages, "the search ran its stages"
+    expected = sorted((stage.stage, trial.option, trial.stand_in)
+                      for stage in recorded.stages for trial in stage.trials)
+    assert sorted(zip(table["stage"], table["option"].astype(str), table["stand_in"])) == (
+        expected), "every option tried, by each stand-in"
+    assert (table["validation_low"] <= table["validation_score"]).all()
+    assert (table["validation_score"] <= table["validation_high"]).all()
+    chosen = table[table["chosen"].astype(bool)]
+    assert sorted(zip(chosen["stage"], chosen["stand_in"], chosen["option"].astype(str))) == (
+        sorted((stage.stage, stand_in, option) for stage in recorded.stages
+               for stand_in, option in stage.choices.items())), "each stand-in's choice"
+
+
+def test_the_path_counts_the_candidates_entering_each_rung_and_going_on(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(interaction_study(tmp_path))
+    rungs = path_item(result, RUNGS_TABLE)
+    assert recorded.halved, "the halving ran"
+    for model in {candidate.model for candidate in recorded.halved}:
+        reached = [candidate.rung for candidate in recorded.halved if candidate.model == model]
+        own = rungs[rungs["model"] == model].sort_values("rung")
+        assert len(own), model
+        for row in own.itertuples():
+            assert row.entered == sum(rung >= row.rung for rung in reached), (model, row.rung)
+            assert row.went_on == sum(rung > row.rung for rung in reached), (model, row.rung)
+    assert path_item(result, SEARCH_PROFILE)["candidates"] == len(recorded.halved), (
+        "the candidates tried, every one the halving scored")
+
+
+def test_the_path_s_best_score_so_far_only_improves_as_the_fits_are_spent(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(interaction_study(tmp_path))
+    path = path_item(result, PATH_TABLE)
+    fits = path["fits_spent"].tolist()
+    best = path["best_validation_score"].to_numpy(dtype=float)
+    assert len(fits) >= 2
+    assert fits[0] >= 1 and all(later > earlier for earlier, later in zip(fits, fits[1:]))
+    assert fits[-1] >= len(recorded.halved), "every candidate's fit, spent"
+    assert (np.diff(best) <= 0).all(), "a loss: the best so far never rises"
+    found = min(candidate.validation_score for candidate in recorded.halved)
+    assert best[-1] <= found + 1e-9, "the best found at the end"
+
+
+def test_a_search_past_its_budget_carries_the_warning_into_its_path(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    budget_warning = search.past_budget_warning
+    hours = 10 * search.SECONDS_IN_A_MINUTE * search.MINUTES_IN_AN_HOUR
+    monkeypatch.setattr(search, "past_budget_warning",
+                        lambda minutes, seconds: budget_warning(minutes, seconds + hours))
+    with pytest.warns(UserWarning, match="past its budget"):
+        result = searched(interaction_study(tmp_path))
+    warned = path_item(result, SEARCH_PROFILE)["past_budget"]
+    assert warned is not None and warned.startswith("The search took 6"), warned
+    assert "past its budget of 2 minutes" in warned
+
+
+def test_a_search_within_its_budget_carries_no_warning(tmp_path: Path) -> None:
+    result = searched(interaction_study(tmp_path))
+    assert path_item(result, SEARCH_PROFILE)["past_budget"] is None

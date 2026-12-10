@@ -135,6 +135,12 @@ PROFILE = "profile:explore"
 # A Target's lists of Predictors, the models added and those suite.only chose, which models
 # writes for 7 and 8.
 MODELS_PROFILE = "profile:models"
+# A Target's search path, which models writes for its Report: each stage's trials, the
+# halving's rounds, the best Validation score by fits spent, and the candidates and budget.
+SEARCH_STAGES = "table:search-stages"
+SEARCH_RUNGS = "table:search-rungs"
+SEARCH_PATH = "table:search-path"
+SEARCH_PROFILE = "profile:search"
 # A Target's Grouping columns, which segments_and_leads writes for confirmation.
 SEGMENTS_PROFILE = "profile:segments"
 # The parts of the Split, as the Clean dataset's `part` column names them.

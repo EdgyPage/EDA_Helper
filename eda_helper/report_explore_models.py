@@ -18,11 +18,14 @@ from .artifacts import artifact_id_of
 from .cache import Histogram
 from .charts_distributions import Chart, histogram_chart_of, in_units_of
 from .charts_findings import model_errors_chart
-from .charts_models import cost_curve_chart, learning_curve_chart, model_curve_chart
+from .charts_models import (
+    cost_curve_chart, learning_curve_chart, model_curve_chart, search_path_chart,
+)
 from .charts_winner import charts_from_tables
 from .costs import reads_setting
 from .records import (
-    ArtifactData, CostCurve, LearningCurve, LineageEntry, ModelCurve, Proposal, StepInputs,
+    ArtifactData, CostCurve, LearningCurve, LineageEntry, ModelCurve, Proposal, SearchPath,
+    StepInputs,
 )
 from .report_explore_features import _features_html
 from .report_explore_shared import (
@@ -33,7 +36,9 @@ from .report_explore_shared import (
 from .run_file import SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting
 from .run_plan import BASELINE_ROW, FITTED_MODEL_NAME
 from .segments import leaderboard_slots_of, ranking_measures_of, ranking_rule_of
-from .steps_explore import MODELS_PROFILE
+from .steps_explore import (
+    MODELS_PROFILE, SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS, SEARCH_STAGES,
+)
 from .steps_explore_interactions import (
     ACCEPTED_INTERACTIONS, INTERACTION_SCREEN, INTERACTION_TESTS,
 )
@@ -315,6 +320,77 @@ def _learning_caption(chart: Chart, saved: dict[str, object]) -> str:
                     "Each larger sample offered to the fitter contains the smaller one "
                     f"(seed {saved['training_seed']}).")
     return caption
+
+
+# The sentence on choosing the best of many candidates on the Validation part.
+WINNERS_CURSE = ("Choosing the best of {count} candidates on the Validation part flatters its "
+                 "score there; the Confirmation part's score, checked once, is the fair one.")
+
+
+def _search_path_html(links: report.ReportLinks, target: str) -> str:
+    """The search's path for `target`, empty where the search didn't run: a table per stage
+    of each option's Validation score for each stand-in model, its choice marked "(frozen)";
+    the halving's rounds; the best Validation score so far by fits spent (drawn); the
+    sentence on choosing the best of the candidates tried; and the past-budget warning."""
+    searched = links.artifacts.get(artifact_id_of(SEARCH_PROFILE, target))
+    if searched is None:
+        return ""
+    stages = links.artifacts[artifact_id_of(SEARCH_STAGES, target)]
+    shown = [("<p>The search tried each stage's options with two stand-in models. It scored "
+              "each option on the Validation part by the measure the leaderboard ranks first, "
+              "counted so that a smaller score is better, and froze each stand-in's option "
+              "with the smallest score before the next stage, even where the intervals "
+              "overlap. Successive halving then tried settings for each model on a small "
+              "Training sample. In each round, the best third of the candidates, rounded up, "
+              "went on to be refitted on more Training rows. "
+              f"{_guide_links(('guided-search', 'successive-halving'), links)}</p>")]
+    for stage, rows in stages.data.groupby("stage", sort=False):
+        name = str(stage).replace("_", " ")
+        shown.append(_table_html(replace(
+            stages, title=f"The {name} stage", data=_stage_as_shown(rows),
+            caption=(f"Each {name} option's Validation score and interval for each stand-in "
+                     "model; the option each chose is marked (frozen) and kept for the "
+                     "stages after it."))))
+    rungs = links.artifacts[artifact_id_of(SEARCH_RUNGS, target)]
+    shown.append(_table_html(replace(rungs, data=rungs.data.rename(columns={
+        "rung": "round", "entered": "candidates entered", "went_on": "went on"}))))
+    shown.append(_search_path_figure(links, target))
+    shown.append("<p>Fits spent counts every Validation score the search asked for: each "
+                 "stand-in's score at each stage option and each candidate's score in each "
+                 "round, a score read again from a fit already made counting once more. So it "
+                 "can run past the candidates tried. The scores along the line come from "
+                 "different models, Training sizes and Validation rows, so it shows where the "
+                 "search found its best, not steady progress; compare scores within a round."
+                 "</p>")
+    count = int(searched.data["candidates"])
+    if count > 1:
+        shown.append(f"<p>{page.escaped_text(WINNERS_CURSE.format(count=number_text(count)))}"
+                     "</p>")
+    if searched.data["past_budget"] is not None:
+        shown.append(f"<p>{page.escaped_text(searched.data['past_budget'])}</p>")
+    return "\n".join(shown)
+
+
+def _stage_as_shown(rows: pd.DataFrame) -> pd.DataFrame:
+    """One stage's trials as its table shows them, each stand-in's choice marked "(frozen)"."""
+    options = rows["option"].astype(str)
+    options = options.where(~rows["chosen"].astype(bool), options + " (frozen)")
+    return pd.DataFrame({"stand-in model": rows["stand_in"].to_numpy(),
+                         "option": options.to_numpy(),
+                         "Validation score": rows["validation_score"].to_numpy(),
+                         "interval low": rows["validation_low"].to_numpy(),
+                         "interval high": rows["validation_high"].to_numpy()})
+
+
+def _search_path_figure(links: report.ReportLinks, target: str) -> str:
+    """The best Validation score so far by fits spent, drawn from the search's path."""
+    source = links.artifacts[artifact_id_of(SEARCH_PATH, target)]
+    path = SearchPath(
+        fits_spent=source.data["fits_spent"].astype(int).tolist(),
+        best_validation_scores=source.data["best_validation_score"].astype(float).tolist())
+    chart = search_path_chart(path, artifact_id_of("graph:search-path", target),
+                              drawn_for=report.drawn_from(links, source.id))
+    return _figure_drawn_from(chart, source, links)
 
 
 def _winner_warnings_of(profile: dict[str, object], links: report.ReportLinks,

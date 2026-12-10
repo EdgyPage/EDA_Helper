@@ -24,6 +24,7 @@ import html
 import math
 import re
 import shutil
+import warnings
 from collections import Counter
 from pathlib import Path
 
@@ -43,13 +44,23 @@ from eda_helper.records import (ArtifactData, Claim, LedgerEntry, StepInputs,
                                 StepResult)
 from test_report import assert_claim_ledger_row, claim_blocks_of
 from test_segments import LONE_WINNER, number_candidates
+import walked_runs
 from explore_walks import (
+    SOURCES,
     Written,
+    decide_warned,
+    edit_run_file,
+    go_to_the_end,
+    opened_run,
+    report_written,
+    run_folder_in,
     written_example,
     HYPOTHESES,
     TARGETS,
     fewer_resamples,
 )
+from test_steps_explore_search import (PATH_TABLE, RUNGS_TABLE, SEARCH_PROFILE,
+                                       STAGES_TABLE)
 from test_steps_explore import (
     MISSINGNESS_FOUND,
     SEARCH_GAIN,
@@ -848,6 +859,193 @@ def test_the_leaderboard_shows_each_candidate_s_stage_choices_and_the_plain_fit(
     top = after[after.index("<table"):after.index("</table>")]
     assert re.search(r"<th[^>]*>\s*interactions\s*</th>", top), "a stage's choice"
     assert "plain fit" in shown(top), "the plain fit's row, marked"
+
+
+# --- The search's path: what was tried, and why the winner won --------------------------------
+
+
+# The sentence on choosing the best of many candidates on Validation, with its count.
+WINNERS_CURSE = ("Choosing the best of {count} candidates on the Validation part flatters its "
+                 "score there; the Confirmation part's score, checked once, is the fair one.")
+# The planted path of order_value's search: each stage's options, the scores each stand-in
+# had there and its choice, the halving's rounds, and the best score by fits spent.
+PLANTED_STAGES = {"rote_features": (["off", "on"], {"ols": "on", "gradient_boosting": "off"}),
+                  "interactions": (["0", "10", "25"], {"ols": "10", "gradient_boosting": "0"}),
+                  "predictors": (["full", "pruned"], {"ols": "pruned",
+                                                      "gradient_boosting": "full"})}
+PLANTED_RUNGS = [("ols", 1, 6, 2), ("ols", 2, 2, 1), ("ols", 3, 1, 0),
+                 ("gradient_boosting", 1, 9, 3), ("gradient_boosting", 2, 3, 1),
+                 ("gradient_boosting", 3, 1, 0)]
+PLANTED_CANDIDATES = 15
+
+
+def path_part(text: str, target: str) -> str:
+    """The HTML of `target`'s part headed "The search's path", up to its next part."""
+    body = section_of(text, report.target_anchor_of(target))
+    heading = re.search(r"<h3 id=\"[^\"]*\">The search(?:'|&#x27;|&#39;|&rsquo;|’)s path</h3>",
+                        body)
+    assert heading is not None, target
+    after = body[heading.end():]
+    following = re.search(r"<h3 id=\"", after)
+    return after if following is None else after[:following.start()]
+
+
+def tables_in(part: str) -> list[str]:
+    """Each table's HTML in `part`."""
+    return re.findall(r"<table\b.*?</table>", part, re.DOTALL)
+
+
+def cells_of(row: str) -> list[str]:
+    """Each cell's shown text in one table row's HTML."""
+    return [shown(cell).strip() for cell in re.findall(r"<t[hd]\b[^>]*>(.*?)</t[hd]>", row,
+                                                       re.DOTALL)]
+
+
+def rows_of(table: str) -> list[list[str]]:
+    """Each row of `table` as its cells' shown text."""
+    return [cells_of(row) for row in re.findall(r"<tr\b.*?</tr>", table, re.DOTALL)]
+
+
+def path_artifacts(target: str, past_budget: str | None) -> list[ArtifactData]:
+    """The planted path of `target`'s search, as the models step would make it."""
+    trials = [{"stage": stage, "option": option, "stand_in": stand_in,
+               "validation_score": 10.0 - place, "validation_low": 9.0 - place,
+               "validation_high": 11.0 - place, "chosen": choices[stand_in] == option}
+              for stage, (options, choices) in PLANTED_STAGES.items()
+              for stand_in in choices for place, option in enumerate(options)]
+    rungs = pd.DataFrame(PLANTED_RUNGS, columns=["model", "rung", "entered", "went_on"])
+    path = pd.DataFrame({"fits_spent": [1, 2, 4, 8, 15, 21],
+                         "best_validation_score": [12.0, 11.0, 9.5, 9.5, 8.25, 8.0]})
+    return [
+        ArtifactData(id=artifact_id_of(STAGES_TABLE, target), kind="table",
+                     title="The search's stages", caption="Each option each stand-in tried.",
+                     n=100, data=pd.DataFrame(trials)),
+        ArtifactData(id=artifact_id_of(RUNGS_TABLE, target), kind="table",
+                     title="The halving's rounds", caption="Candidates in each round.",
+                     n=100, data=rungs),
+        ArtifactData(id=artifact_id_of(PATH_TABLE, target), kind="table",
+                     title="The best score so far", caption="By fits spent.", n=100, data=path),
+        ArtifactData(id=artifact_id_of(SEARCH_PROFILE, target), kind="test result",
+                     title="The search", caption="Its candidates and budget.", n=100,
+                     data={"candidates": PLANTED_CANDIDATES, "past_budget": past_budget})]
+
+
+def written_with_path(example: Written, folder: Path, past_budget: str | None = None
+                      ) -> Written:
+    """The Report written in `folder` from the example's inputs with order_value's search path
+    planted in its models step, beside a copy of the example's Data packet holding it: the
+    walks run with the search off, so they make no path of their own."""
+    planted = copy.deepcopy(example.inputs)
+    made = path_artifacts("order_value", past_budget)
+    models = planted.earlier["models"]
+    planted.earlier["models"] = dataclasses.replace(models,
+                                                    artifacts=[*models.artifacts, *made])
+    packet = folder / PACKET_FOLDER
+    shutil.copytree(example.report_file.parent / PACKET_FOLDER, packet)
+    for item in made:
+        write_artifact(item, packet)
+    report_file = folder / "report.html"
+    written = report_explore.explore_report(planted)
+    # The graphs the Report drew, which the runner writes beside it.
+    for chart in written.charts:
+        write_artifact(chart.artifact, packet)
+    report_file.write_text(written.text, encoding="utf-8")
+    return Written(report_file=report_file, text=written.text, inputs=planted)
+
+
+def assert_stage_tables(part: str, stages: dict[str, tuple[list[str], set[str]]]) -> None:
+    """Each stage of `stages` (its options, and the options chosen) has a table of its own in
+    `part`, every option a row and each choice marked "(frozen)"."""
+    tables = tables_in(part)
+    for stage, (options, chosen) in stages.items():
+        found = [table for table in tables
+                 if all(any(option in cells for cells in rows_of(table)) or
+                        any(f"{option} (frozen)" in cells for cells in rows_of(table))
+                        for option in options)]
+        assert found, stage
+        assert any(all(any(f"{option} (frozen)" in cells for cells in rows_of(table))
+                       for option in chosen) for table in found), stage
+    assert len(tables) >= len(stages) + 1, "one table per stage, and the halving's"
+
+
+def assert_rung_rows(part: str, rungs: list[tuple[str, int, int, int]]) -> None:
+    """Every round of `rungs`, a model's candidates entering it and going on, is a row of one
+    of `part`'s tables."""
+    rows = [cells for table in tables_in(part) for cells in rows_of(table)]
+    for model, rung, entered, went_on in rungs:
+        assert any(any(model in cell for cell in cells) and str(rung) in cells and
+                   str(entered) in cells and str(went_on) in cells for cells in rows), (
+            model, rung)
+
+
+def assert_path_graph(part: str) -> None:
+    """`part` draws the best Validation score so far against the fits spent."""
+    assert re.search(r'<svg[^>]*class="chart[^"]*"', part), "the graph, drawn"
+    assert "Best Validation score so far by fits spent" in shown(part)
+
+
+def test_the_search_s_path_shows_each_stage_the_rungs_the_graph_and_the_count(
+        example: Written, tmp_path: Path) -> None:
+    written = written_with_path(example, tmp_path)
+    assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
+    part = path_part(written.text, "order_value")
+    assert_stage_tables(part, {stage: (options, set(choices.values()))
+                               for stage, (options, choices) in PLANTED_STAGES.items()})
+    assert_rung_rows(part, PLANTED_RUNGS)
+    assert_path_graph(part)
+    assert WINNERS_CURSE.format(count=PLANTED_CANDIDATES) in " ".join(shown(part).split())
+    assert "past its budget" not in shown(part)
+
+
+def test_a_search_past_its_budget_says_so_in_its_path(example: Written, tmp_path: Path) -> None:
+    budget_warning = search.past_budget_warning(2.0, 600.0)
+    written = written_with_path(example, tmp_path, past_budget=budget_warning)
+    assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
+    assert budget_warning in " ".join(shown(path_part(written.text, "order_value")).split())
+
+
+@pytest.fixture(scope="module")
+def example_searched(tmp_path_factory: pytest.TempPathFactory) -> Written:
+    """The example's full explore run walked again with the search at "default" from the
+    models step on, and its Report: the walks run with the search off."""
+
+    def walk(tree: Path) -> None:
+        written_example(tmp_path_factory, tree)
+        run = opened_run(tree / "study", "first-look-explore")
+        edit_run_file(run._folder, lambda content: content["suite"].update(search="default"))
+        # The rerun reaches the Confirmation part again, which warns that it was opened twice.
+        with fewer_resamples(), warnings.catch_warnings():
+            warnings.filterwarnings("ignore", "The Confirmation part has now been opened",
+                                    UserWarning)
+            go_to_the_end(run, decide_warned)
+
+    into = tmp_path_factory.mktemp("searched")
+    walked_runs.copied_build(tmp_path_factory, "searched-example", walk, into,
+                             sources=(*SOURCES, Path(__file__)))
+    return report_written(run_folder_in(into / "study"))
+
+
+@pytest.mark.slow
+def test_the_example_at_default_shows_each_target_s_search_path(
+        example_searched: Written) -> None:
+    written = example_searched
+    assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
+    for target in TARGETS:
+        stages = artifact_of(written.inputs, artifact_id_of(STAGES_TABLE, target)).data
+        rungs = artifact_of(written.inputs, artifact_id_of(RUNGS_TABLE, target)).data
+        tried = artifact_of(written.inputs, artifact_id_of(SEARCH_PROFILE, target)).data
+        part = path_part(written.text, target)
+        assert_stage_tables(part, {
+            stage: (sorted(set(rows["option"].astype(str))),
+                    set(rows.loc[rows["chosen"].astype(bool), "option"].astype(str)))
+            for stage, rows in stages.groupby("stage")})
+        assert_rung_rows(part, [(row.model, row.rung, row.entered, row.went_on)
+                                for row in rungs.itertuples()])
+        assert_path_graph(part)
+        first = rungs[rungs["rung"] == 1]["entered"].sum()
+        assert tried["candidates"] == first, "every candidate entered the first round"
+        assert WINNERS_CURSE.format(count=tried["candidates"]) in " ".join(
+            shown(part).split()), target
 
 
 def test_segment_gaps_are_drawn_as_dots_for_every_view(example: Written) -> None:
