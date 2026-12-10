@@ -101,7 +101,7 @@ class ConformalIntervals:
         scores, reasons = self.calibration.scores_for(len(predictions), grouping)
         lower, upper = _ordered_ends(predictions, quantile_ends)
         return pd.DataFrame({"lower": lower - scores, "upper": upper + scores,
-                             "uncertain_because": reasons})
+                             "uncertain_because": pd.Series(reasons, dtype=object)})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -116,8 +116,8 @@ class ConformalSets:
         scores, reasons = self.calibration.scores_for(len(chances), grouping)
         included = chances.to_numpy() >= -scores[:, None]
         sets = _included_classes(included, chances.columns.to_numpy())
-        return pd.DataFrame({"prediction_set": sets, "uncertain_because": reasons},
-                            index=chances.index)
+        return pd.DataFrame({"prediction_set": sets, "uncertain_because": pd.Series(
+            reasons, index=chances.index, dtype=object)}, index=chances.index)
 
 
 def calibrate_intervals(
