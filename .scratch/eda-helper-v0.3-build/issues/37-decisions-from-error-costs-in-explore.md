@@ -1,7 +1,7 @@
 # Decisions from error costs in explore
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 06, 26, G7 (built beside 35, the user, 2026-12-08: they share files, not results)
 
 Blocked by 35 for `steps_explore.py` and `report_explore.py`.
@@ -131,3 +131,18 @@ D34 Q20, Q21, Q22.
   stop 1 (the cost guide entries, for 48), stops 3, 4 and 11's "since … because" (the Claim
   text and warning are `error_costs.py`'s), 11's greyed framing (`report.py`), 12
   (`charts_models.py`), and the four claims-more-than-numbers points, for the user.
+- **Finish** (2026-12-09): committed the build (1eb3a64), merged dev (28c0a7f; conflicts kept
+  both sides: the cost decision beside the search's gain and plain fits, the walks' costs
+  beside the search turned off; the Report tests read costs through `example_explore_run`, and
+  the 5 MB size test went as dev removed it). The cost guide entries were already in
+  `docs/guide/` and `guide.html` (regenerating changed nothing), so `COST_ENTRIES` now cites
+  them by rule (c4c1cd8): threshold-from-costs, cost-curve and calibration-curve for a yes/no
+  Target, cost-weighted-rule for classes, each beside unit-resampled-interval, pinned in
+  `test_the_validation_decision_is_an_exploratory_claim_in_the_targets_units`. The merge left
+  `_confirmation_of` one line over the standard's body length (the search gain and the cost
+  check each added one), so its Segments set-up moved into `_segment_parts_of`. Run by node
+  id (`-n 4`): the ticket's seven steps tests and two Report sentence tests, the honesty,
+  chart-contract, search-off and fills honesty tests, the go stops, both `top_slots` tests,
+  the quantile fits, both period Segments tests and the sections order: 23 passed; after the
+  refactor, the Confirmation check, Segments-wait, honesty and period-outside-level tests
+  again; `tests/repo` passes. Left: `--full`, for the stage's checkpoint.
