@@ -16,7 +16,12 @@ The always-run rows, fitted for every Target:
 - **gradient boosting** (scikit-learn's HistGradientBoosting, on the Poisson loss for counts);
 - **a shallow tree**, readable as rules, whose pairs of columns split on together are
   candidates for a combination Predictor;
-- for a number Target, **quantile regression** at the median and the 90th percentile.
+- for a number Target, **quantile regression** at the median and the 90th percentile;
+- for a time-to-event Target, Kaplan-Meier over every Training Unit as the baseline and the
+  **Cox proportional hazards** model on each list of Predictors, which read the Target's
+  follow-up rather than one column and so are fitted and scored apart, by
+  `time_to_event_fits_of` and `time_to_event_scores_of`: Harrell's C on the Validation
+  part, with an interval resampling whole Units, and the calibration at each horizon.
 
 statsmodels explains (coefficients, standard errors, intervals) and scikit-learn predicts. OLS,
 Logit and Poisson stream through every Training row (`streamed_fits`); the others are fitted
@@ -110,6 +115,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC, LinearSVR
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from statsmodels.discrete.discrete_model import MultinomialResults
+from statsmodels.duration.hazard_regression import PHReg
 from statsmodels.miscmodels.ordinal_model import OrderedModel, OrderedResults
 from statsmodels.regression.quantile_regression import QuantReg, QuantRegResults
 from statsmodels.robust.norms import HuberT
@@ -129,6 +135,7 @@ from .run_file import (ALWAYS_RUN, LATER_KEYS, MODEL_DATA, OUT, SAMPLE_ROWS_SETT
                        ModelSetting)
 from .segments import error_statistics_of, ranking_measures_of, ranking_values_of
 from .streamed_fits import StreamedFit, glm_fit, independent_generated_terms, ols_fit
+from .survival import HORIZON_DAYS, Durations, calibration_of, concordance_of, kaplan_meier_of
 from .suite_transforms import PowerLambda, residual_box_cox_lambda, smeared_means
 from .text import number_text, percent_text
 from .wording import count_of, joined_as_list
@@ -138,8 +145,10 @@ STEP = "models"
 MODEL_PROPOSAL_PREFIX = "model:"
 BAYESIAN_NETWORK_ROW = "bayesian_network"
 # The Target types the models read (`column_types`' type names): numbers, whole-number counts,
-# yes/no, categories and ordered categories.
-TARGET_TYPES = ("numeric", "integer", "boolean", "categorical", "ordinal")
+# yes/no, categories and ordered categories; and a Target of kind time to event, whose
+# follow-up the baseline and cox read apart (`time_to_event_fits_of`).
+TIME_TO_EVENT = "time_to_event"
+TARGET_TYPES = ("numeric", "integer", "boolean", "categorical", "ordinal", TIME_TO_EVENT)
 NUMBER_TYPES = ("numeric", "integer")
 CLASS_TYPES = ("categorical", "ordinal")
 # Each part's code in the Split's part column, in the order of PARTS.
@@ -573,7 +582,8 @@ def _check_target_type(target_type: str) -> None:
     """Refuse a Target type no model reads, such as a date."""
     if target_type not in TARGET_TYPES:
         refuse(f"The models read a Target typed as one of {', '.join(TARGET_TYPES)} (a "
-               f"decimal or whole number, yes/no, a category or an ordered category), and "
+               f"decimal or whole number, yes/no, a category, an ordered category or a time to "
+               f"event), and "
                f"this Target's type is {target_type!r}. A date isn't modelled as a Target: use "
                "the columns prepare makes from it, such as its day of the week.")
 
@@ -979,15 +989,7 @@ def fit_with_warnings(row: ModelRow, rows: ModelRows,
             return None, [_failed_fit_sentence(
                 row, set_name, f"its library can't fit it with the settings the Run file's "
                                f"suite.settings gives it ({failure}).")]
-    library_warnings = []
-    for caught_warning in caught:
-        if issubclass(caught_warning.category, DEVELOPER_WARNINGS):
-            warnings.warn(caught_warning.message, caught_warning.category, stacklevel=2)
-            continue
-        sentence = library_warning_sentence(row.name, set_name,
-                                            caught_warning.category.__name__)
-        if sentence not in library_warnings:
-            library_warnings.append(sentence)
+    library_warnings = _library_warnings_of(caught, row.name, set_name)
     library_warnings += _unestimated_sentences(row, rows, set_name, fit.aliased_terms)
     if (isinstance(fit.estimator, StreamedFit) and fit.estimator.standard_error_kind == "HC3"
             and np.isnan(fit.estimator.standard_errors).all()):
@@ -995,6 +997,22 @@ def fit_with_warnings(row: ModelRow, rows: ModelRows,
                                 "One Training row fixes a coefficient, so HC3 standard errors "
                                 "and coefficient intervals are unavailable.")
     return fit, library_warnings
+
+
+def _library_warnings_of(caught: list[warnings.WarningMessage], row_name: str,
+                         set_name: str) -> list[str]:
+    """The warnings for the person from those `caught` while fitting `row_name` on the list
+    `set_name`, each said once; a warning meant for the developer is raised again as it is."""
+    library_warnings = []
+    for caught_warning in caught:
+        if issubclass(caught_warning.category, DEVELOPER_WARNINGS):
+            warnings.warn(caught_warning.message, caught_warning.category, stacklevel=3)
+            continue
+        sentence = library_warning_sentence(row_name, set_name,
+                                            caught_warning.category.__name__)
+        if sentence not in library_warnings:
+            library_warnings.append(sentence)
+    return library_warnings
 
 
 def _unestimated_sentences(row: ModelRow, rows: ModelRows, set_name: str,
@@ -2772,6 +2790,171 @@ def calibration_curve_of(actual: np.ndarray, chance: np.ndarray,
                                         "predicted_share", "actual_share"])
 
 
+# --- A time-to-event Target's models --------------------------------------------------------
+
+# The most Newton steps statsmodels' PHReg takes fitting cox: its own default.
+COX_ITERATIONS = 100
+# The models' scores of a time-to-event Target, and their calibration at each horizon.
+TIME_TO_EVENT_SCORE_COLUMNS = ("row", "model", "predictor_set", "rows", "events", "harrell_c",
+                               "harrell_c_low", "harrell_c_high")
+HORIZON_CALIBRATION_COLUMNS = ("model", "horizon", "predicted", "observed", "lower", "upper")
+
+
+@dataclass(frozen=True, kw_only=True)
+class TimeToEventFit:
+    """One model of a time-to-event Target, fitted on the Training rows: its `name` ("cox
+    (full)"), its `row` and its list's name, `set_name`; `risk`, each table row's risk, higher
+    for an event sooner (the same for every row for the baseline); and `shares`, each table
+    row's predicted share without the event at each of `HORIZON_DAYS`."""
+    name: str
+    row: str
+    set_name: str
+    risk: np.ndarray
+    shares: dict[int, np.ndarray]
+
+
+@dataclass(frozen=True, kw_only=True)
+class TimeToEventScores:
+    """A time-to-event Target's models scored on the Validation rows: `table`, each model's
+    Harrell's C with its interval (TIME_TO_EVENT_SCORE_COLUMNS), and `calibration`, each
+    model's mean predicted share without the event at each horizon against the Kaplan-Meier
+    share observed and its band (HORIZON_CALIBRATION_COLUMNS)."""
+    table: pd.DataFrame
+    calibration: pd.DataFrame
+
+
+def complete_follow_up_of(durations: Durations, columns: Mapping[str, pd.Series],
+                          names: list[str], types: Mapping[str, str]) -> np.ndarray:
+    """For each Unit `durations` kept, whether every number Predictor of `names` has a value
+    in its row: a category's missing value is its own level, so it leaves no row out."""
+    complete = np.ones(len(durations.rows), dtype=bool)
+    for name in names:
+        if types[name] not in CHANCE_TYPES:
+            values = pd.to_numeric(columns[name], errors="coerce").to_numpy(dtype=float)
+            complete &= ~np.isnan(values[durations.rows])
+    return complete
+
+
+def time_to_event_fits_of(durations: Durations, columns: Mapping[str, pd.Series],
+                          predictor_sets: dict[str, list[str]], types: Mapping[str, str],
+                          training: np.ndarray, *, cox: bool = True
+                          ) -> tuple[list[TimeToEventFit], list[str]]:
+    """A time-to-event Target's models on each list of `predictor_sets`, fitted on the
+    Training Units of `durations` (`training`, a mask over the Units it kept), with the
+    warnings for the person their fits gave: the baseline, Kaplan-Meier over every Training
+    Unit, which gives each Unit the same risk and share; and, where `cox`, the Cox
+    proportional hazards model (statsmodels `PHReg`, Breslow's ties) of the list's terms
+    (`_time_to_event_terms_of`), each Unit's risk its terms times the hazard's coefficients
+    and its share at a horizon the Training baseline's share raised to its hazard ratio. A
+    cox fit that fails is left out with a warning, never switched for another model."""
+    training_units = durations.at(training)
+    (curve,) = kaplan_meier_of(training_units)
+    rows = len(next(iter(columns.values())))
+    fits, warned = [], []
+    for set_name, names in predictor_sets.items():
+        fits.append(TimeToEventFit(
+            name=model_name_of("baseline", set_name), row="baseline", set_name=set_name,
+            risk=np.zeros(rows),
+            shares={day: np.full(rows, share) for day, (share, _, _) in
+                    curve.at_horizons.items()}))
+        if cox:
+            terms = _time_to_event_terms_of(columns, names, types, training_units.rows)
+            fit, cox_warnings = _cox_fit_of(training_units, terms, set_name)
+            if fit is not None:
+                fits.append(fit)
+            warned += cox_warnings
+    return fits, warned
+
+
+def _time_to_event_terms_of(columns: Mapping[str, pd.Series], names: list[str],
+                            types: Mapping[str, str], training_rows: np.ndarray) -> np.ndarray:
+    """Each table row's terms of the Predictors `names`: a number as it is, NaN where missing;
+    a category's levels after its first, a missing value its own level and the levels
+    `_kept_codes_of` leaves out on the Training rows `training_rows` pooled into one, as the
+    other models pool them. Each term is centred on its Training mean, so a Unit's risk is
+    read against the mean Training Unit's."""
+    terms = []
+    for name in names:
+        column = columns[name]
+        if types[name] not in CHANCE_TYPES:
+            terms.append(pd.to_numeric(column, errors="coerce").to_numpy(dtype=float))
+            continue
+        levels = column.astype("object").where(column.notna(), MISSING_LEVEL).astype(str)
+        codes, level_names = pd.factorize(levels)
+        counts = np.bincount(codes[training_rows], minlength=len(level_names))
+        kept = [level_names[code] for code in _kept_codes_of(
+            counts, list(level_names), False, np.arange(len(level_names)), keep_missing=False)]
+        levels = levels.where(levels.isin(kept), _pooled_level_name(kept)).to_numpy()
+        terms += [(levels == level).astype(float)
+                  for level in sorted(set(levels[training_rows]))[1:]]
+    rows = len(next(iter(columns.values())))
+    design = np.column_stack(terms) if terms else np.zeros((rows, 0))
+    return design - np.nanmean(design[training_rows], axis=0)
+
+
+def _cox_fit_of(training_units: Durations, design: np.ndarray,
+                set_name: str) -> tuple[TimeToEventFit | None, list[str]]:
+    """cox on the list `set_name`'s terms `design` (one row per table row), fitted on the
+    Training Units `training_units`, with the warnings for the person its fit gave."""
+    name = model_name_of("cox", set_name)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            result = PHReg(training_units.time, design[training_units.rows],
+                           status=training_units.event.astype(float),
+                           entry=training_units.entry if training_units.entry.any() else None
+                           ).fit(maxiter=COX_ITERATIONS)
+        except (np.linalg.LinAlgError, ValueError) as failure:
+            return None, [_failed_fit_sentence(model_row("cox"), set_name, f"{failure}.")]
+    risk = design @ np.asarray(result.params, dtype=float)
+    days, hazard, _ = result.baseline_cumulative_hazard[0]
+    shares = {}
+    for day in HORIZON_DAYS:
+        before = np.searchsorted(days, day, side="right")
+        baseline = hazard[before - 1] if before else 0.0
+        shares[day] = np.exp(-baseline * np.exp(risk))
+    return (TimeToEventFit(name=name, row="cox", set_name=set_name, risk=risk, shares=shares),
+            _library_warnings_of(caught, "cox", set_name))
+
+
+def time_to_event_scores_of(fits: list[TimeToEventFit], scored: Durations, units: np.ndarray,
+                            *, level: float, seed: int) -> TimeToEventScores:
+    """Each of `fits` scored on the Validation Units `scored`: Harrell's C of its risk, with
+    its interval at confidence `level` resampling whole `units` (one a table row), and its
+    calibration at each horizon (`survival.calibration_of`). The baseline orders no pair, so
+    its C is 0.5, a coin's toss, the mark every model should pass."""
+    rows, calibrated = [], []
+    for fit in fits:
+        concordance = concordance_of(scored, fit.risk, units=units, level=level, seed=seed)
+        rows.append((fit.row, fit.name, fit.set_name, len(scored.time), int(scored.event.sum()),
+                     concordance.estimate, *concordance.interval))
+        calibration = calibration_of(scored, fit.shares, level=level)
+        calibration.insert(0, "model", fit.name)
+        calibrated.append(calibration)
+    return TimeToEventScores(
+        table=pd.DataFrame(rows, columns=list(TIME_TO_EVENT_SCORE_COLUMNS)),
+        calibration=pd.concat(calibrated, ignore_index=True)[
+            list(HORIZON_CALIBRATION_COLUMNS)])
+
+
+def fit_cox(rows: ModelRows, set_name: str) -> NoReturn:
+    """cox reads a time-to-event Target's follow-up, which no ModelRows holds: refused."""
+    _refuse_time_to_event_row("cox")
+
+
+def predict_cox(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -> NoReturn:
+    """cox predicts from a time-to-event Target's follow-up, which no ModelRows holds:
+    refused."""
+    _refuse_time_to_event_row(fit.row)
+
+
+def _refuse_time_to_event_row(name: str) -> NoReturn:
+    """Refuse to fit `name` on one column's rows, saying what fits it."""
+    refuse(f"{model_row(name).title} reads a time-to-event Target's follow-up, its start and "
+           "its event, not one column: explore's models step fits it on each list of "
+           "Predictors.")
+
+
 # --- The checks that propose a model ----------------------------------------------------------
 
 
@@ -3185,6 +3368,13 @@ MODEL_CODE: dict[str, ModelCode] = {
         alternative=(
             "check that the Training part holds rows with the Target and "
             "every Predictor present.")),
+    "cox": ModelCode(
+        fit=fit_cox, predict=predict_cox,
+        alternative=(
+            "leave out a Predictor that sorts the Units who had the event from "
+            "those who didn't on its own, or merge its rare levels; the "
+            "Kaplan-Meier curves and the grid's one-term Cox models still read "
+            "each Predictor meanwhile.")),
     "ols": ModelCode(
         fit=fit_ols, predict=predict_ols,
         alternative=(

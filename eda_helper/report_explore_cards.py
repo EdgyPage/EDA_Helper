@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from . import intervals, page, report
-from .artifacts import packet_path_of
+from .artifacts import artifact_id_of, packet_path_of
 from .model_cards import card_id_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Sample, StepInputs
@@ -39,9 +39,16 @@ LINK_SENTENCES = {
 def _cards_html(inputs: StepInputs, links: report.ReportLinks,
                 profile: dict[str, object]) -> str:
     """Each fitted model's Model card, in plain words, then a link to the Statistics guide's
-    entry on permutation importance where a card shows it and the guide page holds it."""
-    cards = _artifacts_from(inputs, MODELS, card_id_of(str(profile["target"])))
+    entry on permutation importance where a card shows it and the guide page holds it. A
+    time-to-event Target's models, scored but given no card yet, say so instead."""
+    target = str(profile["target"])
+    cards = _artifacts_from(inputs, MODELS, card_id_of(target))
     if not cards:
+        scores = links.artifacts.get(artifact_id_of("table:model-scores", target))
+        if profile["time_to_event"] is not None and scores is not None:
+            return ("<p>This Target's models are scored in the Models part above. Model "
+                    "cards for time-to-event models, such as cox, come in a later version "
+                    "of EDA Helper.</p>")
         return "<p>No model was fitted, so there is no Model card.</p>"
     parts = ["<p>Each fitted model's Model card: what it read and how it was fitted, so it can "
              "be checked and rebuilt. Each card's JSON copy in the Data packet holds the same, "

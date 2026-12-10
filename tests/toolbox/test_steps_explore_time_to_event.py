@@ -2,7 +2,9 @@
 its Report, with the grid's rows (Kaplan-Meier by level with the log-rank test for a category
 Predictor, a one-term Cox for a number Predictor, each with the restricted mean difference and
 the hazard ratio), the Report's time-to-event part (curves, medians, shares at horizons and
-the censoring sentence) and the Segments' reading of how long until the event happens.
+the censoring sentence), the Segments' reading of how long until the event happens, and the
+models step's Cox model against the Kaplan-Meier baseline, scored on the Validation part by
+Harrell's C and by its calibration at each horizon.
 
 The churn is planted: north's customers churn at half the others' rate, and each 10 dollars
 more of monthly spend raises the rate by half. Customers who hadn't churned by the data's end
@@ -17,7 +19,8 @@ import pandas as pd
 import pytest
 
 from eda_helper import report
-from eda_helper.records import StepResult
+from eda_helper.artifacts import artifact_id_of
+from eda_helper.records import ArtifactData, StepResult
 from eda_helper.run_file import target_name
 
 from explore_walks import (
@@ -32,6 +35,8 @@ PREDICTORS = ["region", "monthly_spend"]
 REGIONS = ["north", "south", "east", "west"]
 FIRST_SIGNUP = pd.Timestamp("2023-01-01")
 DATA_END = pd.Timestamp("2025-06-30")
+# The horizons, in days, a time-to-event model's calibration is read at by default.
+HORIZONS = [30, 90, 365]
 # The planted daily churn rate: a base, halved in the north, times 1.5 for each 10 dollars of
 # monthly spend above 50.
 BASE_RATE = 1 / 400
@@ -185,3 +190,74 @@ def test_the_segments_part_reads_how_long_until_the_event_in_each_segment(
     for region in REGIONS:
         assert re.search(rf"region = {region}\b[^<]*?\b\d[\d,.]* days|"
                          rf"region = {region}\b[^<]*?hadn't", segments), region
+
+
+# --- The models: cox against Kaplan-Meier overall, scored by Harrell's C ----------------------
+
+
+def _models_artifact(written: Written, prefix: str) -> ArtifactData:
+    """The models step's Artifact `prefix` of the Target."""
+    wanted = artifact_id_of(prefix, NAME)
+    found = {artifact.id: artifact for artifact in written.inputs.earlier["models"].artifacts}
+    assert wanted in found, sorted(found)
+    return found[wanted]
+
+
+def test_the_models_step_fits_the_baseline_and_cox_on_each_list(churned: Written) -> None:
+    scores = _models_artifact(churned, "table:model-scores").data
+    assert set(scores["row"]) == {"baseline", "cox"}
+    assert {"harrell_c", "harrell_c_low", "harrell_c_high"} <= set(scores.columns)
+
+
+def test_cox_beats_the_baseline_on_harrell_s_c_on_the_validation_part(churned: Written) -> None:
+    scores = _models_artifact(churned, "table:model-scores").data
+    baseline = scores[scores["row"] == "baseline"]
+    cox = scores[scores["row"] == "cox"]
+    assert not cox.empty
+    # Kaplan-Meier overall gives every Unit the same risk, so it orders no pair: a coin's toss.
+    assert baseline["harrell_c"].to_numpy() == pytest.approx(0.5)
+    for _, model in cox.iterrows():
+        assert model["harrell_c_low"] < model["harrell_c"] < model["harrell_c_high"]
+        assert model["harrell_c_low"] > baseline["harrell_c_high"].max(), model["model"]
+
+
+def test_the_leaderboard_reads_harrell_s_c_with_cox_first(churned: Written) -> None:
+    board = _models_artifact(churned, "table:leaderboard").data
+    assert {"harrell_c", "harrell_c_low", "harrell_c_high"} <= set(board.columns)
+    assert board["model"].iloc[0].startswith("cox"), list(board["model"])
+    assert board["model"].iloc[-1].startswith("baseline"), list(board["model"])
+    assert {"time to event", "baseline"} <= set(board["family"])
+
+
+def test_each_model_s_calibration_is_read_at_each_horizon(churned: Written) -> None:
+    calibration = _models_artifact(churned, "table:horizon-calibration").data
+    assert {"model", "horizon", "predicted", "observed", "lower", "upper"} <= set(
+        calibration.columns)
+    scored = set(_models_artifact(churned, "table:model-scores").data["model"])
+    assert set(calibration["model"]) == scored
+    for model, rows in calibration.groupby("model"):
+        assert sorted(rows["horizon"]) == HORIZONS, model
+        # Training's predicted share without the event lands near the share Validation saw.
+        for _, row in rows.iterrows():
+            assert row["lower"] - 0.05 <= row["predicted"] <= row["upper"] + 0.05, (
+                model, row["horizon"])
+
+
+def test_the_report_s_models_part_reads_cox_against_kaplan_meier_by_harrell_s_c(
+        churned: Written) -> None:
+    models = _part(churned, "models")
+    assert "explore fits no predictive model" not in models
+    assert "Harrell" in models
+    assert "Kaplan-Meier" in models
+    for entry in ("cox", "concordance", "baseline-model"):
+        assert f'href="#guide-{entry}"' in models, entry
+    for day in HORIZONS:
+        assert f"{day} days" in models, day
+
+
+def test_the_report_s_model_cards_part_points_to_the_scores_and_not_to_no_model(
+        churned: Written) -> None:
+    cards = _part(churned, "cards")
+    assert "No model was fitted" not in cards
+    assert "scored in the Models part above" in cards
+    assert "come in a later version" in cards

@@ -121,13 +121,11 @@ PARTS = (("read", "What explore read"), ("distributions", "Distributions"),
 LATER_PARTS = {"associations": (("time_to_event", "Time to event"),),
                "models": (("text", "Text"), ("locations", "Locations")),
                "cards": (("search", "The search's path"),)}
-# What a time-to-event Target's Models and Leads parts say: no model of it is fitted.
-TIME_TO_EVENT_MODELS = (
-    "<p>explore fits no predictive model of a time-to-event Target: its Predictors are read "
-    "by the log-rank tests and one-term Cox models above, its curves in the time-to-event "
-    "part, and its Segments by how long until the event happens in each.</p>")
-TIME_TO_EVENT_LEADS = ("<p>A Lead is a Segment where every model misses by more than overall, "
-                       "and no model of a time-to-event Target is fitted, so it has none.</p>")
+# What a time-to-event Target's Leads part says: its models give a risk, not a miss.
+TIME_TO_EVENT_LEADS = ("<p>A Lead is a Segment where every model misses by more than overall. "
+                       "A time-to-event Target's models rank how soon each Unit has the event "
+                       "rather than missing by an amount, so the Target has no Leads: "
+                       "its Segments say how long until the event happens in each.</p>")
 # The Report's own CSS, after the shell's and the graphs'.
 EXPLORE_CSS = """\
 .part-index{font-size:14px} .part-index li{display:inline;margin-right:12px}
@@ -280,7 +278,7 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
               "confirmation": _confirmation_html(inputs, links, profile, views,
                                                    confirmation_claims)}
     if profile["time_to_event"] is not None:
-        bodies |= {"models": TIME_TO_EVENT_MODELS, "leads": TIME_TO_EVENT_LEADS}
+        bodies["leads"] = TIME_TO_EVENT_LEADS
     parts = []
     for key, heading in PARTS:
         parts.append((key, heading))

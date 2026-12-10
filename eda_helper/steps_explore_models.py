@@ -18,13 +18,13 @@ import numpy as np
 import pandas as pd
 from statsmodels.tools.sm_exceptions import IterationLimitWarning
 
-from . import bayesian_network, intervals, search, understanding
+from . import bayesian_network, intervals, search, survival, understanding
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .augmentation import (
     RARE_CLASS_SHARE, validation_calibration_of,
 )
 from .cache import read_column_index
-from .clean_dataset import PARTS
+from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset
 from .conformal import (
     MIN_LEVEL_VALIDATION_ROWS, ConformalIntervals, ConformalSets, QuantileEnds,
     calibrate_intervals, calibrate_sets, quantile_ends_of,
@@ -51,7 +51,7 @@ from .run_summary import model_sizes_of
 from .segments import leaderboard_of, leaderboard_slots_of, ranking_measures_of, ranking_rule_of
 from .steps_explore import (
     CONFIRMATION, MODELS_PROFILE, NOT_COMPARED_ROWS, SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS,
-    SEARCH_STAGES, SEED, TRAINING, VALIDATION,
+    SEARCH_STAGES, SEED, TIME_TO_EVENT_TYPE, TRAINING, VALIDATION,
     WITH_INTERACTIONS, _check_suite_names, _columns_at, _every_predictor_in, _interval_of,
     _predictor_sets_of, _profile_of,
     _table_artifact, _targets_of, _whose_of,
@@ -71,11 +71,14 @@ from .steps_explore_model_rows import (
 )
 from .suite_models import (
     CHANCE_TYPES, EXPLANATORY_ROWS, MODEL_PROPOSAL_PREFIX, MODELS, NUMBER_TYPES, QUANTILE_ROWS,
-    FittedModel, ModelFits, ModelRows, ModelScores, complete_rows_sentence,
+    TIME_TO_EVENT, FittedModel, ModelFits, ModelRows, ModelScores, TimeToEventScores,
+    complete_follow_up_of,
+    complete_rows_sentence,
     elastic_net_inference_of, fill_lineage_of, fill_training_rows_of, fills_table_of,
     fit_with_warnings, fitting_rows_of, merged_fits, model_checks_of, model_name_of,
     model_proposals_of, model_row, pooling_lineage_of, prediction_ranking_of, predictions_of,
-    quantile_model_of, ranking_keys_of, validation_scores_of,
+    quantile_model_of, ranking_keys_of, time_to_event_fits_of, time_to_event_scores_of,
+    validation_scores_of,
 )
 from .text import number_text, percent_text
 
@@ -161,7 +164,7 @@ def _chosen_models_of(inputs: StepInputs) -> tuple[dict[str, list[str]] | None, 
     if only == BEST:
         best = best_of_latest_run(inputs.run_file, inputs.study_folder)
         return best.models, best.run
-    types = {target: _profile_of(inputs.earlier, target)["target_type"]
+    types = {target: _library_type_of(_profile_of(inputs.earlier, target)["target_type"])
              for target in _targets_of(inputs)}
     chosen = {target: [] for target in types}
     for name in only:
@@ -176,20 +179,27 @@ def _chosen_models_of(inputs: StepInputs) -> tuple[dict[str, list[str]] | None, 
     return chosen, None
 
 
+def _library_type_of(target_type: str) -> str:
+    """A Target's type as the Model library's rows name it: a time-to-event Target's is
+    `suite_models.TIME_TO_EVENT`."""
+    return TIME_TO_EVENT if target_type == TIME_TO_EVENT_TYPE else target_type
+
+
 def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | None,
                best_from: str | None) -> StepResult:
     """One Target's models, on every Predictor offered and on those its pruning Decisions
     keep, scored on the Validation part, with their checks and Proposals: every default, or,
     where `only` gives the Target's list, only those (`best_from` naming the earlier run
-    "best" read them from). A time-to-event Target has none: its grid reads it."""
+    "best" read them from). A time-to-event Target's are the baseline and cox
+    (`_time_to_event_models_of`)."""
     profile = _profile_of(inputs.earlier, target)
-    if profile["time_to_event"] is not None:
-        return StepResult()
     pruning = [proposal for proposal in inputs.earlier[PRUNING_STEP].proposals
                if proposal.id.startswith(f"prune:{target}:")]
     sets, entries = _predictor_sets_of(inputs, profile, pruning)
-    added = _added_models_of(inputs.run_file, target)
     chosen = None if only is None else only[target]
+    if profile["time_to_event"] is not None:
+        return _time_to_event_models_of(inputs, profile, sets, entries, chosen)
+    added = _added_models_of(inputs.run_file, target)
     settings = inputs.run_file["suite"]["settings"]
     columns = _model_columns_of(inputs.study_folder, profile, sets)
     fill_proposal = _fill_proposal_of(inputs.run_file, profile, sets, columns)
@@ -279,6 +289,107 @@ def _fitted_with_of(profile: dict[str, object], setup: dict[str, object], decide
     return {name: FittedWith(dataset=str(profile["dataset"]), design=design, choices=choices,
                              decision=decisions.get(name), conformal=conformal.get(name))
             for name, choices in setup["search"]["choices"].items()}
+
+
+# --- A time-to-event Target's models ----------------------------------------------------------
+
+HORIZON_CALIBRATION = "table:horizon-calibration"
+
+
+def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
+                             sets: dict[str, list[str]], entries: list[LineageEntry],
+                             chosen: list[str] | None) -> StepResult:
+    """A time-to-event Target's models on each list of Predictors `sets`: Kaplan-Meier over
+    every Training Unit, the baseline, and cox, unless the Run file's `suite.only` (`chosen`)
+    leaves it out, fitted on the Training Units and scored on the Validation Units by
+    Harrell's C and by their calibration at each horizon, with the leaderboard reading C.
+    One row per Unit is followed, its first, where the profile names a Unit key, and only
+    the Units with every number Predictor present, so every model reads the same Units."""
+    target = str(profile["target"])
+    level = intervals.confidence_of(inputs.run_file)
+    unit = profile["unit_key"]
+    names = list(dict.fromkeys(
+        [*profile["time_to_event"].values(), *sets["full"], *([unit] if unit else [])]))
+    part = open_clean_dataset(inputs.study_folder / profile["dataset"], [PART_COLUMN])
+    labels = np.asarray(part[PART_COLUMN].astype(str))
+    positions = np.flatnonzero(np.isin(labels, [TRAINING, VALIDATION]))
+    columns = _columns_at(inputs.study_folder, profile, names, positions)
+    durations = survival.durations_of(pd.DataFrame(columns), profile["time_to_event"],
+                                      unit=unit)
+    durations = durations.at(complete_follow_up_of(durations, columns, sets["full"],
+                                                   profile["types"]))
+    training = labels[positions][durations.rows] == TRAINING
+    fits, warned = time_to_event_fits_of(durations, columns, sets, profile["types"], training,
+                                         cox=chosen is None or "cox" in chosen)
+    units = (np.asarray(columns[unit]) if unit else np.arange(len(positions)))
+    scores = time_to_event_scores_of(fits, durations.at(~training), units, level=level,
+                                     seed=SEED)
+    result = StepResult(lineage_entries=entries, sizes={
+        "baseline_fits": len(sets), "cox_fits": sum(fit.row == "cox" for fit in fits)})
+    result.artifacts.extend(_time_to_event_artifacts_of(
+        target, scores, sets, level, int(training.sum()), int((~training).sum())))
+    if warned:
+        result.artifacts.append(_table_artifact(
+            artifact_id_of("table:model-warnings", target),
+            f"Warnings from fitting {target}'s models", pd.DataFrame({"warning": warned}),
+            "Each fit refused or warned about, with what to do instead."))
+    return result
+
+
+def _time_to_event_artifacts_of(target: str, scores: TimeToEventScores,
+                                sets: dict[str, list[str]], level: float, trained: int,
+                                validation: int) -> list[ArtifactData]:
+    """A time-to-event Target's scores, leaderboard and horizon calibration tables, from its
+    models' `scores` on the `validation` Units after fitting on the `trained` Units."""
+    fitting = (f"Each model fitted on the {number_text(trained)} Training Units and "
+               f"scored on the {number_text(validation)} Validation Units with every number "
+               f"Predictor present, with {intervals.level_text(level)} intervals resampling "
+               f"whole Units ({number_text(intervals.resamples_of(level))} resamples, seed "
+               f"{SEED}).")
+    return [
+        ArtifactData(
+            id=artifact_id_of("table:model-scores", target), kind="table",
+            title=f"Each model of {target}, scored on the Validation part by Harrell's C",
+            caption=(f"{fitting} Harrell's C is the share of pairs of Units whose order of "
+                     "events the model's risk gets right: 0.5 is a coin's toss, which the "
+                     f"baseline scores by design. {_pruned_sentence_of(sets)}"),
+            n=validation, data=scores.table),
+        ArtifactData(
+            id=artifact_id_of("table:leaderboard", target), kind="table",
+            title=f"The leaderboard of {target}: every model, best first",
+            caption=("Every model compared on the Validation part, best first by the "
+                     "largest Harrell's C, each with its interval and its family. "
+                     "tied_with_winner marks a model whose interval overlaps the winner's; "
+                     "family_best, the best of each family."),
+            n=validation, data=_time_to_event_leaderboard_of(scores.table)),
+        ArtifactData(
+            id=artifact_id_of(HORIZON_CALIBRATION, target), kind="table",
+            title=f"Each model of {target}: its predicted share without the event at each "
+                  "horizon, against the Validation Units'",
+            caption=(f"At each horizon, in days, each model's mean predicted share of the "
+                     "Validation Units without the event by then, against the share the "
+                     "Kaplan-Meier curve of those Units observed, with its "
+                     f"{intervals.level_text(level)} band. {fitting}"),
+            n=validation, data=scores.calibration)]
+
+
+def _time_to_event_leaderboard_of(table: pd.DataFrame) -> pd.DataFrame:
+    """Every model of a time-to-event Target's scores `table`, best first by the largest
+    Harrell's C (a tie goes to the model first in `table`, an undefined C last), each at its
+    `slot` from 1, with its family, `tied_with_winner` where its interval overlaps the
+    winner's (never the winner's own row) and `family_best`, the best of each family."""
+    order = np.argsort(-table["harrell_c"].fillna(-np.inf).to_numpy(), kind="stable")
+    board = table.iloc[order].reset_index(drop=True)
+    board = pd.DataFrame({
+        "slot": np.arange(1, len(board) + 1), "model": board["model"],
+        "family": [model_row(row).family for row in board["row"]],
+        "harrell_c": board["harrell_c"], "harrell_c_low": board["harrell_c_low"],
+        "harrell_c_high": board["harrell_c_high"]})
+    low, high = board["harrell_c_low"], board["harrell_c_high"]
+    board["tied_with_winner"] = ((low <= high.iloc[0]) & (high >= low.iloc[0])
+                                 & (board["slot"] > 1))
+    board["family_best"] = ~board["family"].duplicated()
+    return board
 
 
 def _model_setup_artifact(rows: ModelRows, setup: dict[str, object]) -> ArtifactData:

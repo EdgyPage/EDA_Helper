@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import pandas as pd
 
-from . import interactions, page, report, search
+from . import interactions, intervals, page, report, search
 from .artifacts import artifact_id_of
 from .cache import Histogram
 from .charts_distributions import Chart, histogram_chart_of, in_units_of
@@ -45,11 +45,12 @@ from .steps_explore_interactions import (
 )
 from .steps_explore_model_rows import WEIGHTS_SENTENCE
 from .steps_explore_models import (
-    COST_CURVE, COST_CURVE_GRAPH, COST_DECISION, FILL_WARNING, LEARNING_CURVE_DATA,
+    COST_CURVE, COST_CURVE_GRAPH, COST_DECISION, FILL_WARNING, HORIZON_CALIBRATION,
+    LEARNING_CURVE_DATA,
     MODEL_CURVE_DATA, SCORE_DETAIL_IDS, _pooled_levels_id, _cost_units_of,
 )
 from .suite_models import BAYESIAN_NETWORK_ROW, model_row
-from .text import number_text
+from .text import number_text, percent_text
 from .winner_checks import WarningFacts, warnings_of
 from .wording import count_of, joined_as_list, level_words
 
@@ -78,8 +79,11 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     """The models: the Predictors each list reads, the rows read, each model's misses on the
     Validation part against the baseline (drawn, full and pruned), the scores, each model's
     confusion matrix or error distribution, the levels pooled, the fills with their
-    Proposal, the checks with their Proposals, the warnings, and each fit's details."""
+    Proposal, the checks with their Proposals, the warnings, and each fit's details; for a
+    time-to-event Target, `_time_to_event_models_html`."""
     target = str(profile["target"])
+    if profile["time_to_event"] is not None:
+        return _time_to_event_models_html(inputs, links, target)
     scores = links.artifacts.get(artifact_id_of("table:model-scores", target))
     fitted = [] if scores is None else [str(row) for row in scores.data["row"].unique()]
     changed = _changed_settings_of(inputs.run_file, fitted)
@@ -119,6 +123,69 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
                                 yes_no=profile["target_type"] == "boolean")
     shown += _learning_curves_html(inputs, links, target)
     return "\n".join(shown)
+
+
+# --- A time-to-event Target's models ----------------------------------------------------------
+
+# The Statistics guide's entries a time-to-event Target's models part links.
+TIME_TO_EVENT_ENTRIES = ("cox", "concordance", "baseline-model", "kaplan-meier",
+                         "unit-resampled-interval")
+TIME_TO_EVENT_OPENING = (
+    "explore fits the Cox proportional hazards model on each list of Predictors, on the "
+    "Training part, beside the baseline: one Kaplan-Meier curve over every Training Unit, "
+    "which gives each Unit the same risk. Each is scored on the Validation part by Harrell's "
+    "C, the share of pairs of Units whose order of events the model's risk gets right: 0.5 is "
+    "a coin's toss, which the baseline scores by design, and 1 orders every pair.")
+
+
+def _time_to_event_models_html(inputs: StepInputs, links: report.ReportLinks,
+                               target: str) -> str:
+    """A time-to-event Target's models: what they are and how Harrell's C scores them, the
+    scores, the leaderboard with the winner read against the baseline, the winner's
+    calibration at each horizon in words and every model's in a table, and any warnings."""
+    level = intervals.confidence_of(inputs.run_file)
+    scores, board, calibration = (
+        links.artifacts[artifact_id_of(prefix, target)]
+        for prefix in ("table:model-scores", "table:leaderboard", HORIZON_CALIBRATION))
+    winner = board.data.iloc[0]
+    horizons = _horizons_sentence(calibration.data, winner["model"], level)
+    shown = [f"<p>{page.escaped_text(TIME_TO_EVENT_OPENING)} "
+             f"{_guide_links(TIME_TO_EVENT_ENTRIES, links)}</p>",
+             _table_html(scores),
+             f"<p>{page.escaped_text(_harrell_c_sentence(winner, level))}</p>",
+             _table_html(board),
+             f"<p>{page.escaped_text(horizons)}</p>",
+             _table_html(calibration)]
+    warned = links.artifacts.get(artifact_id_of("table:model-warnings", target))
+    if warned is not None:
+        shown.append(_table_html(warned))
+    return "\n".join(shown)
+
+
+def _harrell_c_sentence(winner: pd.Series, level: float) -> str:
+    """The leaderboard's winner, by Harrell's C, read against the baseline's 0.5."""
+    c = (f"Harrell's C of {number_text(winner['harrell_c'])} "
+         f"({intervals.level_text(level)} interval {number_text(winner['harrell_c_low'])} to "
+         f"{number_text(winner['harrell_c_high'])})")
+    if winner["harrell_c_low"] > 0.5:
+        return (f"{winner['model']} orders the Validation Units' events best, at a {c}, above "
+                "the baseline's 0.5: its Predictors order which Units have the event sooner "
+                "better than chance.")
+    return (f"The best model, {winner['model']}, scores a {c}, an interval that reaches the "
+            "baseline's 0.5, so its Predictors don't show which Units have the event sooner.")
+
+
+def _horizons_sentence(calibration: pd.DataFrame, model: str, level: float) -> str:
+    """The calibration of `model` at each horizon, in words: its predicted share of the
+    Validation Units without the event by then against the share they showed."""
+    said = [f"at {number_text(row['horizon'])} days, {percent_text(row['predicted'])} "
+            f"predicted against {percent_text(row['observed'])} observed "
+            f"({intervals.level_text(level)} band {percent_text(row['lower'])} to "
+            f"{percent_text(row['upper'])})"
+            for row in calibration[calibration["model"] == model].to_dict("records")]
+    return (f"How many of the Validation Units {model} predicts are still without the event, "
+            f"against the Kaplan-Meier share they showed: {'; '.join(said)}. A prediction "
+            "inside the band is as near as these Units can show.")
 
 
 def _cost_decision_html(inputs: StepInputs, links: report.ReportLinks, step: str,
