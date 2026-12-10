@@ -105,14 +105,15 @@ from .column_types import MANY_LEVELS, NEARLY_UNIQUE_SHARE, UNIT_KEY_PREFIX, is_
 from .graph import read_causal_graph
 from .graphical_models import BLANKET_RESAMPLE_SEED, MarkovBlanket, markov_blanket_of
 from .group_features import ROLLING_WINDOW_DAYS
-from .intervals import confidence_of, level_text, resamples_of
+from .intervals import confidence_of, detectable_difference_of, level_text, normal_reach_of
+from .intervals import resamples_of
 from .leakage import (POSSIBLE_CHILD, TOO_GOOD, Finding, after_outcome_findings,
                       child_of_target_findings, one_column_findings, possible_child_findings)
 from .lineage import GOING_AHEAD, raw_columns_of, read_lineage
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
 from .records import StepResult
-from .wording import count_of, joined_as_list
+from .wording import DETECTABLE_POWER, count_of, joined_as_list
 from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
 from .costs import model_cost_of, settings_to_lower
@@ -122,7 +123,7 @@ from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
                           earlier_rates, estimate_text, gathered_sizes, operations_text,
                           projected_work_of, sizes_of, step_operations_of)
-from .segments import leaderboard_slots_of
+from .segments import FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of
 from .split import unit_codes_for
 from .steps_prepare import DUPLICATES_ID, SPLIT_PROPOSAL_ID, WAS_MISSING_SHARE, _is_going_ahead
 from .suite_models import (CHANCE_TYPES, EXPLANATORY_ROWS, MODELS, MOST_LEVELS, TARGET_TYPES,
@@ -151,10 +152,8 @@ SEARCH_OFF = "off"
 MODELS_STAGE = "models"
 # The finished runs of the same Workflow the time estimate reads: the last to start.
 EARLIER_RUNS = 3
-# The floors a group meets, in the Validation part where models are ranked, to get models of
-# its own.
-FLOOR_ROWS = 100
-FLOOR_UNITS = 5
+# The part where a group meets the Segment floors (`segments.FLOOR_ROWS` and `FLOOR_UNITS`)
+# to get models of its own: the Validation part, where models are ranked.
 FLOOR_PART = "validation"
 # The part the leakage audit fits on, beside FLOOR_PART, where it scores.
 TRAINING_PART = "training"
@@ -174,6 +173,14 @@ GROUPS_NAMED = 5
 # The Decisions that would let the run go ahead with the plan as it is.
 # The plan table's counts, empty in a plan from the Run file alone.
 COUNTS = tuple(RUN_PLAN_RULES["counts"])
+# The plan table's detectable differences of a Target's section, in its units: the shift in
+# its mean from a fixed value its rows would find 80% of the time, over every Validation row
+# and on the fewest any Grouping column's group holds, read from Training's spread with each
+# row counted as independent; empty for any other section, or a Target whose mean isn't
+# measured.
+DETECTABLE_COLUMNS = ("detectable_difference", "smallest_segment_detectable_difference")
+# The Target types whose spread the detectable difference is read from: numbers and yes/no.
+SPREAD_TYPES = (*MEASURE_TYPES, "boolean")
 # What each kind of section makes, by Workflow; a Workflow plans no other kind of section.
 MAKES: dict[str, dict[str, str]] = RUN_PLAN_RULES["makes"]
 PERIOD_FITS_CAPTION = (" The per-group fit counts apply to Grouping columns. A Period row "
@@ -294,17 +301,18 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
     if workflow in LEAKAGE_REFUSAL_WORKFLOWS:
         leakage_refusals = _leakage_refusals(inputs.run_file, inputs.study_folder, roles,
                                              datasets)
-    # The runner hands the plan only the Run file's sections it reads, never suite (a change
-    # to suite.only or suite.settings reruns from the models step, not from here): the plan
-    # warns of each fit's memory, and names the earlier run's models, where it is given the
-    # whole Run file.
+    # The runner hands the plan only the Run file's sections it reads, never suite.only or
+    # suite.settings (a change to either reruns from the models step, not from here): the plan
+    # warns of each fit's memory, names the earlier run's models, and says how many models
+    # are fitted with interactions, where it is given the whole Run file.
     memory_warnings = []
     if workflow in SUITE_WORKFLOWS and "suite" in inputs.run_file:
         memory_warnings = memory_warnings_of(
             inputs.run_file, sizes | _model_sizes_of(roles, datasets),
             target_types=_target_types_of(roles, datasets))
     result = _counted_plan(roles, datasets, workflow, estimate,
-                           leakage_refusals, memory_warnings)
+                           leakage_refusals, memory_warnings,
+                           level=confidence_of(inputs.run_file))
     if workflow == "explore":
         _add_feature_plan(result, inputs, roles, datasets)
     suite = inputs.run_file.get("suite", {})
@@ -315,6 +323,7 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
         plan = result.proposals[0]
         result.proposals[0] = dataclasses.replace(
             plan, evidence=f"{plan.evidence} {_best_sentence(best)}")
+    _add_interaction_models_sentence(result, suite, workflow)
     if workflow in LEAVE_OUT_WORKFLOWS:
         add_result(result, _explore_leakage(roles, datasets, confidence_of(inputs.run_file)))
     return result
@@ -769,16 +778,17 @@ def add_result(result: StepResult, other: StepResult) -> None:
 
 def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
                   estimate: ArtifactData, leakage_refusals: list[str],
-                  memory_warnings: list[str]) -> StepResult:
+                  memory_warnings: list[str], *, level: float) -> StepResult:
     """The plan once Clean datasets are named: each section counted in each dataset that holds
-    its columns, each Grouping column's groups, the time estimate `estimate`, and every
-    check, the leakage audit's refusals `leakage_refusals` and the fits' `memory_warnings`
-    among them."""
+    its columns, with each Target's detectable differences at confidence `level`, each
+    Grouping column's groups, the time estimate `estimate`, and every check, the leakage
+    audit's refusals `leakage_refusals` and the fits' `memory_warnings` among them."""
     rows = []
     for dataset in datasets:
         for section in _sections_of(roles, workflow, dataset):
             if _holds_section(dataset, section):
-                rows.append(_counted_section_row(section, dataset, roles, workflow))
+                rows.append(_counted_section_row(section, dataset, roles, workflow) | (
+                    _detectable_of(section, dataset, roles, level)))
     refusals, warnings = _counted_checks(roles, datasets, workflow)
     refusals += leakage_refusals
     warnings += memory_warnings
@@ -796,7 +806,7 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
                 f"from {names} "
                 f"({count_of(total_rows, 'row')}): {plan.id} lists each one, the Artifacts it "
                 f"makes and its counts.{_added_target_sentence(workflow)} "
-                f"{_units_sentence(datasets)} "
+                f"{_units_sentence(datasets)}{_detectable_sentence(rows, level)} "
                 f"{_estimate_sentence(estimate.data)}"
                 f"{_checks_sentence(refusals, warnings, 'Every check')}")
     proposal = Proposal(id=PROPOSAL_ID, step=STEP, columns=_role_columns(roles),
@@ -1297,6 +1307,59 @@ def _counted_section_row(section: _Section, dataset: _Dataset, roles: _Roles,
     return row
 
 
+def _detectable_of(section: _Section, dataset: _Dataset, roles: _Roles,
+                   level: float) -> dict[str, float | None]:
+    """A Target section's `DETECTABLE_COLUMNS`: the difference in the Target's mean that a
+    two-sided test at confidence `level` finds 80% of the time on its Validation rows, where
+    models are ranked and Segments read, and on the fewest Validation rows any group of the
+    run's Grouping columns holds, its smallest Segment. Each is read from the Target's
+    standard deviation in Training, so the plan never looks at the rows it will judge. None
+    for any other section, a Target that isn't a number or a yes/no, or no rows to read."""
+    empty = dict.fromkeys(DETECTABLE_COLUMNS)
+    target = section.target
+    if _section_kind(section) != "target" or dataset.types[target] not in SPREAD_TYPES:
+        return empty
+    values = numbers_of(dataset.columns[target])
+    present = ~np.isnan(values)
+    training = values[present & dataset.in_training]
+    if training.size < 2:
+        return empty
+    spread = float(np.std(training, ddof=1))
+    validation = present & dataset.in_validation
+    every_row = int(validation.sum())
+    fewest = every_row
+    for column in roles.grouping_columns:
+        if column in dataset.columns:
+            codes = _codes_of(dataset.columns[column])[0]
+            counted = np.bincount(codes[validation & (codes >= 0)])
+            if (counted > 0).any():
+                fewest = min(fewest, int(counted[counted > 0].min()))
+
+    def detectable(rows: int) -> float | None:
+        if rows == 0:
+            return None
+        return detectable_difference_of(normal_reach_of(level) * spread / np.sqrt(rows),
+                                        level=level)
+
+    return dict(zip(DETECTABLE_COLUMNS, (detectable(every_row), detectable(fewest)),
+                    strict=True))
+
+
+def _detectable_sentence(rows: list[dict[str, object]], level: float) -> str:
+    """What the plan says of each Target's detectable differences at confidence `level`,
+    after a space, or "" where none was read."""
+    every, segment = DETECTABLE_COLUMNS
+    sentences = [f" {row['target']}'s detectable difference, from Training's spread with "
+                 f"each row counted as independent: a two-sided test at "
+                 f"{level_text(level)} confidence on its Validation rows would find a shift "
+                 f"of {number_text(row[every])} in its mean from a fixed value "
+                 f"{percent_text(DETECTABLE_POWER)} of the time, and on the rows of the "
+                 f"smallest group of any Grouping column one of {number_text(row[segment])}; "
+                 "a smaller one could be missed."
+                 for row in rows if row.get(every) is not None]
+    return "".join(sentences)
+
+
 def _model_fits(workflow: str, is_target_section: bool,
                 groups_meeting_floors: int | None) -> int | None:
     """How many times each model is fitted for a section other than a periods Target's (which
@@ -1479,9 +1542,10 @@ def _plan_artifact(rows: list[dict[str, object]], n: int, caption: str) -> Artif
     """The plan's table: one row per section, with what it makes and its counts, whole
     numbers or empty."""
     columns = ["section", "target", "grouping_column", "period_column", "clean_dataset",
-               "makes", *COUNTS]
+               "makes", *COUNTS, *DETECTABLE_COLUMNS]
     data = pd.DataFrame(rows, columns=columns)
     data[list(COUNTS)] = data[list(COUNTS)].astype("Int64")
+    data[list(DETECTABLE_COLUMNS)] = data[list(DETECTABLE_COLUMNS)].astype(float)
     return ArtifactData(id=PLAN_ARTIFACT_ID, kind="table", title="The Run plan",
                         caption=caption, n=n, data=data)
 
@@ -2075,6 +2139,21 @@ def _best_sentence(best: BestOfEarlierRun) -> str:
             f"the top slots of each leaderboard of the latest finished explore run in the "
             f"Study, {best.run}, with the baseline every model is measured against: "
             f"{'; '.join(each)}.")
+
+
+def _add_interaction_models_sentence(result: StepResult, suite: dict[str, object],
+                                     workflow: str) -> None:
+    """Say in an explore plan's Proposal how many models the run fits with the accepted
+    interactions, where the plan is given `suite.interaction_models`."""
+    if workflow != "explore" or "interaction_models" not in suite:
+        return
+    plan = result.proposals[0]
+    result.proposals[0] = dataclasses.replace(
+        plan, evidence=f"{plan.evidence} suite.interaction_models is "
+                       f"{number_text(suite['interaction_models'])}, so the run fits the "
+                       "accepted interactions only for that many compared models, those "
+                       "scoring best on Validation without them, or for every one where "
+                       "fewer are compared.")
 
 
 # Plain sentences

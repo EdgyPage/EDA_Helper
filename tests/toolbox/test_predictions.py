@@ -36,9 +36,18 @@ from eda_helper.read import raw_chunks
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
 from scaling import ROWS, check_peak_flat, check_time_scales
-from test_steps_explore import (_opened_run, decide_warned, edit_run_file, fewer_resamples,
-                                go_to_the_end, narrowed_run_file, new_explore_run,
-                                printed_by, read_content, stub_report_in_place)
+from explore_walks import (
+    opened_run,
+    decide_warned,
+    edit_run_file,
+    fewer_resamples,
+    go_to_the_end,
+    narrowed_run_file,
+    new_explore_run,
+    printed_by,
+    read_content,
+    stub_report_in_place,
+)
 
 TARGETS = {
     "order_value": ["site", "channel", "items", "distance_km_log"],
@@ -96,12 +105,12 @@ def saved(tmp_path_factory: pytest.TempPathFactory) -> FinishedRun:
     small_orders().to_csv(folder / "raw" / "orders.csv", index=False)
     (folder / "cleaning" / "orders-1.py").write_text(CLEAN_SCRIPT, encoding="utf-8")
     printed_by(lambda: study.new_run("prepare", "first-look"))
-    run = _opened_run(folder, "first-look")
+    run = opened_run(folder, "first-look")
     edit_run_file(run._folder, _prepare_orders)
     go_to_the_end(run, _decide_orders)
     run = new_explore_run(folder, TARGETS, slug=SLUG)
     edit_run_file(run._folder, _explore_orders)
-    run = _opened_run(folder, SLUG)
+    run = opened_run(folder, SLUG)
     with stub_report_in_place([]), fewer_resamples():
         go_to_the_end(run, decide_warned)
     return FinishedRun(study_folder=folder, run_folder=run._folder)
@@ -145,7 +154,7 @@ def copied(saved: FinishedRun, tmp_path: Path) -> FinishedRun:
 
 def opened(saved: FinishedRun) -> Run:
     """The finished run, opened quietly."""
-    return _opened_run(saved.study_folder, SLUG)
+    return opened_run(saved.study_folder, SLUG)
 
 
 def model_of(saved: FinishedRun, target: str, model: str, predictors: str = "full"

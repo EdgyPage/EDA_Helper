@@ -119,12 +119,14 @@ from .cache import exact_quantiles, histogram_of, stated_sample
 from .clean_dataset import PART_COLUMN, PARTS
 from .column_types import MANY_LEVELS
 from .intervals import (estimates_with_unit_intervals_of, level_text, normal_reach_of,
-                        significance_level_of, unit_codes_of, weighted_quantiles_of)
+                        percentile_interval_of, significance_level_of, unit_codes_of,
+                        weighted_quantiles_of)
 from .missing_data import (MISSING_LEVEL, MISSING_LEVEL_FILL, Fill, fill_lineage_sentence,
                            fitted_fill)
 from .records import LineageEntry, Proposal, Sample
 from .refusals import Refused, refuse
-from .run_file import ALWAYS_RUN, MODEL_DATA, OUT, SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting
+from .run_file import (ALWAYS_RUN, LATER_KEYS, MODEL_DATA, OUT, SAMPLE_ROWS_SETTING, SETTINGS,
+                       ModelSetting)
 from .segments import error_statistics_of, ranking_measures_of, ranking_values_of
 from .streamed_fits import StreamedFit, glm_fit, independent_generated_terms, ols_fit
 from .suite_transforms import PowerLambda, residual_box_cox_lambda, smeared_means
@@ -184,6 +186,8 @@ QUANTILE_SAMPLE_ROWS = 50_000
 DEVELOPER_WARNINGS = (DeprecationWarning, FutureWarning)
 # The Target types a model of chances reads: yes/no, categories and ordered categories.
 CHANCE_TYPES = ("boolean", *CLASS_TYPES)
+# The confidence level of scores made with no level named: the Objective's default.
+DEFAULT_LEVEL = LATER_KEYS["section_keys"]["objective"]["confidence"]
 # The always-run explanatory model of each Target type, which the bend check sets gradient
 # boosting against.
 EXPLANATORY_ROWS = {"numeric": "ols", "integer": "poisson", "boolean": "logit",
@@ -351,7 +355,8 @@ class ModelScores:
     each such model's confusion matrix (`confusion_matrix_of`), by model; for a number Target,
     `error_percentiles` and `error_bins` hold each model's error distribution
     (`error_distribution_of`), empty for a Target of classes. When requested,
-    `ranking_draws` holds each model's two ranking keys per Unit resample."""
+    `ranking_draws` holds each model's two ranking keys per Unit resample. `level` is the
+    confidence level every interval of the scores is at, the rows'."""
 
     part: str
     table: pd.DataFrame
@@ -362,6 +367,7 @@ class ModelScores:
     error_percentiles: pd.DataFrame
     error_bins: pd.DataFrame
     ranking_draws: dict[str, np.ndarray] = field(default_factory=dict)
+    level: float = DEFAULT_LEVEL
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -490,6 +496,46 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
                      left_out_column=left_out, weights=row_weights, generated=generated,
                      settings={model: dict(values) for model, values in settings.items()
                                if model != SAMPLE_ROWS_SETTING.name})
+
+
+def fitting_rows_of(rows: ModelRows, training: np.ndarray, *,
+                    synthetic: Mapping[str, np.ndarray] | None = None,
+                    target: np.ndarray | None = None) -> ModelRows:
+    """`rows` as a fit reads them: its Training rows are only the complete ones at
+    the positions `training`, plus any added rows. Every other row keeps its part, so the fit's
+    predictions read `rows` as they are.
+
+    The added rows are `synthetic`, each Predictor's values by name, with `target`, their
+    Target's numbers in the same order (as `values` holds them). A Predictor `synthetic`
+    doesn't give is missing in the added rows, so only a fit on the Predictors it gives
+    reads them. The added rows are Training rows to the fit alone: every n, test and
+    interval reads `rows`, which never holds them."""
+    part = np.where(rows.part == TRAINING, -1, rows.part).astype(np.int8)
+    part[training] = TRAINING
+    fitted = replace(rows, part=part)
+    if synthetic is not None and target is not None and len(target):
+        added = len(target)
+        units = None
+        if rows.units is not None:
+            units = np.concatenate([rows.units, rows.units.max() + 1 + np.arange(added)])
+        predictors = {}
+        for name, values in rows.predictors.items():
+            extra = synthetic.get(name)
+            if extra is None:
+                extra = np.full(added, np.nan if values.dtype.kind == "f" else 0)
+            predictors[name] = np.concatenate([values, extra.astype(values.dtype)])
+        weights = None if rows.weights is None else np.concatenate([rows.weights,
+                                                                    np.ones(added)])
+        fitted = replace(fitted, values=np.concatenate([rows.values, target]),
+                         predictors=predictors, units=units, weights=weights,
+                         part=np.concatenate([part, np.full(added, TRAINING, dtype=np.int8)]),
+                         filled=np.concatenate([rows.filled, np.zeros(added, dtype=bool)]))
+    count = int((fitted.part == TRAINING).sum())
+    # The stated sample's cap, where it held fewer than every complete Training row.
+    cap = rows.sample.size if rows.sample.size < rows.sample.population else count
+    sample = stated_sample(count, min(count, cap), rows.seed)
+    return replace(fitted, sample=sample,
+                   quantile_sample=_quantile_sample_of(sample, rows.target_type))
 
 
 def settings_of(rows: ModelRows, model: str) -> dict[str, int | float | str]:
@@ -862,7 +908,7 @@ def fitted_models_of(rows: ModelRows, added: list[str] | None = None,
                 table = quantile_coefficients.get(model_name_of(row.name, set_name))
                 # No table: the earlier fit failed, and its call gave the warning.
                 if table is not None:
-                    fits.append(_quantile_model_of(row.name, rows, set_name, table))
+                    fits.append(quantile_model_of(row.name, rows, set_name, table))
                 continue
             fit, warnings_of_fit = fit_with_warnings(row, rows, set_name)
             if fit is not None:
@@ -1104,11 +1150,43 @@ def fit_ordered_logit(rows: ModelRows, set_name: str) -> FittedModel:
     design, terms, selected, aliased = _independent_sample_design(
         rows, predictors, positions, constant=False)
     exog = design if design.shape[1] else None
-    results = OrderedModel(target, exog, distr="logit").fit(
+    results = _OrderedLogit(target, exog, distr="logit").fit(
         method="bfgs", disp=False, maxiter=MOST_ITERATIONS)
     fit = _sampled_model("ordered_logit", rows, set_name, results,
                          _statsmodels_table(results, terms, rows.level))
     return replace(fit, selected_terms=selected, aliased_terms=aliased)
+
+
+class _OrderedLogit(OrderedModel):
+    """statsmodels' ordered Logit, with its likelihood's own gradient, which the optimizer
+    reads at each step in place of statsmodels' numerical one (the likelihood worked out twice
+    per parameter), and its logistic distribution worked out by SciPy's `expit` directly,
+    without `stats.logistic`'s checks on every call. The optimum agrees with statsmodels' to
+    its tolerance (the user, 2026-12-09: a 4th significant digit may move); the standard errors
+    still come from statsmodels' numerical Hessian at that optimum."""
+
+    def cdf(self, x: np.ndarray) -> np.ndarray:
+        """The logistic distribution's cumulative chance at `x`, 0 at -inf and 1 at inf."""
+        return special.expit(x)
+
+    def score(self, params: np.ndarray) -> np.ndarray:
+        """The gradient of the log-likelihood: each row's chance is the distribution between
+        its level's two thresholds less its linear prediction, the first threshold a
+        parameter and each later one the last plus the exponential of its parameter."""
+        low, upp = self._bounds(params)
+        chance = self.prob(low, upp) + 1e-20
+        upper, lower = self.pdf(upp) / chance, self.pdf(low) / chance
+        levels = self.k_levels
+        # How each threshold, -inf first and inf last, moves with each threshold parameter.
+        moves = np.zeros((levels + 1, levels - 1))
+        moves[1:levels, 0] = 1.0
+        for parameter, step in enumerate(np.exp(params[-(levels - 1):][1:]), start=1):
+            moves[parameter + 1:levels, parameter] = step
+        thresholds = (np.bincount(self.endog + 1, upper, levels + 1)
+                      - np.bincount(self.endog, lower, levels + 1)) @ moves
+        if self.k_vars == 0:
+            return thresholds
+        return np.concatenate((-(upper - lower) @ self.exog, thresholds))
 
 
 def predict_ordered_logit(fit: FittedModel, rows: ModelRows,
@@ -1160,15 +1238,23 @@ def fit_quantile_p90(rows: ModelRows, set_name: str) -> FittedModel:
 
 
 def _quantile_model(row: str, quantile: float, rows: ModelRows, set_name: str) -> FittedModel:
-    """Quantile regression of a number Target at `quantile`, on the stated sample."""
+    """Quantile regression of a number Target at `quantile`, on the stated sample. A generated
+    term that repeats the others is left out of the fit, with a coefficient of 0: on a design
+    short of full rank the solver's steps wander and can reach its iteration limit."""
     predictors = rows.predictor_sets[set_name]
     positions = _sample_positions_of(rows, rows.quantile_sample)
-    results = QuantReg(rows.values[positions], _design_of(rows, predictors, positions)).fit(
-        q=quantile)
-    coefficients = _statsmodels_table(results, _terms_of(rows, predictors), rows.level)
+    design, kept_terms, _, aliased = _independent_sample_design(
+        rows, predictors, positions, constant=True)
+    results = QuantReg(rows.values[positions], design).fit(q=quantile)
+    coefficients = _statsmodels_table(results, kept_terms, rows.level)
+    if aliased:
+        coefficients = (coefficients.set_index("term").reindex(_terms_of(rows, predictors))
+                        .reset_index().fillna({"class": "", "coefficient": 0.0})
+                        [coefficients.columns])
     # The model keeps only its coefficients table; the fit's results, which hold the sample's
     # rows of every Predictor, are let go, since a prediction reads only the coefficients.
-    return _quantile_model_of(row, rows, set_name, coefficients)
+    return replace(quantile_model_of(row, rows, set_name, coefficients),
+                   aliased_terms=aliased)
 
 
 def _quantile_sample_of(sample: Sample, target_type: str) -> Sample:
@@ -1178,7 +1264,7 @@ def _quantile_sample_of(sample: Sample, target_type: str) -> Sample:
     return stated_sample(sample.population, QUANTILE_SAMPLE_ROWS, sample.seed)
 
 
-def _quantile_model_of(row: str, rows: ModelRows, set_name: str,
+def quantile_model_of(row: str, rows: ModelRows, set_name: str,
                        coefficients: pd.DataFrame) -> FittedModel:
     """A quantile regression as the coefficients table its fit made, one row per term in the
     design's order (`_terms_of`). `_quantile_model` builds it so after fitting; the Segments
@@ -1680,14 +1766,16 @@ def _huber_fit(target: np.ndarray, design: np.ndarray) -> _HuberFit:
     iteratively reweighted least squares, step for step as statsmodels' RLM with HuberT and
     its defaults: from OLS, the scale is the misses' median absolute size over 0.6745, each
     row weighted by Huber's weight of its miss over the scale; it stops when the sum of
-    Huber's ρ changes by no more than 1e-8, or after MOST_ITERATIONS fits."""
+    Huber's ρ changes by no more than 1e-8, or after MOST_ITERATIONS fits. A scale of 0, a
+    fit that misses over half the rows by nothing, stops it as it stops RLM: no miss can be
+    measured against that scale, so the standard errors are missing."""
     norm = HuberT()
     coefficients = np.linalg.lstsq(design, target, rcond=None)[0]
     residuals = target - design @ coefficients
     scale = float(mad(residuals, center=0))
     deviance = _huber_deviance_of(norm, residuals, np.ones(len(target)), design.shape[1])
     iterations = 1
-    while True:
+    while scale > 0:
         root = np.sqrt(norm.weights(residuals / scale))
         coefficients = np.linalg.lstsq(design * root[:, None], target * root, rcond=None)[0]
         residuals = target - design @ coefficients
@@ -1697,9 +1785,10 @@ def _huber_fit(target: np.ndarray, design: np.ndarray) -> _HuberFit:
         iterations += 1
         if abs(deviance - before) <= HUBER_TOLERANCE or iterations >= MOST_ITERATIONS:
             break
+    errors = (_huber_standard_errors(norm, residuals / scale, scale, design) if scale > 0
+              else np.full(design.shape[1], np.nan))
     return _HuberFit(coefficients=coefficients, scale=scale, iterations=iterations,
-                     standard_errors=_huber_standard_errors(norm, residuals / scale, scale,
-                                                            design))
+                     standard_errors=errors)
 
 
 def _huber_deviance_of(norm: HuberT, residuals: np.ndarray, weights: np.ndarray,
@@ -2144,6 +2233,30 @@ def confirmation_scores_of(fits: list[FittedModel], chosen: list[str], rows: Mod
     return _scores_of(scored, rows, CONFIRMATION, seed, keep_ranking_draws=keep_ranking_draws)
 
 
+def search_gain_of(scores: ModelScores, winner: str, plain: str,
+                   target_type: str) -> tuple[float, tuple[float, float]]:
+    """How much better the search's `winner` scores than the `plain` fit on the part
+    `scores` were scored on, by the leading ranking measure, larger better (the plain fit's
+    median error less the winner's; the winner's AUC less the plain fit's), with its interval
+    at the scores' level. Both models were scored together on the same Unit resamples, with
+    their ranking keys kept (`keep_ranking_draws`), so the interval is of each resample's
+    paired difference, narrower than the two intervals side by side. A Target of several
+    classes has no single leading measure on the leaderboards, so it has no gain here."""
+    if target_type not in (*NUMBER_TYPES, "boolean"):
+        refuse(f"The search's gain is measured for a number or yes/no Target, and "
+               f"{target_type} is neither.")
+    yes_no = target_type == "boolean"
+    leading = ranking_measures_of(yes_no)[0]
+    table = scores.table.set_index("model")
+    if yes_no:
+        gain = table.at[winner, leading] - table.at[plain, leading]
+    else:
+        gain = table.at[plain, leading] - table.at[winner, leading]
+    # A ranking key is smaller-better, so the plain fit's less the winner's is the gain.
+    paired = scores.ranking_draws[plain][:, 0] - scores.ranking_draws[winner][:, 0]
+    return float(gain), percentile_interval_of(paired, scores.level)
+
+
 def _baseline_in(fits: list[FittedModel]) -> FittedModel:
     """The baseline among `fits`, refused when there is none to measure skill against."""
     for fit in fits:
@@ -2205,7 +2318,7 @@ def _scores_of(fits: list[FittedModel], rows: ModelRows, part: int, seed: int, *
                        predictions=predictions, calibration=calibration, confusion=confusion,
                        error_percentiles=pd.DataFrame(percentiles,
                                                       columns=ERROR_PERCENTILE_COLUMNS),
-                       error_bins=error_bins, ranking_draws=ranking_draws)
+                       error_bins=error_bins, ranking_draws=ranking_draws, level=rows.level)
 
 
 def ranking_keys_of(measured: dict[str, np.ndarray], target_type: str) -> np.ndarray:

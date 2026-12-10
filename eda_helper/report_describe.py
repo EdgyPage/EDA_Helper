@@ -6,8 +6,8 @@ them:
 
 - **Each column's distribution**: the columns, each linking its Lineage; each measure's
   quantiles and the family of distributions that fits it best by AIC, with every fit's table;
-  each category's most common levels (`table:quantiles`, `table:fits-<column>`,
-  `table:levels`).
+  each category's most common levels, and its levels drawn as a Pareto, the first
+  `CHARTS_DRAWN` categories' (`table:quantiles`, `table:fits-<column>`, `table:levels`).
 - **Missing values**: each column's count, and the columns missing together
   (`table:missing-by-column`, `table:missing-patterns`).
 - **The strongest pairs of columns**: the pairs ranked by effect size, each an exploratory
@@ -20,13 +20,17 @@ them:
 - **Gaussian graphical model**: an undirected drawing of adjusted associations among
   number columns fitted on Training.
 - **Groups of rows alike**: each group's rows and its medians against the other rows'
-  (`table:row-groups`).
+  (`table:row-groups`); then the top terms of each free-text column by each Grouping column's
+  levels, found on Training and read again on Confirmation (`table:top-terms-<text>-by-
+  <grouping>`).
 - **Unusual rows**: the highest-scoring 1% of eligible Training rows and how they differ.
 - **Drift**: Predictor distributions across parts and years, and how well a model can
   distinguish the parts.
 - **Each measure week by week**: each weekly control chart, the first `CHARTS_DRAWN` drawn
   from their tables, with a sentence for each week outside its limits; with no date, a
-  sentence saying so.
+  sentence saying so. Beside a measure's chart, its capability against the spec limits the
+  Run file states, where it states them: the share outside spec first, then the indices, and
+  its graph (`table:capability-<column>`).
 - **Questions worth asking**: each strong pair as a declared hypothesis about a suggested
   Target, and each cluster of columns that overlap as a suggested Target, each as JSON a person
   copies into a new explore run's Run file. Nothing runs from them on their own.
@@ -42,6 +46,7 @@ from __future__ import annotations
 import dataclasses
 import json
 
+import numpy as np
 import pandas as pd
 
 from . import page, report
@@ -49,6 +54,7 @@ from .artifacts import artifact_id_of, artifact_of
 from .charts_distributions import CSS as DISTRIBUTION_CSS
 from .charts_findings import BEYOND_THE_LIMITS, control_chart, undirected_graph_chart
 from .charts_findings import CSS as FINDINGS_CSS
+from .charts_quality import capability_chart, pareto_chart
 from .graphical_models import VISIBLE_PARTIAL_CORRELATION
 from .intervals import level_text
 from .lineage import read_lineage
@@ -63,12 +69,16 @@ from .report_explore_shared import (
 from .run_summary import DRIFT_READ_ID
 from .steps_describe import (
     ASSOCIATIONS_ID,
+    CAPABILITY_ID,
+    CAPABILITY_READ_ID,
     CONFIRMATION_ID,
     GGM_FIT_ID,
     GGM_ID,
     PAIR_KEYS,
     PROFILE,
+    TOP_TERMS_ID,
     VIF_ID,
+    _capability_reading_of,
     _strongest_rows,
 )
 from .text import number_text
@@ -91,6 +101,8 @@ DISTRIBUTION_ENTRIES = ("why-no-mean-for-skewed-data", "skew-and-qq-correlation"
                         "anderson-darling")
 COLLINEARITY_ENTRIES = ("vif", "gvif", "condition-indices")
 ROW_GROUP_ENTRIES = ("segment-clusters",)
+CAPABILITY_ENTRIES = ("process-capability",)
+TOP_TERMS_ENTRIES = ("top-terms",)
 # The tables each part shows, by id.
 QUANTILES_ID = "table:quantiles"
 LEVELS_ID = "table:levels"
@@ -100,10 +112,14 @@ CONDITION_ID = "table:condition-indices"
 CLUSTERS_ID = "table:collinear-clusters"
 ROW_GROUPS_ID = "table:row-groups"
 CHART_PREFIX = "table:control-chart-"
-# The id each weekly chart's graph is given, before its measure's name.
+# The id each weekly chart's graph is given, before its measure's name; and each category's
+# Pareto and each capability graph, before its column's.
 GRAPH_PREFIX = "graph:control-chart"
+PARETO_PREFIX = "graph:pareto"
+CAPABILITY_GRAPH_PREFIX = "graph:capability"
 # The steps whose results the parts read.
 WEEKLY_STEP = "weekly_charts"
+ROW_GROUPS_STEP = "row_groups"
 # The weekly_charts step's size that counts the weeks its date holds.
 WEEKS_SIZE = "W"
 # The suffix the strongest pairs' Confirmation measures take beside their Training ones.
@@ -124,7 +140,7 @@ def describe_report(inputs: StepInputs) -> report.ReportPage:
                 (*PAIRS, _pairs_html(inputs, links)),
                 (*CLUSTERS, _clusters_html(links)),
                 (*ADJUSTED_GRAPH, _adjusted_graph_html(links)),
-                (*ROW_GROUPS, _row_groups_html(links)),
+                (*ROW_GROUPS, _row_groups_html(inputs, links)),
                 (*UNUSUAL_ROWS, unusual_rows_html(links)),
                 (*DRIFT, drift_html(links)),
                 (*WEEKLY, _weekly_html(inputs, links)),
@@ -200,7 +216,33 @@ def _distributions_html(inputs: StepInputs, links: report.ReportLinks) -> str:
         shown.append(f"<p>{sentence}</p>")
         shown.append(_evidence([LEVELS_ID], links))
         shown.append(_table_html(dataclasses.replace(levels, data=levels_shown)))
+        shown += _paretos_html(levels, links)
     return "\n".join(shown)
+
+
+def _paretos_html(levels: ArtifactData, links: report.ReportLinks) -> list[str]:
+    """Each category's levels drawn as a Pareto from the levels table `levels`, the first
+    `CHARTS_DRAWN` categories', with a sentence for the rest where there are more."""
+    data = levels.data
+    columns = data["column"].astype(str).unique().tolist()
+    shown = ["<p>Each category's levels drawn as a Pareto: the most common level first, and "
+             "the line the cumulative share of the rows, to show which few levels hold most of "
+             "them.</p>"]
+    if len(columns) > CHARTS_DRAWN:
+        shown.append(f"<p>Of the {count_of(len(columns), 'category')}, the first "
+                     f"{number_text(CHARTS_DRAWN)} are drawn as a Pareto; the levels table's "
+                     "Data packet file holds every level of each.</p>")
+    for column in columns[:CHARTS_DRAWN]:
+        own = data[data["column"].astype(str) == column]
+        rows = own["rows"].to_numpy(dtype=np.int64)
+        # The Pareto counts its rows from each row's level, -1 for a Training row with none.
+        codes = np.concatenate([np.repeat(np.arange(len(rows), dtype=np.int32), rows),
+                                np.full(max(levels.n - int(rows.sum()), 0), -1, np.int32)])
+        chart = pareto_chart(codes, own["level"].astype(str).tolist(), column,
+                             artifact_id_of(PARETO_PREFIX, column),
+                             drawn_for=report.drawn_from(links, LEVELS_ID))
+        shown.append(_figure_drawn_from(chart, levels, links))
+    return shown
 
 
 def _levels_shown(levels: ArtifactData) -> pd.DataFrame:
@@ -320,7 +362,13 @@ def _columns_text(columns: list[str]) -> str:
 # --- Groups of rows alike ---------------------------------------------------------------------
 
 
-def _row_groups_html(links: report.ReportLinks) -> str:
+def _row_groups_html(inputs: StepInputs, links: report.ReportLinks) -> str:
+    """Each group of rows alike, with its rows, then its medians against the other rows';
+    then the top terms of each free-text column by each Grouping column's levels."""
+    return "\n".join([_groups_alike_html(links), *_top_terms_html(inputs, links)])
+
+
+def _groups_alike_html(links: report.ReportLinks) -> str:
     """Each group of rows alike, with its rows, then its medians against the other rows'."""
     shown = [f"<p>Groups of Training rows alike in their measures, each told by its median of "
              "each measure against the other rows'. A group describes the rows; it is never "
@@ -338,6 +386,23 @@ def _row_groups_html(links: report.ReportLinks) -> str:
               "each measure beside the other rows'.</p>",
               _evidence([ROW_GROUPS_ID], links), _table_html(groups)]
     return "\n".join(shown)
+
+
+def _top_terms_html(inputs: StepInputs, links: report.ReportLinks) -> list[str]:
+    """The top terms of each free-text column by each Grouping column's levels, each table
+    with its caption; nothing where the run found none to read."""
+    tables = _artifacts_from(inputs, ROW_GROUPS_STEP, TOP_TERMS_ID)
+    if not tables:
+        return []
+    shown = ["<p>The words of each free-text column that set the rows of one level of a "
+             "Grouping column apart from the rest, found on the Training rows and read again "
+             "on the Confirmation rows. Each describes the rows; none is a significance test. "
+             f"{_available_guide_links(TOP_TERMS_ENTRIES, links)}</p>"]
+    for table in tables:
+        # A table with no word shows its caption, which says so, in place of an empty table.
+        shown += [_evidence([table.id], links), _table_html(table) if len(table.data)
+                  else f"<p>{page.escaped_text(table.caption)}</p>"]
+    return shown
 
 
 # --- Adjusted associations, unusual rows and drift --------------------------------------------
@@ -416,21 +481,23 @@ def _weekly_html(inputs: StepInputs, links: report.ReportLinks) -> str:
     sentence for each week beyond its limits; a sentence saying why there is none where there
     is none."""
     tables = _artifacts_from(inputs, WEEKLY_STEP, CHART_PREFIX)
+    requests = {str(artifact.data["column"]): artifact.data
+                for artifact in _artifacts_from(inputs, WEEKLY_STEP, f"{CAPABILITY_READ_ID}-")}
+    charted = [table.title.removesuffix(" week by week") for table in tables]
+    shown = []
     if not tables:
         why = ("no column the Run file's period_columns names is a date of the Clean "
                "dataset, so nothing is charted week by week")
         if inputs.earlier[WEEKLY_STEP].sizes.get(WEEKS_SIZE, 0):
             why = ("no measure or yes/no column holds values in 2 or more weeks of its date, "
                    "so none is charted week by week")
-        return f"<p>There is no weekly chart: {why}.</p>"
-    shown = []
+        shown.append(f"<p>There is no weekly chart: {why}.</p>")
     if len(tables) > CHARTS_DRAWN:
         shown.append(f"<p>Of the {count_of(len(tables), 'weekly chart')}, the first "
                      f"{number_text(CHARTS_DRAWN)} are drawn. Each of the others is told by "
                      "its weeks beyond the limits, and its Citation chip opens its table's "
                      "Data packet file, which holds every week.</p>")
-    for drawn_so_far, table in enumerate(tables):
-        name = table.title.removesuffix(" week by week")
+    for drawn_so_far, (table, name) in enumerate(zip(tables, charted, strict=True)):
         chart = _control_chart_of(_with_weeks_beyond_the_limits(table))
         shown.append(f"<p>{page.escaped_text(table.caption)} "
                      f"{_guide_links(CONTROL_CHART_ENTRIES, links)}</p>")
@@ -441,7 +508,29 @@ def _weekly_html(inputs: StepInputs, links: report.ReportLinks) -> str:
             shown.append(_figure_drawn_from(drawn, table, links))
         shown.append(_evidence([table.id], links))
         shown.append(_unusual_weeks_html(chart, name))
+        if name in requests:
+            shown.append(_capability_html(requests[name], inputs, links))
+    shown += [_capability_html(request, inputs, links)
+              for column, request in requests.items() if column not in charted]
     return "\n".join(shown)
+
+
+def _capability_html(request: dict[str, object], inputs: StepInputs,
+                     links: report.ReportLinks) -> str:
+    """A measure's capability against its spec limits, as the capability request `request`
+    (a `CAPABILITY_READ_ID` Artifact's data) asked for it: its wording, the share outside
+    spec first, its graph, drawn from the values the step read, and its table."""
+    column = str(request["column"])
+    table = artifact_of(inputs.earlier[WEEKLY_STEP], artifact_id_of(CAPABILITY_ID, column))
+    values, reading = _capability_reading_of(
+        inputs.study_folder / _clean_dataset_of(links), request, links.level)
+    chart = capability_chart(values, reading, column,
+                             artifact_id_of(CAPABILITY_GRAPH_PREFIX, column),
+                             drawn_for=report.drawn_from(links, table.id))
+    guide = _available_guide_links(CAPABILITY_ENTRIES, links)
+    return "\n".join([f"<p>{guide}</p>" if guide else "",
+                       _figure_drawn_from(chart, table, links), _evidence([table.id], links),
+                       _table_html(table)])
 
 
 def _with_weeks_beyond_the_limits(table: ArtifactData) -> ArtifactData:

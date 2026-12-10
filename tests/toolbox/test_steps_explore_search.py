@@ -1,0 +1,325 @@
+"""explore's guided search: the plain fit beside the search's candidates, on small Studies of
+their own.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from eda_helper import search
+from eda_helper import (steps_explore_confirmation, steps_explore_models,
+                        steps_explore_segments, suite_models)
+from eda_helper.artifacts import artifact_id_of, artifact_of
+from eda_helper.records import (
+    StepInputs,
+    StepResult,
+)
+
+import scaling
+from explore_walks import fewer_resamples
+from test_steps_explore import (_rote_feature_inputs, _rote_feature_rows, interaction_study,
+                                SEARCH_GAIN)
+
+
+# --- The guided search: the plain fit beside the search's candidates --------------------------
+
+
+# How many fits the search's allowance buys in the scaling tests, and twice that.
+SEARCH_FITS = (8, 16)
+
+
+# The small budget the search's tests spend where they don't read the budget: 6 fits a model.
+SMALL_BUDGET = "2 minutes"
+
+
+def searched(inputs: StepInputs, setting: str = "default") -> StepResult:
+    """The models step of `inputs` at the Run file's `suite.search` `setting`, within
+    SMALL_BUDGET."""
+    inputs.run_file["suite"].update(search=setting, budget=SMALL_BUDGET)
+    with fewer_resamples():
+        return steps_explore_models.models(inputs)
+
+
+def board_in(result: StepResult, target: str = "value") -> pd.DataFrame:
+    """The models step's leaderboard of `target`: every candidate ranked."""
+    return artifact_of(result, artifact_id_of("table:leaderboard", target)).data
+
+
+def plain_rows(board: pd.DataFrame) -> pd.Series:
+    """Which of a leaderboard's rows are the plain fit's."""
+    return board["plain_fit"].astype(bool)
+
+
+def through_confirmation(inputs: StepInputs) -> dict[str, StepResult]:
+    """The models, Segments and Confirmation steps of `inputs`, run one after another, with the
+    default search within SMALL_BUDGET."""
+    inputs.run_file["suite"].update(search="default", budget=SMALL_BUDGET)
+    with fewer_resamples():
+        inputs.earlier["models"] = steps_explore_models.models(inputs)
+        inputs.earlier["segments_and_leads"] = steps_explore_segments.segments_and_leads(inputs)
+        inputs.earlier["confirmation"] = steps_explore_confirmation.confirmation(inputs)
+    return inputs.earlier
+
+
+def test_the_search_off_ranks_only_the_plain_fit(tmp_path: Path) -> None:
+    board = board_in(searched(interaction_study(tmp_path), "off"))
+    assert plain_rows(board).all()
+
+
+def test_the_default_search_ranks_its_candidates_beside_the_plain_fit_with_their_choices(
+        tmp_path: Path) -> None:
+    (tmp_path / "off").mkdir()
+    (tmp_path / "default").mkdir()
+    off = board_in(searched(interaction_study(tmp_path / "off"), "off"))
+    board = board_in(searched(interaction_study(tmp_path / "default")))
+    plain = board[plain_rows(board)]
+    assert sorted(plain["model"]) == sorted(off["model"]), "the plain fit, always beside"
+    found = board[~plain_rows(board)]
+    assert len(found), "the search's candidates, every one in the Data packet table"
+    assert board["model"].is_unique
+    assert board["slot"].tolist() == list(range(1, len(board) + 1))
+    for stage, options in search.stage_options_of("numeric").items():
+        assert set(found[stage].astype(str)) <= set(options), stage
+
+
+def test_a_planted_variant_that_helps_wins_the_search_and_is_confirmed(tmp_path: Path) -> None:
+    # The site slopes differ, so the screened interaction helps the straight-line stand-in;
+    # the plain fit, with no interaction accepted, misses it.
+    earlier = through_confirmation(interaction_study(tmp_path))
+    board = board_in(earlier["models"])
+    winner = board.iloc[0]
+    assert not winner["plain_fit"], "a searched variant wins on the Validation part"
+    assert str(winner["interactions"]) != "0", "the planted slope by site, found"
+    gain = artifact_of(earlier["confirmation"],
+                       artifact_id_of(SEARCH_GAIN, "value")).data.iloc[0]
+    assert gain["winner"] == winner["model"], "the winner stays the one chosen on Validation"
+    assert gain["plain_fit"] == board.loc[plain_rows(board), "model"].iloc[0]
+    assert gain["gain_low"] > 0, "confirmed: the gain's interval leaves out 0"
+
+
+def test_confirmation_scores_the_winner_each_family_s_best_and_the_plain_fit_once(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    original = steps_explore_confirmation.confirmation_scores_of
+
+    def counted(fits: list[suite_models.FittedModel], chosen: list[str],
+                rows: suite_models.ModelRows, seed: int, **options: object
+                ) -> suite_models.ModelScores:
+        calls.append(list(chosen))
+        return original(fits, chosen, rows, seed, **options)
+
+    monkeypatch.setattr(steps_explore_confirmation, "confirmation_scores_of", counted)
+    inputs = interaction_study(tmp_path)
+    inputs.run_file["suite"]["only"] = ["ols", "gradient_boosting"]
+    earlier = through_confirmation(inputs)
+    board = board_in(earlier["models"])
+    top = board[board["slot"] <= inputs.run_file["suite"]["leaderboard"]]
+    winner = top.iloc[0]
+    others = top[top["family"] != winner["family"]].drop_duplicates("family")
+    plain = board.loc[plain_rows(board), "model"].iloc[0]
+    expected = list(dict.fromkeys([winner["model"], *others["model"], plain]))
+    checked = board.loc[board["checked_on_confirmation"].astype(bool), "model"].tolist()
+    assert sorted(checked) == sorted(expected)
+    assert len(calls) == 1, "one opening, one set of Unit resamples for every candidate"
+    assert set(expected) <= set(calls[0])
+
+
+def test_a_pinned_model_skips_every_stage(tmp_path: Path) -> None:
+    inputs = interaction_study(tmp_path)
+    inputs.run_file["suite"]["pin"] = {"ols": {"interactions": 0}}
+    board = board_in(searched(inputs))
+    pinned = board[~plain_rows(board)]
+    assert len(pinned), "the pinned model, fitted at its pinned choices"
+    assert set(pinned["interactions"].astype(str)) == {"0"}
+
+
+def rare_class_inputs(folder: Path) -> StepInputs:
+    """A yes/no Target whose yes is under 10% of each part, rising with `staff`."""
+    table = _rote_feature_rows(320, 0)
+    rng = np.random.default_rng(91)
+    staff = rng.normal(size=len(table))
+    table["staff"] = staff
+    table["value"] = np.where(staff + rng.normal(scale=0.5, size=len(table)) > 1.6, "true",
+                              "false")
+    return _rote_feature_inputs(folder, table, ["staff", "site"], split_date=None,
+                                kinds={"value": "boolean"})
+
+
+def test_a_smote_run_counts_real_rows_only_in_every_n(tmp_path: Path) -> None:
+    inputs = rare_class_inputs(tmp_path)
+    inputs.run_file["suite"]["add"] = ["smote"]
+    inputs.run_file["suite"]["pin"] = {"logit": {"weights": "smote"}}
+    result = searched(inputs)
+    board = board_in(result)
+    assert "smote" in set(board["class_balance"].astype(str)), "a fit on synthetic rows"
+    item_id = artifact_id_of("table:model-rows", "value")
+    (rows,) = [item.data for item in result.artifacts if item.id == item_id]
+    assert rows.set_index("part").at["training", "complete"] == 320, "real Training rows"
+    real_part = 320
+    assert all(item.n <= real_part for item in result.artifacts if item.n is not None)
+    assert all(claim.n <= real_part for claim in result.claims if claim.n is not None)
+    assert all(entry.n <= real_part for entry in result.ledger_entries if entry.n is not None)
+
+
+def search_with_fits_at(inputs: StepInputs, fits: int) -> Callable[[], object]:
+    """The models step of `inputs` with an allowance of `fits` fits: a first run's budget,
+    read as fits in proportion to the default's."""
+    content = json.loads(json.dumps(inputs.run_file))
+    minutes = search.DEFAULT_BUDGET_MINUTES * fits / search.FIRST_RUN_FITS
+    content["suite"]["budget"] = f"{minutes:g} minutes"
+    content["suite"]["search"] = "default"
+    changed = dataclasses.replace(inputs, run_file=content)
+    return lambda: steps_explore_models.models(changed)
+
+
+def search_scale_inputs(folder: Path) -> StepInputs:
+    """A number Target of `scaling.ROWS[0]` rows, read by explore, with two models to search."""
+    inputs = _rote_feature_inputs(folder, _rote_feature_rows(scaling.ROWS[0] // 3, 0),
+                                  ["amount", "site"], split_date=None)
+    inputs.run_file["suite"]["only"] = ["ols", "gradient_boosting"]
+    return inputs
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_the_search_at_most_2_5_times_as_long_doubling_its_candidates(tmp_path: Path) -> None:
+    inputs = search_scale_inputs(tmp_path)
+    with fewer_resamples():
+        scaling.check_time_scales(lambda fits: search_with_fits_at(inputs, fits), SEARCH_FITS)
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_the_search_holds_memory_flat_as_its_candidates_double(tmp_path: Path) -> None:
+    inputs = search_scale_inputs(tmp_path)
+    with fewer_resamples():
+        scaling.check_peak_flat(lambda fits: search_with_fits_at(inputs, fits), SEARCH_FITS)
+
+
+# --- The search's path: what was tried, and why the winner won -------------------------------
+
+
+# The path's Artifacts, one of each per Target searched (`artifact_id_of(prefix, target)`):
+# - STAGES_TABLE: one row per stage, option and stand-in model, its `stage`, `option`,
+#   `stand_in`, Validation `validation_score` (a loss) with its interval `validation_low` to
+#   `validation_high`, and `chosen`, true on the option that stand-in chose there;
+# - RUNGS_TABLE: one row per model and halving round, its `model`, `rung` (1 to 3), how many of
+#   its candidates `entered` the round and how many `went_on` to the next;
+# - PATH_TABLE: the best Validation score so far, `best_validation_score`, at each count of
+#   fits spent, `fits_spent`;
+# - SEARCH_PROFILE: `candidates`, how many candidates the search tried, and `past_budget`,
+#   the warning that the search went past its budget, or None within it.
+STAGES_TABLE = "table:search-stages"
+RUNGS_TABLE = "table:search-rungs"
+PATH_TABLE = "table:search-path"
+SEARCH_PROFILE = "profile:search"
+
+
+@dataclasses.dataclass
+class Recorded:
+    """What the search's own functions returned during one models step: each stage result
+    `search.run_search` gave, and each candidate `run_halving` gave."""
+
+    stages: list[object] = dataclasses.field(default_factory=list)
+    halved: list[object] = dataclasses.field(default_factory=list)
+
+
+def recorded_search(monkeypatch: pytest.MonkeyPatch) -> Recorded:
+    """Record what `search.run_search` and the models step's `run_halving` return."""
+    recorded = Recorded()
+    run_search = search.run_search
+    run_halving = steps_explore_models.run_halving
+
+    def searched_and_kept(*args: object, **options: object) -> object:
+        stages, candidates = run_search(*args, **options)
+        recorded.stages += stages
+        return stages, candidates
+
+    def halved_and_kept(*args: object, **options: object) -> object:
+        candidates = run_halving(*args, **options)
+        recorded.halved += candidates
+        return candidates
+
+    monkeypatch.setattr(search, "run_search", searched_and_kept)
+    monkeypatch.setattr(steps_explore_models, "run_halving", halved_and_kept)
+    return recorded
+
+
+def path_item(result: StepResult, prefix: str, target: str = "value") -> object:
+    """The path's Artifact `prefix` of `target` in the models step's `result`."""
+    return artifact_of(result, artifact_id_of(prefix, target)).data
+
+
+def test_the_path_holds_each_stage_s_trials_with_intervals_and_each_stand_in_s_choice(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(interaction_study(tmp_path))
+    table = path_item(result, STAGES_TABLE)
+    assert recorded.stages, "the search ran its stages"
+    expected = sorted((stage.stage, trial.option, trial.stand_in)
+                      for stage in recorded.stages for trial in stage.trials)
+    assert sorted(zip(table["stage"], table["option"].astype(str), table["stand_in"])) == (
+        expected), "every option tried, by each stand-in"
+    assert (table["validation_low"] <= table["validation_score"]).all()
+    assert (table["validation_score"] <= table["validation_high"]).all()
+    chosen = table[table["chosen"].astype(bool)]
+    assert sorted(zip(chosen["stage"], chosen["stand_in"], chosen["option"].astype(str))) == (
+        sorted((stage.stage, stand_in, option) for stage in recorded.stages
+               for stand_in, option in stage.choices.items())), "each stand-in's choice"
+
+
+def test_the_path_counts_the_candidates_entering_each_rung_and_going_on(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(interaction_study(tmp_path))
+    rungs = path_item(result, RUNGS_TABLE)
+    assert recorded.halved, "the halving ran"
+    for model in {candidate.model for candidate in recorded.halved}:
+        reached = [candidate.rung for candidate in recorded.halved if candidate.model == model]
+        own = rungs[rungs["model"] == model].sort_values("rung")
+        assert len(own), model
+        for row in own.itertuples():
+            assert row.entered == sum(rung >= row.rung for rung in reached), (model, row.rung)
+            assert row.went_on == sum(rung > row.rung for rung in reached), (model, row.rung)
+    assert path_item(result, SEARCH_PROFILE)["candidates"] == len(recorded.halved), (
+        "the candidates tried, every one the halving scored")
+
+
+def test_the_path_s_best_score_so_far_only_improves_as_the_fits_are_spent(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(interaction_study(tmp_path))
+    path = path_item(result, PATH_TABLE)
+    fits = path["fits_spent"].tolist()
+    best = path["best_validation_score"].to_numpy(dtype=float)
+    assert len(fits) >= 2
+    assert fits[0] >= 1 and all(later > earlier for earlier, later in zip(fits, fits[1:]))
+    assert fits[-1] >= len(recorded.halved), "every candidate's fit, spent"
+    assert (np.diff(best) <= 0).all(), "a loss: the best so far never rises"
+    found = min(candidate.validation_score for candidate in recorded.halved)
+    assert best[-1] <= found + 1e-9, "the best found at the end"
+
+
+def test_a_search_past_its_budget_carries_the_warning_into_its_path(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    budget_warning = search.past_budget_warning
+    hours = 10 * search.SECONDS_IN_A_MINUTE * search.MINUTES_IN_AN_HOUR
+    monkeypatch.setattr(search, "past_budget_warning",
+                        lambda minutes, seconds: budget_warning(minutes, seconds + hours))
+    with pytest.warns(UserWarning, match="past its budget"):
+        result = searched(interaction_study(tmp_path))
+    warned = path_item(result, SEARCH_PROFILE)["past_budget"]
+    assert warned is not None and warned.startswith("The search took 6"), warned
+    assert "past its budget of 2 minutes" in warned
+
+
+def test_a_search_within_its_budget_carries_no_warning(tmp_path: Path) -> None:
+    result = searched(interaction_study(tmp_path))
+    assert path_item(result, SEARCH_PROFILE)["past_budget"] is None

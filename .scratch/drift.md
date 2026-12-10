@@ -43,6 +43,14 @@ any item is open.
 - [x] D27 | 2605e3f | copilot | `copilot/02-writing-a-run-file.md` R8 and R10 direct all `combinations` to Prepare. The Run file now accepts `slope by level`, `deviation from group` and `combined` and warns that Prepare skips them and Explore takes them. Distinguish the Prepare combinations from the Training combinations in both rules. - closed by dbd4baf
 - [x] D28 | 36be8c4 | standing-docs | `docs/main-readme.md` line 601 promises how long the run should take. Where the Run plan names projected work, its time estimate covers counted operations only, and a zero total has no time estimate. State those limits here and in `CONTEXT.md`'s Run plan entry. - closed by dbd4baf
 - [x] D29 | 9278e99 | copilot | `copilot/05-reading-a-report.md` lines 30 and 119–124 teach the old tested Summary format. A tested claim now uses `interval` in place of `CI`, ends its parenthesis with n and the p-values that apply, and links to the Test ledger row. Update the section description and the tested-claim example to follow that wording and quote the Report's p-values where relevant. - closed by dbd4baf
+- [x] D30 | 51b9031 | standing-docs | `docs/agents/standards.md` line 161 names `steps_explore._chosen_models_of`; the split moved it to `steps_explore_models._chosen_models_of`. Change the module name. - fixed by 9141c18
+- [x] D31 | 8d8026d | glossary | "process capability" (Cpk/Pp, `capability.capability_of`, `docs/guide/process-capability.md`) and "detectable difference" (2a5a3e7: `intervals`, `wording`, `docs/guide/detectable-difference.md`) are new domain words that `CONTEXT.md` has no entry for. Define both, or settle which ticket writes them (the 0.4 map reserves `CONTEXT.md` to ticket 02). - closed by 9141c18 (No-drift)
+- [x] D32 (8b3dbb1) | fa24d60 | statistics-guide | `docs/guide/stl.md` lines 17-19 say the forecast Workflow fits STL on every series covering 2 years and leaves it out only under 2 years. `forecasting.forecast_of` now also leaves STL out where the Training weeks hold under 2 years (`decomposed = training >= SEASONAL_YEARS * SEASON_WEEKS`, with its own note), though the series covers them. State that STL needs 2 years of Training weeks, as the new note does.
+- [x] D33 | 93650de | copilot | `copilot/09-graphs-and-notes.md`: its Graph menu table (lines 28-40) stops at `model_curve` and omits the five kinds 25 added (`pareto`, `main_effects`, `interaction`, `effects_pareto`, `half_normal`, with `pareto`'s optional `x` and the experiment kinds' `group`, required for `interaction`); R1 says every kind is in the table, R3 says `group` is only for `"weekly_line"`, and the `needs_group` refusal has no repair rule. Add the rows, widen R3, add an R for the refusal. Fixed in 2247ee6.
+- [x] D34 (45ea005) | ae155dd | change-notes | `CHANGES.md` (Unreleased, the Explore models line) says nothing of the new prediction intervals and sets: Explore's Confirmation now reports how often each model's interval or set held the outcome, overall and by Segment, with warnings. Add a plain-words line.
+- [x] D35 (b06214b) | 22ccfc2 | docstring | `eda_helper/steps_explore.py` lines 79-88, the docstring's "The suite's names" list of what `suite.add` takes, omits `capability:<column>:<LSL>:<USL>[:<target>]`, which explore's distributions step now reads (`steps_explore_control_charts._capabilities_asked`); add it, with its Target-or-Predictor number column and its weekly or Pp/Ppk reading.
+- [x] D36 (b06214b) | 22ccfc2 | docstring | `eda_helper/report_explore.py` lines 112-116 (the comment above `LATER_PARTS`) says process capability is a part that has no body "until their section modules fill them", and the module docstring's Distributions bullet (lines 14-17) lists no capability; but the capability is now drawn inside the Distributions part, beside each column's control chart (`report_explore_control_charts._capability_html`), so the "capability" LATER_PARTS entry never shows. Say so in the comment and docstring, and drop the empty entry or move the body there.
+- [x] D37 (c6f92ae) | eea781b | copilot | `copilot/08-choosing-models.md` R11 (line 96) lists `suite.interactions`, `suite.fit_weights` and `suite.coverage` but not the new Run file field `suite.interaction_models` (3 by default, 1 to 10, warns outside; how many compared models are also fitted with the accepted interactions, best on Validation without them first). Add it to R11, and to P7 (line 49) if P7 covers interactions.
 
 ## Reviewed commits
 
@@ -379,3 +387,71 @@ any item is open.
 - d02df7f: clean
 - b41c563: clean
 - 9a0b6ae: clean
+- fcfa0a0: clean
+- 1657ed4: clean
+- 4b26962: clean
+- fccfdd2: clean
+- 59c581d: clean
+- 249d8ed: clean
+- 08c557c: clean
+- e6222a7: clean
+- 275ca95: clean
+- 8d8026d: D31
+- 2a5a3e7: clean
+- e0130fc: clean
+- d5f6e81: clean
+- 8eee406: clean
+- c75d7f7: clean
+- d6821bb: clean
+- 4c46af9: clean
+- cb53926: clean
+- 3974a63: clean
+- 4afeff6: clean
+- 8424cab: clean
+- db05c65: clean
+- 8f3c88b: clean
+- 51b9031: D30
+- b4a4bad: clean
+- d9891cf: clean
+- bd80db8: clean
+- 05f0bc6: clean
+- 65fb665: clean
+- 631aec9: clean
+- ba2e32c: clean
+- f4b4150: clean
+- bffb8b9: clean
+- 9141c18: clean
+- c32a393: clean
+- 9ffb2ba: clean
+- 6ae0ce5: clean
+- 6f2c51f: clean
+- eae7f7f: clean
+- 0e8c8fd: clean
+- ba2de60: clean
+- fa24d60: D32
+- db3de33: clean
+- 8b3dbb1: clean
+- 93650de: D33
+- 0d73473: clean
+- 1f1039f: clean
+- f707024: clean
+- 8c2aae4: clean
+- 5fd08e9: clean
+- 0212f8c: clean
+- 29f3237: clean
+- 37a1013: clean
+- 2247ee6: clean
+- ae155dd: D34
+- bf9c5c1: clean
+- 45ea005: clean
+- bd7f4f6: clean
+- 88cd87f: D35, D36
+- e7b22b8: clean
+- 99dff02: clean
+- ffc8494: clean
+- f90ab40: clean
+- b06214b: clean
+- d16e481: clean
+- 7430bb4: clean
+- eea781b: D37
+- c6f92ae: clean

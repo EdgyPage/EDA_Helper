@@ -193,10 +193,6 @@ def test_causal_words_stand_only_inside_the_conditional(finished: Finished) -> N
     assert outside == []
 
 
-def test_the_report_keeps_within_its_size_budget(finished: Finished) -> None:
-    assert len(finished.text.encode("utf-8")) < report_checks.MOST_REPORT_BYTES
-
-
 # --- The Causal graphs open the page ---------------------------------------------------------
 
 

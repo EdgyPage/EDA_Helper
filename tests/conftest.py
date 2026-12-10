@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
 import pytest
 from xdist.workermanage import WorkerController
 
+import ci_shards
 import offline_trap
 
 # No .pyc, here or in a Python a test starts, set before the Toolbox's import below, which
@@ -73,6 +75,10 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     """`--full` runs the slow tests too."""
     parser.addoption("--full", action="store_true",
                      help="run the slow tests too (SLOW_FILES and tests marked slow)")
+    parser.addoption("--slow-only", action="store_true",
+                     help="with --full, run only the slow tests (the plain ones have passed)")
+    parser.addoption("--shard", default=None, metavar="I/K",
+                     help="run only shard I of K, as CI's jobs do (tools/ci_shards.py)")
     parser.addoption("--workflow-growth-out", metavar="PROFILE.json",
                      help="with --full -n 0, write a serial Workflow growth profile")
     parser.addoption("--workflow-growth-revision", metavar="COMMIT",
@@ -106,20 +112,43 @@ def pytest_report_header(config: pytest.Config) -> str | None:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Leave out every slow test without `--full`, and the memory test where peak memory can't
-    be read, reporting them as deselected."""
+    """Leave out every slow test without `--full`, every plain one with `--slow-only`, and the
+    memory test where peak memory can't be read, reporting them as deselected."""
     full = config.getoption("--full")
+    slow_only = config.getoption("--slow-only")
     kept = []
     slow = []
     for item in items:
         left_out_here = item.path.name == MEMORY_FILE and not PEAK_READABLE
-        if left_out_here or (is_slow(item) and not full):
+        if left_out_here or (is_slow(item) and not full) or (slow_only and not is_slow(item)):
             slow.append(item)
         else:
             kept.append(item)
     if slow:
         config.hook.pytest_deselected(items=slow)
         items[:] = kept
+    shard = config.getoption("--shard")
+    if shard is not None:
+        keep_one_shard(config, items, shard)
+
+
+def keep_one_shard(config: pytest.Config, items: list[pytest.Item], shard: str) -> None:
+    """Keep the tests of shard I of K (`shard`, as "I/K"), each test file whole in the one
+    shard `ci_shards.repo_plan` gives it, reporting the rest as deselected, and put the files
+    that hold their worker longest first, so the job starts them first."""
+    number, count = (int(part) for part in shard.split("/"))
+    root = Path(str(config.rootpath))
+
+    def file_of(item: pytest.Item) -> str:
+        return item.path.relative_to(root).as_posix()
+
+    plan = ci_shards.repo_plan(sorted({file_of(item) for item in items}), count)
+    elsewhere = [item for item in items if plan.shard[file_of(item)] != number]
+    if elsewhere:
+        config.hook.pytest_deselected(items=elsewhere)
+    place = {name: at for at, name in enumerate(plan.order())}
+    items[:] = sorted((item for item in items if plan.shard[file_of(item)] == number),
+                      key=lambda item: place[file_of(item)])
 
 
 def is_slow(item: pytest.Item) -> bool:

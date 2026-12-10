@@ -190,7 +190,7 @@ def _groups_of(durations: Durations, groups: pd.Series | np.ndarray
     rows' follow-up; the smaller levels and missing groups are left out."""
     kept = pd.Series(_kept_values_of(durations, groups))
     levels = kept.value_counts().index[:KAPLAN_MEIER_LEVELS]
-    codes = pd.Categorical(kept, categories=levels).codes
+    codes = levels.get_indexer(kept)
     order = np.argsort(codes, kind="stable")
     ends = np.cumsum(np.bincount(codes[codes >= 0], minlength=len(levels)))
     start = int((codes < 0).sum())

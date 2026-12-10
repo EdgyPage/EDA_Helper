@@ -9,7 +9,8 @@ a "number", a "category" or a "date" column as the Clean dataset opens it (`colu
 or draws from a Data packet table, by the start of its id, such as `table:calibration`. A kind
 that takes a group splits its graph by a category's levels: up to `MOST_GROUP_LEVELS` levels,
 and past that the `MOST_GROUP_LEVELS - 1` levels with the most rows (the top 7 of 8) and the
-rest together as "Other".
+rest together as "Other". An experiment kind's group is instead the second Factor of a
+designed experiment, drawn whole with all its levels.
 
 `request_of` reads a Run file's `graphs` item as a Graph request with its Artifact id, made
 by that rule from what it asks for, never its place in the list; a request naming the
@@ -43,8 +44,16 @@ from .charts_distributions import (
     quantile_bands_chart,
     two_category_heatmap_chart,
 )
+from .charts_experiment import (
+    effects_pareto_chart,
+    half_normal_chart,
+    interaction_chart,
+    main_effects_chart,
+)
 from .charts_findings import calibration_curve_chart, effects_chart, weekly_line_chart
 from .charts_models import model_curve_chart
+from .charts_quality import pareto_chart
+from .designs import Design, DesignEffects, design_of, effects_of
 from .records import GraphRequest, ModelCurve
 from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
@@ -63,10 +72,13 @@ class MenuKind:
     """One kind of the Graph menu: its `name`, as a Graph request names it, such as "box";
     its `title`, as a page shows it; its `purpose`, what it shows, in a sentence; the types
     of its `y` and `x` columns ("number", "category" or "date"; `x` None for a kind of one
-    column, both None for a kind drawn from a run table); whether it takes a `group`; and
-    the start of the id of the Data packet table it draws from, such as `table:calibration`,
-    None for a kind drawn from columns. The Statistics guide's entry is named by `guide`,
-    where the menu includes one."""
+    column, both None for a kind drawn from a run table), and whether its `x` may be left
+    out (`x_optional`, as a Pareto counts a category's rows or, given a number `x`, sums it
+    for each of the category's levels); whether
+    it takes a `group`, and whether it needs one (`group_required`, as an interaction plot
+    needs its second Factor); and the start of the id of the Data packet table it draws
+    from, such as `table:calibration`, None for a kind drawn from columns. The Statistics
+    guide's entry is named by `guide`, where the menu includes one."""
 
     name: str
     title: str
@@ -75,6 +87,8 @@ class MenuKind:
     x: str | None
     group: bool
     table: str | None
+    x_optional: bool = False
+    group_required: bool = False
     guide: str = ""
 
 
@@ -171,9 +185,9 @@ def request_problems(item: dict[str, object], label: str,
     where `column_types` gives the columns the requests read by their type in the column
     index (None before a Clean dataset is written), a column none holds (`read_from` saying
     of what, such as "of clean-orders-1"), a kind that doesn't take its columns' types, or a
-    group its kind doesn't take or that isn't a category column. Whether a step writes a run
-    table, its columns, and whether a model uses the requested Predictor are checked when
-    the Report draws the request."""
+    group its kind doesn't take, that isn't a category column or that its kind needs and the
+    request leaves out. Whether a step writes a run table, its columns, and whether a model
+    uses the requested Predictor are checked when the Report draws the request."""
     try:
         request = request_of(item, label=label)
         kind = _menu_kind(request.kind)
@@ -211,9 +225,11 @@ def columns_of(request: GraphRequest) -> list[str]:
 
 def kinds_that_fit(y_type: str, x_type: str | None) -> list[str]:
     """The kinds of the menu, in its order, drawn from a `y` column of the type `y_type` by an
-    `x` column of the type `x_type` (None for no `x`)."""
+    `x` column of the type `x_type` (None for no `x`, which a kind whose `x` is optional
+    takes too)."""
     return [kind.name for kind in MENU
-            if kind.table is None and (kind.y, kind.x) == (y_type, x_type)]
+            if kind.table is None and kind.y == y_type
+            and (kind.x == x_type or (x_type is None and kind.x_optional))]
 
 
 def kinds_drawn_from(table_id: str) -> list[str]:
@@ -329,6 +345,8 @@ def _takes_text(kind: MenuKind) -> str:
         return f"from the run table {kind.table}-…"
     if kind.x is None:
         return f"a {kind.y} column"
+    if kind.x_optional:
+        return f"a {kind.y} column, alone or by a {kind.x} column"
     return f"a {kind.y} column by a {kind.x} column"
 
 
@@ -343,7 +361,7 @@ def _check_table_fits(kind: MenuKind, table: str) -> None:
 def _check_columns_fit(kind: MenuKind, request: GraphRequest, types: dict[str, str]) -> None:
     """Refuse `kind` drawn from the request's columns, of the menu's `types` by their names,
     where it doesn't take their types, and a group its kind doesn't take or that isn't a
-    category column."""
+    category column, and no group where its kind needs one."""
     y_type = types[request.y]
     given = f"{request.y} is a {y_type} column"
     x_type = None
@@ -355,6 +373,8 @@ def _check_columns_fit(kind: MenuKind, request: GraphRequest, types: dict[str, s
         refuse(sentence_of("graph_menu", "misfit", kind=kind.name, takes=_takes_text(kind),
                            given=given, fitting=_fitting_sentence(fitting)))
     if not request.group:
+        if kind.group_required:
+            refuse(sentence_of("graph_menu", "needs_group", kind=kind.name))
         return
     if not kind.group:
         refuse(sentence_of("graph_menu", "takes_no_group", kind=kind.name,
@@ -495,7 +515,66 @@ def _effects(kind: MenuKind, request: GraphRequest, data: pd.DataFrame,
                          drawn_for=drawn_for)
 
 
+def _pareto(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
+            drawn_for: DrawnFor, seed: int) -> Chart:
+    """The Pareto of the request's category column `y`: each level's rows, or, where it names
+    a number column `x`, each level's sum of it."""
+    codes, levels, _ = _codes_and_levels(data[request.y])
+    if not request.x:
+        return pareto_chart(codes, levels, request.y, request.artifact_id, drawn_for=drawn_for)
+    return pareto_chart(codes, levels, request.y, request.artifact_id, drawn_for=drawn_for,
+                        weights=numbers_of(data[request.x]), weight_column=request.x)
+
+
+def _design_of(request: GraphRequest, data: dict[str, pd.Series]) -> Design:
+    """The design of an experiment request's Factors: its `x`, and its group as the second
+    where it names one, drawn with all their levels, never capped as a group of another kind
+    is."""
+    return design_of(data, [factor for factor in (request.x, request.group) if factor])
+
+
+def _main_effects(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
+                  drawn_for: DrawnFor, seed: int) -> Chart:
+    """The main effects plot of the request's number Target `y` by its one or two Factors."""
+    design = _design_of(request, data)
+    return main_effects_chart(data, design, request.y, request.artifact_id,
+                              drawn_for=drawn_for)
+
+
+def _interaction(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
+                 drawn_for: DrawnFor, seed: int) -> Chart:
+    """The interaction plot of the request's number Target `y`: its Factor `x` across and a
+    line for each level of its group, the second Factor."""
+    design = _design_of(request, data)
+    return interaction_chart(data, design, request.y, request.x, request.group,
+                             request.artifact_id, drawn_for=drawn_for)
+
+
+def _design_effects(request: GraphRequest, data: dict[str, pd.Series],
+                    drawn_for: DrawnFor) -> DesignEffects:
+    """The effects of the request's one or two Factors on its number Target `y`, each with
+    its interval at the run's confidence level."""
+    return effects_of(data, _design_of(request, data), request.y, level=drawn_for.level)
+
+
+def _effects_pareto(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
+                    drawn_for: DrawnFor, seed: int) -> Chart:
+    """The Pareto of standardized effects of the request's Factors on its Target `y`."""
+    return effects_pareto_chart(_design_effects(request, data, drawn_for),
+                                request.artifact_id, drawn_for=drawn_for)
+
+
+def _half_normal(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
+                 drawn_for: DrawnFor, seed: int) -> Chart:
+    """The half-normal plot of the effects of the request's Factors on its Target `y`,
+    refused by `half_normal_chart` where the design isn't an unreplicated 2-level one."""
+    return half_normal_chart(_design_effects(request, data, drawn_for), request.artifact_id,
+                             drawn_for=drawn_for)
+
+
 # The drawing of each kind of the menu, by its name.
 DRAWINGS = {"histogram": _histogram, "box": _box, "bar": _bar, "weekly_line": _weekly_line,
             "binned_scatter": _binned_scatter, "hexbin": _hexbin, "heatmap": _heatmap,
-            "qq": _qq, "calibration": _calibration, "effects": _effects}
+            "qq": _qq, "calibration": _calibration, "effects": _effects, "pareto": _pareto,
+            "main_effects": _main_effects, "interaction": _interaction,
+            "effects_pareto": _effects_pareto, "half_normal": _half_normal}

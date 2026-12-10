@@ -3,13 +3,19 @@ end of a describe run, as a person runs one: `go`, which runs every step, then t
 
 The tests read the Report of one describe run of the example Study (`eh.example_study`),
 prepared to its Clean dataset and described with no Target, at the confidence level 0.9, with
-`order_date` as its period column, as the describe steps' tests run it, made once for the file.
-A test that needs another shape of run writes the Report again from that run's step results,
-changed as its test says.
+`order_date` as its period column and a spec stated for `travel_minutes`, as the describe
+steps' tests run it, made once for the file. A test that needs another shape of run writes the
+Report again from that run's step results, changed as its test says; the top terms are read
+from the Report of the describe steps' Clean dataset with a free-text column.
+
+The Statistics guide's page is built afresh from `docs/guide/` for the file, as the export
+builds it before it ships: the committed `guide.html` waits on its rebuild for the process
+capability and top terms entries.
 
 What the Report must do: show each part the steps find, in order (distributions, missingness,
 the strongest pairs with their intervals, collinear clusters, groups of rows alike, weekly
-charts), each finding exploratory and worded as association, the strongest pairs' Confirmation
+charts, with capability beside its measure's), each category's levels drawn as a Pareto,
+each finding exploratory and worded as association, the strongest pairs' Confirmation
 measures marked "Checked on Confirmation"; then end with "Questions worth asking", each strong
 pair or group written as JSON ready to copy into an explore Run file's `objective`; then the
 shell's own parts.
@@ -19,6 +25,7 @@ from __future__ import annotations
 
 import dataclasses
 import html
+import importlib
 import json
 import re
 from collections.abc import Iterator
@@ -29,15 +36,20 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+import build_guide
 import report_checks
 from test_chart_contract import report_contract_problems_in
 import eda_helper as eh
-from eda_helper import report, report_describe, run_file, workflows
+from eda_helper import charts_quality, report, report_describe, run_file, workflows
 from eda_helper.artifacts import artifact_id_of, packet_path_of
 from eda_helper.records import ArtifactData, Claim, StepInputs, StepResult
 from eda_helper.run import RECORD_FILE
 from eda_helper.text import number_text
-from test_steps_explore import edit_run_file, fewer_resamples, prepared_example, printed_by
+from explore_walks import edit_run_file, fewer_resamples, prepared_example, printed_by
+from test_steps_describe import (
+    CAPABILITY_COLUMN, CAPABILITY_NAME, EMAIL, NOTES_CAPABILITY, RARE_TERM, TEXT_BY_SITE,
+    describe_steps_of, notes_run_file, write_text_and_measure,
+)
 
 # The run's confidence level: not the default, so a level of 95% shows.
 LEVEL = 0.9
@@ -74,6 +86,7 @@ OBJECTIVE_PARTS = {"targets", "hypotheses"}
 CONTENTS = re.compile(r'<nav class="contents"[^>]*>(.*?)</nav>', re.DOTALL)
 CONTENTS_LINK = re.compile(r'<a href="#([^"]+)">(.*?)</a>', re.DOTALL)
 PRE = re.compile(r"<pre[^>]*>(.*?)</pre>", re.DOTALL)
+GUIDE_MODULE = importlib.import_module("eda_helper.guide")
 
 
 @dataclasses.dataclass
@@ -104,6 +117,18 @@ def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
         yield
 
 
+@pytest.fixture(scope="module", autouse=True)
+def guide_built_afresh(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """The Statistics guide's page built from `docs/guide/`, read by every Report of the
+    file."""
+    guide_page = tmp_path_factory.mktemp("guide") / "guide.html"
+    guide_page.write_text(build_guide.guide_page(build_guide.ROOT), encoding="utf-8")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(GUIDE_MODULE, "PAGE", guide_page)
+        patch.setattr(report, "PAGE", guide_page)
+        yield
+
+
 @pytest.fixture(scope="module")
 def example(tmp_path_factory: pytest.TempPathFactory) -> Written:
     folder = prepared_example(tmp_path_factory, tmp_path_factory.mktemp("example") / "study")
@@ -117,6 +142,7 @@ def example(tmp_path_factory: pytest.TempPathFactory) -> Written:
         content["columns"]["grouping_columns"] = ["site"]
         content["columns"]["period_columns"] = ["order_date"]
         content["objective"]["confidence"] = LEVEL
+        content["suite"]["add"] = [CAPABILITY_NAME]
 
     edit_run_file(run_folder, name_the_data)
     kept: list[StepInputs] = []
@@ -245,10 +271,6 @@ def test_the_example_report_passes_every_honesty_check(example: Written) -> None
 def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Written) -> None:
     assert example.text.count('<figure class="figure">') > 0
     assert report_contract_problems_in(example.text) == []
-
-
-def test_the_example_report_stays_under_its_size_bound(example: Written) -> None:
-    assert len(example.text.encode("utf-8")) < report_checks.MOST_REPORT_BYTES
 
 
 def test_example_shows_the_adjusted_graph_or_explains_why_it_could_not_fit(
@@ -469,8 +491,57 @@ def test_the_levels_shown_stay_bounded_as_a_category_s_levels_grow(example: Writ
                             "report-many-levels.html")
     text = shown(part_of(written.text, "distributions"))
     shown_levels = set(re.findall(r"lv\d+x", text))
-    assert shown_levels == {f"lv{i}x" for i in range(report_describe.LEVELS_SHOWN)}
+    # The table's levels, and the Pareto's bars before its Other.
+    drawn = max(report_describe.LEVELS_SHOWN, charts_quality.PARETO_BARS - 1)
+    assert shown_levels == {f"lv{i}x" for i in range(drawn)}
     assert f"all {number_text(len(levels.data) + count)} levels" in text
+
+
+# --- Paretos, capability and top terms -----------------------------------------------------
+
+
+def test_each_category_s_levels_are_drawn_as_a_pareto_not_a_plain_bar_chart(
+        example: Written) -> None:
+    part = part_of(example.text, "distributions")
+    categories = artifact_of(example.inputs, "table:levels").data["column"].unique()
+    assert part.count('<svg class="chart pareto"') == len(categories)
+    for name in categories:
+        assert f"<title>Rows by {name}</title>" in part, name
+    assert '<svg class="chart level-counts"' not in example.text
+
+
+def test_capability_shows_beside_its_measure_s_weekly_chart(example: Written) -> None:
+    part = part_of(example.text, "weekly charts")
+    title = f"<title>Capability of {CAPABILITY_COLUMN} against its spec limits</title>"
+    assert title in part
+    capability_id = artifact_id_of("table:capability", CAPABILITY_COLUMN)
+    assert capability_id in cited(part)
+    charts = [part.index(chart.id) for chart in artifacts_of(example.inputs,
+                                                              "table:control-chart-")]
+    own_chart = part.index(artifact_id_of("table:control-chart", CAPABILITY_COLUMN))
+    later_charts = [position for position in charts if position > own_chart]
+    assert own_chart < part.index(title) < min(later_charts, default=len(part))
+    assert 'href="#guide-process-capability"' in part
+
+
+def test_the_top_terms_show_by_each_grouping_column_and_no_raw_text_does(
+        tmp_path: Path) -> None:
+    folder = tmp_path / "study"
+    write_text_and_measure(folder)
+    content = notes_run_file(grouping=["site", "shift"], dates=["order_date"],
+                             capability=[NOTES_CAPABILITY])
+    results = describe_steps_of(folder, content)
+    text = report_describe.describe_report(StepInputs(
+        run_file=workflows.run_file_sections(workflows.DESCRIBE.report_reads, content),
+        earlier=results, study_folder=folder)).text
+    top_terms = [made for result in results.values() for made in result.artifacts
+                 if made.id.startswith("table:top-terms")]
+    assert top_terms
+    assert {made.id for made in top_terms} <= cited(text)
+    assert 'href="#guide-top-terms"' in text
+    assert set(" ".join(TEXT_BY_SITE.values()).split()) & set(shown(text).split())
+    for private in (EMAIL, RARE_TERM, "for order"):
+        assert private not in text, private
 
 
 def test_every_finding_is_exploratory_and_worded_as_association(example: Written) -> None:

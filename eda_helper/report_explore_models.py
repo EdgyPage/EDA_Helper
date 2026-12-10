@@ -13,15 +13,20 @@ from dataclasses import dataclass, replace
 import numpy as np
 import pandas as pd
 
-from . import interactions, page, report
+from . import interactions, page, report, search
 from .artifacts import artifact_id_of
 from .cache import Histogram
 from .charts_distributions import Chart, histogram_chart_of, in_units_of
 from .charts_findings import model_errors_chart
-from .charts_models import learning_curve_chart, model_curve_chart
+from .charts_models import (
+    cost_curve_chart, learning_curve_chart, model_curve_chart, search_path_chart,
+)
 from .charts_winner import charts_from_tables
 from .costs import reads_setting
-from .records import ArtifactData, LearningCurve, LineageEntry, ModelCurve, Proposal, StepInputs
+from .records import (
+    ArtifactData, CostCurve, LearningCurve, LineageEntry, ModelCurve, Proposal, SearchPath,
+    StepInputs,
+)
 from .report_explore_features import _features_html
 from .report_explore_shared import (
     CLASS_TYPES, CONFIRMATION_PART, MODELS, NOT_COMPARED_ROWS, VALIDATION_PART,
@@ -31,13 +36,17 @@ from .report_explore_shared import (
 from .run_file import SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting
 from .run_plan import BASELINE_ROW, FITTED_MODEL_NAME
 from .segments import leaderboard_slots_of, ranking_measures_of, ranking_rule_of
-from .steps_explore import MODELS_PROFILE
+from .steps_explore import (
+    MODELS_PROFILE, SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS, SEARCH_STAGES,
+)
 from .steps_explore_interactions import (
     ACCEPTED_INTERACTIONS, INTERACTION_SCREEN, INTERACTION_TESTS,
+    tried_with_interactions_sentence,
 )
 from .steps_explore_model_rows import WEIGHTS_SENTENCE
 from .steps_explore_models import (
-    LEARNING_CURVE_DATA, MODEL_CURVE_DATA, SCORE_DETAIL_IDS, _pooled_levels_id,
+    COST_CURVE, COST_CURVE_GRAPH, COST_DECISION, LEARNING_CURVE_DATA, MODEL_CURVE_DATA,
+    SCORE_DETAIL_IDS, _pooled_levels_id, _cost_units_of,
 )
 from .suite_models import BAYESIAN_NETWORK_ROW, model_row
 from .text import number_text
@@ -93,6 +102,9 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
         models = [str(model) for model in scores.data["model"].unique()]
         shown += _score_details_html(links, target, VALIDATION_PART, models,
                                      _chosen_models_of(links, target, views))
+        shown += _cost_decision_html(inputs, links, MODELS,
+                                     artifact_id_of(COST_DECISION, target))
+        shown += _cost_curve_html(inputs, links, target)
     for model in ("", BAYESIAN_NETWORK_ROW):
         pooled = links.artifacts.get(_pooled_levels_id(target, model))
         if pooled is not None:
@@ -109,15 +121,53 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     return "\n".join(shown)
 
 
+def _cost_decision_html(inputs: StepInputs, links: report.ReportLinks, step: str,
+                        decision_id: str) -> list[str]:
+    """A decision from the stated costs, as the step `step` assessed it on its part: its
+    Claim, the expected cost per row against deciding by the most likely class, and its
+    table; nothing where the step made none."""
+    decision = links.artifacts.get(decision_id)
+    if decision is None:
+        return []
+    claims = [claim for claim in inputs.earlier[step].claims if decision_id in claim.citations]
+    shown = [report.claim_html(claim, links, effect_label="Expected cost per row")
+             for claim in claims]
+    shown.append(_table_html(decision))
+    return shown
+
+
+def _cost_curve_html(inputs: StepInputs, links: report.ReportLinks,
+                     target: str) -> list[str]:
+    """A yes/no Target's expected cost per row at each decision threshold, drawn with the
+    threshold chosen on the Validation part; nothing where there is no curve."""
+    source = links.artifacts.get(artifact_id_of(COST_CURVE, target))
+    if source is None:
+        return []
+    (decision,) = links.artifacts[artifact_id_of(COST_DECISION, target)].data.to_dict("records")
+    table = source.data
+    curve = CostCurve(thresholds=table["threshold"].tolist(),
+                      expected_costs=table["expected_cost"].tolist(),
+                      intervals=list(zip(table["low"], table["high"], strict=True)),
+                      chosen_threshold=float(decision["threshold"]),
+                      units=_cost_units_of(inputs.run_file))
+    chart = cost_curve_chart(curve, artifact_id_of(COST_CURVE_GRAPH, target),
+                             drawn_for=report.drawn_from(links, source.id))
+    return [_figure_drawn_from(chart, source, links)]
+
+
 def _interactions_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> list[str]:
     """Read the interaction comparison, its full packet evidence and Decisions."""
     tested = artifact_id_of(INTERACTION_TESTS, target)
     screen = artifact_id_of(INTERACTION_SCREEN, target)
     saved = artifact_id_of(ACCEPTED_INTERACTIONS, target)
     history = []
+    setup = links.artifacts.get(artifact_id_of(MODELS_PROFILE, target))
+    tried = "" if setup is None else tried_with_interactions_sentence(setup.data)
+    if tried:
+        history.append(f"<p>{page.escaped_text(tried)}</p>")
     if saved in links.artifacts:
         citation = report.citation_chips([saved], links)
-        history = [f"<p>Original evidence for accepted interactions. {citation}</p>"]
+        history.append(f"<p>Original evidence for accepted interactions. {citation}</p>")
     if tested not in links.artifacts:
         return history
     sample = page.escaped_text(links.artifacts[screen].caption)
@@ -277,6 +327,79 @@ def _learning_caption(chart: Chart, saved: dict[str, object]) -> str:
     return caption
 
 
+# The sentence on choosing the best of many candidates on the Validation part.
+WINNERS_CURSE = ("Choosing the best of {count} candidates on the Validation part flatters its "
+                 "score there; the Confirmation part's score, checked once, is the fair one.")
+
+
+def _search_path_html(links: report.ReportLinks, target: str) -> str:
+    """The search's path for `target`, empty where the search didn't run: a table per stage
+    of each option's Validation score for each stand-in model, its choice marked "(frozen)";
+    the halving's rounds; the best Validation score so far by fits spent (drawn); the
+    sentence on choosing the best of the candidates tried; and the past-budget warning."""
+    searched = links.artifacts.get(artifact_id_of(SEARCH_PROFILE, target))
+    if searched is None:
+        return ""
+    stages = links.artifacts[artifact_id_of(SEARCH_STAGES, target)]
+    shown = [("<p>The search tried each stage's options with two stand-in models. It scored "
+              "each option on the Validation part by the measure the leaderboard ranks first, "
+              "counted so that a smaller score is better, and froze each stand-in's option "
+              "with the smallest score before the next stage, even where the intervals "
+              "overlap. Successive halving then tried settings for each model on a small "
+              "Training sample. In each round, the best third of the candidates, rounded up, "
+              "went on to be refitted on more Training rows. "
+              f"{_guide_links(('guided-search', 'successive-halving'), links)}</p>")]
+    for stage, rows in stages.data.groupby("stage", sort=False):
+        name = str(stage).replace("_", " ")
+        shown.append(_table_html(replace(
+            stages, title=f"The {name} stage", data=_stage_as_shown(rows),
+            caption=(f"Each {name} option's Validation score and interval for each stand-in "
+                     "model; the option each chose is marked (frozen) and kept for the "
+                     "stages after it."))))
+    rungs = links.artifacts[artifact_id_of(SEARCH_RUNGS, target)]
+    shown.append(_table_html(replace(rungs, data=rungs.data.rename(columns={
+        "rung": "round", "entered": "candidates entered", "went_on": "went on"}))))
+    shown.append(_search_path_figure(links, target))
+    shown.append("<p>Fits spent counts every Validation score the search asked for: each "
+                 "stand-in's score at each stage option and each candidate's score in each "
+                 "round, a score read again from a fit already made counting once more. So it "
+                 "can run past the candidates tried. The scores along the line come from "
+                 "different models, Training sizes and Validation rows, so it shows where the "
+                 "search found its best, not steady progress; compare scores within a round."
+                 "</p>")
+    count = int(searched.data["candidates"])
+    if count > 1:
+        shown.append(f"<p>{page.escaped_text(WINNERS_CURSE.format(count=number_text(count)))}"
+                     "</p>")
+    if searched.data["past_budget"] is not None:
+        shown.append(f"<p>{page.escaped_text(searched.data['past_budget'])}</p>")
+    return "\n".join(shown)
+
+
+def _stage_as_shown(rows: pd.DataFrame) -> pd.DataFrame:
+    """One stage's trials as its table shows them, each stand-in's choice marked "(frozen)"."""
+    options = rows["option"].astype(str)
+    # A stage's table holds one row a trial, a count the search's budget bounds.
+    frozen = options.str.cat(others=[" (frozen)"] * len(options))
+    options = options.where(~rows["chosen"].astype(bool), frozen)
+    return pd.DataFrame({"stand-in model": rows["stand_in"].to_numpy(),
+                         "option": options.to_numpy(),
+                         "Validation score": rows["validation_score"].to_numpy(),
+                         "interval low": rows["validation_low"].to_numpy(),
+                         "interval high": rows["validation_high"].to_numpy()})
+
+
+def _search_path_figure(links: report.ReportLinks, target: str) -> str:
+    """The best Validation score so far by fits spent, drawn from the search's path."""
+    source = links.artifacts[artifact_id_of(SEARCH_PATH, target)]
+    path = SearchPath(
+        fits_spent=source.data["fits_spent"].astype(int).tolist(),
+        best_validation_scores=source.data["best_validation_score"].astype(float).tolist())
+    chart = search_path_chart(path, artifact_id_of("graph:search-path", target),
+                              drawn_for=report.drawn_from(links, source.id))
+    return _figure_drawn_from(chart, source, links)
+
+
 def _winner_warnings_of(profile: dict[str, object], links: report.ReportLinks,
                         suite: dict[str, object]) -> list[str]:
     """Put the winner's graphs in the packet and its warning sentences in the Report."""
@@ -432,32 +555,54 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
         f"best of each other family in the top {number_text(len(top))} are scored on the "
         'Confirmation part, on one set of resamples, and marked "Checked on Confirmation"; '
         "the winner stays the one chosen on the Validation part.", _ties_sentence(table),
-        _lone_winner_sentence(top)]
+        _lone_winner_sentence(top), _search_sentence(table)]
     opening = " ".join([
         f"{page.escaped_text(cited)} {report.citation_chips([board.id], links)} "
         f'(<span class="n">n = {number_text(board.n)}</span> Validation rows).',
         *(page.escaped_text(sentence) for sentence in after_citation if sentence)])
     family_bests = table[table["family_best"]]
-    top_shown = _with_setting_links(_board_as_shown(top, leading), marks)
-    bests_shown = _with_setting_links(_board_as_shown(family_bests, leading), marks)
+    searched = "plain_fit" in table and not table["plain_fit"].astype(bool).all()
+    top_shown = _with_setting_links(_board_as_shown(top, leading, searched), marks)
+    bests_shown = _with_setting_links(_board_as_shown(family_bests, leading, searched), marks)
     return (f'<div class="numbers"><p>{opening} {_guide_links(("leaderboard",), links)}</p>'
             f'<div class="table-scroll">{page.data_table(top_shown)}</div>'
             f"<p>Each family's best, wherever it ranks, so no family hides behind the winner:"
             f'</p><div class="table-scroll">{page.data_table(bests_shown)}</div></div>')
 
 
-def _board_as_shown(rows: pd.DataFrame, measure: str) -> pd.DataFrame:
+def _board_as_shown(rows: pd.DataFrame, measure: str, searched: bool) -> pd.DataFrame:
     """Rows of a leaderboard as the page shows them: each slot, model and family, its leading
-    `measure` with its interval, and its marks."""
+    `measure` with its interval, and its marks; where the board holds a search's candidates
+    (`searched`), whether each is the plain fit or the search's, and its choice at each
+    stage of the search."""
     marks = np.where(rows["slot"] == 1, "winner",
                      np.where(rows["tied_with_winner"], "tied with the winner", ""))
-    return pd.DataFrame({
+    shown = pd.DataFrame({
         "slot": rows["slot"].to_numpy(), "model": rows["model"].to_numpy(),
         "family": rows["family"].to_numpy(), measure: rows[measure].to_numpy(),
         "interval low": rows[f"{measure}_low"].to_numpy(),
         "interval high": rows[f"{measure}_high"].to_numpy(), "against the winner": marks,
         "Confirmation": np.where(rows["checked_on_confirmation"], "Checked on Confirmation",
                                  "")})
+    if searched:
+        shown["fit"] = np.where(rows["plain_fit"].astype(bool), "plain fit", "search")
+        for stage in search.STAGES:
+            if stage in rows:
+                shown[stage.replace("_", " ")] = rows[stage].astype(str).to_numpy()
+    return shown
+
+
+def _search_sentence(table: pd.DataFrame) -> str:
+    """What a leaderboard holding the search's candidates says of them: that the plain fit is
+    ranked beside them and checked on the Confirmation part wherever it ranks; empty where
+    every model is a plain fit."""
+    if "plain_fit" not in table or table["plain_fit"].astype(bool).all():
+        return ""
+    return ("Beside each model's plain fit, fitted on the Run file's choices and the Proposals "
+            "accepted, the board ranks the guided search's candidates, each marked with its "
+            "choice at each stage of the search; the best plain fit is checked on the "
+            "Confirmation part too, wherever it ranks, so the search's gain over it is "
+            "measured there.")
 
 
 def _ties_sentence(table: pd.DataFrame) -> str:

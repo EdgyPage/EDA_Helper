@@ -442,6 +442,24 @@ def test_games_howell_s_intervals_are_at_the_run_s_level(level: float) -> None:
         assert (row["low"], row["high"]) == pytest.approx((low, high))
 
 
+@pytest.mark.parametrize(("level", "groups"), [(0.95, 2), (0.99, 3), (0.95, 10), (0.90, 40)])
+def test_the_studentized_range_s_quantiles_are_scipy_s_to_a_millionth(level: float,
+                                                                      groups: int) -> None:
+    df = np.array([1.0, 2.0, 5.0, 30.0, 1_000.0, math.inf])
+    quantiles = suite_tests.studentized_range_quantiles(level, groups, df)
+    expected = [stats.studentized_range.ppf(level, groups, value) for value in df]
+    assert quantiles == pytest.approx(expected, rel=1e-6)
+
+
+def test_a_studentized_range_quantile_newton_s_method_leaves_unsettled_is_scipy_s(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(suite_tests, "QUANTILE_STEPS", 1)
+    df = np.array([3.0, 40.0])
+    quantiles = suite_tests.studentized_range_quantiles(0.95, 5, df)
+    expected = [stats.studentized_range.ppf(0.95, 5, value) for value in df]
+    assert quantiles == pytest.approx(expected, rel=1e-12)
+
+
 def _games_howell_job_at(rows: int, levels: int) -> Callable[[], object]:
     """Games-Howell's job on `rows` rows split among `levels` levels, its groups made first."""
     rng = np.random.default_rng([16, rows, levels])

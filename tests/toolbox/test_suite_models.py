@@ -43,6 +43,7 @@ from sklearn.svm import LinearSVC, LinearSVR
 from sklearn.tree import DecisionTreeRegressor
 from statsmodels.miscmodels.ordinal_model import OrderedModel
 from statsmodels.regression.quantile_regression import QuantReg
+from statsmodels.tools.numdiff import approx_fprime
 
 from eda_helper import (costs, intervals, missing_data, rules, run_file, segments,
                         suite_models, understanding)
@@ -432,6 +433,34 @@ def test_the_ordered_logit_has_no_constant_and_matches_statsmodels_on_its_sample
     assert coefficient(fit, "x1") == pytest.approx(1.0, abs=0.3)
 
 
+def test_the_ordered_logit_is_statsmodels_fit_to_its_tolerance() -> None:
+    """The ordered Logit reads its likelihood's own gradient and works out its logistic
+    distribution faster than statsmodels does, and gets statsmodels' fit to the optimizer's
+    tolerance: every parameter, standard error and predicted chance."""
+    results = fit_named("ordinal", "ordered_logit").estimator
+    model = results.model
+    direct = OrderedModel(model.endog, model.exog, distr="logit").fit(
+        method="bfgs", disp=False, maxiter=suite_models.MOST_ITERATIONS)
+    np.testing.assert_allclose(results.params, direct.params, rtol=1e-4, atol=1e-5)
+    np.testing.assert_allclose(results.bse, direct.bse, rtol=1e-3)
+    np.testing.assert_allclose(model.predict(results.params),
+                               direct.model.predict(direct.params), atol=1e-5)
+
+
+def test_the_ordered_logit_s_gradient_is_its_likelihood_s() -> None:
+    """The optimizer reads the ordered Logit's own gradient in place of statsmodels' numerical
+    one: the two agree at the fit and away from it, with Predictors and with none."""
+    results = fit_named("ordinal", "ordered_logit").estimator
+    model = results.model
+    rng = np.random.default_rng(7)
+    bare = type(model)(model.endog, None, distr="logit")
+    for each, params in ((model, np.asarray(results.params)), (bare, bare.start_params)):
+        for moved in (params, params + rng.normal(scale=0.3, size=len(params))):
+            np.testing.assert_allclose(each.score(moved),
+                                       approx_fprime(moved, each.loglike, centered=True),
+                                       rtol=1e-5, atol=1e-4)
+
+
 @pytest.mark.parametrize(("row", "quantile"), [("quantile_median", 0.5),
                                                ("quantile_p90", 0.9)])
 def test_quantile_regression_matches_statsmodels_on_its_sample(row: str,
@@ -442,6 +471,31 @@ def test_quantile_regression_matches_statsmodels_on_its_sample(row: str,
     direct = QuantReg(columns["target"].to_numpy()[rows], design_of(columns, rows)).fit(
         q=quantile)
     np.testing.assert_allclose(fit.coefficients["coefficient"], direct.params, rtol=1e-6)
+
+
+@pytest.mark.parametrize("quantile", [0.05, 0.5, 0.95])
+def test_a_quantile_fit_leaves_out_a_generated_term_that_repeats_the_others(
+        quantile: float) -> None:
+    # A design short of full rank makes the quantile solver's steps wander, so on some
+    # computers it reaches its iteration limit: the generated copy is left out of the fit.
+    columns = planted_columns("numeric")
+    columns["copy"] = 2 * columns["x1"]
+
+    def fitted(sets: dict[str, list[str]]) -> suite_models.FittedModel:
+        rows = suite_models.model_rows_of(columns, "target", "numeric", sets, unit_key="unit",
+                                          seed=7, level=0.95, generated=frozenset({"copy"}))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            return suite_models._quantile_model("quantile_test", quantile, rows, "full")
+
+    fit = fitted({"full": [*SETS["full"], "copy"]})
+    without = fitted(SETS)
+    table = fit.coefficients.set_index("term")
+    assert fit.aliased_terms == ("copy",)
+    assert table.loc["copy", "coefficient"] == 0
+    assert table.loc["copy", ["standard_error", "p_value"]].isna().all()
+    pd.testing.assert_frame_equal(table.drop("copy").reset_index()[without.coefficients.columns],
+                                  without.coefficients)
 
 
 @pytest.mark.parametrize("name", suite_models.QUANTILE_ROWS)
@@ -1895,6 +1949,50 @@ def boosting_fit_at(iterations: int) -> Callable[[], object]:
 @pytest.mark.slow
 def test_gradient_boosting_at_most_2_5_times_as_long_doubling_its_iterations() -> None:
     scaling.check_time_scales(boosting_fit_at, (100, 200))
+
+
+# --- The search's gain over the plain fit, on the Confirmation part's resamples ---------------
+
+
+def confirmed_pair(target_type: str, winner: suite_models.FittedModel,
+                   plain: suite_models.FittedModel) -> suite_models.ModelScores:
+    """`winner` and `plain` scored together, once, on the Confirmation part, with their
+    ranking keys kept on the shared Unit resamples."""
+    every = [fit_named(target_type, "baseline"), winner, plain]
+    every = list({fit.name: fit for fit in every}.values())
+    return suite_models.confirmation_scores_of(every, [winner.name, plain.name],
+                                               model_rows(target_type), seed=5,
+                                               keep_ranking_draws=True)
+
+
+def test_the_search_s_gain_over_the_plain_fit_is_paired_on_the_same_resamples() -> None:
+    # The same predictions under two names: every shared resample gives the same score to both,
+    # so the paired gain and both its ends are exactly 0, where unpaired intervals would not be.
+    plain = fit_named("numeric", "ols")
+    twin = replace(plain, name="ols (searched)")
+    scores = confirmed_pair("numeric", twin, plain)
+    gain, (low, high) = suite_models.search_gain_of(scores, twin.name, plain.name, "numeric")
+    assert (gain, low, high) == (0.0, 0.0, 0.0)
+
+
+def test_a_winner_that_beats_the_plain_fit_has_a_gain_whose_interval_leaves_out_0() -> None:
+    winner, plain = fit_named("numeric", "ols"), fit_named("numeric", "baseline")
+    scores = confirmed_pair("numeric", winner, plain)
+    gain, (low, high) = suite_models.search_gain_of(scores, winner.name, plain.name, "numeric")
+    table = scores.table.set_index("model")
+    # The gain is the plain fit's leading measure less the winner's, a smaller miss better.
+    assert gain == pytest.approx(table.at[plain.name, "median_error"]
+                                 - table.at[winner.name, "median_error"])
+    assert 0 < low <= gain <= high
+
+
+def test_a_yes_no_winner_s_gain_is_in_auc_larger_better() -> None:
+    winner, plain = fit_named("boolean", "logit"), fit_named("boolean", "baseline")
+    scores = confirmed_pair("boolean", winner, plain)
+    gain, (low, _) = suite_models.search_gain_of(scores, winner.name, plain.name, "boolean")
+    table = scores.table.set_index("model")
+    assert gain == pytest.approx(table.at[winner.name, "auc"] - table.at[plain.name, "auc"])
+    assert low > 0
 
 
 # --- What a user reads ------------------------------------------------------------------------

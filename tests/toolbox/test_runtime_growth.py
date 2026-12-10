@@ -11,9 +11,12 @@ from eda_helper.runtime_growth import compare_rows, main
 @pytest.fixture
 def samples() -> dict[int, dict[str, float]]:
     return {
-        400: {"prepare": 8, "describe": 16, "explore": 27, "periods": 4, "effects": 4},
-        100: {"prepare": 2, "describe": 1, "explore": 12, "periods": 4, "effects": 1},
-        1600: {"prepare": 32, "describe": 64, "explore": 108, "periods": 16, "effects": 16},
+        400: {"prepare": 8, "describe": 16, "explore": 27, "periods": 4, "effects": 4,
+              "forecast": 4, "experiment": 4},
+        100: {"prepare": 2, "describe": 1, "explore": 12, "periods": 4, "effects": 1,
+              "forecast": 1, "experiment": 1},
+        1600: {"prepare": 32, "describe": 64, "explore": 108, "periods": 16, "effects": 16,
+               "forecast": 16, "experiment": 16},
     }
 
 
@@ -22,9 +25,10 @@ def test_each_workflow_and_the_sweep_are_one_at_the_named_baseline(
     result = compare_rows(samples, baseline_rows=400, rows=400)
 
     assert result.ratios == {
-        "prepare": 1, "describe": 1, "explore": 1, "periods": 1, "effects": 1,
+        "prepare": 1, "describe": 1, "explore": 1, "periods": 1, "effects": 1, "forecast": 1,
+        "experiment": 1,
     }
-    assert result.sweep_ratio == 1
+    assert result.sweep_ratio == pytest.approx(1)
     assert result.position == "measured"
 
 
@@ -34,8 +38,9 @@ def test_measured_sweep_uses_each_workflows_baseline_share(
 
     assert result.ratios == {
         "prepare": 4, "describe": 16, "explore": 2.25, "periods": 1, "effects": 4,
+        "forecast": 4, "experiment": 4,
     }
-    assert result.sweep_ratio == pytest.approx(2.95)
+    assert result.sweep_ratio == pytest.approx(67 / 22)
     assert result.position == "measured"
 
 
@@ -44,9 +49,10 @@ def test_interpolation_combines_workflows_with_different_growth(
     result = compare_rows(samples, baseline_rows=100, rows=200)
 
     assert result.ratios == pytest.approx({
-        "prepare": 2, "describe": 4, "explore": 1.5, "periods": 1, "effects": 2,
+        "prepare": 2, "describe": 4, "explore": 1.5, "periods": 1, "effects": 2, "forecast": 2,
+        "experiment": 2,
     })
-    assert result.sweep_ratio == pytest.approx(1.6)
+    assert result.sweep_ratio == pytest.approx(18 / 11)
     assert result.position == "interpolated"
 
 
@@ -62,7 +68,7 @@ def test_uniformly_slower_measurements_keep_the_runtime_ratios(
     assert result.sweep_ratio == pytest.approx(original.sweep_ratio)
 
 
-@pytest.mark.parametrize(("rows", "expected"), [(50, 0.6875), (3200, 23.6)])
+@pytest.mark.parametrize(("rows", "expected"), [(50, 59 / 88), (3200, 268 / 11)])
 def test_extrapolation_uses_the_nearest_two_measurements(
         samples: dict[int, dict[str, float]], rows: int, expected: float) -> None:
     result = compare_rows(samples, baseline_rows=100, rows=rows)

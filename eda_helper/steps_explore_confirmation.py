@@ -18,14 +18,16 @@ from . import bayesian_network, intervals
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .cache import exact_quantiles
 from .charts_winner import prediction_points_of
+from .clean_dataset import PARTS
+from .conformal import coverage_by_segment
 from .leads import leads_of
 from .model_cards import card_id_of
 from .records import ArtifactData, Claim, StepInputs, StepResult
 from .run_plan import add_result
 from .run_summary import gathered_sizes, segment_sizes_of
 from .segments import (
-    Segment, leaderboard_of, naive_segments_of, rows_meeting, segment_table_of,
-    segment_tests_of,
+    Segment, leaderboard_of, naive_segments_of, ranking_measures_of, rows_meeting,
+    segment_table_of, segment_tests_of,
 )
 from .steps_explore import (
     CONFIRMATION, MODELS_PROFILE, NOT_COMPARED_ROWS, SEED, SEGMENTS_PROFILE, VALIDATION,
@@ -33,9 +35,14 @@ from .steps_explore import (
     _whose_of,
 )
 from .steps_explore_model_rows import _shared_scoring_rows, _weights_sentence_of
+from .error_costs import CostAssessment, decision_with_confirmation
 from .steps_explore_models import (
-    _filled_n_sentence_of, _mapped_model_names_of, _rows_and_fits_again_of,
-    _score_details_of,
+    CONFIRMATION_COST_CONFUSION, CONFIRMATION_COST_DECISION, COST_DECISION,
+    PREDICTION_INTERVALS, _cost_units_of, _calibrations_of, _cost_caption_of, _cost_claim_of,
+    _cost_classes_of, _cost_decision_of, _cost_decision_table_of, _cost_matrix_of,
+    _cost_rule_of, _coverage_hits_of, _decision_rows_of, _filled_n_sentence_of,
+    _grouping_table, _interval_kind, _mapped_model_names_of, _predicted_ends_of,
+    _rows_and_fits_again_of, _saved_quantile_ends_of, _score_details_of, _time_blocked,
 )
 from .steps_explore_segments import (
     _PartRows, _View, _best_overall_of, _class_views_of, _compared_predictions_of,
@@ -44,13 +51,16 @@ from .steps_explore_segments import (
 )
 from .suite_models import (
     CLASS_TYPES, NUMBER_TYPES, ModelRows, ModelScores, complete_rows_sentence,
-    confirmation_scores_of, model_name_of,
+    ModelFits, confirmation_scores_of, confusion_matrix_of, model_name_of, predictions_of,
+    search_gain_of,
 )
 from .text import number_text
 from .winner_checks import PartPredictions, checks_of
 from .wording import count_of, joined_as_list
 
 
+# The Artifact of the search's gain over the plain fit on the Confirmation part, by Target.
+SEARCH_GAIN = "table:search-gain"
 MOST_LEAD_PREDICTORS = 5
 LEAD_PREDICTOR_BINS = 5
 # What the Confirmation part's scores say of its openings, which a step can't count: the
@@ -70,9 +80,28 @@ def confirmation(inputs: StepInputs) -> StepResult:
 # --- Confirmation -----------------------------------------------------------------------------
 
 
+def _segment_parts_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
+                      held_out: ModelRows
+                      ) -> tuple[list[str], dict[str, str], tuple[_PartRows, _PartRows]]:
+    """What the Segments step found its Segments with, read again for the Confirmation part:
+    the grouping columns, each view's discovery model, and the Validation and Confirmation
+    parts' rows."""
+    segment_profile = artifact_of(inputs.earlier["segments_and_leads"],
+                                  artifact_id_of(SEGMENTS_PROFILE, rows.target)).data
+    grouping = segment_profile["grouping"]
+    period_columns = segment_profile.get("period_columns", {})
+    unusual_rows = _unusual_row_numbers(inputs, profile)
+    parts = (_part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping,
+                           period_columns, unusual_rows=unusual_rows),
+             _part_rows_of(inputs.study_folder, profile, held_out, CONFIRMATION, grouping,
+                           period_columns, unusual_rows=unusual_rows))
+    return grouping, segment_profile.get("discovery_models", {}), parts
+
+
 def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
-    """The chosen models scored once on the Confirmation part, the found and worst-looking
-    Segments scored there again, and, with three years or more, the Leads."""
+    """The chosen models scored once on the Confirmation part, the decision from the stated
+    costs checked there, the found and worst-looking Segments scored there again, and, with
+    three years or more, the Leads."""
     profile = _profile_of(inputs.earlier, target)
     rows, fits = _rows_and_fits_again_of(inputs, profile)
     earlier = inputs.earlier["segments_and_leads"]
@@ -85,20 +114,16 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     scores = confirmation_scores_of(fits.fits, scored, held_out, SEED, keep_ranking_draws=True)
     result = _confirmation_scores_result(target, held_out, scores, chosen, persistence,
                                           unavailable=unavailable)
+    result.artifacts.extend(_search_gain_artifacts(held_out, scores, boards))
     met = [{"chosen_fits": len(scored), "K": max(1, len(rows.classes))}]
-    segment_profile = artifact_of(earlier, artifact_id_of(SEGMENTS_PROFILE, target)).data
-    grouping = segment_profile["grouping"]
-    period_columns = segment_profile.get("period_columns", {})
-    discovery_models = segment_profile.get("discovery_models", {})
-    unusual_rows = _unusual_row_numbers(inputs, profile)
-    parts = (_part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping,
-                           period_columns, unusual_rows=unusual_rows),
-             _part_rows_of(inputs.study_folder, profile, held_out, CONFIRMATION, grouping,
-                           period_columns, unusual_rows=unusual_rows))
+    grouping, discovery_models, parts = _segment_parts_of(inputs, profile, rows, held_out)
     validation_scores = artifact_of(inputs.earlier["models"],
                                      artifact_id_of("table:model-scores", target)).data
     later_views = {view.label: view for view in _later_views_of(rows, scores)}
     validation_predictions = _compared_predictions_of(fits, rows, parts[0].positions)
+    result.artifacts.append(_coverage_of(inputs, rows, held_out, scores,
+                                         validation_predictions, parts))
+    add_result(result, _cost_check_of(inputs, profile, fits, rows, held_out, scores))
     segment_rules = {}
     no_positions = np.empty(0, dtype=np.intp)
     for view in _views_from_predictions_of(rows, parts[0].positions, validation_predictions):
@@ -122,6 +147,116 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
             inputs, rows, scores, boards, validation_scores, validation_predictions, parts,
             reformable))
     return replace(result, sizes=gathered_sizes(met))
+
+
+def _coverage_of(inputs: StepInputs, rows: ModelRows, held_out: ModelRows,
+                 scores: ModelScores, validation_predictions: dict[str, np.ndarray],
+                 parts: tuple[_PartRows, _PartRows]) -> ArtifactData:
+    """How often each scored model's prediction interval or set held the actual outcome on
+    the Confirmation part's rows of this one opening, overall and in each Segment of a
+    Grouping column.
+
+    Each is calibrated on the Validation part as the models step calibrated it, with the
+    coverage share and Grouping columns read from that step's table. Each share's interval
+    resamples whole Units, and a share short of its coverage is warned."""
+    validation_part, confirmation_part = parts
+    profile = _profile_of(inputs.earlier, rows.target)
+    calibrated = artifact_of(inputs.earlier["models"],
+                             artifact_id_of(PREDICTION_INTERVALS, rows.target)).data
+    coverage = float(calibrated["target_coverage"].iloc[0])
+    names = list(dict.fromkeys(name for name in calibrated["grouping_column"]
+                               if isinstance(name, str) and name))
+    ends = _saved_quantile_ends_of(rows, artifact_of(
+        inputs.earlier["models"], artifact_id_of(MODELS_PROFILE, rows.target)).data)
+    calibrations = _calibrations_of(
+        rows, {name: validation_predictions[name] for name in scores.predictions
+               if name in validation_predictions},
+        validation_part.positions, _grouping_table(validation_part.table, names), coverage,
+        _predicted_ends_of(ends, rows, validation_part.positions))
+    actual = held_out.values[confirmation_part.positions]
+    grouping = _grouping_table(confirmation_part.table, names)
+    confirmation_ends = _predicted_ends_of(ends, held_out, confirmation_part.positions)
+    segments = naive_segments_of(confirmation_part.table, names, None)
+    tables = []
+    for model, calibration in calibrations.items():
+        hits = _coverage_hits_of(calibration, actual, scores.predictions[model],
+                                 held_out.classes, grouping, confirmation_ends)
+        table = coverage_by_segment(hits, confirmation_part.units, segments,
+                                    coverage=coverage, level=rows.level, seed=SEED,
+                                    time_blocked=_time_blocked(profile))
+        table.insert(0, "model", model)
+        tables.append(table.rename(columns={"coverage": "measured_coverage"}))
+    kind = _interval_kind(rows.target_type)
+    return _table_artifact(
+        artifact_id_of("table:confirmation-coverage", rows.target),
+        f"How often {rows.target}'s prediction {kind}s held the outcome on the Confirmation "
+        "part", pd.concat(tables, ignore_index=True),
+        f"Each scored model's prediction {kind}, calibrated on the Validation part, checked on "
+        "the Confirmation part's rows of the same opening as the scores: the share of "
+        f"outcomes it held, with its {intervals.level_text(rows.level)} interval resampling "
+        "whole Units, overall and in each Segment of a Grouping column, warned where that "
+        "interval falls wholly below the promised share.")
+def _cost_check_of(inputs: StepInputs, profile: dict[str, object], fits: ModelFits,
+                   rows: ModelRows, held_out: ModelRows, scores: ModelScores) -> StepResult:
+    """The decision the models step chose from the stated costs, checked once on the
+    Confirmation part: its expected cost per row beside the most likely class's, its
+    confusion matrix redrawn at it, and its Claim, marked "Checked on Confirmation". Nothing
+    where the models step chose no decision. `rows` are the model rows the decision was
+    chosen on, `held_out` the Confirmation part's, and `fits` the models fitted again."""
+    result = StepResult()
+    target = rows.target
+    matrix = _cost_matrix_of(inputs.run_file, rows)
+    chosen = artifact_of(inputs.earlier["models"], artifact_id_of(COST_DECISION, target),
+                         missing_ok=True)
+    if matrix is None or chosen is None:
+        return result
+    (row,) = chosen.data.to_dict("records")
+    model = str(row["model"])
+    if json_number_of(row["cost"]) is None or model not in scores.predictions:
+        return result
+    (fit,) = [fit for fit in fits.fits if fit.name == model]
+    positions = np.flatnonzero(rows.part == PARTS.index(VALIDATION))
+    decision = _cost_decision_of(inputs, profile, rows, matrix, positions,
+                                 predictions_of(fit, rows, positions))
+    confirmed = decision_with_confirmation(decision, _decision_rows_of(
+        inputs.study_folder, profile, held_out, matrix, scores.positions,
+        scores.predictions[model]))
+    if confirmed.confirmation is None:
+        return result
+    units = _cost_units_of(inputs.run_file)
+    checked_id = artifact_id_of(CONFIRMATION_COST_DECISION, target)
+    caption = _cost_caption_of(rows, model, units, "Confirmation")
+    result.artifacts.append(_table_artifact(
+        checked_id, f"The decision from your costs for {target}, checked on the Confirmation "
+        "part", _cost_decision_table_of(model, _cost_rule_of(rows), confirmed,
+                                        confirmed.confirmation),
+        f"Checked on Confirmation: the decision chosen on the Validation part, applied once "
+        f"to the Confirmation part. {caption}"))
+    confusion = _cost_confusion_of(held_out, scores.positions, model, confirmed.confirmation)
+    result.artifacts.append(confusion)
+    claim = _cost_claim_of(rows, confirmed, confirmed.confirmation, [checked_id, confusion.id],
+                           units, len(scores.positions))
+    result.claims.append(replace(claim, checked_on_confirmation=True))
+    return result
+
+
+def _cost_confusion_of(rows: ModelRows, positions: np.ndarray, model: str,
+                       checked: CostAssessment) -> ArtifactData:
+    """`model`'s confusion matrix on the Confirmation part's rows at `positions`, redrawn at
+    the decision chosen from the stated costs, as `checked` decides each row."""
+    classes = _cost_classes_of(rows)
+    decided = pd.Index(classes).get_indexer(checked.decisions)
+    table = confusion_matrix_of(rows.values[positions].astype(np.int64), decided, classes)
+    return ArtifactData(
+        id=artifact_id_of(CONFIRMATION_COST_CONFUSION, rows.target), kind="table",
+        title=f"{model}'s confusion matrix for {rows.target} at the decision from your costs, "
+        "on the Confirmation part",
+        caption=("Checked on Confirmation: each line of the table is one actual class: how "
+                 "many of the Confirmation part's complete rows are of it, how many of those "
+                 "the decision chosen from your costs on the Validation part decided as each "
+                 "class, and each as a share of them, so each predicted column counts the rows "
+                 "decided as that class. Each row counts once, with no weights."),
+        n=int(table["rows"].sum()), data=table)
 
 
 def _confirmation_scope(rows: ModelRows, scored: list[str]
@@ -339,6 +474,43 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
         if row["model"] in chosen:
             result.claims.append(_confirmation_claim(target, row, scores_id, rows.level))
     return result
+
+
+def _search_gain_artifacts(rows: ModelRows, scores: ModelScores,
+                           boards: list[pd.DataFrame]) -> list[ArtifactData]:
+    """The search's gain on the Confirmation part (`suite_models.search_gain_of`): for each
+    view whose leaderboard's winner is a search's candidate, how much better it scores than
+    the best plain fit, both chosen on the Validation part and scored here on the same
+    resamples; none where every winner is a plain fit or the Target has several classes."""
+    if rows.target_type not in (*NUMBER_TYPES, "boolean"):
+        return []
+    measure = ranking_measures_of(rows.target_type == "boolean")[0]
+    gains = []
+    for board in boards:
+        if "plain_fit" not in board or bool(board["plain_fit"].iloc[0]):
+            continue
+        winner = str(board["model"].iloc[0])
+        plain = str(board.loc[board["plain_fit"].astype(bool), "model"].iloc[0])
+        if winner not in scores.ranking_draws or plain not in scores.ranking_draws:
+            continue
+        gain, (low, high) = search_gain_of(scores, winner, plain, rows.target_type)
+        gains.append({"winner": winner, "plain_fit": plain, "measure": measure, "gain": gain,
+                      "gain_low": low, "gain_high": high})
+    if not gains:
+        return []
+    better = ("how far its median error is below" if measure == "median_error"
+              else "how far its AUC is above")
+    return [ArtifactData(
+        id=artifact_id_of(SEARCH_GAIN, rows.target), kind="table",
+        title=f"The search's gain over the plain fit for {rows.target}, on the Confirmation "
+              "part",
+        caption=(f"The leaderboard's winner, a candidate of the search, against the best plain "
+                 f"fit, both chosen on the Validation part: the gain is {better} the plain "
+                 f"fit's, above 0 where the winner does better, with its "
+                 f"{intervals.level_text(rows.level)} interval from the paired difference on "
+                 "each of the Confirmation part's Unit resamples, which scored both together. "
+                 "Where the interval holds 0, the search's gain wasn't confirmed."),
+        n=len(scores.positions), data=pd.DataFrame(gains))]
 
 
 def _confirmation_claim(target: str, row: dict[str, object], scores_id: str,
