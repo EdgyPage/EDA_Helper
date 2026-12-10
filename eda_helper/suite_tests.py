@@ -105,8 +105,8 @@ FEWEST_LEVELS = 2
 P_VALUE_INFINITE_DF = 10_000
 CRITICAL_VALUE_INFINITE_DF = 1_000
 # Games-Howell's critical values (`studentized_range_quantiles`): Newton's method stops once a
-# step moves a quantile by under QUANTILE_TOLERANCE of itself, and gives up after
-# QUANTILE_STEPS, working QUANTILE_BLOCK quantiles at a time (each step then holds a few
+# step moves a quantile by under QUANTILE_TOLERANCE of itself, and leaves a quantile to SciPy
+# after QUANTILE_STEPS, working QUANTILE_BLOCK quantiles at a time (each step then holds a few
 # arrays of 4 MB). Each step's integrals are Gauss-Legendre sums of QUADRATURE_NODES points:
 # over a standard normal out to NORMAL_EDGE standard deviations either side, and over the
 # spread where it and the range have a chance above NEGLIGIBLE of being lower, with the range
@@ -792,7 +792,8 @@ def studentized_range_quantiles(level: float, groups: int, df: np.ndarray) -> np
 
 def _quantiles_from(start: np.ndarray, level: float, groups: int,
                     df: np.ndarray) -> np.ndarray:
-    """`studentized_range_quantiles` at each of `df`, by Newton's method from `start`."""
+    """`studentized_range_quantiles` at each of `df`, by Newton's method from `start`; a
+    value not settled in QUANTILE_STEPS steps is SciPy's own."""
     log_quantile = np.log(start)
     moving = np.isfinite(df)
     for _ in range(QUANTILE_STEPS):
@@ -803,8 +804,8 @@ def _quantiles_from(start: np.ndarray, level: float, groups: int,
         step = (np.log(tail) - math.log1p(-level)) * tail / (density * quantile)
         log_quantile[moving] += step
         moving[moving] = np.abs(step) > QUANTILE_TOLERANCE
-    raise ArithmeticError(f"The studentized range's quantile at {level} for {groups} groups "
-                          f"didn't settle in {QUANTILE_STEPS} steps.")
+    log_quantile[moving] = np.log(stats.studentized_range.ppf(level, groups, df[moving]))
+    return np.exp(log_quantile)
 
 
 def _studentized_range_tail(quantile: np.ndarray, groups: int,

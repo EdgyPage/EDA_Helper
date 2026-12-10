@@ -451,6 +451,15 @@ def test_the_studentized_range_s_quantiles_are_scipy_s_to_a_millionth(level: flo
     assert quantiles == pytest.approx(expected, rel=1e-6)
 
 
+def test_a_studentized_range_quantile_newton_s_method_leaves_unsettled_is_scipy_s(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(suite_tests, "QUANTILE_STEPS", 1)
+    df = np.array([3.0, 40.0])
+    quantiles = suite_tests.studentized_range_quantiles(0.95, 5, df)
+    expected = [stats.studentized_range.ppf(0.95, 5, value) for value in df]
+    assert quantiles == pytest.approx(expected, rel=1e-12)
+
+
 def _games_howell_job_at(rows: int, levels: int) -> Callable[[], object]:
     """Games-Howell's job on `rows` rows split among `levels` levels, its groups made first."""
     rng = np.random.default_rng([16, rows, levels])
