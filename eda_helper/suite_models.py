@@ -271,8 +271,9 @@ class ModelRows:
     each row holding a value a fill gave, in any Predictor (a category's missing level
     counts), which no score counts as observed; `fills` is each fill applied, and
     `fill_rows` the rows the models read that hold each fill's value, by its column. A
-    filled number Predictor's indicator, where the Training part misses it, is a measure in
-    `predictors`, listed right after its Predictor in each list holding it. `left_out_column`
+    filled number Predictor's indicator, where it varies on the Training rows the models
+    read, is a measure in `predictors`, listed right after its Predictor in each list holding
+    it; `unvarying_indicators` names each left out since it doesn't. `left_out_column`
     is the column that marked rows to leave out, such as the Split's `split_left_out`, or
     None; `weights` is each row's weight, such as the Split's `split_stratum_weight`, or
     None. Every overall score on the Validation and Confirmation parts reads the weights
@@ -300,6 +301,7 @@ class ModelRows:
     filled: np.ndarray
     fills: list[Fill] = field(default_factory=list)
     fill_rows: dict[str, int] = field(default_factory=dict)
+    unvarying_indicators: list[str] = field(default_factory=list)
     left_out_column: str | None = None
     weights: np.ndarray | None = None
     settings: dict[str, dict[str, int | float | str]] = field(default_factory=dict)
@@ -440,10 +442,10 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     are filled, for the models alone. A category's missing values are read as their own
     level, `missing_data.MISSING_LEVEL`, by default, where the Training part misses it; a
     number Predictor is filled only where named, with its Training mean, median or mode,
-    beside its indicator where the Training part misses it. Each fill is worked out on the
-    Training rows holding the Target, holding the Unit key where there is one and not marked
-    in `left_out` (`fill_training_rows_of`), so no other part moves it; `columns` is left as
-    measured. A fill of a column no list reads changes nothing.
+    beside its indicator where that varies on the Training rows the models read. Each fill
+    is worked out on the Training rows holding the Target, holding the Unit key where there is
+    one and not marked in `left_out` (`fill_training_rows_of`), so no other part moves it;
+    `columns` is left as measured. A fill of a column no list reads changes nothing.
 
     `settings` is the Run file's `suite.settings` as written (checked by `run_file`): each
     model's vetted settings by its name, and `sample_rows`, the shared upper limit on Training
@@ -478,6 +480,7 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     part = np.where(complete & ~marked, part_codes, -1).astype(np.int8)
     training = part == TRAINING
     _check_training_rows(int(training.sum()), target)
+    after_fills, unvarying = _without_unvarying_indicators(after_fills, training)
     predictors, levels, pooled = _pooled_predictors_of(
         after_fills.columns, names, training, unpooled, keep_missing=bool(generated))
     sample_rows = settings.get(SAMPLE_ROWS_SETTING.name, SAMPLE_ROWS_SETTING.default)
@@ -493,6 +496,7 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
                      fill_rows={fill.column: int((_missing_rows_of(columns[fill.column])
                                                   & (part >= 0)).sum())
                                 for fill in after_fills.fills},
+                     unvarying_indicators=unvarying,
                      left_out_column=left_out, weights=row_weights, generated=generated,
                      settings={model: dict(values) for model, values in settings.items()
                                if model != SAMPLE_ROWS_SETTING.name})
@@ -665,7 +669,8 @@ def _after_fills_of(columns: Mapping[str, pd.Series], names: list[str],
     rows `training` marks and read one at a time, so beside the filled columns and their
     indicators, memory holds one Predictor's missing rows whatever their number. A Predictor
     missing nowhere is left as it is; a category the Training rows never miss keeps its
-    missing rows, which no level could stand for."""
+    missing rows, which no level could stand for. Each filled number gets its indicator here;
+    `_without_unvarying_indicators` leaves out those the models' Training rows don't vary."""
     after_fills = _AfterFills(columns={}, indicators={}, fills=[],
                               filled=np.zeros(len(training), dtype=bool))
     for name in names:
@@ -687,13 +692,27 @@ def _after_fills_of(columns: Mapping[str, pd.Series], names: list[str],
             values = series.to_numpy(dtype=np.float64, copy=True)
             values[missing] = fill.value
             after_fills.columns[name] = pd.Series(values, name=name)
-            if missed_in_training:
-                after_fills.indicators[fill.indicator] = missing.astype(np.float64)
-            else:
-                fill = replace(fill, indicator=None)
+            after_fills.indicators[fill.indicator] = missing.astype(np.float64)
         after_fills.filled[missing] = True
         after_fills.fills.append(fill)
     return after_fills
+
+
+def _without_unvarying_indicators(after_fills: _AfterFills, training: np.ndarray
+                                  ) -> tuple[_AfterFills, list[str]]:
+    """`after_fills` less each indicator that never varies on `training`, the Training rows
+    the models read, and the names left out. Such an indicator, as where those rows never
+    miss its Predictor or each misses it, is a constant beside the model's own, which no fit
+    can tell apart from it; its fill stays, read with no indicator, so a replay reads none."""
+    unvarying = [name for name, values in after_fills.indicators.items()
+                 if values[training].min() == values[training].max()]
+    if not unvarying:
+        return after_fills, []
+    return replace(after_fills,
+                   indicators={name: values for name, values in after_fills.indicators.items()
+                               if name not in unvarying},
+                   fills=[replace(fill, indicator=None) if fill.indicator in unvarying
+                          else fill for fill in after_fills.fills]), unvarying
 
 
 def _with_indicators(predictor_sets: dict[str, list[str]],

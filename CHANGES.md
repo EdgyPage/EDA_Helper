@@ -21,7 +21,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   Unit keys, and see which columns tend to be missing together.
 - **Explore data checks.** The Run plan flags Predictors that may leak the answer. The
   missingness checks show how the Target differs where a Predictor is missing. Model fills
-  are learned on Training rows, with an indicator for each filled numeric Predictor.
+  are learned on Training rows, with an indicator for each filled numeric Predictor. An
+  indicator that never varies on the Training rows a model reads is left out, and the Report
+  warns, naming it.
 - **Free text.** Each free-text Predictor gets columns for its characters, its words and
   whether it is empty or missing. A bag of words is proposed: a 0-or-1 column for each common
   term, leaving out terms the other terms nearly predict. TF-IDF runs when named in the Run

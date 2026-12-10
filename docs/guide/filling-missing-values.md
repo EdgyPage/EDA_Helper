@@ -41,10 +41,11 @@ the mean or the mode instead, answer the Proposal with each column's fill, such 
 When explore uses the guided Search for fills, it can try dropping incomplete rows, filling
 number Predictors with the Training mean, median or mode, or giving category Predictors
 their own "(missing)" level.
-Each Predictor with a filled Training row has a missing indicator, including categories.
-For number Predictors complete on Training, a selected numeric fill can still supply a value
-on later rows. The model fits no indicator for that Predictor because it has no filled
-Training rows. Those later filled rows count toward coverage.
+Each filled number Predictor has a missing indicator where it varies on the Training rows a
+model reads; a category's missing rows take its "(missing)" level instead.
+For number Predictors complete on those Training rows, a selected numeric fill can still
+supply a value on later rows. The model fits no indicator for that Predictor because it never
+varies on the Training rows the model reads. Those later filled rows count toward coverage.
 
 The Search keeps a fill only when its Validation loss is lower than the loss from dropping
 rows. Both losses use the same rows with a measured Target and a prediction from each fit.
@@ -62,9 +63,12 @@ for each row using its other Predictor values and the fit from Training.
 
 That the filled rows may differ from the rest. The missing indicator lets each model see which
 rows were filled, so a gap between them shows in the indicator's own coefficient rather than
-being hidden in the Predictor's. An indicator is read only where the Training part misses the
-Predictor; with no filled Training row it would hold the same value on every row a model is
-fitted on, and tell it nothing.
+being hidden in the Predictor's. An indicator is read only where it varies on the Training rows
+a model is fitted on. With no filled row among them, or only filled ones, it would hold the
+same value on every row and tell the model nothing; a linear model or a logit couldn't tell it
+apart from the model's own constant term. That happens when the Training part never misses the
+Predictor, or misses it only on rows another Predictor's missing value leaves out. The fill
+still applies without the indicator, and the Report warns, naming each indicator left out.
 
 A fill that doesn't suit its column is refused, naming the column: a mean, median or mode for a
 category, or its own level for a number.

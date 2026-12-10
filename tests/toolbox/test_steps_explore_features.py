@@ -19,7 +19,8 @@ import report_checks
 
 import eda_helper as eh
 from eda_helper import cache as column_cache
-from eda_helper import (clean_dataset, intervals, model_cards, run_file)
+from eda_helper import (clean_dataset, intervals, model_cards, report, report_explore_models,
+                        run_file)
 from eda_helper import run_plan
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_features, steps_explore_model_rows,
@@ -519,6 +520,30 @@ def _commented_inputs(folder: Path, *, tfidf: bool = False) -> StepInputs:
 
 def _ols_predictors(result: StepResult) -> set[str]:
     return {entry["name"] for entry in _rote_ols_card(result).data["predictors"]}
+
+
+def test_a_fill_s_indicator_that_never_varies_on_training_is_left_out_with_a_warning(
+        tmp_path: Path) -> None:
+    # reading_0 is missing in every part, so its indicator varies on Training and is kept;
+    # reading_1 is missing only outside Training, so its indicator is 0 on every Training row.
+    table = _rote_feature_rows(416, 2)
+    position = np.arange(len(table))
+    table.loc[(position >= 416) & (position % 7 == 0), "reading_1"] = np.nan
+    inputs = _rote_feature_inputs(tmp_path, table, ["amount", "reading_0", "reading_1"])
+    inputs.run_file["columns"]["fills"] = {"reading_0": "median", "reading_1": "median"}
+    result = _rote_model_result(inputs)
+    names = _ols_predictors(result)
+    assert "reading_0_was_missing" in names
+    assert "reading_1_was_missing" not in names
+    links = report.ReportLinks(artifacts={item.id: item for item in result.artifacts},
+                               predictors=[], step_titles={}, guide_titles={}, run="run",
+                               datasets=[], units={}, made_by={}, level=0.95)
+    shown = "\n".join(report_explore_models._fills_html(
+        dataclasses.replace(inputs, earlier={report_explore_models.MODELS: result}), links,
+        "value"))
+    (warning,) = re.findall(r'<p class="warning">(.*?)</p>', shown)
+    assert "reading_1_was_missing" in warning and "never varies" in warning
+    assert "reading_0_was_missing" not in warning
 
 
 def test_a_free_text_predictor_is_fitted_through_its_on_features_never_itself(

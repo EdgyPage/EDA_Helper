@@ -41,7 +41,8 @@ from .steps_explore import (
     YES_NO_TYPES,
     _every_predictor_in, _feature_origins, _left_out_of, _opened_columns, _rote_unit_codes,
 )
-from .steps_explore_model_rows import _left_out_column_of, _model_rows_from
+from .steps_explore_model_rows import (_left_out_column_of, _model_rows_from,
+                                       _unvarying_sentence)
 from .steps_prepare import WAS_MISSING_SHARE
 from .suite_models import (
     CLASS_TYPES, EXPLANATORY_ROWS, NUMBER_TYPES, FeatureValidation,
@@ -995,9 +996,8 @@ def _add_free_text_features(inputs: StepInputs, context: RoteInputs, result: _Ro
         else:
             _add_text_part(context, result, columns, name, part, parts[:, index])
     if constant:
-        _feature_warning(context, result, "Left out, since each never varies on the Training "
-                         "part and so tells a model nothing: "
-                         f"{joined_as_list(_text_part_columns(name, constant))}.")
+        _feature_warning(context, result,
+                         _unvarying_sentence(_text_part_columns(name, constant)))
     if made_by_bag:
         _feature_warning(context, result, "Left out, since the accepted word columns of "
                          f"{name} predict each one nearly exactly (a variance inflation "

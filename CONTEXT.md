@@ -199,8 +199,9 @@ _Avoid_: validation rule (Validation is a part of the Split), data constraint
 **Fill**:
 How a Predictor's missing values are given a value for fitting a model and predicting with it:
 the mean, the median or the mode for a number, or missing as its own level for a category,
-each worked out on the Training part only. Beside each filled Predictor the model gets a missing
-indicator, one more Predictor marking which rows were filled. A fill never changes the Clean
+each worked out on the Training part only. Beside a filled number Predictor the model gets a
+missing indicator, one more Predictor marking which rows were filled, where it varies on the
+Training rows the model reads. A fill never changes the Clean
 dataset. The tests, effect sizes and effects models read observed values only, leaving out
 rows with a missing value, so their n can be smaller than a model's.
 _Avoid_: imputation method, replacement value
