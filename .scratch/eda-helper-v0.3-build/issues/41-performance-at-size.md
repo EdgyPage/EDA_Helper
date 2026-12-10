@@ -1,7 +1,7 @@
 # Performance at size, with 0.3's defaults
 
 Type: task
-Status: open
+Status: out-of-scope
 Blocked by: 32, 33, 35, 37, 38, G15 (the user, 2026-12-08: it needs what runs by default, not prediction or comparing)
 
 ## What to build
@@ -43,3 +43,6 @@ D09 Q1 (the budgets), with D25 Q5's default budget; G15.
   At scale 2 the walk ran past CI's 30-minute job limit. Nearly all of the time is explore's
   models step, which appears to fit every model again on each run after its decisions are
   accepted (at scale 1, about 11 minutes per Target per pass).
+- **Out of scope** (the user, 2026-12-10): performance at size moves to a later version, and the
+  1,000,000-row confirmation is dropped as a requirement of this build. 48 no longer waits on
+  this ticket. The measurements above stay as that version's starting point.
