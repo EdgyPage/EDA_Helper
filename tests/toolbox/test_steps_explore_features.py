@@ -19,7 +19,8 @@ import report_checks
 
 import eda_helper as eh
 from eda_helper import cache as column_cache
-from eda_helper import (clean_dataset, intervals, run_file)
+from eda_helper import (clean_dataset, intervals, model_cards, report, report_explore_models,
+                        run_file)
 from eda_helper import run_plan
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_features, steps_explore_model_rows,
@@ -521,6 +522,30 @@ def _ols_predictors(result: StepResult) -> set[str]:
     return {entry["name"] for entry in _rote_ols_card(result).data["predictors"]}
 
 
+def test_a_fill_s_indicator_that_never_varies_on_training_is_left_out_with_a_warning(
+        tmp_path: Path) -> None:
+    # reading_0 is missing in every part, so its indicator varies on Training and is kept;
+    # reading_1 is missing only outside Training, so its indicator is 0 on every Training row.
+    table = _rote_feature_rows(416, 2)
+    position = np.arange(len(table))
+    table.loc[(position >= 416) & (position % 7 == 0), "reading_1"] = np.nan
+    inputs = _rote_feature_inputs(tmp_path, table, ["amount", "reading_0", "reading_1"])
+    inputs.run_file["columns"]["fills"] = {"reading_0": "median", "reading_1": "median"}
+    result = _rote_model_result(inputs)
+    names = _ols_predictors(result)
+    assert "reading_0_was_missing" in names
+    assert "reading_1_was_missing" not in names
+    links = report.ReportLinks(artifacts={item.id: item for item in result.artifacts},
+                               predictors=[], step_titles={}, guide_titles={}, run="run",
+                               datasets=[], units={}, made_by={}, level=0.95)
+    shown = "\n".join(report_explore_models._fills_html(
+        dataclasses.replace(inputs, earlier={report_explore_models.MODELS: result}), links,
+        "value"))
+    (warning,) = re.findall(r'<p class="warning">(.*?)</p>', shown)
+    assert "reading_1_was_missing" in warning and "never varies" in warning
+    assert "reading_0_was_missing" not in warning
+
+
 def test_a_free_text_predictor_is_fitted_through_its_on_features_never_itself(
         tmp_path: Path) -> None:
     result = _rote_model_result(_commented_inputs(tmp_path))
@@ -874,7 +899,7 @@ def test_rote_level_payload_reads_older_record_shapes_with_the_same_values() -> 
     new = {"levels": [1.25, 3.5], "values": [3, 8], "missing": 2}
     for saved in (old, new):
         np.testing.assert_array_equal(
-            steps_explore_features._replay_level_counts(columns, saved, missing=True),
+            model_cards._replay_level_counts(columns, saved, missing=True),
             [3, 2, 0, 8])
 
 
@@ -902,19 +927,19 @@ def test_rote_explicit_missing_mapped_values_do_not_use_the_unseen_fallback() ->
            {"level": None, "value": None}]
     new = {"levels": [1.25, 3.5], "values": [None, 8], "missing": None, "has_missing": True}
     for saved in (old, new):
-        values, missing = steps_explore_features._decode_level_payload(saved, "value")
-        actual = steps_explore_features._level_values_from(columns, values, fallback=7,
+        values, missing = model_cards._decode_level_payload(saved, "value")
+        actual = model_cards._level_values_from(columns, values, fallback=7,
                                                            missing=missing)
         np.testing.assert_array_equal(actual, [np.nan, np.nan, 7, 8])
 
 
 def test_rote_pointwise_replay_transforms_the_saved_fill_without_erasing_missingness() -> None:
     columns = {"amount": pd.Series([np.nan, 3., 20.])}
-    feature = steps_explore_features._RoteFeature(
+    feature = model_cards.RoteFeature(
         kind="clipping", sources=("amount",), names=("amount_clipping",),
         parameters={"bounds": [0., 10.], "source_fill": 15.})
-    (saved,) = steps_explore_features._saved_feature_recipes({"features": [feature.saved()]})
-    values = steps_explore_features._pointwise_feature_columns(columns, saved)
+    (saved,) = model_cards.feature_recipes_of({"features": [feature.saved()]})
+    values = model_cards.pointwise_feature_columns(columns, saved)
     assert values["amount_clipping"].tolist() == [10., 3., 10.]
     assert columns["amount"].isna().tolist() == [True, False, False]
 

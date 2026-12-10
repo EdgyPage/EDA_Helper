@@ -116,6 +116,7 @@ from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset, read_split_un
 from .collinearity import pruning_proposals
 from .features import PLACE_TYPES, TEXT_TYPE
 from .lineage import decision_in, raw_columns_of, read_lineage, standing_ids_under, stands
+from .model_cards import with_top_levels
 from .outliers import UnusualRows, unusual_rows_of
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
 from .records import ArtifactData, Decision, LineageEntry, Proposal, StepInputs, StepResult
@@ -156,6 +157,9 @@ YES_NO_TYPES = ("boolean",)
 CATEGORY_TYPES = ("boolean", "categorical", "ordinal")
 DATE_TYPES = ("date", "timestamp")
 PREDICTOR_TYPES = (*MEASURE_TYPES, *CATEGORY_TYPES)
+# The type a time-to-event Target's profile gives it: it is read from two columns, its start
+# and end dates or its days and whether its event was seen (`survival.durations_of`).
+TIME_TO_EVENT_TYPE = "time to event"
 # The model left out of choosing the best: its 90th-percentile prediction misses the middle
 # on purpose, so its median miss isn't comparable.
 NOT_COMPARED_ROWS = ("quantile_p90",)
@@ -182,16 +186,18 @@ def _for_each_target(inputs: StepInputs,
 
 
 def _targets_of(inputs: StepInputs) -> list[str]:
-    """The Targets this call of a step reads, each read by its kind: a column, or a
-    time-to-event Target, which explore doesn't read yet."""
-    targets = []
-    for entry in inputs.run_file["objective"]["targets"]:
-        if is_time_to_event(entry["target"]):
-            refuse(f"{target_name(entry['target'])} is a time-to-event Target, which explore "
-                   "doesn't read in this version of the Toolbox yet. Take it out of "
-                   "objective.targets for this run.")
-        targets.append(entry["target"])
-    return targets
+    """The names of the Targets this call of a step reads (`run_file.target_name`): a
+    column's, or a time-to-event Target's, which `_time_to_event_of` reads."""
+    return [target_name(entry["target"]) for entry in inputs.run_file["objective"]["targets"]]
+
+
+def _time_to_event_of(run_file: dict[str, object], target: str) -> dict[str, str] | None:
+    """The columns of the time-to-event Target named `target` (`{"start", "end"}` or
+    `{"duration", "event"}`), or None where `target` is a column."""
+    for entry in run_file["objective"]["targets"]:
+        if is_time_to_event(entry["target"]) and target_name(entry["target"]) == target:
+            return dict(entry["target"])
+    return None
 
 
 def _left_out_of(run_file: dict[str, object], target: str) -> set[str]:
@@ -219,10 +225,29 @@ def _column_types_of(study_folder: Path, dataset: str,
     return types, derived, sources
 
 
-def _check_types(target: str, predictors: list[str], types: dict[str, str]) -> None:
+def _target_columns_of(target: str, time_to_event: dict[str, str] | None) -> list[str]:
+    """The columns the Target `target` is read from: its own, or a time-to-event Target's
+    two (`_time_to_event_of`)."""
+    return [target] if time_to_event is None else list(time_to_event.values())
+
+
+def _event_words_of(time_to_event: dict[str, str]) -> str:
+    """What a time-to-event Target's event is, as a past participle a sentence writes after
+    "had" or "hadn't": "reached churn_date", or "been marked churned"."""
+    if "end" in time_to_event:
+        return f"reached {time_to_event['end']}"
+    return f"been marked {time_to_event['event']}"
+
+
+def _check_types(target: str, predictors: list[str], types: dict[str, str],
+                 time_to_event: dict[str, str] | None = None) -> None:
     """Refuse a Target or a Predictor whose type explore can't read in that role: a date or an
-    identifier. Free text is a Predictor only the models step reads, through its features."""
-    if types[target] not in TARGET_TYPES:
+    identifier, or a time-to-event Target's start or end that isn't a date, its days that
+    aren't a number or its event that isn't yes/no. Free text is a Predictor only the models
+    step reads, through its features."""
+    if time_to_event is not None:
+        _check_time_to_event_types(target, time_to_event, types)
+    elif types[target] not in TARGET_TYPES:
         refuse(f"{target} is a {types[target]} column, and a Target must be a number, yes/no, "
                "a category or an ordered category. Offer a column of one of those types as "
                "the Target.")
@@ -238,6 +263,19 @@ def _check_types(target: str, predictors: list[str], types: dict[str, str]) -> N
         if types[name] not in (*PREDICTOR_TYPES, TEXT_TYPE, *PLACE_TYPES):
             refuse(f"{name} is a {types[name]} column, which the tests and models don't read "
                    "as a Predictor. Take it out of the Predictors offered.")
+
+
+def _check_time_to_event_types(target: str, time_to_event: dict[str, str],
+                                types: dict[str, str]) -> None:
+    """Refuse a time-to-event Target whose columns' types can't give its follow-up."""
+    wanted = {"start": DATE_TYPES, "end": DATE_TYPES, "duration": MEASURE_TYPES,
+              "event": YES_NO_TYPES}
+    words = {DATE_TYPES: "a date", MEASURE_TYPES: "a number", YES_NO_TYPES: "a yes/no column"}
+    for key, column in time_to_event.items():
+        if types[column] not in wanted[key]:
+            refuse(f"{column} is a {types[column]} column, and the {key} of the time-to-event "
+                   f"Target {target} must be {words[wanted[key]]}. Name a column of that type "
+                   f"as its {key}.")
 
 
 def _raw_columns_of(lineage: list[LineageEntry], name: str) -> list[str]:
@@ -268,22 +306,8 @@ def _opened_columns(study_folder: Path, profile: dict[str, object],
                                       [name for name in names if name in in_set])
     for name, kept in profile["top_levels"].items():
         if name in columns:
-            columns[name] = _with_top_levels(columns[name], kept["levels"], kept["other"])
+            columns[name] = with_top_levels(columns[name], kept["levels"], kept["other"])
     return columns
-
-
-def _with_top_levels(series: pd.Series, levels: list[str], other: str) -> pd.Series:
-    """`series`, a category, with every level but `levels` read as one level, `other`."""
-    old_levels = [str(level) for level in series.dtype.categories]
-    new_levels = [level for level in old_levels if level in levels] + [other]
-    position = {level: number for number, level in enumerate(new_levels)}
-    mapping = np.array([position.get(level, len(new_levels) - 1) for level in old_levels],
-                       dtype=np.int64)
-    codes = np.asarray(series.array.codes)
-    new_codes = np.full(len(codes), -1, dtype=np.int64)
-    present = codes >= 0
-    new_codes[present] = mapping[codes[present]]
-    return pd.Series(pd.Categorical.from_codes(new_codes, new_levels), name=series.name)
 
 
 def _columns_at(study_folder: Path, profile: dict[str, object], names: list[str],

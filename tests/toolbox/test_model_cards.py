@@ -20,6 +20,9 @@ The card's JSON, as these tests read it:
 - any other model's: `versions`, each library's by the name pip installs it by, and
   `importances`, `{"sample", "table"}`: the stated Validation sample and one
   `{"predictor", "importance"}` per Predictor.
+- a Bayesian network's: `nodes`, one per fitted Node column, each `{"column", "parents",
+  "model", "formula", "coefficients"}`, made by `model_card_of(..., network=)` from the
+  `bayesian_network.NetworkFit`.
 
 Each test fits on synthetic data of known coefficients (`test_suite_models`'s planted
 columns).
@@ -42,10 +45,13 @@ import scaling
 from scipy import special
 
 import build_guide
-from eda_helper import artifacts, intervals, model_cards, suite_models, understanding
+from eda_helper import (artifacts, bayesian_network, intervals, model_cards, suite_models,
+                        understanding)
 from eda_helper.text import number_text
+from test_bayesian_network import drawn_graph, split_columns
 from test_suite_models import (SETS, SITE_SHIFTS, SITES, TRAINING, VALIDATION, _categories,
-                               many_predictor_rows, planted_columns, with_missing_x1)
+                               coefficient, many_predictor_rows, planted_columns,
+                               with_missing_x1)
 
 # The closed-form models, each with the Target type its planted data has ("positive" is a
 # number Target above zero, for the Gamma model and log-OLS).
@@ -443,3 +449,38 @@ def test_the_guide_entry_says_how_permutation_importance_is_measured_and_on_what
     assert entry.name == "permutation-importance"
     for words in ("shuffl", "Validation", "20,000", "Model card"):
         assert words in text, words
+
+
+# --- A Bayesian network's card: each Node's formula -------------------------------------------
+
+
+def test_a_bayesian_network_card_writes_each_node_s_formula_on_its_parents() -> None:
+    rng = np.random.default_rng(183)
+    distance, traffic, noise1, noise2 = rng.normal(size=(4, 1500))
+    delay = 1.5 * distance - 2 * traffic + 0.2 * noise1
+    cost = 2 + 3 * delay + 0.2 * noise2
+    columns = split_columns({"distance": distance, "traffic": traffic, "delay": delay,
+                             "cost": cost})
+    graph = drawn_graph({"Route": ["distance", "traffic"], "Trip": ["delay"],
+                         "Expense": ["cost"]},
+                        [("Route", "Trip"), ("Trip", "Expense")])
+    network = bayesian_network.fit_network(columns, graph, keep_rows_for="cost")
+    rows = network.target_rows
+    assert rows is not None
+    fit = suite_models.model_row(bayesian_network.MODEL).fit(
+        replace(rows, graph_regression=network.fits["cost"]), "full")
+    card = json.loads(json.dumps(
+        model_cards.model_card_of(fit, rows, network=network).data, allow_nan=False))
+    nodes = {node["column"]: node for node in card["nodes"]}
+    assert set(nodes) == set(network.fits), "one formula per fitted Node column"
+    for column, node_fit in network.fits.items():
+        node = nodes[column]
+        assert node["parents"] == node_fit.predictors, column
+        assert node["model"] == node_fit.row, column
+        assert isinstance(node["formula"], str) and column in node["formula"], column
+        for parent in node_fit.predictors:
+            assert parent in node["formula"], (column, parent)
+            (term,) = [entry for entry in node["coefficients"] if entry["term"] == parent]
+            assert term["coefficient"] == pytest.approx(coefficient(node_fit, parent)), parent
+    assert nodes["delay"]["parents"] == ["distance", "traffic"]
+    assert nodes["cost"]["parents"] == ["delay"]

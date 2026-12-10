@@ -64,6 +64,15 @@ class Durations:
     def _follow_up(self) -> _FollowUp:
         return _FollowUp(time=self.time, event=self.event, entry=self.entry)
 
+    def at(self, kept: np.ndarray) -> Durations:
+        """The follow-up of the kept Units `kept` (positions or a mask over them) alone, with
+        their counts censored and entered late; the rows left out and the warnings stay the
+        whole table's."""
+        event, entry = self.event[kept], self.entry[kept]
+        return Durations(rows=self.rows[kept], time=self.time[kept], event=event, entry=entry,
+                         censored=int((~event).sum()), delayed=int((entry > 0).sum()),
+                         left_out=self.left_out, warnings=self.warnings)
+
 
 @dataclass(frozen=True, kw_only=True)
 class Curve:

@@ -2,7 +2,7 @@
 
 Level: Green Belt
 Kind: Method
-Runs as: `charts_distributions.hexbin_chart`, `charts_place.hexbin_chart`
+Runs as: `charts_distributions.hexbin_chart`
 Source checked: yes
 
 ## What it is

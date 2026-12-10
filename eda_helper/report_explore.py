@@ -82,7 +82,7 @@ from .report_explore_confirmation import _confirmation_html
 from .report_explore_distributions import _distributions_html
 from .report_explore_drift import _unusual_and_drift_sections
 from .report_explore_features import _locations_html, _text_html
-from .report_explore_grid import _associations_html, _ranked_html
+from .report_explore_grid import _associations_html, _ranked_html, _time_to_event_html
 from .report_explore_models import _interaction_guide, _models_html, _search_path_html
 from .report_explore_opening import _opening_html, _run_plan_html, _summary_claims_of
 from .report_explore_pruning import _collinearity_html
@@ -94,7 +94,8 @@ from .report_explore_shared import (
 )
 from .run_plan import BLANKET_SOURCE
 from .segments import FIXED_SHARE, SEGMENT_TEST_METHOD
-from .steps_explore import MODELS_PROFILE
+from .run_file import target_name
+from .steps_explore import MODELS_PROFILE, _target_columns_of
 from .steps_explore_grid import MISSINGNESS, MISSINGNESS_ENTRY
 from .suite_tests import STANDARD_TESTS, TESTS
 
@@ -112,14 +113,21 @@ PARTS = (("read", "What explore read"), ("distributions", "Distributions"),
          ("cards", "Model cards"), ("segments", "Segments"), ("leads", "Leads"),
          ("confirmation", "The Confirmation part"))
 # The parts a Target's section shows only where its body holds something, each after the
-# part it follows. The search's path follows the model cards, where the search ran, and the
-# text part's top terms follow the models, where a text column was read. The other parts it
-# gains in 0.4 have no body until their section modules fill them: time to event after the
-# associations, locations after the models. Process capability is drawn inside the
-# distributions, beside each control chart.
+# part it follows. The search's path follows the model cards, where the search ran, the text
+# part's top terms follow the models, where a text column was read, and the time-to-event
+# part follows the associations, for a time-to-event Target. Locations, after the models,
+# have no body yet, so they aren't drawn. Process capability
+# is drawn inside the distributions, beside each control chart.
 LATER_PARTS = {"associations": (("time_to_event", "Time to event"),),
                "models": (("text", "Text"), ("locations", "Locations")),
                "cards": (("search", "The search's path"),)}
+# What a time-to-event Target's Models and Leads parts say: no model of it is fitted.
+TIME_TO_EVENT_MODELS = (
+    "<p>explore fits no predictive model of a time-to-event Target: its Predictors are read "
+    "by the log-rank tests and one-term Cox models above, its curves in the time-to-event "
+    "part, and its Segments by how long until the event happens in each.</p>")
+TIME_TO_EVENT_LEADS = ("<p>A Lead is a Segment where every model misses by more than overall, "
+                       "and no model of a time-to-event Target is fitted, so it has none.</p>")
 # The Report's own CSS, after the shell's and the graphs'.
 EXPLORE_CSS = """\
 .part-index{font-size:14px} .part-index li{display:inline;margin-right:12px}
@@ -191,7 +199,7 @@ def _profiles_of(inputs: StepInputs) -> list[dict[str, object]]:
     date and its years of history, the transforms, the top levels kept and the rows by part
     (the Artifact's data, as its file holds it)."""
     profiles = {artifact.id: artifact.data for artifact in inputs.earlier[STEP_TWO].artifacts}
-    return [profiles[artifact_id_of("profile:explore", target["target"])]
+    return [profiles[artifact_id_of("profile:explore", target_name(target["target"]))]
             for target in inputs.run_file["objective"]["targets"]]
 
 
@@ -208,11 +216,13 @@ def _views_of(links: report.ReportLinks, profile: dict[str, object]) -> list[_Vi
 
 
 def _linked_columns_of(inputs: StepInputs, profiles: list[dict[str, object]]) -> list[str]:
-    """The columns the page gives a Lineage: each Target, its Predictors and the column each
-    one's transform pairs it with, in the order first named."""
+    """The columns the page gives a Lineage: each Target (a time-to-event Target's two
+    columns), its Predictors and the column each one's transform pairs it with, in the order
+    first named."""
     columns = []
     for profile in profiles:
-        columns += [profile["target"], *profile["predictors"], *_partners_of(profile)]
+        target = _target_columns_of(str(profile["target"]), profile["time_to_event"])
+        columns += [*target, *profile["predictors"], *_partners_of(profile)]
     for artifact in inputs.earlier[RUN_PLAN_STEP].artifacts:
         if artifact.id.startswith(f"{BLANKET_SOURCE}-"):
             columns.extend(artifact.data["selected_predictors"])
@@ -258,6 +268,7 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
               "distributions": _distributions_html(inputs, links, profile),
               "ranked": _ranked_html(inputs, links, profile),
               "associations": _associations_html(links, target, profile["dataset"]),
+              "time_to_event": _time_to_event_html(links, profile),
               "collinearity": _collinearity_html(inputs, links, target),
               "models": _models_html(inputs, links, lineage, profile, views),
               "cards": _cards_html(inputs, links, profile),
@@ -268,6 +279,8 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
               "leads": _leads_html(links, profile, views),
               "confirmation": _confirmation_html(inputs, links, profile, views,
                                                    confirmation_claims)}
+    if profile["time_to_event"] is not None:
+        bodies |= {"models": TIME_TO_EVENT_MODELS, "leads": TIME_TO_EVENT_LEADS}
     parts = []
     for key, heading in PARTS:
         parts.append((key, heading))

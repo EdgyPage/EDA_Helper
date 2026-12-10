@@ -113,8 +113,11 @@ def _fits_artifact(target: str, name: str, fits: DistributionFits) -> ArtifactDa
 def _box_artifacts(profile: dict[str, object],
                    columns: dict[str, pd.Series]) -> list[ArtifactData]:
     """A box plot's five numbers per level: the Target's by each category Predictor, or each
-    measured Predictor's by each level of a category Target."""
+    measured Predictor's by each level of a category Target; none for a time-to-event Target,
+    whose follow-up the grid reads by each Predictor."""
     target = profile["target"]
+    if profile["time_to_event"] is not None:
+        return []
     target_is_measure = profile["types"][target] in MEASURE_TYPES
     artifacts = []
     for name in profile["predictors"]:

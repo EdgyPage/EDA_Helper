@@ -42,7 +42,7 @@ import pytest
 import eda_helper as eh
 from eda_helper import augmentation
 from eda_helper import cache as column_cache
-from eda_helper import (clean_dataset, intervals, leads, model_cards, run_file,
+from eda_helper import (clean_dataset, intervals, leads, model_cards, predictions, run_file,
                         steps_explore_interactions)
 from eda_helper import conformal, segments
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
@@ -2012,3 +2012,76 @@ def test_the_models_step_hands_each_model_to_the_runner_and_writes_none(
 # measure (larger is better) with its interval `gain_low` to `gain_high`, paired on the shared
 # Unit resamples.
 SEARCH_GAIN = "table:search-gain"
+
+
+# --- Model cards: what each model was fitted with, so it can be fitted again ------------------
+
+
+# The keys every 0.3 Model card holds beyond 0.2's (`test_model_cards`): `dataset`, the
+# Clean dataset's folder name; `weights`, the weights its scores and any weighted fit read;
+# `left_out`, the rows left out; `loadings`, its components' loadings, None without
+# components; `interactions` and `features`, each interaction and rote feature it reads with
+# the values fitted on Training; `choices`, each stage's choice; `decision`, its decision rule
+# from the stated costs, None without costs; and `conformal`, its interval's or set's
+# calibrated value at each level of each Grouping column.
+CARD_KEYS_0_3 = ("dataset", "weights", "left_out", "loadings", "interactions", "features",
+                 "choices", "decision", "conformal")
+
+
+def test_every_card_records_what_its_model_was_fitted_with(explored: Explored) -> None:
+    for target in TARGETS:
+        for card in model_cards_in(explored.results["models"], target).values():
+            missing = [key for key in CARD_KEYS_0_3 if key not in card.data]
+            assert missing == [], (card.id, missing)
+            assert (explored.study_folder / str(card.data["dataset"])).is_dir(), card.id
+
+
+def test_a_card_records_its_decision_rule_from_the_stated_costs(explored: Explored) -> None:
+    for target, rule in (("late", "threshold"), ("priority", "cost-weighted")):
+        row = cost_row_of(explored, "table:cost-decision", target)
+        decision = artifact(explored, card_id_of(target, str(row["model"]))).data["decision"]
+        assert decision["rule"] == rule, target
+        if rule == "threshold":
+            assert decision["threshold"] == pytest.approx(row["threshold"])
+        else:
+            assert decision["threshold"] is None
+    for card in model_cards_in(explored.results["models"], "order_value").values():
+        assert card.data["decision"] is None, "no stated costs, no decision rule"
+
+
+def test_a_card_records_its_calibrated_interval_at_each_level(explored: Explored) -> None:
+    for target, value in (("order_value", "half_width"), ("late", "threshold")):
+        table = artifact(explored, artifact_id_of("table:prediction-intervals", target)).data
+        assert not table.empty, target
+        for model, rows in table.groupby("model", sort=False):
+            card = artifact(explored, card_id_of(target, str(model))).data
+            conformal_card = card["conformal"]
+            assert conformal_card["coverage"] == pytest.approx(
+                float(rows["target_coverage"].iloc[0])), model
+            recorded = [(entry["grouping_column"], str(entry["level"]), entry[value])
+                        for entry in conformal_card["levels"]]
+            expected = [(str(row["grouping_column"]), str(row["level"]), row[value])
+                        for row in rows.to_dict("records")]
+            assert [entry[:2] for entry in recorded] == [entry[:2] for entry in expected]
+            np.testing.assert_allclose([entry[2] for entry in recorded],
+                                       [entry[2] for entry in expected], err_msg=str(model))
+
+
+def test_each_saved_model_refits_from_its_card_to_its_pickle_s_predictions(
+        explored: Explored) -> None:
+    hashes = predictions.read_model_hashes(explored.run_folder)
+    assert hashes
+    for path in hashes:
+        target, name = path.removesuffix(".pkl").split("/")
+        model, predictor_set = name.rsplit("-", 1)
+        saved = predictions.open_saved_model(explored.run_folder, target, model, predictor_set)
+        card = saved.card
+        columns = open_clean_dataset(explored.study_folder / str(card["dataset"]))
+        design = model_cards.design_of(card, columns)
+        positions = np.flatnonzero(design.part >= 0)
+        assert len(positions), path
+        refit = model_cards.refit_of(card, design)
+        np.testing.assert_allclose(
+            suite_models.predictions_of(refit, design, positions),
+            suite_models.predictions_of(saved._fit, design, positions),
+            rtol=1e-9, atol=1e-12, err_msg=path)

@@ -45,8 +45,8 @@ from .steps_explore_interactions import (
 )
 from .steps_explore_model_rows import WEIGHTS_SENTENCE
 from .steps_explore_models import (
-    COST_CURVE, COST_CURVE_GRAPH, COST_DECISION, LEARNING_CURVE_DATA, MODEL_CURVE_DATA,
-    SCORE_DETAIL_IDS, _pooled_levels_id, _cost_units_of,
+    COST_CURVE, COST_CURVE_GRAPH, COST_DECISION, FILL_WARNING, LEARNING_CURVE_DATA,
+    MODEL_CURVE_DATA, SCORE_DETAIL_IDS, _pooled_levels_id, _cost_units_of,
 )
 from .suite_models import BAYESIAN_NETWORK_ROW, model_row
 from .text import number_text
@@ -819,7 +819,8 @@ def _checks_html(inputs: StepInputs, links: report.ReportLinks,
 
 
 def _fills_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> list[str]:
-    """The fills the models read, as a table, and the fill Proposal with its evidence and
+    """The fills the models read, as a table with the warning naming each indicator left out
+    since it never varies on Training, and the fill Proposal with its evidence and
     Decision, then the table of the rows each Predictor costs, which it cites, where the step
     made one; nothing where it did neither. Either links the Statistics guide's entry on
     fills where the guide page holds it, since a link to an entry it lacks would open
@@ -828,6 +829,9 @@ def _fills_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> l
     fills = links.artifacts.get(artifact_id_of("table:model-fills", target))
     if fills is not None:
         shown.append(_table_html(fills))
+    warning = links.artifacts.get(artifact_id_of(FILL_WARNING, target))
+    if warning is not None:
+        shown.append(f'<p class="warning">{page.escaped_text(warning.data["warning"])}</p>')
     for proposal in inputs.earlier[MODELS].proposals:
         if proposal.id == f"fill:{target}":
             shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
