@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
 import pytest
 from xdist.workermanage import WorkerController
 
+import ci_shards
 import offline_trap
 
 # No .pyc, here or in a Python a test starts, set before the Toolbox's import below, which
@@ -75,6 +77,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
                      help="run the slow tests too (SLOW_FILES and tests marked slow)")
     parser.addoption("--slow-only", action="store_true",
                      help="with --full, run only the slow tests (the plain ones have passed)")
+    parser.addoption("--shard", default=None, metavar="I/K",
+                     help="run only shard I of K, as CI's jobs do (tools/ci_shards.py)")
     parser.addoption("--workflow-growth-out", metavar="PROFILE.json",
                      help="with --full -n 0, write a serial Workflow growth profile")
     parser.addoption("--workflow-growth-revision", metavar="COMMIT",
@@ -123,6 +127,24 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     if slow:
         config.hook.pytest_deselected(items=slow)
         items[:] = kept
+    shard = config.getoption("--shard")
+    if shard is not None:
+        keep_one_shard(config, items, shard)
+
+
+def keep_one_shard(config: pytest.Config, items: list[pytest.Item], shard: str) -> None:
+    """Keep the tests of shard I of K (`shard`, as "I/K"), each test file whole in the one
+    shard `ci_shards.shards_of` gives it, reporting the rest as deselected."""
+    number, count = (int(part) for part in shard.split("/"))
+    root = Path(str(config.rootpath))
+    files = sorted({item.path.relative_to(root).as_posix() for item in items})
+    shards = ci_shards.shards_of(ci_shards.measured_seconds(), files, count)
+    elsewhere = [item for item in items
+                 if shards[item.path.relative_to(root).as_posix()] != number]
+    if elsewhere:
+        config.hook.pytest_deselected(items=elsewhere)
+        items[:] = [item for item in items
+                    if shards[item.path.relative_to(root).as_posix()] == number]
 
 
 def is_slow(item: pytest.Item) -> bool:
