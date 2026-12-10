@@ -48,6 +48,8 @@ any item is open.
 - [x] D32 (8b3dbb1) | fa24d60 | statistics-guide | `docs/guide/stl.md` lines 17-19 say the forecast Workflow fits STL on every series covering 2 years and leaves it out only under 2 years. `forecasting.forecast_of` now also leaves STL out where the Training weeks hold under 2 years (`decomposed = training >= SEASONAL_YEARS * SEASON_WEEKS`, with its own note), though the series covers them. State that STL needs 2 years of Training weeks, as the new note does.
 - [x] D33 | 93650de | copilot | `copilot/09-graphs-and-notes.md`: its Graph menu table (lines 28-40) stops at `model_curve` and omits the five kinds 25 added (`pareto`, `main_effects`, `interaction`, `effects_pareto`, `half_normal`, with `pareto`'s optional `x` and the experiment kinds' `group`, required for `interaction`); R1 says every kind is in the table, R3 says `group` is only for `"weekly_line"`, and the `needs_group` refusal has no repair rule. Add the rows, widen R3, add an R for the refusal. Fixed in 2247ee6.
 - [x] D34 (45ea005) | ae155dd | change-notes | `CHANGES.md` (Unreleased, the Explore models line) says nothing of the new prediction intervals and sets: Explore's Confirmation now reports how often each model's interval or set held the outcome, overall and by Segment, with warnings. Add a plain-words line.
+- [x] D35 (b06214b) | 22ccfc2 | docstring | `eda_helper/steps_explore.py` lines 79-88, the docstring's "The suite's names" list of what `suite.add` takes, omits `capability:<column>:<LSL>:<USL>[:<target>]`, which explore's distributions step now reads (`steps_explore_control_charts._capabilities_asked`); add it, with its Target-or-Predictor number column and its weekly or Pp/Ppk reading.
+- [x] D36 (b06214b) | 22ccfc2 | docstring | `eda_helper/report_explore.py` lines 112-116 (the comment above `LATER_PARTS`) says process capability is a part that has no body "until their section modules fill them", and the module docstring's Distributions bullet (lines 14-17) lists no capability; but the capability is now drawn inside the Distributions part, beside each column's control chart (`report_explore_control_charts._capability_html`), so the "capability" LATER_PARTS entry never shows. Say so in the comment and docstring, and drop the empty entry or move the body there.
 
 ## Reviewed commits
 
@@ -441,3 +443,9 @@ any item is open.
 - ae155dd: D34
 - bf9c5c1: clean
 - 45ea005: clean
+- bd7f4f6: clean
+- 88cd87f: D35, D36
+- e7b22b8: clean
+- 99dff02: clean
+- ffc8494: clean
+- f90ab40: clean
