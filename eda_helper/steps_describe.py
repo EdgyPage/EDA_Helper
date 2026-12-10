@@ -47,6 +47,7 @@ import pandas as pd
 from . import intervals
 from .artifacts import artifact_id_of, artifact_of
 from .associations import MATRIX_COLUMNS, association_matrix
+from .capability import Capability, capability_of
 from .cache import MEASURE_TYPES, read_column_index, read_levels, stated_sample
 from .charts_distributions import left_out_sentence
 from .clean_dataset import PART_COLUMN, open_clean_dataset, read_split_units
@@ -57,6 +58,7 @@ from .lineage import read_lineage
 from .records import ArtifactData, Claim, StepInputs, StepResult
 from .refusals import refuse
 from .report import TRANSFORM_PROPOSAL_PREFIX
+from .run_file import capability_limits
 from .run_summary import weeks_of
 from .segments import cluster_segments_of, row_group_contrasts_of
 from .split import TRAINING as TRAINING_CODE
@@ -64,7 +66,7 @@ from .steps_explore import (
     CATEGORY_TYPES, CONFIRMATION, DATE_TYPES, PREDICTOR_TYPES, TRAINING, YES_NO_TYPES,
     add_drift_findings, add_unusual_row_findings,
 )
-from .steps_prepare import LEFT_OUT_COLUMN, WEIGHT_COLUMN
+from .steps_prepare import LEFT_OUT_COLUMN, TEXT_TYPE, WEIGHT_COLUMN
 from .suite_control_charts import ControlChart, chart_table_of, weekly_chart_of
 from .suite_distributions import (
     DistributionFits,
@@ -76,6 +78,8 @@ from .suite_distributions import (
 from .suite_models import MOST_LEVELS
 from .suite_transforms import numbers_of
 from .text import number_text
+from .text_features import SAMPLE_ROWS as TEXT_SAMPLE_ROWS
+from .text_features import PRIVACY_ROWS, PRIVACY_UNITS, stop_words_of, top_terms_of
 from .wording import sample_size_text
 
 # The seed of every sample, bootstrap and clustering describe makes, stated with each.
@@ -98,6 +102,12 @@ INTERVAL_ROWS = 200_000
 # never an identifier, a date or the part.
 # The columns charted week by week, as a week's mean or share of yes.
 CHARTED_TYPES = (*MEASURE_TYPES, *YES_NO_TYPES)
+# The start of a Run file's `suite.add` name that asks for a measure's capability, such as
+# `capability:fill_time:7:13`, and the ids of what describe makes of each.
+CAPABILITY_PREFIX = "capability:"
+CAPABILITY_ID = "table:capability"
+CAPABILITY_READ_ID = "profile:capability"
+TOP_TERMS_ID = "table:top-terms"
 # The start of the id of the Decision that makes a missing indicator, such as
 # `was_missing:distance_km`.
 WAS_MISSING_PREFIX = "was_missing:"
@@ -249,10 +259,12 @@ def collinearity(inputs: StepInputs) -> StepResult:
 
 def row_groups(inputs: StepInputs) -> StepResult:
     """Find groups of Training rows alike in their measures and compare each group's
-    medians and shares with the other complete Training rows."""
+    medians and shares with the other complete Training rows. Then, for each free-text
+    column and each Grouping column, find the top terms of each level."""
     dataset = _clean_dataset_of(inputs)
     measures = _names_of(dataset, MEASURE_TYPES)
     result = StepResult(sizes={"p_m": _stated_sizes(dataset)["p_m"]})
+    result.artifacts.extend(_top_terms_artifacts(inputs, dataset))
     if not measures:
         return result
     rows = _part_rows(dataset.folder, TRAINING)
@@ -355,22 +367,139 @@ def _add_adjusted_graph(result: StepResult, folder: Path, columns: dict[str, pd.
 def weekly_charts(inputs: StepInputs) -> StepResult:
     """Chart each measure and yes/no column week by week (control charts), on the Training
     rows, when the data has a date: the first of the Run file's period columns that is a date
-    of the Clean dataset. Its weeks (`W`) are the weeks that date holds, or 0 with none."""
+    of the Clean dataset. Its weeks (`W`) are the weeks that date holds, or 0 with none. Then
+    read the capability of each measure the Run file's `suite.add` names a
+    `capability:<column>:<LSL>:<USL>[:<target>]` for, against its spec limits."""
     dataset = _clean_dataset_of(inputs)
     sizes = {"p": _stated_sizes(dataset)["p"], "W": 0}
     dates = [name for name in inputs.run_file["columns"]["period_columns"]
              if dataset.types.get(name) in DATE_TYPES]
-    if not dates:
-        return StepResult(sizes=sizes)
+    date = dates[0] if dates else None
     rows = _part_rows(dataset.folder, TRAINING)
-    days = _column_at(dataset.folder, dates[0], rows)
-    sizes["W"] = weeks_of(days)
     artifacts = []
-    for name in _names_of(dataset, CHARTED_TYPES):
-        chart = weekly_chart_of(_column_at(dataset.folder, name, rows), days, [])
-        if chart is not None:
-            artifacts.append(_chart_artifact(name, chart))
+    if date is not None:
+        days = _column_at(dataset.folder, date, rows)
+        sizes["W"] = weeks_of(days)
+        for name in _names_of(dataset, CHARTED_TYPES):
+            chart = weekly_chart_of(_column_at(dataset.folder, name, rows), days, [])
+            if chart is not None:
+                artifacts.append(_chart_artifact(name, chart))
+    level = intervals.confidence_of(inputs.run_file)
+    for name in inputs.run_file["suite"]["add"]:
+        if name.startswith(CAPABILITY_PREFIX):
+            artifacts += _capability_artifacts(dataset, name, date, level)
     return StepResult(artifacts=artifacts, sizes=sizes)
+
+
+def _capability_reading_of(folder: Path, request: dict[str, object], level: float
+                          ) -> tuple[np.ndarray, Capability]:
+    """The Training values of the measure a capability request `request` (a
+    `CAPABILITY_READ_ID` Artifact's data) names in the Clean dataset in `folder`, and their
+    capability against its limits at confidence `level`: by weeks of its date where it names
+    one, its share outside spec resampling the Split's Units where it has them. The one
+    reading of capability, the step's and the Report's graph's."""
+    rows = _part_rows(folder, TRAINING)
+    values = numbers_of(_column_at(folder, str(request["column"]), rows))
+    days = None
+    if request["date"] is not None:
+        days = _column_at(folder, str(request["date"]), rows)
+    units = _split_units_of(folder)
+    if units is not None:
+        units = units[rows]
+    return values, capability_of(values, lower=request["lower"], upper=request["upper"],
+                                 target=request["target"], dates=days, units=units, seed=SEED,
+                                 level=level)
+
+
+def _capability_artifacts(dataset: _CleanDataset, name: str, date: str | None,
+                          level: float) -> list[ArtifactData]:
+    """The capability of the measure the `capability:` name `name` asks for, read on the
+    Training rows with a value (and, with the period column `date`, a date): its table, the
+    share outside spec first, and the request the Report reads to draw it."""
+    column = name.split(":")[1]
+    if dataset.types.get(column) not in MEASURE_TYPES:
+        refuse(f"{name} asks for the capability of {column}, which isn't a number column (a "
+               f"measure) of the Clean dataset {dataset.folder.name}. Name a number column, or "
+               f"take {name} out of the Run file's suite.add, and call run.go() again.")
+    lower, upper, target = capability_limits(name)
+    request = {"column": column, "date": date, "lower": lower, "upper": upper,
+               "target": target}
+    _, reading = _capability_reading_of(dataset.folder, request, level)
+    rows_read = "Training rows with a value."
+    if date is not None:
+        rows_read = f"Training rows with a value and a date in {date}."
+    caption = " ".join([f"The capability of {column} against its spec limits, on the "
+                        f"{rows_read}", *reading.lines])
+    return [ArtifactData(id=artifact_id_of(CAPABILITY_ID, column), kind="table",
+                         title=f"Capability of {column}", caption=caption, n=reading.n,
+                         data=_capability_table_of(reading)),
+            ArtifactData(id=artifact_id_of(CAPABILITY_READ_ID, column), kind="test result",
+                         title=f"What the capability of {column} read", caption=caption,
+                         n=reading.n, data=request)]
+
+def _capability_table_of(reading: Capability) -> pd.DataFrame:
+    """A capability reading as a table, one measure a row with its interval and how it was
+    read: the observed share outside spec first, in percent and parts per million, then each
+    index."""
+    rows = [("share outside spec (%)", "observed", reading.outside_percent),
+            ("outside spec (parts per million)", "observed", reading.outside_ppm)]
+    rows += [(name, "normal", estimate) for name, estimate in reading.indices.items()]
+    if reading.z_bench is not None:
+        rows.append(("Z.bench", "normal", reading.z_bench))
+    if reading.percentile is not None:
+        method = f"percentile method ({reading.percentile.source})"
+        rows += [(name, method, estimate)
+                 for name, estimate in reading.percentile.indices.items()]
+    return pd.DataFrame({"measure": [name for name, _, _ in rows],
+                         "method": [method for _, method, _ in rows],
+                         "estimate": [estimate.estimate for _, _, estimate in rows],
+                         "low": [estimate.low for _, _, estimate in rows],
+                         "high": [estimate.high for _, _, estimate in rows]})
+
+
+def _top_terms_artifacts(inputs: StepInputs, dataset: _CleanDataset) -> list[ArtifactData]:
+    """For each free-text column and each Grouping column that is a category of the Clean
+    dataset, the top terms of each level (`text_features.top_terms_of`): found on the Training
+    rows, checked once on the Confirmation rows, and only those past the privacy floor."""
+    texts = _names_of(dataset, (TEXT_TYPE,))
+    groupings = [name for name in inputs.run_file["columns"]["grouping_columns"]
+                 if dataset.types.get(name) in CATEGORY_TYPES]
+    if not texts or not groupings:
+        return []
+    level = intervals.confidence_of(inputs.run_file)
+    training = _part_rows(dataset.folder, TRAINING)
+    confirmation = _part_rows(dataset.folder, CONFIRMATION)
+    units = _split_units_of(dataset.folder)
+    stop_words = stop_words_of(inputs.study_folder)
+    tables = []
+    for text in texts:
+        # A Clean dataset holds its text as a category; the terms are read from its values.
+        values = open_clean_dataset(dataset.folder, [text])[text].astype(object)
+        for grouping in groupings:
+            groups = open_clean_dataset(dataset.folder, [grouping])[grouping]
+            if units is None:
+                units = np.arange(len(groups))
+            terms = top_terms_of(values, groups, units, training, confirmation, level=level,
+                                 stop_words=stop_words)
+            rows_read = int(min(groups.iloc[training].notna().sum(), TEXT_SAMPLE_ROWS))
+            floor = (f"at least {number_text(PRIVACY_ROWS)} rows of at least "
+                     f"{number_text(PRIVACY_UNITS)} Units hold it")
+            found = (f"The words of {text} that set each level of {grouping} apart: each "
+                     "word's log-odds ratio, with its "
+                     f"{intervals.level_text(level)} interval, found on "
+                     f"{number_text(rows_read)} Training rows, and its log-odds ratio on the "
+                     "Confirmation rows in the last column. A word shows only where its "
+                     f"interval lies above 0 and {floor}, and digits, emails and web "
+                     "addresses are masked first, so no text is shown as written. "
+                     "Exploratory: a word goes with a level; it says nothing of why.")
+            none = (f"No word of {text} set a level of {grouping} apart on the "
+                    f"{number_text(rows_read)} Training rows read: a word shows only where "
+                    f"its {intervals.level_text(level)} interval lies above 0 and {floor}.")
+            tables.append(ArtifactData(
+                id=artifact_id_of(TOP_TERMS_ID, f"{text}-by-{grouping}"), kind="table",
+                title=f"The top terms of {text} by {grouping}",
+                caption=found if len(terms) else none, n=rows_read, data=terms))
+    return tables
 
 
 def confirmation(inputs: StepInputs) -> StepResult:
@@ -464,6 +593,11 @@ def _part_rows(folder: Path, part: str) -> np.ndarray:
     column = open_clean_dataset(folder, [PART_COLUMN])[PART_COLUMN]
     codes = np.flatnonzero(column.cat.categories == part)
     return np.flatnonzero(np.isin(column.array.codes, codes))
+
+
+def _split_units_of(folder: Path) -> np.ndarray | None:
+    """Each row's Split Unit in the Clean dataset in `folder`, where it carries them."""
+    return read_split_units(folder, len(open_clean_dataset(folder, [PART_COLUMN])[PART_COLUMN]))
 
 
 def _column_at(folder: Path, name: str, rows: np.ndarray) -> pd.Series:

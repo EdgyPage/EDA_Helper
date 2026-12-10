@@ -1,9 +1,11 @@
 """The steps of the describe Workflow, `eda_helper/steps_describe.py`, as a run of the example
 Study (`eh.example_study`) runs them once its prepare run has written its Clean dataset, with no
 Target: what each finds, on the Training part's rows, the strongest pairs measured once more on
-the Confirmation part; each step's stated work counted with the sizes it met. And the pairs
-step on Clean datasets the tests write: its intervals on a stated sample, and how its time and
-memory grow with the rows and the pairs.
+the Confirmation part; each step's stated work counted with the sizes it met; and the
+capability of the measure its Run file states a spec for. And on Clean datasets the tests
+write: the pairs step's intervals on a stated sample, and how its time and memory grow with
+the rows and the pairs; capability with and without a date; and the top terms of a free-text
+column by each Grouping column's levels, under the privacy floor.
 """
 
 from __future__ import annotations
@@ -62,6 +64,23 @@ ASSOCIATION_WORDS = re.compile(r"associat|go together|goes with|move together", 
 # The columns of the associations table, and of the row groups table, the tests read.
 ASSOCIATION_COLUMNS = {"first", "second", "measure", "estimate", "low", "high", "n"}
 ROW_GROUP_COLUMNS = {"group", "rows", "column", "group median", "rest median", "description"}
+# The measure the example's describe run states a spec for, and its upper limit, one-sided.
+CAPABILITY_COLUMN = "travel_minutes"
+CAPABILITY_UPPER = 60.0
+CAPABILITY_NAME = f"capability:{CAPABILITY_COLUMN}::{CAPABILITY_UPPER:g}"
+# The Clean dataset with a free-text column the tests write, and its measure's spec.
+NOTES_DATASET = "clean-notes-1"
+NOTES_CAPABILITY = "capability:fill_time:7:13"
+# The words each site's notes hold, which set its rows apart.
+TEXT_BY_SITE = {"pump": "broken valve leaking", "road": "delivery truck late"}
+# What no top term, Artifact or Report may carry: an email address every row holds, and a
+# word fewer rows hold than the privacy floor (20 rows).
+EMAIL = "clerk@example.com"
+RARE_TERM = "zanzibar"
+RARE_ROWS = 10
+# The Study folder of the Clean dataset with a free-text column, and its describe steps'
+# results, by step name.
+NotesRun = tuple[Path, dict[str, StepResult]]
 
 
 @dataclasses.dataclass
@@ -103,6 +122,7 @@ def described(tmp_path_factory: pytest.TempPathFactory) -> Described:
         content["columns"]["grouping_columns"] = ["site"]
         content["columns"]["period_columns"] = ["order_date"]
         content["objective"]["confidence"] = LEVEL
+        content["suite"]["add"] = [CAPABILITY_NAME]
 
     edit_run_file(run_folder, name_the_data)
     results: list[dict[str, StepResult]] = []
@@ -277,6 +297,174 @@ def test_each_category_s_levels_are_counted_on_the_training_rows(described: Desc
             str(level): int(count) for level, count in expected.items()}, name
 
 
+# --- Capability beside the weekly charts, and the top terms of free text ---------------------
+
+
+def test_each_capability_name_is_read_on_the_training_rows_with_a_value_and_a_date(
+        described: Described) -> None:
+    (made,) = artifacts_made(described.results, "table:capability")
+    assert made.id == artifact_id_of("table:capability", CAPABILITY_COLUMN)
+    training = part_columns(described, [CAPABILITY_COLUMN, "order_date"], "training")
+    values = training[CAPABILITY_COLUMN].astype(float)
+    read = values.notna() & training["order_date"].notna()
+    assert made.n == int(read.sum())
+    assert {"measure", "estimate", "low", "high"} <= set(made.data.columns)
+    # The observed share outside spec leads, in percent: it needs no shape assumption.
+    outside = float((values[read] > CAPABILITY_UPPER).mean()) * 100
+    assert made.data["estimate"].iloc[0] == pytest.approx(outside, abs=1e-6)
+
+
+def write_text_and_measure(folder: Path, rows: int = 4_000, seed: int = 37) -> None:
+    """Write the Clean dataset NOTES_DATASET in the Study folder `folder`: a measure
+    `fill_time` drawn normal around 10, a date `order_date` over 40 weeks, the Grouping
+    columns `site` (pump or road) and `shift` (day or night, unrelated to the text), and the
+    free-text column `notes`, whose words differ by site (TEXT_BY_SITE), each row also holding
+    an order number and EMAIL, and RARE_TERM in fewer rows than the privacy floor. Of every
+    20 rows, 18 are Training, one Validation and one Confirmation."""
+    folder.mkdir(parents=True, exist_ok=True)
+    cache_folder = folder / "typed-columns-notes"
+    generator = np.random.default_rng(seed)
+    site = generator.choice(list(TEXT_BY_SITE), size=rows)
+    notes = np.array([f"{TEXT_BY_SITE[name]} for order {number} ask {EMAIL}"
+                      for name, number in zip(site, generator.integers(1_000, 9_999, rows),
+                                              strict=True)], dtype=object)
+    notes[:RARE_ROWS] = [f"{note} {RARE_TERM}" for note in notes[:RARE_ROWS]]
+    days = pd.Timestamp("2024-01-01") + pd.to_timedelta(np.arange(rows) % 280, unit="D")
+    cached = pd.DataFrame({
+        "row_id": np.arange(rows).astype(str), "site": site,
+        "shift": generator.choice(["day", "night"], size=rows), "notes": notes,
+        "order_date": days.strftime("%Y-%m-%d")})
+    types = {"row_id": {"type": "identifier"}, "site": {"type": "categorical"},
+             "shift": {"type": "categorical"}, "notes": {"type": "free text"},
+             "order_date": {"type": "date", "format": "%Y-%m-%d"}}
+    cache.write_column_cache([cached], types, cache_folder)
+    twentieth = np.arange(rows) % 20
+    part = np.select([twentieth == 18, twentieth == 19], ["validation", "confirmation"],
+                     "training")
+    prepare_path = folder / "prepare.json"
+    run_file.write_run_file(run_file.starting_run_file("prepare"), prepare_path)
+    clean_dataset.write_clean_dataset(
+        folder / NOTES_DATASET, cache_folder=cache_folder, cached_columns=list(cached),
+        new_columns={"fill_time": pd.Series(generator.normal(10, 1, size=rows))},
+        part=pd.Series(part), lineage={"entries": [], "cleaning_scripts": []}, profile={},
+        run_file=prepare_path)
+
+
+def notes_run_file(*, grouping: list[str], dates: list[str],
+                   capability: list[str]) -> dict[str, object]:
+    """A describe Run file of the Clean dataset `write_text_and_measure` writes, with the
+    Grouping columns `grouping`, the period columns `dates` and the `capability:` names
+    `capability`, at the confidence level LEVEL."""
+    content = run_file.starting_run_file("describe")
+    content["inputs"]["clean_datasets"] = [NOTES_DATASET]
+    content["columns"]["grouping_columns"] = grouping
+    content["columns"]["period_columns"] = dates
+    content["suite"]["add"] = capability
+    content["objective"]["confidence"] = LEVEL
+    return content
+
+
+def describe_steps_of(folder: Path, content: dict[str, object]) -> dict[str, StepResult]:
+    """Every describe step's result, each step run in order on the Study in `folder` as the
+    runner runs it: given the sections of `content` it reads and the results before it."""
+    results: dict[str, StepResult] = {}
+    with fewer_resamples():
+        for step in workflows.WORKFLOWS["describe"].steps:
+            results[step.function.__name__] = step.function(StepInputs(
+                run_file=workflows.run_file_sections(step.reads, content),
+                earlier=dict(results), study_folder=folder))
+    return results
+
+
+def artifacts_made(results: dict[str, StepResult], prefix: str) -> list[ArtifactData]:
+    """Every Artifact some step of `results` made whose id starts with `prefix`."""
+    return [artifact for result in results.values() for artifact in result.artifacts
+            if artifact.id.startswith(prefix)]
+
+
+@pytest.fixture(scope="module")
+def notes_described(tmp_path_factory: pytest.TempPathFactory) -> NotesRun:
+    """The Study folder of `write_text_and_measure`'s Clean dataset, and its describe steps'
+    results with `site` and `shift` as Grouping columns, `order_date` as the period column,
+    and `fill_time` given both spec limits."""
+    folder = tmp_path_factory.mktemp("notes") / "study"
+    write_text_and_measure(folder)
+    content = notes_run_file(grouping=["site", "shift"], dates=["order_date"],
+                             capability=[NOTES_CAPABILITY])
+    return folder, describe_steps_of(folder, content)
+
+
+def measures_of(made: ArtifactData) -> set[str]:
+    return set(made.data["measure"].astype(str))
+
+
+def test_with_a_date_capability_gives_pp_ppk_cp_and_cpk(
+        notes_described: NotesRun) -> None:
+    _, results = notes_described
+    (made,) = artifacts_made(results, "table:capability")
+    assert made.id == artifact_id_of("table:capability", "fill_time")
+    assert {"Pp", "Ppk", "Cp", "Cpk"} <= measures_of(made)
+
+
+def test_with_no_date_capability_gives_pp_and_ppk_alone(
+        notes_described: NotesRun) -> None:
+    folder, _ = notes_described
+    results = describe_steps_of(folder, notes_run_file(grouping=[], dates=[],
+                                                       capability=[NOTES_CAPABILITY]))
+    (made,) = artifacts_made(results, "table:capability")
+    assert {"Pp", "Ppk"} <= measures_of(made)
+    assert not {"Cp", "Cpk"} & measures_of(made)
+    assert artifacts_made(results, "table:top-terms") == []
+
+
+def top_terms_by(results: dict[str, StepResult], grouping: str) -> ArtifactData:
+    """The top terms of `notes` by the levels of the Grouping column `grouping`."""
+    found = [made for made in artifacts_made(results, "table:top-terms")
+             if grouping in made.title]
+    assert len(found) == 1, [made.title for made in artifacts_made(results, "table:top-terms")]
+    return found[0]
+
+
+def test_the_top_terms_are_found_for_each_grouping_column_s_levels(
+        notes_described: NotesRun) -> None:
+    _, results = notes_described
+    made = artifacts_made(results, "table:top-terms")
+    assert len(made) == 2
+    assert all("notes" in item.title for item in made)
+    by_site = top_terms_by(results, "site")
+    assert {"group", "term", "confirmation_log_odds"} <= set(by_site.data.columns)
+    assert set(by_site.data["group"].astype(str)) == set(TEXT_BY_SITE)
+    for site, words in TEXT_BY_SITE.items():
+        terms = set(by_site.data.loc[by_site.data["group"].astype(str) == site, "term"])
+        assert set(words.split()) & terms, (site, terms)
+    top_terms_by(results, "shift")
+
+
+def test_the_top_terms_are_found_on_training_and_checked_once_on_confirmation(
+        notes_described: NotesRun) -> None:
+    folder, results = notes_described
+    by_site = top_terms_by(results, "site")
+    training = clean_dataset.open_clean_dataset(folder / NOTES_DATASET, [PART_COLUMN])
+    assert 0 < by_site.n <= int((training[PART_COLUMN].astype(str) == "training").sum())
+    assert by_site.data["confirmation_log_odds"].notna().all()
+
+
+def test_no_term_under_the_privacy_floor_nor_any_raw_text_is_carried(
+        notes_described: NotesRun) -> None:
+    _, results = notes_described
+    top_terms = artifacts_made(results, "table:top-terms")
+    assert top_terms
+    for made in top_terms:
+        terms = made.data["term"].astype(str)
+        assert RARE_TERM not in set(terms)
+        assert not terms.str.contains(r"@|\d").any(), list(terms)
+    carried = repr([(made.title, made.caption, made.data)
+                    for result in results.values() for made in result.artifacts])
+    assert RARE_TERM not in carried
+    assert EMAIL not in carried
+    assert "for order" not in carried
+
+
 # --- Missingness -----------------------------------------------------------------------------
 
 
@@ -430,7 +618,8 @@ def test_with_no_date_nothing_is_charted(described: Described) -> None:
     result = steps_describe.weekly_charts(StepInputs(
         run_file=workflows.run_file_sections(step.reads, content),
         study_folder=described.study_folder))
-    assert result.artifacts == []
+    assert [made for made in result.artifacts
+            if made.id.startswith("table:control-chart")] == []
     assert result.sizes["W"] == 0
 
 
