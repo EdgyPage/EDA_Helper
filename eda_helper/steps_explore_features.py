@@ -2,6 +2,12 @@
 defaults name, made on the Training part and replayed on the other parts from their saved
 recipes, the history and group features, and the feature Proposals (`feature:<target>:...`)
 the step scores on the Validation part, each with its Lineage.
+
+A free-text Predictor is read only through its features, never its values: its characters,
+words and whether it is empty or missing, always; its bag of words once a Decision accepts its
+Proposal; its TF-IDF components where `columns.features.tfidf` names it; and, for a yes/no
+Target, its top terms (`table:top-terms`), found on the Training part, each term past the
+privacy floor.
 """
 
 from __future__ import annotations
@@ -14,9 +20,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import encodings, features, group_features, intervals
+from . import encodings, features, group_features, intervals, text_features
 from .artifacts import artifact_id_of, json_number_of
 from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PARTS
+from .collinearity import PRUNE_VIF
 from .leakage import after_outcome_findings
 from .lineage import decision_in, stands
 from .missing_data import fitted_fill
@@ -27,6 +34,7 @@ from .run_file import read_run_file
 from .run_plan import may_have_kept_copies, prepared_split_unit
 from .steps_explore import (
     CATEGORY_TYPES, CONFIRMATION, DATE_TYPES, MEASURE_TYPES, MODELS_PROFILE, SEED, TRAINING,
+    YES_NO_TYPES,
     _every_predictor_in, _feature_origins, _left_out_of, _opened_columns, _rote_unit_codes,
 )
 from .steps_explore_model_rows import _left_out_column_of, _model_rows_from
@@ -37,11 +45,12 @@ from .suite_models import (
     rows_for, target_numbers_of,
 )
 from .text import number_text
-from .wording import count_of
+from .wording import count_of, joined_as_list
 
 
 FEATURE_PROPOSAL_PREFIX = "feature:"
 FEATURE_TABLE = "table:made-features"
+TOP_TERMS = "table:top-terms"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -98,12 +107,14 @@ class _FeatureSources:
     pairs: list[tuple[str, str]]
     groups: list[str]
     history: list[str]
-    text: list[str]
+    identifiers: list[str]
+    free_text: list[str]
     outcome_date: str | None
 
     def columns(self, *, include_outcome: bool = True) -> list[str]:
         """Every source the models step needs to open for the catalog."""
-        names = [*self.predictors, *self.dates, *self.groups, *self.history, *self.text]
+        names = [*self.predictors, *self.dates, *self.groups, *self.history, *self.identifiers,
+                 *self.free_text]
         if include_outcome and self.outcome_date is not None:
             names.append(self.outcome_date)
         return list(dict.fromkeys(names))
@@ -135,7 +146,9 @@ def _rote_features_of(inputs: StepInputs, profile: dict[str, object],
     if profile.get("split_date") not in blocked:
         _add_history_features(inputs.study_folder, context, result, columns, sources.history)
     _feature_proposals(inputs, context, result, columns, sources.predictors, sources.groups,
-                       sources.text, chosen=chosen, added=added, fills=fills)
+                       sources.identifiers, chosen=chosen, added=added, fills=fills)
+    for name in sources.free_text:
+        _add_free_text_features(inputs, context, result, columns, name)
     _record_made_features(context, result)
     return result
 
@@ -159,7 +172,8 @@ def _traceable_feature_sources(context: _RoteInputs, result: _RoteResult,
     return replace(sources, predictors=traced(sources.predictors), dates=traced(sources.dates),
                    pairs=[pair for pair in sources.pairs if not missing.intersection(pair)],
                    groups=traced(sources.groups), history=traced(sources.history),
-                   text=traced(sources.text))
+                   identifiers=traced(sources.identifiers),
+                   free_text=traced(sources.free_text))
 
 
 def _feature_sources(inputs: StepInputs, profile: dict[str, object], predictors: list[str]
@@ -181,11 +195,13 @@ def _feature_sources(inputs: StepInputs, profile: dict[str, object], predictors:
     history = [] if {unit, date}.intersection(blocked) else [
         name for name in requested if name not in blocked]
     source_types = profile.get("feature_types", profile["types"])
-    text = [name for name, kind in source_types.items()
-            if kind in ("identifier", "free text") and name != unit and name not in blocked]
+    identifiers = [name for name, kind in source_types.items()
+                   if kind == "identifier" and name != unit and name not in blocked]
+    free_text = [name for name in profile.get("text_predictors", []) if name not in blocked]
     return _FeatureSources(predictors=[name for name in predictors if name not in blocked],
                            dates=[name for name in dates if name not in blocked], pairs=pairs,
-                           groups=groups, history=history, text=text,
+                           groups=groups, history=history, identifiers=identifiers,
+                           free_text=free_text,
                            outcome_date=run.get("effects", {}).get("outcome_time_column"))
 
 
@@ -345,12 +361,14 @@ def _fitted_rote_feature(feature: features.FittedFeature) -> _RoteFeature:
 def _add_rote_feature(context: _RoteInputs, result: _RoteResult,
                       columns: dict[str, pd.Series], feature: _RoteFeature, *,
                       proposal: Proposal | None = None,
-                      decision: dict[str, object] | None = None) -> None:
-    """Add a model feature and its Lineage, preserving any existing column of that name."""
+                      decision: dict[str, object] | None = None,
+                      made: dict[str, pd.Series] | None = None) -> None:
+    """Add a model feature and its Lineage, preserving any existing column of that name: its
+    columns `made` where the fit made them, else replayed from its recipe."""
     if any(name in columns or name in context.profile.get("feature_types", {})
            for name in feature.names):
         return
-    values = _replay_rote_feature(context, feature)
+    values = _replay_rote_feature(context, feature) if made is None else made
     if not all(series.iloc[context.training].notna().any() for series in values.values()):
         _feature_warning(context, result, f"{feature.kind.capitalize()} for "
                          f"{feature.sources[0]} had no observed Training values in one of "
@@ -412,6 +430,8 @@ def _replay_rote_feature(context: _RoteInputs, feature: _RoteFeature) -> dict[st
         return _replay_history(context, feature)
     if feature.kind == "target encoding":
         return _replay_target_encoding(context, feature)
+    if feature.kind == features.TFIDF:
+        return _tfidf_columns(context, feature)
     return _pointwise_feature_columns(context.columns, feature)
 
 
@@ -434,6 +454,11 @@ def _pointwise_feature_columns(columns: dict[str, pd.Series], feature: _RoteFeat
         values = pd.Categorical(prefix)
     elif kind == "target encoding":
         return _target_mapping_columns(source, feature)
+    elif kind in features.TEXT_PARTS:
+        parts = text_features.basic_features_of(source.astype(object))
+        values = parts[kind.replace(" ", "_")].to_numpy()
+    elif kind == features.BAG_OF_WORDS:
+        return _bag_of_words_columns(source, feature)
     else:
         return _replay_catalog_feature(columns, feature)
     return _single_feature_series(feature.names[0], values)
@@ -633,7 +658,7 @@ def _feature_warning(context: _RoteInputs, result: _RoteResult, sentence: str) -
 
 def _feature_proposals(inputs: StepInputs, context: _RoteInputs, result: _RoteResult,
                        columns: dict[str, pd.Series], predictors: list[str], groups: list[str],
-                       text_sources: list[str], *, chosen: list[str] | None,
+                       identifiers: list[str], *, chosen: list[str] | None,
                        added: list[str], fills: dict[str, str]) -> None:
     """Make the feature checks' Proposals, with a Training or Validation Artifact each."""
     types = context.profile.get("feature_types", context.profile["types"])
@@ -654,8 +679,8 @@ def _feature_proposals(inputs: StepInputs, context: _RoteInputs, result: _RoteRe
                                             source_fills.get(name))
         if kind in CATEGORY_TYPES:
             _propose_category_features(inputs, context, result, columns, name, kind)
-    for name in text_sources:
-        _propose_text_features(inputs, context, result, columns, name)
+    for name in identifiers:
+        _propose_identifier_features(inputs, context, result, columns, name)
 
 
 def _numeric_feature_fills(columns: dict[str, pd.Series], profile: dict[str, object],
@@ -1107,9 +1132,11 @@ def _target_mapping_columns(source: pd.Series, feature: _RoteFeature) -> dict[st
     return values
 
 
-def _propose_text_features(inputs: StepInputs, context: _RoteInputs, result: _RoteResult,
-                           columns: dict[str, pd.Series], name: str) -> None:
-    """Offer text features with distinct values in Training, leaving the raw text out."""
+def _propose_identifier_features(inputs: StepInputs, context: _RoteInputs,
+                                 result: _RoteResult, columns: dict[str, pd.Series],
+                                 name: str) -> None:
+    """Offer an identifier's length and prefix where its Training values vary, leaving its
+    values out."""
     values = context.columns[name].iloc[np.flatnonzero(context.training)]
     observed = values.dropna()
     if observed.empty:
@@ -1134,3 +1161,178 @@ def _propose_text_features(inputs: StepInputs, context: _RoteInputs, result: _Ro
                          "Several Training values share the same first character. Use the "
                          "first character that will be available at prediction time.",
                          table, len(observed))
+
+
+# --- Free text, read only through its features ------------------------------------------------
+
+
+def _add_free_text_features(inputs: StepInputs, context: _RoteInputs, result: _RoteResult,
+                            columns: dict[str, pd.Series], name: str) -> None:
+    """A free-text Predictor's features: its bag of words, proposed, with each term the terms
+    held by more rows don't nearly make; its characters, words and whether it is empty or
+    missing, less any that never varies on Training or that its accepted terms nearly make,
+    each left out with a warning; its TF-IDF components where the Run file names them; and
+    its top terms for a yes/no Target."""
+    config = inputs.run_file["columns"].get("features", {})
+    stop_words = text_features.stop_words_of(inputs.study_folder)
+    text = context.columns[name].astype(object)
+    training = np.flatnonzero(context.training)
+    parts = text_features.basic_features_of(text).to_numpy(np.float64)
+    bag = text_features.fit_bag_of_words(
+        text, _text_units(context), training, terms=config.get("terms", text_features.TERMS),
+        pairs=name in config.get("word_pairs", []), stop_words=stop_words)
+    # The design's columns, by index: 0 the ones, then each term, then each part.
+    design = features.term_cross_products_of(bag, text, training, parts)
+    term_columns = range(1, len(bag.terms) + 1)
+    part_columns = range(len(bag.terms) + 1, len(design))
+    distinct = features.distinct_columns_of(design, [0], term_columns)
+    bag = replace(bag, terms=tuple(bag.terms[column - 1] for column in distinct[1:]))
+    if bag.terms:
+        _propose_bag_of_words(inputs, context, result, columns, name, bag)
+    if any(feature.kind == features.BAG_OF_WORDS and feature.sources == (name,)
+           for feature in result.features):
+        distinct = features.distinct_columns_of(design, distinct, part_columns)
+    else:
+        distinct = [*distinct, *part_columns]
+    constant, made_by_bag = [], []
+    for index, part in enumerate(features.TEXT_PARTS):
+        if len(np.unique(parts[training, index])) < 2:
+            constant.append(part)
+        elif part_columns[index] not in distinct:
+            made_by_bag.append(part)
+        else:
+            _add_text_part(context, result, columns, name, part, parts[:, index])
+    if constant:
+        _feature_warning(context, result, "Left out, since each never varies on the Training "
+                         "part and so tells a model nothing: "
+                         f"{joined_as_list(_text_part_columns(name, constant))}.")
+    if made_by_bag:
+        _feature_warning(context, result, "Left out, since the accepted word columns of "
+                         f"{name} predict each one nearly exactly (a variance inflation "
+                         f"factor of {number_text(PRUNE_VIF)} or more), and a model can't tell "
+                         "columns that close apart: "
+                         f"{joined_as_list(_text_part_columns(name, made_by_bag))}.")
+    if name in config.get("tfidf", []):
+        _add_tfidf(context, result, columns, name, stop_words)
+    if context.profile["target_type"] in YES_NO_TYPES:
+        _add_top_terms(context, result, name, stop_words,
+                       intervals.confidence_of(inputs.run_file))
+
+
+def _text_part_columns(name: str, parts: list[str]) -> list[str]:
+    """The column names of the free-text Predictor `name`'s `parts`."""
+    return [f"{name}_{part.replace(' ', '_')}" for part in parts]
+
+
+def _add_text_part(context: _RoteInputs, result: _RoteResult, columns: dict[str, pd.Series],
+                   name: str, part: str, values: np.ndarray) -> None:
+    """Add one of a free-text Predictor's parts, `values`, with its Lineage."""
+    [column] = _text_part_columns(name, [part])
+    _add_rote_feature(context, result, columns,
+                      _RoteFeature(kind=part, sources=(name,), names=(column,), parameters={}),
+                      made={column: pd.Series(values, name=column, copy=False)})
+
+
+def _text_units(context: _RoteInputs) -> np.ndarray:
+    """Each row's Split Unit, or each row a Unit of its own where the Split saved none."""
+    if context.units is None:
+        return np.arange(len(context.training))
+    return context.units
+
+
+def _propose_bag_of_words(inputs: StepInputs, context: _RoteInputs, result: _RoteResult,
+                          columns: dict[str, pd.Series], name: str,
+                          bag: text_features.BagOfWords) -> None:
+    """Propose a 0 or 1 column for each term the bag of words keeps."""
+    feature = _RoteFeature(
+        kind=features.BAG_OF_WORDS, sources=(name,),
+        names=tuple(f"{name}_term_{term.replace(' ', '_')}" for term in bag.terms),
+        parameters={"terms": list(bag.terms), "pairs": bag.pairs,
+                    "stop_words": list(bag.stop_words), "sample_rows": bag.sample_rows})
+    evidence = (f"{count_of(len(bag.terms), 'word')} of {name} are each held by at least "
+                f"{number_text(text_features.TERM_FLOOR_ROWS)} Training rows of "
+                f"{number_text(text_features.TERM_FLOOR_UNITS)} Units, read from "
+                f"{count_of(bag.sample_rows, 'Training row')}, less each word that nearly "
+                "always comes with words held by more rows, which a model can't tell apart "
+                "from them. Make a 0 or 1 column for each. "
+                "A word written after the outcome can give the Target away, so accept this "
+                "only for text written before it.")
+    _propose_feature(inputs, context, result, columns, feature, evidence,
+                     pd.DataFrame({"term": bag.terms}), int(context.training.sum()))
+
+
+def _bag_of_words_columns(source: pd.Series, feature: _RoteFeature) -> dict[str, pd.Series]:
+    """Replay a saved bag of words: a 0 or 1 column for each of its terms."""
+    settings = feature.parameters
+    bag = text_features.BagOfWords(terms=tuple(settings["terms"]), pairs=settings["pairs"],
+                                   stop_words=tuple(settings["stop_words"]),
+                                   sample_rows=settings["sample_rows"])
+    made = bag.transform(source.astype(object))
+    return {name: pd.Series(made[term].to_numpy(dtype=float), name=name, copy=False)
+            for name, term in zip(feature.names, bag.terms, strict=True)}
+
+
+def _add_tfidf(context: _RoteInputs, result: _RoteResult, columns: dict[str, pd.Series],
+               name: str, stop_words: tuple[str, ...]) -> None:
+    """Add the TF-IDF components the Run file names, or warn where too few words pass the
+    privacy floor."""
+    stem = _RoteFeature(kind=features.TFIDF, sources=(name,), names=(),
+                        parameters={"stop_words": list(stop_words)})
+    try:
+        fit = _tfidf_fit_of(context, stem)
+    except Refused as problem:
+        _feature_warning(context, result, str(problem))
+        return
+    feature = replace(stem, names=tuple(f"{name}_{component}" for component in fit.components))
+    _add_rote_feature(context, result, columns, feature,
+                      made=_tfidf_scores_of(context, feature, fit))
+
+
+def _tfidf_fit_of(context: _RoteInputs, feature: _RoteFeature) -> text_features.TfidfFit:
+    """The TF-IDF fit of the feature's text on its Training sample. The sample and the
+    reduction are seeded, so fitting again replays the same components."""
+    name = feature.sources[0]
+    return text_features.fit_tfidf(
+        context.columns[name].astype(object), _text_units(context),
+        np.flatnonzero(context.training), stop_words=tuple(feature.parameters["stop_words"]))
+
+
+def _tfidf_scores_of(context: _RoteInputs, feature: _RoteFeature,
+                     fit: text_features.TfidfFit) -> dict[str, pd.Series]:
+    """Each row's score on each TF-IDF component, as the feature's columns."""
+    name = feature.sources[0]
+    scores = fit.transform({name: context.columns[name].astype(object)},
+                           np.arange(len(context.training)))
+    return {column: pd.Series(scores[component].to_numpy(), name=column, copy=False)
+            for column, component in zip(feature.names, fit.components, strict=True)}
+
+
+def _tfidf_columns(context: _RoteInputs, feature: _RoteFeature) -> dict[str, pd.Series]:
+    """Replay saved TF-IDF components by fitting them again on the same Training sample."""
+    return _tfidf_scores_of(context, feature, _tfidf_fit_of(context, feature))
+
+
+def _add_top_terms(context: _RoteInputs, result: _RoteResult, name: str,
+                   stop_words: tuple[str, ...], level: float) -> None:
+    """The words of a free-text Predictor that set each level of a yes/no Target apart on the
+    Training part, with intervals at `level`, each past the privacy floor
+    (`text_features.PRIVACY_ROWS` rows of `PRIVACY_UNITS` Units); no text value is kept."""
+    target = context.profile["target"]
+    table = text_features.top_terms_of(
+        context.columns[name].astype(object), context.columns[target], _text_units(context),
+        np.flatnonzero(context.training), np.array([], dtype=np.int64), level=level,
+        stop_words=stop_words)
+    if table.empty:
+        return
+    table = table.drop(columns="confirmation_log_odds")
+    table["group"] = table["group"].astype(str)
+    result.result.artifacts.append(ArtifactData(
+        id=artifact_id_of(TOP_TERMS, target, name), kind="table",
+        title=f"The words of {name} that set the levels of {target} apart",
+        caption=(f"For each level of {target}, the words of {name} its Training rows hold more "
+                 "often than the other level's: the log-odds ratio with its "
+                 f"{intervals.level_text(level)} interval, at most "
+                 f"{number_text(text_features.TERMS_PER_LEVEL)} a level. A word held by fewer "
+                 f"than {number_text(text_features.PRIVACY_ROWS)} rows of "
+                 f"{number_text(text_features.PRIVACY_UNITS)} Units is never shown."),
+        n=int(context.training.sum()), data=table))

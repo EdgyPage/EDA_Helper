@@ -81,6 +81,7 @@ from .report_explore_cards import _cards_html
 from .report_explore_confirmation import _confirmation_html
 from .report_explore_distributions import _distributions_html
 from .report_explore_drift import _unusual_and_drift_sections
+from .report_explore_features import _text_html
 from .report_explore_grid import _associations_html, _ranked_html
 from .report_explore_models import _interaction_guide, _models_html, _search_path_html
 from .report_explore_opening import _opening_html, _run_plan_html, _summary_claims_of
@@ -111,10 +112,11 @@ PARTS = (("read", "What explore read"), ("distributions", "Distributions"),
          ("cards", "Model cards"), ("segments", "Segments"), ("leads", "Leads"),
          ("confirmation", "The Confirmation part"))
 # The parts a Target's section shows only where its body holds something, each after the
-# part it follows. The search's path follows the model cards, where the search ran. The parts
-# it gains in 0.4 have no body until their section modules fill them: time to event after
-# the associations, text and locations after the models. Process capability is drawn inside
-# the distributions, beside each control chart.
+# part it follows. The search's path follows the model cards, where the search ran, and the
+# text part's top terms follow the models, where a text column was read. The other parts it
+# gains in 0.4 have no body until their section modules fill them: time to event after the
+# associations, locations after the models. Process capability is drawn inside the
+# distributions, beside each control chart.
 LATER_PARTS = {"associations": (("time_to_event", "Time to event"),),
                "models": (("text", "Text"), ("locations", "Locations")),
                "cards": (("search", "The search's path"),)}
@@ -260,6 +262,7 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
               "models": _models_html(inputs, links, lineage, profile, views),
               "cards": _cards_html(inputs, links, profile),
               "search": _search_path_html(links, target),
+              "text": _text_html(links, target),
               "segments": _segments_html(links, profile, views, segment_claims),
               "leads": _leads_html(links, profile, views),
               "confirmation": _confirmation_html(inputs, links, profile, views,

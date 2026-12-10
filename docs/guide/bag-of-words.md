@@ -21,8 +21,10 @@ columns into a few.
 
 ## When the Toolbox runs or proposes it
 
-Every free-text Predictor gets three columns by default: its characters, its words, and
-whether it is empty or missing. The bag of words is proposed, since it is costly and can leak
+Every free-text Predictor gets up to three columns by default: its characters, its words,
+and whether it is empty or missing. A column that never varies on the Training rows is left
+out, since it tells a model nothing, and so is one the accepted bag of words predicts nearly
+exactly; the Report warns of each one left out. The bag of words is proposed, since it is costly and can leak
 the outcome, and runs once its Decision accepts it. TF-IDF runs only when named in the Run
 file.
 
@@ -41,8 +43,10 @@ Before any term is counted:
 
 The two keep terms by different floors. The bag of words keeps only terms held by at least 50
 Training rows of at least 20 Units (the customers, orders or sites the rows belong to), then
-the `terms` held by the most rows: 50 by default, set from 10 to 200. TF-IDF keeps each word
-held by at least 20 rows of 5 Units.
+the `terms` held by the most rows: 50 by default, set from 10 to 200. Of those, it drops each
+term that the terms held by more rows predict nearly exactly (a variance inflation factor of
+10 or more), since a model can't tell it apart from them. TF-IDF keeps each word held by at
+least 20 rows of 5 Units.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -52,7 +56,8 @@ List a word you want left out in `stop-words.txt`.
 
 It assumes the text was written before the outcome. Text written after it, such as
 "refund issued", can make a model look better than it will be. The leakage audit flags a
-Predictor that predicts too well, and names the terms behind it.
+Predictor that predicts too well, reading a free-text one through its bag of words, and names
+the 5 terms most correlated with the Target on the Training rows, either way.
 
 The columns take one byte per row for each term. The Run plan warns when they would pass
 their memory allowance, and names `terms` as the setting to lower.

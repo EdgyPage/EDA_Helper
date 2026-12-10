@@ -29,6 +29,12 @@ Target or the column is left out of the fit and the scores. The skill is 1 - (th
 misses / the baseline's squared misses) on the Validation rows: an R² measured on rows the fit
 never saw, read for a yes/no Target on its 0 and 1 coding. Each column is read one at a time, so
 memory holds a few copies of one column whatever the Predictors.
+
+A free-text column is read only through its bag of words (`text_features.fit_bag_of_words`,
+fitted on the Training rows): a least-squares line on its 0 or 1 term columns, fitted on the
+Training rows. A too-good one names the terms most correlated with the Target on Training, each
+past the bag's floor (`text_features.TERM_FLOOR_ROWS` rows of `TERM_FLOOR_UNITS` Units), and
+never a text value itself.
 """
 
 from __future__ import annotations
@@ -42,12 +48,14 @@ import pandas as pd
 from scipy import stats
 
 from .cache import DATE_TYPES, MEASURE_TYPES, exact_quantiles
+from .features import TEXT_TYPE, term_batches_of, term_cross_products_of
 from .graph import CausalGraph, columns_of
 from .graph_data import PartialCorrelation
 from .intervals import estimates_with_unit_intervals_of, level_text, unit_codes_of
 from .period_search import MISSING_DAY, days_of
 from .suite_transforms import numbers_of
 from .text import number_text
+from .text_features import fit_bag_of_words
 from .wording import count_of
 
 TOO_GOOD = "too good to be true"
@@ -66,6 +74,8 @@ SEED = 25
 YES_NO_TYPE = "boolean"
 # The type prepare gives an identifier.
 IDENTIFIER_TYPE = "identifier"
+# How many terms a too-good free-text column's finding names.
+TERMS_NAMED = 5
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -83,12 +93,14 @@ class Finding:
 @dataclass(frozen=True, kw_only=True)
 class _Scored:
     """A one-column fit's Validation rows: each one's Target, its prediction, the baseline's
-    and its Unit."""
+    and its Unit; and, for a free-text column, the terms most correlated with the Target,
+    either way."""
 
     actual: np.ndarray
     predicted: np.ndarray
     baseline: float
     units: np.ndarray
+    terms: tuple[str, ...] = ()
 
 
 def one_column_findings(columns: Mapping[str, pd.Series], types: Mapping[str, str], *,
@@ -101,7 +113,8 @@ def one_column_findings(columns: Mapping[str, pd.Series], types: Mapping[str, st
 
     `types` holds the Clean dataset's column types (`run_plan.column_types_of` reads them):
     `"boolean"` a yes/no, `"numeric"` or `"integer"` a number, a date type a date,
-    `"identifier"` an identifier, and any other a category. `in_training` and
+    `"identifier"` an identifier, `"free text"` text read through its bag of words, and any
+    other a category. `in_training` and
     `in_validation` mark the rows of the Split's Training and Validation parts, from the
     Clean dataset's part column. `unit_codes` is each row's Unit as a code from the Unit
     key's column (-1 where the row's Unit key is missing, a Unit of its own), or None where
@@ -115,8 +128,11 @@ def one_column_findings(columns: Mapping[str, pd.Series], types: Mapping[str, st
     units = _unit_keys_of(unit_codes, len(actual))
     findings = []
     for column in predictors:
-        scored = _one_column_fit_of(columns[column], types[column], actual, in_training,
-                                    in_validation, units)
+        if types[column] == TEXT_TYPE:
+            scored = _text_fit_of(columns[column], actual, in_training, in_validation, units)
+        else:
+            scored = _one_column_fit_of(columns[column], types[column], actual, in_training,
+                                        in_validation, units)
         if scored is None:
             continue
         finding = _too_good_finding_of(scored, column, target, target_type)
@@ -251,6 +267,48 @@ def _one_column_fit_of(series: pd.Series, column_type: str, actual: np.ndarray,
                    units=units[scored])
 
 
+def _text_fit_of(series: pd.Series, actual: np.ndarray, in_training: np.ndarray,
+                 in_validation: np.ndarray, units: np.ndarray) -> _Scored | None:
+    """A free-text column's fit on its Training rows' bag of words, scored on the Validation
+    rows, with the terms most correlated with the Target on Training; None where no term
+    passes the bag's floor or either part has no row with the Target."""
+    text = series.astype(object)
+    known = ~np.isnan(actual)
+    fit, scored = known & in_training, known & in_validation
+    if not fit.any() or not scored.any():
+        return None
+    bag = fit_bag_of_words(text, units, np.flatnonzero(fit))
+    if not bag.terms:
+        return None
+    # The cross products of [ones, terms, Target]: the design's own (X'X), the design times
+    # the Target (X'y) and the Target's sum of squares (y'y).
+    with_target = term_cross_products_of(bag, text, np.flatnonzero(fit), actual)
+    design, design_target = with_target[:-1, :-1], with_target[:-1, -1]
+    coefficients = np.linalg.lstsq(design, design_target, rcond=None)[0]
+    predicted = np.concatenate([
+        coefficients[0] + terms @ coefficients[1:]
+        for _, terms in term_batches_of(bag, text, np.flatnonzero(scored))])
+    return _Scored(actual=actual[scored], predicted=predicted,
+                   baseline=float(actual[fit].mean()), units=units[scored],
+                   terms=_terms_named(bag.terms, design, design_target,
+                                      float(with_target[-1, -1])))
+
+
+def _terms_named(terms: tuple[str, ...], design: np.ndarray, design_target: np.ndarray,
+                 squares: float) -> tuple[str, ...]:
+    """The terms most correlated with the Target on Training, at most `TERMS_NAMED`, a tie
+    by name, from the fit's sums: `design` (the design's cross products, its first column
+    the ones), `design_target` (the design times the Target) and `squares` (the Target's sum
+    of squares)."""
+    rows, held, target_sum = design[0, 0], design[0, 1:], design_target[0]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        spreads = (rows * held - held ** 2) * (rows * squares - target_sum ** 2)
+        correlation = (rows * design_target[1:] - held * target_sum) / np.sqrt(spreads)
+    named = np.flatnonzero(np.isfinite(correlation))
+    order = np.lexsort((np.asarray(terms)[named], -np.abs(correlation[named])))
+    return tuple(terms[index] for index in named[order][:TERMS_NAMED])
+
+
 def _codes_of(series: pd.Series, column_type: str, in_training: np.ndarray) -> np.ndarray:
     """Each row's value of the column as a code from 0, -1 where missing: a number's or a
     date's bin, cut at its Training rows' quantiles; any other column's level."""
@@ -295,7 +353,8 @@ def _auc_of(scored: _Scored) -> float:
 
 def _too_good_finding_of(scored: _Scored, column: str, target: str,
                          target_type: str) -> Finding | None:
-    """The finding on a column that alone predicts its Target too well to be true, or None."""
+    """The finding on a column that alone predicts its Target too well to be true, naming
+    the terms behind a free-text column's fit, or None."""
     alone = f"{column} alone predicts {target}"
     if target_type == YES_NO_TYPE:
         auc = _auc_of(scored)
@@ -312,6 +371,11 @@ def _too_good_finding_of(scored: _Scored, column: str, target: str,
     sentence = (f"{measured}, fitted on the Training part alone. One column rarely predicts "
                 f"so well unless it holds {target} itself, or was recorded with it or after "
                 "it, so a model fitted on it may be scored on the answer.")
+    if scored.terms:
+        sentence += (f" The words of {column} most correlated with {target}, either way, "
+                     "on the Training part: "
+                     f"{', '.join(scored.terms)}. Check whether they were written after "
+                     "the outcome.")
     return Finding(column=column, target=target, problem=TOO_GOOD, sentence=sentence)
 
 

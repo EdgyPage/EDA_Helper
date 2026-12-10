@@ -114,6 +114,7 @@ from .artifacts import artifact_id_of, artifact_of, json_number_of, packet_files
 from .cache import read_column_index
 from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset, read_split_units
 from .collinearity import pruning_proposals
+from .features import TEXT_TYPE
 from .lineage import decision_in, raw_columns_of, read_lineage, standing_ids_under, stands
 from .outliers import UnusualRows, unusual_rows_of
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
@@ -219,8 +220,8 @@ def _column_types_of(study_folder: Path, dataset: str,
 
 
 def _check_types(target: str, predictors: list[str], types: dict[str, str]) -> None:
-    """Refuse a Target or a Predictor whose type explore can't read in that role: a date, an
-    identifier or free text."""
+    """Refuse a Target or a Predictor whose type explore can't read in that role: a date or an
+    identifier. Free text is a Predictor only the models step reads, through its features."""
     if types[target] not in TARGET_TYPES:
         refuse(f"{target} is a {types[target]} column, and a Target must be a number, yes/no, "
                "a category or an ordered category. Offer a column of one of those types as "
@@ -234,7 +235,7 @@ def _check_types(target: str, predictors: list[str], types: dict[str, str]) -> N
                            "its days since the first date in prepare, then offer those.")
             refuse(f"{name} is a date, which the tests and models don't read as a Predictor. "
                    f"{instead}")
-        if types[name] not in PREDICTOR_TYPES:
+        if types[name] not in (*PREDICTOR_TYPES, TEXT_TYPE):
             refuse(f"{name} is a {types[name]} column, which the tests and models don't read "
                    "as a Predictor. Take it out of the Predictors offered.")
 

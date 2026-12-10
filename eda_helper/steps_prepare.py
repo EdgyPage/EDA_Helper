@@ -56,7 +56,7 @@ from .checkpoints import fingerprint_of
 from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset
 from .cleaning import cleaned_raw_chunks, cleaning_script_records
 from .column_types import TYPE_WORDS, UNIT_KEY_PREFIX, ColumnProfile, column_profiles
-from .features import FEATURE_CATALOG
+from .features import FEATURE_CATALOG, TEXT_TYPE
 from .intervals import confidence_of
 from .missing_data import MOST_PATTERNS, missing_patterns
 from .paths import CLEANING_FOLDER, RAW_FOLDER, next_version_name, toolbox_version
@@ -123,8 +123,6 @@ WAS_MISSING_SHARE = 0.01
 # of the typed columns without the rows the data quality step left out.
 TYPED_COLUMNS = "typed-columns"
 KEPT_ROWS = "kept"
-# How a column whose type Proposal was rejected is kept: as written.
-TEXT_TYPE = "free text"
 # The types each kind a person tags a column with in the Dashboard may read as.
 KIND_TYPES = {"category": ("boolean", "categorical", "ordinal", "identifier", "free text"),
               "number": MEASURE_TYPES, "date": DATE_TYPES}
