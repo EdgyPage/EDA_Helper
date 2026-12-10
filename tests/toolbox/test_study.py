@@ -20,11 +20,14 @@ import pytest
 import eda_helper as eh
 import offline_policy
 from test_dashboard import take_away_of
-from eda_helper import checkpoints, page, run_file
+from eda_helper import checkpoints, page, run_file, workflows
 from eda_helper.records import StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run import Run, step_fingerprints_of
 from eda_helper.study import Study
+
+# How the text writes a count of Workflows.
+NUMBER_WORDS = {5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine"}
 
 TOOLBOX = Path(eh.__file__).parent
 
@@ -375,3 +378,17 @@ def test_a_new_run_of_a_0_4_workflow_starts_with_its_notebook_and_run_file(
     assert run_file.read_run_file(run_folder / "run.json") == run_file.starting_run_file(
         workflow)
     assert workflow in (study.new_run.__doc__ or "")
+
+
+def test_new_run_s_text_counts_and_names_every_workflow_and_says_factor() -> None:
+    # The starter text a person reads before a first run: how many Workflows there are, each
+    # by name with what it does, the experiment's in the glossary's word for what it set.
+    text = Study.new_run.__doc__ or ""
+    names = list(workflows.WORKFLOWS)
+    counted = re.search(r"one of the (\w+) Workflows", text)
+    assert counted is not None
+    assert counted.group(1) == NUMBER_WORDS[len(names)]
+    for name in names:
+        assert f'- "{name}" ' in text, name
+    (experiment,) = [line for line in text.splitlines() if '- "experiment" ' in line]
+    assert "Factor" in experiment

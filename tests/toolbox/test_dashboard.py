@@ -24,8 +24,8 @@ import pytest
 import eda_helper as eh
 import offline_policy
 from test_report_prepare import decide_billing_date, edit_run_file, printed_by
-from eda_helper import artifacts, cache, costs, dashboard, graph, graph_menu, page, rules
-from eda_helper import run_file, run_plan, wording, workflows
+from eda_helper import artifacts, cache, costs, dashboard, forecasting, graph, graph_menu, page
+from eda_helper import rules, run_file, run_plan, wording, workflows
 from eda_helper.paths import PACKET_FOLDER
 from eda_helper.records import ArtifactData
 from eda_helper.run import write_take_away
@@ -1793,3 +1793,33 @@ def test_each_new_workflow_s_section_has_its_panel_shown_only_in_its_runs(
     shown = page_data()["sections_of_workflows"]
     assert [workflow for workflow, sections in shown.items() if section in sections] == [
         section]
+
+
+def panel_of(section: str) -> dict[str, object]:
+    """The panel that edits `section`, with its heading and the sentence under it."""
+    (panel,) = [panel for panel in page_data()["panels"] if panel["section"] == section]
+    return panel
+
+
+def test_the_experiment_panel_says_factor_as_the_glossary_does() -> None:
+    # A Factor is the glossary's word for a column the experiment set at random.
+    panel = panel_of("experiment")
+    assert "Factors" in panel["intro"]
+    factors = fields_by_key(panel["field"])["factors"]
+    assert "at random" in factors["help"]
+    three_way = fields_by_key(panel["field"])["three_way"]
+    assert "Factors" in three_way["help"]
+
+
+def test_the_forecast_panel_says_what_a_grouping_column_makes() -> None:
+    # One series for each of the Grouping column's top levels, and the rest as "Other".
+    group = fields_by_key(panel_of("forecast")["field"])["group"]
+    assert "Grouping column" in group["help"]
+    assert str(forecasting.TOP_LEVELS) in group["help"]
+    assert '"Other"' in group["help"]
+
+
+@pytest.mark.parametrize("workflow", ["experiment", "forecast"])
+def test_each_new_workflow_s_run_shows_the_panels_its_steps_read(workflow: str) -> None:
+    shown = page_data()["sections_of_workflows"][workflow]
+    assert shown == ["objective", "inputs", workflow, "compare_with", "decisions"]

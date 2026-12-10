@@ -29,7 +29,7 @@ import pytest
 import copilot_eval
 import eda_helper as eh
 import local_paths
-from eda_helper import intervals, notebooks, report_explore, run_file, wording
+from eda_helper import forecasting, intervals, notebooks, report_explore, run_file, wording
 from eda_helper.refusals import Refused
 from eda_helper.study import Study
 from eda_helper.workflows import WORKFLOWS
@@ -323,6 +323,48 @@ def test_the_notebook_lists_unusual_rows_and_drift_as_a_workflow_step(workflow: 
     assert "Find unusual rows and measure drift" in published
 
 
+def run_file_step_of(workflow: str) -> str:
+    """The text of the notebook's step that says what to write in the Run file."""
+    (step,) = [part for part in re.split(r"^(?=## )", all_text(notebook_of(workflow)),
+                                         flags=re.MULTILINE)
+               if part.startswith("## Step ") and "`objective.question`" in part]
+    return step
+
+
+def test_the_experiment_notebook_says_to_declare_a_hypothesis_its_run_needs() -> None:
+    # An experiment's Objective declares at least one hypothesis, each naming a Target and a
+    # term of the design, or the run stops at its effects step.
+    step = run_file_step_of("experiment")
+    assert "`objective.hypotheses`" in step
+    (line,) = [line for line in step.splitlines() if "`objective.hypotheses`" in line]
+    for key in run_file.HYPOTHESIS_KEYS:
+        assert f'"{key}"' in line, key
+
+
+def test_the_experiment_notebook_defines_a_factor_as_the_glossary_does() -> None:
+    # A Factor is the glossary's word for a column the experiment set at random; the
+    # experiment's notebook says it as that word, defined in its list of words.
+    text = all_text(notebook_of("experiment"))
+    assert "**Factor**:" in text
+    words = text.split("## The words it uses", 1)[1].split("\n## ", 1)[0]
+    (definition,) = [line for line in words.splitlines() if "**Factor**:" in line]
+    assert "at random" in definition
+    (line,) = [line for line in run_file_step_of("experiment").splitlines()
+               if "`experiment.factors`" in line]
+    assert "Factor" in line
+
+
+def test_the_forecast_notebook_names_its_optional_grouping_column() -> None:
+    # One series for each level of an optional Grouping column, the top levels each on their
+    # own and the rest together as "Other".
+    step = run_file_step_of("forecast")
+    (line,) = [line for line in step.splitlines() if "`forecast.group`" in line]
+    assert "Grouping column" in line
+    assert str(forecasting.TOP_LEVELS) in line
+    assert '"Other"' in line
+    assert "`null`" in line
+
+
 def glossary_terms() -> list[str]:
     """Every term `CONTEXT.md` defines."""
     return re.findall(r"^\*\*(.+?)\*\*:$", CONTEXT.read_text(encoding="utf-8"),
@@ -517,3 +559,70 @@ def test_the_written_notebooks_hold_no_local_path(walked: Walked) -> None:
         text = (folder / f"{folder.name}.ipynb").read_text(encoding="utf-8")
         assert local_paths.findings_in(text, "notebook.ipynb") == []
         assert str(walked.study_folder.parent) not in text
+
+
+# --- experiment and forecast, run from their notebooks on the example Study -------------------
+
+
+# What a person writes in each new Workflow's Run file for the example Study's Clean dataset,
+# section by section, as the notebook's step that says what to write asks.
+RUN_FILES_WRITTEN: dict[str, dict[str, dict[str, object]]] = {
+    "experiment": {
+        "objective": {
+            "question": "Does the order value differ by site?",
+            "targets": [{"target": "order_value", "predictors": ["site"], "notes": ""}],
+            "hypotheses": [{"target": "order_value", "predictors": ["site"],
+                            "claim": "The order value differs by site.",
+                            "direction": "two-sided", "notes": ""}]},
+        "experiment": {"factors": ["site"]},
+    },
+    "forecast": {
+        "objective": {"question": "What will each site's orders be worth in the weeks ahead?"},
+        "forecast": {"date": "order_date",
+                     "measures": [{"measure": "order_value", "how": "sum"}],
+                     "group": "site", "horizon": 13},
+    },
+}
+
+
+def write_the_run_file(run_folder: Path, clean_dataset: str,
+                       sections: dict[str, dict[str, object]]) -> None:
+    """Write the run's Clean dataset and each of `sections`' keys in its Run file, as a text
+    editor would."""
+    content = run_file.read_run_file(run_folder / "run.json")
+    content["inputs"]["clean_datasets"] = [clean_dataset]
+    for section, keys in sections.items():
+        content[section].update(keys)
+    run_file.write_run_file(content, run_folder / "run.json")
+
+
+@pytest.fixture(scope="module")
+def walked_new_workflows(walked: Walked) -> dict[str, list[str]]:
+    """Each new Workflow's run of the example Study's Clean dataset, run from its notebook to
+    its Report: what each cell printed, by Workflow."""
+    (clean_folder,) = walked.study_folder.glob("clean-*")
+    printed = {}
+    for workflow, sections in RUN_FILES_WRITTEN.items():
+        with contextlib.redirect_stdout(io.StringIO()):
+            eh.open_study(walked.study_folder).new_run(workflow, "first-look")
+        run_folder = walked.study_folder / run_name_of(workflow)
+        write_the_run_file(run_folder, clean_folder.name, sections)
+        printed[workflow] = walk(run_folder, apply_an_edit=False)
+    return printed
+
+
+@pytest.mark.parametrize("workflow", list(RUN_FILES_WRITTEN))
+def test_each_new_workflow_s_notebook_runs_top_to_bottom_on_the_example_study(
+        walked: Walked, walked_new_workflows: dict[str, list[str]], workflow: str) -> None:
+    printed = "\n".join(walked_new_workflows[workflow])
+    assert notebooks.RUN_IS_DONE in printed
+    run_folder = walked.study_folder / run_name_of(workflow)
+    written = (run_folder / "report.html").read_text(encoding="utf-8")
+    assert '<section id="summary">' in written
+    text = (run_folder / f"{run_folder.name}.ipynb").read_text(encoding="utf-8")
+    assert local_paths.findings_in(text, "notebook.ipynb") == []
+    # Every key the person wrote is one the notebook's step names.
+    step = run_file_step_of(workflow)
+    for section, keys in RUN_FILES_WRITTEN[workflow].items():
+        for key in keys:
+            assert f"`{section}.{key}`" in step, f"{section}.{key}"
