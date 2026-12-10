@@ -15,6 +15,7 @@ from statsmodels.regression.quantile_regression import QuantReg
 
 from eda_helper import (steps_explore_confirmation, steps_explore_models,
                         steps_explore_segments)
+from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.records import (
     ArtifactData,
     StepInputs,
@@ -51,12 +52,19 @@ def test_each_quantile_model_is_fitted_once_by_the_models_step_and_only_predicte
     plain["suite"]["search"] = "off"
     with fewer_resamples(), pytest.MonkeyPatch.context() as patch:
         patch.setattr(QuantReg, "fit", counted_fit)
-        steps_explore_models.models(dataclasses.replace(inputs, run_file=plain))
+        result = steps_explore_models.models(dataclasses.replace(inputs, run_file=plain))
         # order_value is the one number Target, its plain fit's models on the full and pruned
         # Predictors: the quantile models are not compared, so none is tried with
-        # interactions; and the skewed Target's CQR low end (0.05 at 90% coverage), whose fit
-        # doesn't converge, so its high end is never tried.
-        assert sorted(quantiles) == [0.05, 0.5, 0.5, 0.9, 0.9]
+        # interactions; and the skewed Target's CQR ends at 90% coverage, the low end (0.05)
+        # first and the high end (0.95) only where the low one converged. Whether it converges
+        # within its iteration limit differs from one platform's maths libraries to another's,
+        # so the high end is fitted once where the intervals use the ends, at most once where
+        # they don't, and never twice.
+        intervals = artifact_of(result, artifact_id_of(
+            steps_explore_models.PREDICTION_INTERVALS, "order_value")).data
+        high_ends = (1,) if intervals["quantile_ends"].any() else (0, 1)
+        assert quantiles.count(0.95) in high_ends
+        assert sorted(q for q in quantiles if q != 0.95) == [0.05, 0.5, 0.5, 0.9, 0.9]
         quantiles.clear()
         later = {step.__name__: step(inputs)
                  for step in (steps_explore_segments.segments_and_leads,
