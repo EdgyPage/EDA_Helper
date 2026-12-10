@@ -1,7 +1,7 @@
 # Copilot files 05 and 06
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 31, 33, 39, G16
 
 ## What to build
@@ -42,3 +42,4 @@ D47 Q11; G16.
   - Declined: a worked pattern for 0.3's parts in 05, splitting 05's R14 and a Words table again. 05 is at 8,995 of 9,000 characters with CRLF, so none fits. R14 is two sentences, each one instruction, and the Words paragraph keeps each "instead of" beside the banned word.
   - Declined (tests phase's file, outside Files, for the maintainer): in `tests/repo/test_copilot_files.py`, the planning-record test for 05 and 06 does not duplicate an every-file check; `PLANNING_RECORD` runs only on 12. It could join that test's parametrize. `flat_text` could be named `flat_text_of`. `TASKS_BEFORE_0_3` and `int(task.id[-2:])` hard-code each file's last 0.2 task, so a 0.4 task would count as 0.3's. The p-value regex and the `":" in name` id filter are a wording-bound and a partial check.
 - **Wording phase**: the beginner reader's report is [reports/43-beginner-reader.md](../reports/43-beginner-reader.md) (its worktree path written relative to the repo, since no tracked file may hold an absolute path). Fixed within the 9,000-character limit: 05's Artifact term (most ids add a Target or dataset name, left off below), the heading "Model and data parts" (it holds describe's model too), "the settings search's path", "prediction intervals", "nor-mal for data", R13 "last in a claim", R14 (the blanket is what data lean on); 06 R14 "children's other parents" and "Adding a column", R15 (`table:what-if-<version>-<Target>`, "sets a Node's value", the row already opens "If the drawn graph is right and complete", or its warning); T0607's id is the real `table:what-if-causal-graph-2-delivery_days`; T0606's reply says weather "is not in your drawn graph's blanket", not "no place near it". Left for the user (each needs room the files lack, or changes a claim): defining PSI, adversarial validation, the Markov blanket (05 and 06) and the Gaussian graphical model; the What-if interval's narrow meaning in R15; `table:search-gain` in 05 (T0510); a model-card example id; the costs' source; "signif-icance" and "pro-ven" dropped from Words; 05 R9 and 06 Words saying "right" for "right and complete"; R6's "consistent with any value in it" and the Lead term's "may not be measured"; the 0.1.0 headings (the version is the user's).
+- 2026-12-10, the maintainer's finish: merged dev (42's files 08 and 02) in; `docs/copilot-eval.md` counts 113 tasks (05: 12, 06: 7). tests/repo passes (1,542).
