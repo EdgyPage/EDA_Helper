@@ -44,7 +44,7 @@ the files near the change itself, once, after this phase.
 Change only the ticket's \`## Files\`, plus these routine edits outside them, each noted in one
 line under the ticket's \`## Comments\`: updating a caller, in any file, to a signature or return
 type the ticket changed; updating an expectation in another test that the ticket's new behaviour
-makes wrong (never one the tests phase wrote, never to hide a regression); regenerating \`eda_helper/dashboard.html\` (\`-m eda_helper.dashboard\`) or \`eda_helper/guide.html\` (\`tools/build_guide.py\`); setting \`docs/copilot-eval.md\`'s task counts to the tasks the ticket added; measuring a new test file's time for CI's shards (run it with \`--full --junitxml=<scratch file>\`, then \`tools/ci_shards.py measure <that file>\`, which updates \`tests/file_seconds.json\`); shrinking
+makes wrong (never one the tests phase wrote, never to hide a regression); regenerating \`eda_helper/dashboard.html\` (\`-m eda_helper.dashboard\`) or \`eda_helper/guide.html\` (\`tools/build_guide.py\`); setting \`docs/copilot-eval.md\`'s task counts to the tasks the ticket added; measuring a new test file's time for CI's shards (run it with \`--full --durations=0 > <scratch file>\`, then \`tools/ci_shards.py measure-log <that file>\`, which updates \`tests/file_seconds.json\`); shrinking
 a \`LEFT_FOR_THEIR_TICKETS\` counter in \`tests/repo/\` for a break the ticket fixed. Leave any
 other outside edit undone and list it in your reply. After creating a new file, run
 \`git add -N <file>\` so diffs show it. Never commit (unless told), push, merge or switch branches.`

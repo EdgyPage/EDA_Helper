@@ -13,8 +13,10 @@
 # growth ratios in the captured output for passing tests (`-rP`).
 # Each of the four splits its tests across 4 shards, each a job of its own, so sixteen jobs in
 # all (0.4 ticket 37, Q36): `--shard I/4` keeps the test files tools/ci_shards.py gives shard I,
-# balanced by tests/file_seconds.json's measured times, each file whole in one shard.
-# `--durations=20` lists the slowest tests, so a job near its budget shows where the time goes.
+# each file whole in one shard and the files that read the same walk in one shard together,
+# balanced by tests/file_seconds.json's times, which tools/ci_shards.py measures from these
+# jobs' logs. `--durations=0` lists every test's set-up, call and tear-down for it, so a job
+# near its budget shows where the time goes too.
 # `main` has no CI: export only a commit whose four jobs passed here.
 # Each action is pinned to the commit its tag named on 2026-12-03 (ticket 04), so a moved tag
 # runs nothing new, and the jobs may only read the repo.
@@ -47,4 +49,4 @@ jobs:
           python-version: "${{ matrix.python }}"
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pip install -r ${{ matrix.libraries }}
-      - run: python -m pytest --full --shard ${{ matrix.shard }}/4 --durations=20 ${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && '-m "not memory" -rP' || (matrix.python == '3.12' && matrix.libraries == 'requirements.txt') && '-m "not scaling"' || '-m "not scaling and not memory"' }}
+      - run: python -m pytest --full --shard ${{ matrix.shard }}/4 --durations=0 ${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && '-m "not memory" -rP' || (matrix.python == '3.12' && matrix.libraries == 'requirements.txt') && '-m "not scaling"' || '-m "not scaling and not memory"' }}
