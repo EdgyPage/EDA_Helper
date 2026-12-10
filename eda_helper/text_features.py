@@ -80,11 +80,16 @@ def basic_features_of(values: pd.Series) -> pd.DataFrame:
 
 def masked_text_of(values: pd.Series) -> pd.Series:
     """Each value with its emails, web addresses and digits replaced by the placeholder tokens
-    `_email_`, `_web_address_` and `_number_`; a missing value is empty text."""
-    text = values.fillna("").astype(str)
-    for pattern, token in _MASKS:
-        text = text.str.replace(pattern, token, regex=True)
-    return text
+    `_email_`, `_web_address_` and `_number_`; a missing value is empty text. Masked value
+    by value rather than through `Series.str`, whose accessor, cached on each Series it reads,
+    holds that Series in a reference cycle, so a batch's text would stay in memory until the
+    garbage collector ran."""
+    masked = []
+    for value in values.fillna("").astype(str):
+        for pattern, token in _MASKS:
+            value = pattern.sub(token, value)
+        masked.append(value)
+    return pd.Series(masked, index=values.index, dtype=object)
 
 
 def stop_words_of(study_folder: Path) -> tuple[str, ...]:

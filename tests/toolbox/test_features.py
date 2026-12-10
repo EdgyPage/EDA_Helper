@@ -334,6 +334,21 @@ def test_term_cross_products_match_across_batches() -> None:
             features.term_cross_products_of(_BAG, text, rows, values, batch_rows=batch_rows),
             whole)
 
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_term_cross_products_keep_a_flat_peak_as_rows_double() -> None:
+    """Each batch's masked text and term columns are let go before the next, so the peak
+    holds one batch, not the rows."""
+    def job_at(count: int) -> Callable[[], np.ndarray]:
+        text = _notes(count)
+        rows = np.arange(count)
+        values = np.arange(count, dtype=np.float64)
+        return lambda: features.term_cross_products_of(_BAG, text, rows, values,
+                                                       batch_rows=25_000)
+
+    scaling.check_peak_flat(job_at, scaling.ROWS)
+
 @pytest.mark.parametrize(("outliers", "expected"), [(1, set()), (2, {"clipping"})])
 def test_clipping_is_proposed_above_one_percent_training_outliers(
         outliers: int, expected: set[str]) -> None:
