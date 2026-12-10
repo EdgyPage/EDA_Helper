@@ -44,7 +44,7 @@ the files near the change itself, once, after this phase.
 Change only the ticket's \`## Files\`, plus these routine edits outside them, each noted in one
 line under the ticket's \`## Comments\`: updating a caller, in any file, to a signature or return
 type the ticket changed; updating an expectation in another test that the ticket's new behaviour
-makes wrong (never one the tests phase wrote, never to hide a regression); regenerating \`eda_helper/dashboard.html\` (\`-m eda_helper.dashboard\`); shrinking
+makes wrong (never one the tests phase wrote, never to hide a regression); regenerating \`eda_helper/dashboard.html\` (\`-m eda_helper.dashboard\`) or \`eda_helper/guide.html\` (\`tools/build_guide.py\`); shrinking
 a \`LEFT_FOR_THEIR_TICKETS\` counter in \`tests/repo/\` for a break the ticket fixed. Leave any
 other outside edit undone and list it in your reply. After creating a new file, run
 \`git add -N <file>\` so diffs show it. Never commit (unless told), push, merge or switch branches.`
@@ -86,13 +86,36 @@ Mysterious Name, Duplicated Code, Feature Envy, Data Clumps, Primitive Obsession
 Switches, Shotgun Surgery, Divergent Change, Speculative Generality, Message Chains, Middle Man,
 Refused Bequest.`
 
-// The test files near the ticket's change: each test file it changed or added, the test file
-// of each Toolbox module it changed or added, and tests/repo (the repo's own fast checks).
-const nearbyTests = (t) =>
+// The test files near the ticket's change, by name: each test file it changed or added, and the
+// test file of each Toolbox module it changed or added.
+const testsByName = (t) =>
   `{ git diff --name-only ${tip}; git ls-files --others --exclude-standard; } | sort -u > "${scratch}/t${t.n}/changed.txt"; ` +
   `{ grep -E '^tests/.*/test_[^/]*\\.py$' "${scratch}/t${t.n}/changed.txt"; ` +
   `grep -E '^eda_helper/[^/]*\\.py$' "${scratch}/t${t.n}/changed.txt" | sed -E 's#^eda_helper/(.*)\\.py$#tests/toolbox/test_\\1.py#'; } ` +
   `| sort -u | while read -r f; do [ -f "$f" ] && echo "$f"; done > "${scratch}/t${t.n}/nearby.txt"`
+
+// The test files near the ticket's change. Where the main checkout holds a test map
+// (tools/test_map.py, `.test-map/map.json`), it is first brought in step with the main
+// checkout's tree: `status` there, and on drift `update` (which reruns only what the drift
+// needs, under the map's lock, so builders never write it at once). Then the map's selection:
+// the files whose tests ran the changed functions or use its changed top-level names, with
+// those by name; an entry that has drifted from the ticket's base is not used, but its module's
+// test file by name. Its notes (unreached code, a drifted entry) go to map-notes.txt.
+// Otherwise, or if any step fails, those by name. tests/repo (the repo's own fast checks) is
+// added by the 'nearby' scope.
+const nearbyTests = (t) => {
+  const dir = `${scratch}/t${t.n}`
+  const tool = `"${python}" tools/test_map.py`
+  return `main="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"; ` +
+    `map="$main/.test-map/map.json"; ` +
+    `if [ -f tools/test_map.py ] && [ -f "$main/tools/test_map.py" ] && [ -f "$map" ] && ` +
+    `{ (cd "$main" && ${tool} status > "${dir}/map-status.txt"); s=$?; ` +
+    `[ $s = 0 ] || { [ $s = 1 ] && (cd "$main" && ${tool} update > "${dir}/map-update.txt" 2>&1); }; } && ` +
+    `git diff -U0 ${tip} > "${dir}/change.diff" && ` +
+    `${tool} select --map "$map" --new $(git ls-files --others --exclude-standard) ` +
+    `< "${dir}/change.diff" > "${dir}/selected.txt" 2> "${dir}/map-notes.txt"; ` +
+    `then { grep -vx tests/repo "${dir}/selected.txt" || true; } > "${dir}/nearby.txt"; else ${testsByName(t)}; fi`
+}
 
 // Three scopes, each run at most once per green: 'nearby' (the files near the change, before
 // review, and again at the end under checkpoints), 'whole' (the plain suite, once at the end

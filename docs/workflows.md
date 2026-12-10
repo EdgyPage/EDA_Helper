@@ -258,9 +258,9 @@ flowchart TD
 | 2 | Profile where values are missing: how many in each column, and which columns go missing together | `steps_describe.missingness` | nothing |  |
 | 3 | Measure how strongly each pair of columns is associated, ranked by effect size, the strongest with intervals | `steps_describe.associations` | objective.confidence, columns.fills, inputs |  |
 | 4 | Find clusters of columns that overlap (collinearity), with each column's variance inflation factor (VIF) | `steps_describe.collinearity` | columns.fills, inputs |  |
-| 5 | Find groups of rows alike, each described by how it differs from the rest | `steps_describe.row_groups` | columns.grouping_columns, inputs |  |
+| 5 | Find groups of rows alike, each described by how it differs from the rest | `steps_describe.row_groups` | objective.confidence, columns.grouping_columns, inputs |  |
 | 6 | Find unusual rows and measure drift | `steps_describe.unusual_rows_and_drift` | objective.confidence, inputs, suite.add |  |
-| 7 | Chart each column week by week (control charts), when the data has a date | `steps_describe.weekly_charts` | columns.period_columns, inputs |  |
+| 7 | Chart each column week by week (control charts), when the data has a date | `steps_describe.weekly_charts` | objective.confidence, columns.period_columns, inputs, suite.add |  |
 | 8 | Measure the strongest pairs, found on the Training part, once on the Confirmation part | `steps_describe.confirmation` | objective.confidence |  |
 | 9 | Write the Report | `report_describe.describe_report` | objective, inputs, graphs, compare_with |  |
 
@@ -269,27 +269,36 @@ flowchart TD
 Starts from:
 
 - a Clean dataset of a planned experiment
-- the experiment's factors and its design, in the Run file's experiment section
+- the experiment's Factors and its design, in the Run file's experiment section
 
-End goal: how much each factor changes each Target, with the experiment's checks, in a Report.
+End goal: how much each Factor changes each Target, with the experiment's checks, in a Report.
 
 ```mermaid
 flowchart TD
     m0(["a Clean dataset of a planned experiment"])
-    m1(["the experiment's factors and its design, in the Run file's experiment section"])
-    s1["1. Read the Clean dataset and the experiment's design"]
-    s2["2. Write the Report"]
-    goal(["how much each factor changes each Target, with the experiment's checks, in a Report"])
+    m1(["the experiment's Factors and its design, in the Run file's experiment section"])
+    s1["1. Read the Clean dataset, every row of it, and the experiment's design"]
+    s2["2. Run the experiment's checks first: the sample ratio against the plan and each Factor's groups' balance before treatment"]
+    s3["3. Read each Factor's effects, Target by Target, with the ANOVA: each declared hypothesis tested once, adjusted by Holm's method, the rest exploratory"]
+    s4["4. Compare each Factor's levels with the best level, each level's spread adjusted by the other Factors"]
+    s5["5. Write the Report"]
+    goal(["how much each Factor changes each Target, with the experiment's checks, in a Report"])
     m0 --> s1
     m1 --> s1
     s1 --> s2
-    s2 --> goal
+    s2 --> s3
+    s3 --> s4
+    s4 --> s5
+    s5 --> goal
 ```
 
 | # | Step | Function | Reads from the Run file | Decision |
 |---|---|---|---|---|
-| 1 | Read the Clean dataset and the experiment's design | `workflows._refuse_experiment_run` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, columns, experiment |  |
-| 2 | Write the Report | `workflows._refuse_not_built` | objective, inputs, experiment, compare_with, decisions |  |
+| 1 | Read the Clean dataset, every row of it, and the experiment's design | `steps_experiment.experiment_design` | inputs, experiment |  |
+| 2 | Run the experiment's checks first: the sample ratio against the plan and each Factor's groups' balance before treatment | `steps_experiment.experiment_checks` | inputs, experiment |  |
+| 3 | Read each Factor's effects, Target by Target, with the ANOVA: each declared hypothesis tested once, adjusted by Holm's method, the rest exploratory | `steps_experiment.experiment_effects` | objective.targets, objective.hypotheses, objective.confidence, inputs, experiment |  |
+| 4 | Compare each Factor's levels with the best level, each level's spread adjusted by the other Factors | `steps_experiment.best_levels` | objective.targets, objective.hypotheses, objective.confidence, inputs, experiment |  |
+| 5 | Write the Report | `report_experiment.experiment_report` | objective, inputs, experiment, compare_with, decisions |  |
 
 ## forecast
 
@@ -305,15 +314,21 @@ flowchart TD
     m0(["a dated Clean dataset"])
     m1(["the measures to forecast, in the Run file's forecast section"])
     s1["1. Read the dated Clean dataset and the measures to forecast"]
-    s2["2. Write the Report"]
+    s2["2. Build each measure's weekly series, one for each level of the Grouping column, and cut its weeks into Training, Validation and Confirmation (the forecast's own Split)"]
+    s3["3. Compare the methods on the Validation weeks, score the kept one once on the Confirmation weeks, and forecast it forward with its intervals"]
+    s4["4. Write the Report"]
     goal(["each measure's forecast for the weeks ahead, with its intervals, in a Report"])
     m0 --> s1
     m1 --> s1
     s1 --> s2
-    s2 --> goal
+    s2 --> s3
+    s3 --> s4
+    s4 --> goal
 ```
 
 | # | Step | Function | Reads from the Run file | Decision |
 |---|---|---|---|---|
-| 1 | Read the dated Clean dataset and the measures to forecast | `workflows._refuse_forecast_run` | objective.confidence, inputs, columns, forecast |  |
-| 2 | Write the Report | `workflows._refuse_not_built` | objective, inputs, forecast, compare_with, decisions |  |
+| 1 | Read the dated Clean dataset and the measures to forecast | `steps_forecast.dated_clean_dataset` | inputs, forecast |  |
+| 2 | Build each measure's weekly series, one for each level of the Grouping column, and cut its weeks into Training, Validation and Confirmation (the forecast's own Split) | `steps_forecast.weekly_series` | inputs, forecast |  |
+| 3 | Compare the methods on the Validation weeks, score the kept one once on the Confirmation weeks, and forecast it forward with its intervals | `steps_forecast.forecasts` | forecast |  |
+| 4 | Write the Report | `report_forecast.forecast_report` | objective, inputs, forecast, compare_with, decisions |  |

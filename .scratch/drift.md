@@ -45,6 +45,7 @@ any item is open.
 - [x] D29 | 9278e99 | copilot | `copilot/05-reading-a-report.md` lines 30 and 119–124 teach the old tested Summary format. A tested claim now uses `interval` in place of `CI`, ends its parenthesis with n and the p-values that apply, and links to the Test ledger row. Update the section description and the tested-claim example to follow that wording and quote the Report's p-values where relevant. - closed by dbd4baf
 - [x] D30 | 51b9031 | standing-docs | `docs/agents/standards.md` line 161 names `steps_explore._chosen_models_of`; the split moved it to `steps_explore_models._chosen_models_of`. Change the module name. - fixed by 9141c18
 - [x] D31 | 8d8026d | glossary | "process capability" (Cpk/Pp, `capability.capability_of`, `docs/guide/process-capability.md`) and "detectable difference" (2a5a3e7: `intervals`, `wording`, `docs/guide/detectable-difference.md`) are new domain words that `CONTEXT.md` has no entry for. Define both, or settle which ticket writes them (the 0.4 map reserves `CONTEXT.md` to ticket 02). - closed by 9141c18 (No-drift)
+- [x] D32 (8b3dbb1) | fa24d60 | statistics-guide | `docs/guide/stl.md` lines 17-19 say the forecast Workflow fits STL on every series covering 2 years and leaves it out only under 2 years. `forecasting.forecast_of` now also leaves STL out where the Training weeks hold under 2 years (`decomposed = training >= SEASONAL_YEARS * SEASON_WEEKS`, with its own note), though the series covers them. State that STL needs 2 years of Training weeks, as the new note does.
 
 ## Reviewed commits
 
@@ -415,3 +416,13 @@ any item is open.
 - f4b4150: clean
 - bffb8b9: clean
 - 9141c18: clean
+- c32a393: clean
+- 9ffb2ba: clean
+- 6ae0ce5: clean
+- 6f2c51f: clean
+- eae7f7f: clean
+- 0e8c8fd: clean
+- ba2de60: clean
+- fa24d60: D32
+- db3de33: clean
+- 8b3dbb1: clean

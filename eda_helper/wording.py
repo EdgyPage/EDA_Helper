@@ -17,7 +17,10 @@ text, whatever its case:
 - causal words ("cause" and "causes", "drives" and "driver", "impact" and "impacts", "the
   effect of" and "effect on"), outside an effects run's text, and inside it only in a
   sentence that opens "If the drawn graph is right", or a text its caller says sits inside
-  that clause. "Effect size" and "Causal graph" are allowed everywhere.
+  that clause. In an experiment run's text, causal words are allowed only in a sentence that
+  opens "Since <factor> was assigned at random", where <factor> is one of the run's Factors
+  (the columns the experiment set at random); never for any other column. "Effect size" and
+  "Causal graph" are allowed everywhere.
 
 A reviewer still judges subtler overclaiming. Copilot's explanations of a Report are held to
 the same list.
@@ -26,12 +29,14 @@ the same list.
 reuses word for word, with its slots filled: "not detected" with its interval, the difference
 its rows would have found and, with a stated smallest difference, the power to find it and
 whether TOST found the groups alike; a Lead and a partial Lead; the clause every effect
-opens with; a point "unusual against this process's own spread"; a drawn edge "not supported
-by the data" and a found edge that "may affect"; a recurring Period "seen in both years, not
-tested on a held-out year"; "n of N" for a sample; a passing graph "not contradicted". Each
-passes the banned check. A slot that holds a measured value takes it as text, already written
-in its units by the caller ("4.2 days", "$12.40"), since only the caller knows the units and
-the precision; a count is a number, written with thousands separators here.
+opens with; the clause every claim about an experiment's Factor opens with, saying where the
+claim is of being assigned (intent to treat); a point "unusual against this process's own
+spread"; a drawn edge "not supported by the data" and a found edge that "may affect"; a
+recurring Period "seen in both years, not tested on a held-out year"; "n of N" for a sample;
+a passing graph "not contradicted". Each passes the banned check. A slot that holds a
+measured value takes it as text, already written in its units by the caller ("4.2 days",
+"$12.40"), since only the caller knows the units and the precision; a count is a number,
+written with thousands separators here.
 
 **The confidence level.** `level_words` writes the run's confidence level in a sentence ("99%
 interval", "99% CI", "judged at 1%"): the one function every Report and graph uses for it.
@@ -43,6 +48,7 @@ Proposal", "3 Proposals"): the one function every message and Report uses for it
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 
 from .records import Sample
 from .refusals import refuse
@@ -79,22 +85,31 @@ BANNED_OUTSIDE_THE_CONDITIONAL = [
 GRAPH_CONDITIONAL = "If the drawn graph is right and complete"
 OPENS_WITH_THE_CONDITIONAL = re.compile(r"\s*if\s+the\s+drawn\s+graph\s+is\s+right\b",
                                         re.IGNORECASE)
+# How an experiment run's claim about one of its Factors opens; the Factor fills the slot.
+FACTOR_CLAUSE = "Since {factor} was assigned at random"
+# What a claim of being assigned adds, where some rows didn't get their assignment.
+INTENT_TO_TREAT_WORDS = ("what is read is being assigned (intent to treat), not getting "
+                         "the treatment, since some rows didn't get their assignment")
 # Where one sentence ends and the next begins: a full stop, question or exclamation mark,
 # then a space, so a decimal point such as 4.2 is not an end.
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 
-def banned_phrases_in(text: str, *, is_effects: bool, inside_conditional: bool) -> list[str]:
+def banned_phrases_in(text: str, *, is_effects: bool, inside_conditional: bool,
+                      factors: Sequence[str] = ()) -> list[str]:
     """Every banned phrase in `text`, as it is written there, in the order it appears;
     empty when there is none. `text` is plain text, not HTML. `is_effects` says the text is
     an effects run's, where causal words are allowed inside "If the drawn graph is right";
     `inside_conditional` says the whole text sits inside that clause (a part of a sentence
     that `graph_conditional_sentence` opens). In an effects run's text, a sentence that itself
-    opens with the clause is inside it too. The one reader of the banned list."""
+    opens with the clause is inside it too. `factors` names an experiment run's Factors: a
+    sentence that opens with one of their clauses (`factor_clause_sentence`) may use causal
+    words. The one reader of the banned list."""
     found = []
     for sentence in SENTENCE_END.split(text):
         patterns = list(BANNED_EVERYWHERE)
-        if not _is_causal_wording_allowed(sentence, is_effects, inside_conditional):
+        if not (_is_causal_wording_allowed(sentence, is_effects, inside_conditional)
+                or _opens_a_factor_clause(sentence, factors)):
             patterns += BANNED_OUTSIDE_THE_CONDITIONAL
         found += _phrases_in_order(sentence, patterns)
     return found
@@ -107,6 +122,14 @@ def _is_causal_wording_allowed(sentence: str, is_effects: bool,
     if not is_effects:
         return False
     return inside_conditional or OPENS_WITH_THE_CONDITIONAL.match(sentence) is not None
+
+
+def _opens_a_factor_clause(sentence: str, factors: Sequence[str]) -> bool:
+    """Whether `sentence` opens with the Factor clause of one of `factors`, the Factor named
+    whole, as it is written."""
+    opening = sentence.lstrip()
+    return any(opening.startswith(f"{FACTOR_CLAUSE.format(factor=factor)},")
+               for factor in factors)
 
 
 def _phrases_in_order(sentence: str, patterns: list[str]) -> list[str]:
@@ -248,6 +271,18 @@ def graph_conditional_sentence(claim: str) -> str:
     opened by the clause every such claim sits inside: "If the drawn graph is right and
     complete, …"."""
     return f"{GRAPH_CONDITIONAL}, {claim}."
+
+
+def factor_clause_sentence(factor: str, claim: str, *, intent_to_treat: bool = False) -> str:
+    """`claim`, about the experiment's Factor `factor`, given without its closing full stop,
+    opened by the clause every such claim sits inside: "Since <factor> was assigned at
+    random, …". With `intent_to_treat`, where some rows didn't get their assignment, the
+    sentence says the claim is of being assigned. Only a Factor, a column the experiment set at
+    random, opens this clause."""
+    sentence = f"{FACTOR_CLAUSE.format(factor=factor)}, {claim}"
+    if intent_to_treat:
+        sentence += f": {INTENT_TO_TREAT_WORDS}"
+    return f"{sentence}."
 
 
 def level_against_best_text(compared: str, reference: str, *, exposure: str, target: str,

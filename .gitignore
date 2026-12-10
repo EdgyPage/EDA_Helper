@@ -231,3 +231,6 @@ __marimo__/
 
 # Demo prototypes, made from the example data (not tracked)
 Prototype/
+
+# The test map (tools/test_map.py): measured on this computer, rebuilt rather than kept
+.test-map/

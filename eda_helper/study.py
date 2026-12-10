@@ -66,7 +66,8 @@ class Study:
           at the graph's last Node;
         - "periods" finds Periods: spans of time whose Predictors are distributed
           differently from the spans beside them;
-        - "experiment" measures each factor's effect in a planned experiment;
+        - "experiment" measures each Factor's effect in a planned experiment, a Factor
+          being a column the experiment set at random;
         - "forecast" forecasts each measure week by week for the weeks ahead.
 
         `name` is a short name of your own, such as "first-look": lowercase letters, digits

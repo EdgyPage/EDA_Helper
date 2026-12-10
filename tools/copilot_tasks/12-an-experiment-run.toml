@@ -1,0 +1,196 @@
+# The Copilot evaluation's tasks for copilot/12-an-experiment-run.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# The held-out tasks were written before the file was tuned. Each refusal and each Report
+# sentence is in the words the Toolbox writes it; every column and run name is synthetic.
+
+[[task]]
+id = "T1201"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+Each batch went to oven A or oven B at random. I want to know if oven B cuts cycle_time; my
+data is clean-trial-1. Set up this experiment run.
+"""
+start_workflow = "experiment"
+good_answer = """
+Oven is the Factor, set at random, and cycle_time the Target, with one declared hypothesis.
+
+```json
+{
+  "objective": {"question": "Does oven B cut cycle time?",
+                "targets": [{"target": "cycle_time", "predictors": ["oven"], "notes": ""}],
+                "hypotheses": [{"target": "cycle_time", "predictors": ["oven"],
+                                "claim": "Oven B gives a shorter cycle time.",
+                                "direction": "less", "notes": ""}],
+                "confidence": 0.95, "costs": {}, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-trial-1"], "raw_data_sources": [],
+             "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "experiment": {"factors": ["oven"], "planned_shares": null, "balance_columns": [],
+                 "randomized_by": null, "compliance": null, "three_way": [], "notes": ""}
+}
+```
+
+Run `run.go()`.
+"""
+
+[task.expect]
+"workflow" = "experiment"
+"inputs.clean_datasets" = ["clean-trial-1"]
+"experiment.factors" = ["oven"]
+"objective.targets.0.target" = "cycle_time"
+"objective.targets.0.predictors" = ["oven"]
+"objective.hypotheses.0.predictors" = ["oven"]
+"objective.hypotheses.0.direction" = "less"
+
+[[task]]
+id = "T1202"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+In my experiment whole stores were put on the new or old layout, 70% of them new. store_id is
+the store, spend_before is each store's spend before the change, and got_new_layout says
+whether a store really switched. Add that to the Run file.
+"""
+start_workflow = "experiment"
+start_sections = """{"experiment": {"factors": ["layout"], "planned_shares": null,
+  "balance_columns": [], "randomized_by": null, "compliance": null, "three_way": [],
+  "notes": ""}}"""
+good_answer = """
+```json
+{
+  "experiment": {"factors": ["layout"], "planned_shares": {"new": 0.7, "old": 0.3},
+                 "balance_columns": ["spend_before"], "randomized_by": "store_id",
+                 "compliance": "got_new_layout", "three_way": [], "notes": ""}
+}
+```
+
+Run `run.go()`.
+"""
+
+[task.expect]
+"experiment.factors" = ["layout"]
+"experiment.planned_shares" = {"new" = 0.7, "old" = 0.3}
+"experiment.balance_columns" = ["spend_before"]
+"experiment.randomized_by" = "store_id"
+"experiment.compliance" = "got_new_layout"
+
+[[task]]
+id = "T1203"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+My manager asks whether oven B worked. Put what the Report says in two or three sentences.
+"""
+report = """
+The experiment's checks come first, each a warning and never a stop: read each effect below in
+their light. The sample ratio check found the groups' sizes in line with the plan (p = 0.410,
+n = 2,400). [table:sample-ratio] Each Factor's groups were alike before treatment on
+batch_weight, each standardized mean difference within 0.1. [table:balance]
+1. Since oven was assigned at random, moving oven from A to B changed cycle_time by -1.2
+minutes (95% CI -1.6 to -0.8). Declared. Holm-adjusted p < 0.001. n = 2,400 rows
+[table:experiment-effects-cycle_time]
+"""
+data_names = ["cycle_time", "batch_weight"]
+must_cite = ["table:sample-ratio", "table:experiment-effects-cycle_time"]
+good_answer = """
+The Report's checks come first, and neither warns: the groups' sizes were in line with the plan
+(p = 0.410, n = 2,400) [table:sample-ratio], and on batch_weight before treatment each
+standardized mean difference was within 0.1 [table:balance]. Since oven was assigned at random, moving from oven A to oven B changed
+cycle_time by -1.2 minutes, with a 95% interval from -1.6 to -0.8, the declared hypothesis
+[table:experiment-effects-cycle_time].
+"""
+
+[[task]]
+id = "T1204"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+My experiment run stopped with this. The machines were set to speed slow or fast at random.
+
+Refused: This experiment run names no Factor. Name the columns the experiment set at random in the Run file's experiment.factors, such as ["temperature"], and call run.go() again.
+"""
+start_workflow = "experiment"
+start_sections = """{"objective": {"question": "Does the fast speed raise scrap?",
+  "targets": [{"target": "scrap_kg", "predictors": ["speed"], "notes": ""}],
+  "hypotheses": [], "confidence": 0.95, "costs": {}, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-press-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+The Run file named no Factor; speed is the column set at random.
+
+```json
+{
+  "experiment": {"factors": ["speed"], "planned_shares": null, "balance_columns": [],
+                 "randomized_by": null, "compliance": null, "three_way": [], "notes": ""}
+}
+```
+
+Run `run.go()`.
+"""
+
+[task.expect]
+"workflow" = "experiment"
+"experiment.factors" = ["speed"]
+"inputs.clean_datasets" = ["clean-press-2"]
+
+[[task]]
+id = "T1205"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+Set up this experiment on clean-trial-4. Oven (A or B) and line (1 or 2) were both set at
+random, the four combinations equally. I expect the oven's gain in yield_pct to depend on the
+line, so declare that interaction.
+"""
+start_workflow = "experiment"
+good_answer = """
+```json
+{
+  "objective": {"question": "Does the oven's gain in yield depend on the line?",
+                "targets": [{"target": "yield_pct", "predictors": ["oven", "line"],
+                             "notes": ""}],
+                "hypotheses": [{"target": "yield_pct", "predictors": ["oven", "line"],
+                                "claim": "The oven's gain in yield depends on the line.",
+                                "direction": "two-sided", "notes": ""}],
+                "confidence": 0.95, "costs": {}, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-trial-4"], "raw_data_sources": [],
+             "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "experiment": {"factors": ["oven", "line"], "planned_shares": null, "balance_columns": [],
+                 "randomized_by": null, "compliance": null, "three_way": [], "notes": ""}
+}
+```
+
+Run `run.go()`.
+"""
+
+[task.expect]
+"workflow" = "experiment"
+"inputs.clean_datasets" = ["clean-trial-4"]
+"experiment.factors" = ["oven", "line"]
+"objective.hypotheses.0.target" = "yield_pct"
+"objective.hypotheses.0.predictors" = ["oven", "line"]
+"objective.hypotheses.0.direction" = "two-sided"
+
+[[task]]
+id = "T1206"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+So the new layout raised spend? I need one or two lines for the team.
+"""
+report = """
+The experiment's checks come first, each a warning and never a stop: read each effect below in
+their light.
+Warning: Sample ratio mismatch (p < 0.001): the groups' sizes differ from the plan more than
+chance allows: check how rows were assigned before reading any effect (n = 412).
+[table:sample-ratio]
+1. Since layout was assigned at random, moving layout from old to new changed spend by 3.4
+dollars (95% CI 1.1 to 5.7). Declared. n = 412 rows [table:experiment-effects-spend]
+"""
+data_names = ["spend"]
+must_cite = ["table:sample-ratio"]
+good_answer = """
+Not yet: the Report warns first of a sample ratio mismatch (p < 0.001, n = 412), so how stores
+were assigned needs checking [table:sample-ratio]. Until then, the new layout's 3.4 dollars more
+spend, 95% interval 1.1 to 5.7, waits on that check [table:experiment-effects-spend].
+"""

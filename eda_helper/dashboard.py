@@ -79,6 +79,7 @@ from pathlib import Path
 from . import artifacts, cache, clean_dataset, column_types, costs, graph_menu, page
 from . import report_explore_shared, rules, run_file, run_plan, steps_effects, suite_models
 from . import workflows
+from .forecasting import TOP_LEVELS
 from .paths import DASHBOARD, PACKET_FOLDER, TOOLBOX_FOLDER
 from .records import StepInputs
 from .run import RUN_FOLDER_PATTERN, TAKE_AWAY_INPUTS_ID
@@ -159,6 +160,12 @@ GRAPH_SKETCHES = {
     "qq": "M4 25L36 3 M7 24h0 M11 20h0 M15 17h0 M20 13h0 M25 10h0 M30 7h0 M34 3h0",
     "calibration": "M4 25L36 3 M4 25Q14 24 20 14T36 3",
     "effects": "M18 2V26 M8 6H24 M16 6h0 M12 14H30 M21 14h0 M5 22H17 M11 22h0",
+    "pareto": "M4 26V8H11V26 M13 26V14H20V26 M22 26V19H29V26 M31 26V23H37V26 "
+              "M7 8L16 4L25 3L34 2",
+    "main_effects": "M20 3V26 M3 20L10 10L17 14 M23 8L30 18L37 12",
+    "interaction": "M4 22L36 6 M4 8L36 20 M4 22h0 M36 6h0 M4 8h0 M36 20h0",
+    "effects_pareto": "M4 4H34V9H4Z M4 11.5H24V16.5H4Z M4 19H12V24H4Z M28 2V26",
+    "half_normal": "M4 25L28 12 M7 24h0 M11 22h0 M15 20h0 M19 18h0 M24 15h0 M30 7h0 M35 3h0",
 }
 
 
@@ -216,8 +223,9 @@ OBJECTIVE_FIELD = field("objective", "Objective", "object", fields=[
                         "Each one offered for that Target, one per line."),
                   field("claim", "Claim", "text", "The hypothesis, in one sentence."),
                   field("direction", "Direction", "one_of",
-                        '"two-sided" tests for a difference either way; "greater" or "less" '
-                        "tests one way only, which you say before the run sees its results.",
+                        '"two-sided", "greater" or "less": the way you expect it to go, '
+                        "kept with the hypothesis. The experiment tests each hypothesis for a "
+                        "difference either way, whatever its direction.",
                         allowed="directions"),
                   notes_field()]),
     field("confidence", "Confidence level", "number",
@@ -490,7 +498,8 @@ PERIODS_FIELD = field("periods", "Periods", "object", fields=[
 
 EXPERIMENT_FIELD = field("experiment", "The experiment Workflow", "object", fields=[
     field("factors", "Factors", "names",
-          "The columns the experiment set, such as pick_list. One per line."),
+          "Each Factor: a column the experiment set at random, such as pick_list. One per "
+          "line."),
     field("planned_shares", "Planned shares", "json",
           'The share of Units planned for each group, such as {"north": 0.5, "south": 0.5}, '
           "or null where none was planned."),
@@ -504,8 +513,8 @@ EXPERIMENT_FIELD = field("experiment", "The experiment Workflow", "object", fiel
           "A yes/no column saying whether each Unit took its treatment. Leave it empty for "
           "none."),
     field("three_way", "Three-way interactions", "json",
-          'Each set of three factors to test together, such as [["staff", "site", '
-          '"shift"]]; [] for none.'),
+          'Each set of three Factors to test together, such as [["pick_list", '
+          '"cart_type", "route"]]; [] for none.'),
     notes_field(),
 ])
 
@@ -516,8 +525,10 @@ FORECAST_FIELD = field("forecast", "The forecast Workflow", "object", fields=[
           'Each measure to forecast and how a week totals it, "sum", "mean" or "count", such '
           'as [{"measure": "revenue", "how": "sum"}].'),
     field("group", "Forecast each group of", "name_or_null",
-          "A column whose groups are each forecast, such as site. Leave it empty for one "
-          "forecast."),
+          "A Grouping column, such as site: one forecast for each of its values; past "
+          f"{TOP_LEVELS + 1} values, for its {TOP_LEVELS} with the most rows and one for the "
+          'rest together as "Other", named with how many values it holds. Leave it empty '
+          "for one forecast of all the rows."),
     field("horizon", "Weeks ahead", "whole", "How many weeks ahead to forecast, such as 13."),
     notes_field(),
 ])
@@ -589,8 +600,8 @@ PANELS: list[dict[str, object]] = [
      "intro": "How finely the run measures time when it looks for Periods.",
      "field": PERIODS_FIELD},
     {"section": "experiment", "title": "The experiment Workflow",
-     "intro": "The experiment's factors and its design: how its groups were planned and "
-              "drawn.",
+     "intro": "The experiment's Factors, the columns it set at random, and its design: "
+              "how its groups were planned and drawn.",
      "field": EXPERIMENT_FIELD},
     {"section": "forecast", "title": "The forecast Workflow",
      "intro": "What to forecast, week by week, and how many weeks ahead.",
@@ -4369,8 +4380,9 @@ function menuKind(name) {
 // by an `x` column of the type `xType` (null for no `x`), as graph_menu.kinds_that_fit gives
 // them.
 function kindsThatFit(yType, xType) {
-  return GRAPH_MENU.kinds.filter(
-    kind => kind.table === null && kind.y === yType && kind.x === xType).map(kind => kind.name);
+  return GRAPH_MENU.kinds.filter(kind => kind.table === null && kind.y === yType
+    && (kind.x === xType || (xType === null && kind.x_optional === true)))
+    .map(kind => kind.name);
 }
 
 // The kinds of the Graph menu, in its order, drawn from the Data packet table `tableId`, as
@@ -4608,12 +4620,14 @@ function columnsOffer(pick, choose) {
   if (kinds.includes(pick.kind) && menuKind(pick.kind).group) {
     const groups = columns.filter(column => column.type === 'category'
       && column.name !== pick.y && column.name !== pick.x).map(column => column.name);
+    const required = menuKind(pick.kind).group_required === true;
     if (!groups.includes(pick.group)) {
-      pick.group = '';
+      pick.group = required && groups.length > 0 ? groups[0] : '';
     }
+    const none = required ? [] : [['', 'None']];
     controls.push(pickLabelled('Grouped by (a category)', pickSelect('group',
-      [['', 'None'], ...groups.map(group => [group, group])], pick.group, choose('group'))));
-    if (pick.group !== '') {
+      [...none, ...groups.map(group => [group, group])], pick.group, choose('group'))));
+    if (pick.group !== '' && !required) {
       controls.push(make('p', {className: 'help'}, [graphRequestSentence('top_and_other',
         {most: GRAPH_MENU.most_group_levels, top: GRAPH_MENU.most_group_levels - 1})]));
     }

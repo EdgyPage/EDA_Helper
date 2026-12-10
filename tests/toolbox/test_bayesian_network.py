@@ -18,8 +18,14 @@ from eda_helper.clean_dataset import PART_COLUMN, PARTS
 from eda_helper.graph import AttachedDataset, CausalGraph, Node
 from eda_helper.records import StepResult
 from test_costs import AT_A_MILLION_ROWS
-from test_steps_explore import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
-                                new_explore_run, prepared_study)
+from explore_walks import (
+    decide_warned,
+    edit_run_file,
+    fewer_resamples,
+    go_to_the_end,
+    new_explore_run,
+    prepared_study,
+)
 from test_suite_models import OUT_GRAPHICAL_MODELS, coefficient, planted_columns
 
 

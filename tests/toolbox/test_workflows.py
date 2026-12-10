@@ -107,10 +107,8 @@ def test_there_are_the_seven_workflows_each_under_its_own_name() -> None:
         assert workflow.name == name
 
 
-def test_the_built_workflows_are_all_but_the_two_whose_steps_are_still_to_come() -> None:
-    # 0.4's 23 adds forecast here when it builds its steps, and 27 adds experiment.
-    assert list(workflows.BUILT_WORKFLOWS) == ["prepare", "explore", "effects", "periods",
-                                               "describe"]
+def test_every_workflow_is_built() -> None:
+    assert list(workflows.BUILT_WORKFLOWS) == list(workflows.WORKFLOWS)
 
 
 def test_describe_s_steps_are_named_in_order_and_none_waits_for_a_decision() -> None:

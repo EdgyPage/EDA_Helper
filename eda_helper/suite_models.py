@@ -1150,11 +1150,43 @@ def fit_ordered_logit(rows: ModelRows, set_name: str) -> FittedModel:
     design, terms, selected, aliased = _independent_sample_design(
         rows, predictors, positions, constant=False)
     exog = design if design.shape[1] else None
-    results = OrderedModel(target, exog, distr="logit").fit(
+    results = _OrderedLogit(target, exog, distr="logit").fit(
         method="bfgs", disp=False, maxiter=MOST_ITERATIONS)
     fit = _sampled_model("ordered_logit", rows, set_name, results,
                          _statsmodels_table(results, terms, rows.level))
     return replace(fit, selected_terms=selected, aliased_terms=aliased)
+
+
+class _OrderedLogit(OrderedModel):
+    """statsmodels' ordered Logit, with its likelihood's own gradient, which the optimizer
+    reads at each step in place of statsmodels' numerical one (the likelihood worked out twice
+    per parameter), and its logistic distribution worked out by SciPy's `expit` directly,
+    without `stats.logistic`'s checks on every call. The optimum agrees with statsmodels' to
+    its tolerance (the user, 2026-12-09: a 4th significant digit may move); the standard errors
+    still come from statsmodels' numerical Hessian at that optimum."""
+
+    def cdf(self, x: np.ndarray) -> np.ndarray:
+        """The logistic distribution's cumulative chance at `x`, 0 at -inf and 1 at inf."""
+        return special.expit(x)
+
+    def score(self, params: np.ndarray) -> np.ndarray:
+        """The gradient of the log-likelihood: each row's chance is the distribution between
+        its level's two thresholds less its linear prediction, the first threshold a
+        parameter and each later one the last plus the exponential of its parameter."""
+        low, upp = self._bounds(params)
+        chance = self.prob(low, upp) + 1e-20
+        upper, lower = self.pdf(upp) / chance, self.pdf(low) / chance
+        levels = self.k_levels
+        # How each threshold, -inf first and inf last, moves with each threshold parameter.
+        moves = np.zeros((levels + 1, levels - 1))
+        moves[1:levels, 0] = 1.0
+        for parameter, step in enumerate(np.exp(params[-(levels - 1):][1:]), start=1):
+            moves[parameter + 1:levels, parameter] = step
+        thresholds = (np.bincount(self.endog + 1, upper, levels + 1)
+                      - np.bincount(self.endog, lower, levels + 1)) @ moves
+        if self.k_vars == 0:
+            return thresholds
+        return np.concatenate((-(upper - lower) @ self.exog, thresholds))
 
 
 def predict_ordered_logit(fit: FittedModel, rows: ModelRows,
@@ -1726,14 +1758,16 @@ def _huber_fit(target: np.ndarray, design: np.ndarray) -> _HuberFit:
     iteratively reweighted least squares, step for step as statsmodels' RLM with HuberT and
     its defaults: from OLS, the scale is the misses' median absolute size over 0.6745, each
     row weighted by Huber's weight of its miss over the scale; it stops when the sum of
-    Huber's ρ changes by no more than 1e-8, or after MOST_ITERATIONS fits."""
+    Huber's ρ changes by no more than 1e-8, or after MOST_ITERATIONS fits. A scale of 0, a
+    fit that misses over half the rows by nothing, stops it as it stops RLM: no miss can be
+    measured against that scale, so the standard errors are missing."""
     norm = HuberT()
     coefficients = np.linalg.lstsq(design, target, rcond=None)[0]
     residuals = target - design @ coefficients
     scale = float(mad(residuals, center=0))
     deviance = _huber_deviance_of(norm, residuals, np.ones(len(target)), design.shape[1])
     iterations = 1
-    while True:
+    while scale > 0:
         root = np.sqrt(norm.weights(residuals / scale))
         coefficients = np.linalg.lstsq(design * root[:, None], target * root, rcond=None)[0]
         residuals = target - design @ coefficients
@@ -1743,9 +1777,10 @@ def _huber_fit(target: np.ndarray, design: np.ndarray) -> _HuberFit:
         iterations += 1
         if abs(deviance - before) <= HUBER_TOLERANCE or iterations >= MOST_ITERATIONS:
             break
+    errors = (_huber_standard_errors(norm, residuals / scale, scale, design) if scale > 0
+              else np.full(design.shape[1], np.nan))
     return _HuberFit(coefficients=coefficients, scale=scale, iterations=iterations,
-                     standard_errors=_huber_standard_errors(norm, residuals / scale, scale,
-                                                            design))
+                     standard_errors=errors)
 
 
 def _huber_deviance_of(norm: HuberT, residuals: np.ndarray, weights: np.ndarray,
