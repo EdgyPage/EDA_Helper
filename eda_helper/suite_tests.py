@@ -53,6 +53,7 @@ import json
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cache
 
 import numpy as np
 import pandas as pd
@@ -673,7 +674,7 @@ def welch_anova(pair: Pair, seed: int, level: float) -> Outcome:
     result = anova_oneway(values, labels, use_var="unequal")
     in_units = None
     if pair.measured_is_target and pair.target_kind == "number":
-        in_units = _largest_gap_of(games_howell_table(pair.groups, pair.levels, level),
+        in_units = _largest_gap_of(_games_howell_intervals(pair.groups, pair.levels, level),
                                    len(pair.target))
     assumption = _means_assumption(pair)
     note = _spreads_note(pair.groups, "Welch's ANOVA", level)
@@ -711,8 +712,20 @@ def games_howell_table(groups: list[np.ndarray], levels: list[str],
     freedom, and the p-value and the interval at confidence `level` from the studentized range
     over all the groups, so each allows for every pair. Every pair is worked out at once:
     the p-values in one call, at infinite degrees of freedom past `P_VALUE_INFINITE_DF`, and
-    the critical values once per distinct whole number of degrees of freedom
-    (`_critical_values_of`)."""
+    the intervals by `_games_howell_intervals`."""
+    table = _games_howell_intervals(groups, levels, level)
+    df = table["df"].to_numpy()
+    p_value_df = np.where(df > P_VALUE_INFINITE_DF, np.inf, df)
+    table["p_value"] = stats.studentized_range.sf(
+        np.abs(table["t"].to_numpy()) * math.sqrt(2), len(groups), p_value_df)
+    return table
+
+
+def _games_howell_intervals(groups: list[np.ndarray], levels: list[str],
+                            level: float) -> pd.DataFrame:
+    """`games_howell_table` without its p-values, the slow part, which Welch's ANOVA's
+    largest gap doesn't read: each pair's difference, interval, t and degrees of freedom, the
+    critical values from `_critical_values_of`."""
     sizes = np.array([len(group) for group in groups], dtype=np.float64)
     means = np.array([group.mean() for group in groups])
     shares = np.array([group.var(ddof=1) for group in groups]) / sizes
@@ -722,26 +735,29 @@ def games_howell_table(groups: list[np.ndarray], levels: list[str],
     df = (shares[first] + shares[second]) ** 2 / (shares[first] ** 2 / (sizes[first] - 1)
                                                   + shares[second] ** 2 / (sizes[second] - 1))
     difference = means[second] - means[first]
-    p_value_df = np.where(df > P_VALUE_INFINITE_DF, np.inf, df)
-    p_values = stats.studentized_range.sf(np.abs(difference) / error * math.sqrt(2),
-                                          len(groups), p_value_df)
     margin = _critical_values_of(level, len(groups), df) / math.sqrt(2) * error
     names = np.array(levels, dtype=object)
     return pd.DataFrame({"first": names[first], "second": names[second],
                          "difference": difference, "low": difference - margin,
-                         "high": difference + margin, "t": difference / error, "df": df,
-                         "p_value": p_values})
+                         "high": difference + margin, "t": difference / error, "df": df})
 
 
 def _critical_values_of(level: float, groups: int, df: np.ndarray) -> np.ndarray:
     """The studentized range's critical value at confidence `level` for `groups` groups, at
     each of `df`, the pairs' degrees of freedom, rounded down to a whole number, or infinite
-    past `CRITICAL_VALUE_INFINITE_DF`: worked out once per distinct value, since each is a
-    slow numerical search."""
+    past `CRITICAL_VALUE_INFINITE_DF`: each distinct value worked out once while the Toolbox
+    is loaded (`_critical_value`), since each is a slow numerical search."""
     whole = np.floor(df)
     whole[df > CRITICAL_VALUE_INFINITE_DF] = np.inf
-    distinct, positions = np.unique(whole, return_inverse=True)
-    return stats.studentized_range.ppf(level, groups, distinct)[positions]
+    return np.array([_critical_value(level, groups, float(value)) for value in whole])
+
+
+@cache
+def _critical_value(level: float, groups: int, df: float) -> float:
+    """The studentized range's critical value at confidence `level` for `groups` groups at
+    `df` degrees of freedom, a whole number or infinite, kept for the next pair that asks:
+    SciPy works each out by a numerical search over a numerical integral, about a second."""
+    return float(stats.studentized_range.ppf(level, groups, df))
 
 
 def kruskal_wallis(pair: Pair, seed: int, level: float) -> Outcome:
