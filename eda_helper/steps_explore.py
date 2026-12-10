@@ -116,6 +116,7 @@ from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset, read_split_un
 from .collinearity import pruning_proposals
 from .features import TEXT_TYPE
 from .lineage import decision_in, raw_columns_of, read_lineage, standing_ids_under, stands
+from .model_cards import with_top_levels
 from .outliers import UnusualRows, unusual_rows_of
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
 from .records import ArtifactData, Decision, LineageEntry, Proposal, StepInputs, StepResult
@@ -305,22 +306,8 @@ def _opened_columns(study_folder: Path, profile: dict[str, object],
                                       [name for name in names if name in in_set])
     for name, kept in profile["top_levels"].items():
         if name in columns:
-            columns[name] = _with_top_levels(columns[name], kept["levels"], kept["other"])
+            columns[name] = with_top_levels(columns[name], kept["levels"], kept["other"])
     return columns
-
-
-def _with_top_levels(series: pd.Series, levels: list[str], other: str) -> pd.Series:
-    """`series`, a category, with every level but `levels` read as one level, `other`."""
-    old_levels = [str(level) for level in series.dtype.categories]
-    new_levels = [level for level in old_levels if level in levels] + [other]
-    position = {level: number for number, level in enumerate(new_levels)}
-    mapping = np.array([position.get(level, len(new_levels) - 1) for level in old_levels],
-                       dtype=np.int64)
-    codes = np.asarray(series.array.codes)
-    new_codes = np.full(len(codes), -1, dtype=np.int64)
-    present = codes >= 0
-    new_codes[present] = mapping[codes[present]]
-    return pd.Series(pd.Categorical.from_codes(new_codes, new_levels), name=series.name)
 
 
 def _columns_at(study_folder: Path, profile: dict[str, object], names: list[str],

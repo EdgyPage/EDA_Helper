@@ -21,6 +21,7 @@ from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import (
     FittedModel, ModelFits, ModelRows, fitted_models_of, model_row, model_rows_of, rows_for,
 )
+from .wording import joined_as_list
 
 
 # What the models' scores captions, and explore's Report where the scores show, say where the
@@ -28,6 +29,13 @@ from .suite_models import (
 WEIGHTS_SENTENCE = (f"Every overall score is weighted by {WEIGHT_COLUMN}, each row's stratum's "
                     "share of all the data over its share in its part, so it estimates the mix "
                     "of strata in all the data; a Segment's score is not weighted.")
+
+
+def _unvarying_sentence(columns: list[str]) -> str:
+    """The Report's warning naming the model `columns` left out since each never varies on
+    the Training part, such as a free-text part or a fill's indicator."""
+    return ("Left out, since each never varies on the Training part and so tells a model "
+            f"nothing: {joined_as_list(columns)}.")
 
 
 def _model_columns_of(study_folder: Path, profile: dict[str, object],
@@ -52,10 +60,12 @@ def _left_out_column_of(columns: dict[str, pd.Series]) -> str | None:
 
 @dataclass(frozen=True, kw_only=True)
 class _ExploreNetwork:
-    """The selected graph's regression of the Target and the whole network's fit work."""
+    """The selected graph's regression of the Target, the whole network's Node fits (without
+    their rows) for the Bayesian network's Model card, and its fit work."""
 
     version: str | None = None
     fit: FittedModel | None = None
+    network: bayesian_network.NetworkFit | None = None
     rows: ModelRows | None = None
     warnings: tuple[str, ...] = ()
     sizes: dict[str, float] = field(default_factory=dict)
@@ -84,8 +94,10 @@ def _explore_network_of(study_folder: Path, profile: dict[str, object], graph: C
     fit = network.fits.get(target)
     if fit is None:
         return _ExploreNetwork(warnings=warnings, sizes=network.sizes)
-    return _ExploreNetwork(version=graph.version, fit=fit, rows=network.target_rows,
-                           warnings=warnings, sizes=network.sizes)
+    # Only the Node fits are kept for the card: each Node's rows are let go.
+    kept = replace(network, designs={}, target_rows=None, training_support={})
+    return _ExploreNetwork(version=graph.version, fit=fit, network=kept,
+                           rows=network.target_rows, warnings=warnings, sizes=network.sizes)
 
 
 def _network_columns_of(study_folder: Path, profile: dict[str, object], names: list[str],

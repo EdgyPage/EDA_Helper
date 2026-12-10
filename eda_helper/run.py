@@ -353,13 +353,16 @@ class Run:
         models, "full" uses every Predictor offered and "pruned" uses those your pruning
         Decisions kept. For `bayesian_network`, use "full" to load the Target's regression
         on the columns of the Nodes with arrows into its Node. The Leaderboard's "ols (full)"
-        is `model="ols"`, `predictors="full"`.
+        is `model="ols"`, `predictors="full"`. A search's candidate, such as the
+        Leaderboard's "ols (searched 1)", can't be opened here: its Model card in the Report
+        says what it was fitted with.
 
         It loads the model the run saved in its `models/` folder, when the file is the same as
         the run left it and the installed libraries can read it. If they can't read it, it
-        fits the model again from the run's settings, Clean dataset and seed. It
-        prints which it did. A saved file changed since the run is refused, saying so, and is
-        never fitted again in its place.
+        fits the model again at the choices the run made, never searching again: from its
+        Model card and the run's Clean dataset (a `bayesian_network` from the run's settings,
+        Clean dataset and seed). It prints which it did. A saved file changed since the run
+        is refused, saying so, and is never fitted again in its place.
 
         The saved file of a kNN or baseline model holds Training rows, so the run's `models/`
         folder is kept out of its Data packet: leave it out of whatever you share too.

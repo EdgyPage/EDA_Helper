@@ -15,6 +15,7 @@ from . import interactions, intervals
 from .artifacts import artifact_id_of
 from .clean_dataset import PARTS, eligible_part_rows
 from .lineage import decision_in, read_lineage
+from .model_cards import interaction_columns_of
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs, StepResult
 from .refusals import Refused
 from .run_file import combination_needs_training
@@ -238,37 +239,20 @@ class _ReplayedInteractions:
 
 def _replayed_interactions(columns: dict[str, pd.Series], rows: ModelRows,
                            named: list[dict[str, object]]) -> _ReplayedInteractions:
-    """Replay saved formulas on the same Training eligibility and prepared tree inputs."""
-    training = eligible_part_rows(columns, TRAINING) & np.isfinite(rows.values)
-    target = np.where(training, rows.values, np.nan)
-    units = interactions.interaction_units_of(len(target), rows.units)
+    """Replay saved formulas on the same Training eligibility and prepared tree inputs
+    (`model_cards.interaction_columns_of`), each column with its Lineage."""
+    made, warnings = interaction_columns_of(columns, rows, named)
     fill_sources = {fill.indicator: fill.column for fill in rows.fills
                     if fill.indicator is not None}
     added = {}
     entries = []
-    warnings = []
     recipes = []
-    for item in named:
-        parameters = item.get("parameters", {})
-        name = item["name"]
-        change = {"name": name, "operation": item["operation"], **parameters}
-        origin = parameters.get("decision_id")
-        proposal = Proposal(id=origin or f"combination:{name}", step="models",
-                            columns=item["columns"], change=change, evidence=item["notes"])
-        try:
-            made = interactions.replay_interaction_of(
-                columns | added, proposal, change, training_rows=training,
-                target=target, units=units, model_rows=rows)
-        except Refused as failure:
-            warnings.append(f"The interaction {name!r} was skipped. {failure}")
-            continue
-        if not made:
-            warnings.append(f"Interaction {name!r} no longer meets its Training conditions.")
-            continue
+    for item, made_columns in made:
+        origin = item.get("parameters", {}).get("decision_id")
         recipes.append(item)
         sources = [fill_sources.get(name, name) for name in item["columns"]]
-        for output, values in made.items():
-            added[output] = pd.Series(values, index=columns[rows.target].index, name=output)
+        for output, series in made_columns.items():
+            added[output] = series
             entries.append(LineageEntry(
                 column=output, step="models", raw_columns=sources,
                 reason=item["notes"] or f"{item['operation']} fitted on Training rows.",

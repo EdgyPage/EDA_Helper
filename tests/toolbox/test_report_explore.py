@@ -1416,6 +1416,27 @@ def test_each_model_s_card_is_shown_linking_its_json_copy(example: Written,
         assert f'href="packet/model-card/{card_id.split(":", 1)[1]}.json"' in part, card_id
 
 
+def card_html_of(part: str, card_id: str) -> str:
+    """The shown card, in a Target's "cards" part, that links the JSON copy of `card_id`."""
+    link = f'packet/model-card/{card_id.split(":", 1)[1]}.json'
+    (card,) = [card for card in re.findall(r'<div class="model-card">(.*?)</div>', part,
+                                             re.DOTALL) if link in card]
+    return card
+
+
+def test_a_card_shows_its_decision_threshold_from_the_stated_costs(example: Written) -> None:
+    (row,) = [item.data for item in example.inputs.earlier["models"].artifacts
+              if item.id == artifact_id_of("table:cost-decision", "late")]
+    model, threshold = str(row["model"].iloc[0]), float(row["threshold"].iloc[0])
+    card = shown(card_html_of(part_of(example.text, "late", "cards"),
+                              card_id_of("late", model)))
+    assert "threshold" in card.lower(), card[:200]
+    assert text.number_text(threshold) in card, card[:200]
+    for other_id in cards_of(example.inputs, "order_value"):
+        other = shown(card_html_of(part_of(example.text, "order_value", "cards"), other_id))
+        assert "threshold" not in other.lower(), other_id
+
+
 @pytest.mark.parametrize("target", TARGETS)
 def test_each_card_s_predictors_link_their_lineage(example: Written, target: str) -> None:
     part = part_of(example.text, target, "cards")

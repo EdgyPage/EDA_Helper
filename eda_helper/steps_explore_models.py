@@ -21,7 +21,7 @@ from statsmodels.tools.sm_exceptions import IterationLimitWarning
 from . import bayesian_network, intervals, search, understanding
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .augmentation import (
-    RARE_CLASS_SHARE, Oversampling, training_fit_of, validation_calibration_of,
+    RARE_CLASS_SHARE, validation_calibration_of,
 )
 from .cache import read_column_index
 from .clean_dataset import PARTS
@@ -36,7 +36,10 @@ from .halving import RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS, candidates_of, run_
 from .interactions import saved_interaction_of
 from .lineage import decision_in, lineage_of, read_lineage, standing_ids_under, stands
 from .missing_data import FILL_PROPOSAL_PREFIX, fill_costs_of, fill_proposal_of, filled_n_text
-from .model_cards import model_card_of
+from .model_cards import (
+    FittedWith, conformal_of, decisions_of, design_record_of, feature_recipes_of,
+    fitted_on_list, model_card_of, replay_rote_feature, with_interaction_columns,
+)
 from .records import (
     ArtifactData, Claim, LineageEntry, ModelToWrite, Proposal, Sample, SearchCandidate,
     SearchStageResult, StepInputs, StepResult,
@@ -54,8 +57,7 @@ from .steps_explore import (
     _table_artifact, _targets_of, _whose_of,
 )
 from .steps_explore_features import (
-    _replay_rote_feature, _rote_features_of, _rote_inputs, _saved_feature_recipes,
-    _with_rote_features,
+    _rote_features_of, _rote_inputs, _with_rote_features,
 )
 from .steps_explore_interactions import (
     _check_plain_alongside, _keep_interaction_models, _read_interaction_sources,
@@ -64,8 +66,8 @@ from .steps_explore_interactions import (
 from .steps_explore_model_rows import (
     _ExploreNetwork, _explore_network_of, _fit_model_rows, _generated_model_names,
     _left_out_column_of, _model_columns_of, _model_rows_from, _network_columns_of,
-    _network_comparison_rows, _saved_feature_names, _weight_column_name, _weight_column_of,
-    _weights_sentence_of,
+    _network_comparison_rows, _saved_feature_names, _unvarying_sentence, _weight_column_name,
+    _weight_column_of, _weights_sentence_of,
 )
 from .suite_models import (
     CHANCE_TYPES, EXPLANATORY_ROWS, MODEL_PROPOSAL_PREFIX, MODELS, NUMBER_TYPES, QUANTILE_ROWS,
@@ -84,6 +86,8 @@ LEARNING_CURVE_DATA = "test:learning-curve"
 OPTIONAL_MODEL_PROPOSAL_PREFIXES = (MODEL_PROPOSAL_PREFIX, FILL_PROPOSAL_PREFIX)
 # The table of the Training rows each Predictor costs, which a fill Proposal cites.
 FILL_COSTS = "table:fill-costs"
+# The warning naming each fill's indicator left out since it never varies on Training.
+FILL_WARNING = "test:fill-warning"
 # How the ids of a Target's decision from the stated costs (`objective.costs`) begin: chosen
 # on the Validation part, with a yes/no Target's cost curve, then checked once on the
 # Confirmation part with its confusion matrix redrawn at it.
@@ -246,16 +250,35 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
     result.artifacts.extend(_score_details_of(rows, scores))
     result.artifacts.extend(leaderboards)
     add_result(result, _model_details_of(inputs.run_file, rows, fits, scores, plain))
-    add_result(result, _cost_decision_result(inputs, profile, rows, scores, leaderboards))
+    decided = _cost_decision_result(inputs, profile, rows, scores, leaderboards)
+    add_result(result, decided)
     add_result(result, _fills_result(rows, fill_proposal, filled_by))
-    result.artifacts.append(_prediction_intervals_of(inputs, profile, rows, fits, scores,
-                                                     ends, unfit))
+    calibrated = _prediction_intervals_of(inputs, profile, rows, fits, scores, ends, unfit)
+    result.artifacts.append(calibrated)
     result.artifacts.extend(_model_evidence_of(
         inputs, profile, rows, fits, chosen=setup["only"], entries=result.lineage_entries,
-        leaderboard=leaderboards[0], clusters=[proposal.columns for proposal in pruning]))
+        leaderboard=leaderboards[0], clusters=[proposal.columns for proposal in pruning],
+        fitted_with=_fitted_with_of(profile, setup, decided, calibrated),
+        searched={item["name"]: item["settings"] for item in setup["search"]["candidates"]},
+        network=network))
     result.artifacts.extend(_learning_evidence_of(inputs, profile, rows, plain, network))
     result.study_items.extend(ModelToWrite(target=target, fit=fit) for fit in fits.fits)
     return result
+
+
+def _fitted_with_of(profile: dict[str, object], setup: dict[str, object], decided: StepResult,
+                    calibrated: ArtifactData) -> dict[str, FittedWith]:
+    """What each fit was fitted with, by its name, for its Model card: the Target's design,
+    the fit's search choices, the decision rule from the stated costs where `decided` chose
+    it, and its calibrated intervals or sets from the table `calibrated`."""
+    design = design_record_of(profile, setup, setup["weights"])
+    decision_id = artifact_id_of(COST_DECISION, str(setup["target"]))
+    decision = artifact_of(decided, decision_id, missing_ok=True)
+    decisions = {} if decision is None else decisions_of(decision.data)
+    conformal = conformal_of(calibrated.data)
+    return {name: FittedWith(dataset=str(profile["dataset"]), design=design, choices=choices,
+                             decision=decisions.get(name), conformal=conformal.get(name))
+            for name, choices in setup["search"]["choices"].items()}
 
 
 def _model_setup_artifact(rows: ModelRows, setup: dict[str, object]) -> ArtifactData:
@@ -291,8 +314,12 @@ def _model_score_table_of(target: str, rows: ModelRows, scores: ModelScores,
 def _model_evidence_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
                        fits: ModelFits, *, chosen: list[str] | None,
                        entries: list[LineageEntry], leaderboard: ArtifactData,
-                       clusters: list[list[str]]) -> list[ArtifactData]:
-    """Build the cards and best model's curves, reading one model's importance at a time."""
+                       clusters: list[list[str]], fitted_with: dict[str, FittedWith],
+                       searched: dict[str, dict[str, object]],
+                       network: _ExploreNetwork) -> list[ArtifactData]:
+    """Build the cards and best model's curves, reading one model's importance at a time.
+    Each card records what `fitted_with` holds for its fit, and a searched candidate's card
+    its own settings, `searched` by its name."""
     lineage = [*read_lineage(inputs.study_folder / str(profile["dataset"]))[0], *entries]
     graph_pool = _pooled_levels_id(rows.target, bayesian_network.MODEL)
     suite_pool = _pooled_levels_id(rows.target)
@@ -300,18 +327,23 @@ def _model_evidence_of(inputs: StepInputs, profile: dict[str, object], rows: Mod
     board = leaderboard.data
     best = "" if board.empty else str(board.iloc[0]["model"])
     for fit in fits.fits:
-        fitted_rows, excluded = rows, graph_pool
+        fitted_rows, excluded, nodes = rows, graph_pool, None
         if fit.row == bayesian_network.MODEL:
-            fitted_rows, excluded = rows.graph_rows, suite_pool
+            fitted_rows, excluded, nodes = rows.graph_rows, suite_pool, network.network
         steps = {}
         for name in fit.predictors:
             steps[name] = [entry.reason for entry in lineage_of(lineage, name)
                            if entry.artifact_id != excluded]
         importance = understanding.permutation_importances_of(
             fit, fitted_rows, clusters=clusters)
+        card_rows = fitted_rows
+        if fit.name in searched:
+            card_rows = replace(fitted_rows, settings={**fitted_rows.settings,
+                                                       fit.row: searched[fit.name]})
         artifacts.append(model_card_of(
-            fit, fitted_rows, chosen_by_only=chosen is not None and fit.row in chosen,
-            lineage=steps, transforms=profile["transform_changes"], importances=importance))
+            fit, card_rows, chosen_by_only=chosen is not None and fit.row in chosen,
+            lineage=steps, transforms=profile["transform_changes"], importances=importance,
+            fitted_with=fitted_with[fit.name], network=nodes))
         if fit.name == best:
             artifacts.extend(_model_curves_of(fit, fitted_rows, importance))
     return artifacts
@@ -433,14 +465,14 @@ def _replay_model_columns(study_folder: Path, profile: dict[str, object],
                           ) -> dict[str, pd.Series]:
     """Read the original columns and replay the feature settings saved by the models step."""
     columns = _model_columns_of(study_folder, profile, setup["predictor_sets"])
-    made = _saved_feature_recipes(setup)
+    made = feature_recipes_of(setup)
     if made:
         sources = []
         for feature in made:
             sources.extend(feature.sources)
         context = _rote_inputs(study_folder, profile, columns, sources)
         for feature in made:
-            columns.update(_replay_rote_feature(context, feature))
+            columns.update(replay_rote_feature(context, feature))
     named = setup.get("interactions", [])
     if named:
         _read_interaction_sources(study_folder, profile, columns, named)
@@ -520,7 +552,8 @@ def _fills_of(run_file: dict[str, object],
 def _fills_result(rows: ModelRows, proposal: _FillProposal | None,
                   filled_by: dict[str, object] | None) -> StepResult:
     """The fills the models read, as a table and a Lineage entry for each filled
-    Predictor, the Decision that added it named; and the fill Proposal, citing the rows each
+    Predictor, the Decision that added it named, and a warning naming each indicator left
+    out since it never varies on Training; and the fill Proposal, citing the rows each
     Predictor costs, where one is made."""
     target = rows.target
     result = StepResult()
@@ -538,6 +571,12 @@ def _fills_result(rows: ModelRows, proposal: _FillProposal | None,
                 entry = replace(entry, decision_id=str(filled_by["id"]),
                                 accepted_in_bulk=bool(filled_by["made_in_bulk"]))
             result.lineage_entries.append(entry)
+    if rows.unvarying_indicators:
+        sentence = _unvarying_sentence(rows.unvarying_indicators)
+        result.artifacts.append(ArtifactData(
+            id=artifact_id_of(FILL_WARNING, target), kind="test result",
+            title="A fill's indicator was left out", caption=sentence,
+            n=int((rows.part == PARTS.index(TRAINING)).sum()), data={"warning": sentence}))
     if proposal is not None:
         result.artifacts.append(proposal.costs)
         result.proposals.append(proposal.proposal)
@@ -1202,8 +1241,6 @@ def _saved_ranking_draws(scores: ModelScores, names: set[str]) -> dict[str, obje
 
 # How a searched candidate's list of Predictors is named, numbered from 1: "ols (searched 1)".
 SEARCHED_SET = "searched"
-# The most same-class neighbours a SMOTE row is drawn between, fewer where a class is smaller.
-SMOTE_NEIGHBOURS = 5
 # The class balance methods a fit can take: the oversampling methods, each only when named in
 # `suite.add`. Balanced weights and the rare-class sample need a fit that reads row weights.
 OVERSAMPLING = ("random_oversampling", "smote", "smote_nc")
@@ -1446,7 +1483,7 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
         decision = decision_in(decisions, proposal.id)
         if proposal.id.startswith("interaction:") and (decision is None or stands(decision)):
             items.append(saved_interaction_of(asdict(proposal)))
-    rows, interactions, kept = _with_interaction_columns(rows, columns, items)
+    rows, interactions, kept = with_interaction_columns(rows, columns, items)
     setup["search"]["interactions"] = kept
     features = frozenset(_saved_feature_names(setup["features"]))
     elastic_net = _elastic_net_list_of(rows)
@@ -1470,33 +1507,6 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
         features=features, interactions=interactions, elastic_net=elastic_net, pin=pin,
         training=np.flatnonzero(rows.part == PARTS.index(TRAINING)),
         validation=np.flatnonzero(rows.part == PARTS.index(VALIDATION))), warnings
-
-
-def _with_interaction_columns(rows: ModelRows, columns: dict[str, pd.Series],
-                              items: list[dict[str, object]]
-                              ) -> tuple[ModelRows, list[list[str]], list[dict[str, object]]]:
-    """`rows` with each interaction of `items` (Run file combinations) fitted on Training as
-    the plain fit's are, and added as a generated Predictor (a term repeating others is left
-    out of a fit, not refused); with each one's columns, in order, and the items kept: one
-    making a category, or a value missing on a row the models read, is left out, as it can't
-    join the rows the plain fit was fitted on."""
-    predictors = dict(rows.predictors)
-    made = []
-    kept = []
-    for item in items:
-        replay = _replayed_interactions(columns, rows, [item])
-        values = {name: series.to_numpy(dtype=float, na_value=np.nan)
-                  for name, series in replay.columns.items()
-                  if not isinstance(series.dtype, pd.CategoricalDtype)
-                  and series.dtype != object}
-        if not values or len(values) != len(replay.columns) or not all(
-                np.isfinite(column[rows.part >= 0]).all() for column in values.values()):
-            continue
-        predictors.update(values)
-        made.append(list(values))
-        kept.append(item)
-    generated = rows.generated.union(*made)
-    return replace(rows, predictors=predictors, generated=generated), made, kept
 
 
 def _elastic_net_list_of(rows: ModelRows) -> list[str]:
@@ -1550,59 +1560,9 @@ def _fitted_choice(found: _SearchRows, model: str, set_name: str, choices: dict[
                    ) -> tuple[FittedModel | None, list[str]]:
     """`model` fitted with stage `choices` and its `settings` on the Training rows at
     `training`, its list named `set_name`; None, with the reason, where it can't be."""
-    return _fitted_on_list(found.rows, model, set_name, found.listed(choices),
-                           (found.plain | choices).get(CLASS_BALANCE, "none"), settings,
-                           training)
-
-
-def _fitted_on_list(rows: ModelRows, model: str, set_name: str, listed: list[str], method: str,
-                    settings: dict[str, object], training: np.ndarray
-                    ) -> tuple[FittedModel | None, list[str]]:
-    """`model` fitted on the Predictors `listed`, named `set_name`, at `settings`, with class
-    balance `method`, on the Training rows at `training`; None, with the reason, where it
-    can't be. Its n counts the real Training rows alone."""
-    rows = replace(rows, predictor_sets={**rows.predictor_sets, set_name: listed},
-                   settings={**rows.settings, model: dict(settings)})
-    fitting, warning = _class_balanced_rows(rows, listed, method, training)
-    if fitting is None:
-        return None, [f"{model_row(model).title} with {method.replace('_', ' ')} wasn't "
-                      f"fitted: {warning}"]
-    fit, warnings = fit_with_warnings(model_row(model), fitting, set_name)
-    if fit is not None and method != "none":
-        # The rows added to the fit are never counted: its n is the real Training rows'.
-        real = fitting_rows_of(rows, training)
-        fit = replace(fit, rows_used=min(fit.rows_used, len(training)),
-                      sample=None if fit.sample is None else real.sample)
-    return fit, warnings
-
-
-def _class_balanced_rows(rows: ModelRows, listed: list[str], method: str,
-                         training: np.ndarray) -> tuple[ModelRows | None, str]:
-    """The rows a fit with class balance `method` reads: the Training rows at `training`, and
-    for oversampling the rows it adds (`augmentation.training_fit_of`), SMOTE's categories, on
-    a list that holds any, each voted by the neighbours (SMOTE-NC); None, with the reason,
-    where the method can't run on these rows."""
-    if method == "none":
-        return fitting_rows_of(rows, training), ""
-    target = rows.values[training]
-    categorical = [place for place, name in enumerate(listed) if name in rows.levels]
-    if method == "smote" and categorical:
-        method = "smote_nc"
-    neighbours = None
-    if method != "random_oversampling":
-        smallest = int(np.unique(target, return_counts=True)[1].min())
-        neighbours = min(SMOTE_NEIGHBOURS, smallest - 1)
-    matrix = np.column_stack([rows.predictors[name][training].astype(float) for name in listed])
-    made = training_fit_of(matrix, target, seed=rows.seed, method=method,
-                           categorical=categorical,
-                           oversampling=Oversampling(ratio=1.0, neighbours=neighbours,
-                                                     category_ties="random"))
-    if made.warning:
-        return None, made.warning
-    added = made.synthetic
-    synthetic = {name: made.predictors[added, place] for place, name in enumerate(listed)}
-    return fitting_rows_of(rows, training, synthetic=synthetic,
-                           target=made.target[added]), ""
+    return fitted_on_list(found.rows, model, set_name, found.listed(choices),
+                          (found.plain | choices).get(CLASS_BALANCE, "none"), settings,
+                          training)
 
 
 def _validation_keys(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel]
@@ -1889,7 +1849,7 @@ def _searched_again(rows: ModelRows, columns: dict[str, pd.Series], setup: dict[
     saved = setup.get("search", {})
     if not saved.get("candidates"):
         return rows, []
-    rows, _, kept = _with_interaction_columns(rows, columns, saved["interactions"])
+    rows, _, kept = with_interaction_columns(rows, columns, saved["interactions"])
     if len(kept) != len(saved["interactions"]):
         refuse("The search's interactions could not be rebuilt.")
     rows = _with_lists(rows, setup)
@@ -1905,9 +1865,9 @@ def _searched_again(rows: ModelRows, columns: dict[str, pd.Series], setup: dict[
             table = pd.DataFrame({"class": "", **item["coefficients"]})
             fitted.append(quantile_model_of(item["model"], fitting, item["set"], table))
             continue
-        again, _ = _fitted_on_list(rows, item["model"], item["set"],
-                                   rows.predictor_sets[item["set"]], item["class_balance"],
-                                   item["settings"], training)
+        again, _ = fitted_on_list(rows, item["model"], item["set"],
+                                  rows.predictor_sets[item["set"]], item["class_balance"],
+                                  item["settings"], training)
         if again is not None:
             fitted.append(again)
     return rows, fitted
