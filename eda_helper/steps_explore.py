@@ -114,7 +114,7 @@ from .artifacts import artifact_id_of, artifact_of, json_number_of, packet_files
 from .cache import read_column_index
 from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset, read_split_units
 from .collinearity import pruning_proposals
-from .features import TEXT_TYPE
+from .features import PLACE_TYPES, TEXT_TYPE
 from .lineage import decision_in, raw_columns_of, read_lineage, standing_ids_under, stands
 from .outliers import UnusualRows, unusual_rows_of
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
@@ -235,7 +235,7 @@ def _check_types(target: str, predictors: list[str], types: dict[str, str]) -> N
                            "its days since the first date in prepare, then offer those.")
             refuse(f"{name} is a date, which the tests and models don't read as a Predictor. "
                    f"{instead}")
-        if types[name] not in (*PREDICTOR_TYPES, TEXT_TYPE):
+        if types[name] not in (*PREDICTOR_TYPES, TEXT_TYPE, *PLACE_TYPES):
             refuse(f"{name} is a {types[name]} column, which the tests and models don't read "
                    "as a Predictor. Take it out of the Predictors offered.")
 

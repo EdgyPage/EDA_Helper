@@ -1,5 +1,6 @@
 """Make date and number Predictors from the rote feature catalog, which also lists what a
-free-text Predictor gets (made by `text_features`)."""
+free-text Predictor gets (made by `text_features`) and what a paired latitude and longitude
+get (made by `locations`)."""
 
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import numpy as np
 import pandas as pd
 from scipy.interpolate import BSpline
 
-from .cache import exact_quantiles
+from .cache import COORDINATE_LIMITS, exact_quantiles
 from .collinearity import PRUNE_VIF
 from .paths import HOLIDAYS_FOLDER
 from .period_search import days_of, iso_years_and_weeks, weekday_of
@@ -27,6 +28,14 @@ TEXT_TYPE = "free text"
 TEXT_PARTS = ("characters", "words", "empty or missing")
 BAG_OF_WORDS = "bag of words"
 TFIDF = "TF-IDF"
+# A latitude and a longitude, as prepare gives them, and the features a location (a pair of
+# them) gets: a place is read only through these, never as a number.
+PLACE_TYPES = tuple(COORDINATE_LIMITS)
+DISTANCE_BETWEEN = "distance between locations"
+NEAREST_SITE = "nearest site"
+SITES_WITHIN = "sites within radius"
+GRID_CELL = "grid cell"
+LOCATION_CLUSTERS = "location clusters"
 # The lower and upper Training quantiles used to clip a number Predictor.
 CLIPPING_QUANTILES = (0.01, 0.99)
 
@@ -109,6 +118,21 @@ FEATURE_CATALOG: tuple[FeatureEntry, ...] = (
                  guide_entry="bag-of-words",
                  leakage_rule="Fit the weights and components on Training rows only, and use "
                               "only text written before the outcome."),
+    FeatureEntry(name=DISTANCE_BETWEEN, column_types=PLACE_TYPES, default="on",
+                 guide_entry="haversine-distance",
+                 leakage_rule="Use only this row's two places as known at prediction time."),
+    FeatureEntry(name=NEAREST_SITE, column_types=PLACE_TYPES, default="proposed",
+                 guide_entry="nearest-site",
+                 leakage_rule="Use only this row's place and the Study's sites file."),
+    FeatureEntry(name=SITES_WITHIN, column_types=PLACE_TYPES, default="named",
+                 guide_entry="nearest-site",
+                 leakage_rule="Use only this row's place and the Study's sites file."),
+    FeatureEntry(name=GRID_CELL, column_types=PLACE_TYPES, default="proposed",
+                 guide_entry="grid-cell",
+                 leakage_rule="Use only this row's place as known at prediction time."),
+    FeatureEntry(name=LOCATION_CLUSTERS, column_types=PLACE_TYPES, default="named",
+                 guide_entry="location-clusters",
+                 leakage_rule="Fit the clusters on Training rows only."),
     FeatureEntry(name="group count", column_types=(), default="on",
                  guide_entry="group-aggregates",
                  leakage_rule="Count the Grouping column's rows on Training only."),

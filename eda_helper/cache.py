@@ -31,10 +31,16 @@ import pandas as pd
 from .records import Sample
 from .refusals import refuse
 
-# The nine types a column can be decided as, by how each is stored.
+# The eleven types a column can be decided as, by how each is stored.
 MEASURE_TYPES = ("numeric", "integer")
 DATE_TYPES = ("date", "timestamp")
 CODED_TYPES = ("boolean", "categorical", "ordinal", "identifier", "free text")
+# A latitude's and a longitude's largest size either side of 0. Each is stored as a number, with
+# a value past it, or a 0, read as missing. Neither is a measure: a place is read only through
+# its location features, so neither enters the one-pass statistics.
+COORDINATE_LIMITS = {"latitude": 90, "longitude": 180}
+# The types stored as float64.
+NUMBER_TYPES = (*MEASURE_TYPES, *COORDINATE_LIMITS)
 # The coded types whose values are counted per level as the pass goes. An identifier's or free
 # text's levels are nearly one per row, so counting them says nothing.
 COUNTED_TYPES = ("boolean", "categorical", "ordinal")
@@ -506,7 +512,7 @@ def _typed_values(strings: pd.Series, column_type: dict[str, object],
     couldn't be read as it (each now missing)."""
     text = strings.astype(object)
     text = text.mask(text.isin(column_type.get("missing", [])))
-    if column_type["type"] in MEASURE_TYPES:
+    if column_type["type"] in NUMBER_TYPES:
         values = measure_values(text, column_type)
     elif column_type["type"] in DATE_TYPES:
         values = _date_values(text, column_type)
@@ -534,10 +540,11 @@ def typed_column(strings: pd.Series, column_type: dict[str, object]) -> pd.Serie
 
 
 def measure_values(text: pd.Series, column_type: dict[str, object]) -> np.ndarray:
-    """A numeric or integer column's strings as float64, with each of its `strip` strings
-    removed first; anything not a finite number, or for an integer not a whole one that
-    float64 holds exactly, is missing. The one function that reads a value as a number the
-    way the column cache does, so a number made from text elsewhere never parts from it."""
+    """A numeric, integer, latitude or longitude column's strings as float64, with each of its
+    `strip` strings removed first; anything not a finite number, for an integer not a whole
+    one that float64 holds exactly, and for a coordinate 0 or past its limit, is missing. The
+    one function that reads a value as a number the way the column cache does, so a number
+    made from text elsewhere never parts from it."""
     stripped = column_type.get("strip", [])
     if len(stripped) > 0:
         pattern = "|".join(re.escape(string) for string in stripped)
@@ -551,6 +558,9 @@ def measure_values(text: pd.Series, column_type: dict[str, object]) -> np.ndarra
     if column_type["type"] == "integer":
         values[values != np.floor(values)] = np.nan
         values[np.abs(values) > LARGEST_EXACT_WHOLE_NUMBER] = np.nan
+    if column_type["type"] in COORDINATE_LIMITS:
+        limit = COORDINATE_LIMITS[column_type["type"]]
+        values[(values == 0) | (np.abs(values) > limit)] = np.nan
     return values
 
 
@@ -601,7 +611,7 @@ def _is_missing(values: np.ndarray) -> np.ndarray:
 def _stored_dtype(column_type: dict[str, object],
                   level_codes: dict[str, int] | None) -> np.dtype:
     """The type a column's `.npy` file holds."""
-    if column_type["type"] in MEASURE_TYPES:
+    if column_type["type"] in NUMBER_TYPES:
         return np.dtype(np.float64)
     if column_type["type"] in DATE_TYPES:
         return np.dtype("datetime64[s]")
@@ -634,7 +644,7 @@ def _measures_of(column_types: dict[str, dict[str, object]]) -> list[str]:
 def _check_column_types(column_types: dict[str, dict[str, object]]) -> None:
     """Refuse a decided type the cache can't store: an unknown type, a date that reads day
     first and month first with no format chosen, or an ordinal with no order."""
-    known = MEASURE_TYPES + DATE_TYPES + CODED_TYPES
+    known = NUMBER_TYPES + DATE_TYPES + CODED_TYPES
     for column, column_type in column_types.items():
         if column_type.get("type") not in known:
             refuse(f"{column!r} has the type {column_type.get('type')!r}, which isn't one of "

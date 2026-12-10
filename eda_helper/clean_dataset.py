@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .cache import (BOOLEAN_LEVELS, CACHE_KIND, CODED_TYPES, MEASURE_TYPES, SLICE_ROWS,
+from .cache import (BOOLEAN_LEVELS, CACHE_KIND, CODED_TYPES, NUMBER_TYPES, SLICE_ROWS,
                     cached_column, code_dtype_of, file_names_of, is_column_folder,
                     read_column_entry, read_column_index, read_levels, write_column_index,
                     write_levels)
@@ -229,7 +229,7 @@ def _csv_values(values: np.ndarray, kind: str, text: np.ndarray | None) -> objec
         return text[values]
     if kind == "integer":
         return pd.array(values, dtype="Int64")
-    if kind in MEASURE_TYPES:
+    if kind in NUMBER_TYPES:
         return values
     return pd.DatetimeIndex(values).strftime(CSV_DATE_FORMATS[kind])
 

@@ -33,7 +33,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import pandas as pd
 
-from .cache import BOOLEAN_CODES
+from .cache import BOOLEAN_CODES, COORDINATE_LIMITS
 from .records import Proposal
 from .text import number_text, percent_text
 from .wording import count_of, joined_as_list
@@ -43,14 +43,16 @@ from .wording import count_of, joined_as_list
 # "OrderID" by the second. The Dashboard reads them too, as its script's patterns.
 IDENTIFIER_NAME_PATTERNS = ((r"(^|[_ .-])id$", True), (r"[a-z](Id|ID)$", False))
 # The coordinate types, each with the pattern of its column's name, read in any case, and the
-# largest value either side of zero: "lat", "latitude" and "store_lat" for a latitude; "lon",
-# "lng", "long", "longitude" and "store_lon" for a longitude. A column is proposed as one
-# only where its name matches and 99% of its values are in range, so a name such as "is_long"
-# whose values run past the limit isn't. Each column is read alone: a value of exactly 0 in
-# either is proposed as a missing marker, as a place written (0, 0) is a place not known, so
-# a real place on the equator or the prime meridian reads as missing too.
-COORDINATE_TYPES = {"latitude": (r"(^|[_ .-])(lat|latitude)$", 90),
-                    "longitude": (r"(^|[_ .-])(lon|lng|long|longitude)$", 180)}
+# largest value either side of zero (the cache's `COORDINATE_LIMITS`): "lat", "latitude" and
+# "store_lat" for a latitude; "lon", "lng", "long", "longitude" and "store_lon" for a longitude.
+# A column is proposed as one only where its name matches and 99% of its values are in range,
+# so a name such as "is_long" whose values run past the limit isn't. Each column is read
+# alone: a value of exactly 0 in either is proposed as a missing marker, as a place written
+# (0, 0) is a place not known, so a real place on the equator or the prime meridian reads as
+# missing too.
+COORDINATE_TYPES = {
+    "latitude": (r"(^|[_ .-])(lat|latitude)$", COORDINATE_LIMITS["latitude"]),
+    "longitude": (r"(^|[_ .-])(lon|lng|long|longitude)$", COORDINATE_LIMITS["longitude"])}
 # The most distinct values a column's profile counts one by one. Past it, values already
 # counted keep counting, new ones only add to the total.
 DISTINCT_CAP = 1000
