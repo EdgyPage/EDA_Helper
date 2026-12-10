@@ -56,6 +56,8 @@ any item is open.
 - [x] D40 (2b3b553) | 62a0843 | statistics-guide | `docs/guide/detectable-difference.md` says the figure is read from the claim's own interval and "needs nothing the Report doesn't already show", and that it is given beside "every claim the Report says was not detected"; the Run plan now reads it from Training's spread with each row independent (`run_plan._detectable_of`), and the Segment table reads it from the 90th-percentile error's interval and marks few-row Segments (`segments_detectable`). Add both readings to "When the Toolbox runs or proposes it" and the assumptions.
 - [x] D41 (2b3b553) | 3b8dec0 | statistics-guide | `docs/guide/identifier-length.md` (title, "What it is", line 10) and `docs/guide/identifier-prefix.md` (title, line 10, line 42) say length and prefix apply to identifier "or text" values; `features.py` now offers both only for identifiers (`column_types=("identifier",)`), and a free-text Predictor gets characters, words and empty-or-missing instead (`docs/guide/bag-of-words.md`). Drop the text wording.
 - [x] D42 (4744f77) | b4800bd | statistics-guide | `docs/guide/filling-missing-values.md` line 44 says "Each Predictor with a filled Training row has a missing indicator, including categories"; since b4800bd an indicator is left out where it never varies on the Training rows a model reads (and only number Predictors get one, per lines 16-18, CONTEXT.md and CHANGES.md). Say "Each number Predictor ... has a missing indicator where it varies on the Training rows a model reads" (then regenerate `eda_helper/guide.html` line ~1379).
+- [x] D43 (7d2fc23) | 7039790 | glossary | "Location" (a latitude and longitude pair in `columns.locations`), "grid cell" and "location clusters" are now domain words in the Report, `docs/guide/grid-cell.md`, `docs/guide/location-clusters.md`, `docs/guide/hexbin.md` and the Run file, and `CONTEXT.md` defines none of them: add Location, Grid cell and Location cluster entries.
+- [x] D44 (0aa1ab8) | 9c5f590 | statistics-guide | `docs/guide/rmst.md` ("When the Toolbox runs or proposes it") says explore gives the restricted mean only for each level of a category Predictor; `steps_explore_grid._cox_test_of` now also gives the restricted mean difference for a number Predictor (rows above its median against the rest), so add it to that paragraph.
 
 ## Reviewed commits
 
@@ -471,3 +473,10 @@ any item is open.
 - 4744f77: clean
 - 5ac89e7: clean (merges f75f81f, reviewed clean; no diff beyond it)
 - bb6686b: D42 (merges b4800bd; no diff beyond it)
+- 566d564: clean
+- 9c5f590: D44
+- 7039790: D43
+- 9ce164f: clean
+- 0faaeb9: clean
+- 515f7bf: clean
+- 7ce2a20: clean (merges 669d21a and 0cca694, reviewed clean; no diff beyond them)
