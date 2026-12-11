@@ -1,0 +1,63 @@
+# The Copilot evaluation's tasks for copilot/14-a-split-and-combinations.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 39 of the 0.4 build wrote these, the held-out one before the file was tuned.
+
+[[task]]
+id = "T1401"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+In my prepare run, keep the Split in time order by ship_date, and keep each customer's rows
+together in one part: customer_id names each customer.
+"""
+start_workflow = "prepare"
+start_sections = """{"split": {"method": "auto", "shares": [0.6, 0.2, 0.2],
+  "date_column": null, "cycle": "year", "min_cycles_forward": 3, "block": "week",
+  "buffer_days": null, "held_out_run": 1, "unit_key": null, "hold_out_units": false,
+  "strata": null, "cluster_strata": null, "min_stratum_blocks": 5,
+  "floors": {"rows": 100, "units": 5}, "seed": null, "rebalance": null,
+  "partition_column": null, "partition_map": null, "notes": ""}}"""
+good_answer = """
+```json
+{
+  "split": {"method": "auto", "shares": [0.6, 0.2, 0.2], "date_column": "ship_date",
+            "cycle": "year", "min_cycles_forward": 3, "block": "week", "buffer_days": null,
+            "held_out_run": 1, "unit_key": "customer_id", "hold_out_units": false,
+            "strata": null, "cluster_strata": null, "min_stratum_blocks": 5,
+            "floors": {"rows": 100, "units": 5}, "seed": null, "rebalance": null,
+            "partition_column": null, "partition_map": null, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"split.date_column" = "ship_date"
+"split.unit_key" = "customer_id"
+"split.method" = "auto"
+"split.block" = "week"
+
+[[task]]
+id = "T1402"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+In my prepare run, add a new Predictor, days_late: delivered_days minus promised_days.
+"""
+start_workflow = "prepare"
+start_sections = """{"inputs": {"clean_datasets": [], "raw_data_sources": ["orders.zip"],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+```json
+{
+  "combinations": [
+    {"name": "days_late", "operation": "difference",
+     "columns": ["delivered_days", "promised_days"], "notes": ""}
+  ]
+}
+```
+"""
+
+[task.expect]
+"combinations.0.name" = "days_late"
+"combinations.0.operation" = "difference"
+"combinations.0.columns" = ["delivered_days", "promised_days"]

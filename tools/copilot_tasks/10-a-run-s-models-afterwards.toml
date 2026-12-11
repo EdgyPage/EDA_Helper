@@ -105,6 +105,7 @@ print(card["smearing"])
 id = "T1006"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["19"]
 prompt = """
 I’m reading this Model card. Which depot is the comparison level, what happened to blank
 weight_kg values, and what does the interval under weight_kg describe? Cite the card.

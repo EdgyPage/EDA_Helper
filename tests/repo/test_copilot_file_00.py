@@ -110,7 +110,10 @@ def tasks_added() -> list[copilot_eval.Task]:
 def test_start_here_s_terms_define_each_0_3_word(word: str) -> None:
     glossary = text_of(ROOT / "CONTEXT.md")
     assert f"**{word}**:" in glossary, word
-    terms = section_of(text_of(START_HERE), "Terms").lower()
+    # 00's Terms point to the glossary, file 17, which defines every word.
+    glossary = COPILOT / "17-what-a-word-means.md"
+    assert glossary.name in section_of(text_of(START_HERE), "Terms")
+    terms = section_of(text_of(glossary), "Terms").lower()
     assert f"**{word.lower()}**" in terms, word
 
 

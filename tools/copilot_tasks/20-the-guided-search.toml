@@ -1,0 +1,57 @@
+# The Copilot evaluation's tasks for copilot/20-the-guided-search.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 39 of the 0.4 build wrote these, the held-out one before the file was tuned. Every column
+# and run name is synthetic.
+
+[[task]]
+id = "T2001"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+Skip the search this time; just fit each model's plain fit so the run is quick.
+"""
+start_sections = """{"objective": {"question": "What goes with late orders?",
+  "targets": [{"target": "late", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-orders-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+`suite.search` "off" fits only the plain fits, with no search. A change to `suite` reruns
+explore from its models step. Run `run.go()`.
+
+```json
+{"suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10,
+           "search": "off", "pin": {}, "budget": null, "notes": ""}}
+```
+"""
+
+[task.expect]
+"suite.search" = "off"
+
+[[task]]
+id = "T2002"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+Let the search run for 45 minutes, but for gradient boosting always use the full Predictors.
+"""
+start_sections = """{"objective": {"question": "What goes with late orders?",
+  "targets": [{"target": "late", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-orders-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+`suite.budget` is the minutes of work the search plans for; the pin fixes gradient
+boosting's Predictors, and the search chooses the rest. A change to `suite` reruns explore
+from its models step. Run `run.go()`.
+
+```json
+{"suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10,
+           "search": "default", "pin": {"gradient_boosting": {"predictors": "full"}},
+           "budget": "45 minutes", "notes": ""}}
+```
+"""
+
+[task.expect]
+"suite.budget" = "45 minutes"
+"suite.pin.gradient_boosting.predictors" = "full"

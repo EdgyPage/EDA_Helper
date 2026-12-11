@@ -118,8 +118,8 @@ prompt = """
 I'd like my prepare run to make a new column, value_per_item, which is order_value divided by
 items, so later runs can offer it as a Predictor. How do I ask for it?
 """
-routes_to = ["02"]
-good_answer = "02-writing-a-run-file.md"
+routes_to = ["14"]
+good_answer = "14-a-split-and-combinations.md"
 
 [[task]]
 id = "T0011"

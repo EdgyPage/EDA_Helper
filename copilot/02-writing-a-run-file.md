@@ -25,9 +25,9 @@ Load it alone in a new chat.
 
 | ID | The person says | Copy |
 |---|---|---|
-| P1 | "make X the Target", "my hypothesis" | W1 |
-| P2 | "by site", "tag X as a category" | W1, R3 |
-| P3 | "it reads", "my Cleaning script" | W2 |
+| P1 | "make X the Target", "a second Target", "my hypothesis" | W1 |
+| P2 | "by site", "a Grouping column", "tag X as a category" | W1, R3 |
+| P3 | "it reads", "dates are in", "my Cleaning script" | W2, R9 |
 | P4 | "Periods along", "day by day" | R14 |
 | P5 | "X divided by Y", "the sum of" | R10 |
 | P6 | "a seed", "keep each order together" | R9 |
@@ -36,7 +36,7 @@ Load it alone in a new chat.
 | P9 | "missing a late order costs" | W1, R16 |
 | P10 | "days between", "holidays", "comments", "store locations" | W1, R17, R19 |
 | P11 | "time until", "days to churn" | W1, R18 |
-| P12 | "lower is better", "a change that matters", "spread by week" | W1, R3 |
+| P12 | "lower is better", "a change that matters", "spread by week" | W1, R3, R10 |
 | P13 | "capability", "spec limits" | W1, R11 |
 
 ## Rules
@@ -59,22 +59,22 @@ Load it alone in a new chat.
   `columns`, `suite`, `combinations`. effects: `objective`, `inputs.causal_graphs`,
   `inputs.clean_datasets`, `columns`, `effects`. periods: `objective`,
   `inputs.clean_datasets`, `columns.period_columns`, `periods`.
-- **R9** `split`, in prepare: copy it whole, changing only what is asked: `date_column`,
-  the date kept in order; `unit_key`, each Unit's column, its rows kept in one part;
-  `seed`, a whole number or `null`; `method`, `"auto"` unless one is named: ask it.
-- **R10** `combinations` lists `{"name", "operation", "columns", "notes"}`. prepare:
-  `"ratio"` and `"difference"` (first over, or minus, second) take two columns, `"sum"`
-  and `"product"` two or more. explore: `"slope by level"` and `"deviation from group"` take a
-  number then a category; `"combined"`, categories.
+- **R9** `split`, and `combinations` in any Workflow: file `14-a-split-and-combinations.md`,
+  loaded beside this one.
+- **R10** A Target's `smallest_difference` is in its units; for a yes/no Target, a share of
+  yes: `0.05` is 5 percentage points. `spread_by` names a column that groups rows into
+  periods, such as a batch, a shift or a date part; a yes/no Target's spread is read only
+  across them, since its rows' spread is fixed by its rate.
 - **R11** `suite.add` adds to explore's defaults: a model such as `"naive_bayes"`,
   `"control_chart:<column>"`, or `"capability:<column>:<LSL>:<USL>:<target>"` (lower and
   upper spec limits, then an optional target; empty for a one-sided limit:
   `"capability:fill_time::9"`). Models: file `08-choosing-models.md`.
-- **R12** `effects`: `outcome_time_column` and `follow_up_days`, each or `null`;
+- **R12** `effects`: `outcome_time_column` (when each Unit's outcome is recorded) and
+  `follow_up_days`, each or `null`;
   `keyless_lag_days` (0 or more); `search_time_limit_minutes`; `effects.what_if`, each
   graph `node` with the `value` set for every Unit (W3); `notes`. Graphs: file
   `06-the-causal-graph.md`.
-- **R13** `cleaning_scripts` lists names in `cleaning/`, as `"orders-1.py"` for
+- **R13** `cleaning_scripts` (not in `inputs`) lists names in `cleaning/`, as `"orders-1.py"` for
   `orders.csv`, one per Raw data source at most.
 - **R14** periods: `columns.period_columns` names the date; `periods` is
   `{"grain": "week", "notes": ""}` (or `"day"`). Leave `quality_rules` and `graphs` `[]`,

@@ -1,0 +1,42 @@
+# The Copilot evaluation's tasks for copilot/19-a-model-card.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 39 of the 0.4 build wrote these, the held-out one before the file was tuned. Each card's
+# text is made up for its task.
+
+[[task]]
+id = "T1901"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What does this card's chosen_by_only mean, and how do I see where the model ranked?
+"""
+report = """
+The Model card of logit (pruned), for late [model-card:late-logit-pruned]. target: late;
+model: logit; predictor_set: pruned; chosen_by_only: "best"; seed: 7.
+"""
+must_cite = ["model-card:late-logit-pruned"]
+good_answer = """
+This is the pruned logit fit for late (model-card:late-logit-pruned). `chosen_by_only` is
+"best": `suite.only` picked it as the best of its family from an earlier explore run. The
+card doesn't rank it; use the Leaderboard to see how the fit ranked.
+"""
+
+[[task]]
+id = "T1902"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+The card has rules and importances. What do they tell me about delivery days?
+"""
+report = """
+The Model card of shallow_tree (full), for delivery_days [model-card:delivery_days-shallow_tree-full].
+rules: if weight_kg > 12.5 then delivery_days 5.1, else 3.2. importances (mean absolute error,
+Validation sample of 2,000 rows): weight_kg 0.84, depot 0.12.
+"""
+must_cite = ["model-card:delivery_days-shallow_tree-full"]
+good_answer = """
+The fit follows the rule: if weight_kg is above 12.5, it predicts 5.1 delivery days, else 3.2
+(model-card:delivery_days-shallow_tree-full). Shuffling weight_kg on the 2,000-row Validation
+sample raises the mean absolute error by 0.84, and depot by 0.12: the model relies most on
+weight_kg. This says what the fit did, not why deliveries take longer.
+"""

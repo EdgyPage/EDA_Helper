@@ -35,6 +35,8 @@ ROOT = Path(__file__).resolve().parents[2]
 WRITING_A_RUN_FILE = ROOT / "copilot" / "02-writing-a-run-file.md"
 READING_A_REPORT = ROOT / "copilot" / "05-reading-a-report.md"
 CHOOSING_MODELS = ROOT / "copilot" / "08-choosing-models.md"
+# The file 05 split its model and data parts into (0.4 build ticket 39).
+MODEL_AND_DATA_PARTS = ROOT / "copilot" / "18-a-report-s-model-and-data-parts.md"
 BLOCK = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
 # What a shipped file never names: a planning record, its tickets, gaps or questions.
 PLANNING_RECORD = re.compile(r"\.scratch|\bticket\b|\bG\d+\b|\bD\d\d\b|\bQ\d+\b|"
@@ -197,12 +199,13 @@ def test_writing_a_run_file_shows_locations_capability_and_settings_in_json_bloc
 @pytest.mark.parametrize("words", ("detectable difference", "alike", "capability", "Cpk",
                                    "best level", "Kaplan-Meier", "censored"))
 def test_reading_a_report_teaches_each_new_reading(words: str) -> None:
-    assert words.lower() in text_of(READING_A_REPORT).lower(), words
+    text = text_of(READING_A_REPORT) + text_of(MODEL_AND_DATA_PARTS)
+    assert words.lower() in text.lower(), words
 
 
 @pytest.mark.parametrize("reading", READINGS.values())
 def test_reading_a_report_names_each_of_the_best_level_s_four_readings(reading: str) -> None:
-    assert reading in text_of(READING_A_REPORT), reading
+    assert reading in text_of(READING_A_REPORT) + text_of(MODEL_AND_DATA_PARTS), reading
 
 
 # File 08, choosing models.

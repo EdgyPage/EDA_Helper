@@ -1,0 +1,43 @@
+# The Copilot evaluation's tasks for copilot/18-a-report-s-model-and-data-parts.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 39 of the 0.4 build wrote these, the held-out one before the file was tuned. Each Report's
+# text is made up for its task.
+
+[[task]]
+id = "T1801"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+How good is the late-orders model? My manager wants one number.
+"""
+report = """
+gradient_boosting (plain fit) for late: AUC 0.81 (95% interval 0.78 to 0.84) on the
+Validation part; recall 0.62 (0.57 to 0.67). [table:leaderboard-late]
+"""
+must_cite = ["table:leaderboard-late"]
+good_answer = """
+On the Validation part, gradient_boosting's AUC is 0.81 (95% interval 0.78 to 0.84)
+(table:leaderboard-late): of pairs of a late and an on-time order, the share where the late
+one gets the higher chance. Its recall is 0.62 (0.57 to 0.67). It is
+the plain fit, not the search's (table:leaderboard-late).
+"""
+
+[[task]]
+id = "T1802"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+Our spec is one-sided, no more than 9 minutes. Which capability numbers should I report?
+"""
+report = """
+fill_time against its upper spec limit, 9 minutes (one-sided). 1.1% (95% interval 0.8% to
+1.5%) of values sit above it, n = 3,600. Ppk 1.02 (0.97 to 1.07); Cpk 1.10 (1.04 to 1.16).
+[table:capability-fill_time]
+"""
+must_cite = ["table:capability-fill_time"]
+good_answer = """
+1.1% of fill times sit above the 9-minute limit (95% interval 0.8% to 1.5%, n = 3,600)
+(table:capability-fill_time). With a one-sided spec, only Ppk and Cpk apply, from that
+limit: Ppk is 1.02 (0.97 to 1.07) and Cpk 1.10 (1.04 to 1.16)
+(table:capability-fill_time).
+"""

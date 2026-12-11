@@ -1,0 +1,51 @@
+# The Copilot evaluation's tasks for copilot/16-a-model-warning.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 39 of the 0.4 build wrote these, the held-out one before the file was tuned. Each
+# warning is in the words the Toolbox writes it; every column and run name is synthetic.
+
+[[task]]
+id = "T1601"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+My run warned: suite.only and suite.add both name "knn", and it is fitted once; name it in
+one of them. Fix it.
+"""
+start_sections = """{"suite": {"add": ["knn"], "only": ["ols", "knn"], "settings": {},
+  "leaderboard": 10, "notes": ""}}"""
+good_answer = """
+`knn` was in both lists; `suite.only` keeps it, so it comes out of `suite.add`. A change to
+`suite` reruns explore from its models step. Run `run.go()`.
+
+```json
+{"suite": {"add": [], "only": ["ols", "knn"], "settings": {}, "leaderboard": 10,
+           "notes": ""}}
+```
+"""
+
+[task.expect]
+"suite.add" = []
+"suite.only" = ["ols", "knn"]
+
+[[task]]
+id = "T1602"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+My run warned: suite.leaderboard: 2 is outside 5 to 50, where a leaderboard reads well:
+fewer rows can hide a family of models behind the winner, and more make a long table. The
+run uses it as written. Make it the least that reads well.
+"""
+start_sections = """{"suite": {"add": [], "only": null, "settings": {}, "leaderboard": 2,
+  "notes": ""}}"""
+good_answer = """
+The leaderboard listed fewer models than reads well; the least in range is 5. A change to
+`suite` reruns explore from its models step. Run `run.go()`.
+
+```json
+{"suite": {"add": [], "only": null, "settings": {}, "leaderboard": 5, "notes": ""}}
+```
+"""
+
+[task.expect]
+"suite.leaderboard" = 5
