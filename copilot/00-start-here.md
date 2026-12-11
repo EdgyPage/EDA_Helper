@@ -72,8 +72,9 @@ to load, follows the Output section below.
 
 ## Rules: when two lines seem to fit
 
-- **R1** A refusal or a Python error pasted from a cell: 07, whatever it names, except
-  in an experiment or forecast run (R17).
+- **R1** A refusal or a Python error pasted from a cell: 07, except one naming a graph
+  (09), `compare_with` or a describe run (11), a model (16), or of an experiment or
+  forecast run (R17).
 - **R2** A change to Raw data before its types are read, or one no Proposal offers (rows
   to leave out): 03. Answering a Proposal: 04.
 - **R3** Writing a Cleaning script's code: 03. Only naming it in a Run file's
@@ -95,8 +96,8 @@ to load, follows the Output section below.
 - **R15** A Report's interval coverage: 05. A prediction file's interval or set: 10.
 - **R16** Drift or unusual rows in an explore run's Report: 05; in a describe run's: 11.
 - **R17** Anything of an experiment run: 12; of a forecast run: 13.
-- **R18** Capability in a Run file's `suite.add`: 02. Reading capability, such as Cpk: 05,
-  with 18 beside it, as for a model's score, drift, the best level and time to event.
+- **R18** Capability in a Run file's `suite.add`: 02. Reading capability (Cpk), a model's
+  score, drift, the best level or time to event: 05 with 18.
 - **R19** What a word means: 17. Doing the task the word belongs to: that task's file.
 - **R20** Choosing models: 08. Only the search, its budget or a pin: 20, with 08 beside it
   when models change too.

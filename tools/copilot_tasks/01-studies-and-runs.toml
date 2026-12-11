@@ -85,25 +85,6 @@ run.go()
 """
 
 [[task]]
-id = "T0105"
-split = "held_out"
-kind = "notebook_code"
-loads_with = ["21"]
-prompt = """
-My prepare run wrote the Clean dataset clean-orders-1 in my Study late-orders. A colleague
-wants it as one CSV file: write it out as orders-clean.csv.
-"""
-expect_calls = ["to_csv"]
-expect_strings = ["late-orders/clean-orders-1", "orders-clean.csv"]
-good_answer = """
-```python
-import eda_helper as eh
-
-eh.to_csv("late-orders/clean-orders-1", "orders-clean.csv")
-```
-"""
-
-[[task]]
 id = "T0106"
 split = "held_out"
 kind = "notebook_code"

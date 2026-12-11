@@ -123,7 +123,9 @@ REPLY_HEADING = re.compile(r"^## (T\d{4})[ \t]*$", re.MULTILINE)
 CODE_BLOCK = re.compile(r"```([\w+-]*)[ \t]*\n(.*?)```", re.DOTALL)
 USED_LINE = re.compile(r"^[ \t]*Used:.*$", re.MULTILINE)
 LIST_MARKER = re.compile(r"^[ \t]*\d+[.)][ \t]", re.MULTILINE)
-NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?!\w)")
+# A number a reply gives; the version at the end of a hyphenated name, such as the 3 of
+# causal-graph-3 or the 1 of run-explore-by-depot-1, is part of the name, not a number.
+NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z]-)\d[\d,]*(?:\.\d+)?(?!\w)")
 
 # What each kind's reply is asked to hold; the scorer reads it so.
 REPLY_FORMATS = {

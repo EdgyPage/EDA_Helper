@@ -79,7 +79,8 @@ id = "T0604"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-What do these two lines mean for my graph? Should I change anything before the next version?
+My effects run's Report has these two lines on my Causal graph. What do they mean for it?
+Should I change anything before the next version?
 """
 report = """
 Found in the data: weather may affect delivery_days, or something unmeasured affects both

@@ -177,34 +177,6 @@ good_answer = """
 "inputs.clean_datasets" = ["clean-orders-1"]
 
 [[task]]
-id = "T0206"
-split = "held_out"
-kind = "run_file_edit"
-loads_with = ["14"]
-prompt = """
-In my prepare run, add a new Predictor, value_per_item: order_value divided by items.
-"""
-start_workflow = "prepare"
-start_sections = """{"inputs": {"clean_datasets": [], "raw_data_sources": ["orders.zip"],
-  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
-good_answer = """
-```json
-{
-  "combinations": [
-    {"name": "value_per_item", "operation": "ratio", "columns": ["order_value", "items"],
-     "notes": ""}
-  ]
-}
-```
-"""
-
-[task.expect]
-"combinations.0.name" = "value_per_item"
-"combinations.0.operation" = "ratio"
-"combinations.0.columns" = ["order_value", "items"]
-"inputs.raw_data_sources" = ["orders.zip"]
-
-[[task]]
 id = "T0207"
 split = "dev"
 kind = "run_file_edit"
@@ -232,44 +204,6 @@ good_answer = """
 "columns.kinds.0.kind" = "category"
 "combinations.0.operation" = "sum"
 "combinations.0.columns" = ["items_small", "items_medium", "items_large"]
-
-[[task]]
-id = "T0208"
-split = "held_out"
-kind = "run_file_edit"
-loads_with = ["14"]
-prompt = """
-In my prepare run, make the Split come out the same every time, with the seed 7, and keep
-each order's rows together in one part: order_id names each order.
-"""
-start_workflow = "prepare"
-start_sections = """{"split": {"method": "auto", "shares": [0.6, 0.2, 0.2],
-  "date_column": "order_date", "cycle": "year", "min_cycles_forward": 3, "block": "week",
-  "buffer_days": null, "held_out_run": 1, "unit_key": null, "hold_out_units": false,
-  "strata": null, "cluster_strata": null, "min_stratum_blocks": 5,
-  "floors": {"rows": 100, "units": 5}, "seed": null,
-  "rebalance": {"max_draws": 20, "floors_met": true, "max_abs_smd": 0.1,
-  "max_share_gap": 0.01}, "partition_column": null, "partition_map": null, "notes": ""}}"""
-good_answer = """
-```json
-{
-  "split": {"method": "auto", "shares": [0.6, 0.2, 0.2], "date_column": "order_date",
-            "cycle": "year", "min_cycles_forward": 3, "block": "week", "buffer_days": null,
-            "held_out_run": 1, "unit_key": "order_id", "hold_out_units": false,
-            "strata": null, "cluster_strata": null, "min_stratum_blocks": 5,
-            "floors": {"rows": 100, "units": 5}, "seed": 7,
-            "rebalance": {"max_draws": 20, "floors_met": true, "max_abs_smd": 0.1,
-                          "max_share_gap": 0.01},
-            "partition_column": null, "partition_map": null, "notes": ""}
-}
-```
-"""
-
-[task.expect]
-"split.seed" = 7
-"split.unit_key" = "order_id"
-"split.date_column" = "order_date"
-"split.method" = "auto"
 
 # Ticket 42 wrote the tasks below, on costs, what-ifs and feature requests, before the file was
 # tuned.

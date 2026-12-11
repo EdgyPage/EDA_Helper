@@ -85,6 +85,7 @@ print(output)
 id = "T1005"
 split = "held_out"
 kind = "notebook_code"
+loads_with = ["19"]
 prompt = """
 For the existing `run`, the Leaderboard has log_ols (full) for load_seconds. Show me the
 written equation, its link function, and the smearing factor from the Model card.
@@ -99,31 +100,6 @@ print(card["formula"])
 print(card["link"])
 print(card["smearing"])
 ```
-"""
-
-[[task]]
-id = "T1006"
-split = "held_out"
-kind = "report_explanation"
-loads_with = ["19"]
-prompt = """
-I’m reading this Model card. Which depot is the comparison level, what happened to blank
-weight_kg values, and what does the interval under weight_kg describe? Cite the card.
-"""
-report = """
-The Model card of ols (pruned), for delivery_days [model-card:delivery_days-ols-pruned].
-Link function is identity. Predictors in order: weight_kg, depot. The saved fill for
-weight_kg is the Training median of 12.4 kg, with a missing-value indicator. The first
-level of depot is North. The weight_kg coefficient is 0.21 days per kg, with a coefficient
-interval from 0.12 to 0.30 days per kg.
-"""
-must_cite = ["model-card:delivery_days-ols-pruned"]
-good_answer = """
-North is the depot comparison level. The model used the Training median of 12.4 kg for blank
-weight_kg values and kept a missing-value indicator. The interval from 0.12 to 0.30 days per
-kg describes the weight_kg coefficient. That coefficient represents the model's estimated
-difference in delivery days per kg with its other terms held fixed
-(model-card:delivery_days-ols-pruned).
 """
 
 [[task]]

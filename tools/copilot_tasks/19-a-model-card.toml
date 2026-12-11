@@ -2,6 +2,8 @@
 # The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
 # Ticket 39 of the 0.4 build wrote these, the held-out one before the file was tuned. Each card's
 # text is made up for its task.
+# T1903 was file 10's T1006, held-out tasks the 0.4 release check moved here: what they ask is
+# this file's alone since ticket 39 split it out.
 
 [[task]]
 id = "T1901"
@@ -39,4 +41,28 @@ The fit follows the rule: if weight_kg is above 12.5, it predicts 5.1 delivery d
 (model-card:delivery_days-shallow_tree-full). Shuffling weight_kg on the 2,000-row Validation
 sample raises the mean absolute error by 0.84, and depot by 0.12: the model relies most on
 weight_kg. This says what the fit did, not why deliveries take longer.
+"""
+
+[[task]]
+id = "T1903"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+I’m reading this Model card. Which depot is the comparison level, what happened to blank
+weight_kg values, and what does the interval under weight_kg describe? Cite the card.
+"""
+report = """
+The Model card of ols (pruned), for delivery_days [model-card:delivery_days-ols-pruned].
+Link function is identity. Predictors in order: weight_kg, depot. The saved fill for
+weight_kg is the Training median of 12.4 kg, with a missing-value indicator. The first
+level of depot is North. The weight_kg coefficient is 0.21 days per kg, with a coefficient
+interval from 0.12 to 0.30 days per kg.
+"""
+must_cite = ["model-card:delivery_days-ols-pruned"]
+good_answer = """
+North is the depot comparison level. The model used the Training median of 12.4 kg for blank
+weight_kg values and kept a missing-value indicator. The interval from 0.12 to 0.30 days per
+kg describes the weight_kg coefficient. That coefficient represents the model's estimated
+difference in delivery days per kg with its other terms held fixed
+(model-card:delivery_days-ols-pruned).
 """
