@@ -8,6 +8,30 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Describe.** Profile a Clean dataset without setting a Target. See distributions, missing
   values, associations, groups of similar rows and weekly charts. Describe measures every
   eligible pair and calculates intervals for the strongest associations.
+- **Experiment.** A new Workflow for a designed experiment. Name its Factors in
+  `experiment.factors`. If you have them, also name the planned shares, the columns to check
+  for balance, the Unit that was randomized, and a compliance column (yes where a row got its
+  assignment). Experiment reads every row and cuts no Split. It checks the design first: its
+  kind and aliases (effects the design can't tell apart), each group's share against the plan
+  and each balance column's standardized mean difference. It then answers each declared
+  hypothesis once, with Holm's adjustment, and marks everything else exploratory. Each
+  Factor's effect on the Target comes with its interval, and each Factor's levels are
+  compared with the best level. Since a Factor was assigned at random, the Report may say it
+  changed the Target. Its graphs are the main effects plot, the interaction plot, a Pareto of
+  standardized effects, the residuals' checks and, for an unreplicated design, the
+  half-normal plot with Lenth's pseudo standard error.
+- **Forecast.** A new Workflow that forecasts a measure week by week. Name its date, its
+  measures (each summed, averaged or counted per week), an optional Grouping column for one
+  series per level, and how many weeks ahead (`forecast.horizon`, 13 by default, with a
+  warning outside 4 to 52). Forecast cuts its own Split from the weeks: the last horizon's
+  weeks are Confirmation, as many weeks before them Validation, and the rest Training. It
+  compares seasonal naive, ETS, SARIMAX and STL (each has a Statistics guide entry) by
+  rolling forecasts over Validation, scored by MAE and MASE, and keeps a method only where
+  its Validation MAE beats seasonal naive's. The Report shows each series' forecast with its
+  80% and 95% bands, the bands' coverage on Confirmation and the methods compared, and says
+  when seasonal naive was kept.
+- **Notebooks and the Dashboard.** Experiment and Forecast each have a Workflow notebook and
+  a Dashboard section, as the other Workflows do.
 - **Run files and the Dashboard.** Set the confidence level and a declared hypothesis's
   direction. Edit fills, data quality rules, Graph requests, run comparisons, and which models
   to fit. Set the guided search (`suite.search`), its budget in minutes (`suite.budget`),
@@ -179,6 +203,32 @@ comes first. The version is the one `eda_helper/version.txt` names.
   difference, newer less earlier, with its interval from the same resamples of whole Units.
   The large miss share, MAE, RMSE and r squared aren't paired. A time-to-event Target isn't
   paired yet: no paired measure reads its shares without the event.
+- **Process capability.** Add `capability:<column>:<LSL>:<USL>` (with an optional target
+  after the USL, and either limit left empty for a one-sided spec) to `suite.add`, the list
+  that also names models to fit. Describe and Explore then give a capability section beside
+  the column's control chart: first the share outside spec in percent and parts per million
+  with its interval, then Pp and Ppk, Cp and Cpk from the spread within weeks (each week a
+  subgroup), Z.bench, and a histogram with the limits. Where the normal curve doesn't fit the
+  measure (its Q-Q correlation is low), the indices are read by the percentile method. Where
+  the control chart flags weeks, the section warns that the indices read a process that may
+  have moved.
+- **Pareto charts.** Describe draws each category column's level counts as a Pareto, largest
+  first with a cumulative-share line, and the Graph menu offers `pareto`, by count or by a
+  number column's sum.
+- **Comparison with the best level.** Explore compares each Target's Segments with the best
+  Segment, Effects the levels of a category column whose effect it estimates, and Experiment
+  each Factor's levels, by Hsu's comparison with the best at the run's confidence level (the
+  Statistics guide's "Comparison with the best level"). Each level is either tied for best
+  (it could be the best) or clearly worse, with its spread; where the best level and the most
+  consistent one differ, the Report points to the pair. Name `better` on a Target to say
+  which direction is best, `spread_by` to name a column of periods, such as a batch, a shift
+  or a date part, across which a rate's spread is read, and `columns.keep_levels` to choose,
+  for each column, the levels a comparison shows, the rest folded into "Other".
+- **Top terms by group.** For each free-text column, Describe shows the terms that set each
+  Grouping column's levels apart, found on the Clean dataset's Training part and checked once
+  on its Confirmation part.
+- **Predicting with text and location features.** A saved model's `predict` rebuilds the text
+  and location features on new rows from what Training fitted.
 
 ## 0.1.0
 

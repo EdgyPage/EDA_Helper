@@ -1,4 +1,4 @@
-"""End to end: all five Workflows run in order on one example Study
+"""End to end: all seven Workflows run in order on one example Study
 (`eh.example_study`), as a person runs them, each through its real steps and its real Report.
 
 - **prepare**, twice: the orders (`orders.zip`), its Run file written through a Dashboard edit
@@ -12,6 +12,10 @@
 - **effects** on both Clean datasets, under a Causal graph from staffing to orders, both
   Targets. The staffing names each order by its Unit key, so each order takes its own site's
   staff.
+- **experiment** on `clean-orders-1`: channel and priority as its Factors, order_value its
+  Target, a declared hypothesis on priority; it reads every row and cuts no Split.
+- **forecast** on `clean-orders-1`: each site's order value summed week by week, 13 weeks
+  ahead, cut into its own Split of the weeks.
 
 Each Report passes every check of `report_checks.py` (every Citation and every other packet
 link opening its file among them), and lists each step's run time and memory peak. Each
@@ -70,6 +74,8 @@ GRAPH = "causal-graph-1"
 STAFFING_ROWS_A_DAY = "staffing has more than one row on"
 STAFFING_HAS_NO_UNIT_KEY = "staffing has no Unit key"
 STEP_TIMES_FILE = "packet/table/run-summary.csv"
+EXPERIMENT_FACTORS = ["channel", "priority"]
+FORECAST_WEEKS = 13
 
 
 @dataclasses.dataclass
@@ -293,7 +299,46 @@ def estimated(study: Study, prepared: Ran, staffing_prepared: Ran) -> Ran:
     return go_after_report_interruption(run, "effects")
 
 
-EVERY_RUN = ["prepared", "staffing_prepared", "described", "explored", "searched", "estimated"]
+def experiment_on_the_orders(content: dict[str, object]) -> None:
+    content["objective"]["question"] = "Do an order's channel and priority change its value?"
+    content["objective"]["targets"] = [
+        {"target": "order_value", "predictors": EXPERIMENT_FACTORS, "notes": ""}]
+    content["objective"]["hypotheses"] = [
+        {"target": "order_value", "predictors": ["priority"],
+         "claim": "Orders of higher priority are worth more.", "direction": "two-sided",
+         "notes": ""}]
+    content["inputs"]["clean_datasets"] = ["clean-orders-1"]
+    content["experiment"]["factors"] = EXPERIMENT_FACTORS
+
+
+@pytest.fixture(scope="module")
+def experimented(study: Study, prepared: Ran) -> Ran:
+    run = new_run(study, "experiment", "channel-and-priority")
+    edit_run_file(run, experiment_on_the_orders)
+    with fewer_resamples():
+        return go_after_report_interruption(run, "experiment")
+
+
+def forecast_the_orders(content: dict[str, object]) -> None:
+    content["objective"]["question"] = "What will each site's orders be worth in the weeks ahead?"
+    content["inputs"]["clean_datasets"] = ["clean-orders-1"]
+    content["forecast"].update(date="order_date", group="site", horizon=FORECAST_WEEKS,
+                               measures=[{"measure": "order_value", "how": "sum"}])
+
+
+@pytest.fixture(scope="module")
+def forecasted(study: Study, prepared: Ran) -> Ran:
+    run = new_run(study, "forecast", "site-values")
+    edit_run_file(run, forecast_the_orders)
+    return go_after_report_interruption(run, "forecast")
+
+
+# Each run the file makes, by its fixture, and the Workflow it runs.
+WORKFLOW_OF_EACH_RUN = {"prepared": "prepare", "staffing_prepared": "prepare",
+                        "described": "describe", "explored": "explore", "searched": "periods",
+                        "estimated": "effects", "experimented": "experiment",
+                        "forecasted": "forecast"}
+EVERY_RUN = list(WORKFLOW_OF_EACH_RUN)
 
 
 def run_named(request: pytest.FixtureRequest, name: str) -> Ran:
@@ -302,6 +347,18 @@ def run_named(request: pytest.FixtureRequest, name: str) -> Ran:
 
 
 # --- Every Report -----------------------------------------------------------------------------
+
+
+def test_the_runs_take_in_every_workflow() -> None:
+    assert set(WORKFLOW_OF_EACH_RUN.values()) == set(workflows.WORKFLOWS)
+    assert set(workflows.WORKFLOWS) <= set(workflows.BUILT_WORKFLOWS)
+
+
+@pytest.mark.parametrize("name", EVERY_RUN)
+def test_each_run_is_of_its_workflow(request: pytest.FixtureRequest, name: str) -> None:
+    done = run_named(request, name)
+    assert done.workflow == WORKFLOW_OF_EACH_RUN[name]
+    assert done.folder.name.startswith(f"run-{done.workflow}-")
 
 
 @pytest.mark.parametrize("name", EVERY_RUN)
@@ -385,6 +442,21 @@ def test_effects_gives_each_order_its_own_site_s_staff_with_no_keyless_warning(
     assert nodes["staffing"]["Unit key"] == "order_id"
     assert (nodes["staffing"]["Units with an event counted"]
             == nodes["orders"]["Units with an event counted"])
+
+
+def test_experiment_reads_every_order_and_cuts_no_split(experimented: Ran) -> None:
+    text = re.sub(r"\s+", " ", experimented.text)
+    assert ("experiment read every row of the Clean dataset <code>clean-orders-1</code>: "
+            "no Split is cut") in text
+    for factor in EXPERIMENT_FACTORS:
+        assert factor in text
+
+
+def test_forecast_cuts_its_own_split_from_the_weeks_of_the_orders(forecasted: Ran) -> None:
+    text = re.sub(r"\s+", " ", forecasted.text)
+    assert "forecast read every row of the Clean dataset <code>clean-orders-1</code>" in text
+    assert "It cuts its own Split from the weeks, never from the Clean dataset" in text
+    assert "harbour" in text  # one of the sites it forecasts, by name
 
 
 def packet_rows(done: Ran, path: str) -> list[dict[str, str]]:
