@@ -504,3 +504,5 @@ any item is open.
 - 72c9de4: D50 (merges 1d2f86f, 9fc6b2b, e0f8939, 406c31a and 6a5d304, reviewed here)
 - bf254fb: clean (merges a3fcc20; Copilot task counts and file claims hold)
 - 9c933f1: clean
+- 81fe3f9: clean (merges cd299d3)
+- d20c446: clean (merges d2bb55e, d0a0896, 8ad8f0d, e1f9c0d; task counts, file counts, public names and Lead wording hold)
