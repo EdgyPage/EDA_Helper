@@ -77,6 +77,9 @@ SCAN_TOP = 10
 # sample they are found on before every row is placed in one.
 CLUSTERS = 5
 CLUSTER_SAMPLE_ROWS = 100_000
+# The prefix of each best-models table's Artifact id (`best_models_of`'s table), for a Target
+# and, for a Target of classes, one of its classes.
+BEST_MODELS_PREFIX = "table:best-models"
 # The modules that each add Report lines to every Segment beyond its error measures: the
 # detectable difference, the best level and time to event.
 READINGS = (segments_detectable, segments_best_level, segments_survival)

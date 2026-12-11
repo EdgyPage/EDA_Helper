@@ -27,8 +27,8 @@ from .run_file import smallest_difference_of
 from .run_plan import add_result
 from .run_summary import gathered_sizes, segment_sizes_of
 from .segments import (
-    Segment, leaderboard_of, naive_segments_of, ranking_measures_of, rows_meeting,
-    segment_table_of, segment_tests_of,
+    BEST_MODELS_PREFIX, Segment, leaderboard_of, naive_segments_of, ranking_measures_of,
+    rows_meeting, segment_table_of, segment_tests_of,
 )
 from .steps_explore import (
     CONFIRMATION, MODELS_PROFILE, NOT_COMPARED_ROWS, SEED, SEGMENTS_PROFILE, VALIDATION,
@@ -286,7 +286,7 @@ def _confirmation_candidates_of(inputs: StepInputs, rows: ModelRows
         board = artifact_of(inputs.earlier["models"],
                             artifact_id_of("table:leaderboard", rows.target, label)).data
         best = artifact_of(inputs.earlier["segments_and_leads"],
-                           artifact_id_of("table:best-models", rows.target, label)).data
+                           artifact_id_of(BEST_MODELS_PREFIX, rows.target, label)).data
         chosen.extend(board.loc[board["checked_on_confirmation"], "model"].to_list())
         chosen.extend(best["best_model"].to_list())
         boards.append(board)

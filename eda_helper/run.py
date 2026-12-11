@@ -45,7 +45,10 @@ writes what it returns; no step writes anything itself.
   `notes.md` too (`notes.py`), under `NOTES_SECTION`; then `notes.md`, written by the first
   Report, gains a heading for each section of the Report it has none for, and is copied into
   the Data packet, so the notes travel with it. The run folder's `notes.md` is the one the
-  person edits: the packet's copy is written over on each `go`.
+  person edits: the packet's copy is written over on each `go`. Where `compare_with` names an
+  earlier run, the Report is given a loader of the paired difference too, under
+  `PAIRED_SECTION` (`predictions.paired_targets_of`): the two runs' saved models predicting
+  the same Validation rows.
   Every time, it writes the run's Lineage, `lineage.json` in the run's folder, the
   Study's overview, which lists what each run wrote and read, and the run's take-away
   Dashboard.
@@ -92,6 +95,7 @@ from .report import (
     MODEL_CURVE_SECTION,
     NOTES_SECTION,
     OPENINGS_ID,
+    PAIRED_SECTION,
     RUN_FOLDER_SECTION,
     RUN_RECORD,
     section_ids_of,
@@ -128,8 +132,9 @@ from .paths import (CLEANING_FOLDER, DASHBOARD, OVERVIEW, PACKET_FOLDER, RAW_FOL
 from .model_cards import card_id_of
 from .interactions import saved_interaction_of
 from .predictions import (MODELS_FOLDER, FittedModel, _fit_name_of_path, model_path_of,
-                          model_target_folder_of, open_saved_model, read_model_hashes,
-                          read_model_rows, write_model_file, write_model_hashes)
+                          model_target_folder_of, open_saved_model, paired_targets_of,
+                          read_model_hashes, read_model_rows, write_model_file,
+                          write_model_hashes)
 from .records import ArtifactData, ChangeRecord, Decision, GraphRequest, LineageEntry
 from .records import Proposal, StepInputs
 from .records import CleaningScriptRecord, CleanDatasetToWrite, ColumnCacheToWrite
@@ -1048,9 +1053,10 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     its Artifacts (the Run summary, each opening of the Confirmation part) and a Test ledger
     entry for each warning of a decided Run plan, with its reason. Each graph the Report
     function drew is written into the Data packet beside it. The Report is given the Analyst
-    notes of the run's notes.md; then notes.md gains a heading for each section the Report has
-    and it lacks, and is copied into the Data packet. Where `rebuilt`, no step ran, and it says
-    so before naming the Report."""
+    notes of the run's notes.md, and, where the Run file's `compare_with` names an earlier run,
+    the loader of the paired difference; then notes.md gains a heading for each section the
+    Report has and it lacks, and is copied into the Data packet. Where `rebuilt`, no step ran,
+    and it says so before naming the Report."""
     record = _read_record(run_folder / RECORD_FILE)
     lines = [_line_of(entry) for entry in record["step_times"]]
     titles = {entry["step"]: entry["title"] for entry in record["step_times"]}
@@ -1074,6 +1080,8 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
                 RUN_FOLDER_SECTION: run_folder.name, NOTES_SECTION: read_notes(notes_path)}
     if any(item["kind"] == MODEL_GRAPH_KIND for item in sections.get("graphs", [])):
         sections[MODEL_CURVE_SECTION] = partial(_load_model_curve, run_folder, content)
+    if content.get("compare_with") is not None:
+        sections[PAIRED_SECTION] = partial(paired_targets_of, run_folder)
     inputs = StepInputs(columns=dict(columns), run_file=sections,
                         earlier={**results, RUN_RECORD: run_record},
                         study_folder=run_folder.parent)

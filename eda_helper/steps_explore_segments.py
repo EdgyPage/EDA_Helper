@@ -24,9 +24,10 @@ from .refusals import refuse
 from .run_plan import BASELINE_ROW, add_result, is_period_set
 from .run_summary import gathered_sizes, segment_sizes_of
 from .segments import (
-    PeriodReader, Segment, best_models_of, cluster_segments_of, interaction_misses_of,
-    large_misses_of, naive_segments_of, scan_segments_of, segment_table_of,
-    segment_tests_of, tree_segments_of, unusual_segment_of, winners_curse_sentence,
+    BEST_MODELS_PREFIX, PeriodReader, Segment, best_models_of, cluster_segments_of,
+    interaction_misses_of, large_misses_of, naive_segments_of, scan_segments_of,
+    segment_table_of, segment_tests_of, tree_segments_of, unusual_segment_of,
+    winners_curse_sentence,
 )
 from .steps_explore import (
     MEASURE_TYPES, MODELS_PROFILE, NOT_COMPARED_ROWS, SEED, SEGMENTS_PROFILE,
@@ -417,7 +418,7 @@ def _segment_artifacts(target: str, view: _View, tables: dict[str, pd.DataFrame]
     best = best_models_of(tables, yes_no=view.yes_no)
     caution = winners_curse_sentence(next(iter(tables.values())))
     artifacts.append(_table_artifact(
-            artifact_id_of("table:best-models", target, view.label),
+            artifact_id_of(BEST_MODELS_PREFIX, target, view.label),
             f"The best model of {whose} overall and in each Segment", best,
             " ".join(["The model chosen best overall and in each ranked "
             "Segment, on the Validation part.", caution]).strip()))

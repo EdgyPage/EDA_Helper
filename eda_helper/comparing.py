@@ -19,41 +19,47 @@ settings, a sentence says so: the two can't be compared row by row.
 
 **The paired difference.** When both runs read the same Clean dataset and the same Split (the
 same part for each row, `paired_rows_of`), the run (run.go()) has both runs' saved models
-predict the same Validation rows, never a Confirmation row, and hands the numbers over as
-`PairedTarget`s: each run's chosen model and every model both fitted under one name on one
-Predictor list (`models_compared`). `paired_differences_of` measures each error measure's
-difference, newer less earlier, on the same Unit resamples for both runs, so the misses the two
-runs share cancel and the interval is narrower than setting two intervals side by side;
-`paired_difference_html` says each as a sentence. It loads no model itself.
+predict the same Validation rows, and hands the numbers over as `PairedTarget`s, through the
+loader it gives `compared_with_html` (`PairedLoader`). It compares the model each run chose
+(`best_model_of`), then every model both runs fitted under one name on one Predictor list
+(`models_compared`). `paired_differences_of` measures each error measure's difference, newer
+less earlier, on the same Unit resamples for both runs (seeded by PAIRED_SEED) and with the
+weights the scores read, so each estimate is the difference of the two scores shown above.
+Where the two runs' misses rise and fall together they cancel, so the interval is usually
+narrower than setting the two runs' own intervals side by side. `paired_difference_html` says
+each as a sentence, and why a Target or a model isn't compared row by row (`Unpaired`). It
+loads no model itself.
 
-It reads the two runs' folders only, their Run files and Data packets, never a Clean dataset,
-so it takes seconds. It refuses a `compare_with` that isn't a finished run of the same
-Workflow in this Study, saying why, and that a run.go() run again keeps its steps from their
-Checkpoints, writing only the Report again. A run has finished once its Run summary is in its
-Data packet, which the runner writes with its Report.
+Besides that loader, it reads the two runs' folders only, their Run files and Data packets,
+never a Clean dataset, so it takes seconds. It refuses a `compare_with` that isn't a finished
+run of the same Workflow in this Study, saying why, and that a run.go() run again keeps its
+steps from their Checkpoints, writing only the Report again. A run has finished once its Run
+summary is in its Data packet, which the runner writes with its Report.
 """
 
 from __future__ import annotations
 
 import copy
 import csv
+import enum
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 import pandas as pd
 
 from . import page
 from .artifacts import artifact_id_of, packet_files_of
-from .charts_findings import SEGMENT_MEASURES
 from .intervals import confidence_of, estimates_with_unit_intervals_of, level_text
 from .paths import PACKET_FOLDER, RUN_FILE
 from .refusals import refuse
-from .run_file import changes_between, read_run_file, target_name
+from .run_file import (changes_between, is_time_to_event, read_run_file, target_name,
+                       target_units_of)
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
-from .segments import error_statistics_of
+from .segments import BEST_MODELS_PREFIX, error_statistics_of
 from .split import VALIDATION
 from .text import duration_text, number_text, texts_at_one_precision
 from .wording import count_of
@@ -74,6 +80,23 @@ NOT_PAIRED_MEASURES = ("large_miss_share",)
 # What the paired difference's sentences end with: both runs chose on these rows.
 PAIRED_CAVEAT = ("Both runs chose their models on these rows, so each run's own score may be "
                  "slightly flattering; the difference is a description of these rows.")
+# The seed of the Unit resamples a Report's paired difference draws, so a Report written again
+# says the same intervals.
+PAIRED_SEED = 0
+# The error measures a paired difference writes in the Target's unit, where it has one.
+IN_TARGET_UNITS = ("median_error", "p90_error", "bias")
+# What each paired measure's sign says, after its difference: the newer run's less the earlier
+# run's. A bias or a calibration is read by its distance from 0, so its difference's sign says
+# only which way it moved.
+PAIRED_SIGNS = {
+    "p90_error": "below 0 where the newer run's model misses less on its larger misses",
+    "bias": ("its sign says only which way the lean moved: read each run's bias above by its "
+             "distance from 0"),
+    "skill": "above 0 where the newer run's model misses less, set against the rows' median",
+    "auc": "above 0 where the newer run's chances put more yes-and-no pairs in order",
+    "calibration": ("its sign says only which way it moved: read each run's calibration "
+                    "above by its distance from 0"),
+}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -95,16 +118,29 @@ class _ComparedRun:
         """The Targets the run's Objective names, in its order."""
         return [target_name(entry["target"]) for entry in self.run_file["objective"]["targets"]]
 
+    @property
+    def time_to_event_targets(self) -> set[str]:
+        """The time-to-event Targets the run's Objective names."""
+        return {target_name(entry["target"]) for entry in self.run_file["objective"]["targets"]
+                if is_time_to_event(entry["target"])}
 
-def compared_with_html(study_folder: Path, run: str, earlier: str) -> str:
+
+def compared_with_html(study_folder: Path, run: str, earlier: str, *,
+                       paired_loader: PairedLoader | None = None) -> str:
     """The "Compared with <run>" section's body for the run `run` of the Study
-    `study_folder`, whose Run file's `compare_with` names `earlier`: the Run files'
-    differences, each shared Target's model scores side by side, a sentence where the runs
-    read different Clean datasets or split with different settings, so they can't be compared
-    row by row, and each step's seconds, read from the two runs' Run files and Data packets.
+    `study_folder`, whose Run file's `compare_with` names `earlier`, read from the two runs'
+    Run files and Data packets:
+
+    - the Run files' differences;
+    - each shared Target's model scores side by side;
+    - where the runs read different Clean datasets or split with different settings, a
+      sentence saying they can't be compared row by row; otherwise, given the run's
+      `paired_loader`, each shared Target's paired difference (`paired_difference_html`);
+    - each step's seconds.
 
     Refused, with the reason, unless `earlier` is a finished run of the same Workflow in
-    this Study, and not `run` itself."""
+    this Study, and not `run` itself, or where `paired_loader` refuses to open a saved
+    model."""
     this_file, earlier_file = _run_files_of(study_folder, run, earlier)
     earlier_name = page.escaped_text(earlier)
     this_run = _ComparedRun(folder=study_folder / run, run_file=this_file, where="here")
@@ -114,9 +150,11 @@ def compared_with_html(study_folder: Path, run: str, earlier: str) -> str:
                "from the two runs' Run files and Data packets. Each number is said as each "
                "run found it: the two runs may have read, split and chosen on different rows, "
                "so neither is put above the other.</p>")
+    row_by_row = _not_paired_html(this_run, earlier_run)
+    if not row_by_row:
+        row_by_row = _paired_html(this_run, earlier_run, paired_loader)
     return "\n".join([opening, _run_file_html(this_run, earlier_run, earlier_name),
-                      _scores_html(this_run, earlier_run),
-                      _not_paired_html(this_run, earlier_run),
+                      _scores_html(this_run, earlier_run), row_by_row,
                       _step_times_html(this_run, earlier_run)])
 
 
@@ -315,20 +353,91 @@ class PairedModel:
     newer_predicted: np.ndarray
 
 
+class Unpaired(enum.Enum):
+    """Why a Target both runs read on the same Split, or one model of it, isn't compared row by
+    row, as its sentence says it after "isn't compared row by row: "."""
+
+    TIME_TO_EVENT = ("a time-to-event Target's models aren't saved, so neither run can predict "
+                     "its Validation rows again")
+    NOT_SAVED = ("one of the two runs saved no model of this Target that can predict its "
+                 "Validation rows again")
+    OTHER_ROWS = ("the two runs' models read different rows: one run leaves out rows the "
+                  "other reads, such as rows missing a Predictor only it reads")
+    CHOSEN_NOT_SAVED = ("one of the two was saved in no form that can predict these rows "
+                        "again, such as a Bayesian network, whose rows come from its Causal "
+                        "graph")
+    SAME_PREDICTIONS = ("it predicts each of these rows the same in both runs, so each "
+                        "difference would be 0")
+
+
 @dataclass(frozen=True, kw_only=True)
 class PairedTarget:
     """What the run (run.go()) hands over for one Target both runs read on the same Split: each
-    Validation row's actual value and Unit, and each compared model's predictions of those
-    rows (`models_compared` says which). `yes_no` where the Target is yes or no, the actual
-    values 0 or 1 and each prediction a row's chance of a yes. `measured_in` is the Target's
-    unit, such as "days", where the Run file names one."""
+    Validation row's actual value, Unit and weight, and each compared model's predictions of
+    those rows (`models_compared` says which).
+
+    `yes_no` where the Target is yes or no, the actual values 0 or 1 and each prediction a
+    row's chance of a yes. `weights` are the rows' weights the models' scores read, such as the
+    Split's stratum weights, or None where every row counts once, so each difference is of the
+    scores the Report shows. `chosen` names the model each run chose (the earlier run's, then
+    the newer run's), which `models` leads with where both runs saved it. `measured_in` is the
+    Target's unit, such as "days", where the Run file names one."""
 
     target: str
     actual: np.ndarray
     units: np.ndarray
     models: list[PairedModel]
     yes_no: bool = False
+    weights: np.ndarray | None = None
+    chosen: tuple[str, str] | None = None
     measured_in: str | None = None
+
+
+class PairedLoader(Protocol):
+    """What the run (run.go()) hands `compared_with_html` to pair a Target: it has both runs'
+    saved models predict the same Validation rows."""
+
+    def __call__(self, earlier_folder: Path, target: str) -> list[PairedTarget] | Unpaired:
+        """The PairedTargets of `target` between this run and the earlier run in
+        `earlier_folder`, or why it isn't compared row by row."""
+
+
+def best_model_of(run_folder: Path, target: str, label: str = "") -> str | None:
+    """The model the run chose for `target` on its Validation part, or for the class `label`
+    of a Target of classes: its best-models table's "overall" line; None where the run's Data
+    packet holds no such table."""
+    for line in _packet_lines(run_folder, artifact_id_of(BEST_MODELS_PREFIX, target, label)):
+        if line["segment"] == "overall":
+            return line["best_model"]
+    return None
+
+
+def _paired_html(this_run: _ComparedRun, earlier_run: _ComparedRun,
+                 paired_loader: PairedLoader | None) -> str:
+    """Each Target the two runs share, paired by the run's `paired_loader`, at this run's level
+    and in each Target's unit; nothing where the run hands no loader."""
+    if paired_loader is None:
+        return ""
+    measured_in = target_units_of(this_run.run_file["objective"])
+    targets: list[PairedTarget] = []
+    unpaired = {}
+    for name in this_run.targets:
+        if name not in earlier_run.targets:
+            continue
+        if name in this_run.time_to_event_targets:
+            unpaired[name] = Unpaired.TIME_TO_EVENT
+            continue
+        found = paired_loader(earlier_run.folder, name)
+        if isinstance(found, Unpaired):
+            unpaired[name] = found
+            continue
+        targets += [target if target.yes_no
+                    else replace(target, measured_in=measured_in.get(name))
+                    for target in found]
+    if not targets and not unpaired:
+        return ""
+    return paired_difference_html(targets, level=this_run.level, seed=PAIRED_SEED,
+                                  unpaired=unpaired)
 
 
 def paired_rows_of(earlier_parts: np.ndarray, newer_parts: np.ndarray) -> np.ndarray | None:
@@ -360,9 +469,10 @@ def paired_differences_of(paired: PairedTarget, *, level: float, seed: int) -> p
     """Each compared model's difference in each error measure (`segments.error_measures_of`
     names them, all but NOT_PAIRED_MEASURES), newer less earlier, with its interval at
     confidence `level`: both runs measured on the same Unit resamples, seeded by `seed`, as
-    many as `intervals.resamples_of` gives for the level, so the misses both runs share
-    cancel. A line per model and measure: `earlier`, `newer`, `measure`, `difference`,
-    `low`, `high` and `rows`.
+    many as `intervals.resamples_of` gives for the level, and weighted by `paired.weights` as
+    the models' scores are. Where the two runs' misses rise and fall together, they cancel in
+    the difference, so its interval is usually narrower than either run's own. A line per
+    model and measure: `earlier`, `newer`, `measure`, `difference`, `low`, `high` and `rows`.
 
     The models are measured one at a time, so memory stays flat as they grow."""
     lines = []
@@ -380,11 +490,11 @@ def paired_differences_of(paired: PairedTarget, *, level: float, seed: int) -> p
 def _paired_statistics_of(paired: PairedTarget, model: PairedModel
                           ) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
     """Each error measure's difference, newer less earlier, on a batch of Unit resamples'
-    counts, both runs measured on the same resamples."""
+    counts, both runs measured on the same resamples with the same weights."""
     earlier = error_statistics_of(paired.actual, model.earlier_predicted, paired.units,
-                                  yes_no=paired.yes_no)
+                                  yes_no=paired.yes_no, weights=paired.weights)
     newer = error_statistics_of(paired.actual, model.newer_predicted, paired.units,
-                                yes_no=paired.yes_no)
+                                yes_no=paired.yes_no, weights=paired.weights)
 
     def differences(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
         earlier_measured = earlier(unit_counts)
@@ -396,35 +506,95 @@ def _paired_statistics_of(paired: PairedTarget, model: PairedModel
     return differences
 
 
-def paired_difference_html(paired: list[PairedTarget], *, level: float, seed: int) -> str:
-    """The paired difference's section part: for each Target, a sentence for each compared
-    model, how much less or more (or about the same) the newer run's model misses at the
-    median than the earlier run's on these Validation rows, with its interval at confidence
-    `level`, then each other measure's difference; that models pair by name and Predictors
-    whatever their settings, that the share of large misses is left out and that both runs
-    chose on these rows."""
-    target_parts = []
-    for target in paired:
-        differences = paired_differences_of(target, level=level, seed=seed)
-        items = "".join(_paired_item_html(lines, target.measured_in)
-                        for _, lines in differences.groupby(["earlier", "newer"], sort=False))
-        target_parts.append(f"<p>{page.escaped_text(target.target)}:</p><ul>{items}</ul>")
-    return ("<h3>The paired difference</h3><p>Both runs read the same Clean dataset and the "
-            "same Split, so both runs' models predicted the same Validation rows. Each "
-            "difference is the newer run's less the earlier run's, its "
-            f"{level_text(level)} interval from the same resamples of whole Units for both "
-            "runs. A model is paired with the earlier run's model of the same name and "
-            "Predictors, whatever their settings. The share of large misses is left out: each "
-            "run counts the misses past its own 90th-percentile miss. "
-            f"{PAIRED_CAVEAT}</p>{''.join(target_parts)}")
+def paired_difference_html(paired: list[PairedTarget], *, level: float, seed: int,
+                           unpaired: dict[str, Unpaired] | None = None) -> str:
+    """The paired difference's part of the section.
+
+    It opens by saying how the differences are measured: on the same rows and weights as the
+    scores above, at confidence `level` (this run's), the model each run chose first, then
+    the models paired by name and Predictors whatever their settings, the share of large
+    misses left out, and that both runs chose on these rows. Then, for each Target of
+    `paired`, a list item for each compared model: how much less or more (or about the same)
+    the newer run's model misses at the median, then each other measure's difference and
+    which sign says what. A model that predicts the same in both runs, and a chosen model one
+    run didn't save, get a sentence instead. Last, a sentence for each Target `unpaired`
+    names, saying why it isn't compared row by row."""
+    if unpaired is None:
+        unpaired = {}
+    heading = "<h3>The paired difference</h3>"
+    unpaired_html = "".join(f"<p>{_not_compared_text(page.escaped_text(target), why)}</p>"
+                            for target, why in unpaired.items())
+    if not paired:
+        return f"{heading}{unpaired_html}"
+    target_parts = [_paired_target_html(target, level=level, seed=seed) for target in paired]
+    return (f"{heading}<p>Both runs read the same Clean dataset and the same Split, so both "
+            "runs' models predicted the same Validation rows. Each model is measured on these "
+            "rows as its scores above are, with the same weights, so each difference is the "
+            "newer run's score less the earlier run's. Each interval is at this run's "
+            f"confidence level, {level_text(level)}, from the same resamples of whole Units "
+            "for both runs. For each Target, the first line sets the model each run chose "
+            "side by side; each line after it, a model both runs fitted under one name on one "
+            "Predictor list, whatever their settings. A model of one name on other Predictors "
+            "reads other columns, so it is another model and isn't compared row by row. The "
+            "large miss share is left out: each run counts the misses past its own p90 error, "
+            f"so the two shares count against different lines. {PAIRED_CAVEAT}</p>"
+            f"{''.join(target_parts)}{unpaired_html}")
 
 
-def _paired_item_html(lines: pd.DataFrame, measured_in: str | None) -> str:
-    """A list item for one compared model: the median sentence where the Target is a number,
-    in the Target's unit `measured_in` where it has one (an opening where it has no median
-    miss), then each other measure's difference, newer less earlier."""
+def _not_compared_text(who: str, why: Unpaired) -> str:
+    """The sentence on why `who`, a Target or a model, already escaped, isn't compared row by
+    row."""
+    return f"{who} isn't compared row by row: {page.escaped_text(why.value)}."
+
+
+def _paired_target_html(target: PairedTarget, *, level: float, seed: int) -> str:
+    """One Target's part: its name, then a list item for each compared model, the model each
+    run chose first, or the sentence on why that model or one alike in both runs isn't
+    compared."""
+    differing = [model for model in target.models
+                 if not np.array_equal(model.earlier_predicted, model.newer_predicted)]
+    differences = paired_differences_of(replace(target, models=differing), level=level,
+                                        seed=seed)
+    by_pair = dict(list(differences.groupby(["earlier", "newer"], sort=False)))
+    items = []
+    for model in target.models:
+        pair = (model.earlier, model.newer)
+        chosen = pair == target.chosen
+        if pair in by_pair:
+            items.append(_paired_item_html(by_pair[pair], target.measured_in, level=level,
+                                           chosen=chosen))
+        else:
+            who = _pair_text(*pair)
+            if chosen:
+                who = f"The model each run chose, {who},"
+            items.append(f"<li>{_not_compared_text(who, Unpaired.SAME_PREDICTIONS)}</li>")
+    if target.chosen is not None and target.chosen not in [(model.earlier, model.newer)
+                                                           for model in target.models]:
+        who = f"The model each run chose, {_pair_text(*target.chosen)},"
+        items.insert(0, f"<li>{_not_compared_text(who, Unpaired.CHOSEN_NOT_SAVED)}</li>")
+    return f"<p>{page.escaped_text(target.target)}:</p><ul>{''.join(items)}</ul>"
+
+
+def _pair_text(earlier: str, newer: str) -> str:
+    """A compared pair as a sentence names it: the one name where both runs use it, else the
+    earlier run's then the newer run's, escaped."""
+    if earlier == newer:
+        return page.escaped_text(newer)
+    return (f"the earlier run's {page.escaped_text(earlier)} and the newer run's "
+            f"{page.escaped_text(newer)}")
+
+
+def _paired_item_html(lines: pd.DataFrame, measured_in: str | None, *, level: float,
+                      chosen: bool) -> str:
+    """A list item for one compared model, opening with the rows' n (and, where `chosen`,
+    that it is the model each run chose): the median sentence where the Target is a number,
+    in the Target's unit `measured_in` where it has one (else an opening naming both runs'
+    models), then each other measure's difference, newer less earlier, at confidence
+    `level`, with which sign says what."""
     first = lines.iloc[0]
-    opening = (f"On these {number_text(first['rows'])} Validation rows, the newer run's "
+    lead = "The model each run chose. " if chosen else ""
+    opening = (f'{lead}On these Validation rows (<span class="n">n = '
+               f"{number_text(first['rows'])}</span>), the newer run's "
                f"{page.escaped_text(first['newer'])}")
     earlier = ("" if first["earlier"] == first["newer"]
                else f"the earlier run's {page.escaped_text(first['earlier'])}")
@@ -435,24 +605,23 @@ def _paired_item_html(lines: pd.DataFrame, measured_in: str | None) -> str:
         sentences = [f"{opening} against the earlier run's "
                      f"{page.escaped_text(first['earlier'])}:"]
     else:
-        sentences = [f"{opening} misses {_median_words_of(median, measured_in, earlier)}."]
-    sentences += [f"{SEGMENT_MEASURES[measure][0]}, newer less earlier: "
-                  f"{number_text(found['difference'])}"
-                  f"{_interval_text(found['low'], found['high'])}."
+        sentences = [f"{opening} misses "
+                     f"{_median_words_of(median, measured_in, earlier, level)}."]
+    sentences += [_measure_sentence_of(measure, found, measured_in, level)
                   for measure, found in interval_by_measure.items()]
     return f'<li class="numbers">{" ".join(sentences)}</li>'
 
 
-def _median_words_of(median: dict[str, float], measured_in: str | None,
-                     earlier: str) -> str:
-    """A median miss's difference, newer less earlier, and its interval, at one precision, in
-    the words its sentence uses after "misses": "by 0.4 days less at the median (0.2 to 0.6)",
-    "by 0.4 days more ...", or "about the same at the median (newer less earlier 0.01 days,
-    -0.1 to 0.2)" where the interval holds 0, since no change is shown there. `earlier` names
-    the earlier run's model where it differs from the newer one's, and is "" where it
-    doesn't."""
+def _median_words_of(median: dict[str, float], measured_in: str | None, earlier: str,
+                     level: float) -> str:
+    """A median miss's difference, newer less earlier, and its interval at confidence
+    `level`, at one precision, in the words its sentence uses after "misses": "by 0.4 days
+    less at the median (95% interval 0.2 to 0.6)", "by 0.4 days more ...", or "about the same
+    at the median (newer less earlier 0.01 days, 95% interval -0.1 to 0.2)" where the interval
+    holds 0, since no change is shown there. `earlier` names the earlier run's model where it
+    differs from the newer one's, and is "" where it doesn't."""
     difference, low, high = median["difference"], median["low"], median["high"]
-    unit = f" {page.escaped_text(measured_in)}" if measured_in else ""
+    unit = _unit_text(measured_in)
     if low <= 0 <= high or difference == 0:
         words, shown = "about the same", (difference, low, high)
     elif difference < 0:
@@ -460,7 +629,8 @@ def _median_words_of(median: dict[str, float], measured_in: str | None,
     else:
         words, shown = "more", (difference, low, high)
     estimate, low_text, high_text = texts_at_one_precision(*shown)
-    bounds = "" if math.isnan(low) or math.isnan(high) else f"{low_text} to {high_text}"
+    bounds = ("" if math.isnan(low) or math.isnan(high)
+              else f"{level_text(level)} interval {low_text} to {high_text}")
     if words == "about the same":
         as_earlier = f" as {earlier}" if earlier else ""
         return (f"about the same at the median{as_earlier} (newer less earlier "
@@ -470,12 +640,24 @@ def _median_words_of(median: dict[str, float], measured_in: str | None,
     return f"by {estimate}{unit} {words} at the median{than_earlier}{interval}"
 
 
-def _interval_text(low: float, high: float) -> str:
-    """" (low to high)", or nothing where the rows held one Unit, which can't be
-    resampled."""
-    if math.isnan(low) or math.isnan(high):
-        return ""
-    return f" ({number_text(low)} to {number_text(high)})"
+def _measure_sentence_of(measure: str, found: dict[str, float], measured_in: str | None,
+                         level: float) -> str:
+    """One measure's difference, newer less earlier, named as the scores above name it, in
+    the Target's unit where the measure has one, with its interval at confidence `level` and
+    which sign says what."""
+    unit = _unit_text(measured_in) if measure in IN_TARGET_UNITS else ""
+    estimate, low_text, high_text = texts_at_one_precision(found["difference"], found["low"],
+                                                           found["high"])
+    interval = ""
+    if not (math.isnan(found["low"]) or math.isnan(found["high"])):
+        interval = f" ({level_text(level)} interval {low_text} to {high_text})"
+    return (f"{measure.replace('_', ' ')}, newer less earlier: {estimate}{unit}{interval}, "
+            f"{PAIRED_SIGNS[measure]}.")
+
+
+def _unit_text(measured_in: str | None) -> str:
+    """The Target's unit as it follows a number, " days", or nothing where it has none."""
+    return f" {page.escaped_text(measured_in)}" if measured_in else ""
 
 
 # --- The step times ---------------------------------------------------------------------------

@@ -150,6 +150,9 @@ RUN_FOLDER_SECTION = "run_folder"
 NOTES_SECTION = "analyst_notes"
 # The runner supplies the saved fitting evidence for one requested curve at a time.
 MODEL_CURVE_SECTION = "load_model_curve"
+# The runner supplies each shared Target's paired difference, where `compare_with` names an
+# earlier run (`comparing.PairedLoader`).
+PAIRED_SECTION = "load_paired_targets"
 # The id the page is opened at to show each section's "Your note" slot: report.html#notes.
 NOTES_ANCHOR = "notes"
 # What a note shows under, so no reader takes it for the run's own finding.
@@ -1204,12 +1207,13 @@ def section_ids_of(text: str) -> list[str]:
 
 def _compared_with_sections(inputs: StepInputs) -> list[tuple[str, str, str]]:
     """The "Compared with <run>" section, where the Run file's `compare_with` names an earlier
-    run, refused unless it is a finished run of the same Workflow in the Study; none where it
-    names none."""
+    run, refused unless it is a finished run of the same Workflow in the Study, with the
+    paired difference the runner's loader gives (PAIRED_SECTION); none where it names none."""
     earlier = inputs.run_file.get("compare_with")
     if earlier is None or inputs.study_folder is None:
         return []
-    body = compared_with_html(inputs.study_folder, run_name_of(inputs), str(earlier))
+    body = compared_with_html(inputs.study_folder, run_name_of(inputs), str(earlier),
+                              paired_loader=inputs.run_file.get(PAIRED_SECTION))
     return [(COMPARED_WITH, f"Compared with {earlier}", body)]
 
 

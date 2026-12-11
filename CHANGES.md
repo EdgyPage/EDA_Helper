@@ -170,6 +170,13 @@ comes first. The version is the one `eda_helper/version.txt` names.
   Report, a Data packet or the Dashboard. Explore's Report draws where rows fall, and warns
   when over half of Validation's rows sit within 1 km of a Training row, since its score is
   then of places the model has seen.
+- **Comparing runs on the same rows.** When `compare_with` names an earlier explore run that
+  read the same Clean dataset and the same Split, the "Compared with" section adds the paired
+  difference: both runs' saved models predict the same Validation rows, and the median error,
+  p90 error, bias and skill (for a yes/no Target, the AUC and calibration) each come as a
+  difference, newer less earlier, with its interval from the same resamples of whole Units.
+  The large miss share, MAE, RMSE and r squared aren't paired. A time-to-event Target isn't
+  paired yet, since its models aren't saved.
 
 ## 0.1.0
 
