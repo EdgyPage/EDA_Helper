@@ -1349,7 +1349,8 @@ def test_the_runner_releases_each_fit_before_saving_or_fitting_another(
     last_written: weakref.ReferenceType[suite_models.FittedModel] | None = None
     original_write = run_module.write_model_file
 
-    def model_pieces(inputs: StepInputs) -> Iterator[tuple[str, StepResult]]:
+    def model_pieces(inputs: StepInputs, saved: steps_explore_models.SearchCheckpoints
+                     ) -> Iterator[tuple[str, StepResult]]:
         for target_entry in inputs.run_file["objective"]["targets"]:
             assert last_written is None or last_written() is None
             target = target_entry["target"]

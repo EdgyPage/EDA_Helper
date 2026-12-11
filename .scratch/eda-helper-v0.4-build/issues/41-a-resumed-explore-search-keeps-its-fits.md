@@ -1,7 +1,7 @@
 # A resumed explore search keeps the fits made before its stop
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 40
 
 ## What to build
@@ -47,3 +47,13 @@ Pass the run's folder, an input fingerprint and a distinct scope per Target thro
 - Nothing a user sees changes, so no beginner reader is needed unless a message does change.
 
 ## Comments
+- 2026-12-11, tests phase: in `tests/toolbox/test_steps_explore_search.py` (the models step's search tests; the Files' `test_steps_explore_models.py` does not exist), `test_a_resumed_search_makes_only_the_stage_fits_not_made_before_its_stop` and `test_a_changed_input_reuses_no_stage_fit_even_once_changed_back`, through the runner's seam (`Run.go()` on a Study whose explore Workflow is the real read step, a no-op pruning step and the real models step, on `interaction_study`'s Clean dataset), counting stage fits with the new `stage_fits_counted` (which can also stop the search, `StoppedSearch`). The first fails now (12 fits after the resume, 10 wanted); the second passes now (every fit is made again) and guards the fix: a budget change, then the budget changed back, must each make every stage fit again, so a rerun leaves no old fits a later run reads. The models step learns its run folder and fingerprint however the implementer chooses (the runner's step fingerprint is the one way). `test_end_to_end.py`'s stop-and-resume test now uses `stage_fits_counted` in place of its own `stopped_mid_search` (removed) and asserts the resumed run makes `whole - STAGE_FITS_BEFORE_THE_STOP` stage fits; not run here (slow).
+- 2026-12-11, implement phase: the runner hands explore's models step a `SearchCheckpoints` (run folder and the runner's own step fingerprint, the one way fingerprints are made, which covers the Clean dataset, Objective, suite with its budget, split, Decisions and the Toolbox version); `_searched_with_budget` passes it to `search.run_search` with the Target's name as `checkpoint_scope`. Clearing: Checkpoint folders were never cleared on a rerun (same-named fits were only overwritten), so `_keep_search_fits_of` deletes `checkpoints/models/` whenever a marker there was saved under another step fingerprint. Choice left open: a fit read from its Checkpoint calls no `fit_stage`, so the search path's stage losses now come from the stage results (new `search.stage_fit_losses`, stand-in order in one `_stand_ins_of`), and only the halving's go on `found.path_losses` live; a stage fit with a non-finite loss is now None in the path rather than its NaN. The halving is still not checkpointed: its fits are made again after a resume. Outside Files: `eda_helper/run.py`'s `_take_piece_result` and `_fit_and_write_models` updated as callers, to pass the step fingerprint to `_model_results_of`'s new `saved` argument.
+- 2026-12-11, review fixes: `SearchCheckpoints.run_folder` may be None (the step called with no runner saves nothing), so `saved` is required down the chain, with no `None` branches or sentinel conditionals; `_keep_search_fits_of` renamed `_delete_search_fits_unless_unchanged`; `change_budget` given a docstring.
+- Outside Files: `tests/toolbox/test_run.py`'s `model_pieces` stand-in for `_model_results_of` takes the new `saved` argument (a caller of the changed signature; it failed without it).
+- Declined (Standards 3): moving the clearing into `checkpoints.py`, which owns the `models` folder name, is right but outside Files; left for the maintainer.
+- Declined (Standards 5): the `[:0]` prepend is in run order: `run_search` makes every stage fit before the halving, and only the halving's `_settings_loss` writes `path_losses` before it.
+- Answered (Spec, other users of `checkpoints/models/`): only `search.run_search` and `halving` write there, and explore's halving is given no run folder, so the clearing touches the search's fits alone.
+- Answered (Spec, `_score_on_validation`): its only callers are `_stage_loss` and `_settings_loss`, so no other path entries were dropped.
+- For the user (Spec, NaN to None): a stage fit with a non-finite loss is now skipped in the search path rather than entering it as NaN. Before, a NaN first fit froze the path's best-so-far at NaN, since no loss compares below it; otherwise the path Artifact is unchanged.
+- Not run here: `test_end_to_end.py` with `--full`; the workflow runs the files near the change.

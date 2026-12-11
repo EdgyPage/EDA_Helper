@@ -50,11 +50,12 @@ import pytest
 import eda_helper as eh
 import eda_helper.run as runner
 import report_checks
-from eda_helper import intervals, run_file, run_plan, search, workflows
+from eda_helper import intervals, run_file, run_plan, workflows
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
 from eda_helper.records import StepInputs, StepResult
 from eda_helper.run import RECORD_FILE, Run
 from eda_helper.study import Study
+from test_steps_explore_search import StoppedSearch, stage_fits_counted
 
 RESAMPLES = 20
 # The most memory, in MiB, any step's piece may peak at on the example's 50,000 orders: far
@@ -587,28 +588,6 @@ def explore_the_orders_narrowly(content: dict[str, object]) -> None:
     content["suite"].update(NARROW_SUITE)
 
 
-@contextlib.contextmanager
-def stopped_mid_search(fits: int) -> Iterator[None]:
-    """The guided search stopping after `fits` of its stage fits, as a person's interrupt
-    stops it, for as long as the block runs."""
-    real = search.run_search
-
-    def stopping(*args: object, fit_stage: Callable[..., object], **kwargs: object) -> object:
-        fitted = 0
-
-        def fit_then_stop(*fit_args: object) -> object:
-            nonlocal fitted
-            if fitted == fits:
-                raise Stopped(f"stopped mid-search after {fits} stage fits")
-            fitted += 1
-            return fit_stage(*fit_args)
-        return real(*args, fit_stage=fit_then_stop, **kwargs)
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(search, "run_search", stopping)
-        yield
-
-
 def decided_on_any_day(done: Ran) -> str:
     """`comparable_text_of` the run, the days its Decisions were given set aside: two runs
     answered at their stops may answer on either side of midnight."""
@@ -629,15 +608,19 @@ def test_explore_stopped_mid_search_carries_on_and_writes_the_same_report(
         patch.setattr(run_plan, "earlier_rates", lambda *args: [])
         never_stopped = new_run(study, "explore", "narrow")
         edit_run_file(never_stopped, explore_the_orders_narrowly)
-        unstopped = go_to_the_end(never_stopped, "explore")
+        with stage_fits_counted() as whole:
+            unstopped = go_to_the_end(never_stopped, "explore")
         run = new_run(study, "explore", "narrow")
         edit_run_file(run, explore_the_orders_narrowly)
-        with (stopped_mid_search(STAGE_FITS_BEFORE_THE_STOP),
-              pytest.raises(Stopped, match="mid-search")):
+        with (stage_fits_counted(stop_after=STAGE_FITS_BEFORE_THE_STOP),
+              pytest.raises(StoppedSearch, match="mid-search")):
             go_to_the_end(run, "explore")
         assert not (run._folder / "report.html").is_file()
-        resumed = go_to_the_end(run, "explore")
+        with stage_fits_counted() as after:
+            resumed = go_to_the_end(run, "explore")
     assert "done before, kept from its Checkpoint." in resumed.printed[0]
+    assert after.made == whole.made - STAGE_FITS_BEFORE_THE_STOP, (
+        "the stage fits made before the stop, kept from their Checkpoints")
     assert decided_on_any_day(resumed) == decided_on_any_day(unstopped)
 
 

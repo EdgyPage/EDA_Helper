@@ -254,10 +254,7 @@ def _choose_stages(
     saved: ModelsCheckpoints, fingerprint: str, stage_inputs: Mapping[str, object], seed: int,
     spent: _FitSeconds,
 ) -> tuple[list[SearchStageResult], dict[str, dict[str, str]], str]:
-    stand_ins = {
-        explanatory: {},
-        TREE_STAND_IN: {"trees": STAND_IN_TREES, "depth": STAND_IN_DEPTH},
-    }
+    stand_ins = _stand_ins_of(explanatory)
     train_rows = training
     if len(training) > STAGE_TRAINING_ROWS:
         sample = stated_sample(len(training), STAGE_TRAINING_ROWS, seed)
@@ -280,6 +277,26 @@ def _choose_stages(
         for stand_in, option in result.choices.items():
             choices[stand_in][stage] = option
     return stages, choices, fingerprint
+
+
+def _stand_ins_of(explanatory: str) -> dict[str, dict[str, int]]:
+    """The stages' stand-in models, in the order each stage fits them, with their settings."""
+    return {explanatory: {},
+            TREE_STAND_IN: {"trees": STAND_IN_TREES, "depth": STAND_IN_DEPTH}}
+
+
+def stage_fit_losses(target_type: str, stages: list[SearchStageResult]) -> list[float | None]:
+    """The Validation loss of each stage fit `run_search` made for `stages`, in the order it
+    made them, None where a fit had no score: a fit read from its Checkpoint counted as one
+    made, so a resumed search gives the same losses as one never stopped."""
+    losses = []
+    for stage in stages:
+        scores = {(trial.stand_in, trial.option): trial.validation_score
+                  for trial in stage.trials}
+        losses += [scores.get((stand_in, option))
+                   for stand_in in _stand_ins_of(EXPLANATORY_ROWS[target_type])
+                   for option in stage.options]
+    return losses
 
 
 def _fingerprint_after(earlier: str, name: str, **inputs: object) -> str:

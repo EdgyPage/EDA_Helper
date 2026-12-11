@@ -158,7 +158,7 @@ from .run_file import (
     warnings_in_run_file,
     write_run_file,
 )
-from .steps_explore_models import _model_results_of, models as explore_models
+from .steps_explore_models import SearchCheckpoints, _model_results_of, models as explore_models
 from .suite_models import BAYESIAN_NETWORK_ROW, VALIDATION
 from .suite_models import FittedModel as ModelFit
 from .text import duration_text, number_text
@@ -455,7 +455,8 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
         inputs = StepInputs(columns=dict(columns), run_file=sections, earlier=dict(earlier),
                             study_folder=run_folder.parent)
         start = datetime.datetime.now(datetime.UTC)
-        result, seconds, peak = _take_piece_result(run_folder, step, inputs, content)
+        result, seconds, peak = _take_piece_result(run_folder, step, fingerprint, inputs,
+                                                   content)
         line = run_summary_row_of(
             workflow=workflow.name, step=name, piece=_piece_text(piece), sitting=sitting,
             start=start, seconds=round(seconds, 3), memory_peak_mib=round(peak, 1),
@@ -476,17 +477,18 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
     return merged
 
 
-def _take_piece_result(run_folder: Path, step: Step, inputs: StepInputs,
+def _take_piece_result(run_folder: Path, step: Step, fingerprint: str, inputs: StepInputs,
                        content: dict[str, object]) -> tuple[StepResult, float, float]:
     """Call `step` on one piece's `inputs` and take its result. Explore's models step writes
-    each Target's model files and index during the call. Check change records and Decisions
+    each Target's model files and index during the call, and its search's fits under the
+    step's `fingerprint`. Check change records and Decisions
     before writing Artifacts or other Workflows' model files. Return the result, seconds and
     peak MiB from `_measured_call`."""
     name = step.function.__name__
     columns_before = dict(inputs.columns)
     run_piece = partial(step.function, inputs)
     if step.function is explore_models:
-        run_piece = partial(_fit_and_write_models, run_folder, inputs)
+        run_piece = partial(_fit_and_write_models, run_folder, fingerprint, inputs)
     result, seconds, peak = _measured_call(run_piece)
     check_change_records(name, columns_before, inputs.columns, result.change_records)
     for record in result.change_records:
@@ -498,10 +500,12 @@ def _take_piece_result(run_folder: Path, step: Step, inputs: StepInputs,
     return result, seconds, peak
 
 
-def _fit_and_write_models(run_folder: Path, inputs: StepInputs) -> StepResult:
-    """Save one Target's fit files at a time before gathering the all-Target Decision."""
+def _fit_and_write_models(run_folder: Path, fingerprint: str, inputs: StepInputs) -> StepResult:
+    """Save one Target's fit files at a time before gathering the all-Target Decision. The
+    search keeps its fits in the run's Checkpoints under the step's `fingerprint`."""
     result = StepResult()
-    for target, found in _model_results_of(inputs):
+    saved = SearchCheckpoints(run_folder=run_folder, fingerprint=fingerprint)
+    for target, found in _model_results_of(inputs, saved):
         _write_step_models(run_folder, found, {model_target_folder_of(target)})
         run_plan.add_result(result, found)
     return result
