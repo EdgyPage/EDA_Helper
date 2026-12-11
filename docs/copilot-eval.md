@@ -218,7 +218,7 @@ The repo holds 181 tasks, by task file (keep these counts as tasks are added):
 |---|---|
 | `00-start-here` | 30 |
 | `01-studies-and-runs` | 6 |
-| `02-writing-a-run-file` | 14 |
+| `02-writing-a-run-file` | 13 |
 | `03-a-cleaning-script` | 6 |
 | `04-answering-proposals` | 7 |
 | `05-reading-a-report` | 18 |
@@ -238,7 +238,7 @@ The repo holds 181 tasks, by task file (keep these counts as tasks are added):
 | `19-a-model-card` | 4 |
 | `20-the-guided-search` | 5 |
 | `21-a-clean-dataset-as-a-csv-file` | 3 |
-| `22-a-periods-run-file` | 2 |
+| `22-a-periods-run-file` | 3 |
 | `23-questions-worth-asking` | 2 |
 | `24-when-two-index-lines-fit` | 2 |
 

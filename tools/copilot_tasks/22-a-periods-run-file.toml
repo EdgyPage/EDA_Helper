@@ -62,3 +62,40 @@ good_answer = """
 "columns.grouping_columns" = ["depot"]
 "columns.period_columns" = ["ship_date"]
 "periods.grain" = "day"
+
+[[task]]
+# Moved from 02's tasks as T0204, 2026-12-11: a periods run's whole Run file is 22's alone
+# (24's R21), as dev task T2201 expects; it loaded 02 beside 22 before the files had one owner.
+id = "T2203"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+Set up my periods run. It reads the Clean dataset clean-orders-2 and finds Periods along
+order_date, day by day. It tests them on the Target order_value, with the Predictors channel
+and items. The question: which spans of the year do orders come in differently?
+"""
+start_workflow = "periods"
+good_answer = """
+```json
+{
+  "objective": {
+    "question": "Which spans of the year do orders come in differently?",
+    "targets": [{"target": "order_value", "predictors": ["channel", "items"], "notes": ""}],
+    "hypotheses": [],
+    "notes": ""
+  },
+  "inputs": {"clean_datasets": ["clean-orders-2"], "raw_data_sources": [], "batch_folders": [],
+             "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "columns": {"grouping_columns": [], "period_columns": ["order_date"], "kinds": [],
+              "notes": ""},
+  "periods": {"grain": "day", "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"inputs.clean_datasets" = ["clean-orders-2"]
+"columns.period_columns" = ["order_date"]
+"periods.grain" = "day"
+"objective.targets.0.target" = "order_value"
+"objective.targets.0.predictors" = ["channel", "items"]
