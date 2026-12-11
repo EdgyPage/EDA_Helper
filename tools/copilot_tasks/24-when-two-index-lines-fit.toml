@@ -1,0 +1,30 @@
+# The Copilot evaluation's tasks for copilot/24-when-two-index-lines-fit.md: two Index lines
+# fit, and a Rule chooses. File 24 holds the Rules file 00 held before it split, and is
+# loaded with 00. The held-out task was written before any round measured file 24.
+
+# Two lines fit, P3 (a Cleaning script) and P2 (a Run file section): R3 sends naming a
+# written script to 02.
+[[task]]
+id = "T2401"
+split = "dev"
+kind = "routing"
+loads_with = ["00"]
+prompt = """
+I have already written cleaning/fix-prices.py. How do I make my prepare run use it?
+"""
+routes_to = ["02"]
+good_answer = "02-writing-a-run-file.md"
+
+# Two lines fit, P2 (`effects.what_if`) and P6 (an effects run's Report): R14 sends reading
+# a what if in the Report to 06.
+[[task]]
+id = "T2402"
+split = "held_out"
+kind = "routing"
+loads_with = ["00"]
+prompt = """
+My effects run's Report has a what if for discount_pct set to 10. What does it say about
+returns?
+"""
+routes_to = ["06"]
+good_answer = "06-the-causal-graph.md"

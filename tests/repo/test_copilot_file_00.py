@@ -16,6 +16,9 @@ This file pins what 0.3 adds to file 00:
   still names the files it named.
 - Its task set gains 2 to 4 routing tasks to the files 0.3 changed, held-out ones among them.
 - Neither 00 nor the files given only a pointer name a planning record.
+
+00's Rules, all but R8 and R9, moved to file 24, which a person loads beside 00, so its rules
+are read from the two together.
 """
 
 from __future__ import annotations
@@ -30,6 +33,8 @@ import copilot_eval
 ROOT = Path(__file__).resolve().parents[2]
 COPILOT = ROOT / "copilot"
 START_HERE = COPILOT / "00-start-here.md"
+# The Rules 00 split into, R1 to R7 and R10 on, loaded beside 00; R8 and R9 stay in 00.
+ROUTING_RULES = COPILOT / "24-when-two-index-lines-fit.md"
 # The files 0.3 leaves alone but for a one-line pointer to a file it changed.
 POINTER_ONLY = ("01-studies-and-runs.md", "03-a-cleaning-script.md",
                 "04-answering-proposals.md", "07-fixing-a-refusal.md", "09-graphs-and-notes.md")
@@ -78,14 +83,19 @@ def text_of(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def rules_text() -> str:
+    """00's text and that of its Rules, file 24, which a person loads beside it."""
+    return text_of(START_HERE) + "\n" + text_of(ROUTING_RULES)
+
+
 def section_of(text: str, heading: str) -> str:
     """The text under a file's `## heading`, up to the next heading of its level."""
     return text.split(f"\n## {heading}", 1)[1].split("\n## ", 1)[0]
 
 
 def rule_text(rule_id: str) -> str:
-    """The text of 00's bullet `- **<rule_id>**`, its wrapped lines joined."""
-    found = re.search(rf"^- \*\*{rule_id}\*\*(.*?)(?=^- \*\*|^#|\Z)", text_of(START_HERE),
+    """The text of the bullet `- **<rule_id>**`, its wrapped lines joined."""
+    found = re.search(rf"^- \*\*{rule_id}\*\*(.*?)(?=^- \*\*|^#|\Z)", rules_text(),
                       re.MULTILINE | re.DOTALL)
     assert found, rule_id
     return " ".join(found.group(1).split())
@@ -125,7 +135,7 @@ def test_start_here_s_index_sends_each_0_3_topic_to_the_file_teaching_it(topic: 
 
 @pytest.mark.parametrize("word", TIES)
 def test_start_here_has_a_new_rule_for_each_tie_0_3_makes(word: str) -> None:
-    new_rules = [rule_text(f"R{number}") for number in RULE_ID.findall(text_of(START_HERE))
+    new_rules = [rule_text(f"R{number}") for number in RULE_ID.findall(rules_text())
                  if int(number) > 13]
     fitting = [rule for rule in new_rules if word in rule.lower()]
     assert any(all(names_file(rule, number) for number in TIES[word]) for rule in fitting), (
