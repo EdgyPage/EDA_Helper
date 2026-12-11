@@ -631,6 +631,7 @@ date,session,parent,agent,model,ticket,requests,input,cache_write_5m,cache_write
 2026-12-11,6d22fce8,91b371e4,copilot-proxy,claude-haiku-5-5,-,2,4,18926,0,9143,4838,0,0,1,1,0,0,1,0,0
 2026-12-11,6e0678a8,91b371e4,builder,claude-opus-5-5,-,62,124,147604,0,3908985,28334,0,478,5,6,55,0,1,0,0
 2026-12-11,6e665868,91b371e4,copilot-proxy,claude-haiku-5-5,-,2,4,20014,0,9074,3978,0,0,1,1,0,0,1,0,0
+2026-12-11,6efdda05,91b371e4,general-purpose,-,-,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 2026-12-11,712bf537,91b371e4,copilot-proxy,claude-haiku-5-5,-,3,6,15603,0,23345,1683,0,0,1,1,0,0,1,0,0
 2026-12-11,75434939,91b371e4,copilot-proxy,claude-haiku-5-5,-,2,4,19812,0,9143,2855,0,0,1,1,0,0,1,0,0
 2026-12-11,768c32c7,91b371e4,copilot-proxy,claude-haiku-5-5,-,3,6,21042,0,27909,2656,0,0,1,1,0,0,1,0,0
@@ -657,7 +658,7 @@ date,session,parent,agent,model,ticket,requests,input,cache_write_5m,cache_write
 2026-12-11,8f7cfa77,91b371e4,copilot-proxy,claude-haiku-5-5,-,2,4,16474,0,11513,3838,0,0,1,1,0,0,1,0,0
 2026-12-11,8f8213b4,91b371e4,copilot-proxy,claude-haiku-5-5,-,2,4,17240,0,9074,3044,0,0,1,1,0,0,1,0,0
 2026-12-11,9144ee54,91b371e4,copilot-proxy,claude-haiku-5-5,-,2,4,19811,0,9055,2334,0,0,1,1,0,0,1,0,0
-2026-12-11,91b371e4,-,main,claude-opus-5-5,-,436,1190,0,1157000,113904615,188421,17,1016,0,8,220,172,28,2,1
+2026-12-11,91b371e4,-,main,claude-opus-5-5,-,520,1388,0,1353247,133258962,222703,20,1103,0,10,283,174,34,3,1
 2026-12-11,92065c8a,91b371e4,copilot-proxy,claude-haiku-5-5,-,3,6,16487,0,23521,2279,0,0,1,1,0,0,1,0,0
 2026-12-11,9282c402,91b371e4,copilot-proxy,claude-haiku-5-5,-,3,6,19288,0,26064,2697,0,0,1,1,0,0,1,0,0
 2026-12-11,941fff46,91b371e4,copilot-proxy,claude-haiku-5-5,-,3,6,23947,0,34335,3955,0,0,1,1,0,0,1,0,0
@@ -701,6 +702,7 @@ date,session,parent,agent,model,ticket,requests,input,cache_write_5m,cache_write
 2026-12-11,c5e91838,91b371e4,copilot-proxy,claude-haiku-5-5,-,2,4,14283,0,9074,2044,0,0,1,1,0,0,1,0,0
 2026-12-11,c745a730,91b371e4,copilot-proxy,claude-haiku-5-5,-,3,6,17322,0,27603,3854,0,0,1,1,0,0,1,0,0
 2026-12-11,ca269706,91b371e4,copilot-proxy,claude-haiku-5-5,-,2,4,18153,0,9143,3591,0,0,1,1,0,0,1,0,0
+2026-12-11,ca4399de,91b371e4,general-purpose,claude-opus-5-5,-,57,114,167629,0,7007558,54482,0,9,1,4,27,0,26,0,0
 2026-12-11,ca769c08,91b371e4,copilot-proxy,claude-haiku-5-5,-,2,4,17430,0,11513,1912,0,0,1,1,0,0,1,0,0
 2026-12-11,caf301da,91b371e4,builder,claude-opus-5-5,-,107,214,186099,0,11947102,87456,0,15,0,28,101,0,1,0,0
 2026-12-11,cafda51c,91b371e4,copilot-proxy,claude-haiku-5-5,-,2,4,18985,0,9051,4379,0,0,1,1,0,0,1,0,0

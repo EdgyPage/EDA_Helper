@@ -538,3 +538,7 @@ any item is open.
 - b41b992: clean (docs/copilot-eval.md's 181 tasks matches the task files)
 - afac7d1: clean (merges b41b992; no diff beyond it)
 - aa1a16a: clean (the eval doc's table, 02 at 13 and 22 at 3, matches the task files)
+- d19f31e: clean
+- 4a04a59: clean (user-instructed version raise; CHANGES.md heading and Copilot headings follow version.txt)
+- b332a2a: clean (CHANGES.md line, run.go docstring, copilot/09 R13 and its task updated; no other reference to report.html#notes remains)
+- af95897: clean (merges b332a2a; no diff beyond it)
