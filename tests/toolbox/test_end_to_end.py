@@ -20,8 +20,8 @@
 Each Report passes every check of `report_checks.py` (every Citation and every other packet
 link opening its file among them), and lists each step's run time and memory peak. Each
 finished run rebuilds the same Report from its checkpoints. A second effects run also resumes
-inside a step, a second explore run resumes after stopping in the middle of its guided search,
-and a third effects run takes a Dashboard edit.
+inside a step; of two narrow explore runs, one stops in the middle of its guided search and
+resumes to the other's Report; and a third effects run takes a Dashboard edit.
 
 The example Study's Periods are never kept by the timeline's test (its blocks of neighbouring
 weeks are long), so periods proposes no Period column and writes no Derived set on it.
@@ -572,6 +572,19 @@ def test_a_run_stopped_inside_a_step_carries_on_and_writes_the_same_report(
 
 
 STAGE_FITS_BEFORE_THE_STOP = 2
+# The narrow explore both runs of the stopped search's test make: one Target, one model and a
+# small budget, so each spends little beyond its guided search's stage fits, which its
+# stand-ins make whatever models the suite names.
+NARROW_SUITE = {"only": ["ols"], "budget": "2 minutes", "interaction_models": 1}
+
+
+def explore_the_orders_narrowly(content: dict[str, object]) -> None:
+    content["objective"]["question"] = "What goes with an order's value?"
+    content["objective"]["targets"] = [
+        {"target": "order_value", "predictors": ["site", "channel", "priority", "items"],
+         "notes": ""}]
+    content["inputs"]["clean_datasets"] = ["clean-orders-1"]
+    content["suite"].update(NARROW_SUITE)
 
 
 @contextlib.contextmanager
@@ -607,22 +620,25 @@ def decided_on_any_day(done: Ran) -> str:
 
 
 def test_explore_stopped_mid_search_carries_on_and_writes_the_same_report(
-        study: Study, explored: Ran) -> None:
-    # Compared with `explored`, never stopped mid-search, so started the same way: its
-    # Decisions answered at its stops, since Decisions given before the first go change
-    # which stages the search tries, and its plans reading no earlier finished run's rates,
-    # since `explored` was the Study's first explore run and its Search plan's fits follow them.
-    run = new_run(study, "explore", "orders")
-    edit_run_file(run, explore_the_orders)
+        study: Study, prepared: Ran) -> None:
+    # Two narrow explore runs started the same way, one never stopped and one stopped
+    # mid-search: each with its Decisions answered at its stops, since Decisions given before
+    # the first go change which stages the search tries, and its plans reading no earlier
+    # finished run's rates, since its Search plan's fits follow them.
     with fewer_resamples(), pytest.MonkeyPatch.context() as patch:
         patch.setattr(run_plan, "earlier_rates", lambda *args: [])
+        never_stopped = new_run(study, "explore", "narrow")
+        edit_run_file(never_stopped, explore_the_orders_narrowly)
+        unstopped = go_to_the_end(never_stopped, "explore")
+        run = new_run(study, "explore", "narrow")
+        edit_run_file(run, explore_the_orders_narrowly)
         with (stopped_mid_search(STAGE_FITS_BEFORE_THE_STOP),
               pytest.raises(Stopped, match="mid-search")):
             go_to_the_end(run, "explore")
         assert not (run._folder / "report.html").is_file()
         resumed = go_to_the_end(run, "explore")
     assert "done before, kept from its Checkpoint." in resumed.printed[0]
-    assert decided_on_any_day(resumed) == decided_on_any_day(explored)
+    assert decided_on_any_day(resumed) == decided_on_any_day(unstopped)
 
 
 # --- A Dashboard edit -------------------------------------------------------------------------
