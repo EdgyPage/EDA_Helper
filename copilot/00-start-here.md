@@ -27,9 +27,10 @@ load, load this file and file 24 together; Copilot then follows the Output secti
 - `05-reading-a-report.md`: explaining a Report.
 - `06-the-causal-graph.md`: a Causal graph, and an effects run's Report.
 - `07-fixing-a-refusal.md`: a refusal's fix, or a warning.
-- `08-choosing-models.md`: an explore run's models, settings, fills and search.
+- `08-choosing-models.md`: an explore run's models, settings and fills; reading its
+  leaderboard and the search's path.
 - `09-graphs-and-notes.md`: a graph for a Report, or an Analyst note.
-- `10-a-run-s-models-afterwards.md`: a run's model on new data, its Model card.
+- `10-a-run-s-models-afterwards.md`: a run's model on new data; a cell showing its Model card.
 - `11-describe-and-comparing-runs.md`: a run with no Target, and comparing runs.
 - `12-an-experiment-run.md`: an experiment run.
 - `13-a-forecast-run.md`: a forecast run.
@@ -39,7 +40,7 @@ load, load this file and file 24 together; Copilot then follows the Output secti
 - `17-what-a-word-means.md`: what a word these files use means.
 - `18-a-report-s-model-and-data-parts.md`: a Report's model scores, drift, capability, best
   level or time to event.
-- `19-a-model-card.md`: reading a Model card.
+- `19-a-model-card.md`: explaining a pasted Model card.
 - `20-the-guided-search.md`: the Guided search, its budget and pins.
 - `21-a-clean-dataset-as-a-csv-file.md`: a Clean dataset as a CSV file.
 - `22-a-periods-run-file.md`: a periods run's Run file.
@@ -53,25 +54,25 @@ load, load this file and file 24 together; Copilot then follows the Output secti
 | ID | You would type | Load |
 |---|---|---|
 | P1 | "make a Study", "start a run", "open my run", "apply my edit", "run.edit.json", "the example Study", "the Statistics guide", "on another computer", "the take-away Dashboard" | 01 |
-| P2 | "make X the Target", "offer the Predictors", "my hypothesis", "a Grouping column", TF-IDF or word pairs, "what a wrong call costs", `effects.what_if`, a time-to-event Target, a Run file section such as `objective` | 02 |
+| P2 | "make X the Target", "offer the Predictors", "my hypothesis", "a Grouping column", TF-IDF or word pairs, "what a wrong call costs", `effects.what_if`, a time-to-event Target, "the time from one date to another", a Run file section such as `objective` | 02 |
 | P3 | "clean my Raw data", "leave out test rows", "-999 means unknown", "strip the $", "one column holds two values", "before the types are read" | 03 |
-| P4 | a Proposal's id, such as `type:order_date`, "accept", "reject", "change the type", "accept_all", "the Run plan", "waits for your Decision" | 04 |
+| P4 | a Proposal's id, such as `type:order_date`, "accept", "reject", "change the type", "accept_all", "the Run plan", "waits for your Decision", "answer it and carry on" | 04 |
 | P5 | "what does the Report say", "summarise it for my manager", a Report's number, an Artifact id, "is X the reason", the Run summary, a step's time, a learning curve, interval coverage, drift, a detectable difference, Kaplan-Meier, Cpk | 05 |
-| P6 | "Causal graph", "Node", "draw how X leads to Y", "the effects run's Report", "if the drawn graph is right", "what if X were set to", the Markov blanket | 06 |
+| P6 | "Causal graph", "Node", "does X make Y happen", "draw how X leads to Y", "the effects run's Report", "if the drawn graph is right", "what if X were set to", the Markov blanket | 06 |
 | P7 | a refusal, a Python error from a cell, "the cell stopped with", any other `Warning:` line | 07 |
-| P8 | "fit only", "fewer models", "make it faster", "the leaderboard", "fill the blanks", the Model library, the search, its budget, `fit_weights`, `cox` | 08 |
+| P8 | "fit only", "fewer models", "make it faster", "the leaderboard", Harrell's C, "is the Cox model any good", "fill the blanks", the Model library, `fit_weights`, fitting `cox` | 08 |
 | P9 | "add a graph of", "plot X by Y", the Graph menu, "write an Analyst note", `notes.md` | 09 |
-| P10 | "use the model on new data", "predict", `run.model`, a prediction file, a prediction interval, a prediction set, a Model card | 10 |
+| P10 | "use the model on new data", "predict", `run.model`, a prediction file, a prediction interval, a prediction set, a cell showing a Model card or its fields | 10 |
 | P11 | "what is in my data", "no Target yet", "a describe run", "compare with my last run", `compare_with`, the paired difference, drift | 11 |
 | P12 | "an experiment run", "my designed experiment", factors, treatment compliance | 12 |
 | P13 | "a forecast run", "forecast the next weeks", the `forecast` section | 13 |
-| P14 | "the Split", "a seed", "X divided by Y", "a new column from two columns" | 14 |
+| P14 | "the Split", "a seed", "X divided by Y", "a new column from two number columns" | 14 |
 | P15 | a Lead, a Segment, "why is X worse" | 15 |
 | P16 | a `Warning: suite...` line | 16 |
 | P17 | "what does X mean", "what is a Stage", a word in these files | 17 |
-| P18 | AUC, "how accurate", importance, "Benchmark", Pp, Ppk, "a share without the event" | 18 |
-| P19 | the card's `predictors`, `formula` or `rules`, `chosen_by_only` | 19 |
-| P20 | "search for longer", "no search", `suite.pin`, "keep this choice" | 20 |
+| P18 | AUC, "how accurate", "is the model any good", importance, "Benchmark", Pp, Ppk, "a share without the event" | 18 |
+| P19 | "what does this card say", explaining a pasted card's `predictors`, `formula` or `rules`, `chosen_by_only` | 19 |
+| P20 | the search, its budget, "search for longer", "no search", `suite.pin`, "keep this choice" | 20 |
 | P21 | "as a CSV file", "for a colleague", `eh.to_csv` | 21 |
 | P22 | "a periods run", "Periods along", "day by day", `periods.grain` | 22 |
 | P23 | "Questions worth asking", a "Question 1:" block, "ask this question" in an explore run | 23 |

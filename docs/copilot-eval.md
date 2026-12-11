@@ -212,31 +212,31 @@ To check by hand, give a folder holding main's tree:
 
 ## Writing tasks
 
-The repo holds 169 tasks, by task file (keep these counts as tasks are added):
+The repo holds 179 tasks, by task file (keep these counts as tasks are added):
 
 | Task file | Tasks |
 |---|---|
 | `00-start-here` | 30 |
 | `01-studies-and-runs` | 6 |
-| `02-writing-a-run-file` | 13 |
+| `02-writing-a-run-file` | 14 |
 | `03-a-cleaning-script` | 6 |
 | `04-answering-proposals` | 7 |
-| `05-reading-a-report` | 18 |
-| `06-the-causal-graph` | 7 |
-| `07-fixing-a-refusal` | 9 |
+| `05-reading-a-report` | 19 |
+| `06-the-causal-graph` | 8 |
+| `07-fixing-a-refusal` | 11 |
 | `08-choosing-models` | 9 |
 | `09-graphs-and-notes` | 6 |
-| `10-a-run-s-models-afterwards` | 8 |
+| `10-a-run-s-models-afterwards` | 9 |
 | `11-describe-and-comparing-runs` | 8 |
-| `12-an-experiment-run` | 6 |
+| `12-an-experiment-run` | 7 |
 | `13-a-forecast-run` | 7 |
 | `14-a-split-and-combinations` | 4 |
 | `15-a-lead` | 2 |
-| `16-a-model-warning` | 5 |
+| `16-a-model-warning` | 6 |
 | `17-what-a-word-means` | 2 |
 | `18-a-report-s-model-and-data-parts` | 2 |
-| `19-a-model-card` | 3 |
-| `20-the-guided-search` | 2 |
+| `19-a-model-card` | 4 |
+| `20-the-guided-search` | 3 |
 | `21-a-clean-dataset-as-a-csv-file` | 3 |
 | `22-a-periods-run-file` | 2 |
 | `23-questions-worth-asking` | 2 |

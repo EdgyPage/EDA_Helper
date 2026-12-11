@@ -4,9 +4,9 @@
 pasted Report, in its words and numbers.
 
 Objective: explain an explore, describe or periods run's model and data parts: a model's
-scores, the leaderboard and the search, importance and curves, coverage and cost decisions,
-unusual rows and drift, the Markov blanket, capability, the best level and a time-to-event
-Target's shares, quoting their numbers and Artifact ids. Load this file in a new chat;
+scores, importance and curves, coverage and cost decisions, unusual rows and drift, the
+Markov blanket, capability, the best level and a time-to-event Target's shares, quoting
+their numbers and Artifact ids. Load this file in a new chat;
 for the rest of the Report, load `05-reading-a-report.md` beside it.
 
 ## Terms
@@ -32,9 +32,9 @@ for the rest of the Report, load `05-reading-a-report.md` beside it.
 
 ## The parts
 
-- The settings search's path (`table:search-path`): scores and fits used.
-- The leaderboard (`table:leaderboard`): models by Validation score, each the plain fit
-  (settings unsearched) or the search's.
+- The settings search's path (`table:search-path`), the leaderboard (`table:leaderboard`),
+  models by Validation score, and a time-to-event model's Harrell's C: file
+  `08-choosing-models.md` reads them.
 - Interactions kept (`table:accepted-interactions`), and each Segment's misses with and
   without them (`table:interaction-segments`).
 - Permutation importance, on a model card: the score's fall when a Predictor is shuffled. A
@@ -58,7 +58,7 @@ not shown to differ), signif-icant, pro-ves, cau-se, dri-ves, imp-act, eff-ect o
 
 | ID | The person says | Do |
 |---|---|---|
-| P1 | a model's score, "how accurate", AUC, Harrell's C, the leaderboard, the search | W1, R1 |
+| P1 | a model's score, "how accurate", "is it any good", AUC | W1, R1 |
 | P2 | importance, a curve, coverage, a threshold, unusual rows, drift, the blanket | R2 |
 | P3 | capability, Cpk, Ppk, "is the process in spec" | W2, R3 to R5 |
 | P4 | "which site is best", "Benchmark", a level's reading | W3, R6 |
@@ -67,8 +67,8 @@ not shown to differ), signif-icant, pro-ves, cau-se, dri-ves, imp-act, eff-ect o
 ## Rules
 
 - **R1** A model's scores: quote first its median and 90th-percentile miss, AUC (of pairs
-  of a yes row and a no row, the share where the yes row gets the higher chance) or Harrell's
-  C (the share of Unit pairs whose event order it gets right; 0.5 is chance for both),
+  of a yes row and a no row, the share where the yes row gets the higher chance; 0.5 is
+  chance),
   then any measure asked for, such as R² or recall, with its interval; a confusion matrix by
   its counts and row shares. Say if it is the plain fit or the search's.
 - **R2** Importance and curves say what a model leans on, the blanket what data do ("the

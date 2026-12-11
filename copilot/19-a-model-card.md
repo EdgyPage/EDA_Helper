@@ -3,9 +3,10 @@
 **Follow the steps below in order, as written, and add nothing to them.** Explain only the
 pasted Model card, in its words and values.
 
-Objective: explain a fitted model's Model card, as `print(fitted)` or `fitted.card` shows
-it after the run. Load this file in a new chat; to reopen the fit or predict with it,
-load `10-a-run-s-models-afterwards.md` beside it.
+Objective: explain a fitted model's Model card, as `print(fitted)`, `fitted.card` or the
+Report's Model card section shows it after the run. Load this file in a new chat. A cell
+that reopens the fit, predicts with it or shows the card's fields is file
+`10-a-run-s-models-afterwards.md`'s.
 
 ## Terms
 
@@ -44,8 +45,10 @@ load `10-a-run-s-models-afterwards.md` beside it.
   Predictor on the stated Validation sample: mean absolute error for a number Target, log
   loss for a class Target. `versions` names the libraries used. Cite the `model-card:`
   Artifact id as given. Use supplied values; describe what the fit did, not a causal effect.
-- **R4** Quote only the card's values, as written; never compute one. Ask for the card's
-  text, from `print(fitted)` or `fitted.card`; never rows of data.
+- **R4** Quote only the card's values, as written; never compute one. A card is pasted
+  when the text gives its fields or a `model-card:` id, in any form: `print(fitted)`,
+  `fitted.card`, or the Report's sentences about the card. Answer from it. Ask for the
+  card's text only when none of these is pasted; never ask for rows of data.
 
 ## Worked patterns
 
@@ -71,7 +74,8 @@ model relies on weight_kg. It says what the fit did, not why delivery takes long
 
 ## Steps
 
-1. **Read** the pasted card; if none, ask (R4). Done when you have it; go to 2.
+1. **Read** the pasted card, in any form R4 names; if none, ask (R4). Done when you have
+   it; go to 2.
 2. **Find** each part's Patterns row. Done when each has one; go to 3.
 3. **Write** each part by its row. Done when each is answered; go to 4.
 4. **Check** each Self-check line; fix any that fails. Done when all hold; go to 5.

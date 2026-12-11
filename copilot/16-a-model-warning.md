@@ -4,7 +4,9 @@
 
 Objective: fix the Run file's (`run.json`) `suite` or `columns.fills` for a warning or refusal
 an explore run gave about its models, settings, fills or search. Load this file in a
-new chat; to choose models or settings afresh, load `08-choosing-models.md` beside it.
+new chat; to choose models or settings afresh, load `08-choosing-models.md` beside it. A
+refusal that `run.json` isn't a valid Run file, even one naming a model, is fixed by
+`07-fixing-a-refusal.md`.
 
 ## Terms
 

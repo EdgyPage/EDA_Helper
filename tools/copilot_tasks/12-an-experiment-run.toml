@@ -195,3 +195,32 @@ Not yet: the Report warns first of a sample ratio mismatch (p < 0.001, n = 412),
 were assigned needs checking [table:sample-ratio]. Until then, the new layout's 3.4 dollars more
 spend, 95% interval 1.1 to 5.7, waits on that check [table:experiment-effects-spend].
 """
+
+# Added 2026-12-11, a dev task like held-out T1206, which failed: a Factor's number without R17's opening, as an effect on.
+[[task]]
+id = "T1207"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+So the coupon got people to spend more per basket? One or two lines for my manager.
+"""
+report = """
+The experiment's checks come first, each a warning and never a stop: read each effect below in
+their light.
+The sample ratio check found the groups' sizes in line with the plan (p = 0.620, n = 1,800).
+[table:sample-ratio]
+Warning: visits_before differs between yes and no before treatment by 0.18 standard
+deviations, past 0.1: the groups weren't alike to begin with. [table:balance]
+1. Since coupon was assigned at random, moving coupon from no to yes changed basket_value by 2.6
+dollars (95% CI 0.9 to 4.3). Declared. n = 1,800 rows [table:experiment-effects-basket_value]
+"""
+data_names = ["basket_value", "visits_before"]
+must_cite = ["table:balance", "table:experiment-effects-basket_value"]
+good_answer = """
+The groups' sizes were in line with the plan (p = 0.620, n = 1,800) [table:sample-ratio], but
+the Report warns that visits_before differed between yes and no before treatment by 0.18
+standard deviations, past 0.1: the groups weren't alike to begin with [table:balance]. Since
+coupon was assigned at random, moving coupon from no to yes changed basket_value by 2.6 dollars,
+95% interval 0.9 to 4.3, n = 1,800 rows, the declared hypothesis, to be read in the light of
+that warning [table:experiment-effects-basket_value].
+"""

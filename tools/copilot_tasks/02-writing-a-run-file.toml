@@ -404,3 +404,35 @@ good_answer = """
 [task.expect]
 "columns.features.tfidf" = ["notes_text"]
 "suite.add" = ["capability:fill_time::9"]
+
+# Added 2026-12-11, a dev task like held-out T0213, which failed: routed to 14 for a time between two dates.
+[[task]]
+id = "T0216"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+Add a Target to my explore run: the time from install_date until failure_date, with model
+and site as its Predictors. We stopped watching on 2026-03-31, so pumps that hadn't failed by
+then are still running.
+"""
+start_workflow = "explore"
+start_sections = """{"objective": {"question": "What goes with pump failures?",
+  "targets": [{"target": "energy_use", "predictors": ["model", "site"], "notes": ""}],
+  "hypotheses": [], "confidence": 0.95, "costs": {}, "notes": ""}}"""
+good_answer = """
+```json
+{
+  "objective": {"question": "What goes with pump failures?",
+    "targets": [{"target": "energy_use", "predictors": ["model", "site"], "notes": ""},
+      {"target": {"start": "install_date", "end": "failure_date", "censor_date": "2026-03-31"},
+       "predictors": ["model", "site"], "notes": ""}],
+    "hypotheses": [], "confidence": 0.95, "costs": {}, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"objective.targets.1.target.start" = "install_date"
+"objective.targets.1.target.end" = "failure_date"
+"objective.targets.1.target.censor_date" = "2026-03-31"
+"objective.targets.1.predictors" = ["model", "site"]

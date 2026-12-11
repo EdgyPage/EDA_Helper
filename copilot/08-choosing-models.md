@@ -53,7 +53,7 @@ settings, each with its default and range.
 | P6 | "fill", "blanks", "missing values" | W2, R10 |
 | P7 | interactions, weights, interval coverage | R11 |
 | P8 | a warning or refusal | R12 |
-| P9 | the leaderboard, the search's path, Harrell's C | R13 |
+| P9 | the leaderboard, the search's path, Harrell's C, "is the Cox model any good" | R13 |
 
 ## Rules for models and settings
 
@@ -92,7 +92,7 @@ settings, each with its default and range.
 ## Rules for warnings, refusals and reading
 
 - **R12** A warning or refusal about `suite` or `columns.fills`: file
-  `16-a-model-warning.md`, loaded beside this one.
+  `16-a-model-warning.md` fixes it; load it in a new chat in place of this one.
 - **R13** `table:leaderboard-<Target>` is the Leaderboard. The Report's
   "The search's path" shows `table:search-stages-<Target>` (each stage's options scored
   for two stand-in models, the one kept marked "(frozen)"), the halving's rounds, and
@@ -100,7 +100,8 @@ settings, each with its default and range.
   of many candidates flatters its Validation score; the Confirmation part's is the fair one.
   A time-to-event Target's models rank by Harrell's C, the share of Unit pairs whose event
   order a model gets right: 0.5 is chance, the Kaplan-Meier baseline's by
-  design; an interval reaching 0.5 doesn't show the Predictors order Units.
+  design; an interval reaching 0.5 doesn't show the Predictors order Units. Any other
+  model score: file `18-a-report-s-model-and-data-parts.md`.
 
 ## Always
 
