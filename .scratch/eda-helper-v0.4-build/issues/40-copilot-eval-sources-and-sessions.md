@@ -184,3 +184,5 @@ build none of them.
   citing nothing and no unknown ids. Cited most by failing replies, each by 2 of 12: 00:P7,
   00:P1, 24:R7, 24:R1, 00:P5 (the routing of refusals and of starting a run); then file 10's
   P1, R1, R2, R4 and W2, cited only by failing replies (T1005 answered from 10, not 19).
+- **Confirmed** (the user, 2026-12-11: "Yes, skip re-asks"): a change to the public names or
+  the Run file's shape re-asks no task; the stamp still asks for a full sweep before an export.
