@@ -532,3 +532,9 @@ any item is open.
 - eacb299: clean (merges f4a4f72; no diff beyond it)
 - e2390c3: clean
 - 567fc50: clean
+- 5271bde: clean
+- 7258869: clean
+- c142fa4: clean (merges 7258869; no diff beyond it)
+- b41b992: clean (docs/copilot-eval.md's 181 tasks matches the task files)
+- afac7d1: clean (merges b41b992; no diff beyond it)
+- aa1a16a: clean (the eval doc's table, 02 at 13 and 22 at 3, matches the task files)
