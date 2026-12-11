@@ -209,6 +209,7 @@ the merges into dev both stop paying past five.
 - **Stage 11**: 35 the 0.4 release check.
 - **Stage 12**: 40 the Copilot evaluation's cited sources, change-only rounds and testing
   sessions (added 2026-12-11, the user).
+- **Stage 13**: 41 a resumed explore search keeps its fits (added 2026-12-11, the user).
 
 The critical path: 01 → 02 → 10 → 15 → 20 → 27 → 28 → 30 → 34 → 35, ten stages. Widened on
 2026-12-08 (the user): the chart contract test finds the chart modules itself, so 12, 18 and 20
