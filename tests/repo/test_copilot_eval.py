@@ -448,6 +448,14 @@ def test_a_report_explanation_with_a_number_of_its_own_fails() -> None:
     assert "35" in score.note
 
 
+def test_a_version_ending_a_name_is_not_a_number_of_the_reply_s_own() -> None:
+    task = task_of(REPORT_TASK, "05-reading-a-report.toml", "T0501")
+    reply = task.good_answer + "\n\nSave the change as causal-graph-3, after causal-graph-2."
+    score = copilot_eval.score_reply(task, reply, "C")
+    assert score.passed, score.note
+    assert copilot_eval.numbers_in("-0.01 to 0.03, 10-20") == ["0.01", "0.03", "10", "20"]
+
+
 def test_a_report_explanation_with_banned_wording_fails() -> None:
     task = task_of(REPORT_TASK, "05-reading-a-report.toml", "T0501")
     for wording in ("a significant gap", "the average delivery", "harbour causes delays"):

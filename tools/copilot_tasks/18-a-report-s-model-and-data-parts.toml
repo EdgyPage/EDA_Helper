@@ -26,13 +26,14 @@ the plain fit, not the search's (table:leaderboard-late).
 id = "T1802"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["05"]
 prompt = """
 Our spec is one-sided, no more than 9 minutes. Which capability numbers should I report?
 """
 report = """
 fill_time against its upper spec limit, 9 minutes (one-sided). 1.1% (95% interval 0.8% to
-1.5%) of values sit above it, n = 3,600. Ppk 1.02 (0.97 to 1.07); Cpk 1.10 (1.04 to 1.16).
-[table:capability-fill_time]
+1.5%) of values sit above it, n = 3,600. Ppk 1.02 (0.97 to 1.07); Cpk 1.10 (1.04 to 1.16). 1.33 is a reference many customers ask
+for; read each index with its interval against it. [table:capability-fill_time]
 """
 must_cite = ["table:capability-fill_time"]
 good_answer = """

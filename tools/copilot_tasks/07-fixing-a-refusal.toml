@@ -2,7 +2,7 @@
 # The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
 # Ticket 51 wrote these, the held-out ones before the file was tuned. Each refusal is in the
 # words the Toolbox writes it; the Raw data is synthetic. Ticket 45 wrote T0709 and T0710, a
-# warning in the run's output, which stops nothing (0.2-43 Q4).
+# warning in the run's output, which stops nothing (0.2-43 Q4); T0710 is now file 16's T1603.
 
 [[task]]
 id = "T0701"
@@ -262,37 +262,3 @@ The warning stopped nothing: the run used 0.5 as written. To use 95%:
 "objective.confidence" = 0.95
 "objective.targets.0.target" = "late"
 "inputs.clean_datasets" = ["clean-shipments-2"]
-
-[[task]]
-id = "T0710"
-split = "held_out"
-kind = "run_file_edit"
-prompt = """
-My explore run printed this and carried on. I want only ols and random_forest fitted, and no
-warning next time. What do I change?
-
-Warning: suite.only and suite.add both name "random_forest", and it is fitted once; name it in one of them.
-"""
-start_workflow = "explore"
-start_sections = """{"objective": {"question": "What goes with a returned order?",
-  "targets": [{"target": "returned", "predictors": ["channel", "order_value"], "notes": ""}],
-  "hypotheses": [], "confidence": 0.95, "notes": ""},
-  "inputs": {"clean_datasets": ["clean-orders-4"], "raw_data_sources": [], "batch_folders": [],
-  "derived_sets": [], "causal_graphs": [], "notes": ""},
-  "suite": {"add": ["random_forest"], "only": ["ols", "random_forest"], "settings": {},
-  "leaderboard": 10, "notes": ""}}"""
-good_answer = """
-The warning stopped nothing: random_forest was fitted once. To name it in one place only:
-
-```json
-{
-  "suite": {"add": [], "only": ["ols", "random_forest"], "settings": {}, "leaderboard": 10,
-            "notes": ""}
-}
-```
-"""
-
-[task.expect]
-"suite.add" = []
-"suite.only" = ["ols", "random_forest"]
-"inputs.clean_datasets" = ["clean-orders-4"]

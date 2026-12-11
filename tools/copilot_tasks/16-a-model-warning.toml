@@ -2,6 +2,9 @@
 # The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
 # Ticket 39 of the 0.4 build wrote these, the held-out one before the file was tuned. Each
 # warning is in the words the Toolbox writes it; every column and run name is synthetic.
+# T1603 was file 07's T0710, and T1604 and T1605 file 08's T0805 and T0806, held-out tasks the
+# 0.4 release check moved here: what they ask is this file's alone since ticket 39 split it
+# out.
 
 [[task]]
 id = "T1601"
@@ -49,3 +52,103 @@ The leaderboard listed fewer models than reads well; the least in range is 5. A 
 
 [task.expect]
 "suite.leaderboard" = 5
+
+[[task]]
+id = "T1603"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+My explore run printed this and carried on. I want only ols and random_forest fitted, and no
+warning next time. What do I change?
+
+Warning: suite.only and suite.add both name "random_forest", and it is fitted once; name it in one of them.
+"""
+start_workflow = "explore"
+start_sections = """{"objective": {"question": "What goes with a returned order?",
+  "targets": [{"target": "returned", "predictors": ["channel", "order_value"], "notes": ""}],
+  "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-orders-4"], "raw_data_sources": [], "batch_folders": [],
+  "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "suite": {"add": ["random_forest"], "only": ["ols", "random_forest"], "settings": {},
+  "leaderboard": 10, "notes": ""}}"""
+good_answer = """
+The warning stopped nothing: random_forest was fitted once. To name it in one place only:
+
+```json
+{
+  "suite": {"add": [], "only": ["ols", "random_forest"], "settings": {}, "leaderboard": 10,
+            "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"suite.add" = []
+"suite.only" = ["ols", "random_forest"]
+"inputs.clean_datasets" = ["clean-orders-4"]
+
+[[task]]
+id = "T1604"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+I gave kNN 50 neighbours and the run warned:
+
+suite.settings.knn: "knn" runs only where suite.add or suite.only names it, so its settings change nothing; name it there to fit it, or take its settings out.
+
+Fit kNN with its 50 neighbours, and keep fitting all the models the run fits now.
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "suite": {"add": [], "only": null, "settings": {"knn": {"neighbours": 50}},
+  "leaderboard": 10, "notes": ""}}"""
+good_answer = """
+`suite.add` adds a model to those the run fits by default; `suite.only` would fit only the
+models it names.
+
+```json
+{
+  "suite": {"add": ["knn"], "only": null, "settings": {"knn": {"neighbours": 50}},
+            "leaderboard": 10, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"suite.add" = ["knn"]
+"suite.settings.knn.neighbours" = 50
+
+[[task]]
+id = "T1605"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+My run printed two warnings:
+
+suite.settings.gradient_boosting.iterations: 3,000 is outside 20 to 1,000, the range it runs best in: more trees follow the Training rows more closely and take longer, in step with their number; fewer can stop before the trees find the data's shape. The run uses it as written.
+suite.leaderboard: 80 is outside 5 to 50, where a leaderboard reads well: fewer rows can hide a family of models behind the winner, and more make a long table. The run uses it as written.
+
+Bring both back inside their ranges, each as high as its range goes.
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "suite": {"add": [], "only": null, "settings": {"gradient_boosting": {"iterations": 3000}},
+  "leaderboard": 80, "notes": ""}}"""
+good_answer = """
+```json
+{
+  "suite": {"add": [], "only": null, "settings": {"gradient_boosting": {"iterations": 1000}},
+            "leaderboard": 50, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"suite.settings.gradient_boosting.iterations" = 1000
+"suite.leaderboard" = 50

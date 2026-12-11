@@ -118,32 +118,32 @@ To check by hand, give a folder holding main's tree:
 
 ## Writing tasks
 
-The repo holds 153 tasks, by task file (keep these counts as tasks are added):
+The repo holds 167 tasks, by task file (keep these counts as tasks are added):
 
 | Task file | Tasks |
 |---|---|
-| `00-start-here` | 19 |
-| `01-studies-and-runs` | 7 |
-| `02-writing-a-run-file` | 15 |
+| `00-start-here` | 30 |
+| `01-studies-and-runs` | 6 |
+| `02-writing-a-run-file` | 13 |
 | `03-a-cleaning-script` | 6 |
 | `04-answering-proposals` | 7 |
-| `05-reading-a-report` | 16 |
+| `05-reading-a-report` | 18 |
 | `06-the-causal-graph` | 7 |
-| `07-fixing-a-refusal` | 10 |
-| `08-choosing-models` | 11 |
+| `07-fixing-a-refusal` | 9 |
+| `08-choosing-models` | 9 |
 | `09-graphs-and-notes` | 6 |
-| `10-a-run-s-models-afterwards` | 9 |
-| `11-describe-and-comparing-runs` | 9 |
+| `10-a-run-s-models-afterwards` | 8 |
+| `11-describe-and-comparing-runs` | 10 |
 | `12-an-experiment-run` | 6 |
 | `13-a-forecast-run` | 7 |
-| `14-a-split-and-combinations` | 2 |
+| `14-a-split-and-combinations` | 4 |
 | `15-a-lead` | 2 |
-| `16-a-model-warning` | 2 |
+| `16-a-model-warning` | 5 |
 | `17-what-a-word-means` | 2 |
 | `18-a-report-s-model-and-data-parts` | 2 |
-| `19-a-model-card` | 2 |
+| `19-a-model-card` | 3 |
 | `20-the-guided-search` | 2 |
-| `21-a-clean-dataset-as-a-csv-file` | 2 |
+| `21-a-clean-dataset-as-a-csv-file` | 3 |
 | `22-a-periods-run-file` | 2 |
 
 - Put a task in the task file of the Copilot file it measures; its id is `T`, that file's two

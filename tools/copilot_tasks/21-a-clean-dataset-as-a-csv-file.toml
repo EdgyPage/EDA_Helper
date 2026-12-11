@@ -2,6 +2,8 @@
 # The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
 # Ticket 39 of the 0.4 build wrote these, the held-out one before the file was tuned. Every column
 # and run name is synthetic.
+# T2103 was file 01's T0105, held-out tasks the 0.4 release check moved here: what they ask is
+# this file's alone since ticket 39 split it out.
 
 [[task]]
 id = "T2101"
@@ -36,5 +38,23 @@ good_answer = """
 import eda_helper as eh
 
 eh.to_csv("studies/stock-check/clean-counts-2", "studies/counts.csv")
+```
+"""
+
+[[task]]
+id = "T2103"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+My prepare run wrote the Clean dataset clean-orders-1 in my Study late-orders. A colleague
+wants it as one CSV file: write it out as orders-clean.csv.
+"""
+expect_calls = ["to_csv"]
+expect_strings = ["late-orders/clean-orders-1", "orders-clean.csv"]
+good_answer = """
+```python
+import eda_helper as eh
+
+eh.to_csv("late-orders/clean-orders-1", "orders-clean.csv")
 ```
 """

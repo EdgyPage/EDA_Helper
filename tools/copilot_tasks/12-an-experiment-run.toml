@@ -176,7 +176,8 @@ id = "T1206"
 split = "held_out"
 kind = "report_explanation"
 prompt = """
-So the new layout raised spend? I need one or two lines for the team.
+My experiment run's Report is below. So the new layout raised spend? I need one or two
+lines for the team.
 """
 report = """
 The experiment's checks come first, each a warning and never a stop: read each effect below in

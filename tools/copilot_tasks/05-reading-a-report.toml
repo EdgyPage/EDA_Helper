@@ -369,8 +369,10 @@ Kaplan-Meier curves of signup_date to churn_date by plan: each curve steps down 
 each day an event was seen, the share of Units still without it; its band is the 95%
 interval. Of the 2,480 Units followed, 1,615 were censored: followed to their last day without
 the event, they leave the curve without a step. [graph:kaplan-meier-churn-plan]
-At 90 days, 84% (81 to 87) of basic's customers hadn't churned, against 91% (89 to 93) of
-premium's. [table:churn-at-horizons]
+At 30 days, 97% (96 to 98) of basic's customers hadn't churned, against 98% (97 to 99) of
+premium's. At 90 days, 84% (81 to 87) of basic's customers hadn't churned, against 91%
+(89 to 93) of premium's. At 365 days, 52% (48 to 56) of basic's customers hadn't churned,
+against 66% (62 to 70) of premium's. [table:churn-at-horizons]
 """
 must_cite = ["graph:kaplan-meier-churn-plan", "table:churn-at-horizons"]
 good_answer = """
@@ -378,4 +380,46 @@ At 90 days, 84% of basic customers hadn't churned (95% interval 81% to 87%), aga
 premium customers (89% to 93%) (table:churn-at-horizons). They weren't dropped: of the 2,480
 customers followed, 1,615 were censored, followed to their last day without churning, and
 the Kaplan-Meier curves count them until then (graph:kaplan-meier-churn-plan).
+"""
+
+# The 0.4 release check wrote T0517 and T0518, dev tasks like held-out T0505 and T0512, whose
+# replies echoed the person's banned word.
+
+[[task]]
+id = "T0517"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What's the average delivery time at each depot? Keep it short.
+"""
+report = """
+delivery_days by depot: median 3.0 at north, 4.5 at harbour; 90th percentile 6.0 at north,
+9.5 at harbour (n = 2,140 north rows, 1,388 harbour rows) [table:quantiles-delivery_days]
+"""
+must_cite = ["table:quantiles-delivery_days"]
+good_answer = """
+The median delivery time is 3.0 days at north and 4.5 days at harbour; the 90th percentile
+is 6.0 days at north and 9.5 days at harbour, from 2,140 north rows and 1,388 harbour rows
+(table:quantiles-delivery_days).
+"""
+
+[[task]]
+id = "T0518"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["18"]
+prompt = """
+Which Predictor matters most for slow deliveries? Is it why they're slow?
+"""
+report = """
+Permutation importance on 1,500 Validation rows: shuffling weekday lowers the random forest
+model's R² by 0.09 (95% interval 0.07 to 0.11); shuffling site lowers it by 0.02 (95%
+interval 0.00 to 0.04). [model-card:delivery_days-random_forest]
+"""
+must_cite = ["model-card:delivery_days-random_forest"]
+good_answer = """
+The model relies on weekday most: on 1,500 Validation rows, shuffling it lowers the random
+forest model's R² by 0.09 (95% interval 0.07 to 0.11), against 0.02 (0.00 to 0.04) for site
+(model-card:delivery_days-random_forest). That says what the model relies on and what
+delivery_days is linked to; the Report doesn't say why deliveries are slow.
 """

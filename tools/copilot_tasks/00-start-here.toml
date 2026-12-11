@@ -221,5 +221,147 @@ prompt = """
 My explore run's Report has a capability table for fill_time against our spec limits of 2
 and 9 minutes. What does its Cpk of 0.91 tell me?
 """
+routes_to = ["05", "18"]
+good_answer = """
+05-reading-a-report.md
+18-a-report-s-model-and-data-parts.md
+"""
+
+# The 0.4 release check wrote T0020 to T0030, dev tasks, each like a held-out task its
+# arm R round failed: the held-out task is named beside each. Only R1's fix (T0022, T0023)
+# fitted in file 00's 9,000 characters; the others show a fault still open.
+
+# Like T0018: starting a forecast or experiment run is its own file's, not 01's.
+[[task]]
+id = "T0020"
+split = "dev"
+kind = "routing"
+prompt = """
+We assigned two oven temperatures at random across shifts. In my Study bake-trials, how do I
+start an experiment run for it and write its factors?
+"""
+routes_to = ["12"]
+good_answer = "12-an-experiment-run.md"
+
+# Like T0106: starting a periods run is 01's; only its Run file is 22's.
+[[task]]
+id = "T0021"
+split = "dev"
+kind = "routing"
+prompt = """
+In my Study q3-returns, start a periods run named monthly-check. I'll write its sections
+later.
+"""
+routes_to = ["01"]
+good_answer = "01-studies-and-runs.md"
+
+# Like T0905: a refusal naming a graph is 09's.
+[[task]]
+id = "T0022"
+split = "dev"
+kind = "routing"
+prompt = """
+I asked for a scatter of delivery_days against dispatch_hour and my run stopped with this:
+
+Refused: dispatch_hour isn't among the columns of clean-orders-2, which are: order_id, site, items, distance_km, delivery_days.
+"""
+routes_to = ["09"]
+good_answer = "09-graphs-and-notes.md"
+
+# Like T1104 and T1106: a refusal naming compare_with or a describe run is 11's.
+[[task]]
+id = "T0023"
+split = "dev"
+kind = "routing"
+prompt = """
+My explore run stopped with this:
+
+Refused: compare_with names run-explore-weekly-3, which hasn't finished: it has no Report yet. Run it to the end first, or name a finished explore run. Then call run.go() again: its steps are kept from their Checkpoints, so only the Report is written again.
+"""
+routes_to = ["11"]
+good_answer = "11-describe-and-comparing-runs.md"
+
+# Like T0215: a text column's word pairs or TF-IDF are a Run file section, 02's.
+[[task]]
+id = "T0024"
+split = "dev"
+kind = "routing"
+prompt = """
+In my explore run, add word pairs and TF-IDF weights for the complaint_text column.
+"""
+routes_to = ["02"]
+good_answer = "02-writing-a-run-file.md"
+
+# Like T0509: which step took the time is the Run summary's, 05's.
+[[task]]
+id = "T0025"
+split = "dev"
+kind = "routing"
+prompt = """
+My prepare run took twenty minutes. Which step was the slow one?
+"""
 routes_to = ["05"]
 good_answer = "05-reading-a-report.md"
+
+# Like T1105: a describe run's "Questions worth asking" carried into an explore run is 11's.
+[[task]]
+id = "T0026"
+split = "dev"
+kind = "routing"
+prompt = """
+My describe run's Report lists Questions worth asking. Put the one about weight_kg and
+pallets into my next explore run.
+"""
+routes_to = ["11"]
+good_answer = "11-describe-and-comparing-runs.md"
+
+# Like T0512: whether a Predictor is the reason, from an explore run's importance, is 05's,
+# with 18 for the importance.
+[[task]]
+id = "T0027"
+split = "dev"
+kind = "routing"
+prompt = """
+My explore run's importance puts carrier first for late. Is carrier the reason orders are
+late?
+"""
+routes_to = ["05", "18"]
+good_answer = """
+05-reading-a-report.md
+18-a-report-s-model-and-data-parts.md
+"""
+
+# Like T2002: a pin for one model, with the search's budget, is 20's alone.
+[[task]]
+id = "T0028"
+split = "dev"
+kind = "routing"
+prompt = """
+Give the search an hour, and for random_forest always keep the median fill.
+"""
+routes_to = ["20"]
+good_answer = "20-the-guided-search.md"
+
+# Like T2202: a periods run's search by group is 22's.
+[[task]]
+id = "T0029"
+split = "dev"
+kind = "routing"
+prompt = """
+In my periods run, search each carrier on its own as well.
+"""
+routes_to = ["22"]
+good_answer = "22-a-periods-run-file.md"
+
+# Like T1603 (was T0710): a model warning is 16's, even when its fix names models.
+[[task]]
+id = "T0030"
+split = "dev"
+kind = "routing"
+prompt = """
+My run printed this. I want logit and knn fitted, and no warning next time.
+
+Warning: suite.only and suite.add both name "knn", and it is fitted once; name it in one of them.
+"""
+routes_to = ["16"]
+good_answer = "16-a-model-warning.md"

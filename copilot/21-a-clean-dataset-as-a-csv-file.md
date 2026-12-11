@@ -33,7 +33,9 @@ for a colleague. Load this file in a new chat; for a Study or a run, load
 - **R1** The person's own notebook sits in the folder that holds `eda_helper/`, with each
   Study beside it. Its first cell starts `import eda_helper as eh`, before numpy or pandas.
 - **R2** `clean_folder` is the Clean dataset's folder in the Study, as `run.go()` printed its
-  name after `Wrote the Clean dataset`; `csv_path` is a file that doesn't exist yet.
+  name after `Wrote the Clean dataset`; `csv_path` is a file that doesn't exist yet,
+  written exactly as the person named it: with no folder named, it sits beside the
+  notebook (W1).
 - **R3** Write each path from the notebook's folder, with forward slashes:
   `"q3-review/clean-shipments-2"`, or `"studies/q3-review/clean-shipments-2"` for a Study in
   a subfolder.

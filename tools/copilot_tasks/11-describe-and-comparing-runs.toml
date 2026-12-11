@@ -335,3 +335,29 @@ own rows.
 
 Two runs that read the same Clean dataset with the same Split get a paired difference.
 """
+
+# The 0.4 release check wrote T1110, a dev task like held-out T1109, whose reply echoed the
+# person's "no paired difference", wording the Toolbox bans.
+
+[[task]]
+id = "T1110"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+There's no paired difference in my "Compared with" section. What happened? Cite the Report.
+"""
+report = """
+Compared with run-explore-weekly-2. Model scores for delivery_days side by side
+[table:model-scores-delivery_days]: here ols (full) has R² 0.42; in run-explore-weekly-2,
+0.39. The runs can't be compared row by row: their Split settings differ, so their
+Validation rows aren't the same rows. Their scores are set side by side above.
+"""
+must_cite = ["table:model-scores-delivery_days"]
+good_answer = """
+The runs can't be compared row by row: their Split settings differ, so their Validation rows
+aren't the same rows, and the paired difference isn't given (table:model-scores-delivery_days).
+Their scores sit side by side only: R² 0.42 here and 0.39 in run-explore-weekly-2.
+
+Two runs that read the same Clean dataset with the same Split settings get a paired
+difference.
+"""
