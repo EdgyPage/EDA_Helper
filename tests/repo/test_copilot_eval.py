@@ -11,6 +11,7 @@ its own repo root in a temporary folder.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -644,12 +645,7 @@ def asked_ids(root: Path, arm: str, split: str, fresh: bool) -> list[str]:
 def scored_round(root: Path, name: str, split: str) -> None:
     """Run a round of arm C on `split`, each task answered with its good answer."""
     copilot_eval.write_batch(root, "C", split, None, "haiku", False, name)
-    tasks = copilot_eval.tasks_in(root / "tools" / "copilot_tasks")
-    replies = {task.id: task.good_answer for task in tasks}
-    for proxy in (root / ".eval-local" / "copilot" / "runs" / name).iterdir():
-        if proxy.is_dir():
-            (proxy / "answers.md").write_text(answers_text(replies), encoding="utf-8")
-    copilot_eval.collect_round(root, name)
+    answered(root, name)
     copilot_eval.score_round(root, name)
 
 
@@ -674,6 +670,65 @@ def test_a_round_scores_the_tasks_it_did_not_ask_from_the_memo(tmp_path: Path) -
     assert lines == []
     report = copilot_eval.score_round(root, "r2")
     assert "2 of 2 pass (2 from the memo)" in report
+
+
+def answered(root: Path, name: str) -> None:
+    """Answer and collect the round `name`, each reply its task's good answer."""
+    tasks = copilot_eval.tasks_in(root / "tools" / "copilot_tasks")
+    replies = {task.id: task.good_answer for task in tasks}
+    for proxy in (root / ".eval-local" / "copilot" / "runs" / name).iterdir():
+        if proxy.is_dir():
+            (proxy / "answers.md").write_text(answers_text(replies), encoding="utf-8")
+    copilot_eval.collect_round(root, name)
+
+
+def test_a_reply_scored_after_an_edit_is_kept_for_the_text_it_was_asked_on(
+        tmp_path: Path) -> None:
+    root = write_root(tmp_path)
+    old_text = COPILOT_FILES["02-writing-a-run-file.md"]
+    copilot_eval.write_batch(root, "C", "all", None, "haiku", False, "r1")
+    answered(root, "r1")
+    (root / "copilot" / "02-writing-a-run-file.md").write_text("# Changed\n", encoding="utf-8")
+    report = copilot_eval.score_round(root, "r1")
+    assert "2 of 2 pass" in report
+    # The memo serves no reply for the new text, so the plan asks both tasks again.
+    assert asked_ids(root, "C", "all", False) == ["T0201", "T0202"]
+    # The replies are kept for the text the message gave, and the memo serves them once the
+    # file reads as it did then.
+    (root / "copilot" / "02-writing-a-run-file.md").write_text(old_text, encoding="utf-8")
+    assert asked_ids(root, "C", "all", False) == []
+    rows = source_rows(root)
+    loaded = copilot_eval.loaded_text(root, ["02-writing-a-run-file.md"])
+    assert {row["loaded_hash"] for row in rows} == {copilot_eval.text_hash(loaded)}
+
+
+def test_a_round_batched_before_an_edit_does_not_stand_as_a_sweep_after_it(
+        tmp_path: Path) -> None:
+    dev, _ = roots(tmp_path)
+    for arm, name in (("C", "c1"), ("R", "r1")):
+        copilot_eval.write_batch(dev, arm, "held_out", None, "haiku", False, name)
+        answered(dev, name)
+    (dev / "copilot" / "02-writing-a-run-file.md").write_text("# Changed\n", encoding="utf-8")
+    for name in ("c1", "r1"):
+        copilot_eval.score_round(dev, name)
+    assert copilot_eval.full_sweep(dev) == {"C": None, "R": None}
+
+
+def test_an_old_round_with_no_memo_keys_scores_but_keeps_nothing(tmp_path: Path) -> None:
+    root = write_root(tmp_path)
+    copilot_eval.write_batch(root, "C", "all", None, "haiku", False, "r1")
+    answered(root, "r1")
+    record_path = root / ".eval-local" / "copilot" / "runs" / "r1" / "round.json"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record_path.write_text(json.dumps({name: value for name, value in record.items()
+                                       if name not in ("keys", "stamp")}), encoding="utf-8")
+    report = copilot_eval.score_round(root, "r1")
+    assert "2 of 2 pass" in report
+    assert "keeps none of its 2 new replies" in report
+    assert not (root / ".eval-local" / "copilot" / "memo").exists()
+    assert not (root / ".eval-local" / "copilot" / "sources.csv").exists()
+    assert asked_ids(root, "C", "all", False) == ["T0201", "T0202"]
+    assert copilot_eval.held_out_result(root, "C") is None
 
 
 def test_the_ledger_keeps_each_proxy_s_tokens_and_seconds(tmp_path: Path) -> None:

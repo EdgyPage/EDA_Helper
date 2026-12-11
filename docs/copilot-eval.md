@@ -30,7 +30,9 @@ file.
 - **Round**: one arm, one split (`dev`, `held_out` or `all`), all files or one (`--file 02`),
   one model, under a name you choose, such as `2026-12-04-c02`.
 - **Memo**: every reply scored, kept by its task, its request's text, the arm, the model and
-  the text loaded before it. A round asks only what the memo has no reply for now.
+  the text loaded before it. A round asks only what the memo has no reply for now. A reply
+  is kept under the text its message gave, as the batch recorded it, so a round scored after
+  an edit is kept for the text before it, and the edited text is asked again.
 - **Ledger**: each proxy's tokens and seconds, from which `plan` estimates a round's cost.
 - **Source**: an id a reply's `Used:` line cites, with its Copilot file's number: `05:R14` is
   Rule R14 of file 05. A bare id (`R1`) is read as the first file loaded, the task's own in
@@ -84,8 +86,9 @@ file.
    loaded file defines, and the tasks citing no source; then `N of M pass (K from the
    memo)`, and last the ids the failing replies cite most. It keeps each new reply in the
    memo, its cited ids in `sources.csv`, and a row in `results.csv`. A task with no reply
-   and none in the memo fails as "no reply". Score a round before you edit the files
-   it measured. Done when the report is printed; go to step 6. Then, for each `fail:` line:
+   and none in the memo fails as "no reply". A round batched before rounds recorded their
+   messages' text is scored and printed, but keeps no reply and stands as no sweep. Score a
+   round before you edit the files it measured. Done when the report is printed; go to step 6. Then, for each `fail:` line:
    - If the task is a dev task, tune its Copilot file, then start again at step 1.
    - If the task is a held-out task, leave the file as the round found it for that task:
      tune only against dev tasks, and add a dev task like it if none shows the fault.
