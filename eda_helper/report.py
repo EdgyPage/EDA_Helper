@@ -55,10 +55,10 @@ sections from these parts and hands them to `report_page`, which writes the whol
 **Analyst notes**, the person's own words from the run's `notes.md` (`notes.py`), which the
 runner hands the page under `NOTES_SECTION`: each shows under its section, or under the
 requested graph whose id its heading names, styled and labelled as the person's, never a claim
-or a Citation; a note under an id that is not on the page is left out. Opened at `#notes`, the
-page shows in each section a "Your note" slot naming the section's id, by a CSS `:target` rule
-with no script; plain, it hides them. `section_ids_of` reads a page's section ids back, for the
-runner to give `notes.md` a heading for each.
+or a Citation; a note under an id that is not on the page is left out. Each section, and each
+requested graph, with no note shows a muted placeholder where its note would go, naming its id
+and `notes.md`; printing leaves the placeholders out, not the notes. `section_ids_of` reads a
+page's section ids back, for the runner to give `notes.md` a heading for each.
 
 Every text from the person's data or Run file is escaped (`page.escaped_text`). The page lists
 its data names and Predictors in a JSON block, `report-names`, for the honesty checks a test
@@ -74,6 +74,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from itertools import chain
+from typing import Literal
 
 import pandas as pd
 
@@ -153,7 +154,7 @@ MODEL_CURVE_SECTION = "load_model_curve"
 # The runner supplies each shared Target's paired difference, where `compare_with` names an
 # earlier run (`comparing.PairedLoader`).
 PAIRED_SECTION = "load_paired_targets"
-# The id the page is opened at to show each section's "Your note" slot: report.html#notes.
+# The id of the element holding every section, for a link to the notes: report.html#notes.
 NOTES_ANCHOR = "notes"
 # What a note shows under, so no reader takes it for the run's own finding.
 NOTE_LABEL = f"The analyst's note, from {NOTES_FILE}: their words, not a result of this run"
@@ -186,8 +187,8 @@ CITED = re.compile(r'data-artifact="([^"]+)"')
 NOT_IN_AN_ANCHOR = re.compile(r"[^A-Za-z0-9-]")
 
 # The Report's own CSS, after the page module's: claims and their badges, Proposals, notices,
-# the Test ledger, the Methods appendix, and the Analyst notes with their slots, which show
-# only at report.html#notes.
+# the Test ledger, the Methods appendix, and the Analyst notes with their placeholders, which
+# show on screen and never in print.
 REPORT_CSS = """\
 .claim{margin:10px 0;padding:8px 12px;background:var(--surface);\
 border:1px solid var(--rule-faint);border-radius:8px}
@@ -214,9 +215,10 @@ ol.lineage{margin:6px 0;padding-left:22px}
 .analyst-note p{margin:4px 0}
 .note-label{font-size:12px;font-weight:600;color:var(--text-muted)}
 .note-text{white-space:pre-wrap;font-style:italic}
-.note-slot{display:none}
-#notes:target .note-slot{display:block;margin:10px 0;padding:6px 12px;font-size:13px;\
-border:1px dashed var(--rule-faint);border-radius:6px}"""
+.note-slot{margin:10px 0;padding:6px 12px;font-size:13px;color:var(--text-muted);\
+border-left:4px dashed var(--rule-faint)}
+.note-slot p{margin:4px 0}
+@media print{.note-slot{display:none}}"""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -918,10 +920,9 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
         linked = linked.replace(REQUESTED_PLACEHOLDER, "".join(requested.guide_links))
     body_sections.append((*METHODS, _methods_html(linked, links)))
     notes = _notes_of(inputs)
-    body_sections = [(anchor, heading, f"{body}{_note_html(notes.get(anchor))}"
-                                       f"{_note_slot_html(anchor)}")
+    body_sections = [(anchor, heading, f"{body}{_note_html(anchor, notes.get(anchor))}")
                      for anchor, heading, body in body_sections]
-    # The one element report.html#notes targets, holding every slot its :target rule shows.
+    # The one element report.html#notes links to, holding every section and its note.
     article = f'<div id="{NOTES_ANCHOR}">{page.article(body_sections)}</div>'
     cited_ids = dict.fromkeys(CITED.findall(article))
     cited = [links.artifacts[artifact_id] for artifact_id in cited_ids
@@ -1011,7 +1012,7 @@ def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs
         if request.table:
             names.append(request.table)
         names += columns_of(request)
-        note = _note_html(notes.get(request.artifact_id))
+        note = _note_html(request.artifact_id, notes.get(request.artifact_id), noun="graph")
         entry = guide_entry_of(request)
         guide = ""
         if entry in links.guide_titles:
@@ -1177,23 +1178,23 @@ def _notes_of(inputs: StepInputs) -> dict[str, str]:
     return inputs.run_file.get(NOTES_SECTION, {})
 
 
-def _note_html(note: str | None) -> str:
-    """An Analyst note as the page shows it: labelled as the person's, their text escaped and
-    kept as they wrote it, line breaks included; never a claim and citing nothing. Nothing for
-    no note."""
+def _note_html(note_id: str, note: str | None, *,
+               noun: Literal["section", "graph"] = "section") -> str:
+    """The Analyst note under the id `note_id`, a section's or, `noun` "graph", a requested
+    graph's, as the page shows it: labelled as the person's, their text escaped and kept as
+    they wrote it, line breaks included; never a claim and citing nothing. For no note, a
+    muted placeholder in the note's place, saying where in notes.md one goes, which printing
+    leaves out."""
     if note is None:
-        return ""
+        heading = f"<code>{page.escaped_text(f'{NOTE_HEADING}{note_id}')}</code>"
+        where = (f"on the lines under {heading}" if noun == "section" else
+                 f"under a heading {heading} that you add")
+        whole = "this whole section" if noun == "section" else "this graph"
+        return (f'<div class="note-slot"><p class="note-label">Analyst note placeholder, for '
+                f"{whole}</p><p>Your note on {whole} goes here: write it in {NOTES_FILE}, in "
+                f"this run's folder, {where}. The next run.go() shows it here.</p></div>")
     return (f'<div class="analyst-note"><p class="note-label">{page.escaped_text(NOTE_LABEL)}'
             f'</p><p class="note-text">{page.escaped_text(note)}</p></div>')
-
-
-def _note_slot_html(section_id: str) -> str:
-    """The "Your note" slot of the section `section_id`, which shows only at
-    report.html#notes: where in notes.md a note on the section goes."""
-    heading = page.escaped_text(f"{NOTE_HEADING}{section_id}")
-    return (f'<p class="note-slot">Your note on this section: write it in {NOTES_FILE}, in '
-            f"this run's folder, on the lines under <code>{heading}</code>. The next "
-            "run.go() shows it here.</p>")
 
 
 def section_ids_of(text: str) -> list[str]:
