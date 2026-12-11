@@ -2,9 +2,8 @@
 
 **Follow the steps below in order, as written, and add nothing to them.**
 
-Objective: write the Run file sections that set up a describe run, carry its "Questions worth
-asking" into an explore run, or compare a run with an earlier one, and read their Reports.
-Load this file alone, in a new chat.
+Objective: write the Run file sections that set up a describe run, or compare a run with an
+earlier one, and read their Reports. Load this file alone, in a new chat.
 
 ## Terms
 
@@ -23,7 +22,8 @@ Load this file alone, in a new chat.
 - **Declared hypothesis**: a claim about a Target written before the run sees its results.
 - **Questions worth asking**: the describe Report's last section: strong pairs as declared
   hypotheses and overlapping clusters as suggested Targets, each a JSON block with a
-  `targets` list and maybe a `hypotheses` list.
+  `targets` list and maybe a `hypotheses` list. `23-questions-worth-asking.md` carries them
+  into an explore run.
 - **Split**: how a run cuts its rows into Training, Validation (where models are compared)
   and Confirmation parts.
 - **Report**: `report.html` in the run's folder, the page the run writes.
@@ -34,7 +34,7 @@ Load this file alone, in a new chat.
 |---|---|---|---|
 | P1 | "what is in my data", "no Target yet", "a describe run" | `objective`, `inputs` | W1, R1 to R3 |
 | P2 | a refusal starting "A describe run describes one Clean dataset" | `inputs` | R2 |
-| P3 | a "Question 1:" block, "ask this question" | `objective`, maybe `inputs` | W2, R4 to R8 |
+| P3 | a "Question 1:" block, "ask this question" | none: load `23-questions-worth-asking.md` in a new chat | none |
 | P4 | "compare with", "how it differs from" an earlier run | `compare_with` | W3, R9 |
 | P5 | a refusal starting "compare_with names" | `compare_with` | R10 to R13 |
 | P6 | describe's partial correlations, unusual rows or drift | none: sentences | R14 |
@@ -48,17 +48,6 @@ Load this file alone, in a new chat.
   `["clean-orders-3"]`. For two, keep the one the person names first, and tell them to start
   a second describe run, `study.new_run("describe", "<name>")`, for the other.
 - **R3** Every input is a list, even of one; every other input stays `[]` and `inputs.notes` `""`.
-
-## Rules for "Questions worth asking"
-
-- **R4** A question is asked in an explore run, never in the describe run that suggested it.
-- **R5** Copy each item of a block's `targets` into `objective.targets`, and each item of its
-  `hypotheses` into `objective.hypotheses`, every key and every character as the block has it,
-  `notes` included. A block with no `hypotheses` adds none.
-- **R6** For several blocks, copy all their items into those two lists, in blocks' order.
-- **R7** Write `objective.question` in the person's words.
-- **R8** Write in `inputs.clean_datasets` the Clean dataset the person names, even one the
-  describe run didn't read.
 
 ## Rules for comparing runs
 
@@ -87,7 +76,9 @@ Load this file alone, in a new chat.
   slightly flattering.
 - **R16** Otherwise the Report says "The runs can't be compared row by row": they read
   different Clean datasets, or their Split settings differ, so their scores sit side by
-  side only.
+  side only. Asked why there is no paired differ-ence (split by a hyphen here), say "the
+  paired difference isn't given" and give the Report's reason; never repeat the person's
+  words.
 
 ## Always
 
@@ -109,31 +100,6 @@ Person: "no Target yet; what is in clean-orders-3?"
   "objective": {"question": "What is in the orders, and which columns go together?",
                 "targets": [], "hypotheses": [], "confidence": 0.95, "notes": ""},
   "inputs": {"clean_datasets": ["clean-orders-3"], "raw_data_sources": [],
-             "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}
-}
-```
-
-### W2: two questions in one explore run
-
-Person pastes Question 1, a pair with a hypothesis, and Question 2, a cluster with only
-`targets`, for clean-orders-4.
-
-```json
-{
-  "objective": {
-    "question": "What goes with delivery time and with weight on new orders?",
-    "targets": [
-      {"target": "delivery_days", "predictors": ["distance_km"],
-       "notes": "Suggested by run-describe-look-1: Spearman rho 0.41 on Training, 0.39 on Confirmation."},
-      {"target": "weight_kg", "predictors": ["volume_l", "pallets"],
-       "notes": "Suggested by run-describe-look-1: a collinear cluster."}
-    ],
-    "hypotheses": [{"target": "delivery_days", "predictors": ["distance_km"],
-                    "claim": "delivery_days and distance_km are associated.",
-                    "direction": "two-sided", "notes": ""}],
-    "confidence": 0.95, "notes": ""
-  },
-  "inputs": {"clean_datasets": ["clean-orders-4"], "raw_data_sources": [],
              "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}
 }
 ```
@@ -169,6 +135,5 @@ Person: "this is run-explore-by-depot-2; show how it differs from run-explore-by
 
 - **C1** A describe run's `objective.targets` and `objective.hypotheses` are `[]`, and its
   `inputs.clean_datasets` names one Clean dataset.
-- **C2** Each copied Target and hypothesis matches its block's item, key for key.
 - **C3** `compare_with` is a run folder's name of the same Workflow, or `null`.
 - **C4** A Run file reply holds one ```json block, its last fenced block.

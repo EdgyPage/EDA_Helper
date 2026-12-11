@@ -21,8 +21,9 @@ file.
 - **Kind**: how a task's reply is scored: `run_file_edit`, `cleaning_script`,
   `notebook_code`, `report_explanation` or `routing` (which Copilot files to load).
 - **Arm**: what is loaded into the chat before the request. **C**: the task's own Copilot
-  file, and the files it is loaded with. **R**: file 00 alone, and the request asks which
-  files to load. **A0**: nothing, a baseline; A0 asks no routing task.
+  file, and the files it is loaded with. **R**: files 00 and 24 (the start file and the
+  Rules it loads beside it), and the request asks which files to load. **A0**: nothing, a
+  baseline; A0 asks no routing task.
 - **Proxy**: a `copilot-proxy` agent (`.claude/agents/copilot-proxy.md`, on Haiku), standing
   in for Copilot. It reads one message file and writes one answers file, and reads nothing
   else.
@@ -118,7 +119,7 @@ To check by hand, give a folder holding main's tree:
 
 ## Writing tasks
 
-The repo holds 167 tasks, by task file (keep these counts as tasks are added):
+The repo holds 169 tasks, by task file (keep these counts as tasks are added):
 
 | Task file | Tasks |
 |---|---|
@@ -133,7 +134,7 @@ The repo holds 167 tasks, by task file (keep these counts as tasks are added):
 | `08-choosing-models` | 9 |
 | `09-graphs-and-notes` | 6 |
 | `10-a-run-s-models-afterwards` | 8 |
-| `11-describe-and-comparing-runs` | 10 |
+| `11-describe-and-comparing-runs` | 8 |
 | `12-an-experiment-run` | 6 |
 | `13-a-forecast-run` | 7 |
 | `14-a-split-and-combinations` | 4 |
@@ -145,6 +146,8 @@ The repo holds 167 tasks, by task file (keep these counts as tasks are added):
 | `20-the-guided-search` | 2 |
 | `21-a-clean-dataset-as-a-csv-file` | 3 |
 | `22-a-periods-run-file` | 2 |
+| `23-questions-worth-asking` | 2 |
+| `24-when-two-index-lines-fit` | 2 |
 
 - Put a task in the task file of the Copilot file it measures; its id is `T`, that file's two
   digits and two of its own (`T0203`).

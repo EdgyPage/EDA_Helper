@@ -1,0 +1,142 @@
+# The Copilot evaluation's tasks for copilot/23-questions-worth-asking.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# File 23 took "Questions worth asking" from file 11 when 11 split, and these two tasks with
+# it: T2301 was T1102 (dev) and T2302 was T1105 (held-out), unchanged but for their ids. Each
+# block of "Questions worth asking" is in the words the Toolbox writes it; every column and
+# run name is synthetic.
+
+[[task]]
+id = "T2301"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+My describe run's Report, under "Questions worth asking", has this block. Set up this new
+explore run on clean-orders-4 to ask it.
+
+Question 1: is distance_km associated with delivery_days on new rows?
+{
+ "targets": [
+  {
+   "target": "delivery_days",
+   "predictors": [
+    "distance_km"
+   ],
+   "notes": "Suggested by the describe run run-describe-first-look-1: Spearman rho 0.41 on its Training rows and 0.39 on its Confirmation rows."
+  }
+ ],
+ "hypotheses": [
+  {
+   "target": "delivery_days",
+   "predictors": [
+    "distance_km"
+   ],
+   "claim": "delivery_days and distance_km are associated.",
+   "direction": "two-sided",
+   "notes": ""
+  }
+ ]
+}
+"""
+good_answer = """
+```json
+{
+  "objective": {
+    "question": "Do longer distances go with longer deliveries on new orders?",
+    "targets": [{"target": "delivery_days", "predictors": ["distance_km"],
+                 "notes": "Suggested by the describe run run-describe-first-look-1: Spearman rho 0.41 on its Training rows and 0.39 on its Confirmation rows."}],
+    "hypotheses": [{"target": "delivery_days", "predictors": ["distance_km"],
+                    "claim": "delivery_days and distance_km are associated.",
+                    "direction": "two-sided", "notes": ""}],
+    "confidence": 0.95, "notes": ""
+  },
+  "inputs": {"clean_datasets": ["clean-orders-4"], "raw_data_sources": [],
+             "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"workflow" = "explore"
+"inputs.clean_datasets" = ["clean-orders-4"]
+"objective.targets.0.target" = "delivery_days"
+"objective.targets.0.predictors" = ["distance_km"]
+"objective.hypotheses.0.target" = "delivery_days"
+"objective.hypotheses.0.predictors" = ["distance_km"]
+"objective.hypotheses.0.claim" = "delivery_days and distance_km are associated."
+"objective.hypotheses.0.direction" = "two-sided"
+
+[[task]]
+id = "T2302"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+Ask both of these from my describe run's "Questions worth asking" in this explore run.
+
+Question 1: is distance_km associated with delivery_days on new rows?
+{
+ "targets": [
+  {
+   "target": "delivery_days",
+   "predictors": [
+    "distance_km"
+   ],
+   "notes": "Suggested by the describe run run-describe-first-look-1: Spearman rho 0.41 on its Training rows and 0.39 on its Confirmation rows."
+  }
+ ],
+ "hypotheses": [
+  {
+   "target": "delivery_days",
+   "predictors": [
+    "distance_km"
+   ],
+   "claim": "delivery_days and distance_km are associated.",
+   "direction": "two-sided",
+   "notes": ""
+  }
+ ]
+}
+
+Question 2: how far do volume_l and pallets go with weight_kg?
+{
+ "targets": [
+  {
+   "target": "weight_kg",
+   "predictors": [
+    "volume_l",
+    "pallets"
+   ],
+   "notes": "Suggested by the describe run run-describe-first-look-1: these columns overlap, a collinear cluster."
+  }
+ ]
+}
+"""
+start_sections = """{"inputs": {"clean_datasets": ["clean-orders-4"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+```json
+{
+  "objective": {
+    "question": "What goes with delivery time and with shipment weight on new orders?",
+    "targets": [
+      {"target": "delivery_days", "predictors": ["distance_km"],
+       "notes": "Suggested by the describe run run-describe-first-look-1: Spearman rho 0.41 on its Training rows and 0.39 on its Confirmation rows."},
+      {"target": "weight_kg", "predictors": ["volume_l", "pallets"],
+       "notes": "Suggested by the describe run run-describe-first-look-1: these columns overlap, a collinear cluster."}
+    ],
+    "hypotheses": [{"target": "delivery_days", "predictors": ["distance_km"],
+                    "claim": "delivery_days and distance_km are associated.",
+                    "direction": "two-sided", "notes": ""}],
+    "confidence": 0.95, "notes": ""
+  }
+}
+```
+"""
+
+[task.expect]
+"inputs.clean_datasets" = ["clean-orders-4"]
+"objective.targets.0.target" = "delivery_days"
+"objective.targets.0.predictors" = ["distance_km"]
+"objective.targets.1.target" = "weight_kg"
+"objective.targets.1.predictors" = ["volume_l", "pallets"]
+"objective.hypotheses.0.target" = "delivery_days"
+"objective.hypotheses.0.claim" = "delivery_days and distance_km are associated."

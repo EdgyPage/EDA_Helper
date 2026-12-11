@@ -1,12 +1,13 @@
 # Copilot files for EDA Helper 0.1.0: start here
 
 **Follow the steps in order, as written, and add nothing to them.** Find your words in the
-Index, load the file it names in a new chat, and send your request. Copilot, asked which files
-to load, follows the Output section below.
+Index, load the file it names in a new chat, and send your request. When two Index lines
+fit, the Rules in `24-when-two-index-lines-fit.md` choose. To ask Copilot which files to
+load, load this file and file 24 together; Copilot then follows the Output section below.
 
 ## Terms
 
-- **Copilot file**: one of the twenty-three files here; each teaches one task. Every word these
+- **Copilot file**: one of the twenty-five files here; each teaches one task. Every word these
   files use, such as Study, Proposal, Guided search or Model card, is defined in
   `17-what-a-word-means.md`.
 - **Workflow**: an ordered list of steps to one goal: prepare, explore, effects, periods,
@@ -42,19 +43,23 @@ to load, follows the Output section below.
 - `20-the-guided-search.md`: the Guided search, its budget and pins.
 - `21-a-clean-dataset-as-a-csv-file.md`: a Clean dataset as a CSV file.
 - `22-a-periods-run-file.md`: a periods run's Run file.
+- `23-questions-worth-asking.md`: a describe run's "Questions worth asking" in an explore
+  run.
+- `24-when-two-index-lines-fit.md`: the Rules choosing between two Index lines, loaded with
+  this file; never a request's own file.
 
 ## Index: when you would type X, load Y
 
 | ID | You would type | Load |
 |---|---|---|
 | P1 | "make a Study", "start a run", "open my run", "apply my edit", "run.edit.json", "the example Study", "the Statistics guide", "on another computer", "the take-away Dashboard" | 01 |
-| P2 | "make X the Target", "offer the Predictors", "my hypothesis", "a Grouping column", "what a wrong call costs", `effects.what_if`, a time-to-event Target, a Run file section such as `objective` | 02 |
+| P2 | "make X the Target", "offer the Predictors", "my hypothesis", "a Grouping column", TF-IDF or word pairs, "what a wrong call costs", `effects.what_if`, a time-to-event Target, a Run file section such as `objective` | 02 |
 | P3 | "clean my Raw data", "leave out test rows", "-999 means unknown", "strip the $", "one column holds two values", "before the types are read" | 03 |
 | P4 | a Proposal's id, such as `type:order_date`, "accept", "reject", "change the type", "accept_all", "the Run plan", "waits for your Decision" | 04 |
-| P5 | "what does the Report say", "summarise it for my manager", a Report's number, an Artifact id, the Run summary, a learning curve, interval coverage, drift, a detectable difference, Kaplan-Meier, Cpk | 05 |
+| P5 | "what does the Report say", "summarise it for my manager", a Report's number, an Artifact id, "is X the reason", the Run summary, a step's time, a learning curve, interval coverage, drift, a detectable difference, Kaplan-Meier, Cpk | 05 |
 | P6 | "Causal graph", "Node", "draw how X leads to Y", "the effects run's Report", "if the drawn graph is right", "what if X were set to", the Markov blanket | 06 |
 | P7 | a refusal, a Python error from a cell, "the cell stopped with", any other `Warning:` line | 07 |
-| P8 | "fit only", "fewer models", "too slow", "the leaderboard", "fill the blanks", the Model library, the search, its budget, `fit_weights`, `cox` | 08 |
+| P8 | "fit only", "fewer models", "make it faster", "the leaderboard", "fill the blanks", the Model library, the search, its budget, `fit_weights`, `cox` | 08 |
 | P9 | "add a graph of", "plot X by Y", the Graph menu, "write an Analyst note", `notes.md` | 09 |
 | P10 | "use the model on new data", "predict", `run.model`, a prediction file, a prediction interval, a prediction set, a Model card | 10 |
 | P11 | "what is in my data", "no Target yet", "a describe run", "compare with my last run", `compare_with`, the paired difference, drift | 11 |
@@ -69,40 +74,14 @@ to load, follows the Output section below.
 | P20 | "search for longer", "no search", `suite.pin`, "keep this choice" | 20 |
 | P21 | "as a CSV file", "for a colleague", `eh.to_csv` | 21 |
 | P22 | "a periods run", "Periods along", "day by day", `periods.grain` | 22 |
+| P23 | "Questions worth asking", a "Question 1:" block, "ask this question" in an explore run | 23 |
 
-## Rules: when two lines seem to fit
+## Rules every request keeps
 
-- **R1** A refusal or a Python error pasted from a cell: 07, except one naming a graph
-  (09), `compare_with` or a describe run (11), a model (16), or of an experiment or
-  forecast run (R17).
-- **R2** A change to Raw data before its types are read, or one no Proposal offers (rows
-  to leave out): 03. Answering a Proposal: 04.
-- **R3** Writing a Cleaning script's code: 03. Only naming it in a Run file's
-  `cleaning_scripts`: 02.
-- **R4** A new column from other columns, such as a ratio, or the Split: 14, not 02.
-- **R5** Drawing or saving a Causal graph: 06. Naming a saved graph in a Run file: 02.
-- **R6** Explaining an effects run's Report: 06. A Lead: 15. Any other Report: 05.
-- **R7** Starting or opening a run, or `run.go()`: 01. What `run.go()` stopped to ask: 04.
 - **R8** Two tasks in one request: name both files; send each in a new chat with its file.
 - **R9** Paste column names, Run file sections, Report sentences and refusal messages. For a
   column's type, paste its row of the Types form (`table:types-form` in prepare's Report),
   never rows of data, nor example values that must not leave your computer.
-- **R10** Choosing or narrowing models, or a model's settings: 08; a warning on them: 16.
-  Writing any other Run file section: 02.
-- **R11** Asking for a graph, or writing an Analyst note: 09. Explaining a Report's graph: 05.
-- **R12** Using a model after the run, or a prediction file: 10. Reading its Model card: 19.
-- **R13** A run with no Target, or comparing two runs: 11.
-- **R14** Writing `effects.what_if`: 02. Reading a what if in an effects run's Report: 06.
-- **R15** A Report's interval coverage: 05. A prediction file's interval or set: 10.
-- **R16** Drift or unusual rows in an explore run's Report: 05; in a describe run's: 11.
-- **R17** Anything of an experiment run: 12; of a forecast run: 13.
-- **R18** Capability in a Run file's `suite.add`: 02. Reading capability (Cpk), a model's
-  score, drift, the best level or time to event: 05 with 18.
-- **R19** What a word means: 17. Doing the task the word belongs to: that task's file.
-- **R20** Choosing models: 08. Only the search, its budget or a pin: 20, with 08 beside it
-  when models change too.
-- **R21** A Clean dataset as a CSV file: 21. A periods run's Run file: 22, with 02 beside it
-  for any other section.
 
 ## Always
 
@@ -115,8 +94,9 @@ to load, follows the Output section below.
 
 1. **Find.** Goal: the file for your request. Action: find your words in the Index. Done when
    you have read it: if one row fits, go to step 3; if two fit, step 2; if none fits, step 5.
-2. **Break the tie.** Goal: one file. Action: apply the Rules, R1 first. Done when one file
-   is left, or two for two tasks (R8); go to step 3.
+2. **Break the tie.** Goal: one file. Action: apply the Rules in
+   `24-when-two-index-lines-fit.md`, R1 first. Done when one file is left, or two for two
+   tasks (R8); go to step 3.
 3. **Load.** Goal: the file in a new chat. Action: in a new Copilot chat, attach or paste the
    file. Done when Copilot has it; go to step 4.
 4. **Ask.** Goal: your request answered. Action: send it, with what R9 says to paste. Done
@@ -128,11 +108,11 @@ to load, follows the Output section below.
 
 Asked which files to load, Copilot replies with each file's full name, such as
 `02-writing-a-run-file.md`, one per line, and nothing else; if no row fits, it names the
-closest file in The files.
+closest file in The files. It never names 00 or 24, which only choose.
 
 ## Self-check
 
 - **C1** Each file named is in The files, by its full name.
 - **C2** One file per task (R8).
-- **C3** Refusals and Python errors went where R1 says.
+- **C3** Refusals and Python errors went where R1 (in file 24) says.
 - **C4** Nothing pasted holds rows of data (R9).

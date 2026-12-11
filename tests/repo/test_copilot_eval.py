@@ -24,10 +24,12 @@ from eda_helper.study import Study
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Two Copilot files, as a synthetic `copilot/` holds them.
+# Three Copilot files, as a synthetic `copilot/` holds them: 00 and its Rules, 24, which arm R
+# loads together, and a file a request loads.
 COPILOT_FILES = {
     "00-start-here.md": "# Start here\n\n- A Run file edit: load 02-writing-a-run-file.md.\n",
     "02-writing-a-run-file.md": "# Writing a Run file\n\n- **R1** Give whole sections.\n",
+    "24-when-two-index-lines-fit.md": "# When two lines fit\n\n- **R1** A refusal: 07.\n",
 }
 
 RUN_FILE_TASK = '''
@@ -555,6 +557,9 @@ def test_the_proxies_split_the_tasks_by_the_files_they_load(tmp_path: Path) -> N
     message = (root / ".eval-local" / "copilot" / "runs" / "r2" / "r-1" / "message.md"
                ).read_text(encoding="utf-8")
     assert COPILOT_FILES["00-start-here.md"] in message
+    assert COPILOT_FILES["24-when-two-index-lines-fit.md"] in message
+    assert message.index("copilot/00-start-here.md") < message.index(
+        "copilot/24-when-two-index-lines-fit.md")
     assert COPILOT_FILES["02-writing-a-run-file.md"] not in message
     # Arm A0 loads nothing, and asks no routing task.
     lines = copilot_eval.write_batch(root, "A0", "all", None, "haiku", False, "r3")

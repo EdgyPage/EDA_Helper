@@ -3,11 +3,13 @@
 # Ticket 49 wrote T0001; ticket 50 wrote T0002 to T0010, the held-out ones before tuning the file; ticket 45 wrote
 # T0011 to T0013, one for each of 0.2's rules R10, R11 and R13.
 # Ticket 47 wrote T0014 to T0016, one for each of 0.3's rules R14, R15 and R16.
+# 00's Rules R1 to R7 and R10 on are in file 24, which every task here loads beside 00.
 
 [[task]]
 id = "T0001"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 My Raw data source orders.csv writes its prices like "$1,200.50", so the Toolbox proposed
 reading the price column as text. How do I strip the dollar sign and the commas before the
@@ -20,6 +22,7 @@ good_answer = "03-a-cleaning-script.md"
 id = "T0002"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 I have copied our orders export, three CSV files, onto the work computer, beside the
 eda_helper folder. How do I start working on them with the Toolbox?
@@ -31,6 +34,7 @@ good_answer = "01-studies-and-runs.md"
 id = "T0003"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 In my explore run, I want late to be the Target, with site, items and weekday offered as its
 Predictors. What do I write?
@@ -42,6 +46,7 @@ good_answer = "02-writing-a-run-file.md"
 id = "T0004"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 run.go() stopped and printed a Proposal, type:order_date, which proposes reading order_date as
 a date with the format %m/%d/%Y and warns that some values read either way. What do I answer?
@@ -53,6 +58,7 @@ good_answer = "04-answering-proposals.md"
 id = "T0005"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 I want to draw how staffing and order volume lead to delivery days, with each step a Node,
 so an effects run can use it. Where do I start?
@@ -64,6 +70,7 @@ good_answer = "06-the-causal-graph.md"
 id = "T0006"
 split = "held_out"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 My explore run is done. Here are the Report's first paragraphs. Can you write my manager a
 short summary of what it found about late orders?
@@ -75,6 +82,7 @@ good_answer = "05-reading-a-report.md"
 id = "T0007"
 split = "held_out"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 I ran run.go() and the cell stopped with this:
 
@@ -92,6 +100,7 @@ good_answer = "07-fixing-a-refusal.md"
 id = "T0008"
 split = "held_out"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 Some customers in my Raw data are our own test accounts: their codes start with QA-. I want
 those rows left out before prepare looks at the data at all. How?
@@ -103,6 +112,7 @@ good_answer = "03-a-cleaning-script.md"
 id = "T0009"
 split = "held_out"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 Yesterday I started an explore run named first-look in my Study late-orders. Today I opened a
 new notebook. How do I get back to that run and carry it on?
@@ -114,6 +124,7 @@ good_answer = "01-studies-and-runs.md"
 id = "T0010"
 split = "held_out"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 I'd like my prepare run to make a new column, value_per_item, which is order_value divided by
 items, so later runs can offer it as a Predictor. How do I ask for it?
@@ -125,6 +136,7 @@ good_answer = "14-a-split-and-combinations.md"
 id = "T0011"
 split = "held_out"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 My explore run's Run plan says it will fit every model in the Model library, and the last run
 took most of the afternoon. I only want the linear models and a random forest with fewer
@@ -137,6 +149,7 @@ good_answer = "08-choosing-models.md"
 id = "T0012"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 My explore run is done. I'd like its Report to also show a scatter of delivery_days against
 distance_km, coloured by site, and I want to write under the Models section what I make of the
@@ -149,6 +162,7 @@ good_answer = "09-graphs-and-notes.md"
 id = "T0013"
 split = "held_out"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 I have a new Clean dataset but no Target in mind yet: I just want to see what is in it before I
 pick one. Later I'd like to set that run beside last month's to see what changed. Which file?
@@ -160,6 +174,7 @@ good_answer = "11-describe-and-comparing-runs.md"
 id = "T0014"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 My effects run reads the Causal graph I drew. I want its Report to show what if staffing
 were set to 12 on every shift. Where do I ask for that?
@@ -171,6 +186,7 @@ good_answer = "02-writing-a-run-file.md"
 id = "T0015"
 split = "held_out"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 I used my run's model on this week's orders. The prediction file has
 prediction_interval_low and prediction_interval_high beside each delivery_days prediction.
@@ -183,6 +199,7 @@ good_answer = "10-a-run-s-models-afterwards.md"
 id = "T0016"
 split = "held_out"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 I ran describe on this year's orders with no Target. Its Report has a drift table between
 the years, table:psi-between-years. What does it tell me?
@@ -194,6 +211,7 @@ good_answer = "11-describe-and-comparing-runs.md"
 id = "T0017"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 We ran a designed experiment: two fill nozzles crossed with two line speeds, each shift
 assigned at random. I've started an experiment run on it and want to set its factors. Which
@@ -206,6 +224,7 @@ good_answer = "12-an-experiment-run.md"
 id = "T0018"
 split = "held_out"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 I want weekly order counts for the next eight weeks, one forecast per site, from two years
 of orders. How do I start that run and write its section?
@@ -217,6 +236,7 @@ good_answer = "13-a-forecast-run.md"
 id = "T0019"
 split = "held_out"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 My explore run's Report has a capability table for fill_time against our spec limits of 2
 and 9 minutes. What does its Cpk of 0.91 tell me?
@@ -229,13 +249,15 @@ good_answer = """
 
 # The 0.4 release check wrote T0020 to T0030, dev tasks, each like a held-out task its
 # arm R round failed: the held-out task is named beside each. Only R1's fix (T0022, T0023)
-# fitted in file 00's 9,000 characters; the others show a fault still open.
+# fitted in file 00's 9,000 characters at first; the others were fixed once 00's Rules split
+# into file 24.
 
 # Like T0018: starting a forecast or experiment run is its own file's, not 01's.
 [[task]]
 id = "T0020"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 We assigned two oven temperatures at random across shifts. In my Study bake-trials, how do I
 start an experiment run for it and write its factors?
@@ -248,6 +270,7 @@ good_answer = "12-an-experiment-run.md"
 id = "T0021"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 In my Study q3-returns, start a periods run named monthly-check. I'll write its sections
 later.
@@ -260,6 +283,7 @@ good_answer = "01-studies-and-runs.md"
 id = "T0022"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 I asked for a scatter of delivery_days against dispatch_hour and my run stopped with this:
 
@@ -273,6 +297,7 @@ good_answer = "09-graphs-and-notes.md"
 id = "T0023"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 My explore run stopped with this:
 
@@ -286,6 +311,7 @@ good_answer = "11-describe-and-comparing-runs.md"
 id = "T0024"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 In my explore run, add word pairs and TF-IDF weights for the complaint_text column.
 """
@@ -297,23 +323,26 @@ good_answer = "02-writing-a-run-file.md"
 id = "T0025"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 My prepare run took twenty minutes. Which step was the slow one?
 """
 routes_to = ["05"]
 good_answer = "05-reading-a-report.md"
 
-# Like T1105: a describe run's "Questions worth asking" carried into an explore run is 11's.
+# Like T1105 (now T2302): a describe run's "Questions worth asking" carried into an
+# explore run is 23's.
 [[task]]
 id = "T0026"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 My describe run's Report lists Questions worth asking. Put the one about weight_kg and
 pallets into my next explore run.
 """
-routes_to = ["11"]
-good_answer = "11-describe-and-comparing-runs.md"
+routes_to = ["23"]
+good_answer = "23-questions-worth-asking.md"
 
 # Like T0512: whether a Predictor is the reason, from an explore run's importance, is 05's,
 # with 18 for the importance.
@@ -321,6 +350,7 @@ good_answer = "11-describe-and-comparing-runs.md"
 id = "T0027"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 My explore run's importance puts carrier first for late. Is carrier the reason orders are
 late?
@@ -336,6 +366,7 @@ good_answer = """
 id = "T0028"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 Give the search an hour, and for random_forest always keep the median fill.
 """
@@ -347,6 +378,7 @@ good_answer = "20-the-guided-search.md"
 id = "T0029"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 In my periods run, search each carrier on its own as well.
 """
@@ -358,6 +390,7 @@ good_answer = "22-a-periods-run-file.md"
 id = "T0030"
 split = "dev"
 kind = "routing"
+loads_with = ["24"]
 prompt = """
 My run printed this. I want logit and knn fitted, and no warning next time.
 

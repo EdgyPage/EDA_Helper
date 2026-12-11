@@ -181,7 +181,10 @@ comes first. The version is the one `eda_helper/version.txt` names.
   model and fill Proposals are declined.
 - **Copilot files.** The Index points to help with model settings, graphs and notes, opening
   saved models, Describe and comparing runs. The Run file instructions cover confidence
-  levels and one-sided hypotheses.
+  levels and one-sided hypotheses. The Rules that choose between two Index lines have their
+  own file, `24-when-two-index-lines-fit.md`: to ask Copilot which file to load, load it
+  with `00-start-here.md`. Carrying a describe run's "Questions worth asking" into an explore
+  run has its own file, `23-questions-worth-asking.md`.
 - **Time to event in Explore.** A Target of kind time to event runs through Explore: each
   Predictor is tested with the log-rank test and a Cox model, with its hazard ratio and the
   difference in restricted mean time up to 365 days. Each level gets a Kaplan-Meier curve,

@@ -19,8 +19,8 @@ offline (build ticket 49; v1-28 Q115, Q116). Ported lean from SQL-Composer's eva
   `held_out`), a kind, the request a person sends (`prompt`), a good answer, and what its kind
   needs to score a reply (see `Task`).
 - **Arms**: C loads the task's Copilot file (and the files it is loaded with, `loads_with`);
-  R loads file 00 and asks which files to load; A0 loads nothing, a baseline, and asks no
-  routing task.
+  R loads the routing files, 00 and the Rules it loads beside it (`ROUTING_FILES`), and
+  asks which files to load; A0 loads nothing, a baseline, and asks no routing task.
 - **Proxies**: `batch` writes one message file per proxy, at most `PER_PROXY` tasks that load
   the same files, under `.eval-local/copilot/runs/<round>/`, and prints one line per proxy:
   `copilot-proxy | <model> | <prompt>`. The proxy (`.claude/agents/copilot-proxy.md`) reads
@@ -110,6 +110,9 @@ LOCAL = ".eval-local/copilot"
 ARMS = ("C", "R", "A0")
 SPLITS = ("dev", "held_out")
 KINDS = ("run_file_edit", "cleaning_script", "notebook_code", "report_explanation", "routing")
+# The files arm R loads, in order: 00, the start file with its Index, and 24, the Rules
+# that choose between two Index lines, which a person loads with 00 to ask which files to load.
+ROUTING_FILES = ("00", "24")
 # The arms a held-out round must be scored in before an export that needs the evaluation.
 REQUIRED_ARMS = ("C", "R")
 PROXY_AGENT = "copilot-proxy"
@@ -300,7 +303,7 @@ def loaded_files(root: Path, task: Task, arm: str) -> list[str]:
     if arm == "A0":
         return []
     if arm == "R":
-        return [copilot_file_named(root, "00")]
+        return [copilot_file_named(root, number) for number in ROUTING_FILES]
     if not (root / COPILOT / task.file).is_file():
         raise SystemExit(f"copilot/{task.file} isn't written yet, so arm C can't load it for "
                          f"{task.id}.")

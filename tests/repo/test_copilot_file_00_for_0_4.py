@@ -16,6 +16,9 @@ rounds run once, in ticket 35. This file pins what 0.4 adds to file 00:
   makes between writing a capability request (02) and reading capability (05).
 - Its task set gains routing tasks to 12, to 13 and to the files 0.4 changed, in dev and in
   held-out.
+
+00's Rules, all but R8 and R9, moved to file 24, which a person loads beside 00, so its rules
+are read from the two together.
 """
 
 from __future__ import annotations
@@ -29,6 +32,8 @@ import copilot_eval
 
 ROOT = Path(__file__).resolve().parents[2]
 START_HERE = ROOT / "copilot" / "00-start-here.md"
+# The Rules 00 split into, R1 to R7 and R10 on, loaded beside 00; R8 and R9 stay in 00.
+ROUTING_RULES = ROOT / "copilot" / "24-when-two-index-lines-fit.md"
 # The files 0.4 adds, by number and full name.
 NEW_FILES = {"12": "12-an-experiment-run.md", "13": "13-a-forecast-run.md"}
 # The files 0.4 changed (ticket 32), which 00 points to for what they now teach.
@@ -58,21 +63,26 @@ def text_of(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def rules_text() -> str:
+    """00's text and that of its Rules, file 24, which a person loads beside it."""
+    return text_of(START_HERE) + "\n" + text_of(ROUTING_RULES)
+
+
 def section_of(text: str, heading: str) -> str:
     """The text under a file's `## heading`, up to the next heading of its level."""
     return text.split(f"\n## {heading}", 1)[1].split("\n## ", 1)[0]
 
 
 def rule_text(rule_id: str) -> str:
-    """The text of 00's bullet `- **<rule_id>**`, its wrapped lines joined."""
-    found = re.search(rf"^- \*\*{rule_id}\*\*(.*?)(?=^- \*\*|^#|\Z)", text_of(START_HERE),
+    """The text of the bullet `- **<rule_id>**`, its wrapped lines joined."""
+    found = re.search(rf"^- \*\*{rule_id}\*\*(.*?)(?=^- \*\*|^#|\Z)", rules_text(),
                       re.MULTILINE | re.DOTALL)
     assert found, rule_id
     return " ".join(found.group(1).split())
 
 
 def new_rules() -> list[str]:
-    return [rule_text(f"R{number}") for number in RULE_ID.findall(text_of(START_HERE))
+    return [rule_text(f"R{number}") for number in RULE_ID.findall(rules_text())
             if int(number) > LAST_RULE_BEFORE_0_4]
 
 

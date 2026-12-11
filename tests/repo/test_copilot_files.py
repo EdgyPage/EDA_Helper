@@ -15,7 +15,8 @@ For 0.2 (build ticket 45; 0.2-43 Q1 to Q4), file 00 names the twelve files, give
 lines P8 to P11 and rules R10 to R13, keeps every id it gave, and its Terms hold the 0.2
 words; each old file points to a new one; 01 teaches `run.model` and the take-away
 Dashboard, 05 the Run summary, and 07 a warning in the run's output; and their task sets
-hold the new routing, Run summary and warning tasks.
+hold the new routing, Run summary and warning tasks. Since 00's Rules split into file 24,
+which a person loads beside 00, the rules and ids are read from 00 and 24 together.
 
 For 0.4 (build ticket 30; G7), file 12 teaches an experiment run: it names the `experiment`
 Workflow and each key of its Run file section, its JSON blocks are an experiment's sections
@@ -72,6 +73,9 @@ PLANNED = ("00-start-here.md", "01-studies-and-runs.md", "02-writing-a-run-file.
 ADDED_IN_0_2 = ("08-choosing-models.md", "09-graphs-and-notes.md",
                 "10-a-run-s-models-afterwards.md", "11-describe-and-comparing-runs.md")
 START_HERE = COPILOT / "00-start-here.md"
+# The Rules 00 split into, which a person loads beside 00: R1 to R7 and R10 on (R8 and R9,
+# which every request keeps, stay in 00). The ids 00 gave are pinned in the two together.
+ROUTING_RULES = COPILOT / "24-when-two-index-lines-fit.md"
 STUDIES_AND_RUNS = COPILOT / "01-studies-and-runs.md"
 RUN_FILE = COPILOT / "02-writing-a-run-file.md"
 CLEANING_SCRIPT = COPILOT / "03-a-cleaning-script.md"
@@ -315,8 +319,13 @@ def test_start_here_s_index_gives_a_line_to_each_new_file_and_keeps_the_old_line
         assert rows[f"P{number}"] == f"{number:02d}", number
 
 
+def routing_text() -> str:
+    """00's text and its Rules', which arm R loads together."""
+    return text_of(START_HERE) + "\n" + text_of(ROUTING_RULES)
+
+
 def test_start_here_gives_the_rules_for_the_new_files() -> None:
-    text = text_of(START_HERE)
+    text = routing_text()
     for rule_id, numbers in RULES_ADDED.items():
         rule = rule_text(text, rule_id)
         for number in numbers:
@@ -324,10 +333,10 @@ def test_start_here_gives_the_rules_for_the_new_files() -> None:
 
 
 def test_start_here_keeps_every_id_it_gave() -> None:
-    given = set(GIVEN_ID.findall(text_of(START_HERE)))
+    given = set(GIVEN_ID.findall(routing_text()))
     assert set(GIVEN_IN_0_1) <= given, sorted(set(GIVEN_IN_0_1) - given)
     # R1 still sends a refusal to 07.
-    assert "07" in rule_text(text_of(START_HERE), "R1")
+    assert "07" in rule_text(routing_text(), "R1")
 
 
 def test_start_here_s_terms_define_the_0_2_words() -> None:
