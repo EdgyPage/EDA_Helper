@@ -84,6 +84,29 @@ file.
 
    Done when every proxy has its row.
 
+## How a Report explanation is scored
+
+A `report_explanation` reply passes when it cites at least one Artifact id, only ids the
+Report holds and every id in `must_cite`; gives no number the Report doesn't; and uses no
+banned wording. The scorer reads it so:
+
+- **Numbers.** Every number in the reply must be in the Report, read as a plain decimal
+  ("1,812" is 1812). Digits that give no number are left out: a file or Artifact name (a
+  letter joined to a digit by a hyphen, dot or underscore, as in `causal-graph-2.json`, or a
+  name ending in `.json`, `.csv`, `.py`, `.html`, `.md`, `.toml`, `.txt` or `.ipynb`, as in
+  `02-writing-a-run-file.md`), a list marker at a line's start ("1." or "2)"), an integer
+  alone in brackets ("(1)"), a step named by its number ("step 3"; "2nd" is a word, never a
+  number), and a fenced block tagged with a language other than `text` or `output`, which is
+  code. An untagged block may show a result, so its numbers are read.
+- **Banned wording.** `wording.banned_phrases_in` finds the phrases the Words rule bans, the
+  data's own names (`data_names`) left out. A phrase passes only where it corrects the person,
+  read from the words just before it in its sentence: ", not" ("the median, not the
+  average"), "rather than" or "instead of", or a "not", "n't" or "never", a word or more,
+  then "as" ("doesn't show the peak as proven"); or where it sits inside quotation marks in a
+  sentence that names the person ("you", "your") before the quote opens. Anything else is a
+  claim and fails, "the gap is not significant" and "isn't proven" among them: a bare
+  negation still uses the banned frame.
+
 ## Rules for choosing a round
 
 - If you changed a Copilot file, run its dev tasks in arm C (`--split dev --file NN`) while

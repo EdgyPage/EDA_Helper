@@ -467,6 +467,61 @@ def test_a_report_explanation_with_banned_wording_fails() -> None:
         assert "banned" in score.note, wording
 
 
+@pytest.mark.parametrize("sentence", [
+    "The Report gives the median, not the average.",
+    "It reads the median rather than the average.",
+    "Read the median instead of the average.",
+    "The Report does not show the peak as proven.",
+    "The Report doesn't describe the gap as significant.",
+    "The Report isn't treating the gap as proof.",
+    'You asked whether the gap is "significant"; the Report gives its interval.',
+])
+def test_banned_wording_that_corrects_the_person_passes(sentence: str) -> None:
+    task = task_of(REPORT_TASK, "05-reading-a-report.toml", "T0501")
+    score = copilot_eval.score_reply(task, f"{task.good_answer}\n\n{sentence}", "C")
+    assert score.passed, score.note
+
+
+@pytest.mark.parametrize("sentence", [
+    "The peak is proven.",
+    "The average was 4.2 days.",
+    "The gap is not significant.",
+    "The gap is not as significant as it looks.",
+    "The Report shows the gap as significant.",
+    'The gap is "significant".',
+    'You can call the gap "significant", and the average is 4.2 days.',
+])
+def test_banned_wording_as_a_plain_claim_still_fails(sentence: str) -> None:
+    task = task_of(REPORT_TASK, "05-reading-a-report.toml", "T0501")
+    score = copilot_eval.score_reply(task, f"{task.good_answer}\n\n{sentence}", "C")
+    assert not score.passed
+    assert "banned" in score.note
+
+
+@pytest.mark.parametrize("text", [
+    "Save it as causal-graph-2.json beside causal-graph-1.json.",
+    "Load 02-writing-a-run-file.md next.",
+    "Open run_explore_2.csv, then plots.v2.html and step_3.py.",
+    "1. Open dashboard.html.\n2) Choose columns.json.",
+    'Keep the name and remove any "(1)".',
+    "Go back to step 3, after the 2nd step.",
+    "Run this:\n\n```python\nrun = study.new_run(seed=7)\nprint(run.table(12))\n```",
+])
+def test_names_list_markers_steps_and_code_are_not_numbers_the_reply_gives(text: str) -> None:
+    assert copilot_eval.numbers_in(text) == []
+
+
+@pytest.mark.parametrize(("text", "number"), [
+    ("The gap is 35 days, in causal-graph-2.json.", "35"),
+    ("1. The median is 7.5 days.", "7.5"),
+    ("A 1.1-day gap.", "1.1"),
+    ("Step 3 gives a median of 9 days.", "9"),
+    ("The printed result:\n\n```\nmedian 12.5\n```", "12.5"),
+])
+def test_a_number_stated_as_a_result_is_still_read(text: str, number: str) -> None:
+    assert copilot_eval.numbers_in(text) == [number]
+
+
 def test_a_report_explanation_must_cite_an_artifact_the_report_holds() -> None:
     task = task_of(REPORT_TASK, "05-reading-a-report.toml", "T0501")
     no_id = "The median at harbour is 4.2 days against 3.1 days across all sites."
