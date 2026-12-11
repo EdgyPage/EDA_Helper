@@ -57,3 +57,5 @@ Pass the run's folder, an input fingerprint and a distinct scope per Target thro
 - Answered (Spec, `_score_on_validation`): its only callers are `_stage_loss` and `_settings_loss`, so no other path entries were dropped.
 - For the user (Spec, NaN to None): a stage fit with a non-finite loss is now skipped in the search path rather than entering it as NaN. Before, a NaN first fit froze the path's best-so-far at NaN, since no loss compares below it; otherwise the path Artifact is unchanged.
 - Not run here: `test_end_to_end.py` with `--full`; the workflow runs the files near the change.
+- **Accepted** (the user, 2026-12-11: "Yes, accept"): a stage fit with no finite loss is left
+  out of the search path rather than entered as NaN.
