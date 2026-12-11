@@ -4,17 +4,19 @@ their own.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import model_cards, search
-from eda_helper import (steps_explore_confirmation, steps_explore_models,
+import eda_helper as eh
+from eda_helper import model_cards, run_file, search, workflows
+from eda_helper import (steps_explore_confirmation, steps_explore_dataset, steps_explore_models,
                         steps_explore_segments, suite_models)
 from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.clean_dataset import open_clean_dataset
@@ -24,10 +26,13 @@ from eda_helper.records import (
     StepInputs,
     StepResult,
 )
+from eda_helper.run import Run
+from eda_helper.workflows import Step, Workflow
 
 import scaling
 from explore_walks import fewer_resamples
 from test_model_cards import lists_in
+from test_run import stub_report
 from test_steps_explore import (_rote_feature_inputs, _rote_feature_rows, interaction_study,
                                 SEARCH_GAIN)
 
@@ -416,3 +421,109 @@ def test_each_card_s_design_and_refit_give_its_saved_model_s_predictions(
             rtol=1e-9, atol=1e-12, err_msg=item.fit.name)
         longest = max(lists_in(card), key=len, default=[])
         assert len(longest) < len(positions) / 10, f"{item.fit.name}: no list as long as rows"
+
+
+# --- A stopped search carries on from its Checkpoints -----------------------------------------
+
+
+class StoppedSearch(Exception):
+    """A person's interrupt, in the middle of the guided search."""
+
+
+@dataclasses.dataclass
+class StageFits:
+    """How many stage fits the guided search made while `stage_fits_counted` ran."""
+
+    made: int = 0
+
+
+@contextlib.contextmanager
+def stage_fits_counted(stop_after: int | None = None) -> Iterator[StageFits]:
+    """Count each stage fit `search.run_search` makes for as long as the block runs, stopping
+    the search (`StoppedSearch`) after `stop_after` of them, when given."""
+    counted = StageFits()
+    real = search.run_search
+
+    def counting(*args: object, fit_stage: Callable[..., object], **kwargs: object) -> object:
+        def fit_and_count(*fit_args: object) -> object:
+            if counted.made == stop_after:
+                raise StoppedSearch(f"stopped mid-search after {stop_after} stage fits")
+            counted.made += 1
+            return fit_stage(*fit_args)
+        return real(*args, fit_stage=fit_and_count, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(search, "run_search", counting)
+        yield counted
+
+
+def searching_run(folder: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Run, Path]:
+    """A new explore run in a new Study at `folder`, on the interaction study's Clean dataset:
+    a Workflow of explore's read step, a pruning step that prunes nothing and explore's models
+    step, which searches within SMALL_BUDGET and stops for no Decision. Its run folder too."""
+    study = eh.new_study(folder)
+    run = study.new_run("explore", "search")
+    run_folder = folder / "run-explore-search-1"
+    made = interaction_study(folder).run_file
+    content = run_file.read_run_file(run_folder / "run.json")
+    for section in ("objective", "inputs", "columns", "suite"):
+        content[section] = made[section]
+    content["suite"].update(search="default", budget=SMALL_BUDGET)
+    run_file.write_run_file(content, run_folder / "run.json")
+    explore = workflows.WORKFLOWS["explore"]
+    read_step, models_step = (
+        dataclasses.replace(step, decision=False) for step in explore.steps
+        if step.function in (steps_explore_dataset.clean_dataset_and_objective,
+                             steps_explore_models.models))
+
+    def collinearity_and_pruning(inputs: StepInputs) -> StepResult:
+        return StepResult()
+
+    pruning = Step(function=collinearity_and_pruning, title="Prune nothing",
+                   reads=("objective",))
+    monkeypatch.setitem(workflows.WORKFLOWS, "explore", Workflow(
+        name="explore", start_materials=("synthetic data",), end_goal="a stub Report",
+        steps=(read_step, pruning, models_step), report=stub_report,
+        report_reads=("objective", "decisions")))
+    return run, run_folder
+
+
+def change_budget(run_folder: Path, budget: str) -> None:
+    """Set the Run file's `suite.budget` in `run_folder` to `budget`."""
+    content = run_file.read_run_file(run_folder / "run.json")
+    content["suite"]["budget"] = budget
+    run_file.write_run_file(content, run_folder / "run.json")
+
+
+def test_a_resumed_search_makes_only_the_stage_fits_not_made_before_its_stop(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    unstopped, _ = searching_run(tmp_path / "unstopped", monkeypatch)
+    with fewer_resamples(), stage_fits_counted() as whole:
+        unstopped.go()
+    assert whole.made > 2, "a search of more stage fits than it stops after"
+    run, _ = searching_run(tmp_path / "stopped", monkeypatch)
+    with fewer_resamples():
+        with (stage_fits_counted(stop_after=2) as before,
+              pytest.raises(StoppedSearch, match="mid-search")):
+            run.go()
+        with stage_fits_counted() as after:
+            run.go()
+    assert before.made == 2
+    assert after.made == whole.made - before.made, "the fits made before the stop, kept"
+
+
+def test_a_changed_input_reuses_no_stage_fit_even_once_changed_back(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run, run_folder = searching_run(tmp_path, monkeypatch)
+    with fewer_resamples():
+        with stage_fits_counted() as first:
+            run.go()
+        change_budget(run_folder, "3 minutes")
+        with stage_fits_counted() as changed:
+            run.go()
+        change_budget(run_folder, SMALL_BUDGET)
+        with stage_fits_counted() as changed_back:
+            run.go()
+    assert first.made > 0
+    assert changed.made == first.made, "a changed budget: every stage fit made again"
+    assert changed_back.made == first.made, "no fit of a run since changed is read again"
