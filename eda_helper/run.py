@@ -262,10 +262,10 @@ class Run:
         The first `go` that writes the Report also writes notes.md in the run's folder, for
         your notes on the Report. Open it in Jupyter's text editor or any other, and under each
         `## <id>` heading write what you want to say about that section; the next `go` shows it
-        there, labelled as the analyst's. The ids are not the headings the Report shows: to see
-        each section's id, open report.html in a browser with #notes added to the end of its
-        address. A note under a heading that names no section of the Report doesn't show, and
-        nothing says so. To note one graph, add a heading with its id, the "Artifact graph:..."
+        there, labelled as the analyst's. The ids are not the headings the Report shows: each
+        section with no note shows a placeholder box naming its `## <id>` heading. A note under
+        a heading that names no section of the Report doesn't show, and nothing says so. To note
+        one graph, add a heading with its id, the "Artifact graph:..."
         that ends its Source line, such as `## graph:box-delivery_days-by-site`. Your text
         shows as you typed it: markdown such as `**bold**` is not rendered. Edit the run
         folder's notes.md, not the copy in its Data packet, which each `go` writes over.

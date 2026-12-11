@@ -1351,7 +1351,23 @@ def test_a_note_under_no_section_or_request_of_the_page_doesn_t_show(run_folder:
     assert elements_of_class(text, "analyst-note") == []
 
 
-def test_each_section_has_a_your_note_slot_naming_its_id(run_folder: Path) -> None:
+def note_placeholders_in(text: str) -> list[report_checks.Element]:
+    """Each Analyst note placeholder of the page or section `text`, in order."""
+    return elements_of_class(text, "note-slot")
+
+
+def assert_a_placeholder_for(placeholder: report_checks.Element, note_id: str) -> None:
+    """`placeholder` says it is one, and where a note under `note_id` goes: notes.md, under
+    the id's heading."""
+    placeholder_text = report_checks.text_of(placeholder)
+    assert "placeholder" in placeholder_text.lower(), placeholder_text
+    assert "Analyst note" in placeholder_text, placeholder_text
+    assert report.NOTES_FILE in placeholder_text, placeholder_text
+    assert note_id in placeholder_text, placeholder_text
+
+
+def test_each_section_with_no_note_shows_a_placeholder_naming_its_id_and_notes_md(
+        run_folder: Path) -> None:
     text = _report_text(run_folder, notes={report.SUMMARY[0]: NOTE})
     ids = section_ids_of(text)
     assert report.SUMMARY[0] in ids and report.METHODS[0] in ids
@@ -1359,27 +1375,61 @@ def test_each_section_has_a_your_note_slot_naming_its_id(run_folder: Path) -> No
                 for element in report_checks.elements_of(report_checks.tree_of(text))
                 if element.tag == "section" and "id" in element.attributes}
     for section_id in ids:
+        placeholders = [element for element in report_checks.elements_of(sections[section_id])
+                        if "note-slot" in element.attributes.get("class", "").split()]
         if section_id == report.SUMMARY[0]:
+            # A section with a note shows the note, and no placeholder.
+            assert placeholders == [], section_id
             continue
-        slots = [element for element in report_checks.elements_of(sections[section_id])
-                 if "note-slot" in element.attributes.get("class", "").split()]
-        assert slots, section_id
-        slot_text = report_checks.text_of(slots[0])
-        assert "Your note" in slot_text
-        assert section_id in slot_text
+        assert len(placeholders) == 1, section_id
+        assert_a_placeholder_for(placeholders[0], section_id)
+        # A placeholder is never taken for a note or a finding.
+        assert "analyst-note" not in placeholders[0].attributes.get("class", "").split()
+    assert len(elements_of_class(text, "analyst-note")) == 1
 
 
-def test_the_slots_show_only_when_the_report_is_opened_at_notes_without_scripts(
+def print_and_screen_css_of(text: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """The rules of the page's <style> a printed page applies only, inside `@media print`, and
+    the rest, each as (its selector, its declarations), spaces left out."""
+    style = re.search(r"<style>(.*?)</style>", text, re.DOTALL)
+    assert style is not None
+    media = re.compile(r"@media([^{]*)\{((?:[^{}]*\{[^{}]*\})*)\s*\}")
+    printed = "".join(block.group(2) for block in media.finditer(style.group(1))
+                      if "print" in block.group(1))
+    screen = "".join(block.group(2) if "print" not in block.group(1) else ""
+                     for block in media.finditer(style.group(1)))
+    screen += media.sub("", style.group(1))
+
+    def rules(css: str) -> list[tuple[str, str]]:
+        return [(re.sub(r"\s+", "", selector), re.sub(r"\s+", "", body))
+                for selector, body in CSS_RULE.findall(css)]
+    return rules(printed), rules(screen)
+
+
+def test_placeholders_show_on_screen_and_printing_leaves_them_out_not_the_notes(
         report_text: str) -> None:
+    printed, screen = print_and_screen_css_of(report_text)
+    # On screen, nothing hides a placeholder, and it is boxed with a dashed edge as a note is.
+    assert not [selector for selector, body in screen
+                if ".note-slot" in selector and "display:none" in body]
+    assert [selector for selector, body in screen
+            if ".note-slot" in selector.split(",") and "dashed" in body], \
+        "a placeholder is boxed as a note is, with a dashed edge"
+    # Printed, the placeholders are left out and the written notes kept.
+    assert [selector for selector, body in printed
+            if ".note-slot" in selector.split(",") and "display:none" in body], \
+        "printing leaves the placeholders out"
+    assert not [selector for selector, body in printed
+                if ".analyst-note" in selector and "display:none" in body]
+
+
+def test_placeholders_need_no_target_rule_and_report_html_notes_still_links(
+        report_text: str) -> None:
+    # report.html#notes keeps working as a link: the page holds one element of that id.
     assert len(re.findall(r'\sid="notes"', report_text)) == 1
-    rules = css_rules_of(report_text)
-    hidden = [selector for selector, body in rules
-              if ".note-slot" in selector.split(",") and "display:none" in body]
-    assert hidden, "plain report.html hides the slots"
-    shown = [selector for selector, body in rules
-             if "#notes:target" in selector and ".note-slot" in selector
-             and "display:" in body and "display:none" not in body]
-    assert shown, "report.html#notes shows the slots, by the CSS :target rule"
+    style = re.search(r"<style>(.*?)</style>", report_text, re.DOTALL)
+    assert style is not None
+    assert ":target" not in style.group(1), "one way to show the placeholders, not two"
     # No script shows them: the page's one script is the Citation chips' preview.
     assert "note-slot" not in "".join(re.findall(r"<script>.*?</script>", report_text,
                                                  re.DOTALL))
@@ -1404,6 +1454,26 @@ def test_a_note_under_a_graph_request_s_id_shows_under_that_graph(run_folder: Pa
     assert len(elements_of_class(section, "analyst-note")) == 1
     note_at = section.index(page.escaped_text(NOTE))
     assert section.index(f"<b>{box}</b>") < note_at < section.index(f"<b>{histogram}</b>")
+
+
+def test_a_requested_graph_with_no_note_shows_a_placeholder_naming_its_id(
+        run_folder: Path) -> None:
+    box = "graph:box-minutes-by-site"
+    histogram = "graph:histogram-distance_km"
+    text = notes_graphs_page(run_folder, [graph_request("box", "minutes", "site"),
+                                          graph_request("histogram", "distance_km")],
+                             {box: NOTE})
+    section = _section_of(text, GRAPHS_ANCHOR)
+    placeholders = [report_checks.text_of(element)
+                    for element in note_placeholders_in(section)]
+    for_histogram = [placeholder for placeholder in placeholders if histogram in placeholder]
+    assert len(for_histogram) == 1, placeholders
+    assert not [placeholder for placeholder in placeholders if box in placeholder]
+    graph_placeholder = next(element for element in note_placeholders_in(section)
+                             if histogram in report_checks.text_of(element))
+    assert_a_placeholder_for(graph_placeholder, histogram)
+    # Under the graph it is for: after the histogram's figure.
+    assert section.index(f"<b>{histogram}</b>") < section.index('class="note-slot"')
 
 
 def test_a_note_under_an_id_no_longer_requested_doesn_t_show(run_folder: Path) -> None:

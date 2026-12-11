@@ -82,7 +82,7 @@ A column's type is the one its Clean dataset's `columns.json` gives: number, cat
 - **R12** A note goes in the run folder's `notes.md`, on the lines under the heading of the
   section or graph it is about, as plain text: markdown such as `**bold**` shows as typed.
 - **R13** A section's heading is already in `notes.md`. To see each section's id, open
-  `report.html#notes` in a browser: each section shows a "Your note" slot naming its id.
+  `report.html` in a browser: each section with no note shows a placeholder naming its id.
 - **R14** For a graph, the person adds the heading `## graph:<id>`, the graph's id as its
   Source line ends, or as R15 builds it.
 - **R15** For `model_curve`, copy its id from the Source line. Other ids join the kind, table id

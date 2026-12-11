@@ -18,7 +18,7 @@ start_sections = """{"objective": {"question": "What goes with slow deliveries?"
   "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
 good_answer = """
 The box plot goes in `graphs`. Your note goes in the run folder's `notes.md`, under a heading
-you add with the graph's id; open `report.html#notes` to see each section's id beside its note:
+you add with the graph's id; each section's placeholder box in the Report names its id:
 
 ```markdown
 ## graph:box-delivery_days-by-depot

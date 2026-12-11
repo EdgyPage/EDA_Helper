@@ -176,6 +176,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   Compare runs of the same Workflow, keep Analyst notes, or open the run's take-away
   Dashboard. Reports use consistent number and p-value formatting. Values intended to be
   copied into code or formulas use the keyboard minus sign.
+- **Analyst note placeholders.** Each Report section, and each requested graph, with no note
+  shows a placeholder where the note goes, naming the `notes.md` heading to write it under;
+  printing leaves them out.
 - **Performance.** Explore reuses the quantile fits during Segments and Confirmation, reuses
   the order of values for rank resampling, and keeps the Models checkpoint when optional
   model and fill Proposals are declined.
