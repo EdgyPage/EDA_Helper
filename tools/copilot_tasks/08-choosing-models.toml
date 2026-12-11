@@ -93,66 +93,6 @@ the Training part only.
 "columns.fills.region" = "missing_level"
 
 [[task]]
-id = "T0807"
-split = "dev"
-kind = "run_file_edit"
-loads_with = ["20"]
-prompt = """
-I want explore to try more versions of each model this time. Give its search 90 minutes of
-work, and keep everything else as it is.
-"""
-start_sections = """{"objective": {"question": "What goes with slow deliveries?",
-  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
-  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
-  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
-  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
-good_answer = """
-`suite.budget` is the work the search may spend, in minutes; it guides how much the search
-tries and never stops the run. Changing it reruns explore from its models step.
-
-```json
-{
-  "suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10,
-            "search": "default", "pin": {}, "budget": "90 minutes", "notes": ""}
-}
-```
-"""
-
-[task.expect]
-"suite.search" = "default"
-"suite.budget" = "90 minutes"
-
-[[task]]
-id = "T0808"
-split = "held_out"
-kind = "run_file_edit"
-loads_with = ["20"]
-prompt = """
-For logit, don't let the search choose: keep the pruned list of Predictors and fill missing
-values with the median. Let the search choose for every other model.
-"""
-start_sections = """{"objective": {"question": "What goes with a late order?",
-  "targets": [{"target": "late", "predictors": ["depot", "carrier", "distance_km"],
-  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
-  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
-  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
-good_answer = """
-`suite.pin` fixes a model's choices, so logit skips the search; the other models are still
-searched.
-
-```json
-{
-  "suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10, "search": "default",
-            "pin": {"logit": {"fills": "median", "predictors": "pruned"}}, "notes": ""}
-}
-```
-"""
-
-[task.expect]
-"suite.pin.logit.predictors" = "pruned"
-"suite.pin.logit.fills" = "median"
-
-[[task]]
 id = "T0809"
 split = "dev"
 kind = "report_explanation"
@@ -243,3 +183,91 @@ pumps whose order of failing it gets right (table:leaderboard-hours-until-failur
 interval reaches the baseline's 0.5, chance, so it doesn't show the Predictors order which
 pumps fail first.
 """
+
+# Moved 2026-12-11 from file 05 (T0510): the leaderboard and whether the search paid off
+# are file 08's alone.
+[[task]]
+id = "T0813"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Did the tuning search pay off? Which model's score should I put in my summary?
+"""
+report = """
+Leaderboard for delivery_days on the Validation part. gradient boosting (search): median miss
+0.82 days (95% interval 0.77 to 0.88), 90th-percentile miss 2.4 days. gradient boosting
+(plain fit): median miss 0.85 days (95% interval 0.80 to 0.91), 90th-percentile miss 2.5
+days. [table:leaderboard-delivery_days]
+On the Confirmation part, the search's model misses by a median of 0.84 days against 0.86 days
+for the best plain fit (difference 0.02 days, 95% interval −0.03 to 0.07): the plain fit does
+about as well on the Confirmation part. [table:search-gain-delivery_days]
+"""
+must_cite = ["table:leaderboard-delivery_days", "table:search-gain-delivery_days"]
+good_answer = """
+On the Validation part, the search's gradient boosting misses by a median of 0.82 days, with a
+95% interval from 0.77 to 0.88, and the plain fit by 0.85 days, with an interval from 0.80 to
+0.91 (table:leaderboard-delivery_days). On the Confirmation part the Report says the plain fit
+does about as well: a median miss of 0.84 days against 0.86 days, a difference of 0.02 days
+with a 95% interval from −0.03 to 0.07 (table:search-gain-delivery_days). Which score to put
+in your summary is your choice; the Report gives both.
+"""
+
+# Added 2026-12-11, when T0807 and T0808 moved to file 20: a dev and a held-out task that
+# edit suite keys file 08 owns, interactions and fit weights. T0815 was written before any
+# tuning against it.
+[[task]]
+id = "T0814"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+For the interactions, keep 20 of them this time, and fit them with the best 5 models.
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+`suite.interactions` is how many interactions are kept, and `suite.interaction_models` how
+many of the best models fit them. A change to `suite` reruns explore from its models step.
+
+```json
+{
+  "suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10, "search": "default",
+            "pin": {}, "budget": null, "interactions": 20, "interaction_models": 5,
+            "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"suite.interactions" = 20
+"suite.interaction_models" = 5
+
+[[task]]
+id = "T0815"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+My Split kept more of the rare strata than the data hold. When the models are fitted, give
+each stratum its original share.
+"""
+start_sections = """{"objective": {"question": "What goes with a late order?",
+  "targets": [{"target": "late", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+`suite.fit_weights` "stratum" gives each stratum its original share of the fit. A change to
+`suite` reruns explore from its models step.
+
+```json
+{
+  "suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10, "search": "default",
+            "pin": {}, "budget": null, "fit_weights": "stratum", "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"suite.fit_weights" = "stratum"

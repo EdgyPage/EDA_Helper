@@ -29,12 +29,13 @@ that reopens the fit, predicts with it or shows the card's fields is file
 
 ## Rules
 
-- **R1** Start with `target`, `model` and `predictor_set`. Read `predictors` in order by
-  `name`, `lineage`, `transform`, `pooled` levels combined with others and `fill` for
-  missing values, with its indicator if used. Read `settings` beside their defaults, then
-  `seed` and `sample`. `sha256` is the saved file's hash. `chosen_by_only` records selection
-  through `suite.only` by model names or `"best"`. Use the Leaderboard to see how the fit
-  ranked.
+- **R1** Start with `target`, `model` and `predictor_set`, and cite the card's `model-card:`
+  Artifact id in brackets, as written in the pasted text, such as
+  (model-card:late-logit-pruned). Read `predictors` in order by `name`, `lineage`,
+  `transform`, `pooled` levels combined with others and `fill` for missing values, with its
+  indicator if used. Read `settings` beside their defaults, then `seed` and `sample`.
+  `sha256` is the saved file's hash. `chosen_by_only` records selection through `suite.only`
+  by model names or `"best"`. Use the Leaderboard to see how the fit ranked.
 - **R2** If the card has a `formula`, `link` gives the equation's scale: identity keeps
   it, logit writes it in log-odds. If `first_levels` maps a Predictor to a level, such as
   `"depot": "North"`, that level is the comparison for its coefficients. Read
@@ -43,8 +44,8 @@ that reopens the fit, predicts with it or shows the card's fields is file
 - **R3** If the card has `rules`, read the shallow tree's splits as rules the fit follows.
   If it has `importances`, explain each as the increase in loss after shuffling one
   Predictor on the stated Validation sample: mean absolute error for a number Target, log
-  loss for a class Target. `versions` names the libraries used. Cite the `model-card:`
-  Artifact id as given. Use supplied values; describe what the fit did, not a causal effect.
+  loss for a class Target. `versions` names the libraries used. Use supplied values;
+  describe what the fit did, not a causal effect.
 - **R4** Quote only the card's values, as written; never compute one. A card is pasted
   when the text gives its fields or a `model-card:` id, in any form: `print(fitted)`,
   `fitted.card`, or the Report's sentences about the card. Answer from it. Ask for the
@@ -54,23 +55,26 @@ that reopens the fit, predicts with it or shows the card's fields is file
 
 ### W1: a logit card
 
-Card: `target` late, `model` logit, `predictor_set` pruned; `formula` with `link` logit;
-`first_levels` {"depot": "North"}; `coefficients` depot South 0.42 (95% interval 0.18 to
-0.66); `chosen_by_only` null.
+Card: [model-card:late-logit-pruned] `target` late, `model` logit, `predictor_set` pruned;
+`formula` with `link` logit; `first_levels` {"depot": "North"}; `coefficients` depot South
+0.42 (95% interval 0.18 to 0.66); `chosen_by_only` null.
 
-Reply: This is the pruned logit fit for late. Its equation is in log-odds (`link` logit), and
-North is the comparison level for depot: South's coefficient is 0.42 on that scale (95%
-interval 0.18 to 0.66). `chosen_by_only` is null, so `suite.only` did not pick it; the
-Leaderboard shows how it ranked.
+Reply: This is the pruned logit fit for late (model-card:late-logit-pruned). Its equation is
+in log-odds (`link` logit), and North is the comparison level for depot: South's coefficient
+is 0.42 on that scale (95% interval 0.18 to 0.66). `chosen_by_only` is null, so `suite.only`
+did not pick it; the Leaderboard shows how it ranked.
 
 ### W2: a shallow tree's rules
 
-Card: `model` shallow_tree; `rules` "if weight_kg > 12.5 then delivery_days 5.1";
-`importances` weight_kg 0.84 (mean absolute error, Validation sample of 2,000 rows).
+Card: [model-card:delivery_days-shallow_tree-full] `model` shallow_tree; `rules` "if
+weight_kg > 12.5 then delivery_days 5.1"; `importances` weight_kg 0.84 (mean absolute error,
+Validation sample of 2,000 rows).
 
-Reply: The fit follows the rule "if weight_kg > 12.5 then delivery_days 5.1". Shuffling
-weight_kg on the 2,000-row Validation sample raises the mean absolute error by 0.84: the
-model relies on weight_kg. It says what the fit did, not why delivery takes longer.
+Reply: The full shallow_tree fit for delivery_days
+(model-card:delivery_days-shallow_tree-full) follows the rule "if weight_kg > 12.5 then
+delivery_days 5.1". Shuffling weight_kg on the 2,000-row Validation sample raises the mean
+absolute error by 0.84: the model relies on weight_kg. It says what the fit did, not why
+delivery takes longer.
 
 ## Steps
 
@@ -83,7 +87,8 @@ model relies on weight_kg. It says what the fit did, not why delivery takes long
 
 ## Output
 
-1. **Explanation**: two to five plain sentences, each value as the card writes it; no code.
+1. **Explanation**: two to five plain sentences, each value as the card writes it, the
+   first citing the card's `model-card:` id; no code.
 2. **What it doesn't give**: one sentence naming each value asked for that the card lacks.
 
 ## Self-check
@@ -91,3 +96,4 @@ model relies on weight_kg. It says what the fit did, not why delivery takes long
 - **C1** Every value is in the pasted card, written as there.
 - **C2** Coefficients are read on the scale `link` gives, against `first_levels`.
 - **C3** Each reading describes what the fit did (R3), nothing more.
+- **C4** The card's `model-card:` id, as pasted, is cited in brackets (R1).

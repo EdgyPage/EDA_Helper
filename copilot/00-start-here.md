@@ -54,25 +54,25 @@ load, load this file and file 24 together; Copilot then follows the Output secti
 | ID | You would type | Load |
 |---|---|---|
 | P1 | "make a Study", "start a run", "open my run", "apply my edit", "run.edit.json", "the example Study", "the Statistics guide", "on another computer", "the take-away Dashboard" | 01 |
-| P2 | "make X the Target", "offer the Predictors", "my hypothesis", "a Grouping column", TF-IDF or word pairs, "what a wrong call costs", `effects.what_if`, a time-to-event Target, "the time from one date to another", a Run file section such as `objective` | 02 |
+| P2 | "make X the Target", "offer the Predictors", "my hypothesis", "a Grouping column", TF-IDF or word pairs, "what a wrong call costs", `effects.what_if`, a time-to-event Target, "the time from one date to another", "days between", "flag the holidays", "store locations", "tag X as a category", a Run file section such as `objective` | 02 |
 | P3 | "clean my Raw data", "leave out test rows", "-999 means unknown", "strip the $", "one column holds two values", "before the types are read" | 03 |
 | P4 | a Proposal's id, such as `type:order_date`, "accept", "reject", "change the type", "accept_all", "the Run plan", "waits for your Decision", "answer it and carry on" | 04 |
 | P5 | "what does the Report say", "summarise it for my manager", a Report's number, an Artifact id, "is X the reason", the Run summary, a step's time, a learning curve, interval coverage, drift, a detectable difference, Kaplan-Meier, Cpk | 05 |
 | P6 | "Causal graph", "Node", "does X make Y happen", "draw how X leads to Y", "the effects run's Report", "if the drawn graph is right", "what if X were set to", the Markov blanket | 06 |
 | P7 | a refusal, a Python error from a cell, "the cell stopped with", any other `Warning:` line | 07 |
-| P8 | "fit only", "fewer models", "make it faster", "the leaderboard", Harrell's C, "is the Cox model any good", "fill the blanks", the Model library, `fit_weights`, fitting `cox` | 08 |
+| P8 | "fit only", "fewer models", "make it faster", "rank the leaderboard", Harrell's C, "is the Cox model any good", "did the search pay off", "fill every model's blanks", the Model library, `fit_weights`, fitting `cox` | 08 |
 | P9 | "add a graph of", "plot X by Y", the Graph menu, "write an Analyst note", `notes.md` | 09 |
 | P10 | "use the model on new data", "predict", `run.model`, a prediction file, a prediction interval, a prediction set, a cell showing a Model card or its fields | 10 |
 | P11 | "what is in my data", "no Target yet", "a describe run", "compare with my last run", `compare_with`, the paired difference, drift | 11 |
-| P12 | "an experiment run", "my designed experiment", factors, treatment compliance | 12 |
+| P12 | "an experiment run", "my designed experiment", factors, treatment compliance, "did the coupon (or layout) raise X" | 12 |
 | P13 | "a forecast run", "forecast the next weeks", the `forecast` section | 13 |
 | P14 | "the Split", "a seed", "X divided by Y", "a new column from two number columns" | 14 |
 | P15 | a Lead, a Segment, "why is X worse" | 15 |
 | P16 | a `Warning: suite...` line | 16 |
 | P17 | "what does X mean", "what is a Stage", a word in these files | 17 |
 | P18 | AUC, "how accurate", "is the model any good", importance, "Benchmark", Pp, Ppk, "a share without the event" | 18 |
-| P19 | "what does this card say", explaining a pasted card's `predictors`, `formula` or `rules`, `chosen_by_only` | 19 |
-| P20 | the search, its budget, "search for longer", "no search", `suite.pin`, "keep this choice" | 20 |
+| P19 | "what does this card say", explaining a pasted card's `predictors`, `formula` or `rules`, `chosen_by_only`, "where did it rank", "what does a blank get", "the comparison level" | 19 |
+| P20 | the search, its budget, "search for longer", "no search", "just the plain fits", `suite.pin`, "keep this choice", "always use this fill (or these Predictors) for one model" | 20 |
 | P21 | "as a CSV file", "for a colleague", `eh.to_csv` | 21 |
 | P22 | "a periods run", "Periods along", "day by day", `periods.grain` | 22 |
 | P23 | "Questions worth asking", a "Question 1:" block, "ask this question" in an explore run | 23 |
@@ -80,6 +80,8 @@ load, load this file and file 24 together; Copilot then follows the Output secti
 ## Rules every request keeps
 
 - **R8** Two tasks in one request: name both files; send each in a new chat with its file.
+  A step that one task needs first, such as reopening a run to show its Model card, is part
+  of that task, not a second one.
 - **R9** Paste column names, Run file sections, Report sentences and refusal messages. For a
   column's type, paste its row of the Types form (`table:types-form` in prepare's Report),
   never rows of data, nor example values that must not leave your computer.

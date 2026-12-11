@@ -67,10 +67,11 @@ not shown to differ), signif-icant, pro-ves, cau-se, dri-ves, imp-act, eff-ect o
 ## Rules
 
 - **R1** A model's scores: quote first its median and 90th-percentile miss, AUC (of pairs
-  of a yes row and a no row, the share where the yes row gets the higher chance; 0.5 is
-  chance),
-  then any measure asked for, such as R² or recall, with its interval; a confusion matrix by
-  its counts and row shares. Say if it is the plain fit or the search's.
+  of a yes row and a no row, the share where the yes row gets the higher chance), then any
+  measure asked for, such as R² or recall, with its interval; a confusion matrix by its
+  counts and row shares. Say if it is the plain fit or the search's. Give only the numbers
+  the Report writes: a guess at random gets half the pairs right, said in words, never as a
+  number the Report leaves out.
 - **R2** Importance and curves say what a model leans on, the blanket what data do ("the
   model relies on", "is linked to"). Give coverage with its aimed-for share, a threshold with
   its costs.

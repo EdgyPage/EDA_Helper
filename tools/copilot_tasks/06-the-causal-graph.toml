@@ -3,12 +3,15 @@
 # Ticket 51 wrote these, the held-out ones before the file was tuned. Each Report's text is
 # made up for the task, in the words an effects run's Report writes.
 
+# Changed 2026-12-11: the request names its effects run's Report, since arm R routes from
+# the request alone, which named no run.
 [[task]]
 id = "T0601"
 split = "dev"
 kind = "report_explanation"
 prompt = """
-Explain to my manager, in two or three sentences, what this says about staffing.
+My effects run's Report is below. Explain to my manager, in two or three sentences, what
+it says about staffing.
 """
 report = """
 If the drawn graph is right and complete, moving staff_hours from 6 to 9 (its 25th and 75th

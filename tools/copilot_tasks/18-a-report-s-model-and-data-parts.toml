@@ -3,10 +3,13 @@
 # Ticket 39 of the 0.4 build wrote these, the held-out one before the file was tuned. Each Report's
 # text is made up for its task.
 
+# Changed 2026-12-11: a model's score is read by 05 with 18 beside it (file 24's R18), so
+# this task loads 05 too.
 [[task]]
 id = "T1801"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["05"]
 prompt = """
 How good is the late-orders model? My manager wants one number.
 """

@@ -212,7 +212,7 @@ To check by hand, give a folder holding main's tree:
 
 ## Writing tasks
 
-The repo holds 179 tasks, by task file (keep these counts as tasks are added):
+The repo holds 181 tasks, by task file (keep these counts as tasks are added):
 
 | Task file | Tasks |
 |---|---|
@@ -221,10 +221,10 @@ The repo holds 179 tasks, by task file (keep these counts as tasks are added):
 | `02-writing-a-run-file` | 14 |
 | `03-a-cleaning-script` | 6 |
 | `04-answering-proposals` | 7 |
-| `05-reading-a-report` | 19 |
+| `05-reading-a-report` | 18 |
 | `06-the-causal-graph` | 8 |
 | `07-fixing-a-refusal` | 11 |
-| `08-choosing-models` | 9 |
+| `08-choosing-models` | 10 |
 | `09-graphs-and-notes` | 6 |
 | `10-a-run-s-models-afterwards` | 9 |
 | `11-describe-and-comparing-runs` | 8 |
@@ -236,7 +236,7 @@ The repo holds 179 tasks, by task file (keep these counts as tasks are added):
 | `17-what-a-word-means` | 2 |
 | `18-a-report-s-model-and-data-parts` | 2 |
 | `19-a-model-card` | 4 |
-| `20-the-guided-search` | 3 |
+| `20-the-guided-search` | 5 |
 | `21-a-clean-dataset-as-a-csv-file` | 3 |
 | `22-a-periods-run-file` | 2 |
 | `23-questions-worth-asking` | 2 |

@@ -38,16 +38,17 @@ quoting its numbers and Artifact ids. Load this file alone in a new chat.
 
 Use the Report's wording; "effect size" is allowed. Never write (split by a hyphen):
 signif-icant (give the estimate, interval and n); pro-ves, pro-of ("the data are consistent
-with", or the Report's verdict); aver-age (the median or mean it names); no differ-ence, no
-eff-ect, accept the nu-ll ("not detected", with the interval); nor-mal for data (its words on
-skew or the Q-Q line); cau-se, dri-ves, imp-act, eff-ect of, eff-ect on ("goes with", "is
-linked to", "is higher where"); capable. These hold where the person's question uses the
-word too, "pro-ven" among them: answer in the Report's own word, such as "the median is".
-A short correction has one form: the Report's word, a comma, then "not" and theirs, as in
-"the Report gives the median, not the aver-age" or "the peak is exploratory, not pro-ven".
-Their word appears in no other sentence: never "the Report does not call it pro-ven", and
-never as your own claim. Asked if a Predictor is the reason for the Target, say what the model
-relies on and what the Target is linked to (R14), and that the Report doesn't say why.
+with", or the Report's verdict); aver-age (the median or mean it names); no differ-ence or
+eff-ect, a word between too (no clear), accept the nu-ll ("not detected", with the
+interval); nor-mal for data (its words on skew or the Q-Q line); cau-se, dri-ves, imp-act,
+eff-ect of, eff-ect on ("goes with", "is linked to", "is higher where"); capable. These hold
+where the person's question uses the word too, "pro-ven" among them: answer in the Report's
+own word, such as "the median is". A short correction has one form: the Report's word, a
+comma, then "not" and theirs, as in "the Report gives the median, not the aver-age" or "the
+peak is exploratory, not pro-ven". Their word appears in no other sentence: never "the
+Report does not call it pro-ven", and never as your own claim. Asked if a Predictor is the
+reason for the Target, say what the model relies on and what the Target is linked to (R14),
+and that the Report doesn't say why.
 
 ## Patterns: when the person says X, do Y
 
@@ -78,10 +79,11 @@ relies on and what the Target is linked to (R14), and that the Report doesn't sa
   quote the numbers it does give.
 - **R5** For certainty, quote the estimate, n, interval and badge. Answer "yes or no" with
   the Report's verdict words; the yes or no is the person's.
-- **R6** "Not detected": say not detected, with its estimate and interval: the data are
-  consistent with any value in it. Quote any detectable difference: what its rows
-  would have detected 80% of the time. Call groups "alike" only where the Report says any
-  difference is smaller than the smallest that matters.
+- **R6** "Not detected": say "the Report did not detect a difference in <measure> between
+  <A> and <B>", with its estimate and interval: the data are consistent with any value in
+  it. Quote any detectable difference: what its rows would have detected 80% of the time.
+  Call groups "alike" only where the Report says any difference is smaller than the smallest
+  that matters.
 - **R7** A Lead or a Segment: file `15-a-lead.md`, loaded beside this one.
 - **R8** Keep these labels word for word: "optimistic" for in-sample Period effects; "seen in
   both years, not tested on a held-out year" for a recurring Period; "Unusual against this

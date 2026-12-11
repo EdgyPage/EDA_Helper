@@ -45,6 +45,9 @@ PLANNING_RECORD = re.compile(r"\.scratch|\bticket\b|\bG\d+\b|\bD\d\d\b|\bQ\d+\b|
                              r"\bv0\d?b-\d+|build map", re.IGNORECASE)
 # The suite keys the search brings.
 SEARCH_KEYS = ("search", "pin", "budget", "interactions", "fit_weights", "coverage")
+# Those file 20, the Guided search, owns, and those 08 keeps: its tasks edit each owner's keys.
+GUIDED_SEARCH_KEYS = ("search", "pin", "budget")
+CHOOSING_MODELS_KEYS = tuple(key for key in SEARCH_KEYS if key not in GUIDED_SEARCH_KEYS)
 # The requests `suite.add` takes with a value after the colon.
 NAMED_REQUESTS = ("without_years:", "learning_curve:")
 # The feature requests G2 names, and the folder the holiday table sits in.
@@ -53,6 +56,8 @@ FEATURE_REQUESTS = ("date_pairs", "holidays", "lags")
 # version's tasks are numbered after them.
 TASKS_BEFORE = {"08-choosing-models": 6, "02-writing-a-run-file": 8}
 TASKS_AFTER = {"08-choosing-models": 9, "02-writing-a-run-file": 11}
+# The tasks 0.3 added to 08 that moved to file 20 when 20 took the search alone, by new id.
+MOVED_TO_GUIDED_SEARCH = {"08-choosing-models": ("T2004", "T2005")}
 
 
 def text_of(path: Path) -> str:
@@ -158,13 +163,17 @@ def test_the_file_names_no_planning_record(path: Path) -> None:
 def test_each_task_set_gains_two_to_four_tasks(stem: str) -> None:
     added = [task for task in tasks_of(stem)
              if TASKS_BEFORE[stem] < int(task.id[-2:]) <= TASKS_AFTER[stem]]
+    moved = MOVED_TO_GUIDED_SEARCH.get(stem, ())
+    added += [task for task in tasks_of(GUIDED_SEARCH.stem) if task.id in moved]
     assert 2 <= len(added) <= 4
 
 
-def test_choosing_models_tasks_edit_the_search_s_keys_in_dev_and_held_out() -> None:
-    paths = tuple(f"suite.{key}" for key in SEARCH_KEYS)
-    assert {task.split for task in edits_expecting("08-choosing-models", paths)} == {
-        "dev", "held_out"}
+@pytest.mark.parametrize(("stem", "keys"), (("08-choosing-models", CHOOSING_MODELS_KEYS),
+                                           (GUIDED_SEARCH.stem, GUIDED_SEARCH_KEYS)))
+def test_each_owner_s_tasks_edit_its_search_keys_in_dev_and_held_out(
+        stem: str, keys: tuple[str, ...]) -> None:
+    paths = tuple(f"suite.{key}" for key in keys)
+    assert {task.split for task in edits_expecting(stem, paths)} == {"dev", "held_out"}
 
 
 def test_choosing_models_tasks_explain_the_search_s_path() -> None:

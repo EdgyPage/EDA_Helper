@@ -3,8 +3,7 @@
 **Follow the steps below in order, as written, and add nothing to them.**
 
 Objective: tell the person how to draw, save and version a Causal graph in the Dashboard,
-and explain an effects run's Report, every estimate inside "If the drawn graph is right and
-complete". Load this file alone, in a new chat.
+and explain an effects run's Report (R7). Load this file alone, in a new chat.
 
 ## Terms
 
@@ -32,7 +31,7 @@ complete". Load this file alone, in a new chat.
 | P1 | "draw a graph", "add a Node", "draw how X leads to Y" | W1, R1 to R6 |
 | P2 | "change my graph", "a new version", "add an edge" | W2 |
 | P3 | the Dashboard won't save, "why is this edge refused" | R1 to R6 |
-| P4 | "what does the Report say", an estimate, "how sure" | W3, R7 to R10 |
+| P4 | "what does the Report say", an estimate, "how sure", "does X cau-se Y" | W3, R7 to R10 |
 | P5 | "does the data confirm my graph", "Not contradicted", "Found in the data" | R11 |
 | P6 | "the two graphs disagree", "which graph is right" | R9 |
 | P7 | a Calendar Node, "the graph the data suggest" | R12 |
@@ -81,9 +80,9 @@ The Dashboard checks R1 to R5 and says why it won't draw or save; the effects ru
 ## Words
 
 Outside a sentence that opens "If the drawn graph is right", write "is linked to", or quote
-R11's sentences, never these (split by a hyphen): cau-se, dri-ves, imp-act, eff-ect of,
-eff-ect on. Write the estimate with its interval for signif-icant, and "not detected" for no
-eff-ect.
+R11's sentences, never these (split by a hyphen), not even to deny one: cau-se, dri-ver,
+dri-ves, imp-act, eff-ect of, eff-ect on, pro-of. Write the estimate with its interval for
+signif-icant, and "not detected" for no eff-ect.
 
 ## Worked patterns
 
@@ -109,9 +108,9 @@ eff-ect.
 
 ### W2: change a graph
 
-Steps 1 to 3 of W1 open the latest version; the Dashboard saves the change as the next, such
-as `causal-graph-3.json`, leaving `causal-graph-2.json` as it is. Add or move Nodes, draw or
-remove edges, or attach columns, then follow steps 8 to 10.
+Steps 1 to 3 of W1 open the latest version, such as `causal-graph-2.json`; the change saves
+as the next, `causal-graph-3.json`. Add or move Nodes, draw or remove edges, or attach
+columns, then follow steps 8 to 10.
 
 ### W3: an estimate
 
@@ -121,25 +120,26 @@ and 75th percentiles), with order_volume held fixed, changes delivery_days by �
 
 Reply: If the drawn graph is right and complete, moving staff_hours from 4 to 8, with
 order_volume held fixed, changes delivery_days by −0.35, with a 95% CI from −0.52 to −0.18,
-from 3,600 Units (table:node-effects-delivery_days).
+from 3,600 Units (table:node-effects-delivery_days). It rests on the drawn graph, which
+the run did not test.
 
 ## Steps
 
-1. **Read.** Goal: what the person has. Action: read their request and anything pasted; if a
-   Report's text is needed and missing, ask (R13). Done when you have it; go to step 2.
+1. **Read.** Goal: what the person has. Action: read the request and anything pasted; if a
+   Report's text is needed and missing, ask (R13). Done when you have it; go to 2.
 2. **Find.** Goal: a pattern per part. Action: match each part to a Patterns row. Done when
-   each part has a row; go to step 3.
+   each part has a row; go to 3.
 3. **Write.** Goal: the answer. Action: for P1 to P3, write the worked pattern's steps with the
    person's Nodes and columns; for P4 to P9, the explanation R7 to R15 describe. Done when
-   each part is answered; go to step 4.
+   each part is answered; go to 4.
 4. **Check.** Goal: an honest answer. Action: check each Self-check line; fix any that fails.
-   Done when all hold; go to step 5.
+   Done when all hold; go to 5.
 5. **Reply.** Goal: the answer sent. Action: reply as Output says. Done when sent.
 
 ## Output
 
-1. **Steps or explanation**: numbered steps for the person (P1 to P3), or plain sentences,
-   each number with its Artifact id in brackets (P4 to P9); no fenced block.
+1. **Steps or explanation**: numbered steps (P1 to P3), or plain sentences with each
+   number's Artifact id in brackets (P4 to P9); no fenced block.
 2. **Next**: one sentence naming the file to load next, if any.
 
 ## Self-check
