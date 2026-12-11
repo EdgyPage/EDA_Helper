@@ -1,4 +1,4 @@
-# Copilot file 10: A run's models afterwards (EDA Helper 0.1.0)
+# Copilot file 10: A run's models afterwards (EDA Helper 0.4.0)
 
 **Follow the steps in order, as written, and add nothing to them.** Load this file alone to
 reopen a fit, predict on new data or read a Model card.

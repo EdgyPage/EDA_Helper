@@ -1,4 +1,4 @@
-# Copilot file 01: Studies and runs (EDA Helper 0.1.0)
+# Copilot file 01: Studies and runs (EDA Helper 0.4.0)
 
 **Follow the steps in order, as written, and add nothing to them.** Find the request in
 Patterns, copy the worked pattern it names, change only the names, then check the Self-check.

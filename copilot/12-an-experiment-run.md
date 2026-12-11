@@ -1,4 +1,4 @@
-# Copilot file 12: An experiment run (EDA Helper 0.1.0)
+# Copilot file 12: An experiment run (EDA Helper 0.4.0)
 
 **Follow the steps below in order, as written, and add nothing to them.** Find the request in
 Patterns, follow what it names, then check the Self-check.

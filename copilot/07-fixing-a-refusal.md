@@ -1,4 +1,4 @@
-# Copilot file 07: Fixing a refusal (EDA Helper 0.1.0)
+# Copilot file 07: Fixing a refusal (EDA Helper 0.4.0)
 
 **Follow the steps in order, as written, and add nothing to them.** Find the message's
 row in Patterns, write the fix it names, then check the Self-check.

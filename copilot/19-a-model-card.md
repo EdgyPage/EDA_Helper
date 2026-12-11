@@ -1,4 +1,4 @@
-# Copilot file 19: A Model card (EDA Helper 0.1.0)
+# Copilot file 19: A Model card (EDA Helper 0.4.0)
 
 **Follow the steps below in order, as written, and add nothing to them.** Explain only the
 pasted Model card, in its words and values.

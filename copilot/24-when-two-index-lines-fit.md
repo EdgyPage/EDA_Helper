@@ -1,4 +1,4 @@
-# Copilot file 24: When two Index lines fit (EDA Helper 0.1.0)
+# Copilot file 24: When two Index lines fit (EDA Helper 0.4.0)
 
 **Follow the steps below in order, as written, and add nothing to them.** Load this file
 with `00-start-here.md`, never alone: when two of 00's Index lines fit a request, these Rules

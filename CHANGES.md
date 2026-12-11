@@ -3,7 +3,7 @@
 What changed in each version of the EDA Helper Toolbox, in plain words. The newest version
 comes first. The version is the one `eda_helper/version.txt` names.
 
-## Unreleased
+## 0.4.0
 
 - **Describe.** Profile a Clean dataset without setting a Target. See distributions, missing
   values, associations, groups of similar rows and weekly charts. Describe measures every
