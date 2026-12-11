@@ -507,3 +507,11 @@ any item is open.
 - 81fe3f9: clean (merges cd299d3)
 - d20c446: clean (merges d2bb55e, d0a0896, 8ad8f0d, e1f9c0d; task counts, file counts, public names and Lead wording hold)
 - e450bf1: clean (merges 887bf00; CHANGES.md lines, standards.md rows and function names, Statistics guide entries and the seven-Workflow count hold)
+- 3abd80e: clean
+- ab7bf68: clean (merges 3abd80e; no diff beyond it)
+- 724d099: clean
+- 87e1a2e: clean (merges 724d099; Copilot file count, task counts, arm R files and CHANGES.md line hold)
+- 833034f: clean
+- c655644: clean
+- 75036d0: clean (merges c655644; no diff beyond it)
+- cc25dd6: clean
