@@ -446,14 +446,31 @@ def text_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def memo_key(root: Path, task: Task, arm: str, model: str) -> dict[str, object]:
+    """The memo key of `task`'s reply in `arm` on `model`, on the text as it is now: the memo
+    file's name ("memo"), keyed by the hashes of its request and of the text loaded before
+    it, so a new text is a new file; that loaded text's hash ("loaded_hash"); and each input
+    hashed, by name ("inputs"): "request", then each Copilot file loaded. A batch keeps each
+    asked task's key in its round, and the score files the reply under it."""
+    request = text_hash(request_text(task, arm))
+    files = loaded_files(root, task, arm)
+    loaded = text_hash(loaded_text(root, files))
+    key = "\n".join([task.id, request, arm, model, loaded])
+    inputs = {"request": request}
+    for name in files:
+        inputs[name] = text_hash((root / COPILOT / name).read_text(encoding="utf-8"))
+    return {"memo": f"{memo_stem(task, arm, model)}-{text_hash(key)[:12]}.md",
+            "loaded_hash": loaded, "inputs": inputs}
+
+
 def memo_path(root: Path, task: Task, arm: str, model: str) -> Path:
-    """The memo's file for `task`'s reply in `arm` on `model`, keyed by the hashes of its
-    request and of the text loaded before it: a new text is a new file."""
-    request = request_text(task, arm)
-    loaded = loaded_text(root, loaded_files(root, task, arm))
-    key = "\n".join([task.id, text_hash(request), arm, model, text_hash(loaded)])
-    file_name = f"{memo_stem(task, arm, model)}-{text_hash(key)[:12]}.md"
-    return local_folder_of(root) / "memo" / file_name
+    """The memo's file for `task`'s reply in `arm` on `model`, on the text as it is now."""
+    return memo_folder(root) / str(memo_key(root, task, arm, model)["memo"])
+
+
+def memo_folder(root: Path) -> Path:
+    """The memo's folder, `.eval-local/copilot/memo/`."""
+    return local_folder_of(root) / "memo"
 
 
 def memo_stem(task: Task, arm: str, model: str) -> str:
@@ -461,18 +478,10 @@ def memo_stem(task: Task, arm: str, model: str) -> str:
     return f"{task.id}-{arm}-{re.sub(r'[^0-9A-Za-z_.]', '_', model)}"
 
 
-def memo_inputs(root: Path, task: Task, arm: str) -> dict[str, str]:
-    """The inputs a memo key is made of, each hashed, by name: "request", then each Copilot
-    file loaded, by its name."""
-    inputs = {"request": text_hash(request_text(task, arm))}
-    for name in loaded_files(root, task, arm):
-        inputs[name] = text_hash((root / COPILOT / name).read_text(encoding="utf-8"))
-    return inputs
-
-
 def write_kept(path: Path, score: Score, reply: str, inputs: dict[str, str]) -> None:
     """Keep a scored reply in the memo, at its key's file: the date, its score on one line,
-    the hash of each input it was asked on (`memo_inputs`), then the reply as it came."""
+    the hash of each input it was asked on (`memo_key`'s "inputs"), then the reply as it
+    came."""
     path.parent.mkdir(parents=True, exist_ok=True)
     score_line = " ".join(score.line().split())
     input_lines = "".join(f"input: {name} {value}\n" for name, value in inputs.items())
@@ -498,14 +507,14 @@ def kept_inputs(path: Path) -> dict[str, str]:
 def ask_reason(root: Path, task: Task, arm: str, model: str) -> str:
     """Why `task` is asked in `arm` on `model` when the memo keeps no reply under its key now:
     which inputs changed since the last reply kept for it."""
-    kept = sorted((local_folder_of(root) / "memo").glob(f"{memo_stem(task, arm, model)}-*.md"),
+    kept = sorted(memo_folder(root).glob(f"{memo_stem(task, arm, model)}-*.md"),
                   key=lambda path: path.stat().st_mtime_ns)
     if not kept:
         return "no reply was ever kept for this task"
     before = kept_inputs(kept[-1])
     if not before:
         return "its request or a loaded file changed; the last reply kept doesn't say which"
-    now = memo_inputs(root, task, arm)
+    now: dict[str, str] = memo_key(root, task, arm, model)["inputs"]
     changes = []
     if now["request"] != before.get("request"):
         changes.append("the task's request changed")
@@ -636,8 +645,9 @@ def round_folder(root: Path, name: str) -> Path:
 def write_batch(root: Path, arm: str, split: str, number: str | None, model: str, fresh: bool,
                 name: str) -> list[str]:
     """Start the round `name`: write each proxy's message file and the round's own record,
-    and return one line per proxy, `copilot-proxy | <model> | <prompt>`, the prompt to spawn
-    it with. A round name used before is refused."""
+    which keeps each asked task's memo key and the stamp as the messages give them, and
+    return one line per proxy, `copilot-proxy | <model> | <prompt>`, the prompt to spawn it
+    with. A round name used before is refused."""
     folder = round_folder(root, name)
     if folder.exists():
         raise SystemExit(f"There is a round named {name} already: name this one anew.")
@@ -657,8 +667,11 @@ def write_batch(root: Path, arm: str, split: str, number: str | None, model: str
     scope = "all"
     if number is not None:
         scope = number
+    keys = {entry.task.id: memo_key(root, entry.task, arm, model) for entry in planned
+            if entry.ask}
     round_record = {"arm": arm, "model": model, "split": split, "scope": scope,
-                    "tasks": [entry.task.id for entry in planned], "proxies": proxies}
+                    "tasks": [entry.task.id for entry in planned], "proxies": proxies,
+                    "keys": keys, "stamp": stamp_of(root)}
     (folder / "round.json").write_text(json.dumps(round_record, indent=2), encoding="utf-8")
     return lines
 
@@ -708,8 +721,10 @@ def collect_round(root: Path, name: str) -> list[str]:
 def score_round(root: Path, name: str) -> str:
     """Score every task of the round `name`: the reply collected for it, or else the one the
     memo keeps under its key now. Keep each new reply in the memo and the ids it cites in
-    `sources.csv`, the pass of each task in the round's folder, and a row in the results;
-    return the report, which ends with the ids the failing replies cite most."""
+    `sources.csv`, each under the key its batch kept (`memo_key`), the pass of each task in
+    the round's folder, and a row in the results, stamped as at its batch; return the report,
+    which ends with the ids the failing replies cite most. A round batched before rounds kept
+    their keys is scored, but none of its new replies is kept, nor its results row stamped."""
     record = read_round(root, name)
     folder = make_local_folder(root)
     arm, model = str(record["arm"]), str(record["model"])
@@ -718,13 +733,13 @@ def score_round(root: Path, name: str) -> str:
     if answers.exists():
         collected = replies_in(answers.read_text(encoding="utf-8"))
     tasks = [task for task in tasks_in(root / TASKS) if task.id in record["tasks"]]
-    scores, from_memo = [], 0
+    keys: dict[str, dict[str, object]] | None = record.get("keys")
+    scores, from_memo, unkept = [], 0, 0
     citing: list[tuple[Score, Cited]] = []
     for task in tasks:
-        path = memo_path(root, task, arm, model)
         reply = collected.get(task.id)
         if reply is None:
-            reply = kept_reply(path)
+            reply = kept_reply(memo_path(root, task, arm, model))
             if reply is not None:
                 from_memo += 1
         if reply is None:
@@ -735,31 +750,39 @@ def score_round(root: Path, name: str) -> str:
         cited = cited_in(root, reply, files)
         scores.append(score)
         citing.append((score, cited))
-        if task.id in collected:
-            write_kept(path, score, reply, memo_inputs(root, task, arm))
-            append_source_row(root, name, task, arm, score, cited, files)
+        if task.id in collected and keys is None:
+            unkept += 1
+        elif task.id in collected:
+            key = keys[task.id]
+            write_kept(memo_folder(root) / str(key["memo"]), score, reply, key["inputs"])
+            append_source_row(root, name, task, arm, score, cited, str(key["loaded_hash"]))
     passes = {score.task_id: score.passed for score in scores}
     (round_folder(root, name) / "scores.json").write_text(json.dumps(passes), encoding="utf-8")
     passed = sum(passes.values())
     append_row(folder / "results.csv", RESULT_FIELDS, {
         "date": today_text(), "round": name, "arm": arm, "model": model,
         "split": record["split"], "scope": record["scope"], "passed": passed,
-        "scored": len(scores), "from_memo": from_memo, "stamp": stamp_of(root)})
+        "scored": len(scores), "from_memo": from_memo, "stamp": record.get("stamp", "")})
+    unkept_notes = []
+    if unkept:
+        unkept_notes.append(f"Round {name} keeps none of its {unkept} new replies in the memo "
+                            "or sources.csv: it was batched before rounds kept the text "
+                            "their messages gave.")
     return "\n".join([f"Round {name}: arm {arm}, {model}, split {record['split']}, files "
                       f"{record['scope']}", *(score.line() for score in scores),
                       *citation_notes(citing),
                       f"{passed} of {len(scores)} pass ({from_memo} from the memo)",
-                      *most_cited_by_failures(citing)])
+                      *unkept_notes, *most_cited_by_failures(citing)])
 
 
-def append_source_row(root: Path, name: str, task: Task, arm: str, score: Score, cited: Cited,
-                      files: list[str]) -> None:
+def append_source_row(root: Path, name: str, task: Task, arm: str, score: Score,
+                      cited: Cited, loaded_hash: str) -> None:
     """Keep in `sources.csv` the ids a new reply to `task` in the round `name` cites, whether
-    it passed, and the hash of the Copilot files `files` loaded before it."""
+    it passed, and `loaded_hash`, the hash of the text its message loaded before it."""
     append_row(local_folder_of(root) / "sources.csv", SOURCE_FIELDS, {
         "round": name, "arm": arm, "task": task.id, "split": task.split,
         "passed": pass_text(score.passed), "cited": " ".join(cited.known),
-        "unknown": " ".join(cited.unknown), "loaded_hash": text_hash(loaded_text(root, files))})
+        "unknown": " ".join(cited.unknown), "loaded_hash": loaded_hash})
 
 
 def pass_text(passed: bool) -> str:
