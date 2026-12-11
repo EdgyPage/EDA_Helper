@@ -63,6 +63,7 @@ any item is open.
 - [x] D47 (c4cc1f9) | e57fa00 | copilot | `copilot/13-a-forecast-run.md` line 23 calls seasonal naive "the benchmark"; `forecasting.py` and the Report now call it "the reference" (the user's answer of 2026-12-09). Change the word.
 - [x] D48 (65e9060) | e57fa00 | docstring | The docstring of `effect_sizes.bound_text` and `docs/agents/standards.md` line 203 give "95.0% lower bound 4"; `level_text` now prints a whole level as "95%", so the text is "95% lower bound 4". Change both.
 - [x] D49 (5d10a03) | 65e9060 | docstring | 65e9060 fixed `effect_sizes.bound_text`'s "95.0%" example, but two sibling docstrings still show the old form `level_text` no longer writes: `report.one_sided_text` (eda_helper/report.py lines 636-637, "95.0% lower bound 0.9", "95.0% upper bound 2.7") and `effects_models.estimate_text` (eda_helper/effects_models.py line 992, "95.0% CI"). Change them to 95%.
+- [x] D50 (9c933f1) | 72c9de4 | docstring | 1d2f86f saves cox with a Model card and lets `run.model` predict with it, so "a time-to-event Target's models aren't saved" is untrue in three places: `eda_helper/comparing.py` line 360 (the `Unpaired.TIME_TO_EVENT` sentence the Report writes), `docs/guide/comparing-runs-paired.md` line 41 ("its models aren't saved, so neither run can predict its rows again") and `CHANGES.md` line 181 ("since its models aren't saved"). Say instead why it isn't paired (cox's predictions are not paired yet), or pair it.
 
 ## Reviewed commits
 
@@ -500,3 +501,5 @@ any item is open.
 - c4cc1f9: clean
 - 65e9060: D49
 - 5d10a03: clean
+- 72c9de4: D50 (merges 1d2f86f, 9fc6b2b, e0f8939, 406c31a and 6a5d304, reviewed here)
+- bf254fb: clean (merges a3fcc20; Copilot task counts and file claims hold)
