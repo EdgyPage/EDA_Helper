@@ -190,3 +190,4 @@ D45 Q23, Q24; G21.
     `test_predict_scales_with_rows_and_keeps_its_peak_flat[order_value-ols]` (7.3 s against
     2.5 x 2.8 s, with another builder's tests on this computer; the predict-on-new-rows path,
     which this change leaves as it was), rerun alone below.
+    Rerun alone, both `test_predict_scales_with_rows_and_keeps_its_peak_flat` cases pass.
