@@ -1,7 +1,7 @@
 # The Copilot evaluation: cited sources, change-only rounds and testing sessions
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 39
 
 ## What to build
@@ -125,3 +125,56 @@ build none of them.
 - `tests/repo` passes, and the code review has run with this ticket as its spec.
 
 ## Comments
+
+- Tests phase: `tests/repo/test_copilot_eval.py` adds 11 tests through `copilot_eval`'s seams
+  (`score_round` and `sources.csv` with `SOURCE_FIELDS`, `main(["sources", "--round"/"--latest"])`,
+  `plan_round`'s `Asked.reason` and `plan`, `main(["session", "start"|"status"|"end"])`,
+  `export_problems`): citations kept, an unknown id flagged by task, "no source" counted, the
+  ranking, each ask's reason, a start reusing the last sweep, status naming files and tasks, an end
+  sweep becoming the next start, and the export gate after a session's end. Ids are kept as
+  `02:R1`, space-separated; a bare id is read as the one loaded file's. The public-names /
+  Run-file-shape re-ask decision is left to the build (not pinned).
+- Implement phase: `tools/copilot_eval.py` keeps a `sources.csv` row per new reply (`Cited`,
+  `cited_in`, `defined_ids`: ids are `**R1**`, `| P1 |` and `### W1` lines; a bare id is the
+  first loaded file's), notes unknown ids and "no source" in the score report and ends it with
+  the top 3 failing-cited ids; adds `sources [--round R | --latest]` (latest = each arm's latest
+  round that asked anything) and `session start|status|end` (state in
+  `.eval-local/copilot/session.json`; status plans change-only dev rounds of arms C and R). Each
+  memo reply now keeps `input: <name> <hash>` lines (`memo_inputs`), and `ask_reason` compares
+  them with the task's newest memo file; a memo kept before this says it can't tell which input
+  changed. Decision, recorded in `docs/copilot-eval.md`: a public-name or Run-file-shape change
+  re-asks nothing, since the proxy never sees them and every round rescores its memo replies on
+  the Toolbox as it is; the stamp still makes a new full sweep needed. Not done here: rescoring
+  `2026-12-10-c2`/`-r2` in the main checkout's `.eval-local` (outside this worktree) for the
+  `sources` output. Possible later work, not built: the cheapest-model ladder, per-round budget
+  caps, an A1 baseline arm, generated Copilot files.
+- Fix phase: `test_dashboard.py::test_a_take_away_offers_only_the_run_tables_the_graph_menu_draws_from_that_it_holds`
+  failed once with `KeyError: 'run_tables'` but passes by node id and with every `take_away`
+  test; this ticket touches neither `eda_helper/` nor that test, so nothing was changed for it.
+- Review fixes: `session_text` split into `start_session`, `end_session` and `session_status`
+  over a `session_state` reader and a `write_session` step; `sweep_text` now only words a
+  `full_sweep` (the per-arm `held_out_result` dict), and each caller decides whether it stands.
+  `main` is back to one `elif` chain (the lambdas broke "a lambda only as a `key=`"); new
+  `batch_text` and `collect_text` keep it under ruff's branch limit. `pass_text`/`row_passed`
+  hold the pass/fail spelling of `sources.csv`, `file_number` the `NN` of a file's name, and
+  `append_source_row` the sources row, so `score_round` binds `score` and `cited` once.
+  `sources_text` is split into `source_rows` and `cited_ranking`, which counts with two named
+  `Counter`s; the four dense comprehensions `test_standard` found are gone. `ask_reason`'s
+  list is `changes` and its fallback an `if`. The parser's `which` group is `rounds`.
+- `session start` with a session still open now says it restarts it (`docs/copilot-eval.md`
+  says so too). Declined resetting nothing: `test_a_session_s_end_sweep_becomes_the_next_session_s_start`
+  starts again over a session `end` left open and needs the new baseline.
+- Declined: `ask_reason`'s mtime order of memo files. The memo's `asked:` line holds only the
+  day, and the memo is local and never copied, so mtime is the finest order kept; a wrong pick
+  only words the reason, never what is asked.
+- Declined: the "order of the files loaded changed" and old-memo fallbacks. The key changes
+  with no request or file hash changed only when the order does, and a memo kept before this
+  ticket holds no input hashes; both say the truth rather than one of the four reasons.
+- Declined: the tests' `is_pass`, `answered_round`, `sources_of` and `session` helpers. They
+  are the tests phase's, which this phase doesn't rewrite; `scored_round` scores but keeps no
+  answers file, which the sources tests need.
+- Checked: CONTEXT.md lists neither "sweep" nor "testing session" as a word to avoid ("session"
+  is avoided as a word for a Sitting; the testing session is the dev-only evaluation's).
+- Still not done (outside this worktree): rescoring `2026-12-10-c2` and `-r2` in the main
+  checkout's `.eval-local` and pasting the `sources` output here; the merger runs
+  `tools/copilot_eval.py score 2026-12-10-c2`, `score 2026-12-10-r2`, then `sources --latest`.
