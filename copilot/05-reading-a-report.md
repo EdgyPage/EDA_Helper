@@ -112,12 +112,12 @@ imp-act, eff-ect of, eff-ect on ("goes with", "is linked to").
 ### W1: certainty
 
 Report: "Primary. order_value by items: change from items's 25th to its 75th percentile.
-Effect: 18.4 dollars (95.0% interval 15.9 to 20.9 dollars, n = 7,215;
+Effect: 18.4 dollars (95% interval 15.9 to 20.9 dollars, n = 7,215;
 p < 0.001, < 0.001 after Holm's adjustment).
 [test:order_value-items-spearman]"
 
 Reply: From the 25th to the 75th percentile of items, order_value changes by 18.4 dollars
-(95.0% interval 15.9 to 20.9 dollars, n = 7,215). Both p-values are below 0.001
+(95% interval 15.9 to 20.9 dollars, n = 7,215). Both p-values are below 0.001
 (test:order_value-items-spearman).
 It is a Primary claim: the run's Objective declared a hypothesis on items before the run
 saw its results.
