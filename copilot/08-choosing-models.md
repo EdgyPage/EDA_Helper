@@ -2,21 +2,21 @@
 
 **Follow the steps below in order, as written, and add nothing to them.**
 
-Objective: write the Run file's `suite` and `columns.fills` for an explore run, fix their
-warnings, and read the leaderboard and the search's path. Load this file alone, in a new chat.
+Objective: write the Run file's (`run.json`) `suite` and `columns.fills` for an explore
+run, fix their warnings, and read the leaderboard and the search's path. Load this file alone, in a new chat.
 
 ## Terms
 
-- **Run file**: `run.json` in a run's folder, in sections.
 - **explore run**: a run of the `"explore"` Workflow, which fits models to explain each
-  **Target**, a column, from its **Predictors**, the columns offered.
+  **Target**, a column, from its **Predictors**, the columns offered. A **time-to-event**
+  Target: how long each **Unit**, one thing followed, waits for an event (censored if still waiting).
 - **Model library**: every model the Toolbox can fit, on a Statistics guide page. A model's
   **family** is its kind, such as linear models or forests.
 - **Tier**: when a model runs. **always run**: for each Target whose type it takes.
   **proposed**: once a **Decision** accepts the **Proposal** that offers it. **run when
   named**: only where `suite` names it. **out**: never.
 - **Search**: explore's tries of each model's choices (R8's stages), scored on the
-  **Validation part**, where models are compared.
+  **Validation part**.
 - **Leaderboard**: every model explore compared for a Target, best first.
 - **Fill**: how a model fills a Predictor's missing values, worked out on the
   **Training part**, the rows models are fitted on.
@@ -24,10 +24,10 @@ warnings, and read the leaderboard and the search's path. Load this file alone, 
 
 ## The Model library page
 
-- Each row: a model's name, Target types, tier, family, stated cost and settings.
 - Always run: `baseline`, `ols`, `logit`, `multinomial_logit`, `ordered_logit`, `poisson`,
   `gradient_boosting` (`iterations`, `leaves`, `learning_rate`, `min_leaf_rows`),
-  `shallow_tree` (`depth`), `quantile_median`, `quantile_p90`.
+  `shallow_tree` (`depth`), `quantile_median`, `quantile_p90`, `cox` (a time-to-event
+  Target).
 - Proposed: `gamma_regression`, `log_ols`, `negative_binomial_regression`,
   `robust_regression`, `elastic_net` (`l1_ratio`, `rows`), `random_forest` (`trees`,
   `leaves`, `rows_per_tree`).
@@ -40,15 +40,15 @@ warnings, and read the leaderboard and the search's path. Load this file alone, 
 
 | ID | The person says | Follow |
 |---|---|---|
-| P1 | "fit only", "fewer models" | W1, R1, R2 |
+| P1 | "fit only", "fewer models", "only cox" | W1, R1, R2 |
 | P2 | "also fit", a run-when-named model or technique | W2, R3, R9 |
 | P3 | a number of trees, iterations, neighbours | W1, R4, R5 |
 | P4 | "the best of each family", "show N models" | R6 |
-| P5 | "search for longer", "too slow", "no search", "keep this choice" | W3, R7, R8 |
+| P5 | "search for longer", "no search", "keep this choice" | W3, R7, R8 |
 | P6 | "fill", "blanks", "missing values" | W2, R10 |
 | P7 | interactions, weights, interval coverage | R11 |
 | P8 | a warning or refusal | R12 |
-| P9 | "what does the leaderboard or the search's path say" | R13 |
+| P9 | the leaderboard, the search's path, Harrell's C | R13 |
 
 ## Rules for models and settings
 
@@ -69,25 +69,20 @@ warnings, and read the leaderboard and the search's path. Load this file alone, 
 ## Rules for the search
 
 - **R7** `suite.search` is `"default"`, the search, or `"off"`, the plain fit only.
-  `suite.budget` is minutes of work, written as in W3, or `null` for the default.
-  The search plans its tries to fit it, by each model's stated cost on the page; past it,
-  the run warns and still finishes. For more tries, a larger budget; for a quicker run, a
-  smaller one or `"off"`.
+  `suite.budget` is minutes of work, as in W3, or `null` for the default; the search plans
+  its tries to fit it, and past it the run warns and finishes. More tries: a larger budget;
+  a quicker run: a smaller one or `"off"`.
 - **R8** `suite.pin` fixes, by model, the choices the search would make (W3); a pinned
   model skips the search, taking the plain fit's choice for each it omits.
-  Stages and choices:
-  - `fills`: `"none"`, `"mean"`, `"median"`, `"mode"`, `"missing_level"`, `"iterative"`
-  - `features`: `"off"`, `"on"`
-  - `interactions`: 0, 10, 25
-  - `predictors`: `"full"`, `"pruned"`, `"elastic_net"`, `"blanket"`
-  - `reduction`: `"none"`, `"cluster_means"`, `"pca"`, `"famd"`, `"pls"`, `"lda"`
-  - `encoding`: `"none"`, 50, 10
-  - `weights`: `"none"`, `"balanced"`, `"rare_class_sample"`, `"random_oversampling"`,
-    `"smote"`, `"smote_nc"`
+  Stages and choices: `fills` (`"none"`, `"mean"`, `"median"`, `"mode"`,
+  `"missing_level"`, `"iterative"`); `features` (`"off"`, `"on"`); `interactions` (0, 10,
+  25); `predictors` (`"full"`, `"pruned"`, `"elastic_net"`, `"blanket"`); `reduction`
+  (`"none"`, `"cluster_means"`, `"pca"`, `"famd"`, `"pls"`, `"lda"`); `encoding` (`"none"`,
+  50, 10); `weights` (`"none"`, `"balanced"`, `"rare_class_sample"`,
+  `"random_oversampling"`, `"smote"`, `"smote_nc"`).
 - **R9** These run only when `suite.add` names them: `"smote"`, `"smote_nc"` and
-  `"random_oversampling"` (more rows of a rare class), `"mahalanobis"` (flags unusual
-  rows), `"without_unusual_rows"`, `"without_years:2019,2020"` and
-  `"learning_curve:logit"` (its score as Training rows grow).
+  `"random_oversampling"` (a rare class's rows), `"mahalanobis"` (flags unusual
+  rows), `"without_unusual_rows"`, `"without_years:2019,2020"`, `"learning_curve:logit"`.
 
 ## Rules for fills and other settings
 
@@ -111,10 +106,12 @@ warnings, and read the leaderboard and the search's path. Load this file alone, 
   - `"best"` and `other Targets`: `objective.targets` as that run had them, or a list.
 - **R13** `table:leaderboard-<Target>` is the Leaderboard. The Report's
   "The search's path" shows `table:search-stages-<Target>` (each stage's options scored
-  for two stand-in models, the one kept for later stages marked "(frozen)"), the
-  halving's rounds, and `table:search-path-<Target>`, the best Validation score so far by
-  fits spent. Choosing the best of many candidates flatters a Validation score; the
-  Confirmation part's is the fair one.
+  for two stand-in models, the one kept marked "(frozen)"), the halving's rounds, and
+  `table:search-path-<Target>`, the best Validation score so far by fits spent. The best
+  of many candidates flatters its Validation score; the Confirmation part's is the fair one.
+  A time-to-event Target's models rank by Harrell's C, the share of Unit pairs whose event
+  order a model gets right: 0.5 is chance, the Kaplan-Meier baseline's by
+  design; an interval reaching 0.5 doesn't show the Predictors order Units.
 
 ## Always
 
@@ -150,12 +147,11 @@ warnings, and read the leaderboard and the search's path. Load this file alone, 
 
 ## Steps
 
-1. **Read** the request and any warning or refusal, to know what changes. Done when you
-   do; go to 2.
-2. **Find** each part's Patterns row, for its rules. Done when each has one; go to 3.
-3. **Answer** each part by its row, to meet it. Done when all are; go to 4.
-4. **Check** each Self-check line, fixing any that fails. Done when all hold; go to 5.
-5. **Reply** as Output says, to send the answer. Done when sent.
+1. **Read** the request and any warning or refusal. Done when you know them; go to 2.
+2. **Find** each part's Patterns row. Done when each has one; go to 3.
+3. **Answer** each part by its row. Done when all are; go to 4.
+4. **Check** each Self-check line; fix any that fails. Done when all hold; go to 5.
+5. **Reply** as Output says. Done when sent.
 
 ## Output
 
@@ -171,5 +167,5 @@ For P9 alone, reply in plain sentences, citing each `table:` id you read, with n
 - **C2** Each setting but `sample_rows` is one the page lists for its fitted model.
 - **C3** No model is in both `suite.add` and a `suite.only` list.
 - **C4** Each fill suits its column's kind; each budget is in minutes.
-- **C5** Each number is the person's, `run.json`'s or the Report's; any ```json block is
-  the reply's last fenced block.
+- **C5** Each number is the person's, `run.json`'s or the Report's; a ```json block comes
+  last.

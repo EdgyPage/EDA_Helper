@@ -472,8 +472,9 @@ REPORT_PARTS_ADDED = {
     "the Gaussian graphical model": (GGM_ID,),
 }
 CAUSAL_GRAPH = COPILOT / EFFECTS_FILE
-# The tasks each file held before 0.3: its new tasks are numbered after them.
+# The tasks each file held before 0.3, and after it: 0.3's tasks are numbered between them.
 TASKS_BEFORE_0_3 = {READING_A_REPORT.stem: 9, CAUSAL_GRAPH.stem: 5}
+TASKS_AFTER_0_3 = {READING_A_REPORT.stem: 12, CAUSAL_GRAPH.stem: 7}
 
 
 def flat_text(path: Path) -> str:
@@ -483,7 +484,7 @@ def flat_text(path: Path) -> str:
 
 def tasks_added_in_0_3(stem: str) -> list[copilot_eval.Task]:
     return [task for task in tasks_of(stem)
-            if int(task.id[-2:]) > TASKS_BEFORE_0_3[stem]]
+            if TASKS_BEFORE_0_3[stem] < int(task.id[-2:]) <= TASKS_AFTER_0_3[stem]]
 
 
 def passages_of(path: Path) -> list[str]:

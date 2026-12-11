@@ -347,3 +347,122 @@ good_answer = """
 "effects.what_if.0.value" = 12
 "effects.what_if.1.node" = "discount"
 "effects.what_if.1.value" = 0.1
+
+# Ticket 32 wrote the tasks below, on a Target's better, smallest difference and spread, the
+# time-to-event Target, locations, text settings and capability, before the file was tuned.
+
+[[task]]
+id = "T0212"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+For delivery_days in my explore run, lower is better, and half a day is the smallest change
+worth acting on. Also compare its spread shift by shift, using the shift column.
+"""
+start_workflow = "explore"
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["site", "distance_km"],
+  "units": "days", "notes": ""}], "hypotheses": [], "confidence": 0.95, "costs": {},
+  "notes": ""}}"""
+good_answer = """
+```json
+{
+  "objective": {"question": "What goes with slow deliveries?",
+    "targets": [{"target": "delivery_days", "predictors": ["site", "distance_km"],
+      "units": "days", "better": "lower", "smallest_difference": 0.5, "spread_by": "shift",
+      "notes": ""}],
+    "hypotheses": [], "confidence": 0.95, "costs": {}, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"objective.targets.0.better" = "lower"
+"objective.targets.0.smallest_difference" = 0.5
+"objective.targets.0.spread_by" = "shift"
+
+[[task]]
+id = "T0213"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+Add a second Target to my explore run: the time from signup_date until churn_date, with
+plan and region as its Predictors. Our follow-up stopped on 2026-06-30, so customers who
+hadn't churned by then are still waiting.
+"""
+start_workflow = "explore"
+start_sections = """{"objective": {"question": "What goes with churn?",
+  "targets": [{"target": "monthly_spend", "predictors": ["plan", "region"], "notes": ""}],
+  "hypotheses": [], "confidence": 0.95, "costs": {}, "notes": ""}}"""
+good_answer = """
+```json
+{
+  "objective": {"question": "What goes with churn?",
+    "targets": [{"target": "monthly_spend", "predictors": ["plan", "region"], "notes": ""},
+      {"target": {"start": "signup_date", "end": "churn_date", "censor_date": "2026-06-30"},
+       "predictors": ["plan", "region"], "notes": ""}],
+    "hypotheses": [], "confidence": 0.95, "costs": {}, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"objective.targets.1.target.start" = "signup_date"
+"objective.targets.1.target.end" = "churn_date"
+"objective.targets.1.target.censor_date" = "2026-06-30"
+"objective.targets.1.predictors" = ["plan", "region"]
+
+[[task]]
+id = "T0214"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+In my explore run, each row has the store's store_lat and store_lon. Pair them as the store
+location, count the rows within 10 km of each row, and group the stores into 6 clusters.
+Also keep 50 terms from each text column, with word pairs for the comment column.
+"""
+start_workflow = "explore"
+good_answer = """
+```json
+{
+  "columns": {"grouping_columns": [], "period_columns": [], "kinds": [], "fills": {},
+    "features": {"terms": 50, "word_pairs": ["comment"], "radius_km": 10,
+      "location_clusters": {"store": 6}},
+    "locations": [{"name": "store", "lat": "store_lat", "lon": "store_lon"}],
+    "keep_levels": {}, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"columns.locations.0.name" = "store"
+"columns.locations.0.lat" = "store_lat"
+"columns.locations.0.lon" = "store_lon"
+"columns.features.radius_km" = 10
+"columns.features.location_clusters.store" = 6
+"columns.features.terms" = 50
+"columns.features.word_pairs" = ["comment"]
+
+[[task]]
+id = "T0215"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+For my explore run, add TF-IDF weights for the notes_text column, and a capability study of
+fill_time: its upper spec limit is 9 minutes and it has no lower limit.
+"""
+start_workflow = "explore"
+good_answer = """
+```json
+{
+  "columns": {"grouping_columns": [], "period_columns": [], "kinds": [], "fills": {},
+    "features": {"tfidf": ["notes_text"]}, "locations": [], "keep_levels": {}, "notes": ""},
+  "suite": {"add": ["capability:fill_time::9"], "only": null, "settings": {},
+    "leaderboard": 10, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"columns.features.tfidf" = ["notes_text"]
+"suite.add" = ["capability:fill_time::9"]

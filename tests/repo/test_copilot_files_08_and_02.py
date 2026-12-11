@@ -47,8 +47,10 @@ SEARCH_KEYS = ("search", "pin", "budget", "interactions", "fit_weights", "covera
 NAMED_REQUESTS = ("without_years:", "learning_curve:")
 # The feature requests G2 names, and the folder the holiday table sits in.
 FEATURE_REQUESTS = ("date_pairs", "holidays", "lags")
-# The task counts 0.2 left, before 0.3 adds 2 to 4 to each file.
+# The task counts 0.2 left, before 0.3 adds 2 to 4 to each file, and those 0.3 left: a later
+# version's tasks are numbered after them.
 TASKS_BEFORE = {"08-choosing-models": 6, "02-writing-a-run-file": 8}
+TASKS_AFTER = {"08-choosing-models": 9, "02-writing-a-run-file": 11}
 
 
 def text_of(path: Path) -> str:
@@ -152,7 +154,9 @@ def test_the_file_names_no_planning_record(path: Path) -> None:
 
 @pytest.mark.parametrize("stem", TASKS_BEFORE)
 def test_each_task_set_gains_two_to_four_tasks(stem: str) -> None:
-    assert TASKS_BEFORE[stem] + 2 <= len(tasks_of(stem)) <= TASKS_BEFORE[stem] + 4
+    added = [task for task in tasks_of(stem)
+             if TASKS_BEFORE[stem] < int(task.id[-2:]) <= TASKS_AFTER[stem]]
+    assert 2 <= len(added) <= 4
 
 
 def test_choosing_models_tasks_edit_the_search_s_keys_in_dev_and_held_out() -> None:

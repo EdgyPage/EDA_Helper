@@ -269,3 +269,106 @@ blanket found on Training and measured on Validation holds distance_km and carri
 (table:markov-blanket-late). Both say what the model and the data lean on; the Report leaves
 the reason orders are late open.
 """
+
+# Ticket 32 wrote the tasks below, on the detectable difference, groups called alike,
+# capability, the best level's readings and Kaplan-Meier curves, before the file was tuned.
+
+[[task]]
+id = "T0513"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+So the two shifts handle orders the same? Would we even have seen a difference? A sentence or
+two I can send on, please.
+"""
+report = """
+Not detected: a difference in handling minutes between the day and night shifts. The estimate
+is 0.4 minutes (95% CI −0.3 to 1.1, n = 5,120), and the data are consistent with any value in
+that interval. With these rows, a difference of 1.0 minutes or more would have been found 80%
+of the time; a smaller one could be missed. A difference of 2 minutes, the smallest you said
+matters, would have been found 99% of the time. Any difference is smaller than 2 minutes, the
+smallest you said matters (two one-sided tests, judged at 95% whatever the run's level).
+[test:handling_minutes-shift-welch]
+Methods: the Statistics guide's entries. The detectable difference, power and equivalence
+(TOST): ... the Report also gives each test's power to find that difference, and checks
+whether the groups are alike: whether the data show, at 5%, that any difference between them
+is smaller than the one you stated.
+"""
+must_cite = ["test:handling_minutes-shift-welch"]
+good_answer = """
+The Report did not detect a difference in handling minutes between the day and night shifts:
+its estimate is 0.4 minutes, with a 95% interval from −0.3 to 1.1 minutes, from 5,120 rows
+(test:handling_minutes-shift-welch). With these rows, a difference of 1.0 minutes or more
+would have been found 80% of the time. The Report calls the shifts alike within the 2 minutes
+you said matters: any difference is smaller than that, by two one-sided tests
+(test:handling_minutes-shift-welch).
+"""
+
+[[task]]
+id = "T0514"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+Our customer wants a Cpk of 1.33 for fill_time. Where do we stand?
+"""
+report = """
+fill_time against its spec limits, 2 to 9 minutes. 0.8% (95% interval 0.5% to 1.2%) of the
+4,310 values fall outside the spec limits: 8,000 (95% interval 5,100 to 11,900) parts per
+million, its interval resampling whole Units. Ppk 0.81 (95% interval 0.74 to 0.88), its
+interval resampling whole weeks. Cpk 0.95 (95% interval 0.87 to 1.03), its interval resampling
+whole weeks. 1.33 is a reference many customers ask for; read each index with its interval
+against it. [table:capability-fill_time]
+"""
+must_cite = ["table:capability-fill_time"]
+good_answer = """
+Of the 4,310 fill_time values, 0.8% fall outside the spec limits of 2 to 9 minutes (95%
+interval 0.5% to 1.2%), or 8,000 parts per million (table:capability-fill_time). Cpk is 0.95,
+with a 95% interval from 0.87 to 1.03, and Ppk 0.81, from 0.74 to 0.88; both intervals sit
+below the 1.33 your customer asks for (table:capability-fill_time).
+"""
+
+[[task]]
+id = "T0515"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Which site is best for delivery days, and what do the labels beside each site mean?
+"""
+report = """
+Segments of delivery_days by site, compared with the best: west ran best, and north wasn't
+shown to run worse than it. east ran 1.2 days (95% interval 0.8 to 1.6 days) more than the
+best Segment's. Each Segment's reading: west, Erratic best; north, Benchmark; east,
+Improvement candidate. [table:segments-delivery_days]
+"""
+must_cite = ["table:segments-delivery_days"]
+good_answer = """
+The Report says west ran best for delivery days, and north wasn't shown to run worse than it;
+east ran 1.2 days more than the best Segment, with a 95% interval from 0.8 to 1.6 days
+(table:segments-delivery_days). Its readings: north is a "Benchmark", tied for best and the
+most consistent; west an "Erratic best", tied for best but not the most consistent; and east
+an "Improvement candidate", neither (table:segments-delivery_days).
+"""
+
+[[task]]
+id = "T0516"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+What does the churn curve say about basic and premium customers? Some customers haven't
+churned yet; were they dropped?
+"""
+report = """
+Kaplan-Meier curves of signup_date to churn_date by plan: each curve steps down from 1 at
+each day an event was seen, the share of Units still without it; its band is the 95%
+interval. Of the 2,480 Units followed, 1,615 were censored: followed to their last day without
+the event, they leave the curve without a step. [graph:kaplan-meier-churn-plan]
+At 90 days, 84% (81 to 87) of basic's customers hadn't churned, against 91% (89 to 93) of
+premium's. [table:churn-at-horizons]
+"""
+must_cite = ["graph:kaplan-meier-churn-plan", "table:churn-at-horizons"]
+good_answer = """
+At 90 days, 84% of basic customers hadn't churned (95% interval 81% to 87%), against 91% of
+premium customers (89% to 93%) (table:churn-at-horizons). They weren't dropped: of the 2,480
+customers followed, 1,615 were censored, followed to their last day without churning, and
+the Kaplan-Meier curves count them until then (graph:kaplan-meier-churn-plan).
+"""
