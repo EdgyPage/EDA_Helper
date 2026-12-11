@@ -18,7 +18,8 @@ sample it was fitted on; and whether the Run file's `suite.only` chose it. Beyon
 
 A time-to-event Target's cox fit has its own card (`cox_card_of`): its log hazard ratio's
 formula, each coefficient with its interval and the Training mean its term is centred on, and
-the baseline's share without the event at each horizon; `cox_fit_of` rebuilds the fit from it.
+the reference Unit's share without the event at each horizon (a Unit at every centre, read
+from Breslow's estimate); `cox_fit_of` rebuilds the fit from it.
 
 Every other card holds its permutation importances on a stated Validation sample
 (`understanding.permutation_importances_of`).
@@ -400,9 +401,10 @@ def cox_card_of(fit: FittedModel, *, target: str, dataset: str, seed: int, level
     ratio's formula, each term's coefficient (by its `predictor` and `level`, "" for a
     number) with its interval at confidence `level` and its centre (the Training mean it is
     centred on), each category's first level and the levels it keeps (`levels`, any other
-    read as its `other`), and the baseline's share without the event at each horizon
-    (`baseline`), so a Unit's share is worked by hand as the baseline's share raised to e to
-    the power of its log hazard ratio. `cox_fit_of` rebuilds the fit from it."""
+    read as its `other`), and the reference Unit's share without the event at each horizon
+    (`baseline`, a Unit at every centre; not the Kaplan-Meier baseline model's), so a Unit's
+    share is worked by hand as the reference Unit's share raised to e to the power of its
+    log hazard ratio. `cox_fit_of` rebuilds the fit from it."""
     model = fit.estimator
     categories = model.terms.categories
     table = fit.coefficients
@@ -435,8 +437,8 @@ def cox_card_of(fit: FittedModel, *, target: str, dataset: str, seed: int, level
         caption=("What the model is and how it was fitted, so it can be read, checked and "
                  "used again: its Predictors in order with their transforms and pooled "
                  "levels, its seed, its formula with each coefficient, its interval and the "
-                 "Training mean its term is centred on, and the baseline's share without the "
-                 "event at each horizon. The card holds no data row."),
+                 "Training mean its term is centred on, and the reference Unit's share "
+                 "without the event at each horizon. The card holds no data row."),
         n=fit.rows_used, data=card)
 
 
@@ -464,7 +466,8 @@ def _centred_right_side_of(table: pd.DataFrame) -> str:
 
 def cox_fit_of(card: dict[str, object]) -> FittedModel:
     """The cox fit `card` (`cox_card_of`) records, rebuilt from its numbers alone: its terms,
-    levels, centres, coefficients and baseline, so it predicts exactly as the saved fit."""
+    levels, centres, coefficients and reference Unit's shares, so it predicts as the saved
+    fit."""
     names = [str(entry["name"]) for entry in card["predictors"]]
     levels = card["levels"]
     categories = {

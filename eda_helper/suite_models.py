@@ -836,19 +836,21 @@ def pooling_lineage_of(rows: ModelRows, artifact_id: str, *,
 
 
 def pooled_levels_lineage_of(pooled: pd.DataFrame, others: Mapping[str, str],
-                             artifact_id: str, *, model_scope: str) -> list[LineageEntry]:
+                             artifact_id: str, *, model_scope: str,
+                             counted: str = "rows") -> list[LineageEntry]:
     """A Lineage entry for each Predictor of `pooled` (its `predictor` and `level` columns)
     whose rare levels were pooled for `model_scope` into the level `others` names, citing
-    `artifact_id`, the Artifact of `pooled`. Pooling is applied by the model's design, and
-    the Clean dataset keeps every level."""
+    `artifact_id`, the Artifact of `pooled`; a level is rare by its complete Training
+    `counted` ("rows", or "Units" for cox, which counts Units). Pooling is applied by the
+    model's design, and the Clean dataset keeps every level."""
     entries = []
     for name, group in pooled.groupby("predictor", sort=False):
         listed = _first_five_listed([str(level) for level in group["level"]])
         reason = (f"For {model_scope} only, {number_text(len(group))} of {name}'s levels "
                   f"({listed}) were pooled into one level, {others[name]!r}: each had "
-                  f"fewer than {number_text(RARE_LEVEL_ROWS)} complete Training rows or lay "
-                  f"beyond its {number_text(MOST_LEVELS)} largest. The Clean dataset keeps "
-                  "every level.")
+                  f"fewer than {number_text(RARE_LEVEL_ROWS)} complete Training {counted}, "
+                  f"or was not among {name}'s {number_text(MOST_LEVELS)} largest levels. "
+                  "The Clean dataset keeps every level.")
         entries.append(LineageEntry(column=str(name), step=STEP, reason=reason,
                                     raw_columns=[str(name)], artifact_id=artifact_id))
     return entries
@@ -2833,8 +2835,9 @@ class CoxTerms:
     """The terms cox reads from its Predictors `names`, fixed on the Training rows: a number
     as it is, NaN where missing; a category, one of `categories`, by its levels after its
     first. `terms` are (Predictor, level) pairs, the level "" for a number, and `centres`
-    each term's Training mean, which it is centred on, so a Unit's risk is read against the
-    mean Training Unit's."""
+    each term's mean over the Training Units (a category level's, the share of them at that
+    level), which it is centred on, so a Unit's risk is read against the reference Unit's,
+    at every centre (`CoxModel`)."""
 
     names: list[str]
     categories: dict[str, CoxCategory]
@@ -2871,8 +2874,11 @@ def cox_pooled_levels_of(categories: Mapping[str, CoxCategory]) -> pd.DataFrame:
 @dataclass(frozen=True, kw_only=True)
 class CoxModel:
     """What a cox fit predicts from: its `terms`, each term's log hazard ratio
-    (`coefficients`), and `baseline`, the share without the event at each of `HORIZON_DAYS`
-    of a Unit at every term's centre."""
+    (`coefficients`), and `baseline`, the reference Unit's share without the event at each
+    of `HORIZON_DAYS` (Breslow's estimate): the share of a Unit at every term's centre,
+    which, a category's centre being the share of Training Units at its level, is a blend
+    of the Training Units, not a real one; not the Kaplan-Meier baseline model's. A Unit's
+    risk is its log hazard ratio against the reference Unit."""
 
     terms: CoxTerms
     coefficients: np.ndarray
@@ -2885,12 +2891,12 @@ class CoxModel:
         return len(self.terms.names) + len(self.terms.terms) + 2 * len(self.baseline)
 
     def risk_of(self, design: np.ndarray) -> np.ndarray:
-        """Each row's risk, its log hazard ratio against the mean Training Unit."""
+        """Each row's risk, its log hazard ratio against the reference Unit."""
         return design @ self.coefficients
 
     def shares_of(self, risk: np.ndarray) -> dict[int, np.ndarray]:
-        """Each row's share without the event at each horizon: the baseline's share raised
-        to e to the power of its risk."""
+        """Each row's share without the event at each horizon: the reference Unit's share
+        raised to e to the power of its risk."""
         return {day: share ** np.exp(risk) for day, share in self.baseline.items()}
 
 
@@ -2942,9 +2948,9 @@ def time_to_event_fits_of(durations: Durations, columns: Mapping[str, pd.Series]
     Unit, which gives each Unit the same risk and share; and, where `cox`, the Cox
     proportional hazards model (statsmodels `PHReg`, Breslow's ties) of the list's terms
     (`CoxTerms`), each Unit's risk its terms times the hazard's coefficients, each with its
-    interval at confidence `level`, and its share at a horizon the Training baseline's share
-    raised to e to the power of its risk. A cox fit that fails is left out with a warning,
-    never switched for another model."""
+    interval at confidence `level`, and its share at a horizon the reference Unit's share
+    (`CoxModel`) raised to e to the power of its risk. A cox fit that fails is left out
+    with a warning, never switched for another model."""
     training_units = durations.at(training)
     (curve,) = kaplan_meier_of(training_units)
     rows = len(next(iter(columns.values())))

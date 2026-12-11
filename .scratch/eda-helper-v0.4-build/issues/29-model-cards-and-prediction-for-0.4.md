@@ -197,3 +197,66 @@ D39 Q18; D40 Q21; D41 Q24.
   `test_steps_explore_features.py`, `tests/repo`) 2116 passed; `--full --slow-only` on
   them 26 passed, 1 xfailed. The beginner reader is to be run by the maintainer on the
   excerpt above. The user's six questions above stay open for the user.
+- Beginner reader on cox's wording: the [report](../reports/29-cox-card-beginner-reader.md).
+  Behaviour first, each with a test in `test_predictions_time_text_place.py`:
+  - Stop 5 (unseen level) and stop 6 (missing category), fixed. One rule, the other models'
+    (`_category_of`): `predictions._note_unread_terms` now returns the rows cox can't read and
+    `_shares_table_of` blanks their shares. A level Training never saw is read as cox's
+    pooled level ("read as 'Other'") only where the card pooled levels of that Predictor;
+    otherwise its shares are blank with "level 'x' of region not seen in Training" (it was
+    given the first level's shares under a false "read as 'Other'"). A missing category is
+    read as its missing level, "region missing, filled with (missing)", where Training had
+    that level (kept or pooled), as the other models' missing-level fill; otherwise its
+    shares are blank with "region missing" (it was given the first level's shares with no
+    reason). Tests: `test_a_level_training_never_saw_has_blank_shares_where_cox_pooled_no_level`,
+    `test_a_missing_category_cox_never_saw_missing_has_blank_shares_and_a_reason` (churn run)
+    and `test_cox_reads_an_unseen_level_as_other_and_a_missing_one_as_its_level_where_it_can`
+    (a fit with a pooled 'rare' and missing plans). For the maintainer: the other models read
+    a level seen only on Validation or Confirmation (held-only) as the first level and say so;
+    cox's run reads one as its `other` (the first level's shares where nothing pooled), and its
+    card records no held-only levels, so `predict` blanks such a row where the run scored it.
+  - Stop 1, fixed: the card's curve is "the reference Unit's share without the event" (a Unit
+    at every centre, Breslow's estimate), said not to be the baseline model's Kaplan-Meier
+    curve, in the Report's card, `CoxModel`, `CoxTerms`, `time_to_event_fits_of`,
+    `model_cards` (module, `cox_card_of`, its caption, `cox_fit_of`), the rebuild message and
+    `cox.md`. The card's JSON key and `CoxModel`'s field stay `baseline` (the tests phase's
+    tests read `card["baseline"]`).
+  - Stop 2, fixed: a category level's centre is the share of Training Units at that level, so
+    the reference Unit is a blend of the Training Units, not a real one ("average" is banned
+    guide wording) (Report, `CoxTerms`, `CoxModel`,
+    `cox.md`'s "What it is", for "each Predictor's mean").
+  - Stop 3, fixed: the Report's coefficients table adds each term's hazard ratio, e^b, with
+    its interval, and says above 1 means the event comes sooner; `cox.md` says so too.
+  - Stop 4, fixed: "risk" is the log hazard ratio against the reference Unit, as the guide,
+    `CoxModel.risk_of` and `concordance.md` already read it; the Report's card no longer says
+    "risk of the event" for the hazard.
+  - Stop 9, fixed: `report_explore_cards._no_cox_html` says cox's fit failed, quoting the fit's
+    own warnings, or that `suite.only` left it out; `cox.md` no longer says cox always runs.
+  - Stop 10, fixed: the formula "gives each Unit's log hazard ratio"; the share needs the
+    reference Unit's share table too, and the numbers shown are rounded (the JSON copy holds
+    them in full).
+  - Stop 11, fixed: the rebuild message drops the hash sentence for "The saved file stayed in
+    place, unchanged. Nothing needs doing: it is made again each time it is loaded with these
+    libraries." (shared by every model's rebuild).
+  - Stop 12, fixed: `pooled_levels_lineage_of` names the Predictor ("not among region's <n>
+    largest levels") and counts "complete Training Units" for cox (`counted`); the card's
+    Predictor list says "levels pooled into one for this model".
+  - Stop 13, fixed: `cox.md`'s Going further: the reference Unit's share is e to the minus
+    its cumulative hazard (Breslow's estimate), not "the baseline hazard's share".
+  - Stop 14, fixed in part: `predict`'s docstring says a time-to-event table has no interval
+    and why (the run calibrates none, and checks the shares only on average at each
+    horizon). The proportional-hazards caveat is the user's (below).
+  - Stop 15, left: "It has no settings to choose" is every settings-free card's wording.
+  - Stop 16, fixed: where a coefficient's interval holds 0, one sentence says the data don't
+    show whether the term brings the event sooner or later (no shared helper in the
+    importance section, so written here); `cox.md` says the same.
+  - Overstatements, fixed: `cox.md`'s "as one ratio over the time followed" comes first;
+    "orders best" is "scores the highest Harrell's C", in `cox.md` and the Report's sentence
+    it quotes (`report_explore_models._harrell_c_sentence`, outside Files); "exactly" dropped
+    from the rebuild message and `cox_fit_of`; "rebuilds each prediction by hand" is gone.
+  - For the user (not decided here): stop 7, `__str__`'s "Link function: log" for cox (user
+    question 5); stop 8, how a time-to-event Target is named in `run.model` (question 4);
+    the proportional-hazards caveat on the share (question 6).
+  - Outside Files (routine, as the earlier cox edits): `report_explore_cards.py`,
+    `report_explore_models.py`, `suite_models.py`, `steps_explore_models.py`, `docs/guide/cox.md`;
+    `eda_helper/guide.html` rebuilt with `tools/build_guide.py`.

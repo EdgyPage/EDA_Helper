@@ -23,6 +23,7 @@ import hashlib
 import json
 import math
 import shutil
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -257,6 +258,59 @@ def test_a_new_row_cox_can_t_read_has_blank_shares_and_a_reason(
     assert table.loc[3, SHARES].isna().all(), table.loc[3, SHARES].tolist()
     assert "monthly_spend" in table.loc[3, "uncertain_because"]
     assert np.isfinite(numbers(table.loc[[0, 1, 2], SHARES[0]])).all()
+
+
+def test_a_level_training_never_saw_has_blank_shares_where_cox_pooled_no_level(
+        churn: FinishedRun, tmp_path: Path) -> None:
+    # The churn regions are four common levels, so cox pools none: it has no 'Other' to read
+    # 'mars' as, and blanks the row rather than reading it as the first level.
+    fitted, _ = model_of(churn, NAME, "cox")
+    raw = new_customers(10)
+    raw.loc[raw.index[2], "region"] = "mars"
+    table = predicted(fitted, raw, tmp_path)
+    assert table.loc[2, SHARES].isna().all(), table.loc[2, SHARES].tolist()
+    reason = table.loc[2, "uncertain_because"]
+    assert "level 'mars' of region not seen in Training" in reason
+    assert "read as" not in reason
+    assert np.isfinite(numbers(table.loc[[0, 1, 3], SHARES[0]])).all()
+
+
+def test_a_missing_category_cox_never_saw_missing_has_blank_shares_and_a_reason(
+        churn: FinishedRun, tmp_path: Path) -> None:
+    # No Training region is missing, so no fill reads a missing one: its shares are blank.
+    fitted, _ = model_of(churn, NAME, "cox")
+    raw = new_customers(10)
+    raw.loc[raw.index[4], "region"] = None
+    table = predicted(fitted, raw, tmp_path)
+    assert table.loc[4, SHARES].isna().all(), table.loc[4, SHARES].tolist()
+    assert "region missing" in table.loc[4, "uncertain_because"]
+    assert np.isfinite(numbers(table.loc[[0, 1, 2, 3], SHARES[0]])).all()
+
+
+def test_cox_reads_an_unseen_level_as_other_and_a_missing_one_as_its_level_where_it_can(
+        ) -> None:
+    # 'rare' has too few Training rows and is pooled into 'Other'; some plans are missing on
+    # Training, so a missing plan is its own level, as the other models' fill reads it.
+    rng = np.random.default_rng(29)
+    rows = 1_200
+    plan = pd.Series(rng.choice(["a", "b"], rows), dtype="object")
+    plan[:40] = "rare"
+    plan[40:300] = None
+    table = pd.DataFrame({"days": rng.exponential(300, rows).round() + 1,
+                          "ended": rng.random(rows) < 0.7, "plan": plan})
+    durations = survival.durations_of(table, {"duration": "days", "event": "ended"})
+    fits, _ = suite_models.time_to_event_fits_of(
+        durations, {"plan": table["plan"]}, {"full": ["plan"]}, {"plan": "categorical"},
+        np.ones(rows, dtype=bool), level=0.95)
+    (fit,) = [each.saved for each in fits if each.saved is not None]
+    assert fit.estimator.terms.categories["plan"].pooled == ["rare"]
+    new = {"plan": pd.Series(["a", "mars", None], dtype="string")}
+    reasons = predictions._Reasons(counts=Counter(), pieces=[])
+    blank = predictions._note_unread_terms(fit.estimator.terms, new, reasons)
+    assert blank.tolist() == [False, False, False]
+    because = predictions._reasons_text(reasons, pd.RangeIndex(3)).tolist()
+    assert because[1] == "level 'mars' of plan not seen in Training, read as 'Other'"
+    assert because[2] == "plan missing, filled with (missing)"
 
 
 def test_a_cox_file_the_libraries_can_t_read_is_fitted_again_and_predicts_the_same(

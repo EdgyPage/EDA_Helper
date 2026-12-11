@@ -168,7 +168,7 @@ def _harrell_c_sentence(winner: pd.Series, level: float) -> str:
          f"({intervals.level_text(level)} interval {number_text(winner['harrell_c_low'])} to "
          f"{number_text(winner['harrell_c_high'])})")
     if winner["harrell_c_low"] > 0.5:
-        return (f"{winner['model']} orders the Validation Units' events best, at a {c}, above "
+        return (f"{winner['model']} scores the highest {c}, above "
                 "the baseline's 0.5: its Predictors order which Units have the event sooner "
                 "better than chance.")
     return (f"The best model, {winner['model']}, scores a {c}, an interval that reaches the "

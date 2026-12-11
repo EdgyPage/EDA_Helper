@@ -360,7 +360,7 @@ def _add_cox_pooling_evidence(result: StepResult, target: str,
         "The cox models read rare levels as one. The Clean dataset keeps every level."))
     result.lineage_entries.extend(pooled_levels_lineage_of(
         pooled, {name: category.other for name, category in categories.items()}, pooled_id,
-        model_scope="the cox models"))
+        model_scope="the cox models", counted="Units"))
 
 
 def _cox_cards_of(inputs: StepInputs, profile: dict[str, object], saved: list[FittedModel],

@@ -29,7 +29,7 @@ from .conformal import (
 )
 from .error_costs import _cost_weighted_classes_of, _Costs, _costs_of, _Part
 from .lineage import decision_in, read_lineage, script_hash_of, stands
-from .missing_data import Fill
+from .missing_data import MISSING_LEVEL, Fill
 from .model_cards import (
     RoteFeature, card_id_of, cox_fit_of, design_of, feature_recipes_of,
     pointwise_feature_columns, refit_of, replay_fits_of, with_top_levels,
@@ -119,7 +119,10 @@ class FittedModel:
         - for a time-to-event Target, `share_without_event_<days>_days` at each fixed
           horizon (30, 90 and 365 days): the predicted share, from 0 to 1, of Units like
           the one on this row still without the event that many days after their start
-          (not after today), which never rises as the horizon grows;
+          (not after today), which never rises as the horizon grows. The table has no
+          interval for these shares: the run calibrates no interval for a time-to-event
+          Target, and checks its shares only on average, against the Validation Units at
+          each horizon (the Report's calibration table);
         - for a number Target, `prediction_interval_low` and `prediction_interval_high`: the
           prediction interval, calibrated on the Validation part so that, across many rows,
           it aims to include the share of outcomes the run asked for (its coverage, on the
@@ -372,7 +375,7 @@ def _refit_saved_model(run_folder: Path, target: str, model: str, predictors: st
     if card["model"] == "cox":
         fit = cox_fit_of(card)
         made = (f"Built it again for {target} from its Model card's coefficients, centres, "
-                "levels and baseline shares, so it predicts exactly as the saved fit")
+                "levels and reference Unit's shares, so it predicts as the saved fit")
     elif _is_without_design(card):
         fit = model_row(model).fit(_trained_rows_of(run_folder, card), predictors)
         made = f"Fitted it again for {target} from the run's settings, Clean dataset and seed"
@@ -381,7 +384,8 @@ def _refit_saved_model(run_folder: Path, target: str, model: str, predictors: st
         made = (f"Fitted it again for {target} from its Model card and the run's Clean "
                 "dataset, at the choices the run made")
     print(f"The installed libraries couldn't read the saved {model} model. {made}. "
-          "The file stayed in place. The Model card's hash is for that saved file.")
+          "The saved file stayed in place, unchanged. Nothing needs doing: it is made "
+          "again each time it is loaded with these libraries.")
     return FittedModel(_fit=fit, _card=card, _run_folder=run_folder)
 
 
@@ -1172,40 +1176,56 @@ def _cox_reading_of(model: FittedModel) -> _Reading:
 def _shares_table_of(cox: CoxModel, raw: pd.DataFrame, *, reading: _Reading,
                      counts: Counter[str]) -> pd.DataFrame:
     """A chunk's predicted share without the event at each horizon
-    (`share_without_event_<days>_days`), blank on a row with a number Predictor missing,
-    which `uncertain_because` names, as is a category's level Training never saw
-    (`_note_unread_terms`)."""
+    (`share_without_event_<days>_days`), blank on a row cox can't read, which
+    `uncertain_because` names (`_note_unread_terms`)."""
     original_rows = raw.index.to_numpy() + 1
     raw = raw.reset_index(drop=True)
     reasons = _Reasons(counts=counts, pieces=[])
     columns = _prepared_chunk(raw, reading, reasons)
     columns |= {name: with_top_levels(columns[name], top["levels"], top["other"])
                 for name, top in reading.top_levels.items() if name in cox.terms.names}
-    _note_unread_terms(cox.terms, columns, reasons)
-    shares = cox.shares_of(cox.risk_of(cox.terms.design_of(columns)))
+    blank = _note_unread_terms(cox.terms, columns, reasons)
+    shares = {day: np.where(blank, np.nan, values) for day, values in
+              cox.shares_of(cox.risk_of(cox.terms.design_of(columns))).items()}
     table = _row_index_of(raw, original_rows, reading) | {
         f"share_without_event_{day}_days": values for day, values in shares.items()}
     return pd.DataFrame(table | {"uncertain_because": _reasons_text(reasons, raw.index)})
 
 
 def _note_unread_terms(terms: CoxTerms, columns: dict[str, pd.Series],
-                       reasons: _Reasons) -> None:
-    """Note in `reasons` each row with a number Predictor of `terms` missing, and each row
-    with a category's level Training never saw, with the level it is read as."""
+                       reasons: _Reasons) -> np.ndarray:
+    """Which rows cox can't read, each noted in `reasons` as the other models' replay notes
+    it (`_category_of`, `_number_of`): a number Predictor missing; a category missing where
+    Training never missed it, else read as its missing level; and a category's level Training
+    never saw, read as the level cox pooled rare levels into where it pooled any, else
+    unread, since no level of the card stands for it."""
+    blank = np.zeros(len(columns[terms.names[0]]) if terms.names else 0, dtype=bool)
     for name in terms.names:
         column = columns[name]
         category = terms.categories.get(name)
         if category is None:
             missing = pd.to_numeric(column, errors="coerce").isna().to_numpy()
             _note_reason(reasons, missing, f"{name} missing")
+            blank |= missing
             continue
         text = column.astype("string")
-        unseen = ~(text.isna() | text.isin([*category.kept, *category.pooled])).to_numpy()
-        if unseen.any():
-            read_as = category.levels_of(column)[unseen]
-            detail = ("level '" + text[unseen] + f"' of {name} not seen in Training, read as '"
-                      + pd.Series(read_as, index=text.index[unseen], dtype="string") + "'")
-            _note_reason(reasons, unseen, f"level of {name} not seen in Training", detail)
+        missing = text.isna().to_numpy()
+        seen = {*category.kept, *category.pooled}
+        if MISSING_LEVEL in seen:
+            _note_reason(reasons, missing, f"{name} missing, filled with {MISSING_LEVEL}")
+        else:
+            _note_reason(reasons, missing, f"{name} missing")
+            blank |= missing
+        unseen = ~(missing | text.isin(seen).to_numpy())
+        if not unseen.any():
+            continue
+        detail = "level '" + text[unseen] + f"' of {name} not seen in Training"
+        if category.pooled:
+            detail = detail + f", read as '{category.other}'"
+        else:
+            blank |= unseen
+        _note_reason(reasons, unseen, f"level of {name} not seen in Training", detail)
+    return blank
 
 
 def _row_index_of(raw: pd.DataFrame, original_rows: np.ndarray,
