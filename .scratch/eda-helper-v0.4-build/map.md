@@ -204,7 +204,9 @@ the merges into dev both stop paying past five.
 - **Stage 8**: 30 copilot file: an experiment run; 31 copilot file: a forecast run; 32 copilot
   files 02, 05 and 08 for 0.4; 33 performance at size for 0.4.
 - **Stage 9**: 34 copilot file 00 and the pointers.
-- **Stage 10**: 35 the 0.4 release check.
+- **Stage 10**: 39 Copilot content complete (added 2026-12-10, the user: split files, never
+  cut teaching to fit 9,000 characters).
+- **Stage 11**: 35 the 0.4 release check.
 
 The critical path: 01 → 02 → 10 → 15 → 20 → 27 → 28 → 30 → 34 → 35, ten stages. Widened on
 2026-12-08 (the user): the chart contract test finds the chart modules itself, so 12, 18 and 20
