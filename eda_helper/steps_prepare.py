@@ -132,6 +132,9 @@ KIND_TYPES = {"category": ("boolean", "categorical", "ordinal", "identifier", "f
 DAY_SECONDS = 86_400
 # How many hexadecimal digits of the fingerprint name the typed columns.
 NAME_DIGITS = 12
+# The Toolbox version a picked seed is always drawn under: the version the seed was first
+# picked in, so the same data and Decisions draw the same Split under every later version.
+SEED_VERSION = "EDA Helper 0.1.0"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -321,9 +324,11 @@ def data_quality(inputs: StepInputs) -> StepResult:
         if _is_going_ahead(f"{REPEATED_KEY_PREFIX}{column}", decisions):
             left_out = left_out | repeats
     kept_name = typed_name
+    seed_name = _typed_columns_name(inputs.earlier, decided, SEED_VERSION)
     study_items = []
     if left_out.any():
         kept_name = _kept_rows_name(typed_name, inputs.run_file, proposals)
+        seed_name = _kept_rows_name(seed_name, inputs.run_file, proposals, SEED_VERSION)
         if all(decision_in(decisions, proposal.id) is not None for proposal in proposals):
             chunks = _rows_kept(_chunks_only(_cleaned_stream(inputs.study_folder,
                                                              inputs.earlier)), left_out)
@@ -333,7 +338,7 @@ def data_quality(inputs: StepInputs) -> StepResult:
              "repeated_unit_keys": {column: int(repeats.sum())
                                     for column, repeats in repeats_by_key.items()},
              "rows_left_out": int(left_out.sum()), "rows_kept": rows - int(left_out.sum()),
-             "typed_columns": kept_name}
+             "typed_columns": kept_name, "picked_seed": int(seed_name[-NAME_DIGITS:], 16)}
     return StepResult(
         proposals=proposals, study_items=study_items,
         artifacts=_data_quality_artifacts(entries, rules, failures.counts, found),
@@ -357,7 +362,7 @@ def transform_proposals(inputs: StepInputs) -> StepResult:
     combined = list(chain.from_iterable(item["columns"] for item in combinations))
     columns = open_clean_dataset(folder, numbers + dates + combined)
     rows = read_column_index(folder)["rows"]
-    table = power_transform_table(columns, numbers, _picked_seed(folder.name), level)
+    table = power_transform_table(columns, numbers, _picked_seed(inputs.earlier), level)
     proposals = power_transform_proposals(table, POWER_TRANSFORMS_ID, level)
     proposals += date_proposals(columns, dates, DATE_COLUMNS_ID)
     proposals += combination_proposals(columns, combinations, COMBINATIONS_ID)
@@ -616,16 +621,17 @@ def _unit_keys_of(earlier: dict[str, StepResult],
 
 
 def _kept_rows_name(typed_name: str, run_file: dict[str, object],
-                    proposals: list[Proposal]) -> str:
+                    proposals: list[Proposal], version: str = "") -> str:
     """The name of the typed columns `typed_name` without the rows the data quality step left
     out, `<typed_name>-kept-<digits>`, the digits from the fingerprint of what chose them: the
-    rules, and which of the step's Proposals went ahead."""
+    rules, which of the step's Proposals went ahead, and `version`, the Toolbox's unless
+    named."""
     chosen = {proposal.id: _is_going_ahead(proposal.id, run_file["decisions"])
               for proposal in proposals}
     fingerprint = fingerprint_of(KEPT_ROWS, [typed_name],
                                  {"quality_rules": run_file["quality_rules"],
                                   "decisions": chosen},
-                                 toolbox_version(), earlier_fingerprint="")
+                                 version or toolbox_version(), earlier_fingerprint="")
     return f"{typed_name}-{KEPT_ROWS}-{fingerprint[:NAME_DIGITS]}"
 
 
@@ -927,20 +933,19 @@ def _cast_entries(profiles: list[ColumnProfile], decided: dict[str, dict[str, ob
 
 
 def _typed_columns_name(earlier: dict[str, StepResult],
-                        decided: dict[str, dict[str, object]]) -> str:
+                        decided: dict[str, dict[str, object]], version: str = "") -> str:
     """The typed columns' folder name in the Study, `typed-columns-<dataset>-<digits>`, the
     digits from the fingerprint of what they are made from: the Raw data sources, each
-    Cleaning script and its hash, each column's decided type and the Toolbox's version. The
-    same data and Decisions give the same name, so a run finds them again and never reads
-    another's."""
+    Cleaning script and its hash, each column's decided type and `version`, the Toolbox's
+    unless named. The same data and Decisions give the same name, so a run finds them again
+    and never reads another's."""
     sources = []
     for read in _batches_read(earlier):
         sources += [source["path"] for source in read["sources"]]
     scripts = [f"{record.file_name} {record.script_hash}"
                for record in earlier["cleaning_scripts"].cleaning_scripts]
-    version = toolbox_version()
     fingerprint = fingerprint_of(TYPED_COLUMNS, sources + scripts, {"column_types": decided},
-                                 version, earlier_fingerprint="")
+                                 version or toolbox_version(), earlier_fingerprint="")
     return f"{TYPED_COLUMNS}-{_dataset_name(earlier)}-{fingerprint[:NAME_DIGITS]}"
 
 
@@ -949,10 +954,16 @@ def _typed_columns_of(inputs: StepInputs) -> tuple[Path, dict[str, dict[str, obj
     the runner write, or step 5 without the rows it left out; and each column's decided
     type. Refused when the folder is gone."""
     decided = _decided_types(_profiles_of(inputs.earlier), inputs.run_file["decisions"])
-    for artifact in inputs.earlier["data_quality"].artifacts:
-        if artifact.id == DATA_QUALITY_ID:
-            name = str(artifact.data["typed_columns"])
+    name = str(_data_quality_found(inputs.earlier)["typed_columns"])
     return _column_folder(inputs, name, "data_quality"), decided
+
+
+def _data_quality_found(earlier: dict[str, StepResult]) -> dict[str, object]:
+    """What the data quality step found and chose, as its `profile:data-quality` holds it:
+    among them the typed columns the later steps read and the seed a run picks."""
+    (found,) = [artifact.data for artifact in earlier["data_quality"].artifacts
+                if artifact.id == DATA_QUALITY_ID]
+    return found
 
 
 def _column_folder(inputs: StepInputs, name: str, step: str) -> Path:
@@ -966,10 +977,11 @@ def _column_folder(inputs: StepInputs, name: str, step: str) -> Path:
     return folder
 
 
-def _picked_seed(typed_name: str) -> int:
-    """The seed a run picks where the Run file names none: the digits ending the typed
-    columns' name, so the same data and Decisions draw the same."""
-    return int(typed_name[-NAME_DIGITS:], 16)
+def _picked_seed(earlier: dict[str, StepResult]) -> int:
+    """The seed a run picks where the Run file names none, which the data quality step
+    recorded: the digits ending the name its typed columns have under SEED_VERSION, so the
+    same data and Decisions draw the same under every version of the Toolbox."""
+    return int(_data_quality_found(earlier)["picked_seed"])
 
 
 # --- Columns: drops, gaps and roles -----------------------------------------------------------
@@ -1146,12 +1158,12 @@ def _grouping_columns_of(inputs: StepInputs) -> list[str]:
     return grouping
 
 
-def _split_options(inputs: StepInputs, typed_name: str) -> dict[str, object]:
+def _split_options(inputs: StepInputs) -> dict[str, object]:
     """The Run file's split section, with the seed picked where it names none, and the Unit
     key an accepted `unit_key:` Decision names where it names none."""
     options = dict(inputs.run_file["split"])
     if options["seed"] is None:
-        options["seed"] = _picked_seed(typed_name)
+        options["seed"] = _picked_seed(inputs.earlier)
     if options["unit_key"] is None:
         keys = _unit_keys_of(inputs.earlier, inputs.run_file["decisions"])
         if len(keys) > 1:
@@ -1189,7 +1201,7 @@ def _split_of_typed_columns(inputs: StepInputs, folder: Path
     with the options it was drawn with and the columns it read, which are only those it
     names: the date, the Unit key, the strata, the groups' Predictors and the partition
     column."""
-    options = _split_options(inputs, folder.name)
+    options = _split_options(inputs)
     strata = _strata_of(options, inputs)
     named = [options["date_column"], options["unit_key"], *strata,
              options["partition_column"]]
