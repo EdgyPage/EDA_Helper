@@ -10,7 +10,7 @@ import pandas as pd
 
 from . import intervals, page, report
 from .artifacts import artifact_id_of, packet_path_of
-from .model_cards import card_id_of, terms_text_of
+from .model_cards import card_id_of, cox_term_text_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Sample, StepInputs
 from .report_explore_shared import MODELS, _artifacts_from, _guide_links
@@ -270,7 +270,8 @@ def _cox_formula_html(data: dict[str, object], links: report.ReportLinks) -> str
         "power of the log hazard ratio.", f"{bracket}."]
     table = pd.DataFrame(data["coefficients"]).rename(columns={
         "interval_low": f"{level} interval low", "interval_high": f"{level} interval high"})
-    table["term"] = terms_text_of(table["term"])
+    table["term"] = [cox_term_text_of(predictor, level_name) for predictor, level_name
+                     in zip(table.pop("predictor"), table.pop("level"), strict=True)]
     baseline = pd.DataFrame(data["baseline"]).rename(columns={
         "horizon": "horizon (days)", "share": "baseline's share without the event"})
     return (f"<p>Its formula, which rebuilds each prediction by hand: "

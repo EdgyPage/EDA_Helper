@@ -57,10 +57,10 @@ from .run_file import SETTINGS
 from .run_summary import software_versions
 from .search import CLASS_BALANCE_STAGE
 from .split import unit_codes_for
-from .suite_models import (BAYESIAN_NETWORK_ROW, TRAINING, CoxModel, CoxTerms, FittedModel,
-                           ModelRows, fit_with_warnings, fitting_rows_of, log_ols_smearing_of,
-                           model_name_of, model_row, model_rows_of, settings_of,
-                           target_numbers_of, tree_rules_of)
+from .suite_models import (BAYESIAN_NETWORK_ROW, TRAINING, CoxCategory, CoxModel, CoxTerms,
+                           FittedModel, ModelRows, fit_with_warnings, fitting_rows_of,
+                           log_ols_smearing_of, model_name_of, model_row, model_rows_of,
+                           settings_of, target_numbers_of, tree_rules_of)
 from .text import number_text
 from .understanding import Importances, permutation_importances_of
 
@@ -193,15 +193,15 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
         lineage = {}
     if transforms is None:
         transforms = {}
-    card: dict[str, object] = {
-        "target": rows.target, "model": fit.row, "predictor_set": fit.predictor_set,
-        "seed": rows.seed, "level": rows.level, "sample": _sample_json(fit.sample),
-        "chosen_by_only": chosen_by_only,
-        "settings": [{"setting": name, "value": value,
-                      "default": SETTINGS[fit.row][name].default}
-                     for name, value in settings_of(rows, fit.row).items()],
-        "predictors": [_predictor_json(name, rows, lineage, transforms)
-                       for name in fit.predictors]}
+    card = _card_head_of(
+        fit, target=rows.target, seed=rows.seed, level=rows.level,
+        chosen_by_only=chosen_by_only,
+        settings=[{"setting": name, "value": value, "default": SETTINGS[fit.row][name].default}
+                  for name, value in settings_of(rows, fit.row).items()],
+        predictors=[_predictor_json(
+            name, lineage, transforms,
+            pooled=rows.pooled.loc[rows.pooled["predictor"] == name, "level"].tolist(),
+            fill=_fill_json(name, rows)) for name in fit.predictors])
     if rows.graph_version is not None:
         card["causal_graph"] = rows.graph_version
     if fitted_with is not None:
@@ -312,18 +312,33 @@ def _sample_json(sample: Sample | None) -> dict[str, object] | None:
             "seed": sample.seed}
 
 
-def _predictor_json(name: str, rows: ModelRows, lineage: dict[str, list[str]],
-                    transforms: dict[str, dict[str, object]]) -> dict[str, object]:
-    """One Predictor's entry: its name, Lineage, transform, levels pooled and fill."""
-    pooled = rows.pooled.loc[rows.pooled["predictor"] == name, "level"]
-    fill = None
-    for each in rows.fills:
-        if each.column == name:
-            value = each.value if isinstance(each.value, str) else json_number_of(each.value)
-            fill = {"how": each.how, "value": value, "indicator": each.indicator}
+def _card_head_of(fit: FittedModel, *, target: str, seed: int, level: float,
+                  chosen_by_only: bool, settings: list[dict[str, object]],
+                  predictors: list[dict[str, object]]) -> dict[str, object]:
+    """What every card holds first: its Target, model, list, seed, confidence level, sample,
+    whether `suite.only` chose it, its `settings` beside their defaults, and its
+    Predictors in order (`_predictor_json`)."""
+    return {"target": target, "model": fit.row, "predictor_set": fit.predictor_set,
+            "seed": seed, "level": level, "sample": _sample_json(fit.sample),
+            "chosen_by_only": chosen_by_only, "settings": settings, "predictors": predictors}
+
+
+def _predictor_json(name: str, lineage: dict[str, list[str]],
+                    transforms: dict[str, dict[str, object]], *, pooled: list[object],
+                    fill: dict[str, object] | None) -> dict[str, object]:
+    """One Predictor's entry: its name, Lineage, transform, levels `pooled` and `fill`."""
     return {"name": name, "lineage": list(lineage.get(name, [])),
             "transform": transforms.get(name), "pooled": [str(level) for level in pooled],
             "fill": fill}
+
+
+def _fill_json(name: str, rows: ModelRows) -> dict[str, object] | None:
+    """How `rows` fill the Predictor `name`'s missing values, or None for no fill."""
+    for each in rows.fills:
+        if each.column == name:
+            value = each.value if isinstance(each.value, str) else json_number_of(each.value)
+            return {"how": each.how, "value": value, "indicator": each.indicator}
+    return None
 
 
 def _formula_json(fit: FittedModel, rows: ModelRows) -> dict[str, object]:
@@ -382,34 +397,36 @@ def cox_card_of(fit: FittedModel, *, target: str, dataset: str, seed: int, level
     """The Model card of a time-to-event Target's cox fit `fit` (its estimator a
     `suite_models.CoxModel`), fitted on the Training Units of the Clean dataset `dataset`, as
     an Artifact whose data is its JSON copy: what every card holds, then the log hazard
-    ratio's formula, each term's coefficient with its interval at confidence `level` and its
-    centre (the Training mean it is centred on), each category's first level and the levels
-    it keeps (`levels`, any other read as its `other`), and the baseline's share without the
-    event at each horizon (`baseline`), so a Unit's share is worked by hand as the
-    baseline's share raised to e to the power of its log hazard ratio. `cox_fit_of` rebuilds
-    the fit from it."""
+    ratio's formula, each term's coefficient (by its `predictor` and `level`, "" for a
+    number) with its interval at confidence `level` and its centre (the Training mean it is
+    centred on), each category's first level and the levels it keeps (`levels`, any other
+    read as its `other`), and the baseline's share without the event at each horizon
+    (`baseline`), so a Unit's share is worked by hand as the baseline's share raised to e to
+    the power of its log hazard ratio. `cox_fit_of` rebuilds the fit from it."""
     model = fit.estimator
-    terms = model.terms
+    categories = model.terms.categories
     table = fit.coefficients
-    card: dict[str, object] = {
-        "target": target, "model": fit.row, "predictor_set": fit.predictor_set, "seed": seed,
-        "level": level, "sample": None, "chosen_by_only": chosen_by_only, "settings": [],
-        "predictors": [{"name": name, "lineage": list(lineage.get(name, [])),
-                        "transform": transforms.get(name),
-                        "pooled": list(terms.pooled.get(name, [])), "fill": None}
-                       for name in fit.predictors],
+    card = _card_head_of(
+        fit, target=target, seed=seed, level=level, chosen_by_only=chosen_by_only,
+        settings=[],
+        predictors=[_predictor_json(
+            name, lineage, transforms,
+            pooled=categories[name].pooled if name in categories else [], fill=None)
+            for name in fit.predictors])
+    card |= {
         "dataset": dataset, "training_units": fit.rows_used,
         "formula": f"the log hazard ratio of {target} = {_centred_right_side_of(table)}",
         "link": "log",
-        "coefficients": [{"term": str(row["term"]),
+        "coefficients": [{"term": str(row["term"]), "predictor": str(row["predictor"]),
+                          "level": str(row["level"]),
                           "coefficient": json_number_of(row["coefficient"]),
                           "interval_low": json_number_of(row["interval_low"]),
                           "interval_high": json_number_of(row["interval_high"]),
                           "centre": json_number_of(row["centre"])}
                          for row in table.to_dict("records")],
-        "first_levels": dict(terms.first_levels),
-        "levels": {name: {"kept": list(kept), "other": terms.pooled_as[name]}
-                   for name, kept in terms.kept.items()},
+        "first_levels": {name: category.first for name, category in categories.items()},
+        "levels": {name: {"kept": list(category.kept), "other": category.other}
+                   for name, category in categories.items()},
         "baseline": [{"horizon": day, "share": json_number_of(share)}
                      for day, share in model.baseline.items()]}
     return ArtifactData(
@@ -423,14 +440,20 @@ def cox_card_of(fit: FittedModel, *, target: str, dataset: str, seed: int, level
         n=fit.rows_used, data=card)
 
 
+def cox_term_text_of(predictor: str, level: str) -> str:
+    """A cox term as its formula writes it: a number Predictor by its name, a category's
+    level as "[region = south]", which is 1 on its rows and 0 on the rest."""
+    return f"[{predictor} = {level}]" if level else predictor
+
+
 def _centred_right_side_of(table: pd.DataFrame) -> str:
     """cox's coefficients as its formula's right side: each coefficient times its term less
-    the term's centre, "+" or "-" between them; a category's level written as
-    `terms_text_of` writes it."""
+    the term's centre, "+" or "-" between them (`cox_term_text_of`)."""
     right_side = ""
-    for row in table.assign(text=terms_text_of(table["term"])).to_dict("records"):
+    for row in table.to_dict("records"):
         coefficient = float(row["coefficient"])
-        size = (f"{number_text(abs(coefficient), pastable=True)} × ({row['text']} - "
+        size = (f"{number_text(abs(coefficient), pastable=True)} × "
+                f"({cox_term_text_of(str(row['predictor']), str(row['level']))} - "
                 f"{number_text(float(row['centre']), pastable=True)})")
         if not right_side:
             right_side = size if coefficient >= 0 else f"-{size}"
@@ -444,18 +467,20 @@ def cox_fit_of(card: dict[str, object]) -> FittedModel:
     levels, centres, coefficients and baseline, so it predicts exactly as the saved fit."""
     names = [str(entry["name"]) for entry in card["predictors"]]
     levels = card["levels"]
-    terms = [_cox_term_of(str(entry["term"]), levels) for entry in card["coefficients"]]
+    categories = {
+        str(entry["name"]): CoxCategory(
+            kept=list(levels[entry["name"]]["kept"]), pooled=list(entry["pooled"]),
+            other=str(levels[entry["name"]]["other"]),
+            first=str(card["first_levels"][entry["name"]]))
+        for entry in card["predictors"] if entry["name"] in levels}
     table = pd.DataFrame(card["coefficients"]).astype(
         {"coefficient": float, "interval_low": float, "interval_high": float,
          "centre": float})
-    cox_terms = CoxTerms(
-        names=names, kept={name: list(held["kept"]) for name, held in levels.items()},
-        pooled={str(entry["name"]): list(entry["pooled"]) for entry in card["predictors"]
-                if entry["name"] in levels},
-        pooled_as={name: str(held["other"]) for name, held in levels.items()},
-        first_levels=dict(card["first_levels"]), terms=terms,
-        centres=table["centre"].to_numpy(dtype=float))
-    model = CoxModel(terms=cox_terms, coefficients=table["coefficient"].to_numpy(dtype=float),
+    terms = CoxTerms(names=names, categories=categories,
+                     terms=[(str(entry["predictor"]), str(entry["level"]))
+                            for entry in card["coefficients"]],
+                     centres=table["centre"].to_numpy(dtype=float))
+    model = CoxModel(terms=terms, coefficients=table["coefficient"].to_numpy(dtype=float),
                      baseline={int(entry["horizon"]): float(entry["share"])
                                for entry in card["baseline"]})
     set_name = str(card["predictor_set"])
@@ -463,15 +488,6 @@ def cox_fit_of(card: dict[str, object]) -> FittedModel:
                        predictor_set=set_name, predictors=names, sample=None,
                        rows_used=int(card["training_units"]),
                        estimator=model, coefficients=table)
-
-
-def _cox_term_of(term: str, levels: dict[str, object]) -> tuple[str, str]:
-    """A cox card's term as its (Predictor, level) pair: "region=north" is the category
-    region's level north, any other term a number Predictor's own name."""
-    for name in levels:
-        if term.startswith(f"{name}="):
-            return name, term[len(name) + 1:]
-    return term, ""
 
 
 # --- The design a card rebuilds, and its exact refit -----------------------------------------

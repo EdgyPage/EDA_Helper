@@ -830,13 +830,22 @@ def _codes_after_pooling(codes: np.ndarray, kept: list[int], level_count: int,
 def pooling_lineage_of(rows: ModelRows, artifact_id: str, *,
                        model_scope: str = "the models") -> list[LineageEntry]:
     """A Lineage entry for each Predictor whose rare levels were pooled for `model_scope`,
-    citing `artifact_id`, the Artifact of `rows.pooled`. Pooling is applied by the model's
-    design, and the Clean dataset keeps every level."""
+    citing `artifact_id`, the Artifact of `rows.pooled` (`pooled_levels_lineage_of`)."""
+    others = {name: levels[-1] for name, levels in rows.levels.items()}
+    return pooled_levels_lineage_of(rows.pooled, others, artifact_id, model_scope=model_scope)
+
+
+def pooled_levels_lineage_of(pooled: pd.DataFrame, others: Mapping[str, str],
+                             artifact_id: str, *, model_scope: str) -> list[LineageEntry]:
+    """A Lineage entry for each Predictor of `pooled` (its `predictor` and `level` columns)
+    whose rare levels were pooled for `model_scope` into the level `others` names, citing
+    `artifact_id`, the Artifact of `pooled`. Pooling is applied by the model's design, and
+    the Clean dataset keeps every level."""
     entries = []
-    for name, group in rows.pooled.groupby("predictor", sort=False):
+    for name, group in pooled.groupby("predictor", sort=False):
         listed = _first_five_listed([str(level) for level in group["level"]])
         reason = (f"For {model_scope} only, {number_text(len(group))} of {name}'s levels "
-                  f"({listed}) were pooled into one level, {rows.levels[name][-1]!r}: each had "
+                  f"({listed}) were pooled into one level, {others[name]!r}: each had "
                   f"fewer than {number_text(RARE_LEVEL_ROWS)} complete Training rows or lay "
                   f"beyond its {number_text(MOST_LEVELS)} largest. The Clean dataset keeps "
                   "every level.")
@@ -2802,38 +2811,61 @@ HORIZON_CALIBRATION_COLUMNS = ("model", "horizon", "predicted", "observed", "low
 
 
 @dataclass(frozen=True, kw_only=True)
+class CoxCategory:
+    """How cox reads one category Predictor, fixed on the Training rows: a missing value is
+    its own level (MISSING_LEVEL), the levels it keeps are `kept`, and every other level is
+    read as `other`, the name the levels `pooled` on Training share, as the other models pool
+    them; its `first` level has no term of its own."""
+
+    kept: list[str]
+    pooled: list[str]
+    other: str
+    first: str
+
+    def levels_of(self, column: pd.Series) -> np.ndarray:
+        """Each row's level of `column`, as cox's terms read it."""
+        levels = column.astype("object").where(column.notna(), MISSING_LEVEL).astype(str)
+        return levels.where(levels.isin(self.kept), self.other).to_numpy()
+
+
+@dataclass(frozen=True, kw_only=True)
 class CoxTerms:
     """The terms cox reads from its Predictors `names`, fixed on the Training rows: a number
-    as it is, NaN where missing; a category's levels after its first (`first_levels`), a
-    missing value its own level (MISSING_LEVEL), each level outside `kept` read as
-    `pooled_as`, the name the levels `pooled` on Training share, as the other models pool
-    them. `terms` are (Predictor, level) pairs, the level "" for a number, and `centres` each
-    term's Training mean, which it is centred on, so a Unit's risk is read against the mean
-    Training Unit's."""
+    as it is, NaN where missing; a category, one of `categories`, by its levels after its
+    first. `terms` are (Predictor, level) pairs, the level "" for a number, and `centres`
+    each term's Training mean, which it is centred on, so a Unit's risk is read against the
+    mean Training Unit's."""
 
     names: list[str]
-    kept: dict[str, list[str]]
-    pooled: dict[str, list[str]]
-    pooled_as: dict[str, str]
-    first_levels: dict[str, str]
+    categories: dict[str, CoxCategory]
     terms: list[tuple[str, str]]
     centres: np.ndarray
 
-    def levels_of(self, name: str, column: pd.Series) -> np.ndarray:
-        """The category `name`'s level of each row of `column`, as its terms read it."""
-        levels = column.astype("object").where(column.notna(), MISSING_LEVEL).astype(str)
-        return levels.where(levels.isin(self.kept[name]), self.pooled_as[name]).to_numpy()
-
     def design_of(self, columns: Mapping[str, pd.Series]) -> np.ndarray:
         """Each row's centred terms, one column per term, from `columns`."""
-        read = {name: (self.levels_of(name, columns[name]) if name in self.kept else
-                       pd.to_numeric(columns[name], errors="coerce").to_numpy(dtype=float))
-                for name in self.names}
+        read = {}
+        for name in self.names:
+            if name in self.categories:
+                read[name] = self.categories[name].levels_of(columns[name])
+            else:
+                read[name] = pd.to_numeric(columns[name], errors="coerce").to_numpy(dtype=float)
+        values = []
+        for name, level in self.terms:
+            if name in self.categories:
+                values.append((read[name] == level).astype(float))
+            else:
+                values.append(read[name])
         rows = len(columns[self.names[0]]) if self.names else 0
-        terms = [(read[name] == level).astype(float) if level else read[name]
-                 for name, level in self.terms]
-        design = np.column_stack(terms) if terms else np.zeros((rows, 0))
+        design = np.column_stack(values) if values else np.zeros((rows, 0))
         return design - self.centres
+
+
+def cox_pooled_levels_of(categories: Mapping[str, CoxCategory]) -> pd.DataFrame:
+    """Each level the cox `categories` pool, by its `predictor` and `level`."""
+    pooled = []
+    for name, category in categories.items():
+        pooled += [{"predictor": name, "level": level} for level in category.pooled]
+    return pd.DataFrame(pooled, columns=["predictor", "level"])
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -2845,6 +2877,12 @@ class CoxModel:
     terms: CoxTerms
     coefficients: np.ndarray
     baseline: dict[int, float]
+
+    @property
+    def width(self) -> int:
+        """How many numbers a row's prediction works with: its Predictors, its terms, and
+        its shares with what each is worked from."""
+        return len(self.terms.names) + len(self.terms.terms) + 2 * len(self.baseline)
 
     def risk_of(self, design: np.ndarray) -> np.ndarray:
         """Each row's risk, its log hazard ratio against the mean Training Unit."""
@@ -2928,34 +2966,39 @@ def time_to_event_fits_of(durations: Durations, columns: Mapping[str, pd.Series]
 
 def _cox_terms_of(columns: Mapping[str, pd.Series], names: list[str],
                   types: Mapping[str, str], training_rows: np.ndarray) -> CoxTerms:
-    """The terms of the Predictors `names` (`CoxTerms`), their levels kept by
-    `_kept_codes_of` and their centres read on the Training rows `training_rows`."""
-    kept, pooled, pooled_as, first_levels, terms, values = {}, {}, {}, {}, [], []
+    """The terms of the Predictors `names` (`CoxTerms`), each category's levels kept by
+    `_kept_codes_of` and every term's centre read on the Training rows `training_rows`."""
+    categories, terms = {}, []
     for name in names:
-        column = columns[name]
         if types[name] not in CHANCE_TYPES:
             terms.append((name, ""))
-            values.append(pd.to_numeric(column, errors="coerce").to_numpy(dtype=float))
             continue
-        levels = column.astype("object").where(column.notna(), MISSING_LEVEL).astype(str)
-        codes, level_names = pd.factorize(levels)
-        counts = np.bincount(codes[training_rows], minlength=len(level_names))
-        kept[name] = [level_names[code] for code in _kept_codes_of(
-            counts, list(level_names), False, np.arange(len(level_names)), keep_missing=False)]
-        pooled[name] = [str(level) for level, count in zip(level_names, counts, strict=True)
-                        if count and level not in kept[name]]
-        pooled_as[name] = _pooled_level_name(kept[name])
-        read = levels.where(levels.isin(kept[name]), pooled_as[name]).to_numpy()
-        first, *others = sorted(set(read[training_rows]))
-        first_levels[name] = first
-        for level in others:
-            terms.append((name, level))
-            values.append((read == level).astype(float))
-    rows = len(next(iter(columns.values())))
-    design = np.column_stack(values) if values else np.zeros((rows, 0))
-    return CoxTerms(names=list(names), kept=kept, pooled=pooled, pooled_as=pooled_as,
-                    first_levels=first_levels, terms=terms,
-                    centres=np.nanmean(design[training_rows], axis=0))
+        category = _cox_category_of(columns[name], training_rows)
+        categories[name] = category
+        read = category.levels_of(columns[name])
+        terms += [(name, level) for level in sorted(set(read[training_rows]))
+                  if level != category.first]
+    uncentred = CoxTerms(names=list(names), categories=categories, terms=terms,
+                         centres=np.zeros(len(terms)))
+    design = uncentred.design_of(columns)
+    return replace(uncentred, centres=np.nanmean(design[training_rows], axis=0))
+
+
+def _cox_category_of(column: pd.Series, training_rows: np.ndarray) -> CoxCategory:
+    """How cox reads the category `column`, its levels kept by `_kept_codes_of` on the
+    Training rows `training_rows` and its first level the first, in sorted order, that
+    they read."""
+    levels = column.astype("object").where(column.notna(), MISSING_LEVEL).astype(str)
+    codes, level_names = pd.factorize(levels)
+    counts = np.bincount(codes[training_rows], minlength=len(level_names))
+    kept = [str(level_names[code]) for code in _kept_codes_of(
+        counts, list(level_names), False, np.arange(len(level_names)), keep_missing=False)]
+    other = _pooled_level_name(kept)
+    read = levels.where(levels.isin(kept), other).to_numpy()
+    return CoxCategory(kept=kept, other=other, first=min(set(read[training_rows])),
+                       pooled=[str(level) for level, count in
+                               zip(level_names, counts, strict=True)
+                               if count and level not in kept])
 
 
 def _cox_fit_of(training_units: Durations, terms: CoxTerms, columns: Mapping[str, pd.Series],
@@ -2985,6 +3028,8 @@ def _cox_fit_of(training_units: Durations, terms: CoxTerms, columns: Mapping[str
     coefficients = pd.DataFrame({
         "term": [f"{predictor}={level_name}" if level_name else predictor
                  for predictor, level_name in terms.terms],
+        "predictor": [predictor for predictor, _ in terms.terms],
+        "level": [level_name for _, level_name in terms.terms],
         "coefficient": model.coefficients, "interval_low": intervals[:, 0],
         "interval_high": intervals[:, 1], "centre": terms.centres})
     saved = FittedModel(name=name, row="cox", predictor_set=set_name,

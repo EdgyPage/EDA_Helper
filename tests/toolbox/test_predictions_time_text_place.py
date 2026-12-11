@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import features, paths, predictions, suite_models
+from eda_helper import features, model_cards, paths, predictions, suite_models, survival
 from eda_helper.clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset
 from eda_helper.read import raw_chunks
 from eda_helper.run import Run
@@ -108,6 +108,28 @@ def churn(tmp_path_factory: pytest.TempPathFactory) -> FinishedRun:
             {"target": dict(TARGET), "predictors": list(PREDICTORS), "notes": ""}]
 
     return finished(folder, "churn", {}, time_to_event_target)
+
+
+def noted_customers() -> pd.DataFrame:
+    """The churn customers, each with a free-text note."""
+    table = churn_table()
+    return table.assign(note=[f"called about plan {index % 7} on day {index}"
+                              for index in range(len(table))])
+
+
+@pytest.fixture(scope="module")
+def noted(tmp_path_factory: pytest.TempPathFactory) -> FinishedRun:
+    """The churn Study with a free-text note on each customer, explored to its end, the note
+    offered to the time-to-event Target beside its Predictors."""
+    folder = prepared_study(tmp_path_factory.mktemp("noted") / "study",
+                            raw={"customers.csv": noted_customers()},
+                            date_column="signup_date")
+
+    def time_to_event_target(content: dict[str, object]) -> None:
+        content["objective"]["targets"] = [
+            {"target": dict(TARGET), "predictors": [*PREDICTORS, "note"], "notes": ""}]
+
+    return finished(folder, "noted", {}, time_to_event_target)
 
 
 def cox_card(churn: FinishedRun) -> dict[str, object]:
@@ -265,6 +287,43 @@ def test_a_cox_file_the_libraries_can_t_read_is_fitted_again_and_predicts_the_sa
                                    rtol=1e-9)
 
 
+def test_a_cox_card_rebuilds_terms_whose_predictor_names_hold_an_equals_sign() -> None:
+    # "plan" at level "b=x" and "plan=b" at level "x" both write the term "plan=b=x", so the
+    # card's (Predictor, level) pairs, not its term text, rebuild them.
+    rng = np.random.default_rng(29)
+    rows = 1_200
+    table = pd.DataFrame({"days": rng.exponential(300, rows).round() + 1,
+                          "ended": rng.random(rows) < 0.7,
+                          "plan": rng.choice(["a", "b=x"], rows),
+                          "plan=b": rng.choice(["x", "y"], rows)})
+    durations = survival.durations_of(table, {"duration": "days", "event": "ended"})
+    columns = {name: table[name] for name in ["plan", "plan=b"]}
+    fits, _ = suite_models.time_to_event_fits_of(
+        durations, columns, {"full": ["plan", "plan=b"]},
+        {"plan": "categorical", "plan=b": "categorical"}, np.ones(rows, dtype=bool), level=0.95)
+    (fit,) = [each.saved for each in fits if each.saved is not None]
+    card = json.loads(json.dumps(model_cards.cox_card_of(
+        fit, target="days", dataset="clean", seed=1, level=0.95, chosen_by_only=False,
+        lineage={}, transforms={}).data))
+    assert [(entry["predictor"], entry["level"]) for entry in card["coefficients"]] == [
+        ("plan", "b=x"), ("plan=b", "y")]
+    rebuilt = model_cards.cox_fit_of(card).estimator
+    shares = rebuilt.shares_of(rebuilt.risk_of(rebuilt.terms.design_of(columns)))
+    for day, values in fit.estimator.shares_of(
+            fit.estimator.risk_of(fit.estimator.terms.design_of(columns))).items():
+        np.testing.assert_allclose(shares[day], values, rtol=1e-12)
+
+
+def test_cox_reads_no_free_text_predictor_and_makes_no_rote_feature(
+        noted: FinishedRun, tmp_path: Path) -> None:
+    fitted, _ = model_of(noted, NAME, "cox")
+    assert [entry["name"] for entry in fitted.card["predictors"]] == PREDICTORS
+    assert "features" not in fitted.card
+    raw = noted_customers().iloc[:30].drop(columns=["churn_date"])
+    table = predicted(fitted, raw, tmp_path)
+    assert np.isfinite(numbers(table[SHARES[0]])).all()
+
+
 def test_predict_s_help_names_the_time_to_event_table_s_columns() -> None:
     help_text = predictions.FittedModel.predict.__doc__
     assert "share_without_event_" in help_text
@@ -329,6 +388,26 @@ def test_a_text_predictor_s_features_are_replayed_on_new_rows_as_training_fitted
                                 tmp_path)
     kinds = {item["kind"] for item in fitted.card["features"]}
     assert {features.BAG_OF_WORDS, features.TFIDF} <= kinds, kinds
+
+
+def test_a_text_predictor_s_features_are_replayed_on_rows_the_run_never_read(
+        commented: FinishedRun, tmp_path: Path) -> None:
+    # The Validation rows with comments the run never saw: the run's own design, rebuilt on
+    # the Clean dataset with those comments (`model_cards.design_of`), predicts them as the
+    # saved model does on the new Raw rows.
+    fitted, _ = model_of(commented, "late", "shallow_tree")
+    columns = open_clean_dataset(commented.run_folder.parent / str(fitted.card["dataset"]))
+    positions = np.flatnonzero(columns[PART_COLUMN].astype(str).to_numpy() == "validation")
+    unseen = [f"a new parcel came damaged for customer {row}" if row % 2 else
+              f"a new box came dry for customer {row}" for row in positions]
+    comment = columns["comment"].astype(object).copy()
+    comment.iloc[positions] = unseen
+    rows = model_cards.design_of(fitted.card, {**columns, "comment": comment.astype("string")})
+    assert np.array_equal(np.flatnonzero(rows.part == suite_models.VALIDATION), positions)
+    expected = suite_models.predictions_of(fitted._fit, rows, positions)
+    raw = commented_orders().iloc[positions].drop(columns=["late"]).assign(comment=unseen)
+    table = predicted(fitted, raw, tmp_path)
+    np.testing.assert_allclose(numbers(table["chance_yes"]), expected, rtol=1e-9, atol=1e-12)
 
 
 def test_a_location_s_features_are_replayed_on_new_rows_as_training_fitted_them(

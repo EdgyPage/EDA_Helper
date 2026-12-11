@@ -355,16 +355,16 @@ def test_a_batch_replays_each_named_source_and_keeps_original_row_numbers(
         saved: FinishedRun, tmp_path: Path) -> None:
     changed = copied(saved, tmp_path)
     fitted, _ = model_of(changed, "order_value", "ols")
-    replay = predictions._replay_of(fitted)
+    reading = predictions._replay_of(fitted).reading
     batch = tmp_path / "two-sources"
     batch.mkdir()
     for name in ("orders.csv", "returns.csv"):
         small_orders(3).to_csv(batch / name, index=False)
     script = changed.study_folder / "cleaning" / "orders-1.py"
     script.write_text("def clean(chunk):\n    return chunk.iloc[:-1]\n", encoding="utf-8")
-    record = replace(replay.scripts[0], script_hash=sha256_of(script))
-    replay = replace(replay, sources=["orders.csv", "returns.csv"], scripts=[record])
-    chunks = list(predictions._replay_chunks(batch, changed.study_folder, replay))
+    record = replace(reading.scripts[0], script_hash=sha256_of(script))
+    reading = replace(reading, sources=["orders.csv", "returns.csv"], scripts=[record])
+    chunks = list(predictions._replay_chunks(batch, changed.study_folder, reading))
     assert [name for name, _ in chunks] == ["orders.csv", "returns.csv"]
     assert chunks[0][1].index.tolist() == [0, 1]
     assert chunks[1][1].index.tolist() == [3, 4, 5]

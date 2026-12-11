@@ -73,10 +73,11 @@ from .suite_models import (
     CHANCE_TYPES, EXPLANATORY_ROWS, MODEL_PROPOSAL_PREFIX, MODELS, NUMBER_TYPES, QUANTILE_ROWS,
     TIME_TO_EVENT, FittedModel, ModelFits, ModelRows, ModelScores, TimeToEventScores,
     complete_follow_up_of,
-    complete_rows_sentence,
+    complete_rows_sentence, cox_pooled_levels_of,
     elastic_net_inference_of, fill_lineage_of, fill_training_rows_of, fills_table_of,
     fit_with_warnings, fitting_rows_of, merged_fits, model_checks_of, model_name_of,
-    model_proposals_of, model_row, pooling_lineage_of, prediction_ranking_of, predictions_of,
+    model_proposals_of, model_row, pooled_levels_lineage_of, pooling_lineage_of,
+    prediction_ranking_of, predictions_of,
     quantile_model_of, ranking_keys_of, time_to_event_fits_of, time_to_event_scores_of,
     validation_scores_of,
 )
@@ -303,9 +304,9 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
     every Training Unit, the baseline, and cox, unless the Run file's `suite.only` (`chosen`)
     leaves it out, fitted on the Training Units and scored on the Validation Units by
     Harrell's C and by their calibration at each horizon, with the leaderboard reading C.
-    Each cox fit is saved with its Model card (`_cox_cards_of`). One row per Unit is
-    followed, its first, where the profile names a Unit key, and only the Units with every
-    number Predictor present, so every model reads the same Units."""
+    Each cox fit is saved with its Model card (`_cox_cards_of`) and the levels it pooled.
+    One row per Unit is followed, its first, where the profile names a Unit key, and only
+    the Units with every number Predictor present, so every model reads the same Units."""
     target = str(profile["target"])
     level = intervals.confidence_of(inputs.run_file)
     unit = profile["unit_key"]
@@ -335,9 +336,31 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
             f"Warnings from fitting {target}'s models", pd.DataFrame({"warning": warned}),
             "Each fit refused or warned about, with what to do instead."))
     saved = [fit.saved for fit in fits if fit.saved is not None]
-    result.artifacts.extend(_cox_cards_of(inputs, profile, saved, level, chosen, entries))
+    _add_cox_pooling_evidence(result, target, saved)
+    result.artifacts.extend(_cox_cards_of(inputs, profile, saved, level, chosen,
+                                          result.lineage_entries))
     result.study_items.extend(ModelToWrite(target=target, fit=fit) for fit in saved)
     return result
+
+
+def _add_cox_pooling_evidence(result: StepResult, target: str,
+                              saved: list[FittedModel]) -> None:
+    """Record the levels the cox fits `saved` pooled, the same on every list since each
+    category's levels are kept on the same Training Units, and where that change came
+    from, as the other models' are (`_add_pooling_evidence`)."""
+    categories = {}
+    for fit in saved:
+        categories |= fit.estimator.terms.categories
+    pooled = cox_pooled_levels_of(categories)
+    if pooled.empty:
+        return
+    pooled_id = _pooled_levels_id(target, "cox")
+    result.artifacts.append(_table_artifact(
+        pooled_id, f"Levels pooled for {target}'s cox models", pooled,
+        "The cox models read rare levels as one. The Clean dataset keeps every level."))
+    result.lineage_entries.extend(pooled_levels_lineage_of(
+        pooled, {name: category.other for name, category in categories.items()}, pooled_id,
+        model_scope="the cox models"))
 
 
 def _cox_cards_of(inputs: StepInputs, profile: dict[str, object], saved: list[FittedModel],
