@@ -1213,7 +1213,7 @@ def _compared_with_sections(inputs: StepInputs) -> list[tuple[str, str, str]]:
     if earlier is None or inputs.study_folder is None:
         return []
     body = compared_with_html(inputs.study_folder, run_name_of(inputs), str(earlier),
-                              paired=inputs.run_file.get(PAIRED_SECTION))
+                              paired_loader=inputs.run_file.get(PAIRED_SECTION))
     return [(COMPARED_WITH, f"Compared with {earlier}", body)]
 
 

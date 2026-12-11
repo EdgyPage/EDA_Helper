@@ -34,9 +34,10 @@ from eda_helper.paths import PACKET_FOLDER
 from eda_helper.records import ArtifactData, RunSummaryRow, StepInputs, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run_summary import run_summary_artifact
-from eda_helper.segments import error_measures_of
+from eda_helper.segments import BEST_MODELS_PREFIX, error_measures_of
 from eda_helper.split import CONFIRMATION, TRAINING, VALIDATION
-from eda_helper.text import number_text
+from eda_helper.intervals import level_text
+from eda_helper.text import number_text, texts_at_one_precision
 from eda_helper.workflows import Step, Workflow
 
 ANCHOR = "compared-with"
@@ -431,6 +432,14 @@ def paired_target(models: int = 1, *, newer_shift: float = -0.4,
                                       newer_predicted=newer) for name in names])
 
 
+def paired_text(paired: list[comparing.PairedTarget]) -> str:
+    """The paired difference's part for the Targets `paired` as its text reads, on one line,
+    with no space just inside a bracket or before a comma or full stop."""
+    text = " ".join(shown(comparing.paired_difference_html(
+        paired, level=PAIRED_LEVEL, seed=PAIRED_SEED)).split())
+    return re.sub(r"\s+([),.])", r"\1", re.sub(r"\(\s+", "(", text))
+
+
 def median_line(differences: pd.DataFrame, model: str = "gradient boosting") -> pd.Series:
     """The paired difference of the median miss for `model`."""
     found = differences[(differences["newer"] == model)
@@ -484,11 +493,12 @@ def test_the_paired_sentence_says_how_much_less_the_newer_run_misses_on_these_ro
     paired = paired_target()
     line = median_line(comparing.paired_differences_of(paired, level=PAIRED_LEVEL,
                                                        seed=PAIRED_SEED))
-    text = " ".join(shown(comparing.paired_difference_html(
-        [paired], level=PAIRED_LEVEL, seed=PAIRED_SEED)).split())
-    assert (f"On these {number_text(PAIRED_ROWS)} Validation rows, the newer run's gradient "
-            f"boosting misses by {number_text(-line['difference'])} less at the median "
-            f"({number_text(-line['high'])} to {number_text(-line['low'])})") in text
+    text = paired_text([paired])
+    estimate, low, high = texts_at_one_precision(-line["difference"], -line["high"],
+                                                 -line["low"])
+    assert (f"On these Validation rows (n = {number_text(PAIRED_ROWS)}), the newer run's "
+            f"gradient boosting misses by {estimate} less at the median "
+            f"({level_text(PAIRED_LEVEL)} interval {low} to {high})") in text, text
     assert ("Both runs chose their models on these rows, so each run's own score may be "
             "slightly flattering; the difference is a description of these rows.") in text
     assert not RANKING_WORDS.search(text), RANKING_WORDS.search(text)
@@ -498,11 +508,11 @@ def test_the_paired_sentence_says_more_where_the_newer_run_misses_more() -> None
     paired = paired_target(newer_shift=0.4)
     line = median_line(comparing.paired_differences_of(paired, level=PAIRED_LEVEL,
                                                        seed=PAIRED_SEED))
-    text = " ".join(shown(comparing.paired_difference_html(
-        [paired], level=PAIRED_LEVEL, seed=PAIRED_SEED)).split())
-    assert (f"the newer run's gradient boosting misses by {number_text(line['difference'])} "
-            f"more at the median ({number_text(line['low'])} to "
-            f"{number_text(line['high'])})") in text
+    text = paired_text([paired])
+    estimate, low, high = texts_at_one_precision(line["difference"], line["low"],
+                                                 line["high"])
+    assert (f"the newer run's gradient boosting misses by {estimate} more at the median "
+            f"({level_text(PAIRED_LEVEL)} interval {low} to {high})") in text, text
 
 
 def test_compared_are_each_run_s_best_model_and_each_model_shared_by_name_and_predictors(
@@ -569,9 +579,10 @@ def test_shared_targets_the_runs_can_t_pair_each_say_why_in_a_plain_sentence(
     newer = started_explore_run(study_folder, [REVENUE, DAYS_OPEN], compare_with=EARLIER)
     quietly(newer.go)
     section = section_of((newer._folder / "report.html").read_text(encoding="utf-8"))
-    assert lines_holding(section, "days_open until churned isn't paired",
+    assert lines_holding(section, "days_open until churned isn't compared row by row",
                          "a time-to-event Target's models aren't saved")
-    assert lines_holding(section, "revenue isn't paired", "saved no model of it")
+    assert lines_holding(section, "revenue isn't compared row by row",
+                         "saved no model of this Target")
     assert not lines_holding(section, "Validation rows, the newer run's")
 
 
@@ -627,8 +638,7 @@ def test_two_runs_models_are_paired_by_name_and_predictors_whatever_their_settin
     assert comparing.models_compared(earlier, newer, earlier_best="gradient boosting",
                                      newer_best="gradient boosting") == [
         ("gradient boosting", "gradient boosting")]
-    text = " ".join(shown(comparing.paired_difference_html(
-        [paired_target()], level=PAIRED_LEVEL, seed=PAIRED_SEED)).split())
+    text = paired_text([paired_target()])
     assert "whatever their settings" in text, text
 
 
@@ -643,8 +653,7 @@ def test_a_less_sentence_whose_interval_holds_0_says_about_the_same() -> None:
     line = median_line(comparing.paired_differences_of(paired, level=PAIRED_LEVEL,
                                                        seed=PAIRED_SEED))
     assert line["low"] <= 0 <= line["high"], line
-    text = " ".join(shown(comparing.paired_difference_html(
-        [paired], level=PAIRED_LEVEL, seed=PAIRED_SEED)).split())
+    text = paired_text([paired])
     sentence = median_sentence(text)
     assert "about the same" in sentence, sentence
     assert "less at the median" not in sentence and "more at the median" not in sentence
@@ -654,17 +663,107 @@ def test_the_paired_median_sentence_carries_the_target_s_unit() -> None:
     paired = dataclasses.replace(paired_target(), measured_in="days")
     line = median_line(comparing.paired_differences_of(paired, level=PAIRED_LEVEL,
                                                        seed=PAIRED_SEED))
-    text = " ".join(shown(comparing.paired_difference_html(
-        [paired], level=PAIRED_LEVEL, seed=PAIRED_SEED)).split())
+    text = paired_text([paired])
     assert f"by {number_text(-line['difference'])} days less at the median" in text, text
 
 
 def test_the_paired_median_sentence_writes_its_numbers_at_one_precision() -> None:
     for shift in (-0.4, 0.4, -0.004):
-        text = " ".join(shown(comparing.paired_difference_html(
-            [paired_target(newer_shift=shift)], level=PAIRED_LEVEL, seed=PAIRED_SEED)).split())
+        text = paired_text([paired_target(newer_shift=shift)])
         sentence = median_sentence(text)
-        numbers = NUMBER.findall(sentence)
+        # The level, "95%", is a setting rather than a number the sentence measures.
+        numbers = NUMBER.findall(sentence.replace(f"{level_text(PAIRED_LEVEL)} interval", ""))
         assert len(numbers) == 3, sentence
         places = {len(number.partition(".")[2]) for number in numbers}
         assert len(places) == 1, sentence
+
+
+# --- The review of the paired difference's wiring (2026-12-10) --------------------------------
+
+
+def best_models_table(folder: Path, lines: list[tuple[str, str]]) -> None:
+    """A best-models table of the Target "days" in the Data packet of the run in `folder`, a
+    line for each (segment, best model) of `lines`, in their order."""
+    table = pd.DataFrame([{"segment": segment, "ranked": segment != "overall",
+                           "best_model": model, "note": ""} for segment, model in lines])
+    write_artifact(ArtifactData(id=artifact_id_of(BEST_MODELS_PREFIX, "days"), kind="table",
+                                title="The best model of days", caption="Chosen.", n=400,
+                                data=table), folder / PACKET_FOLDER)
+
+
+def test_each_run_s_chosen_model_is_its_best_models_overall_line_not_the_first(
+        tmp_path: Path) -> None:
+    best_models_table(tmp_path, [("staff > 3", "lasso"), ("overall", "gradient boosting")])
+    assert comparing.best_model_of(tmp_path, "days") == "gradient boosting"
+
+
+def test_a_run_without_a_best_models_table_has_no_chosen_model(tmp_path: Path) -> None:
+    assert comparing.best_model_of(tmp_path, "days") is None
+
+
+def test_the_model_each_run_chose_leads_its_target_and_is_said_so() -> None:
+    paired = dataclasses.replace(paired_target(), chosen=("gradient boosting",
+                                                          "gradient boosting"))
+    text = paired_text([paired])
+    assert "The model each run chose. On these Validation rows" in text, text
+    assert "the first line sets the model each run chose side by side" in text, text
+
+
+def test_a_chosen_model_one_run_didn_t_save_gets_a_sentence_not_silence() -> None:
+    paired = dataclasses.replace(paired_target(),
+                                 chosen=("bayesian network", "gradient boosting"))
+    text = paired_text([paired])
+    assert ("The model each run chose, the earlier run's bayesian network and the newer run's "
+            "gradient boosting, isn't compared row by row") in text, text
+    assert "Validation rows (n = 2,001), the newer run's gradient boosting misses" in text
+
+
+def test_a_model_predicting_the_same_in_both_runs_says_so_instead_of_its_zeros() -> None:
+    actual, units, earlier, newer = paired_rows()
+    paired = comparing.PairedTarget(
+        target="days", actual=actual, units=units,
+        models=[comparing.PairedModel(earlier="gradient boosting", newer="gradient boosting",
+                                      earlier_predicted=earlier, newer_predicted=newer),
+                comparing.PairedModel(earlier="baseline", newer="baseline",
+                                      earlier_predicted=earlier,
+                                      newer_predicted=earlier.copy())])
+    text = paired_text([paired])
+    assert ("baseline isn't compared row by row: it predicts each of these rows the same in "
+            "both runs") in text, text
+    assert "the newer run's baseline" not in text
+
+
+def test_the_paired_difference_says_it_is_at_this_run_s_confidence_level() -> None:
+    text = paired_text([paired_target()])
+    assert f"at this run's confidence level, {level_text(PAIRED_LEVEL)}" in text, text
+
+
+def test_every_paired_measure_carries_the_target_s_unit_and_which_sign_says_what() -> None:
+    paired = dataclasses.replace(paired_target(), measured_in="days")
+    text = paired_text([paired])
+    for measure in ("p90 error", "bias"):
+        sentence = text[text.index(f"{measure}, newer less earlier:"):]
+        sentence = sentence[:sentence.index(".", sentence.index(")")) + 1]
+        assert re.search(rf"{measure}, newer less earlier: \S+ days \(", sentence), sentence
+    assert "below 0 where the newer run's model misses less" in text
+    assert "read each run's bias above by its distance from 0" in text
+    assert "skill, newer less earlier:" in text
+    assert "above 0 where the newer run's model misses less" in text
+
+
+def test_each_paired_difference_is_weighted_as_the_scores_are() -> None:
+    plain = paired_target()
+    weights = np.where(plain.units % 2 == 0, 3.0, 0.5)
+    weighted = dataclasses.replace(plain, weights=weights)
+    differences = comparing.paired_differences_of(weighted, level=PAIRED_LEVEL,
+                                                  seed=PAIRED_SEED)
+    (model,) = weighted.models
+    earlier = error_measures_of(weighted.actual, model.earlier_predicted, weighted.units,
+                                PAIRED_SEED, level=PAIRED_LEVEL, weights=weights)
+    newer = error_measures_of(weighted.actual, model.newer_predicted, weighted.units,
+                              PAIRED_SEED, level=PAIRED_LEVEL, weights=weights)
+    for line in differences.itertuples():
+        assert line.difference == pytest.approx(newer[line.measure][0]
+                                                - earlier[line.measure][0], abs=1e-9)
+    unweighted = comparing.paired_differences_of(plain, level=PAIRED_LEVEL, seed=PAIRED_SEED)
+    assert not np.allclose(differences["difference"], unweighted["difference"])

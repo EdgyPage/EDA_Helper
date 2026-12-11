@@ -107,3 +107,86 @@ D45 Q23, Q24; G21.
   left for the caller; the guide entry (`docs/guide/comparing-runs-paired.md`) doesn't yet name
   the "isn't paired" cases, and an edit there needs `eda_helper/guide.html` rebuilt, which the
   map gave 48 only.
+
+- 2026-12-10, review and reader fixes (branch fix/paired-comparison-wiring; dev e57fa00 merged
+  in first, so 0.4's 37 wording, "about the same" where the median interval holds 0, the unit
+  via `PairedTarget.measured_in` and `level_text`'s "95%", is followed).
+  **Beginner reader:** the [report](../reports/45-paired-wiring-beginner-reader.md).
+  - **Stop 1, the cause:** the reader's guess holds. The scores table weights each row by the
+    Split's stratum weights (`suite_models` scores with `rows.weights`), and
+    `paired_targets_of` passed none to `error_statistics_of`. Measured on the walked pair:
+    unweighted the earlier gamma_regression's median error is 53.655 and the newer
+    robust_regression's 51.807 (the 1.848); weighted, 53.175 and 51.670, the table's own.
+    Fix: `PairedTarget.weights` (the newer run's `rows.weights` at the paired positions, the
+    same Split's) reaches both runs' `error_statistics_of`; the Report now says −1.504 dollars,
+    p90 error −39.91, bias 4.358, each the difference of the scores shown. Pinned by
+    `test_each_paired_estimate_is_the_difference_of_the_two_scores_shown_above` (the walked
+    pair, every measure, against both runs' scores tables) and
+    `test_each_paired_difference_is_weighted_as_the_scores_are`.
+  - **What is and isn't read (spec review):** `design_of` rebuilds every row of the Clean
+    dataset, Confirmation rows included, as the run built them; limiting it to Training and
+    Validation isn't safe in general, since `_replay_history` reads every eligible row (a
+    Validation row's lag can read a Confirmation row's value) and the grid-cell and prefix
+    replays take their levels from every row present, so dropping rows could change a
+    Validation row's features from those the model was fitted with. What is predicted and
+    measured is Validation rows only: no Confirmation row is predicted, and none reaches a
+    measure. Pinned by `test_the_paired_difference_predicts_and_measures_validation_rows_only`
+    (counts the parts of every row `predictions_of` is asked for). The docstring of
+    `paired_targets_of` and the guide entry say so; the spec's "No Confirmation row is read"
+    holds as "none is predicted or measured", for the user to accept.
+  - **The chosen model (spec review):** `comparing.best_model_of` reads the best-models
+    table's "overall" line, not its first line (`test_each_run_s_chosen_model_is_its_best_models_overall_line_not_the_first`;
+    the walked pair: `test_the_paired_difference_compares_each_run_s_best_models_choice_first`).
+    `PairedTarget.chosen` names each run's choice; where one wasn't saved in a form that can
+    predict (a Bayesian network), a sentence says so (`Unpaired.CHOSEN_NOT_SAVED`) instead of
+    the line going missing. The section says its intervals are at this run's confidence level.
+  - **Wording:** the first line opens "The model each run chose."; a model predicting every row
+    the same in both runs (the baseline) gets "baseline (full) isn't compared row by row: it
+    predicts each of these rows the same in both runs, so each difference would be 0." instead
+    of its zeros; the opening says why same-named models on other Predictors aren't paired; the
+    Target's unit (`run_file.target_units_of`, set in `_paired_html`) follows the median error,
+    p90 error and bias; every interval reads "(95% interval a to b)" at one precision; the n is
+    in the opening, "On these Validation rows (n = 972)", and the closing n line is gone (the
+    Report checks accept the `n` span there); the measures are named as the scores table names
+    them (p90 error, bias, skill, auc, calibration); each says which sign says what
+    (`PAIRED_SIGNS`; for bias and calibration, that the sign says only which way it moved);
+    one name, "compared row by row", for every case (the runs "can't be compared row by row",
+    pinned by the Copilot file 11 test; a Target or model "isn't compared row by row"); the
+    unreadable-model refusal names the run, the model and its Predictors and advises that run's
+    Run summary's library versions or compare_with null (raised in
+    `predictions._validation_predictions_of`; `comparing` no longer wraps it); docstrings of
+    `paired_targets_of` (split up; quantile_p90 named), `predictions.py`'s module,
+    `PairedLoader` (now a Protocol with docstrings), `PAIRED_SEED`'s comment, and
+    `compared_with_html` (a list). Guide entry: the not-compared cases, a Target of classes
+    once per class, "usually narrower" with when it isn't, the causal "change the newer run
+    made" reworded, the measure names and the weights; `eda_helper/guide.html` rebuilt.
+    `CHANGES.md` names the paired measures and those left out.
+  - **Refactors:** `segments.BEST_MODELS_PREFIX`, imported by every site (own commit);
+    `comparing.best_model_of` public, so `predictions` no longer imports `_packet_lines`;
+    `_saved_fit_of` renamed `_card_and_fit_of`, returning `ModelFit | None` (None for an
+    unreadable fit) with its check nested; `paired` parameter renamed `paired_loader`; the 0/1
+    `side` flag gone (each side's names gathered where used); `_earlier_predictions_of`'s
+    four-part tuple is the record `_EarlierRun`; `_paired_html` iterates
+    `_ComparedRun.targets` (with `time_to_event_targets`); every reason, Target or model, is an
+    `Unpaired` member and said by one `_not_compared_text` (TIME_TO_EVENT_UNPAIRED folded in).
+  - **Tests changed (routine, from the wording asked):** `test_comparing.py`'s less/more
+    sentence tests (the n and "95% interval" form), the not-compared sentence test, and 37's
+    one-precision test (it now leaves the level's "95%" out of the count); a `paired_text`
+    helper closes the spaces `shown` leaves inside brackets.
+    `test_comparing_runs_paired.py`'s INTERVAL and median-line match.
+  - **Deferred:** the spec's scaling and memory check as models double, for the runner's path
+    (`paired_targets_of` rebuilding rows and predicting), is out of scope (performance at size,
+    the user, 2026-12-10). `comparing.paired_differences_of`'s own slow scaling test stays.
+  - **For the user:** leaving the Bayesian network and quantile_p90 out of pairing; the
+    refusal when a saved model can't be opened, beside the spec's "nothing is refused" for
+    differing data; "none predicted or measured" for "no Confirmation row is read"; stop 16
+    (`PAIRED_SECTION` carries a callable inside `run_file`, as `MODEL_CURVE_SECTION` does);
+    the reader's "slightly flattering" (pinned) and number_text's "above −0.001" for a tiny
+    skill (dev's `number_text`).
+  - **Checks:** `test_comparing.py --full` 40 passed; `test_comparing_runs_paired.py`,
+    `test_run.py`, `test_predictions.py`, `test_model_cards.py`, `test_segments.py`,
+    `test_steps_explore.py`, `test_report_explore.py`, `test_report.py` and `tests/repo`:
+    2,204 passed, 1 failed, the wall-clock bound of
+    `test_predict_scales_with_rows_and_keeps_its_peak_flat[order_value-ols]` (7.3 s against
+    2.5 x 2.8 s, with another builder's tests on this computer; the predict-on-new-rows path,
+    which this change leaves as it was), rerun alone below.
