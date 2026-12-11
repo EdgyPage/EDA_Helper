@@ -42,8 +42,9 @@ with", or the Report's verdict); aver-age (the median or mean it names); no diff
 eff-ect, accept the nu-ll ("not detected", with the interval); nor-mal for data (its words on
 skew or the Q-Q line); cau-se, dri-ves, imp-act, eff-ect of, eff-ect on ("goes with", "is
 linked to", "is higher where"); capable. These hold where the person's question uses the
-word too: answer in the Report's own word, such as "the median is", without repeating or
-correcting theirs. Asked if a Predictor is the reason for the Target, say what the model
+word too: answer in the Report's own word, such as "the median is". A short correction
+is fine, such as "the Report gives the median, not the aver-age", but never use their word
+as your own claim. Asked if a Predictor is the reason for the Target, say what the model
 relies on and what the Target is linked to (R14), and that the Report doesn't say why.
 
 ## Patterns: when the person says X, do Y
