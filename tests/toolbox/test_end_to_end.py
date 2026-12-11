@@ -50,7 +50,7 @@ import pytest
 import eda_helper as eh
 import eda_helper.run as runner
 import report_checks
-from eda_helper import intervals, run_file, search, workflows
+from eda_helper import intervals, run_file, run_plan, search, workflows
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
 from eda_helper.records import StepInputs, StepResult
 from eda_helper.run import RECORD_FILE, Run
@@ -596,29 +596,33 @@ def stopped_mid_search(fits: int) -> Iterator[None]:
         yield
 
 
-def explore_answered_as(study: Study, explored: Ran) -> Run:
-    """A new explore run of the orders holding `explored`'s Decisions from the start."""
-    run = new_run(study, "explore", "orders")
-    edit_run_file(run, explore_the_orders)
-    answered = run_file.read_run_file(explored.folder / "run.json")["decisions"]
-    edit_run_file(run, lambda content: content.update(decisions=answered))
-    return run
+def decided_on_any_day(done: Ran) -> str:
+    """`comparable_text_of` the run, the days its Decisions were given set aside: two runs
+    answered at their stops may answer on either side of midnight."""
+    text = comparable_text_of(done)
+    decisions = run_file.read_run_file(done.folder / "run.json")["decisions"]
+    for day in {decision["date"] for decision in decisions.values()}:
+        text = re.sub(rf"(</b> on |<td>){re.escape(day)}\b", r"\1<day>", text)
+    return text
 
 
 def test_explore_stopped_mid_search_carries_on_and_writes_the_same_report(
         study: Study, explored: Ran) -> None:
-    # Compared with a run never stopped that starts the same way, its Decisions given before
-    # its first go: the first explore run answered them at its stops.
-    with fewer_resamples():
-        never_stopped = go_to_the_end(explore_answered_as(study, explored), "explore")
-        run = explore_answered_as(study, explored)
+    # Compared with `explored`, never stopped mid-search, so started the same way: its
+    # Decisions answered at its stops, since Decisions given before the first go change
+    # which stages the search tries, and its plans reading no earlier finished run's rates,
+    # since `explored` was the Study's first explore run and its Search plan's fits follow them.
+    run = new_run(study, "explore", "orders")
+    edit_run_file(run, explore_the_orders)
+    with fewer_resamples(), pytest.MonkeyPatch.context() as patch:
+        patch.setattr(run_plan, "earlier_rates", lambda *args: [])
         with (stopped_mid_search(STAGE_FITS_BEFORE_THE_STOP),
               pytest.raises(Stopped, match="mid-search")):
-            printed_by(run.go)
+            go_to_the_end(run, "explore")
         assert not (run._folder / "report.html").is_file()
         resumed = go_to_the_end(run, "explore")
     assert "done before, kept from its Checkpoint." in resumed.printed[0]
-    assert comparable_text_of(resumed) == comparable_text_of(never_stopped)
+    assert decided_on_any_day(resumed) == decided_on_any_day(explored)
 
 
 # --- A Dashboard edit -------------------------------------------------------------------------

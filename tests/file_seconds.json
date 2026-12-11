@@ -64,7 +64,7 @@
   "tests/toolbox/test_effect_sizes.py": 18.2,
   "tests/toolbox/test_effects_models.py": 3.0,
   "tests/toolbox/test_encodings.py": 1.8,
-  "tests/toolbox/test_end_to_end.py": 1082.1,
+  "tests/toolbox/test_end_to_end.py": 1583.1,
   "tests/toolbox/test_error_costs.py": 6.5,
   "tests/toolbox/test_example.py": 11.8,
   "tests/toolbox/test_example_study.py": 2.0,
