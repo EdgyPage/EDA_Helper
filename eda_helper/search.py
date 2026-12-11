@@ -289,13 +289,13 @@ def stage_fit_losses(target_type: str, stages: list[SearchStageResult]) -> list[
     """The Validation loss of each stage fit `run_search` made for `stages`, in the order it
     made them, None where a fit had no score: a fit read from its Checkpoint counted as one
     made, so a resumed search gives the same losses as one never stopped."""
+    stand_ins = _stand_ins_of(EXPLANATORY_ROWS[target_type])
     losses = []
     for stage in stages:
         scores = {(trial.stand_in, trial.option): trial.validation_score
                   for trial in stage.trials}
-        losses += [scores.get((stand_in, option))
-                   for stand_in in _stand_ins_of(EXPLANATORY_ROWS[target_type])
-                   for option in stage.options]
+        for stand_in in stand_ins:
+            losses += [scores.get((stand_in, option)) for option in stage.options]
     return losses
 
 
