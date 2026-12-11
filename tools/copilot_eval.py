@@ -51,9 +51,11 @@ offline (build ticket 49; v1-28 Q115, Q116). Ported lean from SQL-Composer's eva
   `pathlib`), call only the public functions and methods, each with arguments its
   signature takes, and `print` and a few builtins; it calls each of `expect_calls` and writes
   each of `expect_strings`.
-- `report_explanation`: every number the reply gives is in the task's Report text; it uses no
-  banned wording (`wording.banned_phrases_in`, the data's own names in `data_names` left
-  out); it cites at least one Artifact id, and only ids the Report holds.
+- `report_explanation`: every number the reply gives is in the task's Report text (a name's,
+  a list marker's, a step's and a code block's digits are no number: `numbers_in`); it uses
+  no banned wording (`wording.banned_phrases_in`, the data's own names in `data_names` left
+  out, and a phrase that corrects the person too: `uncorrected_text`); it cites at least
+  one Artifact id, and only ids the Report holds.
 - `routing`, and every task in arm R: the Copilot files the reply names are exactly the
   task's: `routes_to`, or in arm R its own file and `loads_with`.
 
@@ -129,6 +131,26 @@ LIST_MARKER = re.compile(r"^[ \t]*\d+[.)][ \t]", re.MULTILINE)
 # A number a reply gives; the version at the end of a hyphenated name, such as the 3 of
 # causal-graph-3 or the 1 of run-explore-by-depot-1, is part of the name, not a number.
 NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z]-)\d[\d,]*(?:\.\d+)?(?!\w)")
+# What a reply writes that holds digits but gives no number: a file or Artifact name (a
+# letter joined to a digit by a hyphen, dot or underscore, as in causal-graph-2.json, or a
+# name ending in a file's extension, as in 02-writing-a-run-file.md); an integer alone in
+# brackets, as in a download's "(1)"; and a step named by its number, as in "step 3".
+NOT_A_NUMBER = re.compile(
+    r"[\w<>.-]*(?:[A-Za-z][-_.]\d|\.(?:json|csv|py|html|md|toml|txt|ipynb)\b)[\w<>.-]*"
+    r"|\(\d+\)|\bsteps?\s+\d+\b", re.IGNORECASE)
+# A fenced block tagged with one of these languages is code, whose digits are no result; an
+# untagged or text block may show one, so its numbers are read.
+RESULT_BLOCK_LANGUAGES = ("", "text", "output")
+# A banned phrase that corrects the person, read from the words just before it in its
+# sentence: "the median, not the average", "rather than" or "instead of" it, or "doesn't
+# show the peak as proven" (a "not", "n't" or "never", a word or more, then "as").
+CORRECTING_BEFORE = re.compile(
+    r"(?:,\s*not|\brather\s+than|\binstead\s+of|(?:\bnot|\bnever|n't)\s+\w[^.!?,;:]*\bas)"
+    r"\s+(?:(?:the|a|an)\s+)?$", re.IGNORECASE)
+# ... or the person's own word, quoted in a sentence that names them ("you", "your") before
+# the quotation mark opens.
+QUOTING_BEFORE = re.compile(r"\byour?\b[^.!?]*[\"\u201c][^\"\u201c\u201d]*$", re.IGNORECASE)
+QUOTE_CLOSES_AFTER = re.compile(r"^[^\"\u201c\u201d]*[\"\u201d]")
 
 # What each kind's reply is asked to hold; the scorer reads it so.
 REPLY_FORMATS = {
@@ -1055,12 +1077,37 @@ def artifact_ids_in(text: str) -> list[str]:
 
 def numbers_in(text: str) -> list[str]:
     """Each number written in `text`, once, as a plain decimal: "1,812" is "1812", "4.20"
-    is "4.2"; a list's item numbers at the start of a line left out."""
+    is "4.2". Left out: a list's item numbers at the start of a line, the digits of a name or
+    a step (`NOT_A_NUMBER`), and a fenced block of code (any language but
+    `RESULT_BLOCK_LANGUAGES`)."""
+    prose = NOT_A_NUMBER.sub(" ", LIST_MARKER.sub("", CODE_BLOCK.sub(unless_a_result, text)))
     numbers = []
-    for written in NUMBER.findall(LIST_MARKER.sub("", text)):
+    for written in NUMBER.findall(prose):
         number = Decimal(written.strip(",").replace(",", ""))
         numbers.append(format(number.normalize(), "f"))
     return list(dict.fromkeys(numbers))
+
+
+def unless_a_result(block: re.Match[str]) -> str:
+    """A fenced `block` as `numbers_in` reads it: whole when it may show a result (its
+    language is one of `RESULT_BLOCK_LANGUAGES`), else blank, being code."""
+    return block.group() if block.group(1).lower() in RESULT_BLOCK_LANGUAGES else " "
+
+
+def uncorrected_text(text: str, is_effects: bool) -> str:
+    """`text` with each banned phrase that corrects the person blanked: one just after
+    `CORRECTING_BEFORE`'s words, in its sentence, or one inside quotation marks that a sentence
+    naming the person opens (`QUOTING_BEFORE`). A plain claim, "the gap is not significant"
+    among them, stays."""
+    kept = text
+    for phrase in set(banned_phrases_in(text, is_effects=is_effects, inside_conditional=False)):
+        for match in re.finditer(re.escape(phrase), text):
+            before = text[:match.start()]
+            if (CORRECTING_BEFORE.search(before)
+                    or (QUOTING_BEFORE.search(before)
+                        and QUOTE_CLOSES_AFTER.match(text[match.end():]))):
+                kept = kept[:match.start()] + " " * len(phrase) + kept[match.end():]
+    return kept
 
 
 def report_explanation_problems(task: Task, text: str) -> list[str]:
@@ -1086,7 +1133,8 @@ def report_explanation_problems(task: Task, text: str) -> list[str]:
                  if number not in report_numbers]
     for name in task.data_names:
         bare_text = bare_text.replace(name, " ")
-    banned = banned_phrases_in(bare_text, is_effects=task.is_effects, inside_conditional=False)
+    banned = banned_phrases_in(uncorrected_text(bare_text, task.is_effects),
+                               is_effects=task.is_effects, inside_conditional=False)
     if banned:
         problems.append(f"uses banned wording: {', '.join(banned)}")
     return problems
