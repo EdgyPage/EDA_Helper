@@ -163,7 +163,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   difference in restricted mean time up to 365 days. Each level gets a Kaplan-Meier curve,
   and the Report says how many Units are censored. The `cox` model is fitted beside a
   Kaplan-Meier baseline, scored by Harrell's C with its interval and checked at 30, 90 and 365
-  days. Model cards and predictions for `cox` come in a later version.
+  days. `cox` is saved with a Model card: its formula, each coefficient with its interval,
+  and the baseline's share without the event at each horizon. `run.model` opens it, and its
+  `predict` gives each new row's share without the event at 30, 90 and 365 days.
 - **Locations.** A latitude and a longitude column paired in `columns.locations` give
   location features: the distance between locations, the nearest site, the sites within a
   radius, a grid cell and location clusters. No row's raw coordinates are written to a

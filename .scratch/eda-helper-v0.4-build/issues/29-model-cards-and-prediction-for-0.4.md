@@ -70,3 +70,30 @@ D39 Q18; D40 Q21; D41 Q24.
 - Declined: Standards Duplicated Code (`tfidf_fits_of` vs `_tfidf_columns`): both already share `tfidf_fit_of`; they differ only in where the design context comes from (the card vs the run's rows).
 - Declined: the test-file smells (helper names, private `_folder`/`_fit` reaches, repeated Validation rows): the file is the tests phase's, and no public accessor for a run's folder or a model's fit exists to reach through instead.
 - Wording: the [beginner reader report](../reports/29-beginner-reader.md) (its absolute worktree paths written repo-relative, since no tracked file holds a user path). Fixed in `predict`'s docstring: the horizons are fixed, not the run's (stop 3); a share is from 0 to 1 (5); it is counted that many days after each Unit's start, not after today (2); "never rises" for "can only fall". Left for the user: cox's columns documented before cox saves, and the refusal's re-run advice (1, the merge gate); whether a time-to-event table carries `uncertain_because` or any interval (4); which date columns the new Raw file needs (7); how to name a time-to-event Target in `run.model` (8, `run.py`); cox's card in the `card` docstring and `__str__`'s link line (9); the proportional-hazards caveat on the share and `cox.md`'s "at any moment".
+- Finish (cox saves): the maintainer accepted the edits outside Files that saving cox needs.
+  `suite_models.py`: `TimeToEventFit.saved` is cox's `FittedModel`, its estimator a
+  `CoxModel` (`CoxTerms`: kept, pooled and first levels, terms and centres; the coefficients;
+  the baseline's share at each horizon), its `coefficients` table each term's with its
+  interval at the run's level and centre; `time_to_event_fits_of` takes `level`; the fit's
+  risk and shares come from the same `CoxModel` that predicts. `steps_explore_models.py`: the
+  time-to-event path writes each cox card (`_cox_cards_of`, via `model_cards.cox_card_of`) and
+  its `ModelToWrite`. `report_explore_cards.py`: the cards part shows cox's card (its formula,
+  coefficients with centres, baseline shares); 26's "come in a later version" sentence is gone,
+  and a run with no cox says so. `CHANGES.md`: the time-to-event bullet says what 29 delivers.
+  `test_steps_explore_time_to_event.py`: the cards-part expectation now looks for cox's card
+  (renamed `..._shows_cox_s_card_and_not_no_model`), "No model was fitted" still absent.
+  `eda_helper/guide.html` regenerated (its sources fingerprint reads `suite_models.py`).
+- Deviation from the brief: cox's card is its own (`cox_card_of`) rather than `model_card_of`
+  with a `FittedWith`, and an unreadable cox file is built again from the card's numbers
+  (`cox_fit_of`) rather than through `design_of`/`refit_of`: those rebuild `ModelRows`, which
+  a time-to-event Target's follow-up isn't, and the card's coefficients, centres, levels and
+  baseline are the whole fit, so the rebuild predicts exactly; the message says "Built it
+  again", not "Fitted". `predictions._Reading` (how a new chunk is read) is now the base of
+  `_Replay` and what cox's `_shares_chunk` reads; `_write_predictions` switches once.
+- Wording: stop 6 fixed ("Units like the one on this row"); stops 2, 3, 5 and "never rises"
+  were fixed earlier. The Report's cox card avoids "at any moment".
+- Merged dev (e57fa00) with no conflicts; `guide.html` regenerated, `dashboard.html` and
+  `docs/workflows.md` regenerate unchanged. The new file's shard time measured again with
+  the cox tests passing (59.0 s, `tools/ci_shards.py measure-log` on a `--durations=0` run).
+- Code review not run in this phase: the finisher had no way to start the `review-standards`
+  and `review-spec` sub-agents, so the maintainer runs them.

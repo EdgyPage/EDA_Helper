@@ -303,8 +303,9 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
     every Training Unit, the baseline, and cox, unless the Run file's `suite.only` (`chosen`)
     leaves it out, fitted on the Training Units and scored on the Validation Units by
     Harrell's C and by their calibration at each horizon, with the leaderboard reading C.
-    Each cox fit is saved with its Model card (`_cox_cards_of`). One row per Unit is followed, its first, where the profile names a Unit key, and only
-    the Units with every number Predictor present, so every model reads the same Units."""
+    Each cox fit is saved with its Model card (`_cox_cards_of`). One row per Unit is
+    followed, its first, where the profile names a Unit key, and only the Units with every
+    number Predictor present, so every model reads the same Units."""
     target = str(profile["target"])
     level = intervals.confidence_of(inputs.run_file)
     unit = profile["unit_key"]
@@ -345,12 +346,16 @@ def _cox_cards_of(inputs: StepInputs, profile: dict[str, object], saved: list[Fi
     """The Model card of each cox fit `saved` (`model_cards.cox_card_of`), each Predictor
     with its Lineage and transform."""
     lineage = [*read_lineage(inputs.study_folder / str(profile["dataset"]))[0], *entries]
-    return [cox_card_of(
-        fit, target=str(profile["target"]), dataset=str(profile["dataset"]), seed=SEED,
-        level=level, chosen_by_only=chosen is not None and fit.row in chosen,
-        lineage={name: [entry.reason for entry in lineage_of(lineage, name)]
-                 for name in fit.predictors},
-        transforms=profile["transform_changes"]) for fit in saved]
+    cards = []
+    for fit in saved:
+        steps = {}
+        for name in fit.predictors:
+            steps[name] = [entry.reason for entry in lineage_of(lineage, name)]
+        cards.append(cox_card_of(
+            fit, target=str(profile["target"]), dataset=str(profile["dataset"]), seed=SEED,
+            level=level, chosen_by_only=chosen is not None and fit.row in chosen,
+            lineage=steps, transforms=profile["transform_changes"]))
+    return cards
 
 
 def _time_to_event_artifacts_of(target: str, scores: TimeToEventScores,
