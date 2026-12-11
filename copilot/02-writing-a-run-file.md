@@ -19,25 +19,25 @@ Load it alone in a new chat.
 - **Declared hypothesis**: a claim about a Target written before the run.
 - **Grouping column**: a category whose values are analysed apart.
 - **Split**: the three parts prepare divides the rows into. **Unit**: one thing followed.
-- **Period**: a span of time unlike those beside it. **Derived set**: a column a run made.
+- **Derived set**: a column a run made.
 
 ## Patterns: when the person says X, write Y
 
-| ID | The person says | Copy |
-|---|---|---|
-| P1 | "make X the Target", "a second Target", "my hypothesis" | W1 |
-| P2 | "by site", "a Grouping column", "tag X as a category" | W1, R3 |
-| P3 | "it reads", "dates are in", "my Cleaning script" | W2, R9 |
-| P4 | "Periods along", "day by day" | R14 |
-| P5 | "X divided by Y", "the sum of" | R10 |
-| P6 | "a seed", "keep each order together" | R9 |
-| P7 | "also run naive_bayes", "a control chart of" | R11 |
-| P8 | "my Causal graph", "what if" | R12, W3 |
-| P9 | "missing a late order costs" | W1, R16 |
-| P10 | "days between", "holidays", "comments", "store locations" | W1, R17, R19 |
-| P11 | "time until", "days to churn" | W1, R18 |
-| P12 | "lower is better", "a change that matters", "spread by week" | W1, R3, R10 |
-| P13 | "capability", "spec limits" | W1, R11 |
+| ID | The person says | Section | Copy |
+|---|---|---|---|
+| P1 | "make X the Target", "a second Target", "my hypothesis" | `objective` | W1 |
+| P2 | "by site", "a Grouping column", "tag X as a category" | `columns` | W1, R3 |
+| P3 | "it reads", "dates are in", "my Cleaning script" | `inputs`, `split`, `cleaning_scripts` | W2, R9 |
+| P4 | "Periods along", "day by day" | `objective`, `inputs`, `columns`, `periods` | R14 |
+| P5 | "X divided by Y", "the sum of" | `combinations` | R9 |
+| P6 | "a seed", "keep each order together" | `split` | R9 |
+| P7 | "also run naive_bayes", "a control chart of" | `suite` | R11 |
+| P8 | "my Causal graph", "what if" | `inputs`, `effects` | R12, W3 |
+| P9 | "missing a late order costs" | `objective` | W1, R16 |
+| P10 | "days between", "holidays", "comments", "store locations" | `columns` | W1, R17, R19 |
+| P11 | "time until", "days to churn" | `objective` | W1, R18 |
+| P12 | "lower is better", "a change that matters", "spread by week" | `objective` | W1, R3, R10 |
+| P13 | "capability", "spec limits" | `suite` | W1, R11 |
 
 ## Rules
 
@@ -57,8 +57,7 @@ Load it alone in a new chat.
 - **R8** prepare: `inputs.raw_data_sources`, `split`, `columns`, `combinations`,
   `cleaning_scripts`. explore: `objective`, `inputs.clean_datasets`, `inputs.derived_sets`,
   `columns`, `suite`, `combinations`. effects: `objective`, `inputs.causal_graphs`,
-  `inputs.clean_datasets`, `columns`, `effects`. periods: `objective`,
-  `inputs.clean_datasets`, `columns.period_columns`, `periods`.
+  `inputs.clean_datasets`, `columns`, `effects`. periods: R14.
 - **R9** `split`, and `combinations` in any Workflow: file `14-a-split-and-combinations.md`,
   loaded beside this one.
 - **R10** A Target's `smallest_difference` is in its units; for a yes/no Target, a share of
@@ -76,9 +75,7 @@ Load it alone in a new chat.
   `06-the-causal-graph.md`.
 - **R13** `cleaning_scripts` (not in `inputs`) lists names in `cleaning/`, as `"orders-1.py"` for
   `orders.csv`, one per Raw data source at most.
-- **R14** periods: `columns.period_columns` names the date; `periods` is
-  `{"grain": "week", "notes": ""}` (or `"day"`). Leave `quality_rules` and `graphs` `[]`,
-  `compare_with` `null`.
+- **R14** periods: file `22-a-periods-run-file.md`, beside this one.
 - **R15** Ask for `run.json` and column names; never rows of data.
 - **R16** `objective.costs`, for a class Target: by Target, actual class, then decided
   class, a number or column name, with `"units"`. A gain is a negative cost.

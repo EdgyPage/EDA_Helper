@@ -6,7 +6,7 @@ to load, follows the Output section below.
 
 ## Terms
 
-- **Copilot file**: one of the twenty-one files here; each teaches one task. Every word these
+- **Copilot file**: one of the twenty-three files here; each teaches one task. Every word these
   files use, such as Study, Proposal, Guided search or Model card, is defined in
   `17-what-a-word-means.md`.
 - **Workflow**: an ordered list of steps to one goal: prepare, explore, effects, periods,
@@ -40,12 +40,14 @@ to load, follows the Output section below.
   level or time to event.
 - `19-a-model-card.md`: reading a Model card.
 - `20-the-guided-search.md`: the Guided search, its budget and pins.
+- `21-a-clean-dataset-as-a-csv-file.md`: a Clean dataset as a CSV file.
+- `22-a-periods-run-file.md`: a periods run's Run file.
 
 ## Index: when you would type X, load Y
 
 | ID | You would type | Load |
 |---|---|---|
-| P1 | "make a Study", "start a run", "open my run", "apply my edit", "run.edit.json", "the example Study", "as a CSV file", "the Statistics guide", "on another computer", "the take-away Dashboard" | 01 |
+| P1 | "make a Study", "start a run", "open my run", "apply my edit", "run.edit.json", "the example Study", "the Statistics guide", "on another computer", "the take-away Dashboard" | 01 |
 | P2 | "make X the Target", "offer the Predictors", "my hypothesis", "a Grouping column", "what a wrong call costs", `effects.what_if`, a time-to-event Target, a Run file section such as `objective` | 02 |
 | P3 | "clean my Raw data", "leave out test rows", "-999 means unknown", "strip the $", "one column holds two values", "before the types are read" | 03 |
 | P4 | a Proposal's id, such as `type:order_date`, "accept", "reject", "change the type", "accept_all", "the Run plan", "waits for your Decision" | 04 |
@@ -65,6 +67,8 @@ to load, follows the Output section below.
 | P18 | AUC, "how accurate", importance, "Benchmark", Pp, Ppk, "a share without the event" | 18 |
 | P19 | the card's `predictors`, `formula` or `rules`, `chosen_by_only` | 19 |
 | P20 | "search for longer", "no search", `suite.pin`, "keep this choice" | 20 |
+| P21 | "as a CSV file", "for a colleague", `eh.to_csv` | 21 |
+| P22 | "a periods run", "Periods along", "day by day", `periods.grain` | 22 |
 
 ## Rules: when two lines seem to fit
 
@@ -96,6 +100,8 @@ to load, follows the Output section below.
 - **R19** What a word means: 17. Doing the task the word belongs to: that task's file.
 - **R20** Choosing models: 08. Only the search, its budget or a pin: 20, with 08 beside it
   when models change too.
+- **R21** A Clean dataset as a CSV file: 21. A periods run's Run file: 22, with 02 beside it
+  for any other section.
 
 ## Always
 

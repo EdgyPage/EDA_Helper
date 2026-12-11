@@ -132,10 +132,11 @@ def test_each_file_a_split_made_has_a_routing_rule_and_is_listed(path: Path) -> 
 
 
 def test_start_here_counts_the_files_the_folder_holds() -> None:
-    words = ("zero one two three four five six seven eight nine ten eleven twelve thirteen "
-             "fourteen fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two "
-             "twenty-three twenty-four twenty-five twenty-six twenty-seven twenty-eight "
-             "twenty-nine thirty").split()
+    words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+             "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+             "seventeen", "eighteen", "nineteen", "twenty", "twenty-one", "twenty-two",
+             "twenty-three", "twenty-four", "twenty-five", "twenty-six", "twenty-seven",
+             "twenty-eight", "twenty-nine", "thirty"]
     text = " ".join(start_here_text().split())
     assert f"{words[len(FILES)]} files" in text, len(FILES)
 
@@ -222,3 +223,28 @@ def test_the_model_library_s_rows_are_described() -> None:
 
 def test_which_default_models_fit_a_time_to_event_target_is_said() -> None:
     assert has_passage("time-to-event", "Kaplan-Meier", "cox", any_of=("always", "default"))
+
+
+# --- 01 and 02: the Terms 0.4 tightened, 02's Section column, a periods objective ----------
+
+
+@pytest.mark.parametrize("words", [
+    ("**Raw data**", "the Study's `raw/` folder"),
+    ("**Workflow notebook**", "that the run is run from"),
+    ("**Dashboard**", "a page, opened in a browser,")], ids=lambda words: words[0])
+def test_studies_and_runs_gives_the_fuller_terms(words: tuple[str, ...]) -> None:
+    terms = " ".join(" ".join(sections_of(text_of(COPILOT / "01-studies-and-runs.md"),
+                                          "Terms")).split())
+    assert all(word in terms for word in words), words
+
+
+def test_writing_a_run_file_s_patterns_name_each_row_s_section() -> None:
+    patterns = sections_of(text_of(COPILOT / "02-writing-a-run-file.md"), "Patterns")[0]
+    assert "| ID | The person says | Section | Copy |" in patterns
+    for row in re.findall(r"^\| P\d+ \|.*$", patterns, re.MULTILINE):
+        assert re.search(r"\| `[a-z_]+`[^|]*\|[^|]*\|$", row.strip()), row
+
+
+def test_a_worked_periods_run_gives_its_own_objective() -> None:
+    assert any('"periods"' in block and '"objective"' in block and '"question"' in block
+               and '"period_columns"' in block for block in json_blocks())

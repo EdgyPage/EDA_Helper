@@ -105,6 +105,7 @@ good_answer = """
 id = "T0204"
 split = "held_out"
 kind = "run_file_edit"
+loads_with = ["22"]
 prompt = """
 Set up my periods run. It reads the Clean dataset clean-orders-2 and finds Periods along
 order_date, day by day. It tests them on the Target order_value, with the Predictors channel

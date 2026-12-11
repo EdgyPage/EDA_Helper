@@ -88,6 +88,7 @@ run.go()
 id = "T0105"
 split = "held_out"
 kind = "notebook_code"
+loads_with = ["21"]
 prompt = """
 My prepare run wrote the Clean dataset clean-orders-1 in my Study late-orders. A colleague
 wants it as one CSV file: write it out as orders-clean.csv.

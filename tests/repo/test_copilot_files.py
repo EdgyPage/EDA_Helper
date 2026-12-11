@@ -310,7 +310,7 @@ def tasks_of(stem: str) -> list[copilot_eval.Task]:
 
 def test_start_here_s_index_gives_a_line_to_each_new_file_and_keeps_the_old_lines() -> None:
     rows = dict(INDEX_ROW.findall(section_of(text_of(START_HERE), "Index")))
-    # The lines P1 to P13 keep loading the file of their number; a later line loads a later file.
+    # The lines P1 to P13 keep loading the file of their number; a later line, a later file.
     for number in range(1, 14):
         assert rows[f"P{number}"] == f"{number:02d}", number
 
