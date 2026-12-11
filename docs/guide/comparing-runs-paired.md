@@ -38,8 +38,8 @@ compared row by row, such as "the runs read clean-orders-3 and clean-orders-4".
 On the same rows, a Target or a model can still go unpaired. The Report says which, and why,
 in a sentence saying it "isn't compared row by row":
 
-- **A time-to-event Target**: its models aren't saved, so neither run can predict its rows
-  again.
+- **A time-to-event Target**: its models predict each Unit's share without the event, and no
+  paired measure reads those yet.
 - **Nothing to predict with**: one of the runs saved no model of the Target that can predict its rows
   again.
 - **Other rows left out**: the two runs' models read different rows, such as where one run

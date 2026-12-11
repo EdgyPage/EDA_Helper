@@ -357,8 +357,8 @@ class Unpaired(enum.Enum):
     """Why a Target both runs read on the same Split, or one model of it, isn't compared row by
     row, as its sentence says it after "isn't compared row by row: "."""
 
-    TIME_TO_EVENT = ("a time-to-event Target's models aren't saved, so neither run can predict "
-                     "its Validation rows again")
+    TIME_TO_EVENT = ("a time-to-event Target's models predict shares without the event, and "
+                     "no paired measure reads those yet")
     NOT_SAVED = ("one of the two runs saved no model of this Target that can predict its "
                  "Validation rows again")
     OTHER_ROWS = ("the two runs' models read different rows: one run leaves out rows the "

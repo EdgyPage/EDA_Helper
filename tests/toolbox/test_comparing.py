@@ -580,7 +580,7 @@ def test_shared_targets_the_runs_can_t_pair_each_say_why_in_a_plain_sentence(
     quietly(newer.go)
     section = section_of((newer._folder / "report.html").read_text(encoding="utf-8"))
     assert lines_holding(section, "days_open until churned isn't compared row by row",
-                         "a time-to-event Target's models aren't saved")
+                         "a time-to-event Target's models predict shares without the event")
     assert lines_holding(section, "revenue isn't compared row by row",
                          "saved no model of this Target")
     assert not lines_holding(section, "Validation rows, the newer run's")

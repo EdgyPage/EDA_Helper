@@ -178,7 +178,7 @@ comes first. The version is the one `eda_helper/version.txt` names.
   p90 error, bias and skill (for a yes/no Target, the AUC and calibration) each come as a
   difference, newer less earlier, with its interval from the same resamples of whole Units.
   The large miss share, MAE, RMSE and r squared aren't paired. A time-to-event Target isn't
-  paired yet, since its models aren't saved.
+  paired yet: no paired measure reads its shares without the event.
 
 ## 0.1.0
 
