@@ -8,6 +8,7 @@
   "tests/repo/test_colours_and_styles.py": 9.4,
   "tests/repo/test_copilot_eval.py": 17.1,
   "tests/repo/test_copilot_file_00.py": 0.0,
+  "tests/repo/test_copilot_file_00_for_0_4.py": 0.0,
   "tests/repo/test_copilot_files.py": 2.0,
   "tests/repo/test_copilot_files_02_05_and_08.py": 0.0,
   "tests/repo/test_copilot_files_08_and_02.py": 0.3,
