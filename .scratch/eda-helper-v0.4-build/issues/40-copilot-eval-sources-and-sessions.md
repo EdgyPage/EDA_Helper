@@ -178,3 +178,9 @@ build none of them.
 - Still not done (outside this worktree): rescoring `2026-12-10-c2` and `-r2` in the main
   checkout's `.eval-local` and pasting the `sources` output here; the merger runs
   `tools/copilot_eval.py score 2026-12-10-c2`, `score 2026-12-10-r2`, then `sources --latest`.
+
+- **Rescored on merge** (2026-12-11, maintainer): `score 2026-12-10-c2` gives 78 of 81 and
+  `score 2026-12-10-r2` gives 72 of 81; `sources --latest` keeps 119 replies, 12 failing, none
+  citing nothing and no unknown ids. Cited most by failing replies, each by 2 of 12: 00:P7,
+  00:P1, 24:R7, 24:R1, 00:P5 (the routing of refusals and of starting a run); then file 10's
+  P1, R1, R2, R4 and W2, cited only by failing replies (T1005 answered from 10, not 19).
