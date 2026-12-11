@@ -20,7 +20,7 @@ explain its Report. Load this file alone, in a new chat.
   week's rows, such as orders).
 - **Grouping column**: a column whose values each get their own series, such as a site.
 - **Horizon**: how many weeks ahead the run forecasts.
-- **Methods**: seasonal naive (the same week a year before, the benchmark), ETS, ARIMA and
+- **Methods**: seasonal naive (the same week a year before, the reference), ETS, ARIMA and
   STL. Each is scored on held-out weeks by MAE (the mean miss) and MASE (MAE divided by
   seasonal naive's mean miss over the weeks before Confirmation; compare a method's MASE with
   seasonal naive's, not with 1).
