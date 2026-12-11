@@ -6,6 +6,7 @@
   "tests/repo/test_code_audit.py": 22.1,
   "tests/repo/test_codex_hooks.py": 0.1,
   "tests/repo/test_colours_and_styles.py": 9.4,
+  "tests/repo/test_copilot_content_complete.py": 0.1,
   "tests/repo/test_copilot_eval.py": 17.1,
   "tests/repo/test_copilot_file_00.py": 0.0,
   "tests/repo/test_copilot_file_00_for_0_4.py": 0.0,

@@ -96,6 +96,7 @@ the Training part only.
 id = "T0804"
 split = "held_out"
 kind = "run_file_edit"
+loads_with = ["16"]
 prompt = """
 I set random forest to 300 trees, and my run printed this warning:
 
@@ -129,6 +130,7 @@ good_answer = """
 id = "T0805"
 split = "held_out"
 kind = "run_file_edit"
+loads_with = ["16"]
 prompt = """
 I gave kNN 50 neighbours and the run warned:
 
@@ -163,6 +165,7 @@ models it names.
 id = "T0806"
 split = "held_out"
 kind = "run_file_edit"
+loads_with = ["16"]
 prompt = """
 My run printed two warnings:
 
@@ -197,6 +200,7 @@ good_answer = """
 id = "T0807"
 split = "dev"
 kind = "run_file_edit"
+loads_with = ["20"]
 prompt = """
 I want explore to try more versions of each model this time. Give its search 90 minutes of
 work, and keep everything else as it is.
@@ -226,6 +230,7 @@ tries and never stops the run. Changing it reruns explore from its models step.
 id = "T0808"
 split = "held_out"
 kind = "run_file_edit"
+loads_with = ["20"]
 prompt = """
 For logit, don't let the search choose: keep the pruned list of Predictors and fill missing
 values with the median. Let the search choose for every other model.

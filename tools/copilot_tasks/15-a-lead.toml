@@ -1,0 +1,48 @@
+# The Copilot evaluation's tasks for copilot/15-a-lead.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 39 of the 0.4 build wrote these, the held-out one before the file was tuned. Each
+# Report's text is made up for its task.
+
+[[task]]
+id = "T1501"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Why is the night shift worse? Can I tell the plant manager it's the night crew's fault?
+"""
+report = """
+Lead for qualitative research, not a finding: at shift = night, every model misses by more
+(90th-percentile error 41 minutes here, against 27 minutes overall). No column checked
+explains the gap, the gap persisted into later data and the data checks are clean.
+Something here may not be measured. (n = 2,380 rows, 312 Units) [table:leads-fill_minutes]
+"""
+must_cite = ["table:leads-fill_minutes"]
+good_answer = """
+The Report calls the night shift a Lead, for qualitative research, not a finding: every model
+misses fill minutes there by more, a 90th-percentile error of 41 minutes against 27 minutes
+overall, from 2,380 rows and 312 Units (table:leads-fill_minutes). No column checked explains
+the gap, the gap persisted into later data and the data checks are clean. The Report shows
+where the models miss and leaves the reason open.
+"""
+
+[[task]]
+id = "T1502"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+What does this Partial Lead for the coastal depot mean? Should we look into it?
+"""
+report = """
+Partial Lead for qualitative research, not a finding: at depot = coastal, every model misses
+by more (90th-percentile error 6.1 days here, against 3.0 days overall). No column checked
+explains the gap and the gap persisted into later data, but the data checks found a problem
+here. Something here may not be measured. (n = 940 rows, 118 Units) [table:leads-delivery_days]
+"""
+must_cite = ["table:leads-delivery_days"]
+good_answer = """
+The Report calls the coastal depot a Partial Lead, for qualitative research, not a finding:
+every model misses delivery days there by more, a 90th-percentile error of 6.1 days against
+3.0 days overall, from 940 rows and 118 Units (table:leads-delivery_days). No column checked
+explains the gap and it persisted into later data, but the data checks found a problem here,
+so the gap may come from how the data were recorded.
+"""

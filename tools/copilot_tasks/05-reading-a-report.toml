@@ -49,6 +49,7 @@ is 0.1 days, with a 95% interval from −0.2 to 0.4 days, from 3,204 rows
 id = "T0503"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["15"]
 prompt = """
 Does this mean the harbour site causes the delays? What does the Report actually say?
 """
@@ -199,6 +200,7 @@ says nothing about whether anything is wrong with your data.
 id = "T0510"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["18"]
 prompt = """
 Did the tuning search pay off? Which model's score should I put in my summary?
 """
@@ -225,6 +227,7 @@ in your summary is your choice; the Report gives both.
 id = "T0511"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["18"]
 prompt = """
 Did my data change between the parts? Should I worry about the model?
 """
@@ -250,6 +253,7 @@ suffered is in its Confirmation part's scores, which this text doesn't give.
 id = "T0512"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["18"]
 prompt = """
 Which Predictor matters most for late orders? Is it the reason they're late?
 """
@@ -308,6 +312,7 @@ you said matters: any difference is smaller than that, by two one-sided tests
 id = "T0514"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["18"]
 prompt = """
 Our customer wants a Cpk of 1.33 for fill_time. Where do we stand?
 """
@@ -331,6 +336,7 @@ below the 1.33 your customer asks for (table:capability-fill_time).
 id = "T0515"
 split = "dev"
 kind = "report_explanation"
+loads_with = ["18"]
 prompt = """
 Which site is best for delivery days, and what do the labels beside each site mean?
 """
@@ -353,6 +359,7 @@ an "Improvement candidate", neither (table:segments-delivery_days).
 id = "T0516"
 split = "held_out"
 kind = "report_explanation"
+loads_with = ["18"]
 prompt = """
 What does the churn curve say about basic and premium customers? Some customers haven't
 churned yet; were they dropped?

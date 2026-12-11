@@ -35,6 +35,8 @@ from eda_helper.steps_explore import SEARCH_PATH, SEARCH_STAGES
 
 ROOT = Path(__file__).resolve().parents[2]
 CHOOSING_MODELS = ROOT / "copilot" / "08-choosing-models.md"
+# The file 08 split its search into (0.4 build ticket 39).
+GUIDED_SEARCH = ROOT / "copilot" / "20-the-guided-search.md"
 WRITING_A_RUN_FILE = ROOT / "copilot" / "02-writing-a-run-file.md"
 BLOCK = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
 DOTTED_NAME = re.compile(r"`([a-z_]+)\.([a-z_]+)")
@@ -82,13 +84,13 @@ def test_choosing_models_names_each_key_of_the_search(key: str) -> None:
 
 
 def test_choosing_models_names_each_stage_a_pin_fixes() -> None:
-    text = text_of(CHOOSING_MODELS)
+    text = text_of(CHOOSING_MODELS) + text_of(GUIDED_SEARCH)
     for stage in ALLOWED_VALUES["pin"]:
         assert f'"{stage}"' in text or f"`{stage}`" in text, stage
 
 
 def test_choosing_models_writes_a_budget_in_minutes_and_never_overnight() -> None:
-    text = text_of(CHOOSING_MODELS)
+    text = text_of(CHOOSING_MODELS) + text_of(GUIDED_SEARCH)
     assert re.search(r'"\d+ minutes"', text)
     assert "overnight" not in text.lower()
     assert not re.search(r'"\d+(?:\.\d+)? hours?"', text)
@@ -118,7 +120,7 @@ def test_choosing_models_names_only_the_run_file_s_keys() -> None:
 
 
 def test_choosing_models_shows_the_search_s_keys_in_json_blocks_the_check_takes() -> None:
-    blocks = json_blocks(CHOOSING_MODELS)
+    blocks = json_blocks(CHOOSING_MODELS) + json_blocks(GUIDED_SEARCH)
     shown = {key for sections in blocks for key in sections.get("suite", {})}
     assert {"search", "pin", "budget"} <= shown
     for sections in blocks:

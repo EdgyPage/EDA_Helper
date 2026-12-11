@@ -1,0 +1,40 @@
+# The Copilot evaluation's tasks for copilot/21-a-clean-dataset-as-a-csv-file.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 39 of the 0.4 build wrote these, the held-out one before the file was tuned. Every column
+# and run name is synthetic.
+
+[[task]]
+id = "T2101"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+My prepare run in the Study returns-review wrote the Clean dataset clean-returns-3. Finance
+wants it in Excel: write it out as returns-for-finance.csv.
+"""
+expect_calls = ["to_csv"]
+expect_strings = ["returns-review/clean-returns-3", "returns-for-finance.csv"]
+good_answer = """
+```python
+import eda_helper as eh
+
+eh.to_csv("returns-review/clean-returns-3", "returns-for-finance.csv")
+```
+"""
+
+[[task]]
+id = "T2102"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+My Study is in the subfolder studies, named stock-check. Write its Clean dataset
+clean-counts-2 out as a CSV file, counts.csv, in the studies folder.
+"""
+expect_calls = ["to_csv"]
+expect_strings = ["studies/stock-check/clean-counts-2", "studies/counts.csv"]
+good_answer = """
+```python
+import eda_helper as eh
+
+eh.to_csv("studies/stock-check/clean-counts-2", "studies/counts.csv")
+```
+"""

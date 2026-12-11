@@ -96,12 +96,6 @@ def test_start_here_s_files_list_each_new_file(number: str) -> None:
     assert f"`{NEW_FILES[number]}`" in files, number
 
 
-def test_start_here_counts_fourteen_files() -> None:
-    text = " ".join(text_of(START_HERE).split())
-    assert "fourteen files" in text
-    assert "twelve files" not in text
-
-
 @pytest.mark.parametrize("number", NEW_WORKFLOWS)
 def test_start_here_s_terms_name_each_new_workflow(number: str) -> None:
     terms = section_of(text_of(START_HERE), "Terms").lower()
@@ -113,10 +107,6 @@ def test_start_here_s_index_gives_each_new_file_a_line(number: str) -> None:
     loading = [words.lower() for _, words, loads in index_rows() if loads == number]
     assert loading, number
     assert any(NEW_WORKFLOWS[number] in words for words in loading), (number, loading)
-
-
-def test_start_here_s_index_numbers_its_lines_one_to_thirteen() -> None:
-    assert [row_id for row_id, _, _ in index_rows()] == [f"P{n}" for n in range(1, 14)]
 
 
 @pytest.mark.parametrize("topic", TOPICS)

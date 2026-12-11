@@ -3,20 +3,20 @@
 **Follow the steps in order, as written, and add nothing to them.** Find the request in
 Patterns, copy the worked pattern it names, change only the names, then check the Self-check.
 
-Objective: write the notebook cells that make or open a Study, start, open or carry on a run,
-and write a Clean dataset out as a CSV file. Load this file alone, in a new chat.
+Objective: write the notebook cells that make or open a Study, and start, open or carry on a
+run. Load this file alone, in a new chat.
 
 ## Terms
 
 - **Toolbox**: the folder `eda_helper/`, imported as `import eda_helper as eh`.
 - **Study**: one business problem's folder: its data and every run.
-- **Raw data**: the data as it left the database, in `raw/`.
+- **Raw data**: the data as it left the database, in the Study's `raw/` folder.
 - **Workflow**: an ordered list of steps to one end goal: `"prepare"`, `"explore"`,
   `"effects"`, `"periods"` or `"describe"`. A **run** is one run of a Workflow, in a folder
   of its own.
 - **Run file**: `run.json` in a run's folder, which says what the run reads and does.
-- **Workflow notebook**: the Jupyter notebook in a run's folder that runs it.
-- **Dashboard**: a browser page that edits a Run file.
+- **Workflow notebook**: the Jupyter notebook in a run's folder that the run is run from.
+- **Dashboard**: a page, opened in a browser, that edits a Run file.
 - **Proposal**: a change the Toolbox offers, with its evidence; a **Decision** answers it.
 - **Clean dataset**: the typed data a prepare run writes.
 
@@ -55,7 +55,7 @@ and write a Clean dataset out as a CSV file. Load this file alone, in a new chat
 | P3 | "carry on", "come back to my run" | `study.open_run`, `run.go()` | W3 |
 | P4 | "apply my edit", "run.edit.json" | `run.apply_edit`, `run.go()` | W3 |
 | P5 | "practise", "the example Study" | `eh.example_study` | W4 |
-| P6 | "as a CSV file", "for a colleague" | `eh.to_csv` | W5 |
+| P6 | "as a CSV file", "for a colleague" | `eh.to_csv` | R9 |
 | P7 | "where is the Statistics guide" | `eh.guide()` | W5 |
 | P8 | "what next?", "which Workflow?" | the order in R5 | R5 |
 | P9 | "on another computer" | the take-away Dashboard | R11 |
@@ -86,9 +86,8 @@ and write a Clean dataset out as a CSV file. Load this file alone, in a new chat
 - **R8** `run.apply_edit(path)`: the browser saves `run.edit.json` in its downloads folder,
   and the person moves it into the run's folder. `path` is from the notebook's folder: in the
   Workflow notebook `"run.edit.json"`; in their own notebook, through the run's folder.
-- **R9** `eh.to_csv(clean_folder, csv_path)`: `clean_folder` is the Clean dataset's folder in
-  the Study, as `run.go()` printed its name after `Wrote the Clean dataset`; `csv_path` is a
-  file that doesn't exist yet.
+- **R9** A Clean dataset written out as a CSV file, `eh.to_csv`: file
+  `21-a-clean-dataset-as-a-csv-file.md`, loaded beside this one.
 - **R10** Ask for the names of folders, runs and Raw data files; never for rows of data.
 - **R11** The take-away Dashboard is the run's own Dashboard, with its Run file and no data.
   To edit the run on a computer whose browser runs scripts, the person copies it there, saves
@@ -147,12 +146,11 @@ study = eh.example_study("practice")
 run = study.new_run("prepare", "practice-orders")
 ```
 
-### W5: a CSV file, and the Statistics guide
+### W5: the Statistics guide
 
 ```python
 import eda_helper as eh
 
-eh.to_csv("q3-review/clean-shipments-2", "shipments-for-finance.csv")
 eh.guide()
 ```
 

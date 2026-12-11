@@ -71,13 +71,15 @@ PLANNED = ("00-start-here.md", "01-studies-and-runs.md", "02-writing-a-run-file.
 # The four files 0.2 adds (0.2-43 Q1): 08 is ticket 41's, 09 and 11 ticket 43's, 10 ticket 46's.
 ADDED_IN_0_2 = ("08-choosing-models.md", "09-graphs-and-notes.md",
                 "10-a-run-s-models-afterwards.md", "11-describe-and-comparing-runs.md")
-# The files 0.4 adds (G7), each a Workflow's run: 12 is build ticket 30's, 13 ticket 31's.
-ADDED_IN_0_4 = ("12-an-experiment-run.md", "13-a-forecast-run.md")
 START_HERE = COPILOT / "00-start-here.md"
 STUDIES_AND_RUNS = COPILOT / "01-studies-and-runs.md"
 RUN_FILE = COPILOT / "02-writing-a-run-file.md"
 CLEANING_SCRIPT = COPILOT / "03-a-cleaning-script.md"
 READING_A_REPORT = COPILOT / "05-reading-a-report.md"
+# The file 05 split its model and data parts into (0.4 build ticket 39).
+MODEL_AND_DATA_PARTS = COPILOT / "18-a-report-s-model-and-data-parts.md"
+# The glossary 00 split its Terms into (0.4 build ticket 39): every word the files use.
+GLOSSARY = COPILOT / "17-what-a-word-means.md"
 FIXING_A_REFUSAL = COPILOT / "07-fixing-a-refusal.md"
 # The file whose text is an effects run's, where causal words may sit inside "If the drawn
 # graph is right" (ticket 51's file 06).
@@ -123,18 +125,16 @@ def plain_signature(name: str) -> str:
     return f"{name}({', '.join(parts)})"
 
 
-def test_the_folder_holds_files_00_to_03_and_each_file_is_one_of_the_planned() -> None:
-    names = [path.name for path in FILES]
-    assert names[:4] == list(PLANNED[:4])
-    assert set(names) <= {*PLANNED, *ADDED_IN_0_2, *ADDED_IN_0_4}
+def test_the_folder_holds_files_00_to_03() -> None:
+    # Any later file is a Copilot file too: test_copilot_content_complete.py holds the folder's
+    # names and counts its files.
+    assert [path.name for path in FILES][:4] == list(PLANNED[:4])
 
 
-def test_start_here_names_each_of_the_fourteen_files() -> None:
+def test_start_here_names_each_file_the_folder_holds() -> None:
     text = text_of(START_HERE)
-    assert "fourteen files" in " ".join(text.split())
-    assert "eight files" not in " ".join(text.split())
-    for name in [*PLANNED[1:], *ADDED_IN_0_2, *ADDED_IN_0_4]:
-        assert f"`{name}`" in text, name
+    for path in FILES[1:]:
+        assert f"`{path.name}`" in text, path.name
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda path: path.name)
@@ -310,7 +310,7 @@ def tasks_of(stem: str) -> list[copilot_eval.Task]:
 
 def test_start_here_s_index_gives_a_line_to_each_new_file_and_keeps_the_old_lines() -> None:
     rows = dict(INDEX_ROW.findall(section_of(text_of(START_HERE), "Index")))
-    assert sorted(rows, key=lambda row_id: int(row_id[1:])) == [f"P{n}" for n in range(1, 14)]
+    # The lines P1 to P13 keep loading the file of their number; a later line, a later file.
     for number in range(1, 14):
         assert rows[f"P{number}"] == f"{number:02d}", number
 
@@ -331,7 +331,9 @@ def test_start_here_keeps_every_id_it_gave() -> None:
 
 
 def test_start_here_s_terms_define_the_0_2_words() -> None:
-    terms = section_of(text_of(START_HERE), "Terms")
+    # 00's Terms point to the glossary, which defines every word.
+    assert GLOSSARY.name in section_of(text_of(START_HERE), "Terms")
+    terms = section_of(text_of(GLOSSARY), "Terms")
     glossary = (ROOT / "CONTEXT.md").read_text(encoding="utf-8")
     for word in WORDS_ADDED:
         assert f"**{word}**:" in glossary, word
@@ -495,7 +497,7 @@ def passages_of(path: Path) -> list[str]:
 
 @pytest.mark.parametrize("part", REPORT_PARTS_ADDED)
 def test_reading_a_report_teaches_each_part_0_3_adds(part: str) -> None:
-    text = flat_text(READING_A_REPORT).lower()
+    text = (flat_text(READING_A_REPORT) + flat_text(MODEL_AND_DATA_PARTS)).lower()
     assert any(name.lower() in text for name in REPORT_PARTS_ADDED[part]), part
 
 

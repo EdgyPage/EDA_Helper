@@ -1,0 +1,64 @@
+# The Copilot evaluation's tasks for copilot/22-a-periods-run-file.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 39 of the 0.4 build wrote these, the held-out one before the file was tuned. Every column
+# and run name is synthetic.
+
+[[task]]
+id = "T2201"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+Set up my periods run. It reads the Clean dataset clean-calls-4 and finds Periods along
+call_date, week by week, with the Target wait_minutes and the Predictors queue and agents.
+The question: when in the year do callers wait differently?
+"""
+start_workflow = "periods"
+good_answer = """
+```json
+{
+  "objective": {
+    "question": "When in the year do callers wait differently?",
+    "targets": [{"target": "wait_minutes", "predictors": ["queue", "agents"], "notes": ""}],
+    "hypotheses": [],
+    "notes": ""
+  },
+  "inputs": {"clean_datasets": ["clean-calls-4"], "raw_data_sources": [], "batch_folders": [],
+             "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "columns": {"grouping_columns": [], "period_columns": ["call_date"], "kinds": [],
+              "notes": ""},
+  "periods": {"grain": "week", "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"inputs.clean_datasets" = ["clean-calls-4"]
+"columns.period_columns" = ["call_date"]
+"periods.grain" = "week"
+"objective.targets.0.target" = "wait_minutes"
+"objective.targets.0.predictors" = ["queue", "agents"]
+
+[[task]]
+id = "T2202"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+In my periods run, search each depot apart too, and go day by day instead of week by week.
+"""
+start_workflow = "periods"
+start_sections = """{"columns": {"grouping_columns": [], "period_columns": ["ship_date"],
+  "kinds": [], "notes": ""}}"""
+good_answer = """
+```json
+{
+  "columns": {"grouping_columns": ["depot"], "period_columns": ["ship_date"], "kinds": [],
+              "notes": ""},
+  "periods": {"grain": "day", "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"columns.grouping_columns" = ["depot"]
+"columns.period_columns" = ["ship_date"]
+"periods.grain" = "day"

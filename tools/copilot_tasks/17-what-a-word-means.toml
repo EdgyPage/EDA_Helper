@@ -1,0 +1,41 @@
+# The Copilot evaluation's tasks for copilot/17-what-a-word-means.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 39 of the 0.4 build wrote these, the held-out one before the file was tuned. Each Report's
+# text is made up for its task.
+
+[[task]]
+id = "T1701"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What is a Stand-in model? My Report mentions one in the search.
+"""
+report = """
+The search tried each stage's options with two stand-in models; at the fills stage, median
+scored best and was kept (frozen). [table:search-stages-late]
+"""
+must_cite = ["table:search-stages-late"]
+good_answer = """
+A Stand-in model is a quick model the Guided search scores each Stage's options with: it
+tries one choice at a time, such as how to fill blanks. Your Report says the search used two
+of them, and kept median fills at the fills stage (table:search-stages-late). To change the
+search, find "search for longer" in the start-here file's Index.
+"""
+
+[[task]]
+id = "T1702"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+What does "censored" mean here? Were those customers left out?
+"""
+report = """
+Of the 2,480 Units followed, 1,615 were censored: followed to their last day without the
+event, they leave the curve without a step. [graph:kaplan-meier-churn-plan]
+"""
+must_cite = ["graph:kaplan-meier-churn-plan"]
+good_answer = """
+A censored Unit is one still waiting for the event when last seen; it counts until then and
+is not left out. Your Report says 1,615 of the 2,480 customers followed were censored
+(graph:kaplan-meier-churn-plan).
+"""

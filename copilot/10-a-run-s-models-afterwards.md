@@ -25,7 +25,7 @@ reopen a fit, predict on new data or read a Model card.
 |---|---|---|
 | P1 | a notebook cell to reopen a model or show its card | R1 to R4, W2 |
 | P2 | predictions from a file, folder or DataFrame | R1 to R3 and R5 to R8, W1 |
-| P3 | an explanation of a Model card | R9 to R11, W3 |
+| P3 | an explanation of a Model card | R9, W3 |
 | P4 | help with a refusal while opening a model or predicting | R3, R5 and R6 |
 | P5 | an explanation of a prediction table | R7, R8, R12 to R15, W3 |
 
@@ -36,7 +36,7 @@ reopen a fit, predict on new data or read a Model card.
   `eh.open_study(folder)` with the Study's path, then open the run.
 - **R2** Assign `fitted = run.model(target, model, predictors="full")`. If the Leaderboard reads
   `ols (full)`, pass `"ols"` and use the default `"full"`. If it reads `ols (pruned)`, pass
-  `"ols"` and `predictors="pruned"`. If several fits match, ask which one.
+  `"ols"` and `predictors="pruned"`. If several Targets or fits match, ask which one.
   If the fit was never saved, choose from the refusal's list or fit it in a new explore run.
 - **R3** **Open saved models only from runs you trust.** A saved model can run code when
   loaded and can hold Training values. Keep `models/` out of anything you share. If the file
@@ -81,21 +81,8 @@ reopen a fit, predict on new data or read a Model card.
 
 ## Read the Model card
 
-- **R9** Start with `target`, `model` and `predictor_set`. Read `predictors` in order by
-  `name`, `lineage`, `transform`, `pooled` levels combined with others and `fill` for
-  missing values, with its indicator if used. Read `settings` beside their defaults, then
-  `seed` and `sample`. `sha256` is the saved file's hash. `chosen_by_only` records a
-  `suite.only` pick by model name or `"best"`.
-- **R10** If the card has a `formula`, `link` gives the equation's scale: identity keeps
-  it, logit writes it in log-odds. If `first_levels` maps a Predictor to a level, such as
-  `"depot": "North"`, that level is the comparison for its coefficients. Read
-  `coefficients` and their intervals on the equation's scale. For log-OLS, exponentiate the
-  fitted log prediction, then multiply by the `smearing` correction factor.
-- **R11** If the card has `rules`, read the shallow tree's splits as rules the fit follows.
-  If it has `importances`, explain each as the increase in loss after shuffling one
-  Predictor on the stated Validation sample: mean absolute error for a number Target, log
-  loss for a class Target. `versions` names the libraries used. Cite the `model-card:`
-  Artifact id as given. Use supplied values; describe what the fit did, not a causal effect.
+- **R9** Reading a Model card, its `predictors`, `formula`, `rules` or `importances`: file
+  `19-a-model-card.md`, loaded beside this one.
 
 ## Worked examples
 
