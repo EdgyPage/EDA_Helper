@@ -59,6 +59,9 @@ any item is open.
 - [x] D43 (7d2fc23) | 7039790 | glossary | "Location" (a latitude and longitude pair in `columns.locations`), "grid cell" and "location clusters" are now domain words in the Report, `docs/guide/grid-cell.md`, `docs/guide/location-clusters.md`, `docs/guide/hexbin.md` and the Run file, and `CONTEXT.md` defines none of them: add Location, Grid cell and Location cluster entries.
 - [x] D44 (0aa1ab8) | 9c5f590 | statistics-guide | `docs/guide/rmst.md` ("When the Toolbox runs or proposes it") says explore gives the restricted mean only for each level of a category Predictor; `steps_explore_grid._cox_test_of` now also gives the restricted mean difference for a number Predictor (rows above its median against the rest), so add it to that paragraph.
 - [x] D45 (c561faf) | 472c002 | change-notes | `CHANGES.md` (Unreleased) says nothing of explore's models for a time-to-event Target: the `cox` model (Cox proportional hazards, a new Run file model name) now always runs beside a Kaplan-Meier baseline, scored on the Validation Units by Harrell's C and by calibration at 30, 90 and 365 days, with a leaderboard; the Report's Models and Leads parts and the Model cards part now say so (it fitted no model before; Model cards for these models come in a later version). Add a plain-words line (the Explore models or Run files line).
+- [x] D46 (87ddefb) | e57fa00 | copilot | `copilot/05-reading-a-report.md` lines 115 and 120 (worked pattern W1) show "95.0% interval"; `wording.level_words` now writes a whole level as "95%", so the Report says "95% interval". Change both lines.
+- [x] D47 (c4cc1f9) | e57fa00 | copilot | `copilot/13-a-forecast-run.md` line 23 calls seasonal naive "the benchmark"; `forecasting.py` and the Report now call it "the reference" (the user's answer of 2026-12-09). Change the word.
+- [x] D48 (65e9060) | e57fa00 | docstring | The docstring of `effect_sizes.bound_text` and `docs/agents/standards.md` line 203 give "95.0% lower bound 4"; `level_text` now prints a whole level as "95%", so the text is "95% lower bound 4". Change both.
 
 ## Reviewed commits
 
@@ -489,3 +492,6 @@ any item is open.
 - b789657: clean (merge of dev; no diff beyond its parents)
 - 188055c: clean (reviewed with 5daacc7)
 - c561faf: clean
+- 4e5adf8: clean (merges a0cd188; its CHANGES.md and standards.md lines hold)
+- e57fa00: D46, D47, D48
+- 5c637c8: clean
