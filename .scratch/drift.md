@@ -62,6 +62,7 @@ any item is open.
 - [x] D46 (87ddefb) | e57fa00 | copilot | `copilot/05-reading-a-report.md` lines 115 and 120 (worked pattern W1) show "95.0% interval"; `wording.level_words` now writes a whole level as "95%", so the Report says "95% interval". Change both lines.
 - [x] D47 (c4cc1f9) | e57fa00 | copilot | `copilot/13-a-forecast-run.md` line 23 calls seasonal naive "the benchmark"; `forecasting.py` and the Report now call it "the reference" (the user's answer of 2026-12-09). Change the word.
 - [x] D48 (65e9060) | e57fa00 | docstring | The docstring of `effect_sizes.bound_text` and `docs/agents/standards.md` line 203 give "95.0% lower bound 4"; `level_text` now prints a whole level as "95%", so the text is "95% lower bound 4". Change both.
+- [x] D49 (5d10a03) | 65e9060 | docstring | 65e9060 fixed `effect_sizes.bound_text`'s "95.0%" example, but two sibling docstrings still show the old form `level_text` no longer writes: `report.one_sided_text` (eda_helper/report.py lines 636-637, "95.0% lower bound 0.9", "95.0% upper bound 2.7") and `effects_models.estimate_text` (eda_helper/effects_models.py line 992, "95.0% CI"). Change them to 95%.
 
 ## Reviewed commits
 
@@ -495,3 +496,6 @@ any item is open.
 - 4e5adf8: clean (merges a0cd188; its CHANGES.md and standards.md lines hold)
 - e57fa00: D46, D47, D48
 - 5c637c8: clean
+- 87ddefb: clean
+- c4cc1f9: clean
+- 65e9060: D49
