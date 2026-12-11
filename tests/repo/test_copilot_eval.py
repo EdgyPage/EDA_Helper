@@ -1,10 +1,12 @@
-"""The Copilot evaluation, `tools/copilot_eval.py` (build ticket 49; v1-28 Q115, Q116).
+"""The Copilot evaluation, `tools/copilot_eval.py` (build tickets 49 and 40; v1-28 Q115, Q116).
 
 Each scorer is held on a passing and a failing planted answer per kind, on tasks this file
 writes; every task in `tools/copilot_tasks/` is held to its own good answer; a round runs end
 to end (plan, batch, collect, score) under the offline trap; the memo asks only what changed;
 and the export check fires when `copilot/`, a public name or the Run file's shape changed
-since the last export. Every test builds its own repo root in a temporary folder.
+since the last export. Each new reply's cited sources are kept and ranked, the plan says why
+each task is asked, and a testing session starts and ends on a full sweep. Every test builds
+its own repo root in a temporary folder.
 """
 
 from __future__ import annotations
@@ -832,6 +834,271 @@ def test_the_command_line_checks_and_records_an_export(tmp_path: Path,
     assert copilot_eval.main(["export-record"], dev) == 0
     exports = (dev / ".eval-local" / "copilot" / "exports.csv").read_text(encoding="utf-8")
     assert exports.count("\n") == 3
+
+
+# --- Cited sources (build ticket 40) ----------------------------------------------------------
+
+# File 02 defines its ids each way a Copilot file does: a bold Rule, a table row of Patterns
+# and a worked pattern's heading.
+SOURCED_FILES = {
+    **COPILOT_FILES,
+    "02-writing-a-run-file.md": ("# Writing a Run file\n\n- **R1** Give whole sections.\n"
+                                 "- **R2** Keep every key.\n\n| Id | Words |\n|---|---|\n"
+                                 "| P1 | \"whole\" |\n\n### W1: a whole section\n"),
+}
+GOOD_RUN_FILE_EDIT = task_of(RUN_FILE_TASK, "02-writing-a-run-file.toml", "T0201").good_answer
+
+
+def answered_round(root: Path, arm: str, split: str, name: str,
+                   replies: dict[str, str]) -> str:
+    """Run a round of `arm` on `split`, each asked task given its reply in `replies`, and
+    return the score step's report."""
+    copilot_eval.write_batch(root, arm, split, None, "haiku", False, name)
+    for proxy in (root / ".eval-local" / "copilot" / "runs" / name).iterdir():
+        if proxy.is_dir():
+            (proxy / "answers.md").write_text(answers_text(replies), encoding="utf-8")
+    copilot_eval.collect_round(root, name)
+    return copilot_eval.score_round(root, name)
+
+
+def source_rows(root: Path) -> list[dict[str, str]]:
+    return copilot_eval.rows_of(root / ".eval-local" / "copilot" / "sources.csv")
+
+
+def is_pass(value: str) -> bool:
+    return value.strip().lower() in ("true", "1", "yes", "pass")
+
+
+def sources_of(root: Path, arguments: list[str], capsys: pytest.CaptureFixture[str]) -> str:
+    assert copilot_eval.main(["sources", *arguments], root) == 0
+    return capsys.readouterr().out
+
+
+def two_sourced_rounds(root: Path) -> tuple[str, str]:
+    """Round r1, then an edit to file 02 and round r2, both of arm C, with replies citing:
+    r1: T0201 passes on `R1`; T0202 fails on `02:R2, P1, W1`.
+    r2: T0201 fails on `02:R2` and `02:R9`, which no file defines; T0202 fails citing none."""
+    first = answered_round(root, "C", "all", "r1", {
+        "T0201": GOOD_RUN_FILE_EDIT, "T0202": "No idea.\n\nUsed: 02:R2, P1, W1"})
+    edited = SOURCED_FILES["02-writing-a-run-file.md"] + "- **R3** Name the Target.\n"
+    (root / "copilot" / "02-writing-a-run-file.md").write_text(edited, encoding="utf-8")
+    second = answered_round(root, "C", "all", "r2", {
+        "T0201": "No idea.\n\nUsed: 02:R2, 02:R9", "T0202": "No idea.\n\nUsed: none"})
+    return first, second
+
+
+def test_a_scored_round_keeps_each_new_reply_s_cited_ids(tmp_path: Path) -> None:
+    root = write_root(tmp_path, copilot_files=SOURCED_FILES)
+    two_sourced_rounds(root)
+    assert copilot_eval.SOURCE_FIELDS == ("round", "arm", "task", "split", "passed", "cited",
+                                          "unknown", "loaded_hash")
+    rows = {(row["round"], row["task"]): row for row in source_rows(root)}
+    assert set(rows) == {("r1", "T0201"), ("r1", "T0202"), ("r2", "T0201"), ("r2", "T0202")}
+    first = rows[("r1", "T0201")]
+    # A bare id is read as the one loaded file's.
+    assert (first["arm"], first["split"], first["cited"]) == ("C", "dev", "02:R1")
+    assert is_pass(first["passed"])
+    assert rows[("r1", "T0202")]["cited"].split() == ["02:R2", "02:P1", "02:W1"]
+    assert not is_pass(rows[("r1", "T0202")]["passed"])
+    assert rows[("r1", "T0202")]["unknown"] == ""
+    assert rows[("r2", "T0202")]["cited"] == ""
+    # The hash of the text loaded changes with an edit to a loaded file.
+    assert first["loaded_hash"]
+    assert first["loaded_hash"] != rows[("r2", "T0201")]["loaded_hash"]
+    # A reply from the memo is not kept again.
+    answered_round(root, "C", "all", "r3", {})
+    assert len(source_rows(root)) == 4
+    ignore = root / ".eval-local" / "copilot" / ".gitignore"
+    assert ignore.read_text(encoding="utf-8") == "*\n"
+
+
+def test_an_id_no_loaded_file_defines_is_flagged_by_task(tmp_path: Path) -> None:
+    root = write_root(tmp_path, copilot_files=SOURCED_FILES)
+    _, report = two_sourced_rounds(root)
+    rows = {(row["round"], row["task"]): row for row in source_rows(root)}
+    row = rows[("r2", "T0201")]
+    assert row["cited"] == "02:R2"
+    assert row["unknown"] == "02:R9"
+    assert any("T0201" in line and "02:R9" in line for line in report.splitlines())
+    # In arm R, which loads files 00 and 24, an id of file 02 is defined by no loaded file.
+    root_r = write_root(tmp_path / "r", copilot_files=SOURCED_FILES)
+    answered_round(root_r, "R", "held_out", "r1",
+                   {"T0202": "02-writing-a-run-file.md\n\nUsed: 02:R1, 24:R1"})
+    (row,) = source_rows(root_r)
+    assert (row["cited"], row["unknown"]) == ("24:R1", "02:R1")
+
+
+def test_a_reply_with_no_used_line_counts_as_no_source_not_a_failure(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = write_root(tmp_path, copilot_files=SOURCED_FILES)
+    unsourced = copilot_eval.USED_LINE.sub("", GOOD_RUN_FILE_EDIT)
+    report = answered_round(root, "C", "dev", "r1", {"T0201": unsourced})
+    assert "T0201 pass" in report
+    assert "no source" in report
+    (row,) = source_rows(root)
+    assert is_pass(row["passed"])
+    assert (row["cited"], row["unknown"]) == ("", "")
+    printed = sources_of(root, [], capsys)
+    assert any("no source" in line and "1" in line for line in printed.splitlines())
+
+
+def test_sources_ranks_ids_by_the_share_of_failing_replies_citing_them(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = write_root(tmp_path, copilot_files=SOURCED_FILES)
+    _, report = two_sourced_rounds(root)
+    # The score step ends with the ids its failing replies cite most.
+    assert "02:R2" in report.split(" pass (")[-1]
+    lines = sources_of(root, [], capsys).splitlines()
+
+    def line_of(source_id: str) -> str:
+        found = [line for line in lines if re.search(rf"{source_id}(?!\d)", line)]
+        assert found, source_id
+        return found[0]
+
+    # Of 3 failing replies, 2 cite 02:R2 and 1 cites 02:P1; 02:R1 is cited by 1 passing reply.
+    assert re.search(r"\b2\b", line_of("02:R2"))
+    assert re.search(r"\b1\b", line_of("02:R1"))
+    assert lines.index(line_of("02:R2")) < lines.index(line_of("02:P1"))
+    assert lines.index(line_of("02:P1")) < lines.index(line_of("02:R1"))
+    # The failing replies that cited nothing, and the unknown ids, by task.
+    assert any("T0202" in line and "r2" in line for line in lines)
+    assert any("T0201" in line and "02:R9" in line for line in lines)
+    # Limited to a round.
+    first = sources_of(root, ["--round", "r1"], capsys)
+    assert "02:R1" in first
+    assert "02:R9" not in first
+    # Limited to the latest round of each arm: r2 for arm C.
+    latest = sources_of(root, ["--latest"], capsys)
+    assert "02:R2" in latest
+    assert "02:P1" not in latest
+
+
+# --- Why the plan asks each task (build ticket 40) -------------------------------------------
+
+
+def reasons(root: Path, arm: str, split: str = "all", fresh: bool = False) -> dict[str, str]:
+    """Each asked task's reason, by its id."""
+    return {one.task.id: one.reason for one in
+            copilot_eval.plan_round(root, arm, split, None, "haiku", fresh) if one.ask}
+
+
+def test_the_plan_says_which_input_changed_for_each_ask(tmp_path: Path) -> None:
+    root = write_root(tmp_path)
+    assert all("ever" in reason for reason in reasons(root, "C").values())
+    scored_round(root, "r1", "all")
+    # The task's request changed.
+    task_file = root / "tools" / "copilot_tasks" / "02-writing-a-run-file.toml"
+    task_file.write_text(RUN_FILE_TASK.replace("Make delivery_days the Target",
+                                               "Make delivery_days the one Target"),
+                         encoding="utf-8")
+    asked = reasons(root, "C")
+    assert list(asked) == ["T0201"]
+    assert "request" in asked["T0201"]
+    assert "02-writing-a-run-file.md" not in asked["T0201"]
+    scored_round(root, "r2", "all")
+    # A loaded Copilot file changed, named.
+    (root / "copilot" / "02-writing-a-run-file.md").write_text("# Changed\n", encoding="utf-8")
+    asked = reasons(root, "C")
+    assert set(asked) == {"T0201", "T0202"}
+    assert "02-writing-a-run-file.md" in asked["T0202"]
+    assert "request" not in asked["T0202"]
+    scored_round(root, "r3", "all")
+    assert reasons(root, "C", fresh=True) == {"T0201": "--fresh"}
+    # In arm R, only the loaded file that changed is named.
+    root_r = write_root(tmp_path / "r", {"00-start-here.toml": START_HERE_TASK})
+    answered_round(root_r, "R", "held_out", "r1", {"T0001": "03-a-cleaning-script.md"})
+    (root_r / "copilot" / "24-when-two-index-lines-fit.md").write_text("# Changed\n",
+                                                                       encoding="utf-8")
+    asked = reasons(root_r, "R", "held_out")
+    assert "24-when-two-index-lines-fit.md" in asked["T0001"]
+    assert "00-start-here.md" not in asked["T0001"]
+
+
+def test_the_printed_plan_gives_each_ask_s_reason(tmp_path: Path,
+                                                   capsys: pytest.CaptureFixture[str]) -> None:
+    root = write_root(tmp_path)
+    scored_round(root, "r1", "all")
+    (root / "copilot" / "02-writing-a-run-file.md").write_text("# Changed\n", encoding="utf-8")
+    assert copilot_eval.main(["plan", "C", "--split", "all"], root) == 0
+    printed = capsys.readouterr().out
+    assert any(line.startswith("T0202 ask") and "02-writing-a-run-file.md" in line
+               for line in printed.splitlines())
+    assert "no reply kept for this text" not in printed
+
+
+# --- Testing sessions (build ticket 40) -------------------------------------------------------
+
+
+def session(root: Path, step: str, capsys: pytest.CaptureFixture[str]) -> str:
+    assert copilot_eval.main(["session", step], root) == 0
+    return capsys.readouterr().out
+
+
+def test_a_session_start_with_no_sweep_on_these_inputs_plans_the_sweep(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    dev, _ = roots(tmp_path)
+    printed = session(dev, "start", capsys)
+    assert "T0202" in printed
+    assert "stands" not in printed
+
+
+def test_a_session_start_reuses_the_last_full_sweep_on_the_same_inputs(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    dev, _ = roots(tmp_path)
+    held_out_rounds(dev, ("c1", "r1"))
+    printed = session(dev, "start", capsys)
+    assert "stands" in printed
+    assert "c1" in printed
+    assert "r1" in printed
+    assert "T0202" not in printed
+    assert not (dev / ".eval-local" / "copilot" / "runs" / "c2").exists()
+
+
+def test_session_status_names_the_files_changed_since_its_start_and_the_tasks_to_ask(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    dev, _ = roots(tmp_path)
+    assert "no session" in session(dev, "status", capsys).lower()
+    held_out_rounds(dev, ("c1", "r1"))
+    session(dev, "start", capsys)
+    unchanged = session(dev, "status", capsys)
+    assert "no session" not in unchanged.lower()
+    assert "02-writing-a-run-file.md" not in unchanged
+    (dev / "copilot" / "02-writing-a-run-file.md").write_text("# Changed\n", encoding="utf-8")
+    printed = session(dev, "status", capsys)
+    assert "02-writing-a-run-file.md" in printed
+    assert "00-start-here.md" not in printed
+    assert "24-when-two-index-lines-fit.md" not in printed
+    assert "T0201" in printed
+
+
+def test_a_session_s_end_sweep_becomes_the_next_session_s_start(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    dev, _ = roots(tmp_path)
+    held_out_rounds(dev, ("c1", "r1"))
+    session(dev, "start", capsys)
+    (dev / "copilot" / "02-writing-a-run-file.md").write_text("# Changed\n", encoding="utf-8")
+    assert "T0202" in session(dev, "end", capsys)
+    held_out_rounds(dev, ("c2", "r2"))
+    printed = session(dev, "start", capsys)
+    assert "stands" in printed
+    assert "c2" in printed
+    assert "T0202" not in printed
+    assert "02-writing-a-run-file.md" not in session(dev, "status", capsys)
+
+
+def test_the_export_gate_passes_straight_after_a_session_s_end_with_no_new_asks(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    dev, main = roots(tmp_path)
+    (dev / "copilot" / "02-writing-a-run-file.md").write_text("# Changed\n", encoding="utf-8")
+    held_out_rounds(dev, ("c1", "r1"))
+    session(dev, "start", capsys)
+    (dev / "copilot" / "02-writing-a-run-file.md").write_text("# Again\n", encoding="utf-8")
+    session(dev, "end", capsys)
+    held_out_rounds(dev, ("c2", "r2"))
+    assert copilot_eval.export_problems(dev, main) == []
+    for arm in copilot_eval.REQUIRED_ARMS:
+        assert reasons(dev, arm, "held_out") == {}
+    assert "stands" in session(dev, "end", capsys)
 
 
 # --- The guide to the evaluation ------------------------------------------------------------

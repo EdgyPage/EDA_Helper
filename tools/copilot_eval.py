@@ -1,5 +1,5 @@
 """The Copilot evaluation: how well the Copilot files make Copilot help with the Toolbox, scored
-offline (build ticket 49; v1-28 Q115, Q116). Ported lean from SQL-Composer's evaluation.
+offline (build tickets 49 and 40; v1-28 Q115, Q116). Ported lean from SQL-Composer's evaluation.
 
     .venv/Scripts/python tools/copilot_eval.py plan C --split dev --model haiku
     .venv/Scripts/python tools/copilot_eval.py batch C --split dev --model haiku --round r1
@@ -10,6 +10,8 @@ offline (build ticket 49; v1-28 Q115, Q116). Ported lean from SQL-Composer's eva
         --seconds 38 --commit <sha>
     .venv/Scripts/python tools/copilot_eval.py export-check <folder holding main's tree>
     .venv/Scripts/python tools/copilot_eval.py export-record
+    .venv/Scripts/python tools/copilot_eval.py sources --latest
+    .venv/Scripts/python tools/copilot_eval.py session start|status|end
 
 `docs/copilot-eval.md` has the steps. In short:
 
@@ -28,14 +30,27 @@ offline (build ticket 49; v1-28 Q115, Q116). Ported lean from SQL-Composer's eva
 - **The memo**, `.eval-local/copilot/memo/`, keeps every reply scored, keyed by the task's id
   and request text, the arm, the model and the text loaded before it. A round asks only tasks
   with no reply kept under their key now; `--fresh` asks the dev tasks again, never a
-  held-out one, which is asked once per version of what it loads.
+  held-out one, which is asked once per version of what it loads. Each memo reply keeps the
+  hash of each input it was asked on (`memo_inputs`), so `plan` says why a task is asked:
+  no reply was ever kept, its request changed, a loaded file changed (named), or `--fresh`.
+  A change to a public name or the Run file's shape re-asks nothing: the proxy never sees
+  them, and every round scores its kept replies again against the Toolbox as it is now.
+- **Sources**, `.eval-local/copilot/sources.csv`: one row per new reply, with the ids its
+  `Used:` line cites (`02:R1`; a bare id is the first loaded file's), those no loaded file
+  defines, and the hash of the text it loaded (`SOURCE_FIELDS`). `sources` ranks the ids by
+  the share of failing replies citing them, the list of targeted edits.
+- **A testing session**, `.eval-local/copilot/session.json`: `session start` and `session
+  end` each stand on a full sweep (a held-out round of every file, in arms C and R, scored on
+  the inputs as they are now), planning it when none stands; `session status` names the
+  Copilot files changed since the start and what a change-only dev round would ask.
 - **The ledger**, `.eval-local/copilot/ledger.csv`, keeps each proxy's tokens and seconds, as
   Claude Code reported them; `plan` estimates a round's tokens from it.
 - **Results**, `.eval-local/copilot/results.csv`: one row per scored round, with the stamp of
   what it measured (`stamp_of`). Nothing under `.eval-local/` is tracked: the folder carries
   its own `.gitignore`.
 
-**Scoring, by kind** (`score_reply`); a reply's `Used:` line is left out first:
+**Scoring, by kind** (`score_reply`); a reply's `Used:` line is left out first, and a reply
+with none is noted as citing no source, never failed for it:
 
 - `run_file_edit`: the reply's last JSON block holds whole Run file sections; they replace the
   task's starting Run file's, and the Toolbox's own edit check (`run_file.read_edit`) must
@@ -81,6 +96,7 @@ import re
 import sys
 import tempfile
 import tomllib
+from collections import Counter
 from collections.abc import Callable, Set
 from dataclasses import dataclass, field, fields
 from decimal import Decimal
@@ -127,6 +143,12 @@ COPILOT_FILE_NAME = re.compile(r"\b(\d\d)-[a-z0-9-]+\.md\b")
 REPLY_HEADING = re.compile(r"^## (T\d{4})[ \t]*$", re.MULTILINE)
 CODE_BLOCK = re.compile(r"```([\w+-]*)[ \t]*\n(.*?)```", re.DOTALL)
 USED_LINE = re.compile(r"^[ \t]*Used:.*$", re.MULTILINE)
+# An id a `Used:` line cites, with its Copilot file's number or bare: `05:P3`, `R7`.
+CITED_ID = re.compile(r"\b(?:(\d\d):)?([A-Z]\d+)\b")
+# An id a Copilot file defines: a bold Rule (`**R1**`), a table row of Patterns (`| P1 |`) or
+# a worked pattern's heading (`### W1: ...`).
+DEFINED_ID = re.compile(r"\*\*([A-Z]\d+)\*\*|^\|[ \t]*([A-Z]\d+)[ \t]*\||^#+[ \t]+([A-Z]\d+)\b",
+                        re.MULTILINE)
 LIST_MARKER = re.compile(r"^[ \t]*\d+[.)][ \t]", re.MULTILINE)
 # A number a reply gives; the version at the end of a hyphenated name, such as the 3 of
 # causal-graph-3 or the 1 of run-explore-by-depot-1, is part of the name, not a number.
@@ -199,6 +221,10 @@ RESULT_FIELDS = ("date", "round", "arm", "model", "split", "scope", "passed", "s
 LEDGER_FIELDS = ("date", "round", "proxy", "arm", "model", "tasks", "tokens", "seconds",
                  "result", "commit")
 EXPORT_FIELDS = ("date", "arm", "passed", "scored", "stamp")
+SOURCE_FIELDS = ("round", "arm", "task", "split", "passed", "cited", "unknown", "loaded_hash")
+# How many of the ids failing replies cite most a round's score ends with.
+TOP_CITED = 3
+SESSION_STEPS = ("start", "status", "end")
 # A value a dotted path doesn't reach in a Run file.
 NOT_THERE = object()
 
@@ -426,17 +452,31 @@ def memo_path(root: Path, task: Task, arm: str, model: str) -> Path:
     request = request_text(task, arm)
     loaded = loaded_text(root, loaded_files(root, task, arm))
     key = "\n".join([task.id, text_hash(request), arm, model, text_hash(loaded)])
-    model_part = re.sub(r"[^0-9A-Za-z_.]", "_", model)
-    file_name = f"{task.id}-{arm}-{model_part}-{text_hash(key)[:12]}.md"
+    file_name = f"{memo_stem(task, arm, model)}-{text_hash(key)[:12]}.md"
     return local_folder_of(root) / "memo" / file_name
 
 
-def write_kept(path: Path, score: Score, reply: str) -> None:
+def memo_stem(task: Task, arm: str, model: str) -> str:
+    """The start every memo file of `task` in `arm` on `model` has, whatever its text."""
+    return f"{task.id}-{arm}-{re.sub(r'[^0-9A-Za-z_.]', '_', model)}"
+
+
+def memo_inputs(root: Path, task: Task, arm: str) -> dict[str, str]:
+    """The inputs a memo key is made of, each hashed, by name: "request", then each Copilot
+    file loaded, by its name."""
+    inputs = {"request": text_hash(request_text(task, arm))}
+    for name in loaded_files(root, task, arm):
+        inputs[name] = text_hash((root / COPILOT / name).read_text(encoding="utf-8"))
+    return inputs
+
+
+def write_kept(path: Path, score: Score, reply: str, inputs: dict[str, str]) -> None:
     """Keep a scored reply in the memo, at its key's file: the date, its score on one line,
-    then the reply as it came."""
+    the hash of each input it was asked on (`memo_inputs`), then the reply as it came."""
     path.parent.mkdir(parents=True, exist_ok=True)
     score_line = " ".join(score.line().split())
-    path.write_text(f"asked: {today_text()}\nscore: {score_line}\n\n"
+    input_lines = "".join(f"input: {name} {value}\n" for name, value in inputs.items())
+    path.write_text(f"asked: {today_text()}\nscore: {score_line}\n{input_lines}\n"
                     f"## Reply\n\n{reply}", encoding="utf-8")
 
 
@@ -445,6 +485,37 @@ def kept_reply(path: Path) -> str | None:
     if not path.exists():
         return None
     return path.read_text(encoding="utf-8").split("\n## Reply\n\n", 1)[1]
+
+
+def kept_inputs(path: Path) -> dict[str, str]:
+    """The hashed inputs the memo's reply at `path` was asked on; none for a reply kept before
+    they were."""
+    head = path.read_text(encoding="utf-8").split("\n## Reply\n\n", 1)[0]
+    return dict(line.removeprefix("input: ").rsplit(" ", 1) for line in head.splitlines()
+                if line.startswith("input: "))
+
+
+def ask_reason(root: Path, task: Task, arm: str, model: str) -> str:
+    """Why `task` is asked in `arm` on `model` when the memo keeps no reply under its key now:
+    which inputs changed since the last reply kept for it."""
+    kept = sorted((local_folder_of(root) / "memo").glob(f"{memo_stem(task, arm, model)}-*.md"),
+                  key=lambda path: path.stat().st_mtime_ns)
+    if not kept:
+        return "no reply was ever kept for this task"
+    before = kept_inputs(kept[-1])
+    if not before:
+        return "its request or a loaded file changed; the last reply kept doesn't say which"
+    now = memo_inputs(root, task, arm)
+    changes = []
+    if now["request"] != before.get("request"):
+        changes.append("the task's request changed")
+    names = [*now, *[name for name in before if name not in now]]
+    files = [name for name in names if name != "request" and now.get(name) != before.get(name)]
+    if files:
+        changes.append(f"a loaded Copilot file changed: {', '.join(files)}")
+    if not changes:
+        return "the order of the files loaded changed"
+    return "; ".join(changes)
 
 
 def append_row(path: Path, names: tuple[str, ...], row: dict[str, object]) -> None:
@@ -502,11 +573,12 @@ def round_tasks(root: Path, arm: str, split: str, number: str | None) -> list[Ta
 def plan_round(root: Path, arm: str, split: str, number: str | None, model: str,
                fresh: bool) -> list[Asked]:
     """Each task of the round, asked or taken from the memo: asked when the memo keeps no
-    reply under its key now, or when `fresh` and it is a dev task."""
+    reply under its key now, saying which input changed (`ask_reason`), or when `fresh` and it
+    is a dev task."""
     planned = []
     for task in round_tasks(root, arm, split, number):
         if not memo_path(root, task, arm, model).exists():
-            planned.append(Asked(task, True, "no reply kept for this text"))
+            planned.append(Asked(task, True, ask_reason(root, task, arm, model)))
         elif fresh and task.split == "dev":
             planned.append(Asked(task, True, "--fresh"))
         else:
@@ -635,10 +707,11 @@ def collect_round(root: Path, name: str) -> list[str]:
 
 def score_round(root: Path, name: str) -> str:
     """Score every task of the round `name`: the reply collected for it, or else the one the
-    memo keeps under its key now. Keep each new reply in the memo, the pass of each task in
-    the round's folder, and a row in the results; return the report."""
+    memo keeps under its key now. Keep each new reply in the memo and the ids it cites in
+    `sources.csv`, the pass of each task in the round's folder, and a row in the results;
+    return the report, which ends with the ids the failing replies cite most."""
     record = read_round(root, name)
-    make_local_folder(root)
+    folder = make_local_folder(root)
     arm, model = str(record["arm"]), str(record["model"])
     answers = round_folder(root, name) / "answers.md"
     collected = {}
@@ -646,6 +719,7 @@ def score_round(root: Path, name: str) -> str:
         collected = replies_in(answers.read_text(encoding="utf-8"))
     tasks = [task for task in tasks_in(root / TASKS) if task.id in record["tasks"]]
     scores, from_memo = [], 0
+    citing: list[tuple[Score, Cited]] = []
     for task in tasks:
         path = memo_path(root, task, arm, model)
         reply = collected.get(task.id)
@@ -656,19 +730,48 @@ def score_round(root: Path, name: str) -> str:
         if reply is None:
             scores.append(Score(task.id, False, "no reply"))
             continue
-        scores.append(score_reply(task, reply, arm))
+        score = score_reply(task, reply, arm)
+        files = loaded_files(root, task, arm)
+        cited = cited_in(root, reply, files)
+        scores.append(score)
+        citing.append((score, cited))
         if task.id in collected:
-            write_kept(path, scores[-1], reply)
+            write_kept(path, score, reply, memo_inputs(root, task, arm))
+            append_source_row(root, name, task, arm, score, cited, files)
     passes = {score.task_id: score.passed for score in scores}
     (round_folder(root, name) / "scores.json").write_text(json.dumps(passes), encoding="utf-8")
     passed = sum(passes.values())
-    append_row(local_folder_of(root) / "results.csv", RESULT_FIELDS, {
+    append_row(folder / "results.csv", RESULT_FIELDS, {
         "date": today_text(), "round": name, "arm": arm, "model": model,
         "split": record["split"], "scope": record["scope"], "passed": passed,
         "scored": len(scores), "from_memo": from_memo, "stamp": stamp_of(root)})
     return "\n".join([f"Round {name}: arm {arm}, {model}, split {record['split']}, files "
                       f"{record['scope']}", *(score.line() for score in scores),
-                      f"{passed} of {len(scores)} pass ({from_memo} from the memo)"])
+                      *citation_notes(citing),
+                      f"{passed} of {len(scores)} pass ({from_memo} from the memo)",
+                      *most_cited_by_failures(citing)])
+
+
+def append_source_row(root: Path, name: str, task: Task, arm: str, score: Score, cited: Cited,
+                      files: list[str]) -> None:
+    """Keep in `sources.csv` the ids a new reply to `task` in the round `name` cites, whether
+    it passed, and the hash of the Copilot files `files` loaded before it."""
+    append_row(local_folder_of(root) / "sources.csv", SOURCE_FIELDS, {
+        "round": name, "arm": arm, "task": task.id, "split": task.split,
+        "passed": pass_text(score.passed), "cited": " ".join(cited.known),
+        "unknown": " ".join(cited.unknown), "loaded_hash": text_hash(loaded_text(root, files))})
+
+
+def pass_text(passed: bool) -> str:
+    """How `sources.csv` writes whether a reply passed: "pass" or "fail"."""
+    if passed:
+        return "pass"
+    return "fail"
+
+
+def row_passed(row: dict[str, str]) -> bool:
+    """Whether the reply of a `sources.csv` row passed (`pass_text`)."""
+    return row["passed"] == pass_text(True)
 
 
 def record_proxy_run(root: Path, name: str, proxy: str, tokens: int, seconds: int,
@@ -692,6 +795,137 @@ def record_proxy_run(root: Path, name: str, proxy: str, tokens: int, seconds: in
         "date": today_text(), "round": name, "proxy": proxy,
         "arm": record["arm"], "model": record["model"], "tasks": len(task_ids),
         "tokens": tokens, "seconds": seconds, "result": result, "commit": commit})
+
+
+# --- Cited sources ----------------------------------------------------------------------------
+
+
+@dataclass
+class Cited:
+    """The ids a reply's `Used:` line cites, each as `05:R14`: those a loaded file defines, and
+    those none does. Neither holds any for a reply with no `Used:` line, or `Used: none`."""
+
+    known: list[str]
+    unknown: list[str]
+
+
+def file_number(name: str) -> str:
+    """A Copilot file's number, from its name: `02` for `02-writing-a-run-file.md`."""
+    return name[:2]
+
+
+def defined_ids(root: Path, files: list[str]) -> set[str]:
+    """Every id the Copilot files `files` define, each with its file's number: `02:R1`."""
+    ids = set()
+    for name in files:
+        text = (root / COPILOT / name).read_text(encoding="utf-8")
+        ids |= {f"{file_number(name)}:{''.join(found.groups(''))}"
+                for found in DEFINED_ID.finditer(text)}
+    return ids
+
+
+def cited_in(root: Path, reply: str, files: list[str]) -> Cited:
+    """The ids the last `Used:` line of `reply` cites, the Copilot files `files` loaded before
+    it. A bare id, such as `R1`, is read as the first loaded file's: the task's own in arm C."""
+    used = USED_LINE.findall(reply)
+    if not used:
+        return Cited([], [])
+    defined = defined_ids(root, files)
+    known: list[str] = []
+    unknown: list[str] = []
+    for number, bare in CITED_ID.findall(used[-1].split(":", 1)[1]):
+        if not number and files:
+            number = file_number(files[0])
+        source_id = f"{number}:{bare}" if number else bare
+        same = known if source_id in defined else unknown
+        if source_id not in same:
+            same.append(source_id)
+    return Cited(known, unknown)
+
+
+def citation_notes(citing: list[tuple[Score, Cited]]) -> list[str]:
+    """A round report's notes on its replies' sources: each task citing an id no loaded file
+    defines, then the tasks citing none, which is no failure."""
+    notes = [f"{score.task_id} cites an id no loaded file defines: {' '.join(cited.unknown)}"
+             for score, cited in citing if cited.unknown]
+    unsourced = [score.task_id for score, cited in citing if not cited.known + cited.unknown]
+    if unsourced:
+        notes.append(f"Cited no source (not a failure): {' '.join(unsourced)}")
+    return notes
+
+
+def most_cited_by_failures(citing: list[tuple[Score, Cited]]) -> list[str]:
+    """The line ending a round report: the ids its failing replies cite most, the likeliest
+    edits; none when no failing reply cites one."""
+    counts: Counter[str] = Counter()
+    for score, cited in citing:
+        if not score.passed:
+            counts.update(cited.known)
+    if not counts:
+        return []
+    top = ", ".join(f"{source_id} ({count})"
+                    for source_id, count in counts.most_common(TOP_CITED))
+    return [f"Cited most by failing replies: {top}. Run `sources` for the whole list."]
+
+
+def source_rows(root: Path, round_name: str | None, latest: bool) -> list[dict[str, str]]:
+    """The rows of `sources.csv`: of the round `round_name` only, when given; of the latest
+    round of each arm that asked anything, when `latest`."""
+    rows = rows_of(local_folder_of(root) / "sources.csv")
+    if round_name is not None:
+        rows = [row for row in rows if row["round"] == round_name]
+    if latest:
+        last = {row["arm"]: row["round"] for row in rows}
+        rows = [row for row in rows if last[row["arm"]] == row["round"]]
+    return rows
+
+
+def cited_ranking(rows: list[dict[str, str]]) -> list[str]:
+    """Each id the replies of `rows` cite, one line each, ranked by the share of the failing
+    replies citing it, then by the fewest passing ones."""
+    failing = sum(not row_passed(row) for row in rows)
+    cited_failing: Counter[str] = Counter()
+    cited_passing: Counter[str] = Counter()
+    for row in rows:
+        if row_passed(row):
+            cited_passing.update(row["cited"].split())
+        else:
+            cited_failing.update(row["cited"].split())
+    ranked = sorted({*cited_failing, *cited_passing}, key=lambda source_id: (
+        -cited_failing[source_id], cited_passing[source_id], source_id))
+    lines = [f"Of {len(rows)} replies kept, {failing} failed. Each id cited, by the share of "
+             "failing replies citing it:"]
+    for source_id in ranked:
+        fails, passes = cited_failing[source_id], cited_passing[source_id]
+        share = ""
+        if failing:
+            share = f" ({round(100 * fails / failing)}%)"
+        lines.append(f"  {source_id:<8} {fails} of {failing} failing{share}, {passes} passing")
+    return lines
+
+
+def sources_text(root: Path, round_name: str | None, latest: bool) -> str:
+    """The targeted-edit list `sources` prints from `sources.csv` (`source_rows`): each cited
+    id, ranked (`cited_ranking`), then the failing replies that cited no source, then the ids
+    no loaded file defines."""
+    rows = source_rows(root, round_name, latest)
+    if not rows:
+        return "No cited sources are kept for these rounds yet: score a round first."
+    lines = cited_ranking(rows)
+    unsourced = [row for row in rows if not row["cited"] and not row["unknown"]]
+    unsourced_failing = [row for row in unsourced if not row_passed(row)]
+    ending = "."
+    if unsourced_failing:
+        ending = ":"
+    lines.append(f"Replies that cited no source: {len(unsourced)}, "
+                 f"{len(unsourced_failing)} of them failing{ending}")
+    lines += [f"  {row['round']} {row['arm']} {row['task']}" for row in unsourced_failing]
+    unknown = [row for row in rows if row["unknown"]]
+    if unknown:
+        lines.append("Ids no loaded file defines:")
+        lines += [f"  {row['round']} {row['arm']} {row['task']}: {row['unknown']}"
+                  for row in unknown]
+    return "\n".join(lines)
 
 
 # --- Scoring a reply --------------------------------------------------------------------------
@@ -1309,7 +1543,139 @@ def record_export(dev_root: Path) -> None:
                 "scored": current_result["scored"], "stamp": current_result["stamp"]})
 
 
+# --- Testing sessions -------------------------------------------------------------------------
+
+
+def session_path(root: Path) -> Path:
+    """The record of the testing session, `.eval-local/copilot/session.json`."""
+    return local_folder_of(root) / "session.json"
+
+
+def session_state(root: Path) -> dict[str, object]:
+    """The testing session's record: whether one is open and, once one was, the day it started
+    and each Copilot file's hash then."""
+    path = session_path(root)
+    if not path.exists():
+        return {"open": False}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_session(root: Path, state: dict[str, object]) -> None:
+    """Keep `state` as the testing session's record."""
+    make_local_folder(root)
+    session_path(root).write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+
+def copilot_hashes(root: Path) -> dict[str, str]:
+    """Each Copilot file's hash, by its name within `copilot/`."""
+    folder = root / COPILOT
+    return {path.relative_to(folder).as_posix(): text_hash(path.read_text(encoding="utf-8"))
+            for path in sorted(folder.rglob("*.md"))}
+
+
+def full_sweep(root: Path) -> dict[str, dict[str, str] | None]:
+    """The full sweep on the inputs as they are now: each required arm's held-out round of
+    every file scored on them (`held_out_result`), or None for an arm still to run. It stands
+    once no arm is None."""
+    return {arm: held_out_result(root, arm) for arm in REQUIRED_ARMS}
+
+
+def sweep_text(root: Path, sweep: dict[str, dict[str, str] | None], model: str) -> str:
+    """What to say of `sweep`: its rounds once it stands, or else the plan of each round
+    still to run."""
+    if all(sweep.values()):
+        rounds = ", ".join(f"round {row['round']} (arm {arm}, {row['passed']} of "
+                           f"{row['scored']} pass)" for arm, row in sweep.items() if row)
+        return f"The full sweep on the inputs as they are now stands: {rounds}."
+    lines = ["A full sweep scores every held-out task of each required arm, on the inputs as "
+             "they are now."]
+    for arm, row in sweep.items():
+        if row is not None:
+            lines.append(f"Arm {arm}: round {row['round']} was scored on the inputs as they "
+                         "are now.")
+            continue
+        lines += [f"Arm {arm}: run `copilot_eval.py batch {arm} --split held_out --model "
+                  f"{model} --round <round>`, spawn its proxies, then collect and score it. "
+                  "It asks:", plan_text(root, arm, "held_out", None, model, False)]
+    return "\n".join(lines)
+
+
+def start_session(root: Path, model: str) -> str:
+    """Open a testing session on the Copilot files as they are now, restarting one still
+    open, and say whether the last full sweep stands, its start, or plan it."""
+    before = session_state(root)
+    write_session(root, {"open": True, "started": today_text(),
+                         "files": copilot_hashes(root)})
+    opened = "A session is open."
+    if before["open"]:
+        opened = (f"The session open since {before['started']} restarts on the Copilot files "
+                  "as they are now.")
+    sweep = full_sweep(root)
+    said = sweep_text(root, sweep, model)
+    if all(sweep.values()):
+        return (f"{opened} {said} It is this session's start: nothing reruns. Edit the "
+                "Copilot files and run change-only dev rounds.")
+    return f"{opened} It starts on a full sweep, still to score:\n{said}"
+
+
+def end_session(root: Path, model: str) -> str:
+    """Plan the session's end sweep, and once it stands close the session on it, the next
+    session's start."""
+    sweep = full_sweep(root)
+    said = sweep_text(root, sweep, model)
+    if not all(sweep.values()):
+        return ("The session ends on a full sweep of the files as they are now:\n"
+                f"{said}\nOnce both are scored, run `session end` again to close it.")
+    state = session_state(root)
+    if not state["open"]:
+        return f"No session is open. {said} It is the next session's start."
+    write_session(root, {**state, "open": False})
+    return f"The session is closed. {said} It is the next session's start."
+
+
+def session_status(root: Path, model: str) -> str:
+    """Whether a session is open, which Copilot files changed since its start, and which dev
+    tasks a change-only round of each required arm would ask now, and why."""
+    state = session_state(root)
+    if not state["open"]:
+        return "No session is open: `session start` opens one."
+    started = state["files"]
+    now = copilot_hashes(root)
+    changed = [name for name in sorted({*started, *now}) if started.get(name) != now.get(name)]
+    lines = [f"A session is open since {state['started']}."]
+    if changed:
+        lines.append(f"Copilot files changed since its start: {', '.join(changed)}")
+    else:
+        lines.append("No Copilot file changed since its start.")
+    for arm in REQUIRED_ARMS:
+        asked = [entry for entry in plan_round(root, arm, "dev", None, model, False)
+                 if entry.ask]
+        if not asked:
+            lines.append(f"A change-only dev round of arm {arm} would ask nothing.")
+            continue
+        lines.append(f"A change-only dev round of arm {arm} would ask:")
+        lines += [f"  {entry.task.id}: {entry.reason}" for entry in asked]
+    return "\n".join(lines)
+
+
 # --- The command line -------------------------------------------------------------------------
+
+
+def batch_text(root: Path, arm: str, split: str, number: str | None, model: str, fresh: bool,
+               name: str) -> str:
+    """Write the round `name`'s messages (`write_batch`) and say what to do with them."""
+    lines = write_batch(root, arm, split, number, model, fresh, name)
+    if not lines:
+        return "Nothing to ask: every task comes from the memo. Score the round next."
+    return "\n".join(lines)
+
+
+def collect_text(root: Path, name: str) -> str:
+    """Merge the round `name`'s answers (`collect_round`) and say what is missing."""
+    notes = collect_round(root, name)
+    if not notes:
+        return "Every task has a reply."
+    return "\n".join(notes)
 
 
 def add_round_choice(parser: argparse.ArgumentParser) -> None:
@@ -1340,6 +1706,13 @@ def parser_of() -> argparse.ArgumentParser:
     check = commands.add_parser("export-check", help="say whether an export may go ahead")
     check.add_argument("main_tree", type=Path, help="a folder holding main's tree")
     commands.add_parser("export-record", help="keep the held-out rates once an export is done")
+    sources = commands.add_parser("sources", help="rank the ids failing replies cite")
+    rounds = sources.add_mutually_exclusive_group()
+    rounds.add_argument("--round", default=None, help="only this round")
+    rounds.add_argument("--latest", action="store_true", help="only each arm's latest round")
+    session = commands.add_parser("session", help="start, check or end a testing session")
+    session.add_argument("step", choices=SESSION_STEPS)
+    session.add_argument("--model", default="haiku")
     return parser
 
 
@@ -1349,19 +1722,17 @@ def main(arguments: list[str], root: Path = ROOT) -> int:
     if given.command == "plan":
         print(plan_text(root, given.arm, given.split, given.file, given.model, given.fresh))
     elif given.command == "batch":
-        lines = write_batch(root, given.arm, given.split, given.file, given.model, given.fresh,
-                            given.round)
-        if lines:
-            print("\n".join(lines))
-        else:
-            print("Nothing to ask: every task comes from the memo. Score the round next.")
+        print(batch_text(root, given.arm, given.split, given.file, given.model, given.fresh,
+                         given.round))
     elif given.command == "collect":
-        notes = collect_round(root, given.round)
-        if not notes:
-            notes = ["Every task has a reply."]
-        print("\n".join(notes))
+        print(collect_text(root, given.round))
     elif given.command == "score":
         print(score_round(root, given.round))
+    elif given.command == "sources":
+        print(sources_text(root, given.round, given.latest))
+    elif given.command == "session":
+        steps = {"start": start_session, "status": session_status, "end": end_session}
+        print(steps[given.step](root, given.model))
     elif given.command == "record":
         record_proxy_run(root, given.round, given.proxy, given.tokens, given.seconds,
                          given.commit)
