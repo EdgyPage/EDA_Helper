@@ -1,6 +1,9 @@
 # EDA Helper 0.4 build: the 0.4 Toolbox, ticket by ticket
 
 Label: wayfinder:map
+Status: resolved
+
+Resolved 2026-12-11, the user: "we're done here with the initial build". Every ticket is resolved but 33 (performance at size), closed as out of scope. The version is 0.4.0 on dev (`4a04a59`); CI passed on `4f71139` but for the memory job the user holds for a testing push. The export to `main` is the user's.
 
 Charted 2026-12-08 from the 0.2 decision map (`.scratch/eda-helper-v0.2/map.md`), whose eight
 tickets tagged `Release: 0.4` are resolved (D35 to D41 and D48). Planning only: every ticket

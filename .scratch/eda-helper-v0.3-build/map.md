@@ -1,6 +1,9 @@
 # EDA Helper 0.3 build: the 0.3 Toolbox, ticket by ticket
 
 Label: wayfinder:map
+Status: resolved
+
+Resolved 2026-12-11, the user: "we're done here with the initial build". Every ticket is resolved but 41 (performance at size), closed as out of scope. 0.3 ships inside 0.4.0, never on its own (35 of the 0.4 build).
 
 Charted 2026-12-05 from the 0.2 decision map (`.scratch/eda-helper-v0.2/map.md`) once every
 ticket it tags `Release: 0.3` was resolved, D25 (round 9) the last. Planning only: every ticket
