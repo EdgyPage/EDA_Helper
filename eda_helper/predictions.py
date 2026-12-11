@@ -13,6 +13,7 @@ from collections import Counter
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NoReturn
@@ -34,10 +35,10 @@ from .conformal import (
 )
 from .error_costs import _cost_weighted_classes_of, _Costs, _costs_of, _Part
 from .lineage import decision_in, read_lineage, script_hash_of, stands
-from .missing_data import Fill
+from .missing_data import MISSING_LEVEL, Fill
 from .model_cards import (
-    RoteFeature, card_id_of, design_of, feature_recipes_of, pointwise_feature_columns,
-    refit_of,
+    RoteFeature, card_id_of, cox_fit_of, design_of, feature_recipes_of,
+    pointwise_feature_columns, refit_of, replay_fits_of, with_top_levels,
 )
 from .paths import CLEANING_FOLDER, PACKET_FOLDER, RUN_FILE
 from .period_search import OUTSIDE, period_column_from_labels
@@ -53,11 +54,12 @@ from .steps_explore_models import (
 from .steps_prepare import _decided_types, _kept_change
 from .suite_models import FittedModel as ModelFit
 from .suite_models import (
-    BAYESIAN_NETWORK_ROW, CLASS_TYPES, NUMBER_TYPES, TRAINING, VALIDATION, ModelRows,
-    _terms_of, model_name_of, model_row, predictions_of,
+    BAYESIAN_NETWORK_ROW, CLASS_TYPES, NUMBER_TYPES, TRAINING, VALIDATION, CoxModel, CoxTerms,
+    ModelRows, _terms_of, model_name_of, model_row, predictions_of,
 )
 from .suite_transforms import transform_row
 from .text import number_text
+from .text_features import TfidfFit
 from .wording import count_of
 from .workflows import RUN_FOLDER_PATTERN
 
@@ -120,6 +122,13 @@ class FittedModel:
 
         - `row`, its original row number starting at 1, and `unit_key` when the run has one;
         - `prediction` for a number Target, or `chance_<class>` for each class's probability;
+        - for a time-to-event Target, `share_without_event_<days>_days` at each fixed
+          horizon (30, 90 and 365 days): the predicted share, from 0 to 1, of Units like
+          the one on this row still without the event that many days after their start
+          (not after today), which never rises as the horizon grows. The table has no
+          interval for these shares: the run calibrates no interval for a time-to-event
+          Target, and checks its shares only on average, against the Validation Units at
+          each horizon (the Report's calibration table);
         - for a number Target, `prediction_interval_low` and `prediction_interval_high`: the
           prediction interval, calibrated on the Validation part so that, across many rows,
           it aims to include the share of outcomes the run asked for (its coverage, on the
@@ -377,17 +386,23 @@ def _refit_saved_model(run_folder: Path, target: str, model: str, predictors: st
     """Refit one model on the rows and at the choices the original run used: from its Model
     card and the Clean dataset alone (`model_cards.refit_of`), never searching again. A
     Bayesian network, and a model whose card holds no design (written before cards did),
-    is fitted again from the models step's record in the Data packet."""
-    rows = _trained_rows_of(run_folder, card)
-    if _is_without_design(card):
-        fit = model_row(model).fit(rows, predictors)
-        source = "the run's settings, Clean dataset and seed"
+    is fitted again from the models step's record in the Data packet. A cox fit is built
+    again from the numbers its card holds (`model_cards.cox_fit_of`), which are its whole
+    fit."""
+    if card["model"] == "cox":
+        fit = cox_fit_of(card)
+        made = (f"Built it again for {target} from its Model card's coefficients, centres, "
+                "levels and reference Unit's shares, so it predicts as the saved fit")
+    elif _is_without_design(card):
+        fit = model_row(model).fit(_trained_rows_of(run_folder, card), predictors)
+        made = f"Fitted it again for {target} from the run's settings, Clean dataset and seed"
     else:
-        fit = refit_of(card, rows)
-        source = "its Model card and the run's Clean dataset, at the choices the run made"
-    print(f"The installed libraries couldn't read the saved {model} model. "
-          f"Fitted it again for {target} from {source}. "
-          "The file stayed in place. The Model card's hash is for that saved file.")
+        fit = refit_of(card, _trained_rows_of(run_folder, card))
+        made = (f"Fitted it again for {target} from its Model card and the run's Clean "
+                "dataset, at the choices the run made")
+    print(f"The installed libraries couldn't read the saved {model} model. {made}. "
+          "The saved file stayed in place, unchanged. Nothing needs doing: it is made "
+          "again each time it is loaded with these libraries.")
     return FittedModel(_fit=fit, _card=card, _run_folder=run_folder)
 
 
@@ -605,30 +620,40 @@ class _CardCalibration:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _Replay:
-    """The small saved settings and Training summaries each new chunk reads: `predictors`,
-    the columns each row is encoded for (the model's, and the quantile fits' where its
-    interval reads them); `calibrated`, the interval or set its card calibrated, or None;
-    `ends`, the quantile fits it widens, or None; and `decision`, the card's rule from the
-    stated costs, with `costs` for a cost-weighted rule, or None."""
+class _Reading:
+    """How each new chunk is read into the columns a model's Predictors are made from: the
+    Raw data columns' types (`raw_types`), the prepare `transforms` and rote `features` that
+    make them, each category's `top_levels`, the Unit key, and the original Raw data
+    `sources` with their Cleaning `scripts`."""
 
+    raw_types: dict[str, dict[str, object]]
+    transforms: list[_Transform]
+    features: list[tuple[RoteFeature, TfidfFit | None]]
+    top_levels: dict[str, dict[str, object]]
+    unit_key: str | None
+    sources: list[str]
+    scripts: list[CleaningScriptRecord]
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Replay:
+    """The small saved settings and Training summaries each new chunk reads beside how it is
+    read (`reading`): `predictors`, the columns each row is encoded for (the model's, and the
+    quantile fits' where its interval reads them); `calibrated`, the interval or set its card
+    calibrated, or None; `ends`, the quantile fits it widens, or None; and `decision`, the
+    card's rule from the stated costs, with `costs` for a cost-weighted rule, or None."""
+
+    reading: _Reading
     rows: ModelRows
     predictors: list[str]
     calibrated: _CardCalibration | None
     ends: QuantileEnds | None
     decision: dict[str, object] | None
     costs: _Costs | None
-    raw_types: dict[str, dict[str, object]]
-    transforms: list[_Transform]
-    features: list[RoteFeature]
-    top_levels: dict[str, dict[str, object]]
     seen_levels: dict[str, np.ndarray]
     pooled_levels: dict[str, str]
     held_only_levels: dict[str, np.ndarray]
     bounds: dict[str, tuple[float, float]]
-    unit_key: str | None
-    sources: list[str]
-    scripts: list[CleaningScriptRecord]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -639,21 +664,40 @@ class _Reasons:
     pieces: list[pd.Series]
 
 
+def _target_profile_of(model: FittedModel) -> dict[str, object]:
+    """Explore's profile of the model's Target, once its card is checked to be the one the
+    Data packet holds."""
+    card = model._card
+    folder = model._run_folder
+    if _read_packet_json(folder, card_id_of(card["target"], model._fit.name)) != card:
+        refuse("This model's card changed after it was opened. Call run.model again to "
+               "open the current model and its preparation settings.")
+    return _read_packet_json(folder, artifact_id_of(PROFILE, card["target"]))
+
+
+def _reading_of(model: FittedModel, profile: dict[str, object], names: list[str],
+                features: list[RoteFeature]) -> _Reading:
+    """How each new chunk is read into the Raw data columns `names` and the rote `features`
+    made from them, as the run read its own (`_Reading`)."""
+    clean_folder = model._run_folder.parent / profile["dataset"]
+    prepare = read_run_file(clean_folder / RUN_FILE)
+    lineage, scripts = read_lineage(clean_folder)
+    raw_types, transforms = _recipes_of(clean_folder, prepare, profile, lineage, names)
+    return _Reading(raw_types=raw_types, transforms=transforms,
+                    features=replay_fits_of(model._card, model._run_folder, features),
+                    top_levels=profile["top_levels"], unit_key=profile["unit_key"],
+                    sources=prepare["inputs"]["raw_data_sources"], scripts=scripts)
+
+
 def _replay_of(model: FittedModel) -> _Replay:
     """Recover the exact preparation recipe and original Training encoding once, from the
     model's card: its design, its calibrated interval or set, and its decision rule."""
     card = model._card
-    target = card["target"]
     folder = model._run_folder
-    if _read_packet_json(folder, card_id_of(target, model._fit.name)) != card:
-        refuse("This model's card changed after it was opened. Call run.model again to "
-               "open the current model and its preparation settings.")
-    profile = _read_packet_json(folder, artifact_id_of(PROFILE, target))
+    profile = _target_profile_of(model)
     if model._fit.row == BAYESIAN_NETWORK_ROW:
         profile = profile | {"top_levels": {}}
     clean_folder = folder.parent / profile["dataset"]
-    prepare = read_run_file(clean_folder / RUN_FILE)
-    lineage, scripts = read_lineage(clean_folder)
     trained = _trained_rows_of(folder, card)
     calibrated = _calibrated_of(card)
     ends = _quantile_ends_of(card, trained)
@@ -672,20 +716,16 @@ def _replay_of(model: FittedModel) -> _Replay:
         extra.extend(calibrated.known)
     if costs is not None:
         extra.extend(costs.named.values())
-    raw_types, transforms = _recipes_of(clean_folder, prepare, profile, lineage,
-                                        sorted({*sources, *extra}))
+    reading = _reading_of(model, profile, sorted({*sources, *extra}), fitted_features)
     bounds = _training_bounds_of(model._fit, trained, needed)
     seen, pooled, held_only = _training_levels_of(clean_folder, profile, trained, needed)
     empty = np.empty(0)
     rows = replace(trained, predictors={}, values=empty, part=empty, filled=empty,
                    units=None, weights=None, counts=pd.DataFrame(), pooled=pd.DataFrame(),
                    sample=replace(trained.sample, rows=empty))
-    return _Replay(rows=rows, predictors=predictors, calibrated=calibrated, ends=ends,
-                   decision=decision, costs=costs, raw_types=raw_types, transforms=transforms,
-                   features=fitted_features, held_only_levels=held_only,
-                   top_levels=profile["top_levels"], seen_levels=seen, pooled_levels=pooled,
-                   bounds=bounds, unit_key=profile["unit_key"],
-                   sources=prepare["inputs"]["raw_data_sources"], scripts=scripts)
+    return _Replay(reading=reading, rows=rows, predictors=predictors, calibrated=calibrated,
+                   ends=ends, decision=decision, costs=costs, held_only_levels=held_only,
+                   seen_levels=seen, pooled_levels=pooled, bounds=bounds)
 
 
 def _feature_record_of(model: FittedModel) -> dict[str, object]:
@@ -909,7 +949,7 @@ def _training_levels_of(clean_folder: Path, profile: dict[str, object], rows: Mo
 
 
 def _replay_chunks(source: Path, study_folder: Path,
-                   replay: _Replay) -> Iterator[tuple[str, pd.DataFrame]]:
+                   replay: _Reading) -> Iterator[tuple[str, pd.DataFrame]]:
     """Read the new input through the applicable original Cleaning script, if any."""
     paths, matching = _inputs_of(source, replay)
     cleaning_folder = study_folder / CLEANING_FOLDER
@@ -929,7 +969,7 @@ def _replay_chunks(source: Path, study_folder: Path,
                                   continuous_rows=True)
 
 
-def _inputs_of(source: Path, replay: _Replay) -> tuple[list[Path], list[str]]:
+def _inputs_of(source: Path, replay: _Reading) -> tuple[list[Path], list[str]]:
     """The input files and which original sources' Cleaning scripts they use."""
     if source.is_dir() and len(replay.sources) > 1:
         paths = [source / name for name in replay.sources]
@@ -946,7 +986,7 @@ def _inputs_of(source: Path, replay: _Replay) -> tuple[list[Path], list[str]]:
     return [source], matching
 
 
-def _prepared_chunk(raw: pd.DataFrame, replay: _Replay,
+def _prepared_chunk(raw: pd.DataFrame, replay: _Reading,
                     reasons: _Reasons) -> dict[str, pd.Series]:
     """Cast the needed Raw data columns and apply the transforms that made the Predictors."""
     columns = {}
@@ -975,8 +1015,8 @@ def _prepared_chunk(raw: pd.DataFrame, replay: _Replay,
         row = transform_row(method)
         columns[name] = row.function(transform_inputs, proposal, transform.change,
                                      proposal.artifact_ids[0]).values
-    for feature in replay.features:
-        columns.update(pointwise_feature_columns(columns, feature))
+    for feature, fit in replay.features:
+        columns.update(pointwise_feature_columns(columns, feature, fit))
     return columns
 
 
@@ -1047,12 +1087,12 @@ def _category_of(name: str, series: pd.Series, raw: pd.DataFrame, replay: _Repla
     shown = text
     if name in raw:
         uncast = raw[name].astype("string")
-        markers = replay.raw_types.get(name, {}).get("missing", [])
+        markers = replay.reading.raw_types.get(name, {}).get("missing", [])
         shown = text.fillna(uncast.mask(uncast.isin(markers)))
     unseen = shown.notna() & (text.isna() | ~_seen_in_training(text, replay.seen_levels[name]))
     missing = text.isna()
-    if name in replay.top_levels:
-        kept = replay.top_levels[name]
+    if name in replay.reading.top_levels:
+        kept = replay.reading.top_levels[name]
         text = text.where(text.isna() | text.isin(kept["levels"]), kept["other"])
     if fill is not None:
         text = text.mask(missing, fill.value)
@@ -1138,7 +1178,7 @@ def _predicted_chunk(fit: ModelFit, raw: pd.DataFrame, replay: _Replay,
     original_rows = raw.index.to_numpy() + 1
     raw = raw.reset_index(drop=True)
     reasons = _Reasons(counts=counts, pieces=[])
-    columns = _prepared_chunk(raw, replay, reasons)
+    columns = _prepared_chunk(raw, replay.reading, reasons)
     rows, valid = _new_model_rows(fit, columns, raw, replay, reasons)
     names = _prediction_columns(rows)
     predicted = np.full((len(raw), len(names)), np.nan)
@@ -1147,13 +1187,8 @@ def _predicted_chunk(fit: ModelFit, raw: pd.DataFrame, replay: _Replay,
         if rows.target_type == "boolean":
             values = np.column_stack((1 - values, values))
         predicted[valid] = values.reshape(len(valid), len(names))
-    index = {"row": original_rows}
-    if replay.unit_key is not None:
-        if replay.unit_key not in raw:
-            refuse(f"Include the original Unit key column {replay.unit_key!r} in the new "
-                   "Raw data, using its original column name.")
-        index["unit_key"] = raw[replay.unit_key]
-    table = index | dict(zip(names, predicted.T, strict=True))
+    table = (_row_index_of(raw, original_rows, replay.reading)
+             | dict(zip(names, predicted.T, strict=True)))
     if replay.calibrated is not None:
         table |= _calibrated_columns(replay, rows, columns, predicted, valid, reasons)
     if replay.decision is not None:
@@ -1245,11 +1280,20 @@ def _decisions_of(replay: _Replay, columns: dict[str, pd.Series], predicted: np.
 
 
 def _write_predictions(model: FittedModel, source: Path) -> Path:
-    """Stream a prediction table into the run and publish it only when complete."""
+    """Stream a prediction table into the run and publish it only when complete: a
+    time-to-event Target's cox fit's shares without the event (`_shares_table_of`), any other
+    model's predictions (`_predicted_chunk`)."""
     folder = model._run_folder.resolve() / PREDICTIONS_FOLDER
     if folder.resolve() != folder:
         refuse("Keep the predictions folder inside this run.")
-    replay = _replay_of(model)
+    if isinstance(model._fit.estimator, CoxModel):
+        reading = _cox_reading_of(model)
+        chunks = _chunks_within(model, source, reading, 8 * model._fit.estimator.width)
+        predicted = partial(_shares_table_of, model._fit.estimator, reading=reading)
+    else:
+        replay = _replay_of(model)
+        chunks = _prediction_chunks(model, source, replay)
+        predicted = partial(_predicted_chunk, model._fit, replay=replay)
     date = datetime.date.today().isoformat()
     output = folder / f"{model._fit.row}-{date}.csv"
     if output.resolve() == source.resolve():
@@ -1259,12 +1303,11 @@ def _write_predictions(model: FittedModel, source: Path) -> Path:
     written = 0
     with TemporaryDirectory(dir=folder) as staging:
         pending = Path(staging) / output.name
-        with (closing(_prediction_chunks(model, source, replay)) as chunks,
-              pending.open("w", encoding="utf-8", newline="") as handle):
+        with (closing(chunks), pending.open("w", encoding="utf-8", newline="") as handle):
             for raw in chunks:
                 if raw.empty:
                     continue
-                table = _predicted_chunk(model._fit, raw, replay, counts)
+                table = predicted(raw, counts=counts)
                 table.to_csv(handle, index=False, header=written == 0, lineterminator="\n")
                 written += len(table)
                 del table, raw
@@ -1285,8 +1328,15 @@ def _prediction_chunks(model: FittedModel, source: Path,
     # These columns are allocated beside the Raw data chunk. The estimator's own inner
     # batches still bound its working arrays, such as a kNN distance matrix.
     bytes_per_row = 8 * (terms + 2 * output_width + len(replay.predictors))
+    return _chunks_within(model, source, replay.reading, bytes_per_row)
+
+
+def _chunks_within(model: FittedModel, source: Path, reading: _Reading,
+                   bytes_per_row: int) -> Iterator[pd.DataFrame]:
+    """The new rows read and cleaned, in chunks small enough that `bytes_per_row` of work
+    on each row fits in the free memory."""
     budget = rows_per_chunk(float(bytes_per_row), free_memory_bytes())
-    with closing(_replay_chunks(source, model._run_folder.parent, replay)) as chunks:
+    with closing(_replay_chunks(source, model._run_folder.parent, reading)) as chunks:
         for _, raw in chunks:
             for start in range(0, len(raw), budget):
                 yield raw.iloc[start:start + budget]
@@ -1301,3 +1351,83 @@ def _added_width(replay: _Replay) -> int:
     if replay.decision is not None:
         width += 1
     return width
+
+
+# --- A time-to-event Target's shares without the event ----------------------------------------
+
+
+def _cox_reading_of(model: FittedModel) -> _Reading:
+    """How each new chunk is read into the Predictors of the cox fit `model`, which reads
+    them as they are: a time-to-event Target is offered no free-text or location Predictor
+    (`steps_explore_dataset` keeps them apart) and its models make no rote feature, so
+    there is none to replay."""
+    profile = _target_profile_of(model)
+    return _reading_of(model, profile, list(model._fit.predictors), [])
+
+
+def _shares_table_of(cox: CoxModel, raw: pd.DataFrame, *, reading: _Reading,
+                     counts: Counter[str]) -> pd.DataFrame:
+    """A chunk's predicted share without the event at each horizon
+    (`share_without_event_<days>_days`), blank on a row cox can't read, which
+    `uncertain_because` names (`_note_unread_terms`)."""
+    original_rows = raw.index.to_numpy() + 1
+    raw = raw.reset_index(drop=True)
+    reasons = _Reasons(counts=counts, pieces=[])
+    columns = _prepared_chunk(raw, reading, reasons)
+    columns |= {name: with_top_levels(columns[name], top["levels"], top["other"])
+                for name, top in reading.top_levels.items() if name in cox.terms.names}
+    blank = _note_unread_terms(cox.terms, columns, reasons)
+    shares = {day: np.where(blank, np.nan, values) for day, values in
+              cox.shares_of(cox.risk_of(cox.terms.design_of(columns))).items()}
+    table = _row_index_of(raw, original_rows, reading) | {
+        f"share_without_event_{day}_days": values for day, values in shares.items()}
+    return pd.DataFrame(table | {"uncertain_because": _reasons_text(reasons, raw.index)})
+
+
+def _note_unread_terms(terms: CoxTerms, columns: dict[str, pd.Series],
+                       reasons: _Reasons) -> np.ndarray:
+    """Which rows cox can't read, each noted in `reasons` as the other models' replay notes
+    it (`_category_of`, `_number_of`): a number Predictor missing; a category missing where
+    Training never missed it, else read as its missing level; and a category's level Training
+    never saw, read as the level cox pooled rare levels into where it pooled any, else
+    unread, since no level of the card stands for it."""
+    blank = np.zeros(len(columns[terms.names[0]]) if terms.names else 0, dtype=bool)
+    for name in terms.names:
+        column = columns[name]
+        category = terms.categories.get(name)
+        if category is None:
+            missing = pd.to_numeric(column, errors="coerce").isna().to_numpy()
+            _note_reason(reasons, missing, f"{name} missing")
+            blank |= missing
+            continue
+        text = column.astype("string")
+        missing = text.isna().to_numpy()
+        seen = {*category.kept, *category.pooled}
+        if MISSING_LEVEL in seen:
+            _note_reason(reasons, missing, f"{name} missing, filled with {MISSING_LEVEL}")
+        else:
+            _note_reason(reasons, missing, f"{name} missing")
+            blank |= missing
+        unseen = ~(missing | text.isin(seen).to_numpy())
+        if not unseen.any():
+            continue
+        detail = "level '" + text[unseen] + f"' of {name} not seen in Training"
+        if category.pooled:
+            detail = detail + f", read as '{category.other}'"
+        else:
+            blank |= unseen
+        _note_reason(reasons, unseen, f"level of {name} not seen in Training", detail)
+    return blank
+
+
+def _row_index_of(raw: pd.DataFrame, original_rows: np.ndarray,
+                  reading: _Reading) -> dict[str, object]:
+    """A chunk's first columns: each row's original row number, `row`, and its `unit_key`
+    where the run has one, refused where the new Raw data leaves the Unit key out."""
+    index = {"row": original_rows}
+    if reading.unit_key is not None:
+        if reading.unit_key not in raw:
+            refuse(f"Include the original Unit key column {reading.unit_key!r} in the new "
+                   "Raw data, using its original column name.")
+        index["unit_key"] = raw[reading.unit_key]
+    return index

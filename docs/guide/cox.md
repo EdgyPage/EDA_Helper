@@ -12,9 +12,13 @@ A model of how a Predictor goes with the rate at which Units have the event, cou
 still waiting at the data's end (censored) for as long as they were seen. The rate at a moment,
 among the Units that haven't had the event yet, is called the hazard. The model gives one
 number, the hazard ratio: how many times one group's hazard is another's, or, for a number
-Predictor, how many times the hazard grows for each one more of the Predictor. With several
-Predictors, it gives each Unit a risk: the log of its hazard ratio against a Unit at each
-Predictor's mean, so 0 at the means and higher where the hazard is higher.
+Predictor, how many times the hazard grows for each one more of the Predictor. A hazard ratio
+above 1 means the event comes sooner; below 1, later. With several Predictors, it gives each
+Unit a risk: the log of its hazard ratio against the reference Unit, which has each term at
+its centre, the term's mean over the Training Units. A number Predictor's centre is its
+Training mean; a category level's is the share of Training Units at that level, so the
+reference Unit is a blend of the Training Units, not a real one. The risk is 0 for the
+reference Unit and higher where the hazard is higher.
 
 ## When the Toolbox runs or proposes it
 
@@ -22,9 +26,10 @@ explore runs it two ways for a Target of kind time to event.
 
 - In the grid, a Cox model with one term reads each number Predictor, and two levels of a
   category Predictor beside the log-rank test.
-- In the models step, the `cox` model always runs: one Cox model of every Predictor of a
-  list, fitted on the Training part, on each list (every Predictor, and the pruned list where
-  a pruning Decision drops one). A category counts one term for each level
+- In the models step, the `cox` model runs unless the Run file's `suite.only` leaves it out:
+  one Cox model of every Predictor of a list, fitted on the Training part, on each list (every
+  Predictor, and the pruned list where a pruning Decision drops one). A fit that fails is left
+  out, and the Report says why. A category counts one term for each level
   after its first. The model ranks the Validation Units by the risk it gives each, and
   Harrell's C (see Concordance) scores that ranking, set against the baseline, one
   Kaplan-Meier curve of every Training Unit, which scores 0.5. Its calibration is read at 30,
@@ -45,16 +50,21 @@ explore runs it two ways for a Target of kind time to event.
 
 ## Its effect size, and how to read it
 
-The hazard ratio with its interval: "south's customers churn at 2.0 times north's rate,
-as one ratio over the time followed (95% interval 1.8 to 2.2)": one ratio summarizes the whole
-follow-up, and holds at each moment only where the hazards are proportional. A ratio of 1 means the same rate. For a number Predictor:
-"each 1 more of load goes with a hazard 1.6 times as high (1.5 to 1.7)". A hazard ratio says
-how much faster, not how many days sooner; the restricted mean time to the event says that.
+The hazard ratio with its interval: "as one ratio over the time followed, south's customers
+churn at 2.0 times north's rate (95% interval 1.8 to 2.2)": one ratio summarizes the whole
+follow-up, and holds at each moment only where the hazards are proportional. A ratio of 1 means
+the same rate. For a number Predictor: "each 1 more of load goes with a hazard 1.6 times as
+high (1.5 to 1.7)". A hazard ratio says how much faster, not how many days sooner; the
+restricted mean time to the event says that.
 
-In the models step, the model is read by Harrell's C with its interval: "cox (full) orders the
-Validation Units' events best, at a Harrell's C of 0.64 (95% interval 0.61 to 0.67), above the
-baseline's 0.5". A C whose interval reaches 0.5 means the Predictors don't show which Units have
-the event sooner. The calibration says whether the shares it predicts can be read as they are:
+cox's Model card gives each term's coefficient b, the log of its hazard ratio, and the hazard
+ratio itself, e to the power of b, each with its interval. An interval of b that holds 0 (of
+the hazard ratio, 1) means the data don't show whether that term brings the event sooner or
+later.
+
+In the models step, the model is read by Harrell's C with its interval: "cox (full) scores the
+highest Harrell's C of 0.64 (95% interval 0.61 to 0.67), above the baseline's 0.5". A C whose
+interval reaches 0.5 means the Predictors don't show which Units have the event sooner. The calibration says whether the shares it predicts can be read as they are:
 "at 90 days, 78% predicted against 77% observed (95% band 75% to 79%)".
 
 ## What it can't tell you
@@ -73,10 +83,11 @@ its standard error times the normal curve's critical value at the confidence lev
 exponential.
 
 With several Predictors, a Unit's risk is the sum of each term times its b, each term measured
-from its Training mean. Its share without the event by a day is the baseline hazard's share by that
-day raised to the power of its hazard ratio, the exponential of its risk. That share comes from
-Breslow's estimate of the baseline hazard, made once b is fitted, summed up to that day on the
-Training Units.
+from its centre. Its share without the event by a day is the reference Unit's share by that day
+raised to the power of its hazard ratio, the exponential of its risk. The reference Unit's share
+is e to the power of minus its cumulative hazard by that day, from Breslow's estimate, made once
+b is fitted, summed up to that day on the Training Units. It is not the Kaplan-Meier curve the
+models step's baseline model gives every Unit.
 
 A Schoenfeld residual, one for each event, is the event's Predictor value less the mean value of
 the Units still being followed that day, weighted by their fitted hazards. With proportional

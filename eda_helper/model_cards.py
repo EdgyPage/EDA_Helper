@@ -16,7 +16,12 @@ sample it was fitted on; and whether the Run file's `suite.only` chose it. Beyon
 - **a Bayesian network** holds each Node column's formula on its parents (`nodes`);
 - **any other model** holds the libraries' versions.
 
-Every card holds its permutation importances on a stated Validation sample
+A time-to-event Target's cox fit has its own card (`cox_card_of`): its log hazard ratio's
+formula, each coefficient with its interval and the Training mean its term is centred on, and
+the reference Unit's share without the event at each horizon (a Unit at every centre, read
+from Breslow's estimate); `cox_fit_of` rebuilds the fit from it.
+
+Every other card holds its permutation importances on a stated Validation sample
 (`understanding.permutation_importances_of`).
 
 A card made with what its model was fitted with (`FittedWith`) also holds the Clean dataset
@@ -35,6 +40,7 @@ paired difference between runs read.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -43,16 +49,19 @@ from . import encodings, features, group_features, interactions, locations, text
 from .artifacts import artifact_id_of, id_name_of, json_number_of
 from .augmentation import Oversampling, training_fit_of
 from .bayesian_network import NetworkFit
-from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PARTS, eligible_part_rows
+from .clean_dataset import (
+    LEFT_OUT_COLUMN, PART_COLUMN, PARTS, eligible_part_rows, open_clean_dataset,
+)
 from .records import ArtifactData, Proposal, Sample
 from .refusals import Refused, refuse
 from .run_file import SETTINGS
 from .run_summary import software_versions
 from .search import CLASS_BALANCE_STAGE
 from .split import unit_codes_for
-from .suite_models import (BAYESIAN_NETWORK_ROW, TRAINING, FittedModel, ModelRows,
-                           fit_with_warnings, fitting_rows_of, log_ols_smearing_of, model_row,
-                           model_rows_of, settings_of, target_numbers_of, tree_rules_of)
+from .suite_models import (BAYESIAN_NETWORK_ROW, TRAINING, CoxCategory, CoxModel, CoxTerms,
+                           FittedModel, ModelRows, fit_with_warnings, fitting_rows_of,
+                           log_ols_smearing_of, model_name_of, model_row, model_rows_of,
+                           settings_of, target_numbers_of, tree_rules_of)
 from .text import number_text
 from .understanding import Importances, permutation_importances_of
 
@@ -185,15 +194,15 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
         lineage = {}
     if transforms is None:
         transforms = {}
-    card: dict[str, object] = {
-        "target": rows.target, "model": fit.row, "predictor_set": fit.predictor_set,
-        "seed": rows.seed, "level": rows.level, "sample": _sample_json(fit.sample),
-        "chosen_by_only": chosen_by_only,
-        "settings": [{"setting": name, "value": value,
-                      "default": SETTINGS[fit.row][name].default}
-                     for name, value in settings_of(rows, fit.row).items()],
-        "predictors": [_predictor_json(name, rows, lineage, transforms)
-                       for name in fit.predictors]}
+    card = _card_head_of(
+        fit, target=rows.target, seed=rows.seed, level=rows.level,
+        chosen_by_only=chosen_by_only,
+        settings=[{"setting": name, "value": value, "default": SETTINGS[fit.row][name].default}
+                  for name, value in settings_of(rows, fit.row).items()],
+        predictors=[_predictor_json(
+            name, lineage, transforms,
+            pooled=rows.pooled.loc[rows.pooled["predictor"] == name, "level"].tolist(),
+            fill=_fill_json(name, rows)) for name in fit.predictors])
     if rows.graph_version is not None:
         card["causal_graph"] = rows.graph_version
     if fitted_with is not None:
@@ -304,18 +313,33 @@ def _sample_json(sample: Sample | None) -> dict[str, object] | None:
             "seed": sample.seed}
 
 
-def _predictor_json(name: str, rows: ModelRows, lineage: dict[str, list[str]],
-                    transforms: dict[str, dict[str, object]]) -> dict[str, object]:
-    """One Predictor's entry: its name, Lineage, transform, levels pooled and fill."""
-    pooled = rows.pooled.loc[rows.pooled["predictor"] == name, "level"]
-    fill = None
-    for each in rows.fills:
-        if each.column == name:
-            value = each.value if isinstance(each.value, str) else json_number_of(each.value)
-            fill = {"how": each.how, "value": value, "indicator": each.indicator}
+def _card_head_of(fit: FittedModel, *, target: str, seed: int, level: float,
+                  chosen_by_only: bool, settings: list[dict[str, object]],
+                  predictors: list[dict[str, object]]) -> dict[str, object]:
+    """What every card holds first: its Target, model, list, seed, confidence level, sample,
+    whether `suite.only` chose it, its `settings` beside their defaults, and its
+    Predictors in order (`_predictor_json`)."""
+    return {"target": target, "model": fit.row, "predictor_set": fit.predictor_set,
+            "seed": seed, "level": level, "sample": _sample_json(fit.sample),
+            "chosen_by_only": chosen_by_only, "settings": settings, "predictors": predictors}
+
+
+def _predictor_json(name: str, lineage: dict[str, list[str]],
+                    transforms: dict[str, dict[str, object]], *, pooled: list[object],
+                    fill: dict[str, object] | None) -> dict[str, object]:
+    """One Predictor's entry: its name, Lineage, transform, levels `pooled` and `fill`."""
     return {"name": name, "lineage": list(lineage.get(name, [])),
             "transform": transforms.get(name), "pooled": [str(level) for level in pooled],
             "fill": fill}
+
+
+def _fill_json(name: str, rows: ModelRows) -> dict[str, object] | None:
+    """How `rows` fill the Predictor `name`'s missing values, or None for no fill."""
+    for each in rows.fills:
+        if each.column == name:
+            value = each.value if isinstance(each.value, str) else json_number_of(each.value)
+            return {"how": each.how, "value": value, "indicator": each.indicator}
+    return None
 
 
 def _formula_json(fit: FittedModel, rows: ModelRows) -> dict[str, object]:
@@ -364,6 +388,110 @@ def terms_text_of(terms: pd.Series) -> pd.Series:
     term as it is."""
     parts = terms.astype(str).str.partition("=")
     return parts[0].where(parts[1] == "", "[" + parts[0] + " = " + parts[2] + "]")
+
+# --- cox's card, and its fit rebuilt from it --------------------------------------------------
+
+
+def cox_card_of(fit: FittedModel, *, target: str, dataset: str, seed: int, level: float,
+                chosen_by_only: bool, lineage: dict[str, list[str]],
+                transforms: dict[str, dict[str, object]]) -> ArtifactData:
+    """The Model card of a time-to-event Target's cox fit `fit` (its estimator a
+    `suite_models.CoxModel`), fitted on the Training Units of the Clean dataset `dataset`, as
+    an Artifact whose data is its JSON copy: what every card holds, then the log hazard
+    ratio's formula, each term's coefficient (by its `predictor` and `level`, "" for a
+    number) with its interval at confidence `level` and its centre (the Training mean it is
+    centred on), each category's first level and the levels it keeps (`levels`, any other
+    read as its `other`), and the reference Unit's share without the event at each horizon
+    (`baseline`, a Unit at every centre; not the Kaplan-Meier baseline model's), so a Unit's
+    share is worked by hand as the reference Unit's share raised to e to the power of its
+    log hazard ratio. `cox_fit_of` rebuilds the fit from it."""
+    model = fit.estimator
+    categories = model.terms.categories
+    table = fit.coefficients
+    card = _card_head_of(
+        fit, target=target, seed=seed, level=level, chosen_by_only=chosen_by_only,
+        settings=[],
+        predictors=[_predictor_json(
+            name, lineage, transforms,
+            pooled=categories[name].pooled if name in categories else [], fill=None)
+            for name in fit.predictors])
+    card |= {
+        "dataset": dataset, "training_units": fit.rows_used,
+        "formula": f"the log hazard ratio of {target} = {_centred_right_side_of(table)}",
+        "link": "log",
+        "coefficients": [{"term": str(row["term"]), "predictor": str(row["predictor"]),
+                          "level": str(row["level"]),
+                          "coefficient": json_number_of(row["coefficient"]),
+                          "interval_low": json_number_of(row["interval_low"]),
+                          "interval_high": json_number_of(row["interval_high"]),
+                          "centre": json_number_of(row["centre"])}
+                         for row in table.to_dict("records")],
+        "first_levels": {name: category.first for name, category in categories.items()},
+        "levels": {name: {"kept": list(category.kept), "other": category.other}
+                   for name, category in categories.items()},
+        "baseline": [{"horizon": day, "share": json_number_of(share)}
+                     for day, share in model.baseline.items()]}
+    return ArtifactData(
+        id=card_id_of(target, fit.name), kind="test result",
+        title=f"The Model card of {fit.name}, for {target}",
+        caption=("What the model is and how it was fitted, so it can be read, checked and "
+                 "used again: its Predictors in order with their transforms and pooled "
+                 "levels, its seed, its formula with each coefficient, its interval and the "
+                 "Training mean its term is centred on, and the reference Unit's share "
+                 "without the event at each horizon. The card holds no data row."),
+        n=fit.rows_used, data=card)
+
+
+def cox_term_text_of(predictor: str, level: str) -> str:
+    """A cox term as its formula writes it: a number Predictor by its name, a category's
+    level as "[region = south]", which is 1 on its rows and 0 on the rest."""
+    return f"[{predictor} = {level}]" if level else predictor
+
+
+def _centred_right_side_of(table: pd.DataFrame) -> str:
+    """cox's coefficients as its formula's right side: each coefficient times its term less
+    the term's centre, "+" or "-" between them (`cox_term_text_of`)."""
+    right_side = ""
+    for row in table.to_dict("records"):
+        coefficient = float(row["coefficient"])
+        size = (f"{number_text(abs(coefficient), pastable=True)} × "
+                f"({cox_term_text_of(str(row['predictor']), str(row['level']))} - "
+                f"{number_text(float(row['centre']), pastable=True)})")
+        if not right_side:
+            right_side = size if coefficient >= 0 else f"-{size}"
+        else:
+            right_side += f" + {size}" if coefficient >= 0 else f" - {size}"
+    return right_side or "0"
+
+
+def cox_fit_of(card: dict[str, object]) -> FittedModel:
+    """The cox fit `card` (`cox_card_of`) records, rebuilt from its numbers alone: its terms,
+    levels, centres, coefficients and reference Unit's shares, so it predicts as the saved
+    fit."""
+    names = [str(entry["name"]) for entry in card["predictors"]]
+    levels = card["levels"]
+    categories = {
+        str(entry["name"]): CoxCategory(
+            kept=list(levels[entry["name"]]["kept"]), pooled=list(entry["pooled"]),
+            other=str(levels[entry["name"]]["other"]),
+            first=str(card["first_levels"][entry["name"]]))
+        for entry in card["predictors"] if entry["name"] in levels}
+    table = pd.DataFrame(card["coefficients"]).astype(
+        {"coefficient": float, "interval_low": float, "interval_high": float,
+         "centre": float})
+    terms = CoxTerms(names=names, categories=categories,
+                     terms=[(str(entry["predictor"]), str(entry["level"]))
+                            for entry in card["coefficients"]],
+                     centres=table["centre"].to_numpy(dtype=float))
+    model = CoxModel(terms=terms, coefficients=table["coefficient"].to_numpy(dtype=float),
+                     baseline={int(entry["horizon"]): float(entry["share"])
+                               for entry in card["baseline"]})
+    set_name = str(card["predictor_set"])
+    return FittedModel(name=model_name_of(str(card["model"]), set_name), row=str(card["model"]),
+                       predictor_set=set_name, predictors=names, sample=None,
+                       rows_used=int(card["training_units"]),
+                       estimator=model, coefficients=table)
+
 
 # --- The design a card rebuilds, and its exact refit -----------------------------------------
 
@@ -651,9 +779,11 @@ def replay_rote_feature(context: RoteInputs, feature: RoteFeature) -> dict[str, 
     return pointwise_feature_columns(context.columns, feature)
 
 
-def pointwise_feature_columns(columns: dict[str, pd.Series], feature: RoteFeature
+def pointwise_feature_columns(columns: dict[str, pd.Series], feature: RoteFeature,
+                              fit: text_features.TfidfFit | None = None
                               ) -> dict[str, pd.Series]:
-    """Use saved Training parameters to make a feature on independent new rows."""
+    """Use saved Training parameters to make a feature on independent new rows: a TF-IDF
+    feature's scores are read from `fit`, its components fitted again (`replay_fits_of`)."""
     source = columns[feature.sources[0]]
     kind = feature.kind
     if kind in ("frequency encoding", "group count"):
@@ -673,8 +803,8 @@ def pointwise_feature_columns(columns: dict[str, pd.Series], feature: RoteFeatur
     elif kind in features.TEXT_PARTS:
         parts = text_features.basic_features_of(source.astype(object))
         values = parts[kind.replace(" ", "_")].to_numpy()
-    elif kind == features.BAG_OF_WORDS:
-        return _bag_of_words_columns(source, feature)
+    elif kind in (features.BAG_OF_WORDS, features.TFIDF):
+        return _word_columns(columns, feature, fit)
     elif kind in _LOCATION_REPLAYS:
         return _location_columns(columns, feature)
     else:
@@ -929,19 +1059,42 @@ def tfidf_fit_of(context: RoteInputs, feature: RoteFeature) -> text_features.Tfi
         np.flatnonzero(context.training), stop_words=tuple(feature.parameters["stop_words"]))
 
 
-def tfidf_scores_of(context: RoteInputs, feature: RoteFeature,
+def tfidf_scores_of(columns: dict[str, pd.Series], feature: RoteFeature,
                     fit: text_features.TfidfFit) -> dict[str, pd.Series]:
-    """Each row's score on each TF-IDF component, as the feature's columns."""
+    """Each row of `columns`' score on each TF-IDF component, as the feature's columns."""
     name = feature.sources[0]
-    scores = fit.transform({name: context.columns[name].astype(object)},
-                           np.arange(len(context.training)))
+    text = columns[name]
+    scores = fit.transform({name: text.astype(object)}, np.arange(len(text)))
     return {column: pd.Series(scores[component].to_numpy(), name=column, copy=False)
             for column, component in zip(feature.names, fit.components, strict=True)}
 
 
+def _word_columns(columns: dict[str, pd.Series], feature: RoteFeature,
+                  fit: text_features.TfidfFit | None) -> dict[str, pd.Series]:
+    """A bag of words from its saved vocabulary, or TF-IDF scores from its refitted `fit`."""
+    if feature.kind == features.TFIDF:
+        return tfidf_scores_of(columns, feature, fit)
+    return _bag_of_words_columns(columns[feature.sources[0]], feature)
+
+
 def _tfidf_columns(context: RoteInputs, feature: RoteFeature) -> dict[str, pd.Series]:
     """Replay saved TF-IDF components by fitting them again on the same Training sample."""
-    return tfidf_scores_of(context, feature, tfidf_fit_of(context, feature))
+    return tfidf_scores_of(context.columns, feature, tfidf_fit_of(context, feature))
+
+
+def replay_fits_of(card: dict[str, object], run_folder: Path, recipes: list[RoteFeature]
+                   ) -> list[tuple[RoteFeature, text_features.TfidfFit | None]]:
+    """Each feature of `recipes` with what its columns on new rows are read from besides its
+    saved parameters: a TF-IDF feature's components fitted again, as the run fitted them, on
+    the Training rows of the Clean dataset `card` names in `run_folder`'s Workflow folder,
+    since the components are fitted on Training and the sample and reduction are seeded;
+    `None` for every other kind. The Clean dataset is opened only for a TF-IDF feature."""
+    if not any(feature.kind == features.TFIDF for feature in recipes):
+        return [(feature, None) for feature in recipes]
+    clean = open_clean_dataset(run_folder.parent / str(card["dataset"]))
+    context = _design_context(card, clean)
+    return [(feature, tfidf_fit_of(context, feature) if feature.kind == features.TFIDF
+             else None) for feature in recipes]
 
 
 # --- A category read at its top levels --------------------------------------------------------

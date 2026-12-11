@@ -1095,7 +1095,7 @@ def _add_tfidf(context: RoteInputs, result: _RoteResult, columns: dict[str, pd.S
     feature = replace(stem, names=tuple(f"{name}_{component}" for component in fit.components),
                       parameters=stem.parameters | {"loadings": _loadings_record_of(fit)})
     _add_rote_feature(context, result, columns, feature,
-                      made=tfidf_scores_of(context, feature, fit))
+                      made=tfidf_scores_of(context.columns, feature, fit))
 
 
 def _loadings_record_of(fit: text_features.TfidfFit) -> dict[str, object]:
