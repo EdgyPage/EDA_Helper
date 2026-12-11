@@ -273,3 +273,51 @@ of Predictors (table:search-stages-late). Its best Validation log loss fell from
 over 48 fits (table:search-path-late). That best was chosen from 12 candidates, which flatters
 its Validation score; the Confirmation part's score is the fair one.
 """
+
+# Ticket 32 wrote the tasks below, on cox and Harrell's C, before the file was tuned.
+
+[[task]]
+id = "T0810"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+My explore run's only Target is how long a ticket stays open until it is closed. Fit only the
+Cox model for it, to keep the run quick.
+"""
+start_sections = """{"objective": {"question": "What goes with tickets staying open?",
+  "targets": [{"target": {"duration": "days_open", "event": "closed"},
+  "predictors": ["priority", "team"], "notes": ""}], "hypotheses": [], "confidence": 0.95,
+  "notes": ""}}"""
+good_answer = """
+`suite.only` lists the models a run fits; the baseline, a Kaplan-Meier curve, is always fitted
+beside cox.
+
+```json
+{
+  "suite": {"add": [], "only": ["cox"], "settings": {}, "leaderboard": 10, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"suite.only" = ["cox"]
+
+[[task]]
+id = "T0811"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+Is the Cox model any good at telling which tickets close sooner? Two sentences.
+"""
+report = """
+cox_full scores the highest Harrell's C of 0.68 (95% interval 0.64 to 0.72), above the
+baseline's 0.5: its Predictors order which Units have the event sooner better than chance.
+[table:leaderboard-days_open-until-closed]
+"""
+must_cite = ["table:leaderboard-days_open-until-closed"]
+good_answer = """
+cox_full scores a Harrell's C of 0.68, with a 95% interval from 0.64 to 0.72, the share of
+pairs of tickets whose order of closing it gets right (table:leaderboard-days_open-until-closed).
+That interval stays above the baseline's 0.5, a coin's toss, so its Predictors order which
+tickets close sooner better than chance.
+"""
