@@ -197,33 +197,6 @@ says nothing about whether anything is wrong with your data.
 # held-out ones before the file was tuned.
 
 [[task]]
-id = "T0510"
-split = "dev"
-kind = "report_explanation"
-loads_with = ["18"]
-prompt = """
-Did the tuning search pay off? Which model's score should I put in my summary?
-"""
-report = """
-Leaderboard for delivery_days on the Validation part. gradient boosting (search): median miss
-0.82 days (95% interval 0.77 to 0.88), 90th-percentile miss 2.4 days. gradient boosting
-(plain fit): median miss 0.85 days (95% interval 0.80 to 0.91), 90th-percentile miss 2.5
-days. [table:leaderboard-delivery_days]
-On the Confirmation part, the search's model misses by a median of 0.84 days against 0.86 days
-for the best plain fit (difference 0.02 days, 95% interval −0.03 to 0.07): the plain fit does
-about as well on the Confirmation part. [table:search-gain-delivery_days]
-"""
-must_cite = ["table:leaderboard-delivery_days", "table:search-gain-delivery_days"]
-good_answer = """
-On the Validation part, the search's gradient boosting misses by a median of 0.82 days, with a
-95% interval from 0.77 to 0.88, and the plain fit by 0.85 days, with an interval from 0.80 to
-0.91 (table:leaderboard-delivery_days). On the Confirmation part the Report says the plain fit
-does about as well: a median miss of 0.84 days against 0.86 days, a difference of 0.02 days
-with a 95% interval from −0.03 to 0.07 (table:search-gain-delivery_days). Which score to put
-in your summary is your choice; the Report gives both.
-"""
-
-[[task]]
 id = "T0511"
 split = "held_out"
 kind = "report_explanation"

@@ -80,3 +80,63 @@ good_answer = """
 [task.expect]
 "suite.budget" = "30 minutes"
 "suite.pin.random_forest.predictors" = "pruned"
+
+# Moved 2026-12-11 from file 08 (T0807, T0808): the search alone is file 20's, so these
+# load 20 alone. T2005 stays held-out.
+[[task]]
+id = "T2004"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+I want explore to try more versions of each model this time. Give its search 90 minutes of
+work, and keep everything else as it is.
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+`suite.budget` is the work the search may spend, in minutes; it guides how much the search
+tries and never stops the run. Changing it reruns explore from its models step.
+
+```json
+{
+  "suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10,
+            "search": "default", "pin": {}, "budget": "90 minutes", "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"suite.search" = "default"
+"suite.budget" = "90 minutes"
+
+[[task]]
+id = "T2005"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+For logit, don't let the search choose: keep the pruned list of Predictors and fill missing
+values with the median. Let the search choose for every other model.
+"""
+start_sections = """{"objective": {"question": "What goes with a late order?",
+  "targets": [{"target": "late", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+`suite.pin` fixes a model's choices, so logit skips the search; the other models are still
+searched.
+
+```json
+{
+  "suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10, "search": "default",
+            "pin": {"logit": {"fills": "median", "predictors": "pruned"}}, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"suite.pin.logit.predictors" = "pruned"
+"suite.pin.logit.fills" = "median"
