@@ -69,8 +69,9 @@ OTHER_IDS = ("R9", "A1", "A2", "C1", "C2", "C3", "C4")
 INDEX_ROW = re.compile(r"^\| (P\d+) \|(.*)\| (\d\d) \|[ \t]*$", re.MULTILINE)
 # A rule of file 00, `- **R14** ...`, its number.
 RULE_ID = re.compile(r"^- \*\*R(\d+)\*\*", re.MULTILINE)
-# The tasks 0.2 left in 00's set, T0001 to T0013.
+# The tasks 0.2 left in 00's set, T0001 to T0013, and the last of 0.3's, T0016.
 TASKS_BEFORE_0_3 = 13
+TASKS_AFTER_0_3 = 16
 
 
 def text_of(path: Path) -> str:
@@ -101,7 +102,8 @@ def names_file(text: str, number: str) -> bool:
 def tasks_added() -> list[copilot_eval.Task]:
     task_file = ROOT / copilot_eval.TASKS / "00-start-here.toml"
     tasks = copilot_eval.tasks_from_text(task_file.read_text(encoding="utf-8"), task_file.name)
-    return [task for task in tasks if int(task.id[-2:]) > TASKS_BEFORE_0_3]
+    return [task for task in tasks
+            if TASKS_BEFORE_0_3 < int(task.id[-2:]) <= TASKS_AFTER_0_3]
 
 
 @pytest.mark.parametrize("word", WORDS_ADDED_IN_0_3)

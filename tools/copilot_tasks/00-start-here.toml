@@ -189,3 +189,37 @@ the years, table:psi-between-years. What does it tell me?
 """
 routes_to = ["11"]
 good_answer = "11-describe-and-comparing-runs.md"
+
+[[task]]
+id = "T0017"
+split = "dev"
+kind = "routing"
+prompt = """
+We ran a designed experiment: two fill nozzles crossed with two line speeds, each shift
+assigned at random. I've started an experiment run on it and want to set its factors. Which
+file?
+"""
+routes_to = ["12"]
+good_answer = "12-an-experiment-run.md"
+
+[[task]]
+id = "T0018"
+split = "held_out"
+kind = "routing"
+prompt = """
+I want weekly order counts for the next eight weeks, one forecast per site, from two years
+of orders. How do I start that run and write its section?
+"""
+routes_to = ["13"]
+good_answer = "13-a-forecast-run.md"
+
+[[task]]
+id = "T0019"
+split = "held_out"
+kind = "routing"
+prompt = """
+My explore run's Report has a capability table for fill_time against our spec limits of 2
+and 9 minutes. What does its Cpk of 0.91 tell me?
+"""
+routes_to = ["05"]
+good_answer = "05-reading-a-report.md"
