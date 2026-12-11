@@ -542,3 +542,4 @@ any item is open.
 - 4a04a59: clean (user-instructed version raise; CHANGES.md heading and Copilot headings follow version.txt)
 - b332a2a: clean (CHANGES.md line, run.go docstring, copilot/09 R13 and its task updated; no other reference to report.html#notes remains)
 - af95897: clean (merges b332a2a; no diff beyond it)
+- b1f3455: clean
