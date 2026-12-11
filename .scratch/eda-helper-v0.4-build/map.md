@@ -210,6 +210,8 @@ the merges into dev both stop paying past five.
 - **Stage 12**: 40 the Copilot evaluation's cited sources, change-only rounds and testing
   sessions (added 2026-12-11, the user).
 - **Stage 13**: 41 a resumed explore search keeps its fits (added 2026-12-11, the user).
+- **Stage 14**: 42 analyst note placeholders show in every section (added 2026-12-11, the
+  user).
 
 The critical path: 01 → 02 → 10 → 15 → 20 → 27 → 28 → 30 → 34 → 35, ten stages. Widened on
 2026-12-08 (the user): the chart contract test finds the chart modules itself, so 12, 18 and 20
@@ -255,6 +257,7 @@ queue on `segments.py`.
 - [35 The 0.4 release check](issues/35-the-0.4-release-check.md)
 - [36 Interaction fits for the top models only](issues/36-interaction-fits-for-the-top-models.md)
 - [37 The user's answers of 2026-12-09](issues/37-the-user-s-answers-of-2026-12-09.md)
+- [42 Analyst note placeholders show in every section](issues/42-analyst-note-placeholders-show-in-every-section.md)
 
 ## Decisions so far
 
