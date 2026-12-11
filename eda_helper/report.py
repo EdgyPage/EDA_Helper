@@ -633,8 +633,8 @@ def _claim_effects(claim: Claim) -> tuple[list[str], int | None]:
 
 def one_sided_text(interval: tuple[float, float], level: float) -> str:
     """The bound and declared direction of a one-sided interval at confidence `level`.
-    "95.0% lower bound 0.9, one-sided: greater" has an endless upper end.
-    "95.0% upper bound 2.7, one-sided: less" has an endless lower end."""
+    "95% lower bound 0.9, one-sided: greater" has an endless upper end.
+    "95% upper bound 2.7, one-sided: less" has an endless lower end."""
     return f"{bound_text(interval, level)}, one-sided: {direction_of(interval)}"
 
 

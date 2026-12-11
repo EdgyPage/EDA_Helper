@@ -989,7 +989,7 @@ def estimate_text(estimate: float, interval: tuple[float, float], *, n: int, lev
                   units: str = "", days: int | None = None) -> str:
     """An estimate in words, rounded to two significant figures of its interval's width
     or finely enough to preserve the bounds' signs, with its units, interval and n.
-    At 0.95, "0.96 (95.0% CI 0.90 to 1.02; n = 4,000 Units)", with the clustering of errors
+    At 0.95, "0.96 (95% CI 0.90 to 1.02; n = 4,000 Units)", with the clustering of errors
     where `days` is given."""
     n_text = f"n = {number_text(n)} Units"
     if days is not None:
