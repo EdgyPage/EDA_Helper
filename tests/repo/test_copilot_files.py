@@ -129,11 +129,11 @@ def test_the_folder_holds_files_00_to_03_and_each_file_is_one_of_the_planned() -
     assert set(names) <= {*PLANNED, *ADDED_IN_0_2, *ADDED_IN_0_4}
 
 
-def test_start_here_names_each_of_the_twelve_files() -> None:
+def test_start_here_names_each_of_the_fourteen_files() -> None:
     text = text_of(START_HERE)
-    assert "twelve files" in " ".join(text.split())
+    assert "fourteen files" in " ".join(text.split())
     assert "eight files" not in " ".join(text.split())
-    for name in [*PLANNED[1:], *ADDED_IN_0_2]:
+    for name in [*PLANNED[1:], *ADDED_IN_0_2, *ADDED_IN_0_4]:
         assert f"`{name}`" in text, name
 
 
@@ -310,8 +310,8 @@ def tasks_of(stem: str) -> list[copilot_eval.Task]:
 
 def test_start_here_s_index_gives_a_line_to_each_new_file_and_keeps_the_old_lines() -> None:
     rows = dict(INDEX_ROW.findall(section_of(text_of(START_HERE), "Index")))
-    assert sorted(rows, key=lambda row_id: int(row_id[1:])) == [f"P{n}" for n in range(1, 12)]
-    for number in range(1, 12):
+    assert sorted(rows, key=lambda row_id: int(row_id[1:])) == [f"P{n}" for n in range(1, 14)]
+    for number in range(1, 14):
         assert rows[f"P{number}"] == f"{number:02d}", number
 
 
