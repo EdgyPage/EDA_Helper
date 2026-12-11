@@ -8,7 +8,6 @@ Workflow whole).
 
 from __future__ import annotations
 
-import shutil
 import warnings
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field, replace
@@ -25,7 +24,7 @@ from .augmentation import (
     RARE_CLASS_SHARE, validation_calibration_of,
 )
 from .cache import read_column_index
-from .checkpoints import CHECKPOINTS_FOLDER, ModelsCheckpoints
+from .checkpoints import keep_models_saved_under
 from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset
 from .conformal import (
     MIN_LEVEL_VALIDATION_ROWS, ConformalIntervals, ConformalSets, QuantileEnds,
@@ -164,20 +163,10 @@ def _model_results_of(inputs: StepInputs, saved: SearchCheckpoints
     makes."""
     _check_suite_names(inputs.run_file["suite"]["add"])
     only, best_from = _chosen_models_of(inputs)
-    _delete_search_fits_unless_unchanged(saved)
+    if saved.run_folder is not None:
+        keep_models_saved_under(saved.run_folder, saved.fingerprint)
     for target in _targets_of(inputs):
         yield target, _models_of(inputs, target, only=only, best_from=best_from, saved=saved)
-
-
-def _delete_search_fits_unless_unchanged(saved: SearchCheckpoints) -> None:
-    """Delete every fit the search saved unless it was saved under `saved.fingerprint`, so no
-    fit of inputs since changed is read again, even once they are changed back."""
-    if saved.run_folder is None:
-        return
-    inputs = ModelsCheckpoints(run_folder=saved.run_folder, scope=("inputs",))
-    if inputs.read(("models step",), saved.fingerprint) is None:
-        shutil.rmtree(saved.run_folder / CHECKPOINTS_FOLDER / "models", ignore_errors=True)
-        inputs.write(("models step",), saved.fingerprint, {})
 
 
 # --- Models -----------------------------------------------------------------------------------
