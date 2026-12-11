@@ -82,7 +82,7 @@ file alone, in a new chat.
 - **R12** Ask for the whole message, the cell that ran, and the sections a Run file's fix
   names; never rows of data.
 - **R13** A `Warning:` line needs no fix: say what it says. A change the person asks for is
-  written as R4 says (`suite` or the search: `08-choosing-models.md`;
+  written as R4 says (`suite`: `16-a-model-warning.md`;
   `graphs`: `09-graphs-and-notes.md`).
 
 ## Always

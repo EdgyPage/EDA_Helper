@@ -262,3 +262,64 @@ The warning stopped nothing: the run used 0.5 as written. To use 95%:
 "objective.confidence" = 0.95
 "objective.targets.0.target" = "late"
 "inputs.clean_datasets" = ["clean-shipments-2"]
+
+# Added 2026-12-11, a dev task like held-out T0704, which failed: an open_run refusal routed to 01 beside 07.
+[[task]]
+id = "T0710"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+I want to carry on my explore run in the Study returns-study. This is what I ran, and what it
+said. I meant the explore one.
+
+```python
+import eda_helper as eh
+
+study = eh.open_study("returns-study")
+run = study.open_run("return-risk")
+```
+
+Refused: No run of the Study returns-study is named "return-risk". Its runs are: run-prepare-returns-1, run-explore-return-risks-1. Give open_run the name you gave new_run, or one of those folders' names.
+"""
+expect_calls = ["open_study", "open_run"]
+expect_strings = ["returns-study", "run-explore-return-risks-1"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("returns-study")
+run = study.open_run("run-explore-return-risks-1")
+run.go()
+```
+"""
+
+# Added 2026-12-11, a dev task like held-out T0705, which failed: a Run file refusal naming a
+# model routed to 16.
+[[task]]
+id = "T0711"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+I narrowed my explore run's models and it stopped with this. Fix my Run file.
+
+Refused: run.json isn't a valid Run file. Fix each of these in it, then do again what you did:
+- suite.only: "gradient-boosting" isn't a model. The models are "baseline", "ols", "logit", "multinomial_logit", "ordered_logit", "poisson", "gradient_boosting", "shallow_tree", "quantile_median", "quantile_p90", "cox", "gamma_regression", "log_ols", "negative_binomial_regression", "robust_regression", "elastic_net", "random_forest", "naive_bayes", "lda", "qda", "knn", "linear_svm", "linear_svr", "approximate_kernel_svm", "kernel_svm", "uncapped_random_forest", "hierarchical_clustering", "deep_learning", "bayesian_network", "energy_based_models", "hidden_markov_models" and "markov_random_fields".
+"""
+start_workflow = "explore"
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "distance_km"], "notes": ""}],
+  "hypotheses": [], "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-3"], "raw_data_sources": [], "batch_folders": [],
+  "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "suite": {"add": [], "only": ["ols", "gradient-boosting"], "notes": "quick run"}}"""
+good_answer = """
+```json
+{
+  "suite": {"add": [], "only": ["ols", "gradient_boosting"], "notes": "quick run"}
+}
+```
+"""
+
+[task.expect]
+"suite.only" = ["ols", "gradient_boosting"]
+"suite.notes" = "quick run"

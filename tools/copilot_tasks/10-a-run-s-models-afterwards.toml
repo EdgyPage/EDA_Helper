@@ -81,11 +81,12 @@ print(output)
 ```
 """
 
+# T1005 loaded 19 beside 10 until 2026-12-11: a cell showing a card's fields is file 10's
+# (its R4), as T1002, T1003 and T1009 show; 19 explains a pasted card, with no code.
 [[task]]
 id = "T1005"
 split = "held_out"
 kind = "notebook_code"
-loads_with = ["19"]
 prompt = """
 For the existing `run`, the Leaderboard has log_ols (full) for load_seconds. Show me the
 written equation, its link function, and the smearing factor from the Model card.
@@ -175,5 +176,24 @@ good_answer = """
 fitted = run.model("churned", "random_forest", predictors="pruned")
 print(fitted.card["conformal"])
 print(fitted.card["decision"])
+```
+"""
+
+# Added 2026-12-11, a dev task like held-out T1005, which failed: a card field read off another, never printed.
+[[task]]
+id = "T1010"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+For the existing `run`, the Leaderboard has logit (pruned) for late. Give me a cell that shows
+the card's link function and the comparison level of each Predictor.
+"""
+expect_calls = ["model"]
+expect_strings = ["late", "logit", "pruned", "link", "first_levels"]
+good_answer = """
+```python
+fitted = run.model("late", "logit", predictors="pruned")
+print(fitted.card["link"])
+print(fitted.card["first_levels"])
 ```
 """

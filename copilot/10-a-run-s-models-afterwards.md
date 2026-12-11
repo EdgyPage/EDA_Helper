@@ -45,7 +45,10 @@ reopen a fit, predict on new data or read a Model card.
   missing or mismatched, restore a trusted copy or fit in a new explore run.
 - **R4** For a short card summary, show `print(fitted)`. For the full record or named
   fields, use the `fitted.card` dict, or the card's Report section or its JSON under
-  `packet/model-card/`. The card has no data rows.
+  `packet/model-card/`. The card has no data rows. Print each field asked for by its own
+  key, one line each, such as `fitted.card["formula"]`, `fitted.card["link"]` and
+  `fitted.card["smearing"]`: `link`, `smearing` and `first_levels` are keys of their own,
+  never read off the `formula` line.
 
 ## Predict on new rows
 
@@ -81,8 +84,9 @@ reopen a fit, predict on new data or read a Model card.
 
 ## Read the Model card
 
-- **R9** Reading a Model card, its `predictors`, `formula`, `rules` or `importances`: file
-  `19-a-model-card.md`, loaded beside this one.
+- **R9** A cell showing a Model card or any of its fields is this file's (R4). Explaining
+  the values of a pasted card, its `predictors`, `formula`, `rules` or `importances`: file
+  `19-a-model-card.md`.
 
 ## Worked examples
 
@@ -141,3 +145,4 @@ which value went past the range and whether the row still has a prediction.
 - **C2** Any prediction cell passes a path and uses the path returned by `predict`.
 - **C3** Any card reading uses only supplied values and cites the given card Artifact id.
 - **C4** The reply ends with `Used:` and names only ids this file gives.
+- **C5** A cell showing card fields prints each field asked for by its own key (R4).

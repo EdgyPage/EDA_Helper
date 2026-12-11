@@ -152,3 +152,38 @@ good_answer = """
 [task.expect]
 "suite.settings.gradient_boosting.iterations" = 1000
 "suite.leaderboard" = 50
+
+# T1606 was T0804, held out in 08's tasks with 16 beside: file 16 owns a model's warning,
+# as T1604, the same warning, shows, so a request pasting one loads 16 alone.
+[[task]]
+id = "T1606"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+I set random forest to 300 trees, and my run printed this warning:
+
+suite.settings.random_forest: suite.only leaves "random_forest" out of this run, so its settings change nothing; name it there to fit it, or take its settings out.
+
+I do want the forest fitted, with its 300 trees.
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "suite": {"add": [], "only": ["ols", "gradient_boosting"],
+  "settings": {"random_forest": {"trees": 300}}, "leaderboard": 10, "notes": ""}}"""
+good_answer = """
+`suite.only` lists the models the run fits, so add `random_forest` to it:
+
+```json
+{
+  "suite": {"add": [], "only": ["ols", "gradient_boosting", "random_forest"],
+            "settings": {"random_forest": {"trees": 300}}, "leaderboard": 10, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"suite.only" = ["ols", "gradient_boosting", "random_forest"]
+"suite.settings.random_forest.trees" = 300

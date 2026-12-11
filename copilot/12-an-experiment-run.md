@@ -67,13 +67,15 @@ Report, its checks before its effects. Load this file alone, in a new chat.
 
 - **R15** Read the checks first. `table:sample-ratio` gives each group's rows against its
   planned share; "Sample ratio mismatch" warns the rows weren't assigned as planned: say so
-  first, and that any effect waits on how rows were assigned.
+  first, and that every number below waits on how rows were assigned.
 - **R16** `table:balance` gives each balance column's standardized mean difference (in pooled
   standard deviations) between each Factor's groups; past 0.1 either way warns the groups
   weren't alike before treatment.
-- **R17** Only then read `table:experiment-effects-<target>`. A claim about a Factor opens
-  "Since <factor> was assigned at random"; keep that opening, its number and interval. A
-  declared hypothesis is the answer; an exploratory one is a lead to test again.
+- **R17** Only then read `table:experiment-effects-<target>`. Each sentence giving a
+  Factor's number, even one a check holds back, opens "Since <factor> was assigned at
+  random" and keeps the Report's "changed <target> by", its interval and n; never
+  eff-ect on or eff-ect of. A declared hypothesis is the answer; an exploratory one is a
+  lead to test again.
 - **R18** `table:best-level-<target>-<factor>` compares each level with the best one, best
   by the Target's `"better"`.
 - **R19** Give only numbers the Report gives, and cite each one's Artifact id in brackets.
@@ -93,15 +95,14 @@ Person: "each batch went to oven A or B at random; did oven B cut cycle_time? cl
 ```json
 {
   "objective": {"question": "Does oven B cut cycle time?",
-                "targets": [{"target": "cycle_time", "predictors": ["oven"], "notes": ""}],
-                "hypotheses": [{"target": "cycle_time", "predictors": ["oven"],
-                                "claim": "Oven B gives a shorter cycle time.",
-                                "direction": "less", "notes": ""}],
-                "confidence": 0.95, "costs": {}, "notes": ""},
+    "targets": [{"target": "cycle_time", "predictors": ["oven"], "notes": ""}],
+    "hypotheses": [{"target": "cycle_time", "predictors": ["oven"],
+      "claim": "Oven B gives a shorter cycle time.", "direction": "less", "notes": ""}],
+    "confidence": 0.95, "costs": {}, "notes": ""},
   "inputs": {"clean_datasets": ["clean-trial-1"], "raw_data_sources": [],
-             "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+    "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
   "experiment": {"factors": ["oven"], "planned_shares": null, "balance_columns": [],
-                 "randomized_by": null, "compliance": null, "three_way": [], "notes": ""}
+    "randomized_by": null, "compliance": null, "three_way": [], "notes": ""}
 }
 ```
 
@@ -113,8 +114,8 @@ got_new_layout says if a store switched."
 ```json
 {
   "experiment": {"factors": ["layout"], "planned_shares": {"new": 0.7, "old": 0.3},
-                 "balance_columns": ["spend_before"], "randomized_by": "store_id",
-                 "compliance": "got_new_layout", "three_way": [], "notes": ""}
+    "balance_columns": ["spend_before"], "randomized_by": "store_id",
+    "compliance": "got_new_layout", "three_way": [], "notes": ""}
 }
 ```
 
@@ -155,6 +156,6 @@ oven was assigned at random, moving from A to B changed cycle_time by -1.2 minut
 - **C1** `experiment.factors` names only columns set at random, and every hypothesis's
   `"predictors"` are among them.
 - **C2** `experiment.planned_shares` is `null` or gives every group a share, adding to 1.
-- **C3** A Report reply says the sample ratio and balance checks it holds before any effect, and every
-  number in it is the Report's, its Artifact id cited.
+- **C3** A Report reply says the sample ratio and balance checks it holds before any effect,
+  each Factor's sentence opens as R17 says, and every number is the Report's, its id cited.
 - **C4** A Run file reply holds one ```json block, its last fenced block.

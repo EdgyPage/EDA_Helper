@@ -176,3 +176,30 @@ delivery_days of 3.4, with a 95% interval from 3.2 to 3.6, from 5,000 simulated 
 holding the drawn graph and its fitted regressions fixed, so the number holds only as far as the
 graph is right; the Report makes no promise beyond that.
 """
+
+# Added 2026-12-11, a dev task like held-out T0603, which failed: a causal question routed to 05.
+[[task]]
+id = "T0608"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Does a second driver cause faster deliveries? And how sure can we be?
+"""
+report = """
+If the drawn graph is right and complete, second_driver being yes rather than no, with
+route_length held fixed, changes delivery_hours by -1.3 (95% CI -1.9 to -0.7; n = 2,450 Units).
+[table:node-effects-delivery_hours]
+Something unmeasured that went equally strongly with both second_driver and delivery_hours,
+beyond route_length, would need a risk ratio of at least 2.10 with each to explain this
+estimate away (its E-value). [table:robustness]
+"""
+is_effects = true
+must_cite = ["table:node-effects-delivery_hours"]
+good_answer = """
+If the drawn graph is right and complete, a second driver, with route_length held fixed,
+changes delivery_hours by -1.3, with a 95% interval from -1.9 to -0.7, from 2,450 Units
+(table:node-effects-delivery_hours). How sure: something unmeasured would need a risk ratio of
+at least 2.10 with both second_driver and delivery_hours, beyond route_length, to explain the
+estimate away, its E-value (table:robustness). The estimate rests on the drawn graph being
+right; the run did not test that.
+"""

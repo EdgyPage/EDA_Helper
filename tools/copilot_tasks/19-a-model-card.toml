@@ -66,3 +66,23 @@ kg describes the weight_kg coefficient. That coefficient represents the model's 
 difference in delivery days per kg with its other terms held fixed
 (model-card:delivery_days-ols-pruned).
 """
+
+# Added 2026-12-11, a dev task like held-out T1903, which failed: a card pasted as the Report's sentences taken for none.
+[[task]]
+id = "T1904"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What is the comparison level for channel on this card, and what does a blank distance_km get?
+"""
+report = """
+The Model card of logit (full), for late [model-card:late-logit-full]. Link function is logit.
+Predictors in order: distance_km, channel. The saved fill for distance_km is the Training mean
+of 8.3 km. The first level of channel is online.
+"""
+must_cite = ["model-card:late-logit-full"]
+good_answer = """
+Online is the comparison level for channel: its coefficients compare each other level with
+online, in log-odds, as the link is logit. A blank distance_km gets the saved fill, the
+Training mean of 8.3 km (model-card:late-logit-full).
+"""

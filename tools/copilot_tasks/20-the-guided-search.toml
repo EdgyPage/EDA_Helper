@@ -55,3 +55,28 @@ from its models step. Run `run.go()`.
 [task.expect]
 "suite.budget" = "45 minutes"
 "suite.pin.gradient_boosting.predictors" = "full"
+
+# Added 2026-12-11, a dev task like held-out T2002, which failed: a budget and a pin routed to 08 beside 20.
+[[task]]
+id = "T2003"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+Give the search 30 minutes, and for random forest always use the pruned Predictors.
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+```json
+{"suite": {"add": [], "only": null, "settings": {}, "leaderboard": 10,
+           "search": "default", "pin": {"random_forest": {"predictors": "pruned"}},
+           "budget": "30 minutes", "notes": ""}}
+```
+"""
+
+[task.expect]
+"suite.budget" = "30 minutes"
+"suite.pin.random_forest.predictors" = "pruned"

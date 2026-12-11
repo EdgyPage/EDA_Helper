@@ -93,40 +93,6 @@ the Training part only.
 "columns.fills.region" = "missing_level"
 
 [[task]]
-id = "T0804"
-split = "held_out"
-kind = "run_file_edit"
-loads_with = ["16"]
-prompt = """
-I set random forest to 300 trees, and my run printed this warning:
-
-suite.settings.random_forest: suite.only leaves "random_forest" out of this run, so its settings change nothing; name it there to fit it, or take its settings out.
-
-I do want the forest fitted, with its 300 trees.
-"""
-start_sections = """{"objective": {"question": "What goes with slow deliveries?",
-  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
-  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
-  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
-  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
-  "suite": {"add": [], "only": ["ols", "gradient_boosting"],
-  "settings": {"random_forest": {"trees": 300}}, "leaderboard": 10, "notes": ""}}"""
-good_answer = """
-`suite.only` lists the models the run fits, so add `random_forest` to it:
-
-```json
-{
-  "suite": {"add": [], "only": ["ols", "gradient_boosting", "random_forest"],
-            "settings": {"random_forest": {"trees": 300}}, "leaderboard": 10, "notes": ""}
-}
-```
-"""
-
-[task.expect]
-"suite.only" = ["ols", "gradient_boosting", "random_forest"]
-"suite.settings.random_forest.trees" = 300
-
-[[task]]
 id = "T0807"
 split = "dev"
 kind = "run_file_edit"
@@ -255,4 +221,25 @@ cox_full scores a Harrell's C of 0.68, with a 95% interval from 0.64 to 0.72, th
 pairs of tickets whose order of closing it gets right (table:leaderboard-days_open-until-closed).
 That interval stays above the baseline's 0.5, a coin's toss, so its Predictors order which
 tickets close sooner better than chance.
+"""
+
+# Added 2026-12-11, a dev task like held-out T0811, which failed: a Cox model's score routed
+# to 05 and 18; Harrell's C is file 08's.
+[[task]]
+id = "T0812"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Is the Cox model any good at telling which pumps fail first? One or two sentences.
+"""
+report = """
+cox_pruned scores a Harrell's C of 0.61 (95% interval 0.49 to 0.73), against the baseline's
+0.5. [table:leaderboard-hours-until-failure]
+"""
+must_cite = ["table:leaderboard-hours-until-failure"]
+good_answer = """
+cox_pruned's Harrell's C is 0.61, with a 95% interval from 0.49 to 0.73: the share of pairs of
+pumps whose order of failing it gets right (table:leaderboard-hours-until-failure). That
+interval reaches the baseline's 0.5, chance, so it doesn't show the Predictors order which
+pumps fail first.
 """

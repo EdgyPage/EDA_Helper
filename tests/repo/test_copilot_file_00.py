@@ -52,7 +52,8 @@ WORDS_ADDED_IN_0_3 = ("Guided search", "Stage", "Stand-in model", "Plain fit", "
 # What 0.3 teaches, by the words a person would type, and the file each is taught in: some
 # Index line that loads that file names it.
 TOPICS = {
-    "search": "08", "budget": "08", "fit_weights": "08",
+    # The search and its budget moved to file 20, the Guided search, which owns them.
+    "search": "20", "budget": "20", "fit_weights": "08",
     "costs": "02", "what_if": "02",
     "learning curve": "05",
     "markov blanket": "06", "what if": "06",

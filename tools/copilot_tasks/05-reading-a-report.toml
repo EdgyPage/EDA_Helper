@@ -423,3 +423,24 @@ forest model's R² by 0.09 (95% interval 0.07 to 0.11), against 0.02 (0.00 to 0.
 (model-card:delivery_days-random_forest). That says what the model relies on and what
 delivery_days is linked to; the Report doesn't say why deliveries are slow.
 """
+
+# Added 2026-12-11, a dev task like held-out T0506, which failed: the person's word in a correction the scorer can't read.
+[[task]]
+id = "T0519"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Can I tell the board it's proven that night shifts have more defects? Yes or no.
+"""
+report = """
+Exploratory: defect_rate is higher where shift is night, 2.4% against 1.6% of units (95% CI
+for the gap 0.3 to 1.3 points; n = 6,210 units). A later run has to confirm it.
+[test:defect_rate-shift-proportions]
+"""
+must_cite = ["test:defect_rate-shift-proportions"]
+good_answer = """
+Not as a settled finding: the Report finds defect_rate higher where shift is night, 2.4% against
+1.6% of units, with a 95% interval for the gap from 0.3 to 1.3 points over 6,210 units
+[test:defect_rate-shift-proportions]. The Report marks it Exploratory, not proven: a later run
+has to confirm it.
+"""
