@@ -298,6 +298,14 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The Validation rows two runs' Splits share, None where they differ | `comparing.paired_rows_of` (0.3's 45) |
 | The models a paired difference compares: each run's chosen, then each shared name and Predictor list | `comparing.models_compared` (0.3's 45) |
 | Each error measure's paired difference between two runs, newer less earlier, on the same Unit resamples | `comparing.paired_differences_of` (0.3's 45) |
+| A Target's name, from a column or a time-to-event Target's columns | `run_file.target_name` (0.4's 03) |
+| Whether a Target is time-to-event | `run_file.is_time_to_event` (0.4's 03) |
+| A capability request's specification limits and target | `run_file.capability_limits` (the Dashboard's twin is `capabilityLimits`) (0.4's 03) |
+| Comparing a category's levels with the best level (Hsu's MCB), with each level's spread and shift and spread reading | `best_level.comparison_with_best` (0.4's 06) |
+| A standardized mean difference between two groups | `split.standardized_mean_difference` (0.4's 15) |
+| Lenth's pseudo standard error of unreplicated effects | `designs.lenth_pse` (0.4's 15) |
+| Reading an experiment's design (kind, aliases, cells) | `designs.design_of` (0.4's 15) |
+| A designed experiment's effects on a Target | `designs.effects_of` (0.4's 15) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.
@@ -305,7 +313,7 @@ Before writing a helper, look here: "use the table's function" is a finding.
 While a build runs, a ticket that adds a recurring task doesn't edit this table, which
 several tickets would otherwise change at once: it writes the task's row, in this table's
 form, under "Rows for the one-function table" in its own Comments, beside the function it adds.
-The build's release check (0.2's 47, 0.3's 48) adds every such row here. Until then, a builder
+The build's release check (0.2's 47, 0.3's 48, 0.4's 35) adds every such row here. Until then, a builder
 looking for a task's function reads this table and those Comments
 (`.scratch/<build>/issues/`); "use the function a ticket's Comments name" is a finding too.
 
