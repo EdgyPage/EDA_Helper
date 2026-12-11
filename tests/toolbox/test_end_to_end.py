@@ -320,7 +320,8 @@ def experimented(study: Study, prepared: Ran) -> Ran:
 
 
 def forecast_the_orders(content: dict[str, object]) -> None:
-    content["objective"]["question"] = "What will each site's orders be worth in the weeks ahead?"
+    content["objective"]["question"] = (
+        "What will each site's orders be worth in the weeks ahead?")
     content["inputs"]["clean_datasets"] = ["clean-orders-1"]
     content["forecast"].update(date="order_date", group="site", horizon=FORECAST_WEEKS,
                                measures=[{"measure": "order_value", "how": "sum"}])
