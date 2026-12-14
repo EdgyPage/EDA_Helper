@@ -41,3 +41,6 @@ From [T09](../../testing/issues/09-hooks-agents-md-and-the-build-workflow.md) an
 - From [15](15-ci-run-history.md): AGENTS.md names the download step and
   `run_tests.py history`, beside the Claude usage section's "at the end of each build wave and
   before each push".
+- From [16](16-nightly-from-main-full-walks-off-the-push.md): AGENTS.md's opening "main holds"
+  list names `.github/workflows/nightly.yml`, which the export now ships so GitHub's schedule
+  starts it; and the Checks section says a push runs `standard` and the nightly the full walks.
