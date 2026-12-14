@@ -519,14 +519,17 @@ choose `practice/run-explore-order-value-1/run.json`. Then fill in its panels:
   `order_value` in "Target", and in "Predictors offered" the seven Predictors below, one per
   line. Click "Add a Target" again; write `late`, whether the order arrived late (`yes` or
   `no`), in "Target", and in "Predictors offered" its five Predictors in the block below.
-  `distance_km`, `travel_minutes` and `fuel_cost` say nearly the same thing, as step 19
-  shows, so `late` is offered one of them, `distance_km_log`, the log prepare made at its
-  step 6.
+  `late` is offered one distance column, `distance_km_log`, the log of `distance_km` made by
+  prepare's step 6, and none of `distance_km`, `travel_minutes` or `fuel_cost`, which say
+  nearly the same thing: so the run shows one Target whose overlapping Predictors it prunes,
+  and one with nothing to prune.
   Click "Add a hypothesis"; write `order_value` in "Target", `priority` in "Predictors it
   names", and the claim below in "Claim". Leave "Direction" at `two-sided`, which tests for a
   difference either way. `priority` has three levels, so its claim is tested with Welch's
-  ANOVA, which asks whether any level's mean differs and has no one-way form; the Report says
-  which way it goes, by the largest gap between two levels' means, here High less Low.
+  ANOVA, which tests whether the levels' mean order values differ at all and has no one-way
+  form. The Report shows the direction by the largest gap between two levels' means: on this
+  run High's mean is above Low's by about 104 (95% interval about 96 to 113). That gap is one
+  pair, not the order of all three levels: where Medium sits is not tested by it.
 - "Inputs": in "Clean datasets", write `clean-orders-1`.
 - "Columns": in "Grouping columns", write `site`.
 
@@ -666,11 +669,12 @@ answered by the notebook's step 4 cell:
   nothing is pruned for it. The step 4 cell
   accepts the Proposal.
 - `Step 7 of 9: Fit the models`. It fits the models it always runs, among them the
-  straight-line model: OLS for `order_value`, and Logit for `late`, which models the chance
-  that an order is late. Then it checks for reasons to fit more models. OLS's misses grow
+  straight-line model: OLS for `order_value`, and Logit for `late`, a straight line on the
+  log-odds that an order is late. Then it checks for reasons to fit more models. OLS's misses grow
   with order value, so it proposes `model:order_value:gamma_regression` and
   `model:order_value:log_ols`. A few large misses pull OLS, so it proposes
-  `model:order_value:robust_regression`. The Predictor list has at least 20 terms, so it proposes
+  `model:order_value:robust_regression`. The Predictor list has at least 20 terms (a number
+  Predictor is one term, a category one for each level after the first), so it proposes
   `model:order_value:elastic_net`. On Validation, gradient boosting's interval for skill against
   the baseline lies above OLS's. The run proposes `model:order_value:random_forest` to check
   whether another tree model also improves on OLS. For `late`, gradient boosting's interval
@@ -727,8 +731,9 @@ whether a Lead's extra miss persists into later data is tested only with three y
 Several of `order_value`'s Leads name the site `harbour`, where the example hides
 something no column holds. The Data packet holds `order_value`'s Leads in
 `packet/table/leads-order_value.csv`, each with its 90th-percentile miss there and overall.
-`late` has no Lead here: its "Leads" part says `No Lead for late`, since no Segment is missed
-by more than overall by every model, and `packet/table/leads-late.csv` holds only its header.
+`late` has no Lead here: its "Leads" part says `No Lead for late`, since there is no Segment
+where every model misses by more than it does overall, and `packet/table/leads-late.csv` holds
+only its header.
 
 Done when you have read each part; go to step 21.
 
@@ -749,11 +754,16 @@ scored beside OLS or Logit. The Workflow's step 7 waits for these Decisions, so 
 was chosen before the Confirmation part was opened: it was opened once for each Target, and
 no choice was made after seeing its scores.
 
-In `late`'s "Models" part, the check for `random_forest` reads `not proposed`: step 7 ran it
-again with the Predictors you accepted, and it no longer found the reason. The Proposal
-`model:late:random_forest` stays beside it with its evidence from step 19's second stop, and
-the line `A later pass of its step no longer found this reason`; its Decision, and the model
-it added, stand.
+In `late`'s "Models" part, the check for `random_forest` reads `not proposed`. At step 19's
+second stop, gradient boosting's skill against the baseline lay above Logit's, interval
+apart. When step 7 ran again with the new Predictors you accepted, Logit's skill rose, and
+the two intervals overlap, so that check no longer proposes the random forest: the check's
+line, and `packet/table/model-checks-late.csv`, give the later numbers. The Proposal
+`model:late:random_forest` stays beside the check, with its evidence from step 19's second
+stop and the line `The step that made this Proposal ran again`. Your Decision to accept it
+stands, so the random forest stays fitted and scored. To take it back, run
+`run.decide("model:late:random_forest", "reject", reason="...")` with your reason, then the
+notebook's step 3 cell, which runs step 7 again without it.
 
 Done when you have read each model's evidence and scores; go to step 22.
 

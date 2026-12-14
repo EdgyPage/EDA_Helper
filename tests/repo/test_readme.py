@@ -86,8 +86,8 @@ SHIPPED_FOLDERS = ("eda_helper/", "copilot/")
 MODELS_ACCEPTED = ["model:order_value:gamma_regression", "model:order_value:log_ols",
                    "model:order_value:robust_regression", "model:order_value:elastic_net",
                    "model:order_value:random_forest", "model:late:random_forest"]
-# How the Report marks a Proposal a later pass no longer made, as the README's step 21 says.
-NO_LONGER_FOUND = "A later pass of its step no longer found this reason"
+# How the Report marks a Proposal its step no longer made, as the README's step 21 quotes it.
+NO_LONGER_FOUND = "The step that made this Proposal ran again"
 # What late's "Leads" part says, which the README's step 20 quotes.
 NO_LATE_LEAD = "No Lead for late"
 # File names the brief sections give as examples, which the walk doesn't make.
