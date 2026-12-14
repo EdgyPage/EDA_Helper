@@ -66,6 +66,42 @@ def test_the_repo_s_files_that_read_the_full_example_s_walk_go_to_one_shard() ->
     assert len({plan.shard[name] for name in full_readers}) == 1
 
 
+def test_each_workflow_s_walk_is_built_on_the_walks_its_build_builds_first() -> None:
+    built_on = run_tests.built_on()
+    for name, walk in test_registry.WALKS.items():
+        if walk.size == "full" and name != "example-prepare":
+            assert built_on[name] == {"example-prepare"}, name
+    assert built_on["example-prepare"] == frozenset()
+    assert built_on["explored-small-example"] == {"prepared-small-example"}
+    assert built_on["narrowed-example"] == {"explored-small-example", "prepared-small-example"}
+
+
+def test_a_walk_a_workflow_s_walk_is_built_on_is_not_its_reader_s_own_but_a_variant_s_is(
+        ) -> None:
+    assert run_tests.own_walks(frozenset({"example-prepare", "example-explore"})) == {
+        "example-explore"}
+    assert run_tests.own_walks(frozenset({"example-prepare"})) == {"example-prepare"}
+    # A variant's readers read the walk it changes for itself too: built once, on one shard.
+    assert run_tests.own_walks(frozenset({
+        "narrowed-example", "explored-small-example", "prepared-small-example"})) == {
+        "narrowed-example", "explored-small-example"}
+
+
+def test_two_files_reading_workflow_walks_built_on_one_prepare_walk_go_to_two_groups() -> None:
+    walks = {"explore.py": frozenset({"example-prepare", "example-explore"}),
+             "effects.py": frozenset({"example-prepare", "example-effects"}),
+             "prepare.py": frozenset({"example-prepare"})}
+    # Each wait is cold, as on a CI job: prepare's 100 seconds, then the file's own walk.
+    times = Measured(own=dict.fromkeys(walks, 10.0),
+                     walk={"explore.py": 600.0, "effects.py": 400.0, "prepare.py": 100.0})
+    groups = run_tests.timed_groups(times, walks)
+    assert [held.files for held in groups] == [["effects.py"], ["explore.py"], ["prepare.py"]]
+    # Each group pays for prepare's walk, which it builds before its own.
+    assert [held.walk for held in groups] == [400.0, 600.0, 100.0]
+    plan = run_tests.plan_of(groups, 3)
+    assert len({plan.shard[name] for name in walks}) == 3
+
+
 # --- the shards -----------------------------------------------------------------------------
 
 
@@ -230,6 +266,40 @@ def test_the_repo_s_push_shards_at_dev_yml_s_count_each_fit_in_15_minutes(
         monkeypatch: pytest.MonkeyPatch) -> None:
     plan = run_tests.repo_plan(push_files(monkeypatch), run_tests.shard_count())
     assert run_tests.slow_plan_message(plan) == ""
+
+
+def nightly_files(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The test files the nightly's walks job runs: the nightly's plan."""
+    return files_of(ran_with(monkeypatch, ["nightly"]))
+
+
+def test_the_nightly_s_walks_shard_at_nightly_yml_s_count_each_fit_in_60_minutes(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = run_tests.repo_plan(nightly_files(monkeypatch), run_tests.shard_count(NIGHTLY))
+    assert run_tests.slow_plan_message(plan, run_tests.MOST_NIGHTLY_JOB_MINUTES, NIGHTLY) == ""
+
+
+def test_the_nightly_puts_each_full_walk_s_group_on_a_shard_of_its_own(
+        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    files = nightly_files(monkeypatch)
+    walks = run_tests.walks_read(files)
+    plan = run_tests.repo_plan(files, run_tests.shard_count(NIGHTLY))
+    full = [name for name, walk in test_registry.WALKS.items() if walk.size == "full"]
+    shards = {walk: {plan.shard[name] for name in files
+                     if walk in run_tests.own_walks(walks[name])} for walk in full}
+    assert all(len(held) == 1 for held in shards.values()), shards
+    assert len(set().union(*shards.values())) == len(full), shards
+    # `plan nightly` prints the nightly's plan at nightly.yml's count.
+    assert run_tests.main(["plan", "nightly"]) == 0
+    printed = re.findall(r"^shard (\d+): about [\d.]+ min on CI", capsys.readouterr().out,
+                         re.MULTILINE)
+    assert printed == [str(shard) for shard in range(1, run_tests.shard_count(NIGHTLY) + 1)]
+
+
+def test_the_nightly_guard_says_to_raise_nightly_yml_s_count() -> None:
+    plan = run_tests.plan_of([group(f"{at}.py", 2400.0) for at in range(8)], 1)
+    message = run_tests.slow_plan_message(plan, run_tests.MOST_NIGHTLY_JOB_MINUTES, NIGHTLY)
+    assert "more than 60" in message and ".github/workflows/nightly.yml" in message
 
 
 def test_the_push_s_plan_holds_no_full_size_walk(monkeypatch: pytest.MonkeyPatch,

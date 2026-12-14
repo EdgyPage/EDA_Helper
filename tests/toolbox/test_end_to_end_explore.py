@@ -11,10 +11,10 @@ import pytest
 
 from eda_helper import run_file, run_plan
 from eda_helper.study import Study
-from end_to_end import (comparable_text_of, Ran, small_example_study, tutorial_unwritten,
-                        walk_folder)
+from end_to_end import comparable_text_of, Ran, tutorial_unwritten, walk_folder
 from explore_walks import (decide_the_dates, edit_run_file, explored_study, fewer_resamples,
-                           go_to_the_end, new_run, opened_run, run_folder_in)
+                           go_to_the_end, new_run, opened_run, opened_study,
+                           prepared_small_example, run_folder_in)
 from test_steps_explore_search import StoppedSearch, stage_fits_counted
 # The tests every end-to-end file runs on its RUNS (`end_to_end.pytest_generate_tests`).
 from end_to_end import (  # noqa: F401 (collected here)
@@ -34,7 +34,11 @@ def explored(tmp_path_factory: pytest.TempPathFactory) -> Ran:
 
 @pytest.fixture(scope="module")
 def small_study(tmp_path_factory: pytest.TempPathFactory) -> Study:
-    return small_example_study(tmp_path_factory)
+    """The small example prepared (`prepared_small_example`), prepare's small walk, which
+    explore's small walk is built on too: no other Workflow's walk, so this file shards apart
+    from theirs."""
+    return opened_study(prepared_small_example(tmp_path_factory,
+                                               walk_folder(tmp_path_factory, "small")))
 
 
 def test_explore_is_the_run_the_readme_tutorial_walks(explored: Ran) -> None:

@@ -5,7 +5,7 @@ Decision on each Period column proposed, and `go` to the end.
 The tests make a small synthetic dated Clean dataset with Periods the test plants, written
 as prepare exports one. periods' Report is ticket 46's, so each run here writes a stub Report in
 its place. prepare and then periods on the example Study (`eh.example_study`), with each step's
-memory, is `test_end_to_end.py`'s.
+memory, is `test_end_to_end_periods.py`'s.
 """
 
 from __future__ import annotations

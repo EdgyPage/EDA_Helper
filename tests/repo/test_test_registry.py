@@ -10,7 +10,6 @@ from __future__ import annotations
 import ast
 import re
 import sys
-from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -57,9 +56,6 @@ BUILT_IN_EXPLORE_WALKS = (set(TODAY_S_WALKS) - {"compared-small-example"}
 # the prepare walk it builds on, so each full walk's readers shard apart.
 END_TO_END_FILES = {workflow: f"tests/toolbox/test_end_to_end_{workflow}.py"
                     for workflow in WORKFLOWS}
-# The tests test_end_to_end.py collected with --full before the split: the split moves tests,
-# it doesn't drop or add one.
-END_TO_END_TESTS_BEFORE_THE_SPLIT = 61
 
 
 def end_to_end_file_of(test: str) -> str:
@@ -166,29 +162,6 @@ def test_the_end_to_end_files_together_read_the_seven_full_walks() -> None:
     files = list(END_TO_END_FILES.values())
     read = set().union(*run_tests.walks_read(files).values())
     assert set(FULL_WALKS.values()) <= read
-
-
-def test_the_end_to_end_files_collect_the_tests_the_one_file_did() -> None:
-    files = list(END_TO_END_FILES.values())
-    collected = CollectedItems()
-    exit_code = pytest.main(
-        ["--collect-only", "-q", "--full", "-n", "0", "-p", "no:cacheprovider",
-         "--rootdir", str(ROOT), *(str(ROOT / name) for name in files)],
-        plugins=[collected])
-    counts = Counter(item.nodeid.split("::")[0] for item in collected.items)
-    assert exit_code == pytest.ExitCode.OK, exit_code
-    assert set(counts) == set(files), counts
-    assert sum(counts.values()) == END_TO_END_TESTS_BEFORE_THE_SPLIT
-
-
-class CollectedItems:
-    """A plugin that keeps the tests a pytest run in this same Python collects."""
-
-    def __init__(self) -> None:
-        self.items: list[pytest.Item] = []
-
-    def pytest_collection_finish(self, session: pytest.Session) -> None:
-        self.items = list(session.items)
 
 
 @pytest.mark.parametrize("workflow", WORKFLOWS)

@@ -6,20 +6,19 @@ once for the code that makes it and kept on disk between test sessions (`walked_
 the Toolbox and the test modules that make it, which tools/test_registry.py reads), and copied
 into each fixture that reads it.
 
-The full walks are the seven Workflows run on the example Study as test_end_to_end.py runs
-them, one walk each (`example-<workflow>`). prepare's orders (`prepared_example`) and then
+The full walks are the seven Workflows run on the example Study as test_end_to_end_<workflow>.py
+runs each, one walk each (`example-<workflow>`). prepare's orders (`prepared_example`) and then
 explore on its Clean dataset (`explored_study`) are the README's tutorial
 (`docs/main-readme.md`) followed block by block in a work folder, as a person follows it
-(`follow_tutorial`), so the tutorial is the run the tests read: an edit to it walks them
-again. Describe, periods, effects
-(with the staffing prepared and a Causal graph drawn), experiment and forecast are each an
-ORDERS_RUNS run on the prepared Study (`walked_study`), stopped after its last Checkpoint,
-before its first Report, and resumed (`go_after_report_interruption`). A full walk's tree is
-the tutorial's work folder, its Study at PRACTICE.
+(`follow_tutorial`), so the tutorial is the run the tests read: an edit to it walks them again.
+Describe, periods, effects (with the staffing prepared and a Causal graph drawn), experiment and
+forecast are each an ORDERS_RUNS run on the prepared Study (`walked_study`), stopped after its
+last Checkpoint, before its first Report, and resumed (`go_after_report_interruption`). A full
+walk's tree is the tutorial's work folder, its Study at PRACTICE.
 
 The other walks: the small explore walk (`walked_example`, at a tenth of the orders fitting
 SMALL_SUITE, on `prepared_small_example`), and the small effects walk on the same prepared
-Study (`estimated_small_example`), for the resume and edit runs of test_end_to_end.py; the
+Study (`estimated_small_example`), for the resume and edit runs (`end_to_end.py`); the
 variants of the small explore walk, each rerun from its models step (`small_walk_rerun`): the
 run narrowed by suite.only (`narrowed_written`) and the run at the confidence level 0.99
 (`written_at_99`), and its models step run again with more of the example's values missing
@@ -320,7 +319,7 @@ class Explored:
     """The example Study's explore run, run to its end: the Study's and run's folders, what
     each `go` printed, what the packet held at each stop, every step's result, and the models
     each call scoring the Confirmation part was given, by Target. The full walk, run as
-    test_end_to_end.py runs it, keeps no record of its stops: its `printed`,
+    test_end_to_end_explore.py runs it, keeps no record of its stops: its `printed`,
     `packet_at_stops` and `confirmed` are empty, and only the small walk's tests read them."""
 
     study_folder: Path
@@ -450,7 +449,7 @@ def explored_to_the_end(folder: Path, *, only: list[str] | None = None,
                     confirmed=confirmed)
 
 
-# --- The full walks: each Workflow on the example Study, as test_end_to_end.py runs it ------
+# --- The full walks: each Workflow on the example Study, as its end-to-end file runs it ----
 
 
 # The Study's folder in the folder an explore fixture copies a walk into: a full walk's tree

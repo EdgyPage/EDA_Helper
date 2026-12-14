@@ -30,10 +30,11 @@ last Checkpoint, before its first Report, and resumed. Each Report passes every 
 and lists each step's run time and memory peak. Each finished run rebuilds the same Report
 from its checkpoints: these tests are defined here, and each file runs them on the runs it
 names in its `RUNS` (`pytest_generate_tests`). The resume and edit runs are on the small
-example (`explore_walks.estimated_small_example`: a tenth of the orders, the staffing prepared
-and effects run): in effects' file a second effects run resumes inside a step and a third
-takes a Dashboard edit; in explore's, of two narrow explore runs, one stops in the middle of
-its guided search and resumes to the other's Report.
+example, a tenth of the orders: in effects' file, on its effects walk
+(`explore_walks.estimated_small_example`: the staffing prepared and effects run), a second
+effects run resumes inside a step and a third takes a Dashboard edit; in explore's, on its
+prepare walk (`explore_walks.prepared_small_example`), of two narrow explore runs, one stops
+in the middle of its guided search and resumes to the other's Report.
 
 The example Study's Periods are never kept by the timeline's test (its blocks of neighbouring
 weeks are long), so periods proposes no Period column and writes no Derived set on it.
@@ -112,8 +113,8 @@ def walked_run(factory: pytest.TempPathFactory, walk: str) -> Ran:
 
 
 def small_example_study(factory: pytest.TempPathFactory) -> Study:
-    """effects' Study on the small example (`estimated_small_example`), for the resume and edit
-    runs."""
+    """effects' Study on the small example (`estimated_small_example`), for effects' resume
+    and edit runs."""
     return opened_study(estimated_small_example(factory, walk_folder(factory, "small")))
 
 

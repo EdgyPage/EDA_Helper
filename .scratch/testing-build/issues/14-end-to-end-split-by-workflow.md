@@ -32,6 +32,28 @@ Every test keeps its assertion; the split moves tests, it doesn't change them.
 - The collected count is unchanged.
 - The `code-review` skill has run with this ticket as its spec.
 
+## Answer
+
+The nightly walks job's plan (`tools/run_tests.py plan nightly`), on `tests/file_seconds.json`'s
+times with the seven files measured locally (`--full --durations=0 -n 6`, a fresh walk cache):
+
+- Before (one group: every full walk's readers joined through prepare's walk): at nightly.yml's
+  one job, about 39.1 min (96.9 worker-min); at 8 shards the same group still fills shard 1,
+  about 39.1 min (85.9 worker-min, 16 files), the other shards near empty.
+- After (each full walk its own group), at nightly.yml's 8 shards: the slowest shard, explore's
+  group (the README's walk, the explore end-to-end file and the four full explore tests), about
+  39.1 min (74.5 worker-min, 6 files); then the memory budget file's non-memory tests 12.5,
+  periods 5.1, effects 3.5, forecast 3.2, prepare's group (with the describe and forecast step
+  and Report tests) 2.6, experiment 2.6, describe with the scaling file 2.4.
+- The slowest shard's estimate doesn't fall: it is one file on one worker,
+  `test_end_to_end_explore.py`, 2,255 s, most of it the full explore walk built inside its first
+  test's call (the shared tests fetch their run's fixture there, so `measure` counts the walk in
+  the file's own seconds) while six other full walks were built beside it on this computer. CI
+  measured explore's walk at 545.6 s, so a nightly log's `measure` should bring it down.
+- The push's plan (`plan`) is unchanged, byte for byte: 12.0, 9.7, 9.4 and 9.4 min.
+- The collected count: 61 tests before the split and after (the tests phase's pinned-count test,
+  since removed, held it).
+
 ## Comments
 
 - Maintainer, 2026-12-14: after 16 moved the full walks off the push, the user kept this ticket
@@ -47,3 +69,27 @@ Every test keeps its assertion; the split moves tests, it doesn't change them.
   - Standards 3 (the `test_end_to_end_{workflow}.py` pattern is spelled in three places; the pinned 61): declined. The test's own spelling is its expectation, and deriving it from `conftest`/`test_registry` would make the check circular. `conftest` and `tools/test_registry.py` each spelled the one file's name before the split, and conftest imports no tools. The 61 is the ticket's "collected count is unchanged", written by the tests phase. Retiring it after the merge is the maintainer's call.
   - Spec (c) (assertions moved): confirmed that none was dropped. Diffing the old file's `assert` lines with the new files' gives only the two moves the implement phase disclosed: "Clean datasets: clean-orders-1." moved into explore's and periods' tests, and the tutorial's two sections became two asserts.
   - Spec (a) (separate shards, the Answer, `tests/file_seconds.json`, stale docstrings): left undone, all outside Files or needing `--full`. `tools/run_tests.py` must stop counting prepare's walk as a link between groups, and `run_tests.py plan` must give the nightly's shards. The seven new files' times need a `--full --durations=0` run for `tools/run_tests.py measure`. The docstrings naming `test_end_to_end.py` are in `tests/toolbox/explore_walks.py`, `test_report_periods.py` and `test_steps_periods.py`. The Answer's before/after figures wait on the first two.
+- Fix phase 2, 2026-12-14 (maintainer reopened: the seven files still formed one shard group).
+  `tools/run_tests.py` (outside Files, the maintainer's call): the walk traversal records what
+  each walk's build builds first (`built_on`); `own_walks` drops the walks a Workflow's own walk
+  (kind `walk`) read is built on, and `groups_of` joins files only by own walks, so prepare's
+  full walk joins no groups and each Workflow's full walk is a group of its own, prepare's built
+  on each shard that holds one. A variant or planted Study keeps the walk it is built on: applying
+  the rule to every walk split the push's small explore group across three shards, each building
+  the small explore walk again, so it stays to Workflows' walks and the push's plan is unchanged.
+  `plan nightly [shards]` prints the nightly walks job's plan at nightly.yml's count, held by
+  `slow_plan_message` to `MOST_NIGHTLY_JOB_MINUTES`, its 60-minute timeout (explore's file alone
+  passes half of it). `.github/workflows/nightly.yml` (16's file, continued here): the walks job
+  shards 8 ways (`--shard ${{ matrix.shard }}/8`), the least count giving each full walk group a
+  shard of its own; the export ships it to main, so main's copy changes at the next export.
+  `test_end_to_end_explore.py`'s mid-search run now reads the small example prepared
+  (`prepared_small_example`), not effects' small walk, which joined explore's and effects' groups;
+  its assertions are unchanged. `tests/file_seconds.json` measured from the seven files' run (61
+  passed in 37:50), dropping `test_end_to_end.py` and the long-gone
+  `test_report_explore_searched.py`. Docstrings naming `test_end_to_end.py` fixed in
+  `tests/toolbox/explore_walks.py`, `test_report_periods.py` and `test_steps_periods.py` (outside
+  Files). `test_the_end_to_end_files_collect_the_tests_the_one_file_did` removed (maintainer's
+  decision; the Answer records 61). New tests in `tests/repo/test_run_tests.py`: the built-on
+  relation, own walks, two Workflow walks' readers on prepare's walk in two groups each charged
+  its cold wait, the nightly plan giving each full walk group its own shard and fitting its 60
+  minutes, and the nightly guard's message.

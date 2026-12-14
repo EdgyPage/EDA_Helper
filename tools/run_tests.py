@@ -1,12 +1,13 @@
 """The tests, run at three levels, and CI's shards: one script, with an entry for each use.
 
-    .venv/Scripts/python tools/run_tests.py near [base]       # the tests near a change
-    .venv/Scripts/python tools/run_tests.py standard          # all but the full-size walks
-    .venv/Scripts/python tools/run_tests.py full              # every test
-    .venv/Scripts/python tools/run_tests.py nightly           # what `standard` leaves out
-    .venv/Scripts/python tools/run_tests.py plan [shards]     # each push shard's files
-    .venv/Scripts/python tools/run_tests.py measure <log>...  # rewrite the files' seconds
-    .venv/Scripts/python tools/run_tests.py history <folder>  # rewrite ci-history/
+    .venv/Scripts/python tools/run_tests.py near [base]            # the tests near a change
+    .venv/Scripts/python tools/run_tests.py standard               # all but the full-size walks
+    .venv/Scripts/python tools/run_tests.py full                   # every test
+    .venv/Scripts/python tools/run_tests.py nightly                # what `standard` leaves out
+    .venv/Scripts/python tools/run_tests.py plan [shards]          # each push shard's files
+    .venv/Scripts/python tools/run_tests.py plan nightly [shards]  # each nightly shard's files
+    .venv/Scripts/python tools/run_tests.py measure <log>...       # rewrite the files' seconds
+    .venv/Scripts/python tools/run_tests.py history <folder>       # rewrite ci-history/
 
 The levels (`tools/test_registry.py`'s `LEVELS`) each hold the one before it:
 
@@ -29,8 +30,9 @@ them) but the memory test, on the same four configurations, and the memory test 
 own. Together they run every test `full` runs. Each entry passes the arguments after it, as
 `--shard I/K` and `--durations=0`, on to pytest.
 
-CI's shards: each test file goes whole to one of `.github/workflows/dev.yml`'s jobs, balanced by
-CI's own times, and the files that read the same walk go to one shard together. The one
+CI's shards: each test file goes whole to one of `.github/workflows/dev.yml`'s jobs (or the
+nightly walks job's, `nightly.yml`), balanced by CI's own times, and the files that read the
+same own walk go to one shard together. The one
 exception is a test marked `per_model` (one case for each Model library row, on a small shared
 fixture): each of its cases is a group of its own, dealt by its test id, so a row added to the
 library spreads one case's time over the shards instead of lengthening one file.
@@ -41,8 +43,14 @@ test registry's `WALKS`. Every CI job starts cold, so a shard holding any file t
 pays for the whole walk, and for every walk it is built on. `walks_read` finds the registered
 walks each test file reads: it follows the calls from the test file through the helpers it
 imports to each `copied_build`, the build's name evaluated with the constants the call sites
-pass (so a reader of the small example is not counted a reader of the full one). Files that
-share a walk are one group: the group goes to one shard, so each walk is built once per job.
+pass (so a reader of the small example is not counted a reader of the full one), and the
+walks each walk's build builds first, the walks it is built on (`built_on`). Files that share
+an own walk (`own_walks`) are one group: the group goes to one shard, so each walk is built
+once per job. A walk a Workflow's walk is built on, as each Workflow's full walk is built on
+prepare's, is no file's own walk where that Workflow's walk is read: it joins no groups, so
+each Workflow's full walk is a group of its own, and prepare's walk is built on each shard
+that holds one. A variant or planted Study keeps the walk it is built on, as its readers read
+that walk too.
 
 A group's time is its walks once plus each file's own tests. CI's logs give them: the jobs run
 `pytest --durations=0`, which lists every test's set-up, call and tear-down. In one log, the
@@ -63,8 +71,10 @@ quickest file left behind it. The shards are found the same way every time: the 
 slowest first (by their first file's name where two take as long), each to the shard whose
 estimate is least with it (the lowest number where two tie). A file no log measured counts as
 the median measured file, and a case no log measured the median measured case of those
-dealt. `slow_plan_message` fails a plan whose slowest job passes
-MOST_JOB_MINUTES, and a repo test holds dev.yml's count to it.
+dealt. `slow_plan_message` fails a plan whose slowest job passes its workflow's most
+minutes, MOST_JOB_MINUTES for a push's and MOST_NIGHTLY_JOB_MINUTES for the nightly walks
+job's, and a repo test holds each workflow's count to it. `plan` prints a push's shards, and
+`plan nightly` the nightly walks job's, each at its workflow's count where none is given.
 
 A log is a CI job's log (`gh run view <id> --log`, downloaded first: no tool here reaches the
 network) or a local `pytest --durations=0` run's output. `tests/conftest.py`'s `--shard I/K`
@@ -107,6 +117,7 @@ TOOLS = ROOT / "tools"
 TOOLBOX = ROOT / toolbox_registry.FOLDER
 SECONDS_FILE = TESTS / "file_seconds.json"
 WORKFLOW = ROOT / ".github" / "workflows" / "dev.yml"
+NIGHTLY_WORKFLOW = ROOT / ".github" / "workflows" / "nightly.yml"
 
 # The pytest-xdist workers a CI job runs (its 4 CPUs; tests/conftest.py's MOST_WORKERS caps it).
 WORKERS = 4
@@ -114,13 +125,17 @@ WORKERS = 4
 JOB_START_MINUTES = 1.5
 # The most minutes a CI job's estimate may take before the shard count is raised.
 MOST_JOB_MINUTES = 15
+# The same for the nightly walks job: its timeout, 60. Its slowest file, explore's end-to-end
+# file building the full explore walk on one worker, holds its job longer than half that alone,
+# which no shard count shortens.
+MOST_NIGHTLY_JOB_MINUTES = 60
 # The function every walk is built by, in the module that defines it.
 BUILDER = ("walked_runs", "copied_build")
 # A line `pytest --durations=0` writes: "12.34s setup    tests/x/test_y.py::test_z[...]".
 DURATION = re.compile(r"(\d+(?:\.\d+)?)s (setup|call|teardown)\s+(tests/\S+?\.py)::(\S+)")
 # The mark naming the tests whose cases are dealt to the shards by test id (tests/conftest.py).
 PER_MODEL = "per_model"
-# dev.yml's pytest option giving each job its shard of the count.
+# A workflow's pytest option giving each job its shard of the count.
 SHARD_OPTION = re.compile(r"--shard \$\{\{ matrix\.shard \}\}/(\d+)")
 # The repo checks `near` always runs: quick, reading no walk, and holding rules any change can
 # break (no local path, no network, the standard, the registries, one way to do each thing).
@@ -182,10 +197,13 @@ def is_case(unit: str) -> bool:
     return "::" in unit
 
 
-def shard_count() -> int:
-    """The shards dev.yml splits each configuration's tests across."""
-    (count,) = SHARD_OPTION.findall(WORKFLOW.read_text(encoding="utf-8"))
-    return int(count)
+def shard_count(workflow: Path = WORKFLOW) -> int:
+    """The shards `workflow`, dev.yml where none is given, splits each configuration's tests
+    across: 1 where it runs them in one job."""
+    counts = SHARD_OPTION.findall(workflow.read_text(encoding="utf-8"))
+    if len(counts) > 1:
+        raise ValueError(f"{workflow.name} gives more than one shard count: {counts}.")
+    return int(counts[0]) if counts else 1
 
 
 # --- the walks each test file reads ---------------------------------------------------------
@@ -255,11 +273,19 @@ def _function_def(path: Path, name: str) -> tuple[Path, ast.FunctionDef] | None:
 # The calls `_built_by` is reading, each a function's module, name and its parameters bound
 # to the constants the call gives them, so a function calling itself is read once.
 _calling: set[tuple[Path, str, tuple[tuple[str, frozenset[object]], ...]]] = set()
+# What code builds: each registered walk it builds, with the walks that walk's build builds
+# first, the walks it is built on.
+Built = frozenset[tuple[str, frozenset[str]]]
+
+
+def _names(built: Built) -> frozenset[str]:
+    """The walks `built` names, those built on others among them."""
+    return frozenset(walk for walk, _under in built)
 
 
 @cache
 def _built_by(path: Path, name: str,
-              bound: tuple[tuple[str, frozenset[object]], ...]) -> frozenset[str]:
+              bound: tuple[tuple[str, frozenset[object]], ...]) -> Built:
     """The walks a call of function `name` of the module at `path` builds, its parameters
     bound to the constants `bound` gives each, through every call it makes."""
     found = _function_def(path, name)
@@ -268,7 +294,7 @@ def _built_by(path: Path, name: str,
     where, function = found
     _calling.add((path, name, bound))
     try:
-        assigned: dict[str, ast.expr] = {}
+        assigned: dict[str, ast.AST] = {}
         return frozenset().union(*(_built_in(statement, where, dict(bound), assigned)
                                    for statement in function.body))
     finally:
@@ -276,9 +302,10 @@ def _built_by(path: Path, name: str,
 
 
 def _built_in(node: ast.AST, path: Path, bound: dict[str, frozenset[object]],
-              assigned: dict[str, ast.expr]) -> frozenset[str]:
+              assigned: dict[str, ast.AST]) -> Built:
     """The walks `node`, in the module at `path`, builds: a branch on a constant read only where
-    it runs, a name assigned before read as what it was given."""
+    it runs, a name assigned before read as what it was given, a function defined before
+    called as its body."""
     if isinstance(node, (ast.If, ast.IfExp)):
         test = _value(node.test, bound, assigned)
         if isinstance(node, ast.If):
@@ -289,10 +316,12 @@ def _built_in(node: ast.AST, path: Path, bound: dict[str, frozenset[object]],
         branches = taken.get(test, body + orelse)
         return frozenset().union(*(_built_in(child, path, bound, assigned)
                                    for child in [node.test, *branches]))
-    found: frozenset[str] = frozenset()
+    found: Built = frozenset()
     if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(
             node.targets[0], ast.Name):
         assigned[node.targets[0].id] = node.value
+    if isinstance(node, ast.FunctionDef):
+        assigned[node.name] = node
     if isinstance(node, ast.Call):
         found = _built_by_call(node, path, bound, assigned)
     return found.union(*(_built_in(child, path, bound, assigned)
@@ -300,9 +329,10 @@ def _built_in(node: ast.AST, path: Path, bound: dict[str, frozenset[object]],
 
 
 def _built_by_call(node: ast.Call, path: Path, bound: dict[str, frozenset[object]],
-                   assigned: dict[str, ast.expr]) -> frozenset[str]:
-    """The walks call `node` builds: BUILDER's the name it is given, another function's those
-    its body builds with the constants the call gives it."""
+                   assigned: dict[str, ast.AST]) -> Built:
+    """The walks call `node` builds: BUILDER's the name it is given, built on those its build
+    builds first; another function's those its body builds with the constants the call gives
+    it."""
     callee = _callee_of(node.func, path)
     if callee is None:
         return frozenset()
@@ -312,7 +342,8 @@ def _built_by_call(node: ast.Call, path: Path, bound: dict[str, frozenset[object
         return frozenset()
     where, definition = function
     if (where.stem, definition.name) == BUILDER:
-        return _walks_named(node, bound, assigned)
+        under = _names(_built_first(node, path, bound, assigned))
+        return frozenset((walk, under) for walk in _walks_named(node, bound, assigned))
     given = _bound_to(definition, node, bound, assigned)
     key = tuple(sorted(given.items(), key=lambda item: item[0]))
     if (callee_path, name, key) in _calling:
@@ -320,8 +351,29 @@ def _built_by_call(node: ast.Call, path: Path, bound: dict[str, frozenset[object
     return _built_by(callee_path, name, key)
 
 
+def _built_first(node: ast.Call, path: Path, bound: dict[str, frozenset[object]],
+                 assigned: dict[str, ast.AST]) -> Built:
+    """The walks the build BUILDER's call `node` is given (its third argument) builds before
+    its own: a lambda's body, a function the caller defined before, or a test module's
+    function; none where it can't be read."""
+    if len(node.args) < 3:
+        return frozenset()
+    build = node.args[2]
+    if isinstance(build, ast.Lambda):
+        return _built_in(build.body, path, bound, dict(assigned))
+    local = assigned.get(build.id) if isinstance(build, ast.Name) else None
+    if isinstance(local, ast.FunctionDef):
+        inner = dict(assigned)
+        return frozenset().union(*(_built_in(statement, path, bound, inner)
+                                   for statement in local.body))
+    callee = _callee_of(build, path)
+    if callee is None or (*callee, ()) in _calling:
+        return frozenset()
+    return _built_by(*callee, ())
+
+
 def _walks_named(node: ast.Call, bound: dict[str, frozenset[object]],
-                 assigned: dict[str, ast.expr]) -> frozenset[str]:
+                 assigned: dict[str, ast.AST]) -> frozenset[str]:
     """The registered walks BUILDER's call `node` may build: those its second argument names."""
     if len(node.args) < 2:
         return frozenset()
@@ -343,7 +395,7 @@ def _callee_of(func: ast.expr, path: Path) -> tuple[Path, str] | None:
 
 
 def _bound_to(function: ast.FunctionDef, node: ast.Call, bound: dict[str, frozenset[object]],
-              assigned: dict[str, ast.expr]) -> dict[str, frozenset[object]]:
+              assigned: dict[str, ast.AST]) -> dict[str, frozenset[object]]:
     """The constants call `node` gives `function`'s parameters, a default where it gives none:
     those it can read."""
     arguments = function.args
@@ -363,14 +415,14 @@ def _bound_to(function: ast.FunctionDef, node: ast.Call, bound: dict[str, frozen
 
 
 def _value(node: ast.expr, bound: dict[str, frozenset[object]],
-           assigned: dict[str, ast.expr]) -> frozenset[object] | None:
+           assigned: dict[str, ast.AST]) -> frozenset[object] | None:
     """The constants `node` may be: a constant, a bound parameter, a name assigned one, or
     either branch of a conditional; None where it can't be read."""
     if isinstance(node, ast.Constant):
         return frozenset([node.value])
     if isinstance(node, ast.Name) and node.id in bound:
         return bound[node.id]
-    if isinstance(node, ast.Name) and node.id in assigned:
+    if isinstance(node, ast.Name) and isinstance(assigned.get(node.id), ast.expr):
         return _value(assigned[node.id], bound, {})
     if isinstance(node, ast.IfExp):
         test = _value(node.test, bound, assigned)
@@ -401,17 +453,47 @@ def _may_build(path: Path) -> bool:
 def walks_read(files: list[str]) -> dict[str, frozenset[str]]:
     """Each of `files`, by its path from the repo's top, with the registered walks its tests
     read, built by it or by a walk it reads: none for a file that reads no walk."""
-    return {name: _built_in(_parsed(ROOT / name), ROOT / name, {}, {})
-            if _may_build(ROOT / name) else frozenset() for name in files}
+    return {name: _names(_built_by_file(name)) for name in files}
+
+
+@cache
+def _built_by_file(name: str) -> Built:
+    """What the test file `name`, by its path from the repo's top, builds."""
+    path = ROOT / name
+    return _built_in(_parsed(path), path, {}, {}) if _may_build(path) else frozenset()
+
+
+@cache
+def built_on() -> dict[str, frozenset[str]]:
+    """Each registered walk a test file of the repo builds, with the walks its build builds
+    first, the walks it is built on: none for a walk built from nothing."""
+    found: dict[str, frozenset[str]] = defaultdict(frozenset)
+    for name in test_files():
+        for walk, under in _built_by_file(name):
+            found[walk] |= under
+    return dict(found)
+
+
+def own_walks(read: frozenset[str]) -> frozenset[str]:
+    """The walks of `read`, a file's, that it reads for themselves: all but those a Workflow's
+    walk of `read` (the test registry's kind `walk`) is built on, as each Workflow's full walk
+    is built on prepare's. A variant or planted Study keeps the walk it is built on, which its
+    readers read too, so the two are built once, on one shard."""
+    under = frozenset().union(*(built_on().get(walk, frozenset()) for walk in read
+                                if walk in test_registry.WALKS
+                                and test_registry.WALKS[walk].kind == "walk"))
+    return read - under
 
 
 def groups_of(walks: dict[str, frozenset[str]]) -> list[list[str]]:
-    """The files of `walks`, each with every file that shares a walk with it, directly or
-    through another file: each group's files sorted, the groups by their first file."""
+    """The files of `walks`, each with every file that shares an own walk (`own_walks`) with
+    it, directly or through another file: each group's files sorted, the groups by their first
+    file. A walk a Workflow's walk is built on joins no files, so it may be built in several
+    groups."""
     group_of = {name: {name} for name in walks}
     reader_of: dict[str, str] = {}
     for name in sorted(walks):
-        for walk in sorted(walks[name]):
+        for walk in sorted(own_walks(walks[name])):
             other = reader_of.setdefault(walk, name)
             if group_of[other] is not group_of[name]:
                 merged = group_of[other] | group_of[name]
@@ -539,19 +621,21 @@ def repo_plan(files: list[str], count: int, cases: Iterable[str] = ()) -> Plan:
     return plan_of(timed_groups(read_measured(), walks_read(files), cases), count)
 
 
-def slow_plan_message(plan: Plan) -> str:
-    """Why `plan`'s slowest job takes too long, or "" where each fits in MOST_JOB_MINUTES."""
+def slow_plan_message(plan: Plan, most: float = MOST_JOB_MINUTES,
+                      workflow: Path = WORKFLOW) -> str:
+    """Why `plan`'s slowest job, a job of `workflow`, takes too long, or "" where each fits in
+    `most` minutes."""
     minutes = {shard: job_minutes(plan.groups_in(shard))
                for shard in range(1, plan.count + 1)}
     slowest = max(minutes, key=lambda shard: (minutes[shard], -shard))
-    if minutes[slowest] <= MOST_JOB_MINUTES:
+    if minutes[slowest] <= most:
         return ""
     alone = max((job_minutes([group]) for group in plan.groups), default=0.0)
     message = (f"CI's shard {slowest} of {plan.count} takes about {minutes[slowest]:.1f} "
-               f"minutes, more than {MOST_JOB_MINUTES}: raise the shard count in "
-               ".github/workflows/dev.yml (its matrix's shards and `--shard I/K`) until "
-               "`tools/run_tests.py plan` gives each job no more.")
-    if alone > MOST_JOB_MINUTES:
+               f"minutes, more than {most:g}: raise the shard count in "
+               f"{workflow.relative_to(ROOT).as_posix()} (its matrix's shards and "
+               "`--shard I/K`) until `tools/run_tests.py plan` gives each job no more.")
+    if alone > most:
         message += (f" Its slowest group takes about {alone:.1f} minutes on a job of its own, "
                     "which no count shortens: its walks or its files are split first.")
     return message
@@ -618,14 +702,18 @@ def write_measured(logs: list[Path]) -> None:
                             encoding="utf-8", newline="\n")
 
 
-def plan_lines(count: int) -> Iterator[str]:
-    """Each push shard's estimated CI minutes, its groups and their files, as `plan` prints
-    them, then why the plan is too slow, where it is: the files of the push's job that runs the
-    scaling tests too, its slowest. The `per_model` cases are those SECONDS_FILE times, as a job
-    collects its cases only once it runs."""
+def plan_lines(count: int, nightly: bool = False) -> Iterator[str]:
+    """Each shard's estimated CI minutes, its groups and their files, as `plan` prints them,
+    then why the plan is too slow, where it is: a push's, the files of the push's job that
+    runs the scaling tests too, its slowest; or, where `nightly`, the nightly walks job's. The
+    `per_model` cases are those of its files SECONDS_FILE times, as a job collects its cases
+    only once it runs."""
+    arguments = nightly_arguments() if nightly else push_arguments(scaling=True)
+    files = files_named(arguments)
     marked = per_model_tests()
-    cases = [case for case in read_measured().tests if test_of(case) in marked]
-    plan = repo_plan(files_named(push_arguments(scaling=True)), count, cases)
+    cases = [case for case in read_measured().tests
+             if test_of(case) in marked and test_of(case).split("::")[0] in files]
+    plan = repo_plan(files, count, cases)
     for shard in range(1, count + 1):
         here = plan.groups_in(shard)
         work = sum(group.seconds for group in here)
@@ -640,7 +728,8 @@ def plan_lines(count: int) -> Iterator[str]:
                             f"{group.waits[name]:.1f} s)" for name in group.files)
             else:
                 yield f"  {group.seconds:9.1f} s  {group.files[0]}"
-    message = slow_plan_message(plan)
+    message = (slow_plan_message(plan, MOST_NIGHTLY_JOB_MINUTES, NIGHTLY_WORKFLOW) if nightly
+               else slow_plan_message(plan))
     if message:
         yield message
 
@@ -819,8 +908,8 @@ def run_pytest(arguments: list[str]) -> int:
 
 def main(arguments: list[str]) -> int:
     """`near [base]`, `standard [--scaling] [pytest options]`, `full` or
-    `nightly [pytest options]`, each running its tests; `plan [shards]`; `measure <log>...`; or
-    `history <folder>`."""
+    `nightly [pytest options]`, each running its tests; `plan [nightly] [shards]`;
+    `measure <log>...`; or `history <folder>`."""
     if not arguments:
         print(__doc__)
         return 2
@@ -828,8 +917,12 @@ def main(arguments: list[str]) -> int:
     tests = pytest_arguments_for(entry, given)
     if tests is not None:
         return run_pytest(tests)
-    if entry == "plan" and len(given) <= 1:
-        print("\n".join(plan_lines(int(given[0]) if given else shard_count())))
+    nightly = given[:1] == ["nightly"]
+    shards = given[nightly:]
+    if entry == "plan" and len(shards) <= 1:
+        workflow = NIGHTLY_WORKFLOW if nightly else WORKFLOW
+        count = int(shards[0]) if shards else shard_count(workflow)
+        print("\n".join(plan_lines(count, nightly)))
     elif entry == "measure" and given:
         write_measured([Path(argument) for argument in given])
     elif entry == "history" and len(given) == 1:
