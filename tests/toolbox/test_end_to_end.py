@@ -1,13 +1,14 @@
 """End to end: all seven Workflows run on one example Study (`eh.example_study`), as a person
 runs them, each through its real steps and its real Report.
 
-- **prepare**, twice: the orders (`orders.zip`), its Run file written through a Dashboard edit
-  (`run.edit.json`, applied with `apply_edit`), then `go`, `accept_all` and a Decision on the
-  day-or-month date, to its Clean dataset `clean-orders-1`; and the staffing files, to
-  `clean-staffing-1`.
-- **explore** on `clean-orders-1`: three Targets, a number, a yes/no and an ordered category,
-  declared hypotheses, stated costs, site as the Grouping column and its search at the Run
-  file's default (`explore_walks.example_explore_run`).
+- **prepare**, twice: the orders (`orders.zip`), as the README's tutorial prepares them, its
+  blocks followed in order (`explore_walks.prepared_example`): `go`, `accept_all`, a Decision
+  on the day-or-month date and one on the Split, to its Clean dataset `clean-orders-1`; and
+  the staffing files, to `clean-staffing-1`.
+- **explore** on `clean-orders-1`, the tutorial's run (`explore_walks.explored_study`), its
+  Run file written through a Dashboard edit (`run.edit.json`, applied with `apply_edit`): two
+  Targets, a number and a yes/no, a declared hypothesis, site as the Grouping column and its
+  search at the Run file's default.
 - **describe** on `clean-orders-1`: the columns, their associations and weekly charts.
 - **periods** on `clean-orders-1`, along `order_date`, site the Grouping column.
 - **effects** on both Clean datasets, under a Causal graph from staffing to orders, both
@@ -21,7 +22,8 @@ runs them, each through its real steps and its real Report.
 Each run is a full walk of `explore_walks`, one per Workflow (`example-<workflow>`), shared
 with the other tests that read the example at its full size: the orders prepared once, and
 each later Workflow run on a copy of that Study, the staffing prepared in effects' walk. Each
-was stopped after its last Checkpoint, before its first Report, and resumed. Each Report
+run after the tutorial's two was stopped after its last Checkpoint, before its first Report,
+and resumed. Each Report
 passes every check of `report_checks.py` (every Citation and every other packet link opening
 its file among them), and lists each step's run time and memory peak. Each finished run
 rebuilds the same Report from its checkpoints. The resume and edit runs are on the small
@@ -60,9 +62,9 @@ from eda_helper.run import RECORD_FILE, Run
 from eda_helper.study import Study
 from explore_walks import (apply_dashboard_edit, decide_the_dates, edit_run_file,
                            estimate_staffing, estimated_small_example, EXPERIMENT_FACTORS,
-                           EXPLORE_SLUG, explored_study,
-                           fewer_resamples, go_to_the_end, new_run, opened_run, opened_study,
-                           ORDERS_RUNS, prepared_example, printed_by, Stopped, STUDY,
+                           explored_study, fewer_resamples, go_to_the_end, new_run,
+                           opened_run, opened_study, ORDERS_RUNS, prepared_example, printed_by,
+                           run_folder_in, Stopped, STUDY, tutorial_run_file,
                            walked_study)
 from test_steps_explore_search import StoppedSearch, stage_fits_counted
 
@@ -144,7 +146,7 @@ def staffing_prepared(study: Study) -> Ran:
 @pytest.fixture(scope="module")
 def explored(tmp_path_factory: pytest.TempPathFactory) -> Ran:
     folder = explored_study(tmp_path_factory, walk_folder(tmp_path_factory, "explore"))
-    return ran(folder, "explore", EXPLORE_SLUG)
+    return Ran(run=opened_run(folder, run_folder_in(folder).name), workflow="explore")
 
 
 @pytest.fixture(scope="module")
@@ -264,6 +266,30 @@ def test_prepare_writes_each_clean_dataset_the_later_runs_read(
     for later in (explored, searched):
         assert "Clean datasets: clean-orders-1." in later.text
     assert "Clean datasets: clean-staffing-1, clean-orders-1;" in estimated.text
+
+
+def unwritten_by(block: dict[str, dict[str, object]], content: dict[str, object]
+                 ) -> list[str]:
+    """Each value of `block` the Run file `content` doesn't hold as the block writes it."""
+    return [f"{section}.{key}" for section, values in block.items()
+            for key, value in values.items() if content[section][key] != value]
+
+
+@pytest.mark.parametrize(("name", "section"), [("prepared", "split"),
+                                               ("explored", "objective")])
+def test_prepare_and_explore_are_the_runs_the_readme_tutorial_walks(
+        request: pytest.FixtureRequest, name: str, section: str) -> None:
+    done = run_named(request, name)
+    content = run_file.read_run_file(done.folder / "run.json")
+    assert unwritten_by(tutorial_run_file(section), content) == []
+
+
+def test_explore_has_two_targets_a_declared_hypothesis_and_site_as_its_grouping(
+        explored: Ran) -> None:
+    content = run_file.read_run_file(explored.folder / "run.json")
+    assert len(content["objective"]["targets"]) >= 2
+    assert content["objective"]["hypotheses"]
+    assert content["columns"]["grouping_columns"] == ["site"]
 
 
 def test_explore_finds_the_lead_planted_at_harbour(explored: Ran) -> None:

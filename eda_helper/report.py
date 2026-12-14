@@ -663,10 +663,17 @@ def claims_html(claims: list[Claim], links: ReportLinks) -> str:
 # --- Proposals --------------------------------------------------------------------------------
 
 
+# What a Proposal a later pass of its step no longer made says beside its evidence.
+NO_LONGER_MADE = ("The step that made this Proposal ran again with the Proposals you "
+                  "accepted, and no longer made it: the evidence above is from when it was "
+                  "made.")
+
+
 def proposal_html(proposal: Proposal, decision: Decision | None, links: ReportLinks) -> str:
     """One Proposal, read-only, where its evidence shows: its id, its columns and the change
-    it offers, its evidence with its Citation chips, its checks, and its Decision; an open
-    one, with no Decision or a stale one, flagged with how to answer it."""
+    it offers, its evidence with its Citation chips, its checks, whether a later pass of its
+    step no longer made it (NO_LONGER_MADE), and its Decision; an open one, with no Decision
+    or a stale one, flagged with how to answer it."""
     classes = "proposal"
     if _is_open(decision):
         classes = "proposal open"
@@ -676,6 +683,10 @@ def proposal_html(proposal: Proposal, decision: Decision | None, links: ReportLi
                    "changed or rejected, not accepted.</p>")
     for sentence in proposal.warn:
         checks += f"<p><b>Warning:</b> {page.escaped_text(sentence)}</p>"
+    if proposal.no_longer_made:
+        change = f'run.decide("{proposal.id}", "reject", reason="...")'
+        checks += (f"<p>{NO_LONGER_MADE} Its Decision stands until you change it, such as "
+                   f"with <code>{page.escaped_text(change)}</code>.</p>")
     return (f'<div class="{classes}" id="{proposal_anchor_of(proposal.id)}">'
             f"<p><b>Proposal</b> <code>{page.escaped_text(proposal.id)}</code>"
             f"{_for_columns_html(proposal.columns, links)} (change: "

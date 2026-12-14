@@ -39,7 +39,9 @@ class Proposal:
     a plain sentence, and `artifact_ids` are the Artifacts that show it. A Run plan's Proposal
     also lists its checks: each `refuse` sentence names a column role the
     Toolbox won't run, so the Proposal can't be accepted until it is fixed; each `warn`
-    sentence needs a Decision with a reason.
+    sentence needs a Decision with a reason. `no_longer_made` marks a decided Proposal a later
+    pass of its step no longer made: kept with its evidence from the pass that made it, since
+    its Decision still stands.
     """
 
     id: str
@@ -50,6 +52,7 @@ class Proposal:
     artifact_ids: list[str] = field(default_factory=list)
     refuse: list[str] = field(default_factory=list)
     warn: list[str] = field(default_factory=list)
+    no_longer_made: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)

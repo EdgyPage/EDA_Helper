@@ -475,7 +475,7 @@ Done when you have read each part; go to step 14.
 - If a card says a Proposal is still open, decide it as step 10 does, then run the notebook's
   step 3 cell.
 
-## explore: what goes with order value
+## explore: what goes with order value and lateness
 
 explore reads a Clean dataset and studies each **Target**, a column a run explains or predicts,
 on its own, against the **Predictor**s offered for it, each a column offered to explain it. It
@@ -517,8 +517,19 @@ choose `practice/run-explore-order-value-1/run.json`. Then fill in its panels:
 
 - "Objective": in "The question", write the question below. Click "Add a Target"; write
   `order_value` in "Target", and in "Predictors offered" the seven Predictors below, one per
-  line. Click "Add a hypothesis"; write `order_value` in "Target", `priority` in "Predictors it
-  names", and the claim below in "Claim".
+  line. Click "Add a Target" again; write `late`, whether the order arrived late (`yes` or
+  `no`), in "Target", and in "Predictors offered" its five Predictors in the block below.
+  `late` is offered one distance column, `distance_km_log`, the log of `distance_km` made by
+  prepare's step 6, and none of `distance_km`, `travel_minutes` or `fuel_cost`, which say
+  nearly the same thing: so the run shows one Target whose overlapping Predictors it prunes,
+  and one with nothing to prune.
+  Click "Add a hypothesis"; write `order_value` in "Target", `priority` in "Predictors it
+  names", and the claim below in "Claim". Leave "Direction" at `two-sided`, which tests for a
+  difference either way. `priority` has three levels, so its claim is tested with Welch's
+  ANOVA, which tests whether the levels' mean order values differ at all and has no one-way
+  form. The Report shows the direction by the largest gap between two levels' means: on this
+  run High's mean is above Low's by about 104 (95% interval about 96 to 113). That gap is one
+  pair, not the order of all three levels: where Medium sits is not tested by it.
 - "Inputs": in "Clean datasets", write `clean-orders-1`.
 - "Columns": in "Grouping columns", write `site`.
 
@@ -527,9 +538,12 @@ Once saved and applied, the Run file holds these values:
 ```json
 {
   "objective": {
-    "question": "What goes with order value, and where do models miss?",
-    "targets": [{"target": "order_value", "predictors": ["site", "channel", "priority", "items", "distance_km", "travel_minutes", "fuel_cost"], "notes": ""}],
-    "hypotheses": [{"target": "order_value", "predictors": ["priority"], "claim": "Orders of higher priority are worth more.", "notes": ""}]
+    "question": "What goes with order value and with lateness, and where do models miss?",
+    "targets": [
+      {"target": "order_value", "predictors": ["site", "channel", "priority", "items", "distance_km", "travel_minutes", "fuel_cost"], "notes": ""},
+      {"target": "late", "predictors": ["site", "channel", "priority", "items", "distance_km_log"], "notes": ""}
+    ],
+    "hypotheses": [{"target": "order_value", "predictors": ["priority"], "claim": "Orders of higher priority are worth more.", "direction": "two-sided", "notes": ""}]
   },
   "inputs": {"clean_datasets": ["clean-orders-1"]},
   "columns": {"grouping_columns": ["site"]}
@@ -632,7 +646,7 @@ Done when it prints that; go to step 19.
 
 ### Step 19. Run explore to its end
 
-Goal: explore tests, models and searches the Clean dataset for the Target.
+Goal: explore tests, models and searches the Clean dataset for each Target.
 
 Action: run the notebook's step 3 cell again; each time it stops, run the notebook's step 4
 cell, then the step 3 cell again, until it prints that the run is done. On this example it takes
@@ -643,24 +657,36 @@ several minutes, longer on a smaller computer; it prints each step and each Targ
 run.go()
 ```
 
-You get: the Workflow's steps 2 to 9 for `order_value`, with two stops on the way, each
+You get: the Workflow's steps 2 to 9 in turn, each step run for `order_value` and then for
+`late` before the next step starts, with two stops on the way, at steps 6 and 7, each
 answered by the notebook's step 4 cell:
 
 - `Step 6 of 9: Measure how much the Predictors overlap`. Here `distance_km`, `travel_minutes`
   and `fuel_cost` say nearly the same thing, so it proposes to drop `distance_km` and
   `fuel_cost` and keep `travel_minutes`, by their variance inflation factor (VIF): the number
-  of times the overlap multiplies the variance of each one's estimated effect. The step 4 cell
+  of times the overlap multiplies the variance of each one's estimated effect. `late` is
+  offered one distance column only, `distance_km_log`, so it has nothing to overlap with and
+  nothing is pruned for it. The step 4 cell
   accepts the Proposal.
 - `Step 7 of 9: Fit the models`. It fits the models it always runs, among them the
-  straight-line model, OLS, then checks for reasons to fit more models. OLS's misses grow
+  straight-line model: OLS for `order_value`, and Logit for `late`, a straight line on the
+  log-odds that an order is late. Then it checks for reasons to fit more models. OLS's misses grow
   with order value, so it proposes `model:order_value:gamma_regression` and
   `model:order_value:log_ols`. A few large misses pull OLS, so it proposes
-  `model:order_value:robust_regression`. The Predictor list has at least 20 terms, so it proposes
+  `model:order_value:robust_regression`. The Predictor list has at least 20 terms (a number
+  Predictor is one term, a category one for each level after the first), so it proposes
   `model:order_value:elastic_net`. On Validation, gradient boosting's interval for skill against
   the baseline lies above OLS's. The run proposes `model:order_value:random_forest` to check
-  whether another tree model also improves on OLS.
-  Each Proposal carries its check's evidence. The step 4 cell accepts all five, and when
-  you run the step 3 cell again, step 7 runs again and fits them too.
+  whether another tree model also improves on OLS. For `late`, gradient boosting's interval
+  lies above Logit's in the same way, so it proposes `model:late:random_forest`. For both
+  Targets, it also proposes new Predictors made from those offered, such as bins of `items`
+  and the mean of `items` at each site, and for `order_value` **Interaction features**:
+  Predictors made from two Predictors together, such as `items` with `priority`. In all, 28
+  Proposals: for `order_value` 8 new Predictors, 8 Interaction features and 5 models, and for
+  `late` 6 new Predictors and 1 model.
+  Each Proposal carries its check's evidence. The step 4 cell accepts them all, printing
+  `Proposals accepted in bulk: 28`, and when you run the step 3 cell again, step 7 runs again
+  and fits them too.
 
 Only then do steps 8 and 9 run: the Segments, and the chosen models scored once on the
 Confirmation part. Then `The run is done`.
@@ -672,7 +698,8 @@ Done when the notebook's step 3 cell prints `The run is done`; go to step 20.
 
 ### Step 20. Read explore's Report
 
-Goal: you know what relates to order value, how sure each finding is, and where the models miss.
+Goal: you know what relates to order value and to lateness, how sure each finding is, and
+where the models miss.
 
 Action: open `practice/run-explore-order-value-1/report.html` in a browser, and read it from
 the top.
@@ -686,9 +713,10 @@ You get: a page in these parts:
   itself: exploratory, since the run did the picking. A greyed claim is one whose tests' assumptions don't hold here: it is kept,
   and says why beside it.
 - "The Run plan", as you accepted it.
-- One section for `order_value`, its parts listed at its top: what explore read, each
-  Predictor's distribution shown whole, "Predictors ranked by effect size" (each effect in
-  order value's own units first, then standardized, each with its 95% interval and n),
+- One section for each Target, `order_value` then `late`, its parts listed at its top: what
+  explore read, each Predictor's distribution shown whole, "Predictors ranked by effect size"
+  (each effect in the Target's own units first, percentage points of the late rate for `late`, then
+  standardized, each with its 95% interval and n),
   associations, "Collinearity and pruning", "Models" (how far each model misses on the
   Validation part, against a baseline, and the spread of its errors), "Segments" (where the models miss more), then each
   **Lead** ("Leads"): a Segment where every model misses by more than it does overall, and
@@ -700,9 +728,12 @@ Read "Leads" closely. The Report words each Lead as a pointer to something the d
 measure, to follow up outside the Toolbox, never as a broken model, and says which of its
 checks it could not make. With two years of data, as here, every Lead is marked Partial:
 whether a Lead's extra miss persists into later data is tested only with three years or more.
-Several Leads here name the site `harbour`, where the example hides
-something no column holds. The Data packet holds them all in
+Several of `order_value`'s Leads name the site `harbour`, where the example hides
+something no column holds. The Data packet holds `order_value`'s Leads in
 `packet/table/leads-order_value.csv`, each with its 90th-percentile miss there and overall.
+`late` has no Lead here: its "Leads" part says `No Lead for late`, since there is no Segment
+where every model misses by more than it does overall, and `packet/table/leads-late.csv` holds
+only its header.
 
 Done when you have read each part; go to step 21.
 
@@ -711,16 +742,28 @@ Done when you have read each part; go to step 21.
 
 ### Step 21. Read the models you accepted
 
-Goal: you know why each additional model was proposed and how it scored beside OLS.
+Goal: you know why each additional model and Predictor was proposed, and how each model
+scored beside the straight-line model: OLS for `order_value`, Logit for `late`.
 
-Action: in the Report's "Models" part, find the Proposals from step 19's second stop.
-Read the evidence for each Proposal, then find the model's scores beside OLS's on the
-Validation part.
+Action: in each Target's "Models" part, find the Proposals from step 19's second stop: its
+new Predictors, Interaction features and models. Read the evidence for each Proposal, then
+find each model's scores beside the straight-line model's on the Validation part.
 
 You get: each Proposal with its evidence and its Decision, `Accepted in bulk`, and each model
-scored beside OLS. The Workflow's step 7 waits for these Decisions, so every model was
-chosen before the Confirmation part was opened: it was opened once, and no choice was made
-after seeing its scores.
+scored beside OLS or Logit. The Workflow's step 7 waits for these Decisions, so every model
+was chosen before the Confirmation part was opened: it was opened once for each Target, and
+no choice was made after seeing its scores.
+
+In `late`'s "Models" part, the check for `random_forest` reads `not proposed`. At step 19's
+second stop, gradient boosting's skill against the baseline lay above Logit's, interval
+apart. When step 7 ran again with the new Predictors you accepted, Logit's skill rose, and
+the two intervals overlap, so that check no longer proposes the random forest: the check's
+line, and `packet/table/model-checks-late.csv`, give the later numbers. The Proposal
+`model:late:random_forest` stays beside the check, with its evidence from step 19's second
+stop and the line `The step that made this Proposal ran again`. Your Decision to accept it
+stands, so the random forest stays fitted and scored. To take it back, run
+`run.decide("model:late:random_forest", "reject", reason="...")` with your reason, then the
+notebook's step 3 cell, which runs step 7 again without it.
 
 Done when you have read each model's evidence and scores; go to step 22.
 
@@ -836,7 +879,7 @@ data distributions or a change in model sampling can change the trend.
   `The run is done`.
 - In prepare's `run.json`, each Proposal in `proposals` has a Decision in `decisions`, and the
   Decisions on `type:billing_date` and `split` hold your reasons. In explore's, each has one,
-  the five model Proposals among them.
+  the six model Proposals among them.
 - Each run's `report.html` opens in a browser, and a Citation in it opens its file in the run's
   `packet/`.
 - The notebook's step 2 cell of the explore run's Workflow notebook has the `# ` back at the

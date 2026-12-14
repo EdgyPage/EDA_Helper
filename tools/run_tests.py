@@ -187,10 +187,11 @@ def _parsed(path: Path) -> ast.Module:
 
 def _module_path(name: str, beside: Path) -> Path | None:
     """The module of tests/ or tools/ `import name` reaches from a module in `beside`'s folder:
-    its first part's module in that folder, else at the top of tests/, else in tools/
+    its first part's module in that folder, else at the top of tests/, else in tests/toolbox/
+    (which a test outside it puts on sys.path to reach the shared walks), else in tools/
     (pyproject.toml's pythonpath), or None."""
     first = name.split(".")[0]
-    for folder in (beside.parent, TESTS, TOOLS):
+    for folder in (beside.parent, TESTS, TESTS / "toolbox", TOOLS):
         path = folder / f"{first}.py"
         if path.is_file():
             return path

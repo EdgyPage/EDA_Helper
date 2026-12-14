@@ -1,6 +1,6 @@
 """The one reader and writer of a run's Run file, `run.json`, and of the edit the
 Dashboard saves, `run.edit.json`: its sections, the check that says every reason a Run
-file isn't valid, its hash, and which Decisions went stale.
+file isn't valid, its hash, and how a step's Proposals replace those it made before.
 
 **The format.** A Run file is JSON: indented by two spaces, its sections and each section's
 keys in one fixed order, and a `notes` field wherever a person would write a comment.
@@ -123,7 +123,9 @@ newline, so the Dashboard computes the same hash from the same content.
 - `compare_with`: the folder name of an earlier run to compare this run's Report with, or
   null. No step reads it either.
 - `proposals`: written by the Toolbox, never by hand: each Proposal's `id`, `step`,
-  `columns`, `change`, `evidence`, `artifact_ids` and its `refuse` and `warn` checks.
+  `columns`, `change`, `evidence`, `artifact_ids`, its `refuse` and `warn` checks, and
+  `no_longer_made` (true when a later pass of its step no longer made it, so it is kept, as
+  its Decision still stands).
 - `decisions`: the person's, keyed by Proposal id. Each holds the `answer` ("accept",
   "reject", or "change" with the value to use in `new_value`), the `reason`, the `date`,
   `made_in_bulk` (true when `accept_all` wrote it) and `stale` (true when its Proposal has
@@ -358,6 +360,7 @@ def _with_later_keys(run_file: dict[str, object]) -> dict[str, object]:
     if isinstance(objective, dict):
         _fill_item_defaults(objective.get("hypotheses"), LATER_KEYS["hypothesis"])
     _fill_item_defaults(filled.get("graphs"), LATER_KEYS["graph_request"])
+    _fill_item_defaults(filled.get("proposals"), LATER_KEYS["proposal"])
     return filled
 
 
@@ -653,8 +656,9 @@ def read_edit(edit_path: Path, run_path: Path) -> dict[str, object]:
                f"again from {run_name}'s {run_path.name} as it is now: open it in the "
                "Dashboard, or open the run's own Dashboard in its folder, which the run "
                "writes again each time the Toolbox changes its Run file.")
-    proposed = edit["run_file"]
-    check_run_file(proposed, f"The Run file in {edit_path.name}")
+    check_run_file(edit["run_file"], f"The Run file in {edit_path.name}")
+    # Each later key filled before the comparison, as an older page may leave them out.
+    proposed = _in_fixed_order(edit["run_file"])
     if proposed["workflow"] != current["workflow"]:
         refuse(f'{edit_path.name} changes workflow from "{current["workflow"]}" to '
                f'"{proposed["workflow"]}", but a run keeps its Workflow. To run another '
@@ -662,7 +666,7 @@ def read_edit(edit_path: Path, run_path: Path) -> dict[str, object]:
     if proposed["proposals"] != current["proposals"]:
         refuse(f"{edit_path.name} changes proposals, which only the Toolbox writes. Answer a "
                f"Proposal in decisions instead.")
-    return _in_fixed_order(proposed)
+    return proposed
 
 
 def causal_graphs_of_edit(edit_path: Path) -> list[dict[str, object]]:
@@ -712,19 +716,46 @@ def changes_between(old: dict[str, object], new: dict[str, object]) -> dict[str,
     return changes
 
 
-def mark_stale_decisions(run_file: dict[str, object], new_proposals: list[Proposal]) -> None:
-    """Mark stale each Decision in `run_file` whose Proposal, made again in `new_proposals`,
-    now proposes a different change from the one in `run_file`'s Proposals, so it is asked
-    again. New evidence that leaves the change as it was leaves the Decision as it
-    was; a stale Decision stays stale until it is made again. `new_proposals` are the
-    records a step returned; `run_file`'s `proposals` are the same, as JSON objects."""
-    old_changes = {proposal["id"]: proposal["change"] for proposal in run_file["proposals"]}
+def replace_step_proposals(run_file: dict[str, object], step: str,
+                           made: list[Proposal]) -> list[Proposal]:
+    """Put `made`, the Proposals the step `step` made in this pass, in `run_file` in place of
+    those it made before, and return the step's Proposals as they now stand: those it made,
+    then those it kept.
+
+    A Decision whose Proposal, made again, now proposes a different change is marked stale,
+    so it is asked again. New evidence that leaves the change as it was leaves the Decision
+    as it was; a stale Decision stays stale until it is made again. A Proposal made before
+    that this pass no longer makes is kept where its Decision stands (it has one, not
+    stale): with its evidence from the pass that made it, marked `no_longer_made`, since
+    what the Decision accepted, such as a model or a combination, goes on being used. Any
+    other is dropped. `made` are the records the step returned; `run_file`'s `proposals` are
+    the same, as JSON objects."""
     decisions = run_file["decisions"]
-    for proposal in new_proposals:
-        if proposal.id not in decisions or proposal.id not in old_changes:
-            continue
-        if _json_round_trip(proposal.change) != _json_round_trip(old_changes[proposal.id]):
+    before = {entry["id"]: entry for entry in run_file["proposals"]}
+    for proposal in made:
+        if proposal.id in decisions and proposal.id in before and (
+                _json_round_trip(proposal.change)
+                != _json_round_trip(before[proposal.id]["change"])):
             decisions[proposal.id]["stale"] = True
+    made_ids = {proposal.id for proposal in made}
+    kept = [Proposal(**{**entry, "no_longer_made": True})
+            for entry in run_file["proposals"]
+            if _kept_though_not_made(entry, step, made_ids, decisions)]
+    others = [entry for entry in run_file["proposals"] if entry["step"] != step]
+    standing = [*made, *kept]
+    run_file["proposals"] = others + [dataclasses.asdict(proposal) for proposal in standing]
+    return standing
+
+
+def _kept_though_not_made(entry: dict[str, object], step: str, made_ids: set[str],
+                          decisions: dict[str, dict[str, object]]) -> bool:
+    """Whether the Run file's Proposal `entry` stays though the step `step`, run again, didn't
+    make it: the step made it before, didn't make it again (`made_ids`), and its Decision
+    stands: it has one, and it isn't stale. A stale Decision waits for an answer no step would
+    ask again, so its Proposal goes."""
+    proposal_id = entry["id"]
+    return (entry["step"] == step and proposal_id not in made_ids
+            and proposal_id in decisions and not decisions[proposal_id]["stale"])
 
 
 def _json_round_trip(value: object) -> object:
@@ -2197,6 +2228,9 @@ def _proposal_problems(label: str, proposal: object) -> list[str]:
     problems = _object_problems(label, proposal, PROPOSAL_KEYS)
     if problems:
         return problems
+    if not isinstance(proposal["no_longer_made"], bool):
+        problems.append(_sentence("true_or_false", label=f"{label}.no_longer_made",
+                                  value=_json_of(proposal["no_longer_made"])))
     if not _is_proposal_id(proposal["id"]):
         problems.append(_sentence("not_a_proposal_id", label=f"{label}.id",
                                   value=_json_of(proposal["id"])))

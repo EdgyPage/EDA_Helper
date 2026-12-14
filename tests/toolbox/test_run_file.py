@@ -45,7 +45,8 @@ def a_run_file() -> dict[str, object]:
                              "columns": ["order_date"],
                              "change": {"type": "date", "format": "%Y-%m-%d"},
                              "evidence": "Every value parses as a date.",
-                             "artifact_ids": ["table:types"], "refuse": [], "warn": []}]
+                             "artifact_ids": ["table:types"], "refuse": [], "warn": [],
+                             "no_longer_made": False}]
     written["decisions"] = {"type:order_date": {
         "answer": "accept", "reason": "", "date": "2026-12-03", "new_value": None,
         "made_in_bulk": False, "stale": False}}
@@ -688,7 +689,8 @@ def test_sections_and_keys_are_written_in_their_fixed_order_whatever_order_they_
     assert list(read_back) == SECTIONS
     assert list(read_back["split"]) == SECTION_KEYS["split"]
     assert list(read_back["proposals"][0]) == ["id", "step", "columns", "change", "evidence",
-                                               "artifact_ids", "refuse", "warn"]
+                                               "artifact_ids", "refuse", "warn",
+                                               "no_longer_made"]
     # A Proposal's change is the Toolbox's own JSON, kept in the order it was given.
     assert list(read_back["proposals"][0]["change"]) == ["type", "format"]
     assert run_file.read_run_file(path) == a_run_file()
@@ -914,6 +916,11 @@ def test_no_change_lists_nothing() -> None:
 
 # --- Stale Decisions ----------------------------------------------------------------------
 
+def made_again(written: dict[str, object], proposal: Proposal) -> None:
+    """`proposal`, the only Proposal of its step's new pass, put in the Run file `written`."""
+    run_file.replace_step_proposals(written, proposal.step, [proposal])
+
+
 def a_proposal(change: dict[str, object], evidence: str) -> Proposal:
     """The Proposal for `order_date`'s type, made again with `change` and `evidence`."""
     return Proposal(id="type:order_date", step="type_proposals", columns=["order_date"],
@@ -928,14 +935,14 @@ def a_proposal(change: dict[str, object], evidence: str) -> Proposal:
 def test_a_decision_goes_stale_exactly_when_its_proposal_s_change_differs(
         change: dict[str, object], stale: bool) -> None:
     written = a_run_file()
-    run_file.mark_stale_decisions(written, [a_proposal(change, "New evidence, 99.2% parse.")])
+    made_again(written, a_proposal(change, "New evidence, 99.2% parse."))
     assert written["decisions"]["type:order_date"]["stale"] is stale
 
 
 def test_a_change_compares_as_json_so_a_tuple_matches_its_list() -> None:
     written = a_run_file()
     written["proposals"][0]["change"] = {"order": ["Low", "High"]}
-    run_file.mark_stale_decisions(written, [a_proposal({"order": ("Low", "High")}, "")])
+    made_again(written, a_proposal({"order": ("Low", "High")}, ""))
     assert written["decisions"]["type:order_date"]["stale"] is False
 
 
@@ -943,19 +950,66 @@ def test_a_proposal_with_no_decision_or_never_made_before_marks_nothing() -> Non
     written = a_run_file()
     new = Proposal(id="drop:notes", step="column_proposals", columns=["notes"],
                    change={"drop": True}, evidence="Every value is empty.")
-    run_file.mark_stale_decisions(written, [new])
-    assert written == a_run_file()
+    run_file.replace_step_proposals(written, "column_proposals", [new])
+    assert written["decisions"] == a_run_file()["decisions"]
     written["proposals"] = []
-    run_file.mark_stale_decisions(written, [a_proposal({"type": "text"}, "")])
+    made_again(written, a_proposal({"type": "text"}, ""))
     assert written["decisions"]["type:order_date"]["stale"] is False
 
 
 def test_a_stale_decision_stays_stale_until_it_is_made_again() -> None:
     written = a_run_file()
     written["decisions"]["type:order_date"]["stale"] = True
-    run_file.mark_stale_decisions(written, [a_proposal({"type": "date",
-                                                        "format": "%Y-%m-%d"}, "")])
+    made_again(written, a_proposal({"type": "date", "format": "%Y-%m-%d"}, ""))
     assert written["decisions"]["type:order_date"]["stale"] is True
+
+
+# --- A decided Proposal a rerun no longer makes ----------------------------------------------
+
+def test_a_decided_proposal_a_rerun_no_longer_makes_is_kept_with_its_evidence_marked() -> None:
+    written = a_run_file()
+    other = Proposal(id="type:notes", step="type_proposals", columns=["notes"],
+                     change={"type": "text"}, evidence="Its values are text.")
+    standing = run_file.replace_step_proposals(written, "type_proposals", [other])
+    (kept,) = [entry for entry in written["proposals"] if entry["id"] == "type:order_date"]
+    assert kept["no_longer_made"] is True
+    assert kept["evidence"] == "Every value parses as a date."
+    assert kept["change"] == a_run_file()["proposals"][0]["change"]
+    assert written["decisions"]["type:order_date"] == a_run_file()["decisions"][
+        "type:order_date"]
+    assert [(proposal.id, proposal.no_longer_made) for proposal in standing] == [
+        ("type:notes", False), ("type:order_date", True)]
+    assert run_file.problems_in_run_file(written) == []
+
+
+def test_a_kept_proposal_made_again_loses_its_mark_and_an_undecided_one_is_dropped() -> None:
+    written = a_run_file()
+    run_file.replace_step_proposals(written, "type_proposals", [])
+    again = a_proposal({"type": "date", "format": "%Y-%m-%d"}, "Every value parses again.")
+    standing = run_file.replace_step_proposals(written, "type_proposals", [again])
+    assert [proposal.no_longer_made for proposal in standing] == [False]
+    assert written["proposals"][0]["evidence"] == "Every value parses again."
+    del written["decisions"]["type:order_date"]
+    assert run_file.replace_step_proposals(written, "type_proposals", []) == []
+    assert written["proposals"] == []
+
+
+def test_a_stale_decided_proposal_a_rerun_no_longer_makes_is_dropped() -> None:
+    # A stale Decision waits to be made again, so a Proposal no step makes would hold the run.
+    written = a_run_file()
+    written["decisions"]["type:order_date"]["stale"] = True
+    assert run_file.replace_step_proposals(written, "type_proposals", []) == []
+    assert written["proposals"] == []
+
+
+def test_a_run_file_written_before_the_mark_reads_its_proposals_as_made(
+        tmp_path: Path) -> None:
+    written = a_run_file()
+    del written["proposals"][0]["no_longer_made"]
+    assert run_file.problems_in_run_file(written) == []
+    path = tmp_path / "run.json"
+    path.write_text(json.dumps(written), encoding="utf-8")
+    assert run_file.read_run_file(path)["proposals"][0]["no_longer_made"] is False
 
 
 @pytest.mark.parametrize(("section", "key", "value", "start"), [

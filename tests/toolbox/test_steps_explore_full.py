@@ -29,7 +29,8 @@ from eda_helper.records import (
 
 from explore_walks import (decide_warned, edit_run_file, Explored, explored_example,
                            fewer_resamples, go_to_the_end, new_explore_run, planted_models_of,
-                           read_content, stub_report_in_place, TARGETS)
+                           read_content, stub_report_in_place, TARGETS,
+                           TUTORIAL_TARGETS)
 from test_steps_explore import (artifact, confirmation_models, leaderboard, leaderboard_size,
                                 LEADERBOARD_VIEWS, model_cards_in)
 
@@ -50,7 +51,8 @@ def explored_small(tmp_path_factory: pytest.TempPathFactory) -> Explored:
 # --- The leaderboard: every model ranked per Target, and what Confirmation checks -------------
 
 
-@pytest.mark.parametrize(("target", "label"), LEADERBOARD_VIEWS)
+@pytest.mark.parametrize(("target", "label"), [view for view in LEADERBOARD_VIEWS
+                                              if view[0] in TUTORIAL_TARGETS])
 def test_confirmation_checks_the_winner_and_each_other_family_s_best_in_the_top_slots(
         explored_full: Explored, target: str, label: str) -> None:
     board = leaderboard(explored_full, target, label)
@@ -152,7 +154,7 @@ def test_explore_forms_segments_when_the_only_predictor_is_a_period_column(
 # --- Prediction intervals: each model's calibrated on Validation, by site -----------------
 
 
-@pytest.mark.parametrize("target", TARGETS)
+@pytest.mark.parametrize("target", TUTORIAL_TARGETS)
 def test_the_models_step_calibrates_each_model_s_interval_on_validation_by_site(
         explored_full: Explored, target: str) -> None:
     # The full example: the smaller one's sites are each under the Validation rows a level
@@ -243,7 +245,7 @@ def test_the_models_read_the_rows_a_fill_keeps(planted_models: StepResult,
 
 
 def test_a_default_run_s_cards_say_suite_only_chose_none(explored_full: Explored) -> None:
-    for target in TARGETS:
+    for target in TUTORIAL_TARGETS:
         cards = model_cards_in(explored_full.results["models"], target)
         assert cards, target
         for card in cards.values():

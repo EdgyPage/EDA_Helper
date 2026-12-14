@@ -865,6 +865,22 @@ def test_a_claim_checked_on_confirmation_has_its_own_badge_never_primary(
     assert "but exploratory, since the run chose that model itself" in summary
 
 
+def test_a_proposal_no_longer_made_shows_its_evidence_and_says_why_beside_its_decision(
+        run_folder: Path) -> None:
+    inputs = _inputs(run_folder)
+    links = report.links_of(inputs, PREDICTORS)
+    (rejected,) = [proposal for proposal in _proposals()
+                   if proposal.id == "transform:Average_wait"]
+    kept = dataclasses.replace(rejected, no_longer_made=True)
+    shown = report.proposal_html(kept, report.decision_of(kept.id, inputs), links)
+    assert page.escaped_text(rejected.evidence) in shown
+    assert report.NO_LONGER_MADE in shown
+    assert ("Its Decision stands until you change it, such as with <code>run.decide("
+            "&quot;transform:Average_wait&quot;, &quot;reject&quot;") in shown
+    assert report.NO_LONGER_MADE not in report.proposal_html(
+        rejected, report.decision_of(rejected.id, inputs), links)
+
+
 def test_a_reason_ending_in_a_period_ends_in_one(run_folder: Path) -> None:
     inputs = _inputs(run_folder)
     inputs.run_file["decisions"]["transform:Average_wait"]["reason"] = "Raw minutes are read."

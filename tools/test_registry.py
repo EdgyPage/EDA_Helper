@@ -5,11 +5,12 @@ tested:
 
 - `WALKS`: each walked run `walked_runs.copied_build` builds, by name, with its Workflow, its
   size (`small` or `full`), its kind (`walk`, `variant` or `planted`), the test module that
-  builds it, and, for a variant or planted Study, why it is walked at all. `copied_build`
-  refuses a name not here.
+  builds it, for a variant or planted Study why it is walked at all, and the other files its
+  build follows: the full walks follow the README's tutorial. `copied_build` refuses a name
+  not here.
 - `sources_of`: a walk's sources, the test modules its builder imports, directly or through
-  others, which a build's fingerprint reads, so no list of them is kept by hand. Imports are
-  read with the Toolbox registry's parser.
+  others, and the files it follows, which a build's fingerprint reads, so no list of them is
+  kept by hand. Imports are read with the Toolbox registry's parser.
 - `NON_PYTHON_TESTS`: the tests of each of the Toolbox's non-Python files, which no import
   reaches.
 - The levels (`LEVELS`): `near` runs no walk, `standard` the small walks and everything but
@@ -31,6 +32,7 @@ from pathlib import Path
 
 import toolbox_registry
 from eda_helper import workflows
+from export_main import README_TEMPLATE
 
 ROOT = Path(__file__).resolve().parents[1]
 # The folder on pytest's pythonpath that holds the test modules, which a test module's imports
@@ -48,14 +50,16 @@ KINDS = ("walk", "variant", "planted")
 class Walk:
     """A walked run: its Workflow, its size (`small` or `full`), its kind (`walk`, the
     Workflow's own; `variant`, a walk changed in one way; `planted`, a Study made to hold
-    something), the test module that builds it, by its path from the repo's top, and why a
-    variant or planted one is walked, empty for a walk."""
+    something), the test module that builds it, by its path from the repo's top, why a
+    variant or planted one is walked, empty for a walk, and the files other than modules its
+    build follows, by their paths from the repo's top."""
 
     workflow: str
     size: str
     kind: str
     builder: str
     reason: str = ""
+    follows: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.size not in SIZES or self.kind not in KINDS:
@@ -65,9 +69,11 @@ class Walk:
 
 EXPLORE_WALKS = "tests/toolbox/explore_walks.py"
 # Every walk, by the name `copied_build` builds it under: first the full walks, each Workflow
-# run on the example Study as test_end_to_end.py runs it, one per Workflow.
+# run on the example Study as test_end_to_end.py runs it, one per Workflow, each on the Study
+# the README's tutorial prepares, prepare's and explore's the tutorial's own runs.
 WALKS: dict[str, Walk] = {
-    **{f"example-{workflow}": Walk(workflow, "full", "walk", EXPLORE_WALKS)
+    **{f"example-{workflow}": Walk(workflow, "full", "walk", EXPLORE_WALKS,
+                                   follows=(README_TEMPLATE,))
        for workflow in workflows.WORKFLOWS},
     "prepared-small-example": Walk("prepare", "small", "walk", EXPLORE_WALKS),
     "explored-small-example": Walk("explore", "small", "walk", EXPLORE_WALKS),
@@ -112,8 +118,9 @@ def unregistered_message(name: str) -> str:
 @cache
 def sources_of(name: str) -> tuple[Path, ...]:
     """The test modules the walk `name`'s builder imports, directly or through others, the
-    builder among them, sorted: each found in the importing module's folder, else in TESTS."""
-    found: set[Path] = set()
+    builder among them, each found in the importing module's folder, else in TESTS, and the
+    files the walk follows, sorted."""
+    found = {(ROOT / path).resolve() for path in WALKS[name].follows}
     to_read = [(ROOT / WALKS[name].builder).resolve()]
     while to_read:
         module = to_read.pop()
