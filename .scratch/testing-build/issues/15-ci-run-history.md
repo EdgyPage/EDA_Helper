@@ -1,7 +1,7 @@
 # CI run history, kept and drawn
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 13
 
 ## What to build
@@ -38,3 +38,13 @@ research 01's study of 43 runs was done with throwaway scripts.
   folder.
 - The page passes the page rules and the offline check, and shows the seeded runs.
 - The `code-review` skill has run with this ticket as its spec.
+
+## Comments
+
+- Tests phase: 11 tests in `tests/repo/test_run_tests.py`'s "CI's run history" section pin the seam `run_tests.write_history(folder, out)` (and `main(["history", folder])` writing to `run_tests.HISTORY`, read at call time), `RUNS_NAME`/`REPORT_NAME`, `history_page(rows)` (the page drawn from runs.csv's rows alone, so kept rows are drawn), and the download folder's layout: `<folder>/<run id>/run.json` (`gh run view <id> --json databaseId,headSha,createdAt,jobs`, since `jobs` alone lacks the commit and date) and `<folder>/<run id>/<job id>.log`. Columns pinned: run, commit, date, configuration ("Python 3.12, requirements.txt"), shard, wall_minutes, conclusion ("cancelled at the limit" where the log says the job exceeded its maximum execution time), planned_minutes (blank at a commit the repo doesn't hold), slowest_file, walk_wait (both blank with no durations lines). The seeded-repo test needs ci-history/ to hold at least 43 runs and its page to equal `history_page` of runs.csv.
+- Implement phase: `tools/run_tests.py` gains a "CI's run history" section (`history <folder>`, `write_history`, `runs_in`, `job_row`, `planned_at`, `history_page`) and the download loop in its docstring; `ci-history/` is seeded from all 43 dev runs `gh run list -b dev` returns today (2026-12-05 to 12-11; none since), 428 jobs, 65 of them "cancelled at the limit" as research 01 counted. Choices left open: real logs never say "exceeded the maximum execution time" (that is only the check run's annotation), so a job is also "cancelled at the limit" where it was cancelled after `LIMIT_MINUTES` (30, dev.yml's timeout); planned minutes re-plan the commit's `tests/file_seconds.json` (its early flat form too) over its dev.yml shard count with today's walks, a file gone since reading a walk of its own, blank before that file existed; the walk wait is the job's longest set-up line; the page is `page.page` with an article of four sections (slowest-job trend, each run's bars with planned ticks against 15 and 30 minutes, the slowest files by shard, every row collapsed).
+- Review fixes: the page's tables are `page.data_table` (numbers through `number_text`), bar labels `text.duration_text`; every `value or default` and the nested conditionals are `if`s; text joins are f-strings; names say what they hold (`fresh_rows`, `kept_rows`, `waits_by_shard_and_file`, `chart_key`, `_csv_number`, `_number_or_none`, `_job_minutes_of`, `_shard_number`); both charts share `_svg` and a `MinuteScale` (start, end, minutes; its grid, target and limit lines), and the layout numbers are named. `ci-history/report.html` redrawn from runs.csv.
+- Declined (Standards 7, Toolbox imports at the top): `tests/conftest.py` imports `run_tests`, so a top-level `eda_helper.page` import would load the Toolbox and pandas into every pytest session before its tests; the history drawing keeps its imports local.
+- Declined (Divergent Change, drawing in its own module): a new `tools/` module is outside this ticket's Files; left for the maintainer.
+- Declined (Primitive Obsession, a frozen record per row): the tests phase pins `history_page(rows)` over runs.csv's `csv.DictReader` rows, so a row stays a dict; `_number_or_none` reads each cell once where it is drawn.
+- Spec partials answered: the walk wait is per job (its longest set-up), shown beside the file that held the shard; the seed is all 43 runs `gh run list -b dev` returned (2026-12-05 to 12-11), none since. The cancelled-after-`LIMIT_MINUTES` reading stays, as the Implement comment says.
