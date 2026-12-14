@@ -663,10 +663,16 @@ def claims_html(claims: list[Claim], links: ReportLinks) -> str:
 # --- Proposals --------------------------------------------------------------------------------
 
 
+# What a Proposal a later pass of its step no longer made says beside its evidence.
+NO_LONGER_MADE = ("A later pass of its step no longer found this reason: the evidence above "
+                  "is from the pass that made the Proposal, and its Decision stands.")
+
+
 def proposal_html(proposal: Proposal, decision: Decision | None, links: ReportLinks) -> str:
     """One Proposal, read-only, where its evidence shows: its id, its columns and the change
-    it offers, its evidence with its Citation chips, its checks, and its Decision; an open
-    one, with no Decision or a stale one, flagged with how to answer it."""
+    it offers, its evidence with its Citation chips, its checks, whether a later pass of its
+    step no longer made it (NO_LONGER_MADE), and its Decision; an open one, with no Decision
+    or a stale one, flagged with how to answer it."""
     classes = "proposal"
     if _is_open(decision):
         classes = "proposal open"
@@ -676,6 +682,8 @@ def proposal_html(proposal: Proposal, decision: Decision | None, links: ReportLi
                    "changed or rejected, not accepted.</p>")
     for sentence in proposal.warn:
         checks += f"<p><b>Warning:</b> {page.escaped_text(sentence)}</p>"
+    if proposal.no_longer_made:
+        checks += f"<p>{NO_LONGER_MADE}</p>"
     return (f'<div class="{classes}" id="{proposal_anchor_of(proposal.id)}">'
             f"<p><b>Proposal</b> <code>{page.escaped_text(proposal.id)}</code>"
             f"{_for_columns_html(proposal.columns, links)} (change: "

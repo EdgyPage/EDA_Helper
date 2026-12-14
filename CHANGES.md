@@ -179,6 +179,10 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Analyst note placeholders.** Each Report section, and each requested graph, with no note
   shows a placeholder where the note goes, naming the `notes.md` heading to write it under;
   printing leaves them out.
+- **Decided Proposals stay.** When a step runs again and no longer makes a Proposal you
+  already answered, the Run file and the Report keep it, with its evidence from the pass that
+  made it and a line saying the later pass no longer found the reason. Its Decision, and the
+  model or Predictor it added, stand.
 - **Performance.** Explore reuses the quantile fits during Segments and Confirmation, reuses
   the order of values for rank resampling, and keeps the Models checkpoint when optional
   model and fill Proposals are declined.

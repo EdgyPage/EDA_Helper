@@ -617,6 +617,9 @@
    },
    "hypothesis": {
     "direction": "two-sided"
+   },
+   "proposal": {
+    "no_longer_made": false
    }
   },
   "read_in": {

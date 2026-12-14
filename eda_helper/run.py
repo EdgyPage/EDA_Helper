@@ -32,7 +32,8 @@ writes what it returns; no step writes anything itself.
   run. Once a Clean dataset is written, the column caches it supersedes (those of the same
   data read under other Decisions) are deleted. Then it **writes the step's Proposals** into
   the Run file, first marking stale each Decision whose Proposal now proposes something
-  else, and saves the step's Checkpoint.
+  else, and keeping, marked, each decided Proposal it no longer makes, and saves the step's
+  Checkpoint.
 - **Stops at a Decision step** until each of its Proposals has a Decision that isn't stale, and
   at a rejected Run plan: no later step runs before. A Decision is held to its
   Proposal's checks (a Refuse is never accepted, a Warn needs a reason), and the Run plan's
@@ -150,7 +151,7 @@ from .run_file import (
     causal_graphs_of_edit,
     changes_between,
     graph_model_parts,
-    mark_stale_decisions,
+    replace_step_proposals,
     models_fitted_by,
     read_edit,
     read_run_file,
@@ -472,7 +473,8 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
     if name == "models":
         _keep_models_of_targets(run_folder, content)
     _write_study_items(run_folder, workflow, {**earlier, name: merged}, content, columns)
-    _write_proposals(run_folder / RUN_FILE, name, merged.proposals)
+    merged = dataclasses.replace(
+        merged, proposals=_write_proposals(run_folder / RUN_FILE, name, merged.proposals))
     write_checkpoint(run_folder, name, fingerprint, merged, lines=lines)
     return merged
 
@@ -673,26 +675,20 @@ def _piece_text(piece: tuple[str, ...]) -> str:
     return ", ".join(piece)
 
 
-def _write_proposals(run_path: Path, step_name: str, proposals: list[Proposal]) -> None:
+def _write_proposals(run_path: Path, step_name: str,
+                     proposals: list[Proposal]) -> list[Proposal]:
     """Put `proposals`, the Proposals the step `step_name` made, in the Run file in place of
-    the ones it made before, marking stale each Decision whose Proposal now proposes another
-    change. A decided interaction stays, though a later screen no longer makes it: its
-    Decision saved a combination the step goes on using, and still answers it."""
+    the ones it made before (`run_file.replace_step_proposals`), and return the step's
+    Proposals as they now stand, each decided one it no longer makes kept and marked."""
     for proposal in proposals:
         if proposal.step != step_name:
             raise ValueError(f"The step {step_name} made the Proposal {proposal.id} with "
                              f"step {proposal.step!r}; a Proposal names the step that made it.")
     content = read_run_file(run_path)
-    mark_stale_decisions(content, proposals)
-    new_ids = {proposal.id for proposal in proposals}
-    kept = [entry for entry in content["proposals"]
-            if (entry["step"] != step_name
-                or (entry["id"].startswith("interaction:")
-                    and entry["id"] in content["decisions"]))
-            and entry["id"] not in new_ids]
-    content["proposals"] = kept + [dataclasses.asdict(proposal) for proposal in proposals]
+    standing = replace_step_proposals(content, step_name, proposals)
     _sync_interaction_combinations(content)
     write_run_file(content, run_path)
+    return standing
 
 
 def _sync_interaction_combinations(content: dict[str, object]) -> bool:

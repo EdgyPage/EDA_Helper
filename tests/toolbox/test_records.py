@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Q129 and gap G2, as build ticket 01 lists them.
 FIELDS = {
     "Proposal": ["id", "step", "columns", "change", "evidence", "artifact_ids", "refuse",
-                 "warn"],
+                 "warn", "no_longer_made"],
     "Decision": ["proposal_id", "answer", "reason", "date", "new_value", "made_in_bulk",
                  "stale"],
     "ChangeRecord": ["column", "raw_columns", "reason", "artifact_id", "proposal_id"],

@@ -1201,6 +1201,7 @@ function withLaterKeys(runFile) {
     fillItemDefaults(objective.hypotheses, LATER_KEYS.hypothesis);
   }
   fillItemDefaults(filled.graphs, LATER_KEYS.graph_request);
+  fillItemDefaults(filled.proposals, LATER_KEYS.proposal);
   return filled;
 }
 
@@ -2693,6 +2694,10 @@ function proposalProblems(label, proposal) {
   const problems = objectProblems(label, proposal, ORDERS.proposal);
   if (problems.length > 0) {
     return problems;
+  }
+  if (typeof proposal.no_longer_made !== 'boolean') {
+    problems.push(checkSentence('true_or_false',
+      {label: `${label}.no_longer_made`, value: jsonOf(proposal.no_longer_made)}));
   }
   if (!isProposalId(proposal.id)) {
     problems.push(checkSentence('not_a_proposal_id',

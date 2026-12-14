@@ -317,7 +317,8 @@ def proposal() -> dict[str, object]:
     return {"id": "type:order_date", "step": "type_proposals", "columns": ["order_date"],
             "change": {"type": "date", "format": "%Y-%m-%d"},
             "evidence": "Every value of order_date reads as a date.",
-            "artifact_ids": ["table:order-date-values"], "refuse": [], "warn": []}
+            "artifact_ids": ["table:order-date-values"], "refuse": [], "warn": [],
+            "no_longer_made": False}
 
 
 def opened_run_file() -> dict[str, object]:
@@ -343,8 +344,8 @@ def edited_run_file() -> dict[str, object]:
 # What the page's script printed in Node 22 for `opened_run_file` and its edit: the hash it
 # computed of the opened Run file, the hash of the Run file it saved, and the Decision its
 # `decisionOf` wrote for "change" to a date read as day first, on 2026-12-03.
-NODE_BASE_HASH = "ee04f9093894c3a54b6833df6971c90f096b9424a0eab922bb1546862addcd1d"
-NODE_PROPOSED_HASH = "51ad720fcd426c6a08d0b1b5fc2cea427cdc03cccc207c13cd48ed0c1febdfcf"
+NODE_BASE_HASH = "5015b18d47187a07bc9b50cff0185e7bcc53ca14cbf11f7f54af00db90a86eae"
+NODE_PROPOSED_HASH = "2d8eda1d42e6815da0e3ee44230a0b8557695255c684e64757b8fac8c9d8ff5d"
 NODE_DECISION = {"answer": "change", "reason": "The site writes days first.",
                  "date": "2026-12-03", "new_value": {"type": "date", "format": "%d/%m/%Y"},
                  "made_in_bulk": False, "stale": False}
@@ -371,7 +372,7 @@ def test_an_edit_the_page_saves_applies_with_its_base_hash(tmp_path: Path) -> No
 
 # What the page's script printed in Node 22 for `edited_run_file` with its Target's units,
 # "dollars", named (its keys given out of order), and for units of 7 (0.2 ticket 19 Q16).
-NODE_UNITS_HASH = "d3e7ce914ea4bd6b5dff1e79f82dc320fa167604b326dcf909c0c57d8262537e"
+NODE_UNITS_HASH = "ece4d8a243926e1a135d4f8b328bca93c36b2a23d03a8e044dd471ba2070790b"
 NODE_UNITS_PROBLEMS = [
     "objective.targets item 1.units: needs the Target's units in words, such as \"dollars\" "
     "or \"minutes\", not 7; leave units out where it has none."]
@@ -533,8 +534,8 @@ def with_new_keys_set() -> dict[str, object]:
 # `with_new_keys_set`, every problem it named in `with_new_keys_broken`, every problem it named
 # in a prepare Run file holding a fill and a Graph request (and an earlier run to compare with,
 # which any Workflow may name), and every warning it gave on `with_warnings`.
-NODE_EARLIER_HASH = "51ad720fcd426c6a08d0b1b5fc2cea427cdc03cccc207c13cd48ed0c1febdfcf"
-NODE_NEW_KEYS_HASH = "d2f365dc96d435c4e5bf0e9ba638bdd266de3a7b917651fb066cde6279f0ba85"
+NODE_EARLIER_HASH = "2d8eda1d42e6815da0e3ee44230a0b8557695255c684e64757b8fac8c9d8ff5d"
+NODE_NEW_KEYS_HASH = "0fe8864b0276fd261fefc67c053f1a89bf067ea97f9f9d10899bffe8e424f962"
 NODE_NEW_KEYS_PROBLEMS = [
     'objective.hypotheses item 1.direction: "up" isn\'t one of "two-sided", "greater" or '
     '"less".',
@@ -1531,7 +1532,7 @@ NODE_0_4_SHAPES: list[dict[str, object]] = [
             "columns.features.location_clusters: \"depot\" isn't a location named in "
             "columns.locations, so the run makes no clusters for it.",
         ],
-        "hash": "7db5c6c5a38b7c09a94cddf8b89d1c78d3a05b3c5d31bfdeb9edaa11777d8a94",
+        "hash": "f0600dffc54efc24e107dc44f7acba46ed18759ecd7814266ad0fbbad0cc2a43",
     },
     {
         "problems": [],
@@ -1539,7 +1540,7 @@ NODE_0_4_SHAPES: list[dict[str, object]] = [
             "experiment.planned_shares: the planned shares don't add to 1. The run checks "
             "each group's share against them as written.",
         ],
-        "hash": "18d7d1813b47ad5f5c0f4e7b02a71516fef111e2c09092ed4c22524e58f12f6c",
+        "hash": "4b28bfdf7b220c4d5c7f33ae8ccf9bf5def694f1d40967961d41947f06a99f04",
     },
     {
         "problems": [],
@@ -1547,12 +1548,12 @@ NODE_0_4_SHAPES: list[dict[str, object]] = [
             "forecast.horizon: 60 is outside 4 to 52, the range it is made for. The run uses "
             "it as written.",
         ],
-        "hash": "8b59a2537a6ec6f676082e9ba9c67f5a1c847c2836e7e3aa8e3c914388df1b86",
+        "hash": "4edb2ed5e019959bdd0f5795d0fde35e41b75d23d2fc10a0dc3429150fc3a7ea",
     },
     {
         "problems": [],
         "warnings": [],
-        "hash": "51ad720fcd426c6a08d0b1b5fc2cea427cdc03cccc207c13cd48ed0c1febdfcf",
+        "hash": "2d8eda1d42e6815da0e3ee44230a0b8557695255c684e64757b8fac8c9d8ff5d",
     },
     {
         "problems": [],
