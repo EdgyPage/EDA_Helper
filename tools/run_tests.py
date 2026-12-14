@@ -19,7 +19,10 @@ The levels (`tools/test_registry.py`'s `LEVELS`) each hold the one before it:
 - `full`: every test file, with `--full`.
 
 CI's shards: each test file goes whole to one of `.github/workflows/dev.yml`'s jobs, balanced by
-CI's own times, and the files that read the same walk go to one shard together.
+CI's own times, and the files that read the same walk go to one shard together. The one
+exception is a test marked `per_model` (one case for each Model library row, on a small shared
+fixture): each of its cases is a group of its own, dealt by its test id, so a row added to the
+library spreads one case's time over the shards instead of lengthening one file.
 
 A walk is a run of a Study a fixture builds once per process tree and copies into each test
 that reads it (`tests/toolbox/walked_runs.py`'s `copied_build`), each registered by name in the
@@ -35,8 +38,10 @@ A group's time is its walks once plus each file's own tests. CI's logs give them
 longest set-up of a file that reads a walk is its first test waiting for the walks it reads,
 built there or by another worker, and counts as the file's walk; the rest of its lines are its
 own. A group's walk is the longest of its files' walks, as the last of them ends once every
-walk they read is built. A file's own seconds and walk are the most any log gave, so the plan
-is for the slowest job. The memory and scaling tests run on one job each and count there.
+walk they read is built. A `per_model` test's cases are timed by their test ids, apart from
+their file's own seconds. A file's own seconds, its walk and a case's seconds are the most any
+log gave, so the plan is for the slowest job. The memory and scaling tests run on one job each
+and count there.
 
 A job's minutes are estimated as its start, then the longer of its WORKERS workers' share of
 its groups' time and its slowest file: that file's wait for its walks and its own tests, all on
@@ -46,7 +51,8 @@ slowest start at once, and a worker whose file is still waiting on its walks hol
 quickest file left behind it. The shards are found the same way every time: the groups,
 slowest first (by their first file's name where two take as long), each to the shard whose
 estimate is least with it (the lowest number where two tie). A file no log measured counts as
-the median measured file. `slow_plan_message` fails a plan whose slowest job passes
+the median measured file, and a case no log measured the median measured case of those
+dealt. `slow_plan_message` fails a plan whose slowest job passes
 MOST_JOB_MINUTES, and a repo test holds dev.yml's count to it.
 
 A log is a CI job's log (`gh run view <id> --log`, downloaded first: no tool here reaches the
@@ -97,7 +103,9 @@ MOST_JOB_MINUTES = 15
 # The function every walk is built by, in the module that defines it.
 BUILDER = ("walked_runs", "copied_build")
 # A line `pytest --durations=0` writes: "12.34s setup    tests/x/test_y.py::test_z[...]".
-DURATION = re.compile(r"(\d+(?:\.\d+)?)s (setup|call|teardown)\s+(tests/\S+?\.py)::")
+DURATION = re.compile(r"(\d+(?:\.\d+)?)s (setup|call|teardown)\s+(tests/\S+?\.py)::(\S+)")
+# The mark naming the tests whose cases are dealt to the shards by test id (tests/conftest.py).
+PER_MODEL = "per_model"
 # dev.yml's pytest option giving each job its shard of the count.
 SHARD_OPTION = re.compile(r"--shard \$\{\{ matrix\.shard \}\}/(\d+)")
 # The repo checks `near` always runs: quick, reading no walk, and holding rules any change can
@@ -111,20 +119,51 @@ CHEAP_CHECKS = ("tests/repo/test_local_paths.py", "tests/repo/test_no_planning_r
 @dataclasses.dataclass(frozen=True)
 class Measured:
     """Each test file's own seconds, and, for a file that reads a walk, the seconds its first
-    test waited for the walks: both by the file's path from the repo's top, as `tests/...`."""
+    test waited for the walks: both by the file's path from the repo's top, as `tests/...`; and
+    `tests`, each case of a `per_model` test by its test id, `tests/...py::test[case]`."""
     own: dict[str, float]
     walk: dict[str, float]
+    tests: dict[str, float] = dataclasses.field(default_factory=dict)
 
 
 def read_measured() -> Measured:
     """The times SECONDS_FILE holds."""
     held = json.loads(SECONDS_FILE.read_text(encoding="utf-8"))
-    return Measured(own=held["own"], walk=held["walk"])
+    return Measured(own=held["own"], walk=held["walk"], tests=held["tests"])
 
 
 def test_files() -> list[str]:
     """Every test file in the repo, by its path from the repo's top."""
     return sorted(path.relative_to(ROOT).as_posix() for path in TESTS.rglob("test_*.py"))
+
+
+def _is_per_model(decorator: ast.expr) -> bool:
+    """Whether `decorator` is `pytest.mark.per_model`."""
+    return (isinstance(decorator, ast.Attribute) and decorator.attr == PER_MODEL
+            and isinstance(decorator.value, ast.Attribute) and decorator.value.attr == "mark")
+
+
+@cache
+def per_model_tests() -> frozenset[str]:
+    """Every test the repo marks `per_model`, as `tests/...py::test`."""
+    marked = set()
+    for name in test_files():
+        for node in _parsed(ROOT / name).body:
+            if isinstance(node, ast.FunctionDef) and any(
+                    _is_per_model(decorator) for decorator in node.decorator_list):
+                marked.add(f"{name}::{node.name}")
+    return frozenset(marked)
+
+
+def test_of(case: str) -> str:
+    """The test a case's id `file::test[case]` is a case of, as `file::test`."""
+    return case.split("[", 1)[0]
+
+
+def is_case(unit: str) -> bool:
+    """Whether `unit`, a test file or a `per_model` case a plan deals, is the case, by its test
+    id `file::test[case]`."""
+    return "::" in unit
 
 
 def shard_count() -> int:
@@ -393,10 +432,13 @@ class Group:
         return max(self.on_its_worker(name) for name in self.files)
 
 
-def timed_groups(times: Measured, walks: dict[str, frozenset[str]]) -> list[Group]:
-    """The groups of `walks`' files with their times. A file `times` doesn't hold counts as
-    its median file, and a walk-reading file with no measured wait waits as long as the
-    longest measured wait of a file reading the same walks, or else its group's walk."""
+def timed_groups(times: Measured, walks: dict[str, frozenset[str]],
+                 cases: Iterable[str] = ()) -> list[Group]:
+    """The groups of `walks`' files with their times, then each of `cases` (the ids of a
+    `per_model` test's cases) a group of its own. A file `times` doesn't hold counts as its
+    median file, a case as its median case of `cases`, and a walk-reading file with no measured
+    wait waits as long as the longest measured wait of a file reading the same walks, or else
+    its group's walk."""
     known = [times.own[name] for name in walks if name in times.own]
     unmeasured = statistics.median(known) if known else 1.0
     groups = []
@@ -406,6 +448,11 @@ def timed_groups(times: Measured, walks: dict[str, frozenset[str]]) -> list[Grou
                             own={name: times.own.get(name, unmeasured) for name in files},
                             waits={name: _wait_of(name, files, walk, times, walks)
                                    for name in files}))
+    cases = sorted(set(cases))
+    timed = [times.tests[case] for case in cases if case in times.tests]
+    typical = statistics.median(timed) if timed else unmeasured
+    groups.extend(Group(files=[case], walk=0.0, own={case: times.tests.get(case, typical)},
+                        waits={case: 0.0}) for case in cases)
     return groups
 
 
@@ -434,7 +481,8 @@ def job_minutes(groups: list[Group]) -> float:
 
 @dataclasses.dataclass(frozen=True)
 class Plan:
-    """Each test file's shard, 1 to `count`, and the groups in each."""
+    """Each test file's shard, 1 to `count`, and each `per_model` case's by its test id, and
+    the groups in each."""
     count: int
     groups: list[Group]
     shard: dict[str, int]
@@ -468,9 +516,10 @@ def plan_of(groups: list[Group], count: int) -> Plan:
     return Plan(count=count, groups=groups, shard=shard)
 
 
-def repo_plan(files: list[str], count: int) -> Plan:
-    """`files` in `count` shards, by SECONDS_FILE's times and the walks each file reads."""
-    return plan_of(timed_groups(read_measured(), walks_read(files)), count)
+def repo_plan(files: list[str], count: int, cases: Iterable[str] = ()) -> Plan:
+    """`files` and `cases` (the ids of `per_model` cases) in `count` shards, by SECONDS_FILE's
+    times and the walks each file reads."""
+    return plan_of(timed_groups(read_measured(), walks_read(files), cases), count)
 
 
 def slow_plan_message(plan: Plan) -> str:
@@ -494,13 +543,19 @@ def slow_plan_message(plan: Plan) -> str:
 # --- CI's times -----------------------------------------------------------------------------
 
 
-def seconds_in(log: str, walks: dict[str, frozenset[str]]) -> Measured:
+def seconds_in(log: str, walks: dict[str, frozenset[str]],
+               marked: frozenset[str] = frozenset()) -> Measured:
     """Each test file's own seconds and walk in one job's `--durations` lines: the sum of its
     tests' set-ups, calls and tear-downs, a walk-reading file's longest set-up taken out as its
-    walk."""
+    walk; and each case of a `marked` test (as `file::test`) by its test id, apart."""
     lines: dict[str, list[tuple[str, float]]] = defaultdict(list)
+    tests: dict[str, float] = defaultdict(float)
     for found in DURATION.finditer(log):
-        lines[found.group(3)].append((found.group(2), float(found.group(1))))
+        case = f"{found.group(3)}::{found.group(4)}"
+        if test_of(case) in marked:
+            tests[case] += float(found.group(1))
+        else:
+            lines[found.group(3)].append((found.group(2), float(found.group(1))))
     own, walk = {}, {}
     for name, timed in lines.items():
         total = sum(seconds for _, seconds in timed)
@@ -508,21 +563,25 @@ def seconds_in(log: str, walks: dict[str, frozenset[str]]) -> Measured:
             walk[name] = max((seconds for phase, seconds in timed if phase == "setup"),
                              default=0.0)
         own[name] = total - walk.get(name, 0.0)
-    return Measured(own=own, walk=walk)
+    return Measured(own=own, walk=walk, tests=dict(tests))
 
 
-def measured_from(logs: list[str], walks: dict[str, frozenset[str]],
-                  before: Measured) -> Measured:
-    """The times of `walks`' files from the `logs`' text, each file's own seconds and walk
-    the most any log gave: a file no log reached keeping its times from `before`."""
+def measured_from(logs: list[str], walks: dict[str, frozenset[str]], before: Measured,
+                  marked: frozenset[str] = frozenset()) -> Measured:
+    """The times of `walks`' files and of the `marked` tests' cases from the `logs`' text,
+    each the most any log gave: a file or case no log reached keeping its times from
+    `before`, a case only while its test is marked."""
     found = Measured(own={}, walk={})
     for log in logs:
-        one = seconds_in(log, walks)
-        for name, seconds in one.own.items():
-            found.own[name] = max(found.own.get(name, 0.0), seconds)
-        for name, seconds in one.walk.items():
-            found.walk[name] = max(found.walk.get(name, 0.0), seconds)
-    times = Measured(own={}, walk={})
+        one = seconds_in(log, walks, marked)
+        for held, given in ((found.own, one.own), (found.walk, one.walk),
+                            (found.tests, one.tests)):
+            for name, seconds in given.items():
+                held[name] = max(held.get(name, 0.0), seconds)
+    times = Measured(own={}, walk={}, tests={})
+    for case in sorted({*found.tests, *before.tests}):
+        if case in found.tests or test_of(case) in marked:
+            times.tests[case] = round(found.tests.get(case, before.tests.get(case, 0.0)), 1)
     for name in sorted(walks):
         source = found if name in found.own else before
         if name in source.own:
@@ -536,21 +595,26 @@ def write_measured(logs: list[Path]) -> None:
     """Rewrite SECONDS_FILE from `logs`, for every test file the repo holds."""
     before = read_measured() if SECONDS_FILE.exists() else Measured(own={}, walk={})
     times = measured_from([log.read_text(encoding="utf-8", errors="replace") for log in logs],
-                          walks_read(test_files()), before)
-    held = {"own": times.own, "walk": times.walk}
+                          walks_read(test_files()), before, per_model_tests())
+    held = {"own": times.own, "walk": times.walk, "tests": times.tests}
     SECONDS_FILE.write_text(json.dumps(held, ensure_ascii=False, indent=1) + "\n",
                             encoding="utf-8", newline="\n")
 
 
 def plan_lines(count: int) -> Iterator[str]:
     """Each shard's estimated CI minutes, its groups and their files, as `plan` prints them,
-    then why the plan is too slow, where it is."""
-    plan = repo_plan(test_files(), count)
+    then why the plan is too slow, where it is. The `per_model` cases are those SECONDS_FILE
+    times, as a job collects its cases only once it runs."""
+    marked = per_model_tests()
+    cases = [case for case in read_measured().tests if test_of(case) in marked]
+    plan = repo_plan(test_files(), count, cases)
     for shard in range(1, count + 1):
         here = plan.groups_in(shard)
         work = sum(group.seconds for group in here)
+        cases_here = sum(is_case(group.files[0]) for group in here)
+        files_here = sum(len(group.files) for group in here) - cases_here
         yield (f"shard {shard}: about {job_minutes(here):.1f} min on CI "
-               f"({work / 60:.1f} worker-min), {sum(len(g.files) for g in here)} files")
+               f"({work / 60:.1f} worker-min), {files_here} files, {cases_here} cases")
         for group in here:
             if len(group.files) > 1 or group.walk:
                 yield f"  group {group.seconds:7.1f} s, its walks {group.walk:.1f} s once:"

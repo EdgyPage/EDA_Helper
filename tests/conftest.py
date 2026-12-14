@@ -97,7 +97,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Register the `slow`, `scaling` and `memory` marks."""
+    """Register the `slow`, `scaling`, `memory` and `per_model` marks."""
     config.addinivalue_line("markers", "slow: left out of a plain run; `pytest --full` runs it")
     config.addinivalue_line(
         "markers", "scaling: times or traces a job's growth as its size doubles; CI runs these "
@@ -105,6 +105,9 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers", "memory: the Workflow memory test; CI runs it on one of its four jobs, "
         "not the scaling tests' (.github/workflows/dev.yml)")
+    config.addinivalue_line(
+        "markers", f"{run_tests.PER_MODEL}: one case for each Model library row; CI's shards "
+        "take its cases by test id, not with their file (tools/run_tests.py)")
 
 
 def pytest_report_header(config: pytest.Config) -> str | None:
@@ -137,21 +140,26 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 def keep_one_shard(config: pytest.Config, items: list[pytest.Item], shard: str) -> None:
     """Keep the tests of shard I of K (`shard`, as "I/K"), each test file whole in the one
-    shard `run_tests.repo_plan` gives it, reporting the rest as deselected, and put the files
-    that hold their worker longest first, so the job starts them first."""
+    shard `run_tests.repo_plan` gives it and each case of a `per_model` test in the shard its
+    test id gets, reporting the rest as deselected, and put the files and cases that hold their
+    worker longest first, so the job starts them first."""
     number, count = (int(part) for part in shard.split("/"))
     root = Path(str(config.rootpath))
 
-    def file_of(item: pytest.Item) -> str:
+    def unit_of(item: pytest.Item) -> str:
+        if item.get_closest_marker(run_tests.PER_MODEL) is not None:
+            return item.nodeid
         return item.path.relative_to(root).as_posix()
 
-    plan = run_tests.repo_plan(sorted({file_of(item) for item in items}), count)
-    elsewhere = [item for item in items if plan.shard[file_of(item)] != number]
+    units = {unit_of(item) for item in items}
+    plan = run_tests.repo_plan(sorted(unit for unit in units if not run_tests.is_case(unit)),
+                               count, sorted(filter(run_tests.is_case, units)))
+    elsewhere = [item for item in items if plan.shard[unit_of(item)] != number]
     if elsewhere:
         config.hook.pytest_deselected(items=elsewhere)
     place = {name: at for at, name in enumerate(plan.order())}
-    items[:] = sorted((item for item in items if plan.shard[file_of(item)] == number),
-                      key=lambda item: place[file_of(item)])
+    items[:] = sorted((item for item in items if plan.shard[unit_of(item)] == number),
+                      key=lambda item: place[unit_of(item)])
 
 
 @pytest.hookimpl(optionalhook=True)
@@ -177,6 +185,13 @@ class ShardScheduling(LoadScopeScheduling):
     def __init__(self, config: pytest.Config, log: Producer | None = None) -> None:
         super().__init__(config, log)
         config.option.loadscopereorder = False
+
+    def _split_scope(self, nodeid: str) -> str:
+        """A `per_model` case is a work unit of its own, as the plan deals it; every other test
+        goes with its file."""
+        if run_tests.test_of(nodeid) in run_tests.per_model_tests():
+            return nodeid
+        return super()._split_scope(nodeid)
 
     def _assign_work_unit(self, node: WorkerController) -> None:
         """Give `node` the first file waiting, or the last (the quickest) when the files it
