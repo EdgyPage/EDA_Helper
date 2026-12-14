@@ -284,8 +284,10 @@ def test_measure_writes_the_seconds_file_from_a_log(tmp_path: Path,
     log.write_text(LOG_ONE, encoding="utf-8")
     assert run_tests.main(["measure", str(log)]) == 0
     held = json.loads(seconds.read_text(encoding="utf-8"))
-    # The log's other file isn't one the repo holds, so only test_readme.py is kept.
-    assert held == {"own": {"tests/repo/test_readme.py": 44.2}, "walk": {}, "tests": {}}
+    # The log's other file isn't one the repo holds, so only test_readme.py is kept: a reader
+    # of the full walks, its longest set-up its walk.
+    assert held == {"own": {"tests/repo/test_readme.py": 4.2},
+                    "walk": {"tests/repo/test_readme.py": 40.0}, "tests": {}}
 
 
 # A marked test's cases and one test of their file, as a job's `--durations=0` lines show them.

@@ -245,9 +245,12 @@ def test_each_walk_s_sources_are_its_builder_s_import_closure(name: str) -> None
     builder = (ROOT / test_registry.WALKS[name].builder).resolve()
     assert builder in sources
     assert (TOOLBOX_TESTS / "walked_runs.py").resolve() in sources
-    assert all(source.is_relative_to(ROOT / "tests") for source in sources)
-    for source in sources:
-        assert modules_imported_by(source) <= sources, source
+    followed = {(ROOT / path).resolve() for path in test_registry.WALKS[name].follows}
+    assert followed <= sources
+    modules = sources - followed
+    assert all(source.is_relative_to(ROOT / "tests") for source in modules)
+    for source in modules:
+        assert modules_imported_by(source) <= modules, source
 
 
 @pytest.mark.parametrize("name", sorted(BUILT_IN_EXPLORE_WALKS))
@@ -268,7 +271,9 @@ def test_a_walk_s_build_is_named_by_the_fingerprint_of_its_import_closure(
         monkeypatch: pytest.MonkeyPatch) -> None:
     cache = tmp_path / "cache"
     monkeypatch.setenv(walked_runs.CACHE_VARIABLE, str(cache))
-    name = "planted-blanket"
+    # Any registered walk, its build stubbed: named here by no constant, so `walks_read`
+    # counts this file a reader of none.
+    name = sorted(test_registry.WALKS)[0]
 
     def build(tree: Path) -> None:
         tree.mkdir(parents=True)

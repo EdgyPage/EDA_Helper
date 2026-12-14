@@ -18,7 +18,8 @@ from eda_helper import (page, report, run_file, wording)
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import (Decision)
 from eda_helper.run_plan import warning_ledger_entries
-from explore_walks import (HYPOTHESES, read_content, TARGETS, Written, written_example)
+from explore_walks import (read_content, TUTORIAL_HYPOTHESES, TUTORIAL_TARGETS, Written,
+                           written_example)
 from test_report_explore import (artifact_of, assert_path_graph, assert_rung_rows,
                                  assert_stage_tables, part_of, path_part,
                                  section_of, shown, WINNERS_CURSE, written_again)
@@ -27,7 +28,7 @@ from test_steps_explore_search import RUNGS_TABLE, SEARCH_PROFILE, STAGES_TABLE
 
 # The Report's sections, in the article's order.
 SECTIONS = ["summary", "run-plan", "unusual-rows-and-drift", "targets",
-            "target-order_5f_value", "target-late", "target-priority", "lineage",
+            "target-order_5f_value", "target-late", "lineage",
             "what-it-read", "run-times-and-versions", "test-ledger", "methods"]
 
 
@@ -90,17 +91,16 @@ def test_the_predictors_are_ranked_by_effect_size_each_opening_to_its_claim(
     assert "graph:effect-sizes-order_value" in ranked
     ranking = artifact_of(example_full.inputs, "table:tests-ranked-order_value").data
     lines = re.findall(r"<summary>(\d+)\. ([^:<]+):", ranked)
-    declared = [name for hypothesis in HYPOTHESES if hypothesis["target"] == "order_value"
-                for name in hypothesis["predictors"]]
+    declared = [name for hypothesis in TUTORIAL_HYPOTHESES
+                if hypothesis["target"] == "order_value" for name in hypothesis["predictors"]]
     # The declared hypotheses are ranked apart, first; then the exploratory Predictors.
     assert {name for _, name in lines[:len(declared)]} == set(declared)
     assert lines[len(declared):] == [(str(rank), name) for rank, name in zip(
         ranking["rank"], ranking["predictor"], strict=True)]
     assert "Assumptions checked" in ranked
     late = part_of(example_full.text, "late", "ranked")
-    assert "one_proportion" in late
-    assert re.search(r"<summary>1\. site: [^<]* 13\.\d+ percentage points \(95% CI", late), (
-        "a yes/no Target's share is written in percentage points")
+    first = r"<summary>1\. priority: [^<]* 13\.\d+ percentage points \(95% CI"
+    assert re.search(first, late), "a yes/no Target's share is written in percentage points"
 
 
 # --- The search beside the plain fit ----------------------------------------------------------
@@ -181,7 +181,7 @@ def test_a_report_with_settings_changed_passes_every_honesty_check(
     assert report_checks.problems_in_report(with_settings.report_file, is_effects=False) == []
 
 
-@pytest.mark.parametrize("target", TARGETS)
+@pytest.mark.parametrize("target", TUTORIAL_TARGETS)
 def test_the_models_part_opens_with_one_line_per_changed_setting(with_settings: Written,
                                                                  target: str) -> None:
     models = part_of(with_settings.text, target, "models")
@@ -193,7 +193,7 @@ def test_the_models_part_opens_with_one_line_per_changed_setting(with_settings: 
     assert models.index("set in the Run file.") < models.index(scores), "the part opens with it"
 
 
-@pytest.mark.parametrize("target", TARGETS)
+@pytest.mark.parametrize("target", TUTORIAL_TARGETS)
 def test_each_table_marks_a_model_whose_setting_changed_linking_to_its_line(
         with_settings: Written, target: str) -> None:
     models = part_of(with_settings.text, target, "models")
@@ -201,7 +201,7 @@ def test_each_table_marks_a_model_whose_setting_changed_linking_to_its_line(
     assert with_settings.text.count(f'id="{anchor}"') == 1, "one anchor on the whole page"
     scores_at = models.index(artifact_id_of("table:model-scores", target))
     assert f'href="#{anchor}"' in models[scores_at:], "the scores table marks it"
-    board = artifact_id_of("table:leaderboard", target, "Low" if target == "priority" else "")
+    board = artifact_id_of("table:leaderboard", target)
     board_at = models.index(board)
     assert f'href="#{anchor}"' in models[board_at:], "the leaderboard marks it"
 
@@ -226,5 +226,5 @@ def test_a_card_shows_every_setting_with_its_default_beside_it(example_full: Wri
 
 
 def test_a_default_report_s_cards_say_nothing_of_suite_only(example_full: Written) -> None:
-    for target in TARGETS:
+    for target in TUTORIAL_TARGETS:
         assert "chosen by suite.only" not in shown(part_of(example_full.text, target, "cards"))

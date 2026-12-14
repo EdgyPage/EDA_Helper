@@ -12,7 +12,7 @@ import pytest
 from eda_helper import steps_explore_models
 from eda_helper.artifacts import artifact_id_of
 
-from explore_walks import (Explored, explored_example, fewer_resamples, TARGETS)
+from explore_walks import (Explored, explored_example, fewer_resamples, TUTORIAL_TARGETS)
 from test_steps_explore import (artifact, BASELINE_ROW, fitted_rows_of, leaderboard,
                                 leaderboard_size, LEADERBOARD_VIEWS, narrowed_inputs)
 
@@ -49,7 +49,7 @@ def test_a_best_run_fits_each_family_s_best_from_the_latest_finished_run_s_top_s
     # leaderboards.
     with fewer_resamples():
         result = steps_explore_models.models(narrowed_inputs(explored_full, "best"))
-    for target in TARGETS:
+    for target in TUTORIAL_TARGETS:
         expected = best_of_each_family(explored_full, target)
         assert len(expected) >= 2, target
         assert fitted_rows_of(result, target) == expected, target

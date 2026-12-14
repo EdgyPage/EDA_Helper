@@ -7,11 +7,15 @@ the Toolbox and the test modules that make it, which tools/test_registry.py read
 into each fixture that reads it.
 
 The full walks are the seven Workflows run on the example Study as test_end_to_end.py runs
-them, one walk each (`example-<workflow>`): prepare's orders (`prepared_example`), then on its
-Clean dataset explore (`explored_study`, the search at the Run file's default), and describe,
-periods, effects (with the staffing prepared and a Causal graph drawn), experiment and
-forecast, each an ORDERS_RUNS run (`walked_study`). Each run is stopped after its last
-Checkpoint, before its first Report, and resumed (`go_after_report_interruption`).
+them, one walk each (`example-<workflow>`). prepare's orders (`prepared_example`) and then
+explore on its Clean dataset (`explored_study`) are the README's tutorial
+(`docs/main-readme.md`) followed block by block in a work folder, as a person follows it
+(`follow_tutorial`), so the tutorial is the run the tests read: an edit to it walks them
+again. Describe, periods, effects
+(with the staffing prepared and a Causal graph drawn), experiment and forecast are each an
+ORDERS_RUNS run on the prepared Study (`walked_study`), stopped after its last Checkpoint,
+before its first Report, and resumed (`go_after_report_interruption`). A full walk's tree is
+the tutorial's work folder, its Study at PRACTICE.
 
 The other walks: the small explore walk (`walked_example`, at a tenth of the orders fitting
 SMALL_SUITE, on `prepared_small_example`), and the small effects walk on the same prepared
@@ -31,11 +35,13 @@ the real ones.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import copy
 import dataclasses
 import io
 import json
+import re
 import warnings
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -43,6 +49,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+import scipy
+import sklearn
+import statsmodels
 
 import eda_helper as eh
 import eda_helper.run as runner
@@ -57,6 +66,8 @@ from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_gr
 from eda_helper.records import StepInputs, StepResult
 from eda_helper.run import RECORD_FILE, Run
 
+import copilot_eval
+import export_main
 import walked_runs
 from test_run_plan import prepare_run_file
 
@@ -267,8 +278,8 @@ def new_explore_run(folder: Path, targets: dict[str, list[str]], *, slug: str = 
     """A new explore run of the Study in `folder`, reading its Clean dataset, with `targets`
     and their Predictors, the `units` named for some of them, and the stated `costs` of
     deciding some of them, where given. Its `suite.search` is `search`, "off" unless given:
-    the full explore walk searches at the Run file's default, and a test of the search turns
-    it on in a run of its own, so no other walk repeats the search. Its
+    the full explore walk, the tutorial's, searches at the Run file's default, and a test of
+    the search turns it on in a run of its own, so no other walk repeats the search. Its
     `suite.interaction_models` is 1: only the setting's own tests fit more."""
     if units is None:
         units = {}
@@ -394,14 +405,13 @@ def keep_hypotheses_predictors(run: Run) -> None:
     decide_warned(run)
 
 
-def example_explore_run(folder: Path, *, only: list[str] | None = None,
-                        search: str = "off") -> Run:
+def example_explore_run(folder: Path, *, only: list[str] | None = None) -> Run:
     """A new explore run of the prepared Study in `folder` with TARGETS, HYPOTHESES and
-    SUITE_ADD, fitting `only` those models where named, its search at `search`: the one
-    place the shared walks' suite settings are written."""
+    SUITE_ADD, fitting `only` those models where named: the one place the small walks' suite
+    settings are written."""
     run = new_explore_run(folder, TARGETS, slug=EXPLORE_SLUG, hypotheses=HYPOTHESES,
                           grouping=["site"], suite_add=SUITE_ADD, units=UNITS,
-                          costs=COSTS, search=search)
+                          costs=COSTS)
     if only is not None:
         edit_run_file(run._folder, lambda content: content["suite"].update(only=only))
     return run
@@ -446,10 +456,8 @@ def explored_to_the_end(folder: Path, *, only: list[str] | None = None,
 # The Study's folder in the folder an explore fixture copies a walk into: a full walk's tree
 # is its Study, and an explore fixture's folder holds the Study and what it kept beside it.
 STUDY = "study"
-# The example's explore runs' name.
+# The small example's explore runs' name.
 EXPLORE_SLUG = "first-look-explore"
-# The search the full explore walk runs at: the Run file's default.
-DEFAULT_SEARCH = run_file.starting_run_file("explore")["suite"]["search"]
 EFFECTS_TARGETS = ["late", "order_value"]
 GRAPH = "causal-graph-1"
 EXPERIMENT_FACTORS = ["channel", "priority"]
@@ -571,32 +579,314 @@ def forecast_the_orders(content: dict[str, object]) -> None:
                                measures=[{"measure": "order_value", "how": "sum"}])
 
 
+# --- The README's tutorial: the full prepare and explore walks ----------------------------
+#
+# The tutorial is run as a person follows it, in a work folder: each ```python block in
+# order, in the notebook its first line names (`# In first-steps.ipynb`, the person's own
+# notebook in the work folder, or `# In run-....ipynb`, a run's Workflow notebook, in its
+# run's folder), and each ```json block written into the Run file of the run started last, as a
+# text editor would, or saved as the Dashboard's `run.edit.json` when the next block applies an
+# edit. A `run.go()` block whose first line says "again at each stop" is run as its text says:
+# step 4's cell, `run.accept_all()`, and `run.go()` again, at each stop, until the run is done.
+# The offline policy refuses `exec`, so a block's statements are read with `ast` and each
+# public call made directly through the Copilot evaluation's table of them
+# (`copilot_eval.PUBLIC_CALLS`), its arguments read with `ast.literal_eval`.
+
+TUTORIAL = Path(__file__).resolve().parents[2] / export_main.README_TEMPLATE
+# The Study the tutorial makes in the work folder.
+PRACTICE = "practice"
+# The heading the tutorial's explore part starts at: the blocks before it walk prepare, the
+# rest explore and the steps after it.
+EXPLORE_PART = "\n## explore"
+# The person's own notebook, which sits in the work folder beside `eda_helper/`.
+OWN_NOTEBOOK = "first-steps.ipynb"
+# What the tutorial has a person run in their own notebook after its kernel restarted, as the
+# explore walk's notebook is, started on a copy of the prepare walk.
+KERNEL_RESTARTED = f'import eda_helper as eh\nstudy = eh.open_study("{PRACTICE}")'
+# The first line of every Python block: the notebook it runs in.
+NOTEBOOK_LINE = re.compile(r"# In (\S+\.ipynb)")
+# A go block run again after step 4's cell at each stop, until the run is done.
+AT_EACH_STOP = "again at each stop"
+RUN_WAITS = "the run waits here for your Decision"
+RUN_IS_DONE = "The run is done"
+LEFT_FOR_YOU = "Left for you"
+# More stops than any run of the tutorial makes: a run still waiting after these never ends.
+MOST_STOPS = 8
+STARTED = re.compile(r"Started the run (\S+)\. ")
+BLOCK = re.compile(r"^```(\w*)\n(.*?)^```", re.DOTALL | re.MULTILINE)
+# The libraries the setup's check prints, by the names a notebook imports them as.
+LIBRARIES = {"numpy": np, "pandas": pd, "scipy": scipy, "sklearn": sklearn,
+             "statsmodels": statsmodels}
+# The two lines of a Workflow notebook's first cell that aren't public names (build 48).
+PATH_LINES = [ast.dump(statement) for statement in
+              ast.parse('import sys\nsys.path.insert(0, "../..")').body]
+
+
+def tutorial_text() -> str:
+    return TUTORIAL.read_text(encoding="utf-8")
+
+
+def blocks_of(text: str) -> list[tuple[str, str]]:
+    """Each fenced block of the README, as its language and its text, in order."""
+    return BLOCK.findall(text)
+
+
+def python_blocks(text: str) -> list[str]:
+    return [code for language, code in blocks_of(text) if language == "python"]
+
+
+def tutorial_parts() -> tuple[str, str]:
+    """The tutorial before its explore part, and the explore part from its heading on."""
+    before, heading, explore_part = tutorial_text().partition(EXPLORE_PART)
+    assert heading, f"The tutorial has no heading starting {EXPLORE_PART.strip()!r}."
+    return before, heading + explore_part
+
+
+def tutorial_run_file(section: str) -> dict[str, dict[str, object]]:
+    """The tutorial's one JSON block that writes the Run file's `section`."""
+    (block,) = [block for block in (json.loads(code) for language, code
+                                    in blocks_of(tutorial_text()) if language == "json")
+                if section in block]
+    return block
+
+
+def notebook_of(code: str) -> str:
+    """The notebook a Python block runs in, from its first line."""
+    match = NOTEBOOK_LINE.match(code)
+    assert match is not None, f"A Python block doesn't start by naming its notebook:\n{code}"
+    return match.group(1)
+
+
+def calls_in(code: str) -> list[str]:
+    """The name of each call a block makes, in order, such as "go" for `run.go()`."""
+    names = []
+    for node in ast.walk(ast.parse(code)):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            names.append(node.func.attr)
+    return names
+
+
+@dataclasses.dataclass
+class Notebook:
+    """One notebook of the tutorial: the folder it runs in and its names so far."""
+
+    folder: Path
+    names: dict[str, object]
+
+
+@dataclasses.dataclass
+class Tutorial:
+    """The work folder the tutorial was followed in, its Study at `work / PRACTICE`, and what
+    each block printed."""
+
+    work: Path
+    printed: list[str]
+
+
+def library_version_printed(call: ast.Call) -> str:
+    """The text of the setup's `print("numpy", numpy.__version__)`."""
+    parts = []
+    for argument in call.args:
+        if isinstance(argument, ast.Attribute):
+            assert isinstance(argument.value, ast.Name), ast.unparse(argument)
+            parts.append(str(getattr(LIBRARIES[argument.value.id], argument.attr)))
+        else:
+            parts.append(str(ast.literal_eval(argument)))
+    return " ".join(parts)
+
+
+def make_call(call: ast.Call, notebook: Notebook) -> object:
+    """Make the public call `call` directly, as the notebook would."""
+    assert isinstance(call.func, ast.Attribute), ast.unparse(call)
+    owner = call.func.value
+    assert isinstance(owner, ast.Name), ast.unparse(call)
+    function = copilot_eval.PUBLIC_CALLS[call.func.attr]
+    arguments = [ast.literal_eval(argument) for argument in call.args]
+    keywords = {keyword.arg: ast.literal_eval(keyword.value) for keyword in call.keywords}
+    if notebook.names[owner.id] is eh:
+        return function(*arguments, **keywords)
+    return function(notebook.names[owner.id], *arguments, **keywords)
+
+
+def run_statement(statement: ast.stmt, notebook: Notebook, work: Path) -> None:
+    """Run one statement of a block, as Python would in the notebook's folder."""
+    if isinstance(statement, ast.Import):
+        for alias in statement.names:
+            if alias.name == "eda_helper":
+                assert alias.asname == "eh"
+                notebook.names["eh"] = eh
+            elif alias.name != "sys":
+                notebook.names[alias.name] = LIBRARIES[alias.name]
+    elif ast.dump(statement) in PATH_LINES:
+        # The Workflow notebook's line finds the Toolbox two folders up: the work folder,
+        # which holds eda_helper/ in the README's layout.
+        assert (notebook.folder / "../..").resolve() == work.resolve()
+    elif isinstance(statement, ast.Assign):
+        (target,) = statement.targets
+        assert isinstance(target, ast.Name) and isinstance(statement.value, ast.Call)
+        notebook.names[target.id] = make_call(statement.value, notebook)
+    else:
+        assert isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call), (
+            ast.unparse(statement))
+        call = statement.value
+        if isinstance(call.func, ast.Name) and call.func.id == "print":
+            print(library_version_printed(call))
+        else:
+            make_call(call, notebook)
+
+
+def run_block(code: str, notebook: Notebook, work: Path) -> str:
+    """Run a block's statements in order in the notebook's folder; return what it printed."""
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed), pytest.MonkeyPatch.context() as patch:
+        patch.chdir(notebook.folder)
+        for statement in ast.parse(code).body:
+            run_statement(statement, notebook, work)
+    return printed.getvalue()
+
+
+def go_until_done(code: str, notebook: Notebook, work: Path) -> list[str]:
+    """Run a go block as its first line says: at each stop, step 4's cell, then the block
+    again, until the run is done, or until step 4's cell leaves a Proposal under "Left for
+    you", which the README's next block decides, as its step 11 does the Split. Return what
+    each cell printed."""
+    printed = [run_block(code, notebook, work)]
+    for _ in range(MOST_STOPS):
+        if RUN_IS_DONE in printed[-1]:
+            return printed
+        assert RUN_WAITS in printed[-1], printed[-1]
+        printed.append(run_block("run.accept_all()", notebook, work))
+        if LEFT_FOR_YOU in printed[-1]:
+            return printed
+        printed.append(run_block(code, notebook, work))
+    raise AssertionError("The run never finished:\n" + "\n".join(printed))
+
+
+def path_named(name: str, work: Path) -> Path:
+    """The one file or folder named `name` anywhere in the work folder."""
+    (path,) = work.rglob(name)
+    return path
+
+
+def notebook_folder(name: str, work: Path) -> Path:
+    """The folder the notebook `name` runs in: the work folder for the person's own, the
+    run's folder for a Workflow notebook."""
+    if name == OWN_NOTEBOOK:
+        return work
+    return path_named(name, work).parent
+
+
+def edit_is_applied_next(blocks: list[tuple[str, str]], number: int) -> bool:
+    """Whether the next Python block after block `number` applies a Dashboard edit, so a JSON
+    block there is saved as `run.edit.json` rather than written into `run.json`."""
+    later = [code for language, code in blocks[number + 1:] if language == "python"]
+    return bool(later) and "apply_edit" in calls_in(later[0])
+
+
+def write_run_file(edit: dict[str, object], run_folder: Path, as_an_edit: bool) -> None:
+    """Write a JSON block's sections into the run's Run file, as a text editor would, or save
+    them as the Dashboard's `run.edit.json` in the run's folder."""
+    current = run_file.read_run_file(run_folder / "run.json")
+    proposed = json.loads(json.dumps(current))
+    for section, value in edit.items():
+        if isinstance(value, dict):
+            proposed[section].update(value)
+        else:
+            proposed[section] = value
+    if as_an_edit:
+        text = json.dumps({"base_hash": run_file.hash_of(current), "run_file": proposed},
+                          indent=2)
+        (run_folder / "run.edit.json").write_text(text, encoding="utf-8")
+    else:
+        run_file.write_run_file(proposed, run_folder / "run.json")
+
+
+def follow_tutorial(text: str, work: Path, notebooks: dict[str, Notebook]) -> list[str]:
+    """Follow the blocks of the tutorial's `text` in order in `work`, in `notebooks` and any
+    others a block names; return what each cell printed."""
+    blocks = blocks_of(text)
+    printed: list[str] = []
+    started_run: Path | None = None
+    for number, (language, code) in enumerate(blocks):
+        if language == "text":
+            # A drawing of the folders, nothing to run.
+            continue
+        if language == "json":
+            assert started_run is not None, "A Run file is written before any run is started."
+            as_an_edit = edit_is_applied_next(blocks, number)
+            write_run_file(json.loads(code), started_run, as_an_edit)
+            continue
+        assert language == "python", f"A block that isn't Python, JSON or text:\n{code}"
+        name = notebook_of(code)
+        if name not in notebooks:
+            notebooks[name] = Notebook(folder=notebook_folder(name, work), names={})
+        if AT_EACH_STOP in code.splitlines()[0]:
+            printed += go_until_done(code, notebooks[name], work)
+        else:
+            printed.append(run_block(code, notebooks[name], work))
+        for match in STARTED.finditer(printed[-1]):
+            started_run = path_named(match.group(1), work)
+    return printed
+
+
+def write_printed(work: Path, printed: list[str]) -> None:
+    """Keep what the tutorial printed in its work folder's WALK_RECORD."""
+    (work / WALK_RECORD).write_text(json.dumps({"printed": printed}), encoding="utf-8")
+
+
+def read_printed(work: Path) -> list[str]:
+    """What the tutorial followed in `work` printed, from its WALK_RECORD."""
+    return json.loads((work / WALK_RECORD).read_text(encoding="utf-8"))["printed"]
+
+
 def prepared_example(factory: pytest.TempPathFactory, folder: Path) -> Path:
-    """The example Study with its orders prepared to `clean-orders-1`, the full prepare walk
-    (`example-prepare`): its Run file written through a Dashboard edit, then `go`,
-    `accept_all` and the billing date decided, stopped before its Report and resumed. Walked
-    once for the code that makes it (`walked_runs`) and copied into `folder`; return it."""
+    """The full prepare walk (`example-prepare`): the tutorial's blocks before its explore
+    part followed in the work folder `folder`, which makes the example Study, prepares its
+    orders to `clean-orders-1` and writes it as a CSV file. Walked once for the code that
+    makes it (`walked_runs`) and copied into `folder`; return the Study's folder in it."""
 
-    def walk(study: Path) -> None:
-        eh.example_study(study)
-        run = new_run(study, "prepare", "orders")
-        assert "raw_data_sources" in apply_dashboard_edit(run, name_the_orders)
-        go_after_report_interruption(run)
+    def walk(work: Path) -> None:
+        work.mkdir(parents=True)
+        before_explore, _ = tutorial_parts()
+        with fewer_resamples():
+            printed = follow_tutorial(before_explore, work, {})
+        write_printed(work, printed)
 
-    return walked_runs.copied_build(factory, "example-prepare", walk, folder)
+    walked_runs.copied_build(factory, "example-prepare", walk, folder)
+    return folder / PRACTICE
 
 
 def explored_study(factory: pytest.TempPathFactory, folder: Path) -> Path:
-    """The full explore walk (`example-explore`): `example_explore_run` on the prepared
-    example, its search at the Run file's default, copied into `folder`; return it."""
+    """The full explore walk (`example-explore`): the prepare walk, then the rest of the
+    tutorial's blocks followed in its work folder, the person's notebook restarted as the
+    tutorial says, copied into `folder`; return the Study's folder in it."""
 
-    def walk(study: Path) -> None:
-        prepared_example(factory, study)
-        run = example_explore_run(study, search=DEFAULT_SEARCH)
+    def walk(work: Path) -> None:
+        prepared_example(factory, work)
+        own = Notebook(folder=work, names={})
+        run_block(KERNEL_RESTARTED, own, work)
+        _, explore_part = tutorial_parts()
         with fewer_resamples():
-            go_after_report_interruption(run)
+            printed = follow_tutorial(explore_part, work,
+                                        {OWN_NOTEBOOK: own})
+        write_printed(work, read_printed(work) + printed)
 
-    return walked_runs.copied_build(factory, "example-explore", walk, folder)
+    walked_runs.copied_build(factory, "example-explore", walk, folder)
+    return folder / PRACTICE
+
+
+def tutorial_walked(factory: pytest.TempPathFactory) -> Tutorial:
+    """The README's tutorial followed to its end, the full explore walk, copied into a work
+    folder of its own, with what each of its blocks printed."""
+    work = factory.mktemp("tutorial")
+    explored_study(factory, work)
+    return Tutorial(work=work, printed=read_printed(work))
+
+
+# The tutorial's explore run's Targets, by name, and its declared hypotheses.
+TUTORIAL_TARGETS = tuple(entry["target"] for entry
+                         in tutorial_run_file("objective")["objective"]["targets"])
+TUTORIAL_HYPOTHESES = tutorial_run_file("objective")["objective"]["hypotheses"]
 
 
 def prepared_staffing(study: Path) -> None:
@@ -650,12 +940,13 @@ def orders_run_walked(study: Path, orders_run: OrdersRun, go: Callable[[Run], ob
 def walked_study(factory: pytest.TempPathFactory, walk: str, folder: Path) -> Path:
     """The full walk named `walk` of ORDERS_RUNS: the prepared example, then its run, its Run
     file changed by hand and gone to its end after a stop before its Report. Walked once for
-    the code that makes it and copied into `folder`; return it."""
-    def walked(study: Path) -> None:
-        prepared_example(factory, study)
+    the code that makes it and copied into `folder`; return the Study's folder in it."""
+    def walked(work: Path) -> None:
+        study = prepared_example(factory, work)
         orders_run_walked(study, ORDERS_RUNS[walk], go_after_report_interruption)
 
-    return walked_runs.copied_build(factory, walk, walked, folder)
+    walked_runs.copied_build(factory, walk, walked, folder)
+    return folder / PRACTICE
 
 
 def estimated_small_example(factory: pytest.TempPathFactory, folder: Path) -> Path:
