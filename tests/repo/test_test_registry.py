@@ -31,18 +31,19 @@ TEST_FOLDERS = (TOOLBOX_TESTS, ROOT / "tests", ROOT / "tests" / "repo")
 # as a person runs it, one per Workflow (05).
 WORKFLOWS = ("prepare", "explore", "describe", "periods", "effects", "experiment", "forecast")
 FULL_WALKS = {workflow: f"example-{workflow}" for workflow in WORKFLOWS}
-# Today's walks as they are (06 to 08 reshape them): Workflow, size and kind. 05 put the seven
+# Today's walks as they are (06 and 08 reshape them): Workflow, size and kind. 05 put the seven
 # full walks in the place of the explore walks with the search off (`prepared-example`,
-# `explored-example`) and of the searched variant, which the full explore walk holds.
+# `explored-example`) and of the searched variant, which the full explore walk holds; 07 moved
+# the variants to the small example, each rerun from the small walk's models step.
 TODAY_S_WALKS = {
     **{name: (workflow, "full", "walk") for workflow, name in FULL_WALKS.items()},
     "prepared-small-example": ("prepare", "small", "walk"),
     "explored-small-example": ("explore", "small", "walk"),
-    "narrowed-example": ("explore", "full", "variant"),
-    "explored-example-99": ("explore", "full", "variant"),
-    "planted-models": ("explore", "full", "variant"),
-    "filled-models": ("explore", "full", "variant"),
-    "report-fills-models": ("explore", "full", "variant"),
+    "narrowed-example": ("explore", "small", "variant"),
+    "explored-example-99": ("explore", "small", "variant"),
+    "planted-models": ("explore", "small", "variant"),
+    "filled-models": ("explore", "small", "variant"),
+    "report-fills-models": ("explore", "small", "variant"),
     "planted-blanket": ("explore", "small", "planted"),
     "compared-small-example": ("explore", "small", "planted"),
 }
@@ -82,7 +83,20 @@ def modules_imported_by(path: Path) -> set[Path]:
 def test_the_registry_holds_today_s_walks_as_they_are() -> None:
     held = {name: (walk.workflow, walk.size, walk.kind)
             for name, walk in test_registry.WALKS.items()}
-    assert held == TODAY_S_WALKS
+    assert {name: held.get(name) for name in TODAY_S_WALKS} == TODAY_S_WALKS
+    # Beyond them, only a Workflow's own small walk, such as the one 07's resume and edit runs
+    # may read: one small walk per Workflow at most.
+    for name in set(held) - set(TODAY_S_WALKS):
+        assert held[name][1:] == ("small", "walk"), name
+    small_walks = [walk.workflow for walk in test_registry.WALKS.values()
+                   if (walk.size, walk.kind) == ("small", "walk")]
+    assert len(small_walks) == len(set(small_walks)), small_walks
+
+
+def test_no_full_size_variant_or_planted_walk_is_left() -> None:
+    full = {name for name, walk in test_registry.WALKS.items()
+            if walk.kind != "walk" and walk.size == "full"}
+    assert full == set()
 
 
 def test_every_walk_the_tests_build_is_registered() -> None:
@@ -127,6 +141,81 @@ def test_the_full_explore_report_and_steps_tests_read_the_shared_explore_walk(
     read = run_tests.walks_read([test_file])[test_file]
     assert FULL_WALKS["explore"] in read
     assert {"explored-example", "searched-example"} & read == set()
+
+
+# The variants' files, which read the small example alone once 07 moved them (no walk of
+# theirs is built on a full walk).
+VARIANT_FILES = ("tests/toolbox/test_report_explore_99.py",
+                 "tests/toolbox/test_report_explore_narrowed.py",
+                 "tests/toolbox/test_report_explore_fills.py")
+
+
+def full_walks_in(read: frozenset[str]) -> set[str]:
+    return {name for name in read if test_registry.WALKS[name].size == "full"}
+
+
+@pytest.mark.parametrize("test_file", VARIANT_FILES)
+def test_each_variant_s_file_reads_the_small_example_and_no_full_walk(test_file: str) -> None:
+    read = run_tests.walks_read([test_file])[test_file]
+    assert "prepared-small-example" in read
+    assert full_walks_in(read) == set()
+
+
+def fixtures_reached(test_file: str, test: str) -> set[str]:
+    """The fixtures the test function `test` in `test_file` asks for, directly or through the
+    fixtures `test_file` defines, by name."""
+    tree = ast.parse((ROOT / test_file).read_text(encoding="utf-8"))
+    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    assert test in functions, f"{test} is not in {test_file}"
+    reached: set[str] = set()
+    to_read = [test]
+    while to_read:
+        function = functions[to_read.pop()]
+        for argument in function.args.args:
+            if argument.arg not in reached:
+                reached.add(argument.arg)
+                if argument.arg in functions:
+                    to_read.append(argument.arg)
+    return reached
+
+
+STEPS_FULL = "tests/toolbox/test_steps_explore_full.py"
+# test_steps_explore_full.py's fill tests, which move to the small example; the file's other
+# tests read the full explore walk (`explored_full`), since only the full example plants what
+# they hold.
+FILL_TESTS = ("test_a_fill_is_proposed_past_10_percent_ranked_by_the_rows_each_column_costs",
+              "test_an_accepted_fill_fills_its_columns_beside_their_indicators_with_lineage",
+              "test_the_models_read_the_rows_a_fill_keeps")
+
+
+@pytest.mark.parametrize("test", FILL_TESTS)
+def test_the_full_steps_fill_tests_read_the_small_example(test: str) -> None:
+    assert "explored_full" not in fixtures_reached(STEPS_FULL, test)
+
+
+def test_the_full_steps_tests_still_read_the_full_explore_walk() -> None:
+    assert "explored_full" in fixtures_reached(
+        STEPS_FULL, "test_explore_scores_period_levels_as_separate_segments")
+
+
+# test_end_to_end.py's fixtures of the full walks, and its resume and edit runs, which move to
+# the small example.
+END_TO_END_FULL_FIXTURES = frozenset({"study", "prepared", "staffing_prepared", "explored",
+                                      "described", "searched", "estimated", "experimented",
+                                      "forecasted"})
+RESUME_AND_EDIT_TESTS = (
+    "test_a_run_stopped_inside_a_step_carries_on_and_writes_the_same_report",
+    "test_explore_stopped_mid_search_carries_on_and_writes_the_same_report",
+    "test_a_dashboard_edit_changes_what_the_next_go_does")
+
+
+@pytest.mark.parametrize("test", RESUME_AND_EDIT_TESTS)
+def test_end_to_end_s_resume_and_edit_runs_read_the_small_example(test: str) -> None:
+    assert fixtures_reached(END_TO_END, test) & END_TO_END_FULL_FIXTURES == set()
+
+
+def test_end_to_end_reads_the_small_example_for_its_resume_and_edit_runs() -> None:
+    assert "prepared-small-example" in run_tests.walks_read([END_TO_END])[END_TO_END]
 
 
 def test_the_searched_variant_s_file_is_folded_into_the_full_report_tests() -> None:

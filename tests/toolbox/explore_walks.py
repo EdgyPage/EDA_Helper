@@ -14,15 +14,16 @@ forecast, each an ORDERS_RUNS run (`walked_study`). Each run is stopped after it
 Checkpoint, before its first Report, and resumed (`go_after_report_interruption`).
 
 The other walks: the small explore walk (`walked_example`, at a tenth of the orders fitting
-SMALL_SUITE, on `prepared_small_example`); the full explore run narrowed by suite.only
-(`narrowed_written`), a full explore run at the confidence level 0.99 (`written_at_99`) and
-the full run's models step run again with more of the example's values missing
-(`planted_models_of`, `report_fills_models`, kept as its Checkpoint keeps it: `kept_result`),
-each with the search off, as they were walked before the full walk searched; and the planted
-Markov blankets' (`planted_blanket_walked`). The steps' tests read an explore walk's stub
-Report's step results (`explored_example`), the Report's tests the real Report the runner
-writes from the same run's Checkpoints (`written_example`). Every walk's code is here, so a
-change to it makes the walks again.
+SMALL_SUITE, on `prepared_small_example`), and the small effects walk on the same prepared
+Study (`estimated_small_example`), for the resume and edit runs of test_end_to_end.py; the
+variants of the small explore walk, each rerun from its models step (`small_walk_rerun`): the
+run narrowed by suite.only (`narrowed_written`) and the run at the confidence level 0.99
+(`written_at_99`), and its models step run again with more of the example's values missing
+(`planted_models_of`, `report_fills_models`, kept as its Checkpoint keeps it: `kept_result`);
+and the planted Markov blankets' (`planted_blanket_walked`). The steps' tests read an explore
+walk's stub Report's step results (`explored_example`), the Report's tests the real Report
+the runner writes from the same run's Checkpoints (`written_example`). Every walk's code is
+here, so a change to it makes the walks again.
 
 The suite's bootstraps draw RESAMPLES resamples in every walk rather than 2,000; the steps are
 the real ones.
@@ -633,22 +634,41 @@ ORDERS_RUNS = {
 }
 
 
+def orders_run_walked(study: Path, orders_run: OrdersRun, go: Callable[[Run], object]
+                      ) -> None:
+    """`orders_run` in the prepared `study`: what it does before, then its run, its Run file
+    changed by hand and gone to its end by `go`, its bootstraps drawn RESAMPLES where it says
+    so."""
+    if orders_run.before is not None:
+        orders_run.before(study)
+    run = new_run(study, orders_run.workflow, orders_run.name)
+    edit_run_file(run._folder, orders_run.change)
+    with fewer_resamples() if orders_run.fewer_resamples else contextlib.nullcontext():
+        go(run)
+
+
 def walked_study(factory: pytest.TempPathFactory, walk: str, folder: Path) -> Path:
     """The full walk named `walk` of ORDERS_RUNS: the prepared example, then its run, its Run
     file changed by hand and gone to its end after a stop before its Report. Walked once for
     the code that makes it and copied into `folder`; return it."""
-    orders_run = ORDERS_RUNS[walk]
-
     def walked(study: Path) -> None:
         prepared_example(factory, study)
-        if orders_run.before is not None:
-            orders_run.before(study)
-        run = new_run(study, orders_run.workflow, orders_run.name)
-        edit_run_file(run._folder, orders_run.change)
-        with fewer_resamples() if orders_run.fewer_resamples else contextlib.nullcontext():
-            go_after_report_interruption(run)
+        orders_run_walked(study, ORDERS_RUNS[walk], go_after_report_interruption)
 
     return walked_runs.copied_build(factory, walk, walked, folder)
+
+
+def estimated_small_example(factory: pytest.TempPathFactory, folder: Path) -> Path:
+    """The small effects walk (`estimated-small-example`): on `prepared_small_example`, the
+    staffing prepared and the Causal graph drawn (`prepared_staffing`), then effects' run of
+    the full walk (ORDERS_RUNS' `example-effects`) gone to its end. Walked once for the code
+    that makes it and copied into `folder`; return it."""
+    def walk(study: Path) -> None:
+        prepared_small_example(factory, study)
+        orders_run_walked(study, ORDERS_RUNS["example-effects"],
+                          lambda run: go_to_the_end(run, decide_the_dates))
+
+    return walked_runs.copied_build(factory, "estimated-small-example", walk, folder)
 
 
 # --- suite.only: a run narrowed to a list, or to the best of an earlier run ------------------
@@ -827,51 +847,51 @@ def run_folder_in(folder: Path) -> Path:
     return run_folder
 
 
-def narrowed_written(factory: pytest.TempPathFactory) -> Written:
-    """The example's full explore run (`written_example`), copied and run again narrowed to
-    the models NARROWED names with the search off, and its Report: walked once for the code
-    that makes it."""
-
-    def narrowed_unsearched(content: dict[str, object]) -> None:
-        narrowed_run_file(content, NARROWED)
-        content["suite"]["search"] = "off"
+def small_walk_rerun(factory: pytest.TempPathFactory, name: str,
+                     change: Callable[[dict[str, object]], None],
+                     go: Callable[[Run], None]) -> Path:
+    """The small explore walk (`walked_example`) copied, its Run file changed by `change` and
+    gone to its end again by `go`, which reruns the steps the change reaches (its models step
+    on): the variant `name`, walked once for the code that makes it. Return its run's
+    folder."""
 
     def walk(tree: Path) -> None:
-        written_example(factory, tree)
-        run = opened_run(tree / STUDY, EXPLORE_SLUG)
-        edit_run_file(run._folder, narrowed_unsearched)
+        run_folder = walked_example(factory, tree, small=True)
+        edit_run_file(run_folder, change)
+        run = opened_run(run_folder.parent, run_folder.name)
         # The rerun reaches the Confirmation part again, which warns that it was opened twice.
         with fewer_resamples(), warnings.catch_warnings():
             warnings.filterwarnings("ignore", "The Confirmation part has now been opened",
                                     UserWarning)
-            go_to_the_end_keeping_the_list(run)
+            go(run)
 
-    into = factory.mktemp("narrowed")
-    walked_runs.copied_build(factory, "narrowed-example", walk, into)
-    return report_written(run_folder_in(into / STUDY))
+    into = factory.mktemp(name)
+    walked_runs.copied_build(factory, name, walk, into)
+    return run_folder_in(into / STUDY)
+
+
+def narrowed_written(factory: pytest.TempPathFactory) -> Written:
+    """The small example's explore run (`small_walk_rerun`) run again narrowed to the models
+    NARROWED names, its search off as the small walk's is, and its Report."""
+    return report_written(small_walk_rerun(
+        factory, "narrowed-example", lambda content: narrowed_run_file(content, NARROWED),
+        go_to_the_end_keeping_the_list))
 
 
 def written_at_99(factory: pytest.TempPathFactory) -> Written:
-    """The example's explore run at the confidence level 0.99, its bootstraps drawn
-    RESAMPLES times, and its Report: walked once for the code that makes it."""
+    """The small example's explore run (`small_walk_rerun`) run again at the confidence level
+    0.99, its bootstraps drawn RESAMPLES times, and its Report."""
 
-    def walk(tree: Path) -> None:
-        folder = prepared_example(factory, tree / STUDY)
-        slug = EXPLORE_SLUG
-        first = new_explore_run(folder, TARGETS, slug=slug, hypotheses=[HYPOTHESIS],
-                                grouping=["site"], suite_add=SUITE_ADD, units=UNITS)
+    def set_the_level(content: dict[str, object]) -> None:
+        content["objective"]["confidence"] = 0.99
 
-        def set_the_level(content: dict[str, object]) -> None:
-            content["objective"]["confidence"] = 0.99
+    def go(run: Run) -> None:
+        with more_resamples_as_few():
+            go_to_the_end(run, keep_hypotheses_predictors)
 
-        edit_run_file(first._folder, set_the_level)
-        with fewer_resamples(), more_resamples_as_few():
-            go_to_the_end(opened_run(folder, slug), decide_warned)
-
-    into = factory.mktemp("example-99")
-    walked_runs.copied_build(factory, "explored-example-99", walk, into)
+    run_folder = small_walk_rerun(factory, "explored-example-99", set_the_level, go)
     with more_resamples_as_few():
-        return report_written(run_folder_in(into / STUDY))
+        return report_written(run_folder)
 
 
 @contextlib.contextmanager
@@ -898,9 +918,9 @@ def kept_result(factory: pytest.TempPathFactory, name: str,
     return result
 
 
-def planted_models_of(factory: pytest.TempPathFactory, explored_full: Explored, *,
+def planted_models_of(factory: pytest.TempPathFactory, explored_small: Explored, *,
                       filled: bool = False) -> StepResult:
-    """`order_value_models_planted` of the full example's explore run (`explored_full`), the
+    """`order_value_models_planted` of the small example's explore run (`explored_small`), the
     fill it proposes accepted where `filled`: made once for the code that makes it."""
 
     def accept_the_fill(content: dict[str, object]) -> None:
@@ -908,20 +928,20 @@ def planted_models_of(factory: pytest.TempPathFactory, explored_full: Explored, 
 
     return kept_result(factory, "filled-models" if filled else "planted-models",
                        lambda: order_value_models_planted(
-                           explored_full, accept_the_fill if filled else None))
+                           explored_small, accept_the_fill if filled else None))
 
 
-def report_fills_models(factory: pytest.TempPathFactory, example_full: Written) -> StepResult:
-    """The models step of the full example's explore run (`example_full`, its Report's
+def report_fills_models(factory: pytest.TempPathFactory, example_small: Written) -> StepResult:
+    """The models step of the small example's explore run (`example_small`, its Report's
     inputs) run again with PLANTED_MISSING planted, the search off and the Run file's
     columns.fills filling distance_km with its median: made once for the code that makes
     it."""
 
     def models() -> StepResult:
-        content = read_content(example_full.report_file.parent)
+        content = read_content(example_small.report_file.parent)
         content["columns"]["fills"] = {"distance_km": "median"}
         content["suite"]["search"] = "off"
-        planted = copy.deepcopy(example_full.inputs)
+        planted = copy.deepcopy(example_small.inputs)
         return models_with_planted_missing(dataclasses.replace(planted, run_file=content))
 
     return kept_result(factory, "report-fills-models", models)

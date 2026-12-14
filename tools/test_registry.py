@@ -71,24 +71,25 @@ WALKS: dict[str, Walk] = {
        for workflow in workflows.WORKFLOWS},
     "prepared-small-example": Walk("prepare", "small", "walk", EXPLORE_WALKS),
     "explored-small-example": Walk("explore", "small", "walk", EXPLORE_WALKS),
+    "estimated-small-example": Walk("effects", "small", "walk", EXPLORE_WALKS),
     "narrowed-example": Walk(
-        "explore", "full", "variant", EXPLORE_WALKS,
-        "The full example's explore run narrowed by suite.only, with the search off, for the "
-        "Report of a run that fits fewer models."),
+        "explore", "small", "variant", EXPLORE_WALKS,
+        "The small example's explore run narrowed by suite.only, rerun from its models step, "
+        "for the Report of a run that fits fewer models."),
     "explored-example-99": Walk(
-        "explore", "full", "variant", EXPLORE_WALKS,
-        "The full example's explore run at the confidence level 0.99, for the intervals and "
-        "wording that follow the level."),
+        "explore", "small", "variant", EXPLORE_WALKS,
+        "The small example's explore run at the confidence level 0.99, rerun from its models "
+        "step, for the intervals and wording that follow the level."),
     "planted-models": Walk(
-        "explore", "full", "variant", EXPLORE_WALKS,
-        "The full example's models step run again with more of its values missing, for the "
+        "explore", "small", "variant", EXPLORE_WALKS,
+        "The small example's models step run again with more of its values missing, for the "
         "fill the models step proposes."),
     "filled-models": Walk(
-        "explore", "full", "variant", EXPLORE_WALKS,
+        "explore", "small", "variant", EXPLORE_WALKS,
         "The planted models step with its proposed fill accepted, for the models fitted on "
         "the filled column."),
     "report-fills-models": Walk(
-        "explore", "full", "variant", EXPLORE_WALKS,
+        "explore", "small", "variant", EXPLORE_WALKS,
         "The planted models step with the Run file's columns.fills filling a column, for the "
         "Report's account of the fill."),
     "planted-blanket": Walk(

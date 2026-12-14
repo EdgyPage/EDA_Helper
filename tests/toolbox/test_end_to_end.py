@@ -24,9 +24,11 @@ each later Workflow run on a copy of that Study, the staffing prepared in effect
 was stopped after its last Checkpoint, before its first Report, and resumed. Each Report
 passes every check of `report_checks.py` (every Citation and every other packet link opening
 its file among them), and lists each step's run time and memory peak. Each finished run
-rebuilds the same Report from its checkpoints. A second effects run also resumes inside a
-step; of two narrow explore runs, one stops in the middle of its guided search and resumes to
-the other's Report; and a third effects run takes a Dashboard edit, each in effects' Study.
+rebuilds the same Report from its checkpoints. The resume and edit runs are on the small
+example (`explore_walks.estimated_small_example`: a tenth of the orders, the staffing prepared
+and effects run): a second effects run resumes inside a step; of two narrow explore runs, one
+stops in the middle of its guided search and resumes to the other's Report; and a third
+effects run takes a Dashboard edit.
 
 The example Study's Periods are never kept by the timeline's test (its blocks of neighbouring
 weeks are long), so periods proposes no Period column and writes no Derived set on it.
@@ -57,7 +59,8 @@ from eda_helper.records import StepInputs, StepResult
 from eda_helper.run import RECORD_FILE, Run
 from eda_helper.study import Study
 from explore_walks import (apply_dashboard_edit, decide_the_dates, edit_run_file,
-                           estimate_staffing, EXPERIMENT_FACTORS, EXPLORE_SLUG, explored_study,
+                           estimate_staffing, estimated_small_example, EXPERIMENT_FACTORS,
+                           EXPLORE_SLUG, explored_study,
                            fewer_resamples, go_to_the_end, new_run, opened_run, opened_study,
                            ORDERS_RUNS, prepared_example, printed_by, Stopped, STUDY,
                            walked_study)
@@ -167,6 +170,20 @@ def experimented(tmp_path_factory: pytest.TempPathFactory) -> Ran:
 @pytest.fixture(scope="module")
 def forecasted(tmp_path_factory: pytest.TempPathFactory) -> Ran:
     return walked_run(tmp_path_factory, "example-forecast")
+
+
+@pytest.fixture(scope="module")
+def small_study(tmp_path_factory: pytest.TempPathFactory) -> Study:
+    """effects' Study on the small example (`estimated_small_example`), for the resume and edit
+    runs."""
+    return opened_study(estimated_small_example(tmp_path_factory,
+                                                walk_folder(tmp_path_factory, "small")))
+
+
+@pytest.fixture(scope="module")
+def small_estimated(small_study: Study) -> Ran:
+    """effects' run in `small_study`: the run the resume and edit runs are compared with."""
+    return ran(small_study._folder, "effects", ORDERS_RUNS["example-effects"].name)
 
 
 # Each run the file makes, by its fixture, and the Workflow it runs.
@@ -370,17 +387,17 @@ def test_each_report_rebuilds_from_checkpoints(
 
 
 def test_a_run_stopped_inside_a_step_carries_on_and_writes_the_same_report(
-        study: Study, estimated: Ran) -> None:
-    run = new_run(study._folder, "effects", "staffing")
+        small_study: Study, small_estimated: Ran) -> None:
+    run = new_run(small_study._folder, "effects", "staffing")
     edit_run_file(run._folder, estimate_staffing)
-    answered = run_file.read_run_file(estimated.folder / "run.json")["decisions"]
+    answered = run_file.read_run_file(small_estimated.folder / "run.json")["decisions"]
     edit_run_file(run._folder, lambda content: content.update(decisions=answered))
     with stopped_at("effects", "node_effects", "order_value"), pytest.raises(Stopped):
         printed_by(run.go)
     assert not (run._folder / "report.html").is_file()
     printed = go_to_the_end(run, decide_the_dates)
     assert "late: done before, kept from its Checkpoint." in printed[0]
-    assert comparable_text_of(Ran(run, "effects")) == comparable_text_of(estimated)
+    assert comparable_text_of(Ran(run, "effects")) == comparable_text_of(small_estimated)
 
 
 STAGE_FITS_BEFORE_THE_STOP = 2
@@ -410,19 +427,19 @@ def decided_on_any_day(done: Ran) -> str:
 
 
 def test_explore_stopped_mid_search_carries_on_and_writes_the_same_report(
-        study: Study, prepared: Ran) -> None:
+        small_study: Study) -> None:
     # Two narrow explore runs started the same way, one never stopped and one stopped
     # mid-search: each with its Decisions answered at its stops, since Decisions given before
     # the first go change which stages the search tries, and its plans reading no earlier
     # finished run's rates, since its Search plan's fits follow them.
     with fewer_resamples(), pytest.MonkeyPatch.context() as patch:
         patch.setattr(run_plan, "earlier_rates", lambda *args: [])
-        never_stopped = new_run(study._folder, "explore", "narrow")
+        never_stopped = new_run(small_study._folder, "explore", "narrow")
         edit_run_file(never_stopped._folder, explore_the_orders_narrowly)
         with stage_fits_counted() as whole:
             go_to_the_end(never_stopped, decide_the_dates)
         unstopped = Ran(never_stopped, "explore")
-        run = new_run(study._folder, "explore", "narrow")
+        run = new_run(small_study._folder, "explore", "narrow")
         edit_run_file(run._folder, explore_the_orders_narrowly)
         with (stage_fits_counted(stop_after=STAGE_FITS_BEFORE_THE_STOP),
               pytest.raises(StoppedSearch, match="mid-search")):
@@ -440,8 +457,8 @@ def test_explore_stopped_mid_search_carries_on_and_writes_the_same_report(
 # --- A Dashboard edit -------------------------------------------------------------------------
 
 
-def test_a_dashboard_edit_changes_what_the_next_go_does(study: Study, estimated: Ran) -> None:
-    run = new_run(study._folder, "effects", "staffing-by-priority")
+def test_a_dashboard_edit_changes_what_the_next_go_does(small_study: Study) -> None:
+    run = new_run(small_study._folder, "effects", "staffing-by-priority")
     edit_run_file(run._folder, estimate_staffing)
     go_to_the_end(run, decide_the_dates)
     first = Ran(run, "effects")

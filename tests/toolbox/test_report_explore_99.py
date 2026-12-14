@@ -1,5 +1,5 @@
-"""explore's Report of the example's run at the confidence level 0.99 (`example_at_99`), its
-bootstraps drawn `RESAMPLES` times.
+"""explore's Report of the small example's run, run again from its models step at the
+confidence level 0.99 (`example_at_99`), its bootstraps drawn `RESAMPLES` times.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def test_a_claim_finishes_its_interval_and_n_with_the_ledgers_p_value(
 
 @pytest.fixture(scope="module")
 def example_at_99(tmp_path_factory: pytest.TempPathFactory) -> Written:
-    """The example's explore run at the confidence level 0.99, its bootstraps drawn
+    """The small example's explore run at the confidence level 0.99, its bootstraps drawn
     `RESAMPLES` times."""
     return written_at_99(tmp_path_factory)
 

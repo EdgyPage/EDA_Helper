@@ -1,4 +1,4 @@
-"""explore's Report of the example's full run, written again after its models step ran again
+"""explore's Report of the small example's run, written again after its models step ran again
 with more of the example's values missing and the Run file's columns.fills filling them
 (`with_fills`).
 """
@@ -28,25 +28,24 @@ FILL_SENTENCE = (r"filled with the Training median [\d.,]+ where missing \([\d,]
 
 
 @pytest.fixture(scope="module")
-def example_full(tmp_path_factory: pytest.TempPathFactory) -> Written:
-    """The example's explore run and its Report, at its full size and suite, as
-    `test_report_explore_full.example_full` reads it."""
-    return written_example(tmp_path_factory, tmp_path_factory.mktemp("example"))
+def example_small(tmp_path_factory: pytest.TempPathFactory) -> Written:
+    """The small example's explore run and its Report (`written_example`'s small walk)."""
+    return written_example(tmp_path_factory, tmp_path_factory.mktemp("example"), small=True)
 
 
 @pytest.fixture(scope="module")
-def with_fills(example_full: Written, tmp_path_factory: pytest.TempPathFactory) -> Written:
+def with_fills(example_small: Written, tmp_path_factory: pytest.TempPathFactory) -> Written:
     """The example's Report written again after its models step ran again with more of the
     example's values missing (`test_steps_explore.PLANTED_MISSING`) and the Run file's
     columns.fills filling distance_km with its median: order_value's models fill it, and
     late's, reading distance_km_log, would drop more than 10% of the Training part and
     propose a fill. Its own Data packet keeps the other steps' Artifacts and holds the rerun's
     model Artifacts and the graphs this Report drew."""
-    planted = copy.deepcopy(example_full.inputs)
-    planted.earlier["models"] = report_fills_models(tmp_path_factory, example_full)
-    report_file = example_full.report_file.parent / "fills" / "with-fills.html"
+    planted = copy.deepcopy(example_small.inputs)
+    planted.earlier["models"] = report_fills_models(tmp_path_factory, example_small)
+    report_file = example_small.report_file.parent / "fills" / "with-fills.html"
     packet = report_file.parent / PACKET_FOLDER
-    shutil.copytree(example_full.report_file.parent / PACKET_FOLDER, packet)
+    shutil.copytree(example_small.report_file.parent / PACKET_FOLDER, packet)
     for item in planted.earlier["models"].artifacts:
         write_artifact(item, packet)
     written = report_explore.explore_report(planted)
