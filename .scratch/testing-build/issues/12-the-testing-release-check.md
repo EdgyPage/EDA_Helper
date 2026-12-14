@@ -40,3 +40,151 @@ The testing map's destination, checked. On dev after every ticket is merged:
   the job's 60-minute timeout for now, a guard at the limit. Once real nightly logs are measured
   (`run_tests.py measure` on the walks job's logs), revisit its margin (the push keeps half its
   30) and the shard count `plan nightly` then gives.
+- Local half, 2026-12-14: `.scratch/testing/inventory.py` (outside Files, asked of this ticket):
+  its walks table now reads `tools/test_registry.py`'s `WALKS`, one row per registered walk with
+  its Workflow, size, kind and reason, and a summary line counting each kind and
+  `walk_rule_breaks`; before, it listed only walks some file read, with no Workflow or reason.
+  The checks below that need no push are in the Answer; Status stays open for the CI half.
+
+## Answer
+
+The local half, on dev at 435e594 (2026-12-14). The CI half waits on a push the user approves.
+
+### 1. The collected count: 9,327 against the inventory's 8,868 (+459)
+
+`pytest --collect-only --full -q -p no:cacheprovider`, summed per file (Windows, so
+`test_memory_budget.py` collects 0, as it did in the inventory). Each ticket's change, from the
+per-file counts against the inventory's table and a collection at each ticket commit and its
+parent:
+
+| Ticket | Change | Where |
+|---|---:|---|
+| 01 | +51 | `test_test_registry.py` (new) |
+| 02 | -3 | `test_run_tests.py` +29 (new, holding `test_ci_shards.py`'s moved planner tests); `test_ci_shards.py` -15 (folded in); `test_test_map.py` -17 (gone with the test map) |
+| 03 | +13 | `test_requirements.py` +12, `test_run_tests.py` +1 |
+| 04 | +16 | `test_export_main.py` |
+| 05 | +13 | `test_test_registry.py` +12; `test_report_explore_full.py` +2 (the searched test folded in, the default-search pin); `test_report_explore_searched.py` -1 (folded) |
+| 06 | +1 | `test_end_to_end.py` +3, `test_readme.py` +4; `test_steps_explore_full.py` -4, `test_report_explore_full.py` -2 (the `priority` cases, below) |
+| 06's Toolbox fix (45d5086, 22abe74) | +6 | `test_run_file.py` +4, `test_dashboard.py` +1, `test_report.py` +1 |
+| 07 | +12 | `test_test_registry.py` |
+| 08 | +10 | `test_test_registry.py` |
+| 09 | +27 | `test_no_copied_tests.py` +12; the three duplicates -3; +6 guide entries and +9 Copilot cases newly checked once each over the registry's lists; +3 guards that every registered chart module, Report and steps module is held (8,928 to 8,955 in its Comments) |
+| 10 | +9 | `test_codex_hooks.py` |
+| 11 | +11 | `test_build_workflow.py` (new) |
+| 13 | +250 | the per-model cases: `test_suite_models.py` +210, `test_suite_models_more.py` +32 (13's 242); `test_run_tests.py` +8 |
+| 14 | +20 | `test_test_registry.py` +14, `test_run_tests.py` +6; end to end 61 before the split and 61 after, over seven files |
+| 15 | +11 | `test_ci_history.py` (written in `test_run_tests.py`, moved to its own file by 3b13c1f) |
+| 16 | +12 | `test_run_tests.py` +5, `test_export_main.py` +4, `test_requirements.py` +2, `test_no_planning_references.py` +1 (main now ships `.github/workflows/nightly.yml`) |
+| | **+459** | 8,868 + 459 = 9,327 |
+
+Every test that went:
+
+- **T08's three duplicates** (09): `test_dashboard_graph_and_plan.py`'s copies of
+  `test_the_committed_page_is_what_dashboard_py_builds` and
+  `test_the_page_still_keeps_the_page_rules_and_loads_nothing_from_outside_it`, and
+  `test_local_paths_hook.py::test_a_commit_by_the_no_reply_address_goes_through`.
+- **05's dropped clause**: `test_the_example_report_at_the_default_search_passes_every_honesty_check`
+  lost its `NOT_CONFIRMED not in` clause (the user: "Drop it"; `test_report_explore.py` holds it
+  both ways on the small walks). A clause, not a test: the count is unchanged by it.
+  `test_report_explore_searched.py`'s one test moved into `test_report_explore_full.py`.
+- **14's count test**: the tests phase's pinned-count test of 61 came and went inside 14 (the
+  maintainer: "fine; the Answer records 61"), so it nets 0 against the inventory.
+
+Two more go beyond that list, for the maintainer to confirm against "No test is lost":
+
+- **02, `tests/repo/test_test_map.py`'s 17 tests**: removed with `tools/test_map.py`, which T06
+  retires (02's ticket: "`tools/test_map.py`, `.test-map/` and `tests/repo/test_test_map.py`
+  go"), and with them the repo test that demanded a measurement before a commit, which 02 also
+  names as going. Their tool is gone, so no promise of theirs is left to hold.
+- **06, six `priority` cases of the full explore walk**: `test_steps_explore_full.py`'s
+  `test_confirmation_checks_the_winner_and_each_other_family_s_best_in_the_top_slots[priority-Low|Medium|High]`
+  and `test_the_models_step_calibrates_each_model_s_interval_on_validation_by_site[priority]`,
+  and `test_report_explore_full.py`'s `test_the_models_part_opens_with_one_line_per_changed_setting[priority]`
+  and `test_each_table_marks_a_model_whose_setting_changed_linking_to_its_line[priority]`. The full
+  walk became the README tutorial's run, whose Targets are `order_value` and `late`, so these are
+  parametrized over its Targets. 06's fix phase says the small walk keeps `priority`; this check
+  did not find a small-walk test holding these four promises for `priority` by name
+  (`test_segments.py`'s Confirmation test of the same name runs on a planted leaderboard).
+
+### 2. The inventory rerun
+
+`.venv/Scripts/python .scratch/testing/inventory.py`: "wrote .scratch/testing/inventory.md: 171
+files"; 171 test files, 9,327 collected tests, 7,469 s of own tests plus walk wait (8,478 s in
+the inventory). No moved API broke it; its walks table was extended to read the registry (see
+Comments). The table's summary:
+
+> The registry's 17 walks (`tools/test_registry.py`'s `WALKS`), by Workflow, size and kind, with
+> the files that read each and their tests: 7 full walks (prepare, explore, effects, periods,
+> describe, experiment, forecast), 3 small walks (prepare, explore, effects), 5 variants and 2
+> planted Studies, 7 of them with a reason; `walk_rule_breaks` finds 0 breaks.
+
+One full walk per Workflow (`example-<workflow>`) and at most one small walk per Workflow:
+only prepare, explore and effects have a small walk, which the walk rule allows (one each, at
+most). The variants (`narrowed-example`, `explored-example-99`, `planted-models`,
+`filled-models`, `report-fills-models`) and planted Studies (`planted-blanket`,
+`compared-small-example`) are all explore's, small, each with its reason in the table. The
+inventory's "Same body" list holds 3 groups, the ones `ALLOWED_COPIES` allows.
+
+### 3. The dry feature
+
+In a temporary worktree at HEAD (added and removed, nothing committed): `eda_helper/charts_dry.py`
+(one chart function, the forecast chart under a new name), registered in
+`tools/toolbox_registry.py` (its file row and the L3 layer), `tools/test_registry.CHART_MODULES`
+and `test_charts_experiment.py`'s `GRAPHS_OF`, with its own `tests/toolbox/test_charts_dry.py`
+(its `GRAPHS` and `chart_functions_not_drawn`). Before the test file's docstring named
+`contract_problems_of`, `test_chart_contract.py`'s
+`test_every_chart_module_not_held_here_is_held_by_its_own_test_file` refused it, as it should.
+
+- Collected: 9,327 before, 9,333 after (+6): `test_charts_experiment.py` 89 to 92 (the chart
+  contract, palette-and-figure and "y by x" cases for `charts_dry: dry forecast`),
+  `test_public_names.py` 150 to 151 (one job per file), `test_no_planning_references.py` 165 to
+  166 (a file main ships), and `test_charts_dry.py`'s 1.
+- The contract files and registries' tests (`test_charts_experiment`, `test_chart_contract`,
+  `test_charts_dry`, `test_test_registry`, `test_toolbox_registry`, `test_no_copied_tests`,
+  `test_public_names`), `--full`: 543 passed.
+- No walk: `WALKS` 17 before and after; `run_tests.walks_read` gives the two changed test files
+  no walk. `run_tests.py plan`: the four shards' minutes unchanged (12.0, 9.7, 9.4, 9.4), shard 3
+  70 to 71 files at the median's 6.4 s, its worker-minutes 31.7 to 31.8, no group added.
+  `plan nightly`: byte for byte the same.
+
+### 4. The plans, beside the last pre-testing run
+
+`run_tests.py plan` (push, 4 shards, dev.yml) against run 48872346807 (`7eb476a`, from
+`ci-history/runs.csv`; planned then, then each configuration's wall minutes):
+
+| Shard | Planned now | Planned at 7eb476a | 3.12 newest | 3.12 floor | 3.13 newest | 3.13 floor |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 12.0 (7 files: the small explore walks' group, 1,198 s, walks 626.5 s once) | 21.1 | 23.1 | 23.6 | 23.2 | 27.6 |
+| 2 | 9.7 (`test_comparing.py` alone) | 19.5 | 22.8 | 24.6 | 13.4 | 12.6 |
+| 3 | 9.4 (70 files, 3 per-model cases) | 15.0 | 14.2 | 8.5 | 10.7 | 18.3 |
+| 4 | 9.4 (76 files, 11 per-model cases) | 15.0 | 8.0 | 30.2, cancelled at the limit | 6.2 | 8.4 |
+
+The slowest job then: 30.2 min (cancelled at the 30-minute limit); the slowest planned now 12.0,
+under the 15-minute guard (its strict xfail gone, the guard test passing). Planned minutes are
+`tests/file_seconds.json`'s estimates; the "after" wall times are the CI half's.
+
+`run_tests.py plan nightly` (8 shards, nightly.yml's walks job, 60-minute timeout,
+`MOST_NIGHTLY_JOB_MINUTES` = 60): 38.1 (the full explore walk's readers: `test_readme.py`,
+`test_end_to_end_explore.py`, `test_report_explore_full.py`, `test_steps_explore_best_run.py`,
+`test_steps_explore_full.py`, `test_steps_explore_quantiles.py`; group 3,864 s, walks 1,981.2 s
+once), 12.5 (`test_memory_budget.py`), 4.6 (periods), 2.6 (prepare, describe and forecast's
+readers), 2.2 (effects), 2.0 (forecast), 2.0 (describe), 1.9 (experiment, `test_scaling.py`).
+14's figures for explore's walk are this computer's, about 3.6 times CI's.
+
+### 5. What waits on CI (the user's push)
+
+- One push's wall times on all four configurations, the slowest within 15 minutes, beside the
+  table above.
+- The nightly workflow passing on request (`workflow_dispatch`; the schedule fires only from the
+  default branch's copy, 16's nightly from main).
+- The walk cache: a second push restoring the walks the first saved.
+- The worksteal trial (03).
+- `run_tests.py measure` on that push's fresh logs, refreshing `tests/file_seconds.json`, and on
+  the nightly walks job's logs.
+- The nightly guard: `MOST_NIGHTLY_JOB_MINUTES` stands at the job's 60-minute timeout; once
+  nightly logs are measured, give it a margin (the push's guard keeps half its 30) and take the
+  shard count `plan nightly` then gives (14's Comment).
+- A test that reading a walk touches its `done` file, which the cache's prune relies on (03's
+  Comment): `walked_runs.walked_run` touches it today but no test holds that; it belongs with
+  `tests/toolbox/walked_runs.py`'s tests, outside this ticket's Files.
+- `usage/` refreshed and the drift review clean before the push (Done when).

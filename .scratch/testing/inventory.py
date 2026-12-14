@@ -33,6 +33,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tools"), str(ROOT / "tests" / "repo")]
 import run_tests  # noqa: E402
+import test_registry  # noqa: E402
+from eda_helper import workflows  # noqa: E402
 from test_no_copied_tests import collected_tests, same_body_groups  # noqa: E402
 
 OUT = Path(__file__).resolve().parent / "inventory.md"
@@ -185,15 +187,33 @@ def _walk_lines(rows: list[tuple]) -> list[str]:
     for name, _, walk_s, read, count, _, _ in rows:
         for walk in read:
             readers[walk].append((name.rsplit("/", 1)[-1], count, walk_s or 0.0))
+    walks = test_registry.WALKS
+    kinds = defaultdict(list)
+    for name, walk in walks.items():
+        kinds[(walk.size, walk.kind)].append(walk.workflow if walk.kind == "walk" else name)
+    reasoned = sum(1 for walk in walks.values() if walk.kind != "walk" and walk.reason.strip())
     lines = [
         "", "## Walks", "",
-        "Each walk, the files that read it and their tests. The longest wait is the most any "
-        "reader waited, which includes the walks this one is built on.", "",
-        "| Walk | Longest wait s | Files | Tests | Read by |", "|---|---:|---:|---:|---|"]
-    for walk, by in sorted(readers.items(),
-                           key=lambda kv: (-max(w for _, _, w in kv[1]), kv[0])):
-        lines.append(f"| {walk} | {max(w for _, _, w in by):,.1f} | {len(by)} | "
-                     f"{sum(c for _, c, _ in by)} | {', '.join(sorted(n for n, _, _ in by))} |")
+        f"The registry's {len(walks)} walks (`tools/test_registry.py`'s `WALKS`), by Workflow, "
+        "size and kind, with the files that read each and their tests: "
+        f"{len(kinds[('full', 'walk')])} full walks ({', '.join(kinds[('full', 'walk')])}), "
+        f"{len(kinds[('small', 'walk')])} small walks ({', '.join(kinds[('small', 'walk')])}), "
+        f"{len(kinds[('small', 'variant')])} variants and {len(kinds[('small', 'planted')])} "
+        f"planted Studies, {reasoned} of them with a reason; "
+        f"`walk_rule_breaks` finds {len(test_registry.walk_rule_breaks(walks))} breaks. "
+        "The longest wait is the most any reader waited, which includes the walks this one is "
+        "built on.", "",
+        "| Walk | Workflow | Size | Kind | Longest wait s | Files | Tests | Read by | Reason |",
+        "|---|---|---|---|---:|---:|---:|---|---|"]
+    order = {workflow: i for i, workflow in enumerate(workflows.WORKFLOWS)}
+    for name, walk in sorted(walks.items(), key=lambda kv: (
+            order[kv[1].workflow], kv[1].size != "full", test_registry.KINDS.index(kv[1].kind),
+            kv[0])):
+        by = readers.get(name, [])
+        wait = max((w for _, _, w in by), default=0.0)
+        lines.append(f"| {name} | {walk.workflow} | {walk.size} | {walk.kind} | {wait:,.1f} | "
+                     f"{len(by)} | {sum(c for _, c, _ in by)} | "
+                     f"{', '.join(sorted(n for n, _, _ in by))} | {walk.reason} |")
     return lines
 
 
