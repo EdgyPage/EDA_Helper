@@ -847,7 +847,8 @@ def test_the_build_of_main_s_tree_refuses_an_unchecked_guide(
              "eda_helper/guide.html": build_guide.guide_page(sources),
              "docs/main-readme.md": "# EDA Helper\n\nThis is <!-- VERSION -->.\n",
              "CHANGES.md": "# Changes\n", "LICENSE": "MIT No Attribution\n",
-             "requirements.txt": "numpy==2.1.3\n"}
+             "requirements.txt": "numpy==2.1.3\n",
+             ".github/workflows/nightly.yml": "name: nightly\npermissions:\n  contents: read\n"}
     for path, text in files.items():
         (sources / path).parent.mkdir(parents=True, exist_ok=True)
         (sources / path).write_text(text, encoding="utf-8", newline="\n")

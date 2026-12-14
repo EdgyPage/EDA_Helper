@@ -1,12 +1,21 @@
-# Runs the Workflow memory test (marked `memory`; tests/toolbox/test_memory_budget.py) once a
-# night and on request, never on a push: it takes most of a 30-minute job on its own, so dev.yml
-# leaves it out. It runs the test whole, on Python 3.12 at the floor of each library the Toolbox
-# may import (requirements-dev.txt, which pins requirements.txt's floors), where a process's
-# peak memory can be read (Linux), and builds every walk it reads afresh, with no cache.
-# The schedule starts from the repo's default branch, and the job checks out dev. A scheduled
-# night runs only when dev's last commit is newer than a day, the schedule's interval, so a
-# night dev has not changed since is skipped; a run on request always runs.
-# The job has 60 minutes. Each action is pinned to the commit its tag named, as in dev.yml, and
+# Runs, once a night and on request, never on a push, the tests a push leaves out (dev.yml).
+# The walks job runs `tools/run_tests.py nightly`: every test file `standard` leaves out, the
+# readers of each full-size walk, the end-to-end runs and the README's walk among them, with all
+# their tests but the memory test, on the same four configurations as a push: each Python the
+# Toolbox supports (tools/toolbox_registry.py's PYTHONS), at the libraries' floor
+# (requirements.txt) and newest (requirements-newest.txt). They fit one job each
+# (`tools/run_tests.py plan`'s times put the full-size walks near 30 minutes), so no shards.
+# The memory job runs the Workflow memory test (marked `memory`;
+# tests/toolbox/test_memory_budget.py) whole, on Python 3.12 at the floor of each library the
+# Toolbox may import (requirements-dev.txt, which pins requirements.txt's floors), where a
+# process's peak memory can be read (Linux). Both build every walk they read afresh, with no
+# cache. A push's tests and these together run every test (tests/repo/test_run_tests.py).
+# GitHub runs a schedule only from the repo's default branch, main, so the export
+# (tools/export_main.py) ships this file to main byte for byte; dev's copy is the one source.
+# Each job checks out dev. A scheduled night runs only when dev's last commit is newer than a
+# day, the schedule's interval, so a night dev has not changed since is skipped; a run on
+# request always runs. The export refuses while the latest nightly failed.
+# Each job has 60 minutes. Each action is pinned to the commit its tag named, as in dev.yml, and
 # the jobs may only read the repo.
 name: nightly
 
@@ -29,6 +38,27 @@ jobs:
           ref: dev
       - id: since
         run: echo "changed=$(( $(date +%s) - $(git log -1 --format=%ct) < 86400 ))" >> "$GITHUB_OUTPUT"
+  walks:
+    needs: dev-changed
+    if: github.event_name == 'workflow_dispatch' || needs.dev-changed.outputs.changed == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+        libraries: ["requirements.txt", "requirements-newest.txt"]
+    name: EDA Helper full-size walks (Python ${{ matrix.python }}, ${{ matrix.libraries }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "${{ matrix.python }}"
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pip install -r ${{ matrix.libraries }}
+      - run: python tools/run_tests.py nightly --durations=0
   memory:
     needs: dev-changed
     if: github.event_name == 'workflow_dispatch' || needs.dev-changed.outputs.changed == '1'

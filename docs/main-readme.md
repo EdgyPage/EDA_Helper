@@ -31,6 +31,8 @@ them, such as `Step 3 of 8`.
 - `LICENSE`: the license, MIT No Attribution.
 - `requirements.txt`: the libraries the Toolbox needs beyond Python's standard library, each at
   the oldest version it is tested on.
+- `.github/workflows/nightly.yml`: the settings for the tests GitHub runs on the Toolbox each
+  night. You don't copy it to your computer.
 
 ## Setting it up on your computer
 
