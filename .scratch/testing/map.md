@@ -68,8 +68,9 @@ AGENTS.md and the build workflow, deterministic.
 
 ## Not yet specified
 
-- The build tickets: what each decision turns into, in what order, and how CI stays green
-  while the test system changes under it.
+None: the build graduated into its own map, [the testing build](../testing-build/map.md)
+(charted 2026-12-13), twelve tickets in seven stages.
+
 
 ## Out of scope
 
