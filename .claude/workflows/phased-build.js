@@ -14,12 +14,10 @@ export const meta = {
 
 // args: { tip, python, scratch, workers, build: '.scratch/eda-helper-v0.2-build',
 //         decisions: '.scratch/eda-helper-v0.2/issues', tag: '0.2-build',
-//         tickets: [{ n, file, worktree, full, userFacing, from }], checkpoints }
+//         tickets: [{ n, file, worktree, full, userFacing, from }] }
 // from: the phase a ticket resumes at ('implement', 'nearby', 'review', 'reader' or 'finish'),
 // when a stopped build's earlier phases are already in its worktree; omitted, it starts at 'tests'.
-// checkpoints: true where the build map runs the repo-wide suites only at its checkpoints, so a
-// ticket finishes on the tests near its change instead of the whole plain suite.
-const { tip, python, scratch, workers, build, decisions, tag, checkpoints } = args
+const { tip, python, scratch, workers, build, decisions, tag } = args
 
 const RULES = (t) => `You build ONE PHASE of build ticket ${t.n}, \`${t.file}\`, in the git worktree
 \`${t.worktree}\`. Start every Bash command with \`cd "${t.worktree}" && \`. Run Python as
@@ -94,30 +92,30 @@ const testsByName = (t) =>
   `grep -E '^eda_helper/[^/]*\\.py$' "${scratch}/t${t.n}/changed.txt" | sed -E 's#^eda_helper/(.*)\\.py$#tests/toolbox/test_\\1.py#'; } ` +
   `| sort -u | while read -r f; do [ -f "$f" ] && echo "$f"; done > "${scratch}/t${t.n}/nearby.txt"`
 
-// The test files near the ticket's change: tools/run_tests.py's `near` selection (the import
-// graph from the files changed since the ticket's base, less the walk readers), with the test
-// files by name, so the 'slow' scope still reaches a changed module's walk-reading tests.
-// tests/repo (the repo's own fast checks) is added by the 'nearby' scope.
-const nearbyTests = (t) => {
+// The 'slow' scope's files: tools/run_tests.py's `near` selection from the ticket's base, with
+// the test files by name, so it still reaches a changed module's walk-reading tests, which
+// `near` leaves out.
+const nearbyWithWalkReaders = (t) => {
   const dir = `${scratch}/t${t.n}`
   return `${testsByName(t)} && "${python}" -c "import sys; sys.path.insert(0, 'tools'); ` +
     `import run_tests; print(*run_tests.near_files(run_tests.changed_since('${tip}')), sep=chr(10))" | tr -d '\\r' ` +
     `>> "${dir}/nearby.txt" && sort -u -o "${dir}/nearby.txt" "${dir}/nearby.txt"`
 }
 
-// Three scopes, each run at most once per green: 'nearby' (the files near the change, before
-// review, and again at the end under checkpoints), 'whole' (the plain suite, once at the end
-// unless the map runs it only at checkpoints), 'slow' (--full over the nearby files, at
-// the end, for a ticket that changes memory, run time, Report size or a whole Workflow's run).
-// The whole --full suite runs once on dev after merges, not per ticket.
-// 'failed' reruns only the tests the last run failed, by node id, after a fix round; 'slow' runs
-// only the slow tests near the change (--slow-only), since its plain tests have just passed.
+// Each scope runs at most once per green, through tools/run_tests.py's levels: 'nearby' (`near`
+// from the ticket's base, before review), 'whole' (`standard`, once at every ticket's end, what a
+// push runs), 'slow' (the slow tests near the change, --full --slow-only, at the end, for a
+// ticket marked `full`: one that changes a walk or a whole Workflow's run; its plain tests have
+// just passed). `full` itself is CI's: the push and the nightly together run every test.
+// 'failed' reruns only the tests the last run failed, by node id, after a fix round, with
+// --full so a slow one among them runs rather than skips.
 const suiteCommand = (t, scope) => {
-  const pytest = `"${python}" -m pytest -n ${workers} -q -p no:cacheprovider -rfE`
-  if (scope === 'whole') return pytest
+  const options = `-n ${workers} -q -p no:cacheprovider -rfE`
+  if (scope === 'nearby') return `PYTEST_ADDOPTS="${options}" "${python}" tools/run_tests.py near ${tip}`
+  if (scope === 'whole') return `"${python}" tools/run_tests.py standard ${options}`
+  const pytest = `"${python}" -m pytest ${options} --full`
   if (scope === 'failed') return `${pytest} $(cat "${scratch}/t${t.n}/failed.txt")`
-  const files = `$(cat "${scratch}/t${t.n}/nearby.txt")`
-  return `${nearbyTests(t)} && ${pytest}${scope === 'slow' ? ' --full --slow-only' : ''} ${files}${scope === 'nearby' ? ' tests/repo' : ''}`
+  return `${nearbyWithWalkReaders(t)} && ${pytest} --slow-only $(cat "${scratch}/t${t.n}/nearby.txt")`
 }
 
 // A fingerprint of the ticket's code and tests (the change, leaving out the ticket's own notes),
@@ -273,11 +271,9 @@ ${report ?? '(no report)'}`, { label: `wording ${t.n}`, phase: 'Reader', schema:
   },
 
   async (prior, t) => {
-    // The plain suite (or, under checkpoints, the tests near the change) once, then, where the
-    // ticket asks for it, the slow tests near the change.
+    // `standard` once, then, where the ticket asks for it, the slow tests near the change.
     const blockedResult = { passed: false, summary: 'blocked: see the fix notes in the ticket' }
-    const finalScope = checkpoints ? 'nearby' : 'whole'
-    const fast = (blocked[t.n] ? null : await suiteUntilGreen(t, finalScope)) ?? blockedResult
+    const fast = (blocked[t.n] ? null : await suiteUntilGreen(t, 'whole')) ?? blockedResult
     const full = !t.full ? null
       : !fast.passed ? fast
       : (blocked[t.n] ? null : await suiteUntilGreen(t, 'slow')) ?? blockedResult

@@ -52,7 +52,7 @@ MOST_WORKERS = 12
 # The test files too heavy to run on every ticket: the million-row runs and whole Studies end
 # to end. With the tests using SLOW_FIXTURES and those marked `slow` (timed scaling bounds, fits
 # at a million rows), plain `pytest` leaves them out, and `pytest --full` runs everything, as
-# CI and the check after each build stage do (AGENTS.md, "Checks").
+# CI's push and nightly runs do together.
 SLOW_FILES = ("test_memory_budget.py",
               *(f"test_end_to_end_{workflow}.py" for workflow in workflows.WORKFLOWS))
 # The Workflow memory test runs only where a process's peak memory can be read: Linux, as on
