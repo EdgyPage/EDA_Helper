@@ -145,8 +145,10 @@ WORKFLOW_OF_EACH_RUN = {"prepared": "prepare", "staffing_prepared": "prepare",
                         "forecasted": "forecast"}
 
 
-def run_named(request: pytest.FixtureRequest, name: str) -> Ran:
-    """The run the fixture `name` made, once for the file."""
+@pytest.fixture
+def named_run(request: pytest.FixtureRequest, name: str) -> Ran:
+    """The run the file's fixture `name` made, once for the file: built in the set-up of the
+    first test that reads it, so its walk is timed as the test's set-up."""
     return request.getfixturevalue(name)
 
 
@@ -190,52 +192,42 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         metafunc.parametrize("name", metafunc.module.RUNS)
 
 
-def test_each_run_is_of_its_workflow(request: pytest.FixtureRequest, name: str) -> None:
-    done = run_named(request, name)
-    assert done.workflow == WORKFLOW_OF_EACH_RUN[name]
-    assert done.folder.name.startswith(f"run-{done.workflow}-")
+def test_each_run_is_of_its_workflow(named_run: Ran, name: str) -> None:
+    assert named_run.workflow == WORKFLOW_OF_EACH_RUN[name]
+    assert named_run.folder.name.startswith(f"run-{named_run.workflow}-")
 
 
-def test_each_report_passes_every_report_check(request: pytest.FixtureRequest,
-                                               name: str) -> None:
-    done = run_named(request, name)
-    assert report_checks.problems_in_report(done.report_file,
-                                            is_effects=done.workflow == "effects") == []
+def test_each_report_passes_every_report_check(named_run: Ran) -> None:
+    assert report_checks.problems_in_report(named_run.report_file,
+                                            is_effects=named_run.workflow == "effects") == []
 
 
-def test_every_citation_and_packet_link_opens_its_file(request: pytest.FixtureRequest,
-                                                       name: str) -> None:
-    done = run_named(request, name)
-    links = re.findall(r'href="(packet/[^"]+)"', done.text)
+def test_every_citation_and_packet_link_opens_its_file(named_run: Ran) -> None:
+    links = re.findall(r'href="(packet/[^"]+)"', named_run.text)
     assert links
-    assert report_checks.unresolved_citations_in(done.text, done.folder) == []
-    assert all((done.folder / link).is_file() for link in links)
+    assert report_checks.unresolved_citations_in(named_run.text, named_run.folder) == []
+    assert all((named_run.folder / link).is_file() for link in links)
 
 
-def test_each_report_lists_every_step_s_run_time_and_memory_peak(
-        request: pytest.FixtureRequest, name: str) -> None:
-    done = run_named(request, name)
-    steps = [step.function.__name__ for step in workflows.WORKFLOWS[done.workflow].steps]
-    with (done.folder / STEP_TIMES_FILE).open(encoding="utf-8", newline="") as file:
+def test_each_report_lists_every_step_s_run_time_and_memory_peak(named_run: Ran) -> None:
+    steps = [step.function.__name__ for step in workflows.WORKFLOWS[named_run.workflow].steps]
+    with (named_run.folder / STEP_TIMES_FILE).open(encoding="utf-8", newline="") as file:
         listed = list(csv.DictReader(file))
     assert {row["step"] for row in listed} == set(steps)
     assert all(float(row["seconds"]) >= 0 and float(row["memory_peak_mib"]) >= 0
                for row in listed)
-    assert STEP_TIMES_FILE in done.text
+    assert STEP_TIMES_FILE in named_run.text
 
 
-def test_every_step_keeps_far_under_the_memory_budget_on_the_example(
-        request: pytest.FixtureRequest, name: str) -> None:
-    for entry in run_named(request, name).step_times:
+def test_every_step_keeps_far_under_the_memory_budget_on_the_example(named_run: Ran) -> None:
+    for entry in named_run.step_times:
         assert entry["memory_peak_mib"] < MOST_MIB_ON_THE_EXAMPLE, entry
 
 
-def test_each_report_rebuilds_from_checkpoints(
-        request: pytest.FixtureRequest, name: str) -> None:
-    done = run_named(request, name)
-    before = comparable_text_of(done)
-    record = done.folder / RECORD_FILE
+def test_each_report_rebuilds_from_checkpoints(named_run: Ran) -> None:
+    before = comparable_text_of(named_run)
+    record = named_run.folder / RECORD_FILE
     previous_record = record.read_bytes()
-    assert "Report rebuilt; no step ran." in printed_by(done.run.go)
+    assert "Report rebuilt; no step ran." in printed_by(named_run.run.go)
     assert record.read_bytes() == previous_record
-    assert comparable_text_of(done) == before
+    assert comparable_text_of(named_run) == before

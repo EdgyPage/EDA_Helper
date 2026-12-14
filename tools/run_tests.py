@@ -125,9 +125,9 @@ WORKERS = 4
 JOB_START_MINUTES = 1.5
 # The most minutes a CI job's estimate may take before the shard count is raised.
 MOST_JOB_MINUTES = 15
-# The same for the nightly walks job: its timeout, 60. Its slowest file, explore's end-to-end
-# file building the full explore walk on one worker, holds its job longer than half that alone,
-# which no shard count shortens.
+# The same for the nightly walks job: its timeout, 60, a guard at the limit until the walks
+# job's own logs are measured. Its slowest file waits for the full explore walk and runs its
+# tests on one worker, past half that by today's times, which no shard count shortens.
 MOST_NIGHTLY_JOB_MINUTES = 60
 # The function every walk is built by, in the module that defines it.
 BUILDER = ("walked_runs", "copied_build")

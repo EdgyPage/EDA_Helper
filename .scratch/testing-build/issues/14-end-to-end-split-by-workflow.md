@@ -35,21 +35,31 @@ Every test keeps its assertion; the split moves tests, it doesn't change them.
 ## Answer
 
 The nightly walks job's plan (`tools/run_tests.py plan nightly`), on `tests/file_seconds.json`'s
-times with the seven files measured locally (`--full --durations=0 -n 6`, a fresh walk cache):
+times, the seven end-to-end files each measured alone: one file per pytest run, `--full
+--durations=0 -n 0`, a fresh walk cache each, so each file's walk is a cold build with nothing
+beside it, timed as its first test's set-up (all seven files: explore 1981.2 s of walk, periods
+183.9, forecast 31.1, describe 27.9, effects 27.7, experiment 19.7, prepare 16.2).
 
-- Before (one group: every full walk's readers joined through prepare's walk): at nightly.yml's
-  one job, about 39.1 min (96.9 worker-min); at 8 shards the same group still fills shard 1,
-  about 39.1 min (85.9 worker-min, 16 files), the other shards near empty.
-- After (each full walk its own group), at nightly.yml's 8 shards: the slowest shard, explore's
-  group (the README's walk, the explore end-to-end file and the four full explore tests), about
-  39.1 min (74.5 worker-min, 6 files); then the memory budget file's non-memory tests 12.5,
-  periods 5.1, effects 3.5, forecast 3.2, prepare's group (with the describe and forecast step
-  and Report tests) 2.6, experiment 2.6, describe with the scaling file 2.4.
-- The slowest shard's estimate doesn't fall: it is one file on one worker,
-  `test_end_to_end_explore.py`, 2,255 s, most of it the full explore walk built inside its first
-  test's call (the shared tests fetch their run's fixture there, so `measure` counts the walk in
-  the file's own seconds) while six other full walks were built beside it on this computer. CI
-  measured explore's walk at 545.6 s, so a nightly log's `measure` should bring it down.
+- Before (one group: every full walk's readers joined through prepare's walk): about 46.4 min
+  at the nightly's one job (77.6 worker-min); at 8 shards the group still fills shard 1, 46.4
+  min (66.6 worker-min, 16 files), shard 2 the memory budget file's non-memory tests (12.5), the
+  rest empty.
+- After (each full walk its own group), at nightly.yml's 8 shards: shard 1, explore's group
+  (the README's walk, the explore end-to-end file and four full explore tests), about 46.4 min
+  (64.4 worker-min, 6 files); then 12.5 (memory budget), 4.6 (periods), 2.6 (prepare's group,
+  with the describe and forecast step and Report tests), 2.2, 2.0, 2.0 and 1.9 (effects,
+  forecast, experiment, describe with the scaling file).
+- Beside CI's last measured explore walk, 545.6 s (the README's wait, from a CI log), in place
+  of this computer's 1981.2 s: 22.4 min before and after, at one job or 8 (slowest shard 42.7
+  worker-min before, 40.5 after).
+- Plainly: the split doesn't yet show the scaling the ticket was kept for in the slowest
+  shard's estimate. The nightly's length is one file on one worker: the README's test waiting
+  for the full explore walk, then its own tests (710.7 s), which no shard count shortens. What
+  the split does is move the other six Workflows' walks off explore's shard (its worker-minutes
+  fall, and each grows on its own shard), so a later Workflow's walk lengthening adds to its own
+  shard, not to explore's job.
+- This computer builds the explore walk about 3.6 times slower than CI did, so the local
+  figures above overstate it; a `measure` of the walks job's first logs replaces them.
 - The push's plan (`plan`) is unchanged, byte for byte: 12.0, 9.7, 9.4 and 9.4 min.
 - The collected count: 61 tests before the split and after (the tests phase's pinned-count test,
   since removed, held it).
@@ -93,3 +103,15 @@ times with the seven files measured locally (`--full --durations=0 -n 6`, a fres
   relation, own walks, two Workflow walks' readers on prepare's walk in two groups each charged
   its cold wait, the nightly plan giving each full walk group its own shard and fitting its 60
   minutes, and the nightly guard's message.
+- Fix phase 3, 2026-12-14 (both reviews). `tests/toolbox/end_to_end.py`: `run_named`, which
+  fetched each run's fixture inside the shared tests' bodies, is replaced by the fixture
+  `named_run` (each file imports it beside the shared tests), so each walk is built in set-up:
+  the `--durations=0` logs now show each file's walk as its first test's set-up. The optional
+  fold of the two small Studies into one helper taking the walk's builder was tried and
+  reverted: `run_tests.walks_read` reads a builder only where it is called by name, so the
+  small walks went unseen (five tests in tests/repo failed); each file keeps its own call. The seven files were measured again each alone (see the Answer)
+  and `tests/file_seconds.json` rewritten from those seven logs, replacing the earlier
+  seven-at-once figures. Nightly guard: `MOST_NIGHTLY_JOB_MINUTES` stays at the walks job's
+  60-minute timeout for now (maintainer: a guard at the limit; 12 revisits its margin once real
+  nightly logs are measured, noted in 12's Comments). The collected count has no guard now
+  (maintainer: fine; the Answer records 61).
