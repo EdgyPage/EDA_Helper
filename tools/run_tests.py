@@ -1,15 +1,34 @@
-"""CI's shards: each test file goes whole to one of SHARDS jobs, balanced by CI's own times, and
-the files that read the same walk go to one shard together.
+"""The tests, run at three levels, and CI's shards: one script, with an entry for each use.
+
+    .venv/Scripts/python tools/run_tests.py near [base]       # the tests near a change
+    .venv/Scripts/python tools/run_tests.py standard          # all but the full-size walks
+    .venv/Scripts/python tools/run_tests.py full              # everything a push's CI runs
+    .venv/Scripts/python tools/run_tests.py plan [shards]     # each CI shard's files
+    .venv/Scripts/python tools/run_tests.py measure <log>...  # rewrite the files' seconds
+
+The levels (`tools/test_registry.py`'s `LEVELS`) each hold the one before it:
+
+- `near`: the test files the import graph reaches from the files changed since `base` (HEAD
+  where none is given: `git diff --merge-base` and the untracked files), the registry's tests
+  of each changed non-Python Toolbox file, and the cheap repo checks (`CHEAP_CHECKS`), less
+  every file that reads a walk and those `standard` leaves out. The graph follows each Toolbox
+  module's imports of the others, then each module of tests/ and tools/ importing a reached
+  Toolbox module, test module or tool.
+- `standard`: every test file but those reading a full-size walk and the registry's
+  `LEFT_OUT_OF_STANDARD_FILES`, without the tests its `LEFT_OUT_OF_STANDARD_MARKS` mark.
+- `full`: every test file, with `--full`.
+
+CI's shards: each test file goes whole to one of `.github/workflows/dev.yml`'s jobs, balanced by
+CI's own times, and the files that read the same walk go to one shard together.
 
 A walk is a run of a Study a fixture builds once per process tree and copies into each test
-that reads it (`tests/toolbox/walked_runs.py`'s `copied_build`, called from
-`tests/toolbox/explore_walks.py` and the test files). Every CI job starts cold, so a shard
-holding any file that reads a walk pays for the whole walk, and for every walk it is built on.
-`walks_read` finds the walks each test file reads from the code itself: it follows the calls
-from the test file through the helpers it imports to each `copied_build`, the build's name
-evaluated with the constants the call sites pass (so a reader of the small example is not
-counted a reader of the full one). Files that share a walk are one group: the group goes to one
-shard, so each walk is built once per job.
+that reads it (`tests/toolbox/walked_runs.py`'s `copied_build`), each registered by name in the
+test registry's `WALKS`. Every CI job starts cold, so a shard holding any file that reads a walk
+pays for the whole walk, and for every walk it is built on. `walks_read` finds the registered
+walks each test file reads: it follows the calls from the test file through the helpers it
+imports to each `copied_build`, the build's name evaluated with the constants the call sites
+pass (so a reader of the small example is not counted a reader of the full one). Files that
+share a walk are one group: the group goes to one shard, so each walk is built once per job.
 
 A group's time is its walks once plus each file's own tests. CI's logs give them: the jobs run
 `pytest --durations=0`, which lists every test's set-up, call and tear-down. In one log, the
@@ -24,19 +43,16 @@ its groups' time and its slowest file: that file's wait for its walks and its ow
 the one worker pytest-xdist's `--dist loadscope` gives a file. A job hands its files to its
 workers slowest first (`Plan.order`, kept by `tests/conftest.py`'s `ShardScheduling`), so the
 slowest start at once, and a worker whose file is still waiting on its walks holds only the
-quickest file left behind it. The shards are found the
-same way every time: the groups, slowest first (by their first file's name where two take as
-long), each to the shard whose estimate is least with it (the lowest number where two tie). A
-file no log measured counts as the median measured file.
-
-    .venv/Scripts/python tools/ci_shards.py measure-log <log>...   # rewrite the times
-    .venv/Scripts/python tools/ci_shards.py plan [shards]           # each shard's files
+quickest file left behind it. The shards are found the same way every time: the groups,
+slowest first (by their first file's name where two take as long), each to the shard whose
+estimate is least with it (the lowest number where two tie). A file no log measured counts as
+the median measured file. `slow_plan_message` fails a plan whose slowest job passes
+MOST_JOB_MINUTES, and a repo test holds dev.yml's count to it.
 
 A log is a CI job's log (`gh run view <id> --log`, downloaded first: no tool here reaches the
-network) or a local `pytest --durations=0` run's output. `tests/repo/test_ci_shards.py` fails
-while a test file has no measured time or a measured file is gone, so a new file is measured
-before it is committed. `tests/conftest.py`'s `--shard I/K` keeps the tests of shard I of K;
-`.github/workflows/dev.yml` runs each shard as a job of its own.
+network) or a local `pytest --durations=0` run's output. `tests/conftest.py`'s `--shard I/K`
+keeps the tests of shard I of K; `.github/workflows/dev.yml` runs each shard as a job of its
+own.
 """
 
 from __future__ import annotations
@@ -44,27 +60,52 @@ from __future__ import annotations
 import ast
 import dataclasses
 import json
+import os
 import re
 import statistics
 import sys
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from functools import cache
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
+# Run as a script, only tools/ is on the path: the repo's top is added for the Toolbox the test
+# registry imports, and .claude/hooks for git.
+for folder in (ROOT, ROOT / ".claude" / "hooks"):
+    if str(folder) not in sys.path:
+        sys.path.append(str(folder))
+
+import test_registry  # noqa: E402
+import toolbox_registry  # noqa: E402
+from drift_list import git  # noqa: E402
+
 TESTS = ROOT / "tests"
+TOOLS = ROOT / "tools"
+TOOLBOX = ROOT / toolbox_registry.FOLDER
 SECONDS_FILE = TESTS / "file_seconds.json"
-# How many jobs each Python and library version's tests are split across (0.4 ticket 37, Q36).
-SHARDS = 4
+WORKFLOW = ROOT / ".github" / "workflows" / "dev.yml"
+
 # The pytest-xdist workers a CI job runs (its 4 CPUs; tests/conftest.py's MOST_WORKERS caps it).
 WORKERS = 4
 # The minutes a CI job takes before its tests start: checkout, Python, installs, collection.
 JOB_START_MINUTES = 1.5
+# The most minutes a CI job's estimate may take before the shard count is raised.
+MOST_JOB_MINUTES = 15
 # The function every walk is built by, in the module that defines it.
 BUILDER = ("walked_runs", "copied_build")
 # A line `pytest --durations=0` writes: "12.34s setup    tests/x/test_y.py::test_z[...]".
 DURATION = re.compile(r"(\d+(?:\.\d+)?)s (setup|call|teardown)\s+(tests/\S+?\.py)::")
+# dev.yml's pytest option giving each job its shard of the count.
+SHARD_OPTION = re.compile(r"--shard \$\{\{ matrix\.shard \}\}/(\d+)")
+# The repo checks `near` always runs: quick, reading no walk, and holding rules any change can
+# break (no local path, no network, the standard, the registries, one way to do each thing).
+CHEAP_CHECKS = ("tests/repo/test_local_paths.py", "tests/repo/test_no_planning_references.py",
+                "tests/repo/test_offline_policy.py", "tests/repo/test_one_way.py",
+                "tests/repo/test_standard.py", "tests/repo/test_test_registry.py",
+                "tests/repo/test_toolbox_registry.py")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -75,7 +116,7 @@ class Measured:
     walk: dict[str, float]
 
 
-def measured() -> Measured:
+def read_measured() -> Measured:
     """The times SECONDS_FILE holds."""
     held = json.loads(SECONDS_FILE.read_text(encoding="utf-8"))
     return Measured(own=held["own"], walk=held["walk"])
@@ -86,22 +127,38 @@ def test_files() -> list[str]:
     return sorted(path.relative_to(ROOT).as_posix() for path in TESTS.rglob("test_*.py"))
 
 
+def shard_count() -> int:
+    """The shards dev.yml splits each configuration's tests across."""
+    (count,) = SHARD_OPTION.findall(WORKFLOW.read_text(encoding="utf-8"))
+    return int(count)
+
+
 # --- the walks each test file reads ---------------------------------------------------------
 
 
 @cache
-def _module(path: Path) -> ast.Module:
+def _parsed(path: Path) -> ast.Module:
+    """The module at `path`, parsed once."""
     return ast.parse(path.read_text(encoding="utf-8"))
 
 
 def _module_path(name: str, beside: Path) -> Path | None:
-    """The test module `import name` reaches from a module in `beside`'s folder: one in that
-    folder, or one at the top of tests/ (pyproject.toml's pythonpath), or None."""
-    for folder in (beside.parent, TESTS):
-        path = folder / f"{name}.py"
+    """The module of tests/ or tools/ `import name` reaches from a module in `beside`'s folder:
+    its first part's module in that folder, else at the top of tests/, else in tools/
+    (pyproject.toml's pythonpath), or None."""
+    first = name.split(".")[0]
+    for folder in (beside.parent, TESTS, TOOLS):
+        path = folder / f"{first}.py"
         if path.is_file():
             return path
     return None
+
+
+def _bound_name(alias: ast.alias) -> str:
+    """The name an import's `alias` binds."""
+    if alias.asname is None:
+        return alias.name
+    return alias.asname
 
 
 @cache
@@ -109,29 +166,27 @@ def _names_in(path: Path) -> dict[str, tuple[Path, str] | Path]:
     """What each top-level name of the module at `path` is: a function defined there or
     imported from another test module (its module and name), or a test module imported whole."""
     names: dict[str, tuple[Path, str] | Path] = {}
-    for node in ast.walk(_module(path)):
-        if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            source = _module_path(node.module, path)
-            if source is not None:
-                for alias in node.names:
-                    names[alias.asname or alias.name] = (source, alias.name)
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                source = _module_path(alias.name, path)
-                if source is not None:
-                    names[alias.asname or alias.name] = source
-    for node in _module(path).body:
+    for module, statement in toolbox_registry.imported(_parsed(path)):
+        source = _module_path(module, path)
+        if source is None:
+            continue
+        for alias in statement.names:
+            if isinstance(statement, ast.ImportFrom):
+                names[_bound_name(alias)] = (source, alias.name)
+            elif alias.name == module:
+                names[_bound_name(alias)] = source
+    for node in _parsed(path).body:
         if isinstance(node, ast.FunctionDef):
             names[node.name] = (path, node.name)
     return names
 
 
-def _function(path: Path, name: str) -> tuple[Path, ast.FunctionDef] | None:
+def _function_def(path: Path, name: str) -> tuple[Path, ast.FunctionDef] | None:
     """The function `name` names in the module at `path`, followed through its imports."""
     seen = set()
     while (path, name) not in seen:
         seen.add((path, name))
-        for node in _module(path).body:
+        for node in _parsed(path).body:
             if isinstance(node, ast.FunctionDef) and node.name == name:
                 return path, node
         found = _names_in(path).get(name)
@@ -141,17 +196,17 @@ def _function(path: Path, name: str) -> tuple[Path, ast.FunctionDef] | None:
     return None
 
 
-# An expression's possible constant values, or None where they can't be read.
-Values = frozenset[object] | None
-# A function's parameters bound to the constants a call gives them, as a key.
-Bound = tuple[tuple[str, frozenset[object]], ...]
+# The calls `_built_by` is reading, each a function's module, name and its parameters bound
+# to the constants the call gives them, so a function calling itself is read once.
+_calling: set[tuple[Path, str, tuple[tuple[str, frozenset[object]], ...]]] = set()
 
 
 @cache
-def _built_by(path: Path, name: str, bound: Bound) -> frozenset[str]:
+def _built_by(path: Path, name: str,
+              bound: tuple[tuple[str, frozenset[object]], ...]) -> frozenset[str]:
     """The walks a call of function `name` of the module at `path` builds, its parameters
-    bound as `bound` says, through every call it makes."""
-    found = _function(path, name)
+    bound to the constants `bound` gives each, through every call it makes."""
+    found = _function_def(path, name)
     if found is None:
         return frozenset()
     where, function = found
@@ -164,18 +219,16 @@ def _built_by(path: Path, name: str, bound: Bound) -> frozenset[str]:
         _calling.discard((path, name, bound))
 
 
-# The calls `_built_by` is reading, so a function calling itself is read once.
-_calling: set[tuple[Path, str, Bound]] = set()
-
-
 def _built_in(node: ast.AST, path: Path, bound: dict[str, frozenset[object]],
               assigned: dict[str, ast.expr]) -> frozenset[str]:
     """The walks `node`, in the module at `path`, builds: a branch on a constant read only where
     it runs, a name assigned before read as what it was given."""
     if isinstance(node, (ast.If, ast.IfExp)):
         test = _value(node.test, bound, assigned)
-        body = node.body if isinstance(node.body, list) else [node.body]
-        orelse = node.orelse if isinstance(node.orelse, list) else [node.orelse]
+        if isinstance(node, ast.If):
+            body, orelse = node.body, node.orelse
+        else:
+            body, orelse = [node.body], [node.orelse]
         taken = {frozenset([True]): body, frozenset([False]): orelse}
         branches = taken.get(test, body + orelse)
         return frozenset().union(*(_built_in(child, path, bound, assigned)
@@ -185,26 +238,25 @@ def _built_in(node: ast.AST, path: Path, bound: dict[str, frozenset[object]],
             node.targets[0], ast.Name):
         assigned[node.targets[0].id] = node.value
     if isinstance(node, ast.Call):
-        found = _called(node, path, bound, assigned)
+        found = _built_by_call(node, path, bound, assigned)
     return found.union(*(_built_in(child, path, bound, assigned)
                          for child in ast.iter_child_nodes(node)))
 
 
-def _called(node: ast.Call, path: Path, bound: dict[str, frozenset[object]],
-            assigned: dict[str, ast.expr]) -> frozenset[str]:
+def _built_by_call(node: ast.Call, path: Path, bound: dict[str, frozenset[object]],
+                   assigned: dict[str, ast.expr]) -> frozenset[str]:
     """The walks call `node` builds: BUILDER's the name it is given, another function's those
     its body builds with the constants the call gives it."""
-    callee = _callee(node.func, path)
+    callee = _callee_of(node.func, path)
     if callee is None:
         return frozenset()
     callee_path, name = callee
-    function = _function(callee_path, name)
+    function = _function_def(callee_path, name)
     if function is None:
         return frozenset()
     where, definition = function
     if (where.stem, definition.name) == BUILDER:
-        names = _value(node.args[1], bound, assigned) if len(node.args) >= 2 else None
-        return frozenset(name for name in names or () if isinstance(name, str))
+        return _walks_named(node, bound, assigned)
     given = _bound_to(definition, node, bound, assigned)
     key = tuple(sorted(given.items(), key=lambda item: item[0]))
     if (callee_path, name, key) in _calling:
@@ -212,7 +264,18 @@ def _called(node: ast.Call, path: Path, bound: dict[str, frozenset[object]],
     return _built_by(callee_path, name, key)
 
 
-def _callee(func: ast.expr, path: Path) -> tuple[Path, str] | None:
+def _walks_named(node: ast.Call, bound: dict[str, frozenset[object]],
+                 assigned: dict[str, ast.expr]) -> frozenset[str]:
+    """The registered walks BUILDER's call `node` may build: those its second argument names."""
+    if len(node.args) < 2:
+        return frozenset()
+    names = _value(node.args[1], bound, assigned)
+    if names is None:
+        return frozenset()
+    return frozenset(name for name in names if name in test_registry.WALKS)
+
+
+def _callee_of(func: ast.expr, path: Path) -> tuple[Path, str] | None:
     """The module and name of the test-module function `func` calls, or None."""
     if isinstance(func, ast.Name):
         return path, func.id
@@ -244,7 +307,7 @@ def _bound_to(function: ast.FunctionDef, node: ast.Call, bound: dict[str, frozen
 
 
 def _value(node: ast.expr, bound: dict[str, frozenset[object]],
-           assigned: dict[str, ast.expr]) -> Values:
+           assigned: dict[str, ast.expr]) -> frozenset[object] | None:
     """The constants `node` may be: a constant, a bound parameter, a name assigned one, or
     either branch of a conditional; None where it can't be read."""
     if isinstance(node, ast.Constant):
@@ -262,31 +325,28 @@ def _value(node: ast.expr, bound: dict[str, frozenset[object]],
     return None
 
 
-# An import line: the module it names first.
-IMPORT = re.compile(r"^\s*(?:from|import)\s+(\w+)", re.MULTILINE)
+# Each module `_may_build` has read, and whether it may build a walk.
+_may_build_found: dict[Path, bool] = {}
 
 
 def _may_build(path: Path) -> bool:
-    """Whether the module at `path` is BUILDER's or imports, directly or through other test
-    modules, the one that is: read from its import lines alone, so only those are parsed."""
+    """Whether the module at `path` is BUILDER's or imports, directly or through other modules
+    of tests/ and tools/, the one that is: read from its imports alone, so only the modules
+    that may build are traced."""
     if path not in _may_build_found:
         _may_build_found[path] = path.stem == BUILDER[0]  # what an import cycle reads
-        imported = (_module_path(name, path) for name in
-                    IMPORT.findall(path.read_text(encoding="utf-8")))
+        imported = (_module_path(name, path)
+                    for name, _statement in toolbox_registry.imported(_parsed(path)))
         _may_build_found[path] |= any(module is not None and _may_build(module)
                                       for module in imported)
     return _may_build_found[path]
 
 
-# Each module `_may_build` has read, and whether it may build a walk.
-_may_build_found: dict[Path, bool] = {}
-
-
-def walks_read(files: list[str], root: Path = ROOT) -> dict[str, frozenset[str]]:
-    """Each of `files`, by its path from `root`, with the names of the walks its tests read,
-    built by it or by a walk it reads: none for a file that reads no walk."""
-    return {name: _built_in(_module(root / name), root / name, {}, {})
-            if _may_build(root / name) else frozenset() for name in files}
+def walks_read(files: list[str]) -> dict[str, frozenset[str]]:
+    """Each of `files`, by its path from the repo's top, with the registered walks its tests
+    read, built by it or by a walk it reads: none for a file that reads no walk."""
+    return {name: _built_in(_parsed(ROOT / name), ROOT / name, {}, {})
+            if _may_build(ROOT / name) else frozenset() for name in files}
 
 
 def groups_of(walks: dict[str, frozenset[str]]) -> list[list[str]]:
@@ -342,20 +402,25 @@ def timed_groups(times: Measured, walks: dict[str, frozenset[str]]) -> list[Grou
     groups = []
     for files in groups_of(walks):
         walk = max(times.walk.get(name, 0.0) for name in files)
-
-        def wait(name: str, files: list[str] = files, walk: float = walk) -> float:
-            if not walks[name]:
-                return 0.0
-            if name in times.walk:
-                return times.walk[name]
-            alike = [times.walk[other] for other in files
-                     if other in times.walk and walks[other] == walks[name]]
-            return max(alike, default=walk)
-
         groups.append(Group(files=files, walk=walk,
                             own={name: times.own.get(name, unmeasured) for name in files},
-                            waits={name: wait(name) for name in files}))
+                            waits={name: _wait_of(name, files, walk, times, walks)
+                                   for name in files}))
     return groups
+
+
+def _wait_of(name: str, files: list[str], walk: float, times: Measured,
+             walks: dict[str, frozenset[str]]) -> float:
+    """The seconds file `name`'s first test waits for its walks, `files` its group and `walk`
+    the group's walk: none for a file reading no walk, else its measured wait, else the longest
+    measured wait of a file of its group reading the same walks, else `walk`."""
+    if not walks[name]:
+        return 0.0
+    if name in times.walk:
+        return times.walk[name]
+    alike = [times.walk[other] for other in files
+             if other in times.walk and walks[other] == walks[name]]
+    return max(alike, default=walk)
 
 
 def job_minutes(groups: list[Group]) -> float:
@@ -404,9 +469,26 @@ def plan_of(groups: list[Group], count: int) -> Plan:
 
 
 def repo_plan(files: list[str], count: int) -> Plan:
-    """`files` in `count` shards, by SECONDS_FILE's times and the walks each file's code
-    reads."""
-    return plan_of(timed_groups(measured(), walks_read(files)), count)
+    """`files` in `count` shards, by SECONDS_FILE's times and the walks each file reads."""
+    return plan_of(timed_groups(read_measured(), walks_read(files)), count)
+
+
+def slow_plan_message(plan: Plan) -> str:
+    """Why `plan`'s slowest job takes too long, or "" where each fits in MOST_JOB_MINUTES."""
+    minutes = {shard: job_minutes(plan.groups_in(shard))
+               for shard in range(1, plan.count + 1)}
+    slowest = max(minutes, key=lambda shard: (minutes[shard], -shard))
+    if minutes[slowest] <= MOST_JOB_MINUTES:
+        return ""
+    alone = max((job_minutes([group]) for group in plan.groups), default=0.0)
+    message = (f"CI's shard {slowest} of {plan.count} takes about {minutes[slowest]:.1f} "
+               f"minutes, more than {MOST_JOB_MINUTES}: raise the shard count in "
+               ".github/workflows/dev.yml (its matrix's shards and `--shard I/K`) until "
+               "`tools/run_tests.py plan` gives each job no more.")
+    if alone > MOST_JOB_MINUTES:
+        message += (f" Its slowest group takes about {alone:.1f} minutes on a job of its own, "
+                    "which no count shortens: its walks or its files are split first.")
+    return message
 
 
 # --- CI's times -----------------------------------------------------------------------------
@@ -452,7 +534,7 @@ def measured_from(logs: list[str], walks: dict[str, frozenset[str]],
 
 def write_measured(logs: list[Path]) -> None:
     """Rewrite SECONDS_FILE from `logs`, for every test file the repo holds."""
-    before = measured() if SECONDS_FILE.exists() else Measured(own={}, walk={})
+    before = read_measured() if SECONDS_FILE.exists() else Measured(own={}, walk={})
     times = measured_from([log.read_text(encoding="utf-8", errors="replace") for log in logs],
                           walks_read(test_files()), before)
     held = {"own": times.own, "walk": times.walk}
@@ -460,8 +542,9 @@ def write_measured(logs: list[Path]) -> None:
                             encoding="utf-8", newline="\n")
 
 
-def plan_lines(count: int = SHARDS) -> Iterator[str]:
-    """Each shard's estimated CI minutes, its groups and their files, as `plan` prints them."""
+def plan_lines(count: int) -> Iterator[str]:
+    """Each shard's estimated CI minutes, its groups and their files, as `plan` prints them,
+    then why the plan is too slow, where it is."""
     plan = repo_plan(test_files(), count)
     for shard in range(1, count + 1):
         here = plan.groups_in(shard)
@@ -475,15 +558,159 @@ def plan_lines(count: int = SHARDS) -> Iterator[str]:
                             f"{group.waits[name]:.1f} s)" for name in group.files)
             else:
                 yield f"  {group.seconds:9.1f} s  {group.files[0]}"
+    message = slow_plan_message(plan)
+    if message:
+        yield message
+
+
+# --- the levels -----------------------------------------------------------------------------
+
+
+def changed_since(base: str, root: Path = ROOT) -> list[str]:
+    """The files of the git repo at `root` changed since `base` (from where the working tree's
+    branch left it) and the untracked ones, by their paths from its top."""
+    diff = git(root, "diff", "--name-only", "-z", "--merge-base", base)
+    untracked = git(root, "ls-files", "-z", "--others", "--exclude-standard")
+    return sorted(set(filter(None, (diff + "\0" + untracked).split("\0"))))
+
+
+def _toolbox_imports(tree: ast.Module, modules: set[str]) -> set[str]:
+    """The Toolbox modules a module imports by the Toolbox's name, the package itself as
+    `__init__`."""
+    found = set()
+    for name, statement in toolbox_registry.imported(tree):
+        parts = name.split(".")
+        if parts[0] != toolbox_registry.FOLDER:
+            continue
+        if len(parts) > 1:
+            found.add(parts[1])
+        elif isinstance(statement, ast.ImportFrom):
+            found |= {alias.name if alias.name in modules else "__init__"
+                      for alias in statement.names}
+        else:
+            found.add("__init__")
+    return found & modules
+
+
+def _toolbox_graph() -> dict[str, set[str]]:
+    """Each Toolbox module, with the Toolbox modules it imports."""
+    modules = {path.stem for path in TOOLBOX.glob("*.py")}
+    graph = {}
+    for path in TOOLBOX.glob("*.py"):
+        tree = _parsed(path)
+        found = _toolbox_imports(tree, modules)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.level == 1:
+                found |= ({alias.name for alias in node.names} if node.module is None
+                          else {node.module.split(".")[0]})
+        graph[path.stem] = found & modules
+    return graph
+
+
+def _side_graph(modules: set[str]) -> dict[str, tuple[set[str], set[str]]]:
+    """Each module of tests/ and tools/, by its path from the repo's top, with the Toolbox
+    modules it imports and the modules of tests/ and tools/ it imports, each found in its own
+    folder, else in tests/, else in tools/ (pyproject.toml's pythonpath)."""
+    graph = {}
+    for path in [*TESTS.rglob("*.py"), *TOOLS.glob("*.py")]:
+        tree = _parsed(path)
+        helpers = set()
+        for name, _statement in toolbox_registry.imported(tree):
+            helper = _module_path(name, path)
+            if helper is not None:
+                helpers.add(helper.relative_to(ROOT).as_posix())
+        graph[path.relative_to(ROOT).as_posix()] = (_toolbox_imports(tree, modules), helpers)
+    return graph
+
+
+def _reached(changed: set[str]) -> set[str]:
+    """The modules of tests/ and tools/ the import graph reaches from `changed`."""
+    toolbox = _toolbox_graph()
+    touched = {Path(name).stem for name in changed
+               if name.startswith(f"{toolbox_registry.FOLDER}/") and name.endswith(".py")}
+    while True:
+        more = {module for module, found in toolbox.items() if found & touched} - touched
+        if not more:
+            break
+        touched |= more
+    side = _side_graph(set(toolbox))
+    reached = set(side) & changed
+    while True:
+        more = {name for name, (modules, helpers) in side.items()
+                if modules & touched or helpers & reached} - reached
+        if not more:
+            break
+        reached |= more
+    return reached
+
+
+def near_files(changed: Iterable[str]) -> list[str]:
+    """The test files near `changed`, the files changed by their paths from the repo's top:
+    those the import graph reaches, the registry's tests of a changed non-Python Toolbox file
+    and CHEAP_CHECKS, less every file that reads a walk and those `standard` leaves out."""
+    changed = set(changed)
+    picked = _reached(changed) | set(CHEAP_CHECKS)
+    for name in changed:
+        folder, _, file = name.partition("/")
+        if folder == toolbox_registry.FOLDER and not file.endswith(".py"):
+            picked |= set(test_registry.NON_PYTHON_TESTS.get(file, ()))
+    picked = sorted(picked & set(test_files()))
+    walks = walks_read(picked)
+    return [name for name in picked
+            if not walks[name] and name not in test_registry.LEFT_OUT_OF_STANDARD_FILES]
+
+
+def files_at(level: str, changed: Iterable[str] = ()) -> list[str]:
+    """The test files `level` runs, `changed` the files `near` starts from."""
+    if level not in test_registry.LEVELS:
+        raise ValueError(f"No level is named {level!r}: the levels are {test_registry.LEVELS}.")
+    if level == "near":
+        return near_files(changed)
+    files = test_files()
+    if level == "full":
+        return files
+    walks = walks_read(files)
+    small = test_registry.walks_in(level)
+    return [name for name in files if walks[name] <= small
+            and name not in test_registry.LEFT_OUT_OF_STANDARD_FILES]
+
+
+def pytest_arguments(level: str, changed: Iterable[str] = ()) -> list[str]:
+    """The pytest arguments that run `level`'s tests, `changed` the files `near` starts from."""
+    if level == "full":
+        return ["--full"]
+    if level == "near":
+        return files_at(level, changed)
+    marks = " and ".join(f"not {mark}" for mark in test_registry.LEFT_OUT_OF_STANDARD_MARKS)
+    return ["--full", "-m", marks, *files_at(level)]
+
+
+def run_level(level: str, changed: Iterable[str] = ()) -> int:
+    """Run `level`'s tests from the repo's top, `changed` the files `near` starts from: pytest's
+    exit code."""
+    os.chdir(ROOT)
+    return int(pytest.main(pytest_arguments(level, changed)))
 
 
 def main(arguments: list[str]) -> int:
-    """`measure-log <log>...` or `plan [shards]`."""
-    if arguments[:1] == ["measure-log"] and len(arguments) >= 2:
-        write_measured([Path(argument) for argument in arguments[1:]])
+    """`near [base]`, `standard` or `full`, each running its tests; `plan [shards]`; or
+    `measure <log>...`."""
+    if not arguments:
+        print(__doc__)
+        return 2
+    entry, given = arguments[0], arguments[1:]
+    if entry == "near" and len(given) <= 1:
+        base = "HEAD"
+        if given:
+            base = given[0]
+        return run_level(entry, changed_since(base))
+    if entry in test_registry.LEVELS and entry != "near" and not given:
+        return run_level(entry)
+    if entry == "plan" and len(given) <= 1:
+        print("\n".join(plan_lines(int(given[0]) if given else shard_count())))
         return 0
-    if arguments[:1] == ["plan"] and len(arguments) <= 2:
-        print("\n".join(plan_lines(*(int(count) for count in arguments[1:]))))
+    if entry == "measure" and given:
+        write_measured([Path(argument) for argument in given])
         return 0
     print(__doc__)
     return 2

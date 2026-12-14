@@ -1,7 +1,6 @@
 {
  "own": {
   "tests/repo/test_build_guide.py": 13.2,
-  "tests/repo/test_ci_shards.py": 1.5,
   "tests/repo/test_claude_usage.py": 0.3,
   "tests/repo/test_code_audit.py": 22.1,
   "tests/repo/test_codex_hooks.py": 0.1,
@@ -28,7 +27,6 @@
   "tests/repo/test_row_loops.py": 6.5,
   "tests/repo/test_scaling_marks.py": 2.3,
   "tests/repo/test_standard.py": 4.8,
-  "tests/repo/test_test_map.py": 0.4,
   "tests/repo/test_test_registry.py": 8.6,
   "tests/repo/test_toolbox_registry.py": 8.5,
   "tests/test_offline_trap.py": 0.1,

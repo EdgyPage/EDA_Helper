@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-import ci_shards
+import run_tests
 import test_registry
 import toolbox_registry
 
@@ -80,7 +80,7 @@ def test_the_registry_holds_today_s_twelve_walks_as_they_are() -> None:
 
 
 def test_every_walk_the_tests_build_is_registered() -> None:
-    built = set().union(*ci_shards.walks_read(ci_shards.test_files()).values())
+    built = set().union(*run_tests.walks_read(run_tests.test_files()).values())
     assert built - set(test_registry.WALKS) == set()
     assert set(test_registry.WALKS) - built == set()
 
