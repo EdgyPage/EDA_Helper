@@ -1,25 +1,33 @@
-# Runs pytest on every push to `dev`, in four jobs: on each Python the work computer may run
-# (3.12 and 3.13, tools/toolbox_registry.py's PYTHONS), at the floor of each library the
+# Runs pytest on every push to `dev`, in four configurations: on each Python the work computer
+# may run (3.12 and 3.13, tools/toolbox_registry.py's PYTHONS), at the floor of each library the
 # Toolbox may import (requirements.txt, which dev tests on too) and at the newest release of
 # each (requirements-newest.txt, installed over the floor). AGENTS.md: "CI runs both".
 # tests/repo/test_requirements.py holds this file to those lists.
-# It runs every test, the slow ones too (`--full`; tests/conftest.py).
+# It runs every test, the slow ones too (`--full`; tests/conftest.py), but the Workflow memory
+# test (marked `memory`): that takes most of a job on its own, so it runs once a night, and on
+# request, in nightly.yml.
 # Each job has 30 minutes (0.2 D09 Q8, tests/toolbox/test_memory_budget.py's JOB_MINUTES), and
 # a job that runs longer is stopped and fails. With the scaling tests on all four, the newest
 # libraries' jobs passed 30 minutes, so, as D09 Q7 settles, the scaling tests (marked
-# `scaling`) run on one job, Python 3.13 at the floor, and the other three leave them out.
-# The memory test (marked `memory`) uses a roughly 100,000-row, 40-column workload on the
-# Python 3.12 minimum-library job. The Python 3.13 minimum-library job shows measured
-# growth ratios in the captured output for passing tests (`-rP`).
-# Each of the four splits its tests across 4 shards, each a job of its own, so sixteen jobs in
-# all (0.4 ticket 37, Q36): `--shard I/4` keeps the test files tools/ci_shards.py gives shard I,
-# each file whole in one shard and the files that read the same walk in one shard together,
-# balanced by tests/file_seconds.json's times, which tools/ci_shards.py measures from these
-# jobs' logs. `--durations=0` lists every test's set-up, call and tear-down for it, so a job
-# near its budget shows where the time goes too.
-# `main` has no CI: export only a commit whose four jobs passed here.
-# Each action is pinned to the commit its tag named on 2026-12-03 (ticket 04), so a moved tag
-# runs nothing new, and the jobs may only read the repo.
+# `scaling`) run on one configuration, Python 3.13 at the floor, split across its shards like
+# its other tests, and the other three leave them out. That configuration shows measured growth
+# ratios in the captured output for passing tests (`-rP`).
+# Each configuration splits its tests across 4 shards, each a job of its own, so sixteen jobs in
+# all: `--shard I/4` keeps the test files tools/run_tests.py's plan gives shard I, each file
+# whole in one shard and the files that read the same walk in one shard together, balanced by
+# tests/file_seconds.json's times, which `tools/run_tests.py measure` reads from these jobs'
+# logs. `--durations=0` lists every test's set-up, call and tear-down for it, so a job near its
+# budget shows where the time goes too.
+# The walk cache: each job keeps the walks it builds (tests/toolbox/walked_runs.py) in the
+# folder EDA_HELPER_WALKED_RUNS names, restored before the tests by actions/cache/restore from
+# the job's last saved copy (its key's prefix names the job) and saved after them by
+# actions/cache/save under a key of this run's own. A walk's folder is named by its fingerprint,
+# so a restored walk is read only by the code that made it. After the tests, every walk no test
+# read in this job is removed, and the folder is saved only when the job wrote a walk it did not
+# restore.
+# `main` has no CI: export only a commit whose jobs passed here.
+# Each action is pinned to the commit its tag named (ticket 04; actions/cache on 2026-12-14), so
+# a moved tag runs nothing new, and the jobs may only read the repo.
 name: dev
 
 on:
@@ -42,6 +50,8 @@ jobs:
         libraries: ["requirements.txt", "requirements-newest.txt"]
         shard: [1, 2, 3, 4]
     name: EDA Helper (Python ${{ matrix.python }}, ${{ matrix.libraries }}, shard ${{ matrix.shard }})
+    env:
+      EDA_HELPER_WALKED_RUNS: ${{ github.workspace }}/../eda-helper-walked-runs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -49,4 +59,30 @@ jobs:
           python-version: "${{ matrix.python }}"
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pip install -r ${{ matrix.libraries }}
-      - run: python -m pytest --full --shard ${{ matrix.shard }}/4 --durations=0 ${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && '-m "not memory" -rP' || (matrix.python == '3.12' && matrix.libraries == 'requirements.txt') && '-m "not scaling"' || '-m "not scaling and not memory"' }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: walk_cache
+        with:
+          path: ${{ env.EDA_HELPER_WALKED_RUNS }}
+          key: walked-runs-${{ matrix.python }}-${{ matrix.libraries }}-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: walked-runs-${{ matrix.python }}-${{ matrix.libraries }}-${{ matrix.shard }}-
+      # The walks restored, listed by name, the list's time marking the tests' start.
+      - run: mkdir -p "$EDA_HELPER_WALKED_RUNS" && ls "$EDA_HELPER_WALKED_RUNS" > "$RUNNER_TEMP/walks-restored"
+      - run: python -m pytest --full --shard ${{ matrix.shard }}/4 --durations=0 ${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && '-m "not memory" -rP' || '-m "not scaling and not memory"' }}
+      # Each walk no test read since the start is removed (a read touches its `done` file); the
+      # save runs only when a walk is left that was not restored.
+      - id: walks
+        if: success() || failure()
+        run: |
+          shopt -s nullglob
+          cd "$EDA_HELPER_WALKED_RUNS"
+          for build in */; do
+            [ "${build}done" -nt "$RUNNER_TEMP/walks-restored" ] || rm -rf "$build"
+          done
+          if ls | grep -qvxFf "$RUNNER_TEMP/walks-restored"; then
+            echo "written=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: (success() || failure()) && steps.walks.outputs.written == 'true'
+        with:
+          path: ${{ env.EDA_HELPER_WALKED_RUNS }}
+          key: ${{ steps.walk_cache.outputs.cache-primary-key }}
