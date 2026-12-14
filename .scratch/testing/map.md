@@ -57,6 +57,7 @@ AGENTS.md and the build workflow, deterministic.
 
 - [Sharing walks across CI jobs](issues/02-sharing-walks-across-ci-jobs.md): cache walks across runs with `actions/cache`, keyed so the walk fingerprint decides; nothing to share within a run; saves only on pushes that leave the Toolbox unchanged.
 - [The memory and scaling jobs](issues/05-the-memory-and-scaling-jobs.md): memory test nightly and on request in its own 60-minute workflow; scaling tests every push, sharded; the export reads a CI record a `gh` step writes.
+- [The test inventory](issues/04-test-inventory.md): `inventory.py` writes `inventory.md`; the full-size explore walks cost most and serve 43 tests, the small ones serve 205; duplicates are mostly copied contracts to parametrize.
 
 ## Not yet specified
 
