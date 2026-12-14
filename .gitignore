@@ -232,3 +232,6 @@ __marimo__/
 # Demo prototypes, made from the example data (not tracked)
 Prototype/
 
+
+# The CI record the export reads (tools/export_main.py), written by a gh command each time
+.ci.json
