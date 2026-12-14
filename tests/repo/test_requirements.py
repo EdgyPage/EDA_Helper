@@ -7,11 +7,13 @@
 - `requirements-newest.txt` pins the newest release of each of the same libraries, at or above
   its floor, with what those need in turn;
 - `.github/workflows/dev.yml` runs pytest on each Python the work computer may run, at the
-  floor and at the newest (AGENTS.md: "CI runs both").
+  floor and at the newest (AGENTS.md: "CI runs both"), each job restoring and saving its walks;
+- `.github/workflows/nightly.yml` runs the memory test, on Python 3.12 at the floor.
 """
 
 from __future__ import annotations
 
+import ast
 import importlib.metadata
 import re
 from pathlib import Path
@@ -27,6 +29,7 @@ FLOOR = "requirements.txt"
 NEWEST = "requirements-newest.txt"
 DEV = "requirements-dev.txt"
 WORKFLOW = ROOT / ".github" / "workflows" / "dev.yml"
+NIGHTLY = ROOT / ".github" / "workflows" / "nightly.yml"
 
 
 def pins_of(file_name: str) -> dict[str, str]:
@@ -122,9 +125,10 @@ def test_the_installed_pins_list_what_each_needs_in_turn_and_nothing_else() -> N
         assert (file_name, listed - needed - libraries) == (file_name, set())
 
 
-def workflow_text() -> str:
-    """dev.yml, as written."""
-    return WORKFLOW.read_text(encoding="utf-8")
+def workflow_text(path: Path = WORKFLOW) -> str:
+    """The workflow file at `path` (dev.yml by default), as written."""
+    assert path.is_file(), f"there is no {path.relative_to(ROOT).as_posix()}"
+    return path.read_text(encoding="utf-8")
 
 
 def workflow_matrix(key: str) -> list[str]:
@@ -135,9 +139,8 @@ def workflow_matrix(key: str) -> list[str]:
     return [value.strip().strip('"') for value in found.group(1).split(",")]
 
 
-def workflow_steps() -> list[str]:
-    """What dev.yml runs, each run: line as written, so nothing can be added to one unseen."""
-    workflow = workflow_text()
+def workflow_steps(workflow: str) -> list[str]:
+    """What `workflow` runs, each run: line as written, so nothing can be added unseen."""
     return re.findall(r"^\s+(?:- )?run: (.*)$", workflow, re.MULTILINE)
 
 
@@ -147,26 +150,176 @@ def test_ci_runs_each_python_the_work_computer_may_run_at_the_floor_and_the_newe
     assert 'python-version: "${{ matrix.python }}"' in workflow_text()
 
 
-# The tests every job runs: all but the memory test on Python 3.13 at the floor, all but the
-# scaling tests on Python 3.12 at the floor, and on the other two jobs all but both (dev.yml
-# says why).
-PYTEST_STEP = ("python -m pytest --full --shard ${{ matrix.shard }}/4 --durations=0 "
-               "${{ (matrix.python == '3.13' && "
-               "matrix.libraries == 'requirements.txt') && '-m \"not memory\" -rP' || "
-               "(matrix.python == '3.12' && matrix.libraries == 'requirements.txt') && "
-               "'-m \"not scaling\"' || '-m \"not scaling and not memory\"' }}")
+# The tests every push job runs: all but the memory test on Python 3.13 at the floor (which
+# alone runs the scaling tests, split across its shards), and on the other three all but the
+# scaling and the memory tests. The memory test runs only in nightly.yml (dev.yml says why).
+PYTEST_START = "python -m pytest --full --shard ${{ matrix.shard }}/"
+PYTEST_MARKS = ("${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && "
+                "'-m \"not memory\" -rP' || '-m \"not scaling and not memory\"' }}")
+
+
+def pytest_steps(workflow: str) -> list[str]:
+    """The run: lines of `workflow` that run pytest."""
+    return [step for step in workflow_steps(workflow) if "-m pytest" in step]
 
 
 def test_ci_installs_dev_then_the_matrix_s_libraries_over_it_then_runs_the_tests() -> None:
-    assert workflow_steps() == [f"python -m pip install -r {DEV}",
-                                "python -m pip install -r ${{ matrix.libraries }}",
-                                PYTEST_STEP]
+    steps = workflow_steps(workflow_text())
+    assert steps[:2] == [f"python -m pip install -r {DEV}",
+                         "python -m pip install -r ${{ matrix.libraries }}"]
+    (step,) = pytest_steps(workflow_text())
+    assert step.startswith(PYTEST_START), step
+    assert "--durations=0" in step
+
+
+def test_no_push_job_runs_the_memory_test_and_one_runs_the_scaling_tests() -> None:
+    (step,) = pytest_steps(workflow_text())
+    assert step.endswith(f" {PYTEST_MARKS}"), step
 
 
 def test_no_ci_job_may_fail_unseen() -> None:
     workflow = workflow_text()
     assert "continue-on-error" not in workflow
     assert "fail-fast: false" in workflow
+    assert "continue-on-error" not in workflow_text(NIGHTLY)
+
+
+# --- the nightly memory test ----------------------------------------------------------------
+
+
+def test_the_nightly_runs_on_a_schedule_and_on_request_never_on_a_push() -> None:
+    nightly = workflow_text(NIGHTLY)
+    assert re.search(r"^  schedule:\n\s+- cron: ", nightly, re.MULTILINE), nightly
+    assert re.search(r"^  workflow_dispatch:", nightly, re.MULTILINE), nightly
+    assert not re.search(r"^  (push|pull_request):", nightly, re.MULTILINE)
+
+
+def test_the_nightly_job_has_60_minutes() -> None:
+    minutes = re.findall(r"^\s+timeout-minutes: (\d+)$", workflow_text(NIGHTLY), re.MULTILINE)
+    assert minutes == ["60"]
+
+
+def test_the_nightly_tests_dev_and_skips_a_scheduled_night_dev_has_not_changed_since() -> None:
+    nightly = workflow_text(NIGHTLY)
+    # The checkout reads dev, whatever branch the schedule starts from.
+    assert re.search(r"^\s+ref: dev$", nightly, re.MULTILINE), nightly
+    # On request it always runs; on the schedule, only when dev has moved since its last run.
+    assert "github.event_name == 'workflow_dispatch'" in nightly
+    assert re.search(r"^\s+if: ", nightly, re.MULTILINE), nightly
+
+
+def test_the_nightly_runs_the_memory_test_whole_on_python_3_12_at_the_floor() -> None:
+    nightly = workflow_text(NIGHTLY)
+    assert re.findall(r"python-version: \"?([\d.]+)\"?", nightly) == ["3.12"]
+    installs = [step for step in workflow_steps(nightly) if "pip install" in step]
+    assert installs == [f"python -m pip install -r {DEV}"]
+    (step,) = pytest_steps(nightly)
+    assert "--full" in step and "-m memory" in step and "--durations=0" in step, step
+    assert "--shard" not in step
+
+
+def test_the_nightly_builds_every_walk_with_no_cache() -> None:
+    nightly = workflow_text(NIGHTLY)
+    assert "actions/cache" not in nightly
+    assert "EDA_HELPER_WALKED_RUNS" not in nightly
+
+
+# --- what every CI job may do ---------------------------------------------------------------
+
+
+def test_every_ci_job_only_reads_the_repo_and_runs_each_action_at_a_pinned_commit() -> None:
+    for path in (WORKFLOW, NIGHTLY):
+        name, workflow = path.name, workflow_text(path)
+        assert re.search(r"^permissions:\n  contents: read$", workflow, re.MULTILINE), name
+        assert ": write" not in workflow, name
+        uses = re.findall(r"^\s+(?:- )?uses: (\S+)", workflow, re.MULTILINE)
+        assert uses, name
+        for action in uses:
+            assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", action), (name, action)
+
+
+# --- the walk cache -------------------------------------------------------------------------
+
+def step_blocks(workflow: str) -> list[str]:
+    """Each step of `workflow`'s one job, its lines as written, in order."""
+    steps = workflow.split("\n    steps:\n", 1)[1]
+    return list(re.split(r"^      - ", steps, flags=re.MULTILINE)[1:])
+
+
+def setting_in(block: str, name: str) -> str:
+    """The value a step's `name:` setting gives, as written on its line."""
+    found = re.search(rf"^\s*{name}: (.*)$", block, re.MULTILINE)
+    assert found, f"no {name} in {block}"
+    return found.group(1).strip()
+
+
+def cache_step_index(blocks: list[str], action: str) -> int:
+    """The position among `blocks` of the one step using `actions/cache/<action>`."""
+    at = [index for index, block in enumerate(blocks)
+          if block.startswith(f"uses: actions/cache/{action}@")]
+    assert len(at) == 1, f"{len(at)} actions/cache/{action} steps, not one"
+    return at[0]
+
+
+def cache_block(blocks: list[str], action: str) -> str:
+    """The one step among `blocks` using `actions/cache/<action>`."""
+    return blocks[cache_step_index(blocks, action)]
+
+
+def test_each_push_job_restores_its_walks_before_the_tests_and_saves_them_after() -> None:
+    workflow = workflow_text()
+    blocks = step_blocks(workflow)
+    tests = [index for index, block in enumerate(blocks) if "-m pytest" in block]
+    restore, save = cache_step_index(blocks, "restore"), cache_step_index(blocks, "save")
+    assert restore < tests[0] < save
+    # Both are the one release of actions/cache, at the commit its tag named.
+    commits = {re.match(r"uses: actions/cache/\w+@(\S+)", blocks[index]).group(1)
+               for index in (restore, save)}
+    assert len(commits) == 1, commits
+    # Both name the folder the walks are kept in, which the job's environment names for them.
+    assert re.search(r"^\s+EDA_HELPER_WALKED_RUNS: \S", workflow, re.MULTILINE)
+    assert setting_in(blocks[restore], "path") == setting_in(blocks[save], "path")
+    assert "EDA_HELPER_WALKED_RUNS" in setting_in(blocks[restore], "path")
+
+
+def test_the_walk_cache_is_keyed_per_job_and_per_run_and_restores_by_its_prefix() -> None:
+    blocks = step_blocks(workflow_text())
+    restore = cache_block(blocks, "restore")
+    # One restore key, on the key's own line.
+    key, prefix = setting_in(restore, "key"), setting_in(restore, "restore-keys")
+    for job in ("matrix.python", "matrix.libraries", "matrix.shard"):
+        assert job in prefix, (job, prefix)
+    assert "github.run_id" in key and "github.run_id" not in prefix
+    assert key.startswith(prefix), (key, prefix)
+    primary = f"${{{{ steps.{setting_in(restore, 'id')}.outputs.cache-primary-key }}}}"
+    assert setting_in(cache_block(blocks, "save"), "key") in (key, primary)
+
+
+def test_the_walks_are_saved_only_when_a_build_was_written_and_pruned_before() -> None:
+    blocks = step_blocks(workflow_text())
+    tests = next(index for index, block in enumerate(blocks) if "-m pytest" in block)
+    save = cache_step_index(blocks, "save")
+    assert setting_in(blocks[save], "if")
+    between = [block for block in blocks[tests + 1:save] if "run:" in block]
+    assert any("EDA_HELPER_WALKED_RUNS" in block for block in between), (
+        "no step between the tests and the save prunes the walks no test read")
+
+
+# --- the header comments --------------------------------------------------------------------
+
+
+def test_dev_yml_s_header_says_the_memory_test_left_it_for_the_nightly() -> None:
+    header = workflow_text().split("\nname:", 1)[0]
+    assert "nightly.yml" in header
+    assert "actions/cache" in header or "walk cache" in header.lower()
+    assert "3.12 minimum-library job" not in header
+
+
+def test_the_memory_test_says_it_runs_nightly() -> None:
+    source = (ROOT / "tests" / "toolbox" / "test_memory_budget.py").read_text(encoding="utf-8")
+    docstring = ast.get_docstring(ast.parse(source)) or ""
+    assert "nightly.yml" in docstring
+    assert "3.12 minimum-library CI job" not in docstring
 
 
 def test_each_library_the_toolbox_may_import_imports_on_this_python() -> None:

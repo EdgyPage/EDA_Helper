@@ -100,11 +100,12 @@ def pytest_configure(config: pytest.Config) -> None:
     """Register the `slow`, `scaling`, `memory` and `per_model` marks."""
     config.addinivalue_line("markers", "slow: left out of a plain run; `pytest --full` runs it")
     config.addinivalue_line(
-        "markers", "scaling: times or traces a job's growth as its size doubles; CI runs these "
-        "on one of its four jobs (.github/workflows/dev.yml)")
+        "markers", "scaling: times or traces a job's growth as its size doubles; CI runs "
+        "these on one of its four configurations, split across its shards "
+        "(.github/workflows/dev.yml)")
     config.addinivalue_line(
-        "markers", "memory: the Workflow memory test; CI runs it on one of its four jobs, "
-        "not the scaling tests' (.github/workflows/dev.yml)")
+        "markers", "memory: the Workflow memory test; CI runs it once a night and on request, "
+        "never on a push (.github/workflows/nightly.yml)")
     config.addinivalue_line(
         "markers", f"{run_tests.PER_MODEL}: one case for each Model library row; CI's shards "
         "take its cases by test id, not with their file (tools/run_tests.py)")

@@ -14,8 +14,10 @@ Each step's traced allocation peak must stay under 1 GiB, and each subprocess's 
 peak resident memory must stay under 2 GiB. The suite uses the end-to-end test's resample
 count. The Report checks cover step records and output size.
 
-The memory mark puts these tests on the Python 3.12 minimum-library CI job. The workflow's
-job timeout is a runner limit. Separate scaling tests check how work grows with input size.
+The memory mark keeps these tests off every push's CI jobs (.github/workflows/dev.yml): they
+run once a night and on request in .github/workflows/nightly.yml, on Python 3.12 at the floor,
+whose job has 60 minutes. That timeout is a runner limit. Separate scaling tests check how
+work grows with input size.
 """
 
 from __future__ import annotations

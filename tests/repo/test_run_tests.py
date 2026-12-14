@@ -204,12 +204,23 @@ def test_the_guard_fails_a_plan_whose_slowest_job_passes_15_minutes_saying_to_ra
 
 
 @pytest.mark.xfail(strict=True, reason=(
-    "Today one file, test_report_explore_searched.py, takes about 19.5 minutes alone on its "
-    "job: 05 (one full walk per Workflow) takes its walk out and 03 sets dev.yml's count to "
-    "what the guard asks for. Drop this mark when it passes."))
+    "end to end's group holds all seven full walks on one shard, about 30 minutes by CI's "
+    "times from before 05; testing build 14 splits it by Workflow, and `run_tests.py measure` "
+    "on the next CI logs refreshes the times. 14 or the refresh lifts this mark."))
 def test_the_repo_s_shards_at_dev_yml_s_count_each_fit_in_15_minutes() -> None:
     plan = run_tests.repo_plan(run_tests.test_files(), run_tests.shard_count())
     assert run_tests.slow_plan_message(plan) == ""
+
+
+# A scaling test's mark, on a test's decorator or as its module's `pytestmark`, never in prose.
+SCALING_MARK = re.compile(r"^(?:\s*@|pytestmark = .*)pytest\.mark\.scaling\b", re.MULTILINE)
+
+
+def test_the_scaling_tests_are_split_across_the_shards_so_no_job_carries_them_all() -> None:
+    plan = run_tests.repo_plan(run_tests.test_files(), run_tests.shard_count())
+    scaling = [name for name in run_tests.test_files()
+               if SCALING_MARK.search((ROOT / name).read_text(encoding="utf-8"))]
+    assert len({plan.shard[name] for name in scaling}) > 1
 
 
 def test_ci_runs_each_shard_as_a_job_of_its_own_listing_every_test_s_time() -> None:
@@ -618,13 +629,11 @@ def test_near_picks_at_least_what_research_03_s_import_graph_picked(merge: str) 
 # Their names, spelled in parts so this file doesn't name them; each matched where no word
 # goes on from it, so a test named `test_mapped_...` is not one.
 RETIRED = ("test" + "_map", ".test" + "-map", "ci" + "_shards")
-# Files that name them still, each left for the ticket that owns it.
-LEFT_FOR_THEIR_TICKETS = {".github/workflows/dev.yml": "03"}
 
 
 def test_no_file_names_the_test_map_or_the_old_shard_script() -> None:
     listed = git(ROOT, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-    naming = set()
+    naming = []
     for name in sorted(set(filter(None, listed.split("\0")))):
         path = ROOT / name
         if name.startswith(".scratch/") or not path.is_file():
@@ -632,5 +641,5 @@ def test_no_file_names_the_test_map_or_the_old_shard_script() -> None:
         text = path.read_bytes().decode("utf-8", errors="replace")
         if any(re.search(rf"{re.escape(retired)}(?!\w)", f"{name}\n{text}")
                for retired in RETIRED):
-            naming.add(name)
-    assert naming == set(LEFT_FOR_THEIR_TICKETS)
+            naming.append(name)
+    assert naming == []
