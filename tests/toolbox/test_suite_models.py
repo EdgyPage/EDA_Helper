@@ -147,6 +147,27 @@ def fit_named(target_type: str, row: str) -> suite_models.FittedModel:
     return {fit.name: fit for fit in fits(target_type).fits}[f"{row} (full)"]
 
 
+# Every Model library row by name, and the rows a ModelRows fits: each row not out that reads a
+# Target type other than a time-to-event one (cox reads a follow-up, which explore's models step
+# fits). Read from the Toolbox's own table, so a row added there gets its per-model cases.
+ROW_NAMES = [row.name for row in suite_models.MODELS]
+FITTABLE = [row.name for row in suite_models.MODELS if row.tier != suite_models.OUT
+            and set(row.target_types) - {suite_models.TIME_TO_EVENT}]
+
+
+@cache
+def shared_rows(target_type: str) -> suite_models.ModelRows:
+    """The small shared rows each per-model case fits: the planted rows of `target_type`, a
+    number Target moved above zero, as the Gamma and log rows need, carrying a graph's
+    regression (the baseline's) for the Bayesian network row to present."""
+    columns = planted_columns(target_type)
+    if target_type == "numeric":
+        columns["target"] = columns["target"] - columns["target"].min() + 1.0
+    rows = suite_models.model_rows_of(columns, "target", target_type, SETS, unit_key="unit",
+                                      seed=7, level=0.95)
+    return replace(rows, graph_regression=suite_models.fit_baseline(rows, "full"))
+
+
 def coefficient(fit: suite_models.FittedModel, term: str, column: str = "coefficient") -> float:
     """One term's value in a fit's coefficients table."""
     table = fit.coefficients
@@ -156,12 +177,29 @@ def coefficient(fit: suite_models.FittedModel, term: str, column: str = "coeffic
 # --- The table --------------------------------------------------------------------------------
 
 
-def test_every_row_has_a_function_pair_target_types_a_tier_and_a_guide_entry() -> None:
-    for row in suite_models.MODELS:
-        assert callable(row.fit) and callable(row.predict)
-        assert row.tier in run_file.TIERS
-        assert set(row.target_types) <= set(suite_models.TARGET_TYPES)
-        assert (GUIDE / f"{row.guide_entry}.md").is_file(), row.name
+@pytest.mark.per_model
+@pytest.mark.parametrize("row", ROW_NAMES)
+def test_every_row_has_a_function_pair_target_types_a_tier_and_a_guide_entry(row: str) -> None:
+    model = suite_models.model_row(row)
+    assert callable(model.fit) and callable(model.predict)
+    assert model.tier in run_file.TIERS
+    assert set(model.target_types) <= set(suite_models.TARGET_TYPES)
+    assert (GUIDE / f"{model.guide_entry}.md").is_file(), row
+
+
+@pytest.mark.per_model
+@pytest.mark.parametrize("row", FITTABLE)
+def test_each_fittable_row_fits_and_predicts_each_target_type_it_reads(row: str) -> None:
+    for target_type in suite_models.model_row(row).target_types:
+        if target_type == suite_models.TIME_TO_EVENT:
+            continue
+        rows = shared_rows(target_type)
+        fit = quiet_fit(row, rows)
+        assert (fit.row, fit.name) == (row, f"{row} (full)"), target_type
+        validation = validation_rows(rows)
+        predicted = suite_models.predictions_of(fit, rows, validation)
+        assert len(predicted) == validation.size, target_type
+        assert np.isfinite(predicted).all(), target_type
 
 
 @pytest.mark.parametrize(("target_type", "names"), [
@@ -344,50 +382,58 @@ def test_the_model_checks_and_their_proposals_name_the_renamed_rows() -> None:
     assert set(checks["model"]) <= set(LIBRARY)
 
 
-def test_each_row_names_its_family() -> None:
-    for row in suite_models.MODELS:
-        if row.name in FAMILIES:
-            assert row.family == FAMILIES[row.name], row.name
-        else:
-            assert row.family and row.family not in FAMILIES.values(), row.name
+@pytest.mark.per_model
+@pytest.mark.parametrize("row", ROW_NAMES)
+def test_each_row_names_its_family(row: str) -> None:
+    model = suite_models.model_row(row)
+    if row in FAMILIES:
+        assert model.family == FAMILIES[row], row
+    else:
+        assert model.family and model.family not in FAMILIES.values(), row
 
 
-def test_each_row_holds_its_vetted_settings_with_default_and_range() -> None:
-    for row in suite_models.MODELS:
-        ranged, unranged = SETTINGS.get(row.name, {}), OPEN_SETTINGS.get(row.name, {})
-        held = {setting.name: setting for setting in row.settings}
-        assert set(held) == set(ranged) | set(unranged), row.name
-        for name, expected in ranged.items():
-            setting = held[name]
-            assert (setting.default, setting.low, setting.high) == expected, (row.name, name)
-        for name, default in unranged.items():
-            assert held[name].default == default, (row.name, name)
+@pytest.mark.per_model
+@pytest.mark.parametrize("row", ROW_NAMES)
+def test_each_row_holds_its_vetted_settings_with_default_and_range(row: str) -> None:
+    ranged, unranged = SETTINGS.get(row, {}), OPEN_SETTINGS.get(row, {})
+    held = {setting.name: setting for setting in suite_models.model_row(row).settings}
+    assert set(held) == set(ranged) | set(unranged), row
+    for name, expected in ranged.items():
+        setting = held[name]
+        assert (setting.default, setting.low, setting.high) == expected, (row, name)
+    for name, default in unranged.items():
+        assert held[name].default == default, (row, name)
 
 
-def test_each_row_says_what_it_is_for_in_one_line() -> None:
-    for row in suite_models.MODELS:
-        assert row.purpose.strip() and "\n" not in row.purpose, row.name
-        assert len(row.purpose) <= 120, row.name
+@pytest.mark.per_model
+@pytest.mark.parametrize("row", ROW_NAMES)
+def test_each_row_says_what_it_is_for_in_one_line(row: str) -> None:
+    purpose = suite_models.model_row(row).purpose
+    assert purpose.strip() and "\n" not in purpose, row
+    assert len(purpose) <= 120, row
 
 
-def test_each_row_has_a_stated_cost_under_its_own_name() -> None:
-    for row in suite_models.MODELS:
-        stated = costs.big_o_of(row.name)
-        if row.tier == suite_models.OUT:
-            assert stated == "none: never run", row.name
-        else:
-            assert stated.startswith("O("), row.name
+@pytest.mark.per_model
+@pytest.mark.parametrize("row", ROW_NAMES)
+def test_each_row_has_a_stated_cost_under_its_own_name(row: str) -> None:
+    stated = costs.big_o_of(row)
+    if suite_models.model_row(row).tier == suite_models.OUT:
+        assert stated == "none: never run", row
+    else:
+        assert stated.startswith("O("), row
 
 
-def test_only_an_out_row_states_why_it_is_out_and_its_refusal_says_so() -> None:
-    for row in suite_models.MODELS:
-        if row.tier != suite_models.OUT:
-            assert row.out_reason is None, row.name
-            continue
-        assert row.out_reason, row.name
-        with pytest.raises(Refused) as refused:
-            suite_models.rows_for("numeric", [row.name])
-        assert row.out_reason in str(refused.value)
+@pytest.mark.per_model
+@pytest.mark.parametrize("row", ROW_NAMES)
+def test_only_an_out_row_states_why_it_is_out_and_its_refusal_says_so(row: str) -> None:
+    model = suite_models.model_row(row)
+    if model.tier != suite_models.OUT:
+        assert model.out_reason is None, row
+        return
+    assert model.out_reason, row
+    with pytest.raises(Refused) as refused:
+        suite_models.rows_for("numeric", [row])
+    assert model.out_reason in str(refused.value)
 
 
 def test_the_baseline_s_purpose_says_a_model_should_beat_it_by_its_interval_s_width() -> None:

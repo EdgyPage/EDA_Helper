@@ -171,18 +171,23 @@ def sample_positions(rows: suite_models.ModelRows) -> np.ndarray:
 # --- The table --------------------------------------------------------------------------------
 
 
-def test_every_tier_holds_its_rows_each_with_its_functions_and_a_guide_entry() -> None:
+def test_every_tier_holds_its_rows() -> None:
     by_tier = {tier: [row.name for row in suite_models.MODELS if row.tier == tier]
                for tier in run_file.TIERS}
 
     assert by_tier["proposed"] == PROPOSED
     assert by_tier["run when named"] == NAMED
     assert by_tier["out"] == OUT
-    for row in suite_models.MODELS:
-        assert callable(row.fit) and callable(row.predict)
-        assert set(row.target_types) <= set(suite_models.TARGET_TYPES)
-        assert (GUIDE / f"{row.guide_entry}.md").is_file(), row.name
-        assert row.alternative.endswith("."), row.name
+
+
+@pytest.mark.per_model
+@pytest.mark.parametrize("row", [row.name for row in suite_models.MODELS])
+def test_each_row_has_its_functions_a_guide_entry_and_an_alternative(row: str) -> None:
+    model = suite_models.model_row(row)
+    assert callable(model.fit) and callable(model.predict)
+    assert set(model.target_types) <= set(suite_models.TARGET_TYPES)
+    assert (GUIDE / f"{model.guide_entry}.md").is_file(), row
+    assert model.alternative.endswith("."), row
 
 
 def test_only_the_always_run_rows_run_unless_named() -> None:

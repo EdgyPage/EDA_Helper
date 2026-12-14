@@ -147,8 +147,8 @@
   "tests/toolbox/test_study.py": 1.6,
   "tests/toolbox/test_suite_control_charts.py": 3.6,
   "tests/toolbox/test_suite_distributions.py": 7.2,
-  "tests/toolbox/test_suite_models.py": 359.2,
-  "tests/toolbox/test_suite_models_more.py": 27.1,
+  "tests/toolbox/test_suite_models.py": 211.0,
+  "tests/toolbox/test_suite_models_more.py": 20.1,
   "tests/toolbox/test_suite_tests.py": 57.0,
   "tests/toolbox/test_suite_transforms.py": 13.2,
   "tests/toolbox/test_survival.py": 11.3,
@@ -181,5 +181,21 @@
   "tests/toolbox/test_steps_explore_full.py": 519.6,
   "tests/toolbox/test_steps_explore_quantiles.py": 1.0,
   "tests/toolbox/test_steps_forecast.py": 10.9
+ },
+ "tests": {
+  "tests/toolbox/test_suite_models.py::test_each_fittable_row_fits_and_predicts_each_target_type_it_reads[approximate_kernel_svm]": 7.9,
+  "tests/toolbox/test_suite_models.py::test_each_fittable_row_fits_and_predicts_each_target_type_it_reads[baseline]": 0.0,
+  "tests/toolbox/test_suite_models.py::test_each_fittable_row_fits_and_predicts_each_target_type_it_reads[elastic_net]": 0.0,
+  "tests/toolbox/test_suite_models.py::test_each_fittable_row_fits_and_predicts_each_target_type_it_reads[gradient_boosting]": 1.2,
+  "tests/toolbox/test_suite_models.py::test_each_fittable_row_fits_and_predicts_each_target_type_it_reads[knn]": 0.0,
+  "tests/toolbox/test_suite_models.py::test_each_fittable_row_fits_and_predicts_each_target_type_it_reads[linear_svm]": 0.0,
+  "tests/toolbox/test_suite_models.py::test_each_fittable_row_fits_and_predicts_each_target_type_it_reads[linear_svr]": 0.0,
+  "tests/toolbox/test_suite_models.py::test_each_fittable_row_fits_and_predicts_each_target_type_it_reads[multinomial_logit]": 0.0,
+  "tests/toolbox/test_suite_models.py::test_each_fittable_row_fits_and_predicts_each_target_type_it_reads[negative_binomial_regression]": 0.0,
+  "tests/toolbox/test_suite_models.py::test_each_fittable_row_fits_and_predicts_each_target_type_it_reads[ordered_logit]": 0.0,
+  "tests/toolbox/test_suite_models.py::test_each_fittable_row_fits_and_predicts_each_target_type_it_reads[quantile_median]": 0.0,
+  "tests/toolbox/test_suite_models.py::test_each_fittable_row_fits_and_predicts_each_target_type_it_reads[quantile_p90]": 0.1,
+  "tests/toolbox/test_suite_models.py::test_each_fittable_row_fits_and_predicts_each_target_type_it_reads[random_forest]": 1.2,
+  "tests/toolbox/test_suite_models.py::test_each_fittable_row_fits_and_predicts_each_target_type_it_reads[shallow_tree]": 0.0
  }
 }

@@ -1,19 +1,21 @@
 """The test runner (`tools/run_tests.py`): its three levels, each holding the one before it;
 `near`'s files picked by the import graph from the changed files, with the registry's tests for
-the Toolbox's non-Python files; and CI's shards, each test file whole in one shard, the files
-that read the same walk in one shard together, balanced by CI's own times and guarded at 15
-minutes a job.
+the Toolbox's non-Python files; and CI's shards, each test file whole in one shard but for the
+per-model tests' cases, dealt by test id, the files that read the same walk in one shard
+together, balanced by CI's own times and guarded at 15 minutes a job.
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
+import dataclasses
 import json
 import re
 import sys
 from collections.abc import Iterable
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -21,6 +23,7 @@ import conftest
 import run_tests
 import test_registry
 import toolbox_registry
+from eda_helper import suite_models
 from run_tests import Group, Measured
 
 ROOT = run_tests.ROOT
@@ -270,7 +273,173 @@ def test_measure_writes_the_seconds_file_from_a_log(tmp_path: Path,
     assert run_tests.main(["measure", str(log)]) == 0
     held = json.loads(seconds.read_text(encoding="utf-8"))
     # The log's other file isn't one the repo holds, so only test_readme.py is kept.
-    assert held == {"own": {"tests/repo/test_readme.py": 44.2}, "walk": {}}
+    assert held == {"own": {"tests/repo/test_readme.py": 44.2}, "walk": {}, "tests": {}}
+
+
+# A marked test's cases and one test of their file, as a job's `--durations=0` lines show them.
+LOG_CASES = """\
+2026-12-10T07:01:31.92Z 2.00s call     tests/toolbox/test_models.py::test_each_row[ols]
+2026-12-10T07:01:31.92Z 0.50s setup    tests/toolbox/test_models.py::test_each_row[ols]
+2026-12-10T07:01:31.92Z 3.00s call     tests/toolbox/test_models.py::test_each_row[logit]
+2026-12-10T07:01:31.92Z 1.00s call     tests/toolbox/test_models.py::test_the_ranking
+"""
+# The repo's own per-model fit test, one case of it, and a test of its file not marked.
+FIT_CASE = ("tests/toolbox/test_suite_models.py::"
+            "test_each_fittable_row_fits_and_predicts_each_target_type_it_reads[ols]")
+UNMARKED = "tests/toolbox/test_suite_models.py::test_an_unknown_row_or_target_type_is_refused"
+LOG_MODELS = f"""\
+2026-12-10T07:01:31.92Z 1.50s call     {FIT_CASE}
+2026-12-10T07:01:31.92Z 0.70s call     {UNMARKED}
+"""
+
+
+def test_a_marked_test_s_cases_are_timed_by_test_id_apart_from_their_file() -> None:
+    walks = {"tests/toolbox/test_models.py": frozenset()}
+    one = run_tests.seconds_in(LOG_CASES, walks,
+                               marked=frozenset({"tests/toolbox/test_models.py::test_each_row"}))
+    assert one.own == pytest.approx({"tests/toolbox/test_models.py": 1.0})
+    case = "tests/toolbox/test_models.py::test_each_row"
+    assert one.tests == pytest.approx({f"{case}[ols]": 2.5, f"{case}[logit]": 3.0})
+
+
+def test_measure_keeps_each_per_model_case_s_seconds_by_its_test_id(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seconds = tmp_path / "file_seconds.json"
+    monkeypatch.setattr(run_tests, "SECONDS_FILE", seconds)
+    log = tmp_path / "job.log"
+    log.write_text(LOG_MODELS, encoding="utf-8")
+    assert run_tests.main(["measure", str(log)]) == 0
+    held = json.loads(seconds.read_text(encoding="utf-8"))
+    assert held["tests"] == {FIT_CASE: 1.5}
+    assert held["own"] == {"tests/toolbox/test_suite_models.py": 0.7}
+
+
+# --- the per-model cases --------------------------------------------------------------------
+
+
+# The test files whose per-model tests take one case for each Model library row.
+PER_MODEL_FILES = ("tests/toolbox/test_suite_models.py",
+                   "tests/toolbox/test_suite_models_more.py")
+FIT_TEST = "test_each_fittable_row_fits_and_predicts_each_target_type_it_reads"
+
+
+def test_conftest_registers_the_per_model_mark() -> None:
+    lines: list[tuple[str, str]] = []
+    config = argparse.Namespace(addinivalue_line=lambda name, line: lines.append((name, line)))
+    conftest.pytest_configure(config)
+    assert any(name == "markers" and line.startswith("per_model:") for name, line in lines)
+
+
+def fresh_per_model_modules(monkeypatch: pytest.MonkeyPatch) -> dict[str, ModuleType]:
+    """The modules of PER_MODEL_FILES by file, each imported afresh so that it reads the Model
+    library as it stands now; the ones pytest imported are put back when the test ends."""
+    for name in PER_MODEL_FILES:
+        monkeypatch.delitem(sys.modules, Path(name).stem, raising=False)
+    monkeypatch.syspath_prepend(str(ROOT / "tests" / "toolbox"))
+    import test_suite_models
+    import test_suite_models_more
+    return {PER_MODEL_FILES[0]: test_suite_models, PER_MODEL_FILES[1]: test_suite_models_more}
+
+
+def per_model_tests(module: ModuleType) -> dict[str, list[object]]:
+    """Each test of `module` marked `per_model`, with the rows it takes."""
+    tests = {}
+    for name, test in vars(module).items():
+        marks = getattr(test, "pytestmark", [])
+        if name.startswith("test_") and any(mark.name == "per_model" for mark in marks):
+            (rows,) = [mark.args[1] for mark in marks
+                       if mark.name == "parametrize" and mark.args[0] == "row"]
+            tests[name] = list(rows)
+    return tests
+
+
+def test_a_row_added_to_the_model_library_gets_every_per_model_case_of_the_row_it_copies(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    added = dataclasses.replace(suite_models.model_row("ols"), name="added_model")
+    monkeypatch.setattr(suite_models, "MODELS", (*suite_models.MODELS, added))
+    modules = fresh_per_model_modules(monkeypatch)
+    for name in PER_MODEL_FILES:
+        tests = per_model_tests(modules[name])
+        assert tests, name
+        for test, rows in tests.items():
+            assert ("added_model" in rows) == ("ols" in rows), (name, test)
+        assert any("added_model" in rows for rows in tests.values()), name
+    fitted = per_model_tests(modules[PER_MODEL_FILES[0]])[FIT_TEST]
+    fittable = [row.name for row in suite_models.MODELS if row.tier != suite_models.OUT
+                and set(row.target_types) - {suite_models.TIME_TO_EVENT}]
+    assert fitted == fittable and "added_model" in fitted
+
+
+def test_each_per_model_case_is_its_own_group_an_unmeasured_one_the_median() -> None:
+    walks = {"tests/a.py": frozenset()}
+    times = Measured(own={"tests/a.py": 5.0}, walk={},
+                     tests={"tests/a.py::t[x]": 9.0, "tests/a.py::t[y]": 1.0,
+                            "tests/a.py::t[z]": 2.0})
+    cases = ["tests/a.py::t[x]", "tests/a.py::t[y]", "tests/a.py::t[z]", "tests/a.py::t[new]"]
+    groups = {held.files[0]: held for held in run_tests.timed_groups(times, walks, cases)}
+    assert set(groups) == {"tests/a.py", *cases}
+    assert groups["tests/a.py"].own == {"tests/a.py": 5.0}
+    assert groups["tests/a.py::t[x]"].seconds == 9.0
+    assert groups["tests/a.py::t[new]"].own == {"tests/a.py::t[new]": 2.0}
+
+
+def test_the_plan_deals_one_test_s_cases_slowest_first_across_the_shards() -> None:
+    cases = [f"tests/a.py::t[{at}]" for at in range(4)]
+    times = Measured(own={"tests/a.py": 50.0}, walk={},
+                     tests={case: 400.0 - 100.0 * at for at, case in enumerate(cases)})
+    plan = run_tests.plan_of(
+        run_tests.timed_groups(times, {"tests/a.py": frozenset()}, cases), 2)
+    assert plan.shard == {cases[0]: 1, cases[1]: 2, cases[2]: 2, cases[3]: 2, "tests/a.py": 2}
+
+
+class Item:
+    """A collected test as `keep_one_shard` reads it: its id, its file, and its `per_model`
+    mark, where it has one."""
+
+    def __init__(self, nodeid: str, *, marked: bool = False) -> None:
+        self.nodeid = nodeid
+        self.path = ROOT / nodeid.split("::")[0]
+        self.marked = marked
+
+    def get_closest_marker(self, name: str) -> object | None:
+        return object() if self.marked and name == "per_model" else None
+
+
+def kept_in_shard(items: list[Item], shard: str) -> list[Item]:
+    """The tests of `items` that shard `shard` ("I/K") keeps, each other one deselected."""
+    deselected: list[Item] = []
+    config = argparse.Namespace(rootpath=ROOT, hook=argparse.Namespace(
+        pytest_deselected=lambda items: deselected.extend(items)))
+    kept = list(items)
+    conftest.keep_one_shard(config, kept, shard)
+    assert sorted(item.nodeid for item in [*kept, *deselected]) == sorted(
+        item.nodeid for item in items)
+    return kept
+
+
+def test_a_shard_keeps_a_marked_test_s_cases_by_test_id_and_every_other_test_with_its_file(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    models, other = PER_MODEL_FILES[0], "tests/repo/test_one_way.py"
+    cases = [Item(f"{models}::{FIT_TEST}[{at}]", marked=True) for at in "abcdefgh"]
+    plain = [Item(f"{models}::test_an_unknown_row_or_target_type_is_refused"),
+             Item(f"{other}::test_one")]
+    monkeypatch.setattr(run_tests, "read_measured", lambda: Measured(
+        own={models: 10.0, other: 10.0}, walk={},
+        tests={case.nodeid: 300.0 for case in cases}))
+    first, second = (kept_in_shard([*cases, *plain], f"{at}/2") for at in (1, 2))
+    assert {item.nodeid for item in first}.isdisjoint(item.nodeid for item in second)
+    # Eight cases of 300 seconds: four fill a job's four workers, so each shard takes four.
+    assert sum(case in first for case in cases) == 4 == sum(case in second for case in cases)
+    # The file's test not marked stays with its file, whole in one shard.
+    assert (plain[0] in first) != (plain[0] in second)
+
+
+def test_the_repo_plan_deals_the_per_model_cases_across_its_shards(
+        capsys: pytest.CaptureFixture[str]) -> None:
+    assert run_tests.main(["plan", "2"]) == 0
+    shards = re.split(r"^shard \d:", capsys.readouterr().out, flags=re.MULTILINE)[1:]
+    assert len(shards) == 2
+    assert all(f"{PER_MODEL_FILES[0]}::" in shard for shard in shards)
 
 
 # --- the levels -----------------------------------------------------------------------------
@@ -449,8 +618,7 @@ def test_near_picks_at_least_what_research_03_s_import_graph_picked(merge: str) 
 # goes on from it, so a test named `test_mapped_...` is not one.
 RETIRED = ("test" + "_map", ".test" + "-map", "ci" + "_shards")
 # Files that name them still, each left for the ticket that owns it.
-LEFT_FOR_THEIR_TICKETS = {".github/workflows/dev.yml": "03",
-                          ".claude/workflows/phased-build.js": "11"}
+LEFT_FOR_THEIR_TICKETS = {".github/workflows/dev.yml": "03"}
 
 
 def test_no_file_names_the_test_map_or_the_old_shard_script() -> None:
