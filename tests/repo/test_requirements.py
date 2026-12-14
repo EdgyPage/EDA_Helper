@@ -6,9 +6,11 @@
 - `requirements-dev.txt` pins each of those at the same version, beside the test tools;
 - `requirements-newest.txt` pins the newest release of each of the same libraries, at or above
   its floor, with what those need in turn;
-- `.github/workflows/dev.yml` runs pytest on each Python the work computer may run, at the
-  floor and at the newest (AGENTS.md: "CI runs both"), each job restoring and saving its walks;
-- `.github/workflows/nightly.yml` runs the memory test, on Python 3.12 at the floor.
+- `.github/workflows/dev.yml` runs `tools/run_tests.py standard` on each Python the work
+  computer may run, at the floor and at the newest (AGENTS.md: "CI runs both"), each job
+  restoring and saving its walks;
+- `.github/workflows/nightly.yml` runs the full-size walks (`tools/run_tests.py nightly`) on the
+  same four configurations, and the memory test on Python 3.12 at the floor.
 """
 
 from __future__ import annotations
@@ -150,31 +152,62 @@ def test_ci_runs_each_python_the_work_computer_may_run_at_the_floor_and_the_newe
     assert 'python-version: "${{ matrix.python }}"' in workflow_text()
 
 
-# The tests every push job runs: all but the memory test on Python 3.13 at the floor (which
-# alone runs the scaling tests, split across its shards), and on the other three all but the
-# scaling and the memory tests. The memory test runs only in nightly.yml (dev.yml says why).
-PYTEST_START = "python -m pytest --full --shard ${{ matrix.shard }}/"
-PYTEST_MARKS = ("${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && "
-                "'-m \"not memory\" -rP' || '-m \"not scaling and not memory\"' }}")
+# The tests every push job runs: `tools/run_tests.py standard`, every test but the full-size
+# walks (the memory test among them), on all four configurations; on Python 3.13 at the floor,
+# which alone runs the scaling tests, split across its shards, with the scaling tests
+# (`--scaling`).
+# The full-size walks run nightly, on the same four, and the memory test once a night alone.
+PUSH_START = "python tools/run_tests.py standard --shard ${{ matrix.shard }}/"
+PUSH_SCALING = ("${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && "
+                "'--scaling -rP' || '' }}")
+NIGHTLY_START = "python tools/run_tests.py nightly"
 
 
 def pytest_steps(workflow: str) -> list[str]:
-    """The run: lines of `workflow` that run pytest."""
+    """The run: lines of `workflow` that run pytest itself."""
     return [step for step in workflow_steps(workflow) if "-m pytest" in step]
+
+
+def run_by(workflow: str) -> list[str]:
+    """The run: lines of `workflow` that run tests: pytest itself or tools/run_tests.py."""
+    return [step for step in workflow_steps(workflow)
+            if "-m pytest" in step or "tools/run_tests.py" in step]
+
+
+def is_a_test_step(block: str) -> bool:
+    """Whether a step's lines, as `step_blocks` gives them, run tests."""
+    return "-m pytest" in block or "tools/run_tests.py" in block
+
+
+def workflow_jobs(workflow: str) -> dict[str, str]:
+    """Each job of `workflow` by its id, its lines as written."""
+    jobs = workflow.split("\njobs:\n", 1)[1]
+    parts = re.split(r"^  ([\w-]+):\n", jobs, flags=re.MULTILINE)[1:]
+    return dict(zip(parts[::2], parts[1::2], strict=True))
+
+
+def job_matrix(job: str, key: str) -> list[str]:
+    """The values a job's matrix gives `key`, as written, or [] where it gives none."""
+    found = re.search(rf"^\s+{key}: \[(.*)\]$", job, re.MULTILINE)
+    return [value.strip().strip('"') for value in found.group(1).split(",")] if found else []
 
 
 def test_ci_installs_dev_then_the_matrix_s_libraries_over_it_then_runs_the_tests() -> None:
     steps = workflow_steps(workflow_text())
     assert steps[:2] == [f"python -m pip install -r {DEV}",
                          "python -m pip install -r ${{ matrix.libraries }}"]
-    (step,) = pytest_steps(workflow_text())
-    assert step.startswith(PYTEST_START), step
+    (step,) = run_by(workflow_text())
+    assert step.startswith(PUSH_START), step
     assert "--durations=0" in step
 
 
-def test_no_push_job_runs_the_memory_test_and_one_runs_the_scaling_tests() -> None:
-    (step,) = pytest_steps(workflow_text())
-    assert step.endswith(f" {PYTEST_MARKS}"), step
+def test_a_push_runs_the_standard_level_and_one_configuration_the_scaling_tests() -> None:
+    """No push job runs a full-size walk or the memory test: `standard` leaves both out, and the
+    scaling tests stay on the push, on one configuration."""
+    assert not pytest_steps(workflow_text())
+    (step,) = run_by(workflow_text())
+    assert step.endswith(f" {PUSH_SCALING}"), step
+    assert "--full" not in step and "-m " not in step, step
 
 
 def test_no_ci_job_may_fail_unseen() -> None:
@@ -194,9 +227,11 @@ def test_the_nightly_runs_on_a_schedule_and_on_request_never_on_a_push() -> None
     assert not re.search(r"^  (push|pull_request):", nightly, re.MULTILINE)
 
 
-def test_the_nightly_job_has_60_minutes() -> None:
-    minutes = re.findall(r"^\s+timeout-minutes: (\d+)$", workflow_text(NIGHTLY), re.MULTILINE)
-    assert minutes == ["60"]
+def test_each_nightly_job_running_tests_has_60_minutes() -> None:
+    jobs = [job for job in workflow_jobs(workflow_text(NIGHTLY)).values() if run_by(job)]
+    assert len(jobs) == 2, jobs
+    for job in jobs:
+        assert re.findall(r"^\s+timeout-minutes: (\d+)$", job, re.MULTILINE) == ["60"], job
 
 
 def test_the_nightly_tests_dev_and_skips_a_scheduled_night_dev_has_not_changed_since() -> None:
@@ -204,18 +239,45 @@ def test_the_nightly_tests_dev_and_skips_a_scheduled_night_dev_has_not_changed_s
     # The checkout reads dev, whatever branch the schedule starts from.
     assert re.search(r"^\s+ref: dev$", nightly, re.MULTILINE), nightly
     # On request it always runs; on the schedule, only when dev has moved since its last run.
-    assert "github.event_name == 'workflow_dispatch'" in nightly
-    assert re.search(r"^\s+if: ", nightly, re.MULTILINE), nightly
+    for job in workflow_jobs(nightly).values():
+        if run_by(job):
+            assert re.findall(r"^\s+ref: dev$", job, re.MULTILINE), job
+            assert "github.event_name == 'workflow_dispatch'" in job, job
+            assert re.search(r"^    if: ", job, re.MULTILINE), job
 
 
 def test_the_nightly_runs_the_memory_test_whole_on_python_3_12_at_the_floor() -> None:
-    nightly = workflow_text(NIGHTLY)
-    assert re.findall(r"python-version: \"?([\d.]+)\"?", nightly) == ["3.12"]
-    installs = [step for step in workflow_steps(nightly) if "pip install" in step]
+    (memory,) = [job for job in workflow_jobs(workflow_text(NIGHTLY)).values()
+                 if pytest_steps(job)]
+    assert re.findall(r"python-version: \"?([\d.]+)\"?", memory) == ["3.12"]
+    installs = [step for step in workflow_steps(memory) if "pip install" in step]
     assert installs == [f"python -m pip install -r {DEV}"]
-    (step,) = pytest_steps(nightly)
+    (step,) = pytest_steps(memory)
     assert "--full" in step and "-m memory" in step and "--durations=0" in step, step
     assert "--shard" not in step
+
+
+def test_the_nightly_runs_the_full_size_walks_on_all_four_configurations() -> None:
+    """The tests `standard` leaves out but the memory test, on each Python the work computer
+    may run at the floor and at the newest, as a push's jobs install them, each shard (where
+    one job can't hold them) a job of its own."""
+    (walks,) = [job for job in workflow_jobs(workflow_text(NIGHTLY)).values()
+                if any(step.startswith(NIGHTLY_START) for step in run_by(job))]
+    assert job_matrix(walks, "python") == list(toolbox_registry.PYTHONS)
+    assert job_matrix(walks, "libraries") == [FLOOR, NEWEST]
+    assert 'python-version: "${{ matrix.python }}"' in walks
+    steps = workflow_steps(walks)
+    assert [step for step in steps if "pip install" in step] == [
+        f"python -m pip install -r {DEV}", "python -m pip install -r ${{ matrix.libraries }}"]
+    (step,) = run_by(walks)
+    assert "--durations=0" in step, step
+    shards = job_matrix(walks, "shard")
+    if shards:
+        assert [int(shard) for shard in shards] == list(range(1, len(shards) + 1))
+        assert f"--shard ${{{{ matrix.shard }}}}/{len(shards)}" in step, step
+    else:
+        assert "--shard" not in step, step
+    assert "fail-fast: false" in walks
 
 
 def test_the_nightly_builds_every_walk_with_no_cache() -> None:
@@ -269,7 +331,7 @@ def cache_block(blocks: list[str], action: str) -> str:
 def test_each_push_job_restores_its_walks_before_the_tests_and_saves_them_after() -> None:
     workflow = workflow_text()
     blocks = step_blocks(workflow)
-    tests = [index for index, block in enumerate(blocks) if "-m pytest" in block]
+    tests = [index for index, block in enumerate(blocks) if is_a_test_step(block)]
     restore, save = cache_step_index(blocks, "restore"), cache_step_index(blocks, "save")
     assert restore < tests[0] < save
     # Both are the one release of actions/cache, at the commit its tag named.
@@ -297,7 +359,7 @@ def test_the_walk_cache_is_keyed_per_job_and_per_run_and_restores_by_its_prefix(
 
 def test_the_walks_are_saved_only_when_a_build_was_written_and_pruned_before() -> None:
     blocks = step_blocks(workflow_text())
-    tests = next(index for index, block in enumerate(blocks) if "-m pytest" in block)
+    tests = next(index for index, block in enumerate(blocks) if is_a_test_step(block))
     save = cache_step_index(blocks, "save")
     assert setting_in(blocks[save], "if")
     between = [block for block in blocks[tests + 1:save] if "run:" in block]
@@ -313,6 +375,15 @@ def test_dev_yml_s_header_says_the_memory_test_left_it_for_the_nightly() -> None
     assert "nightly.yml" in header
     assert "actions/cache" in header or "walk cache" in header.lower()
     assert "3.12 minimum-library job" not in header
+
+
+def test_each_workflow_s_header_says_which_tests_run_where() -> None:
+    dev = workflow_text().split("\nname:", 1)[0]
+    nightly = workflow_text(NIGHTLY).split("\nname:", 1)[0]
+    assert "tools/run_tests.py standard" in dev and "full-size walk" in dev
+    assert "tools/run_tests.py nightly" in nightly and "full-size walk" in nightly
+    # main ships nightly.yml, since a schedule runs only from the default branch.
+    assert "main" in nightly and "export" in nightly
 
 
 def test_the_memory_test_says_it_runs_nightly() -> None:

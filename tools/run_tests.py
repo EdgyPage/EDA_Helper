@@ -2,8 +2,9 @@
 
     .venv/Scripts/python tools/run_tests.py near [base]       # the tests near a change
     .venv/Scripts/python tools/run_tests.py standard          # all but the full-size walks
-    .venv/Scripts/python tools/run_tests.py full              # everything a push's CI runs
-    .venv/Scripts/python tools/run_tests.py plan [shards]     # each CI shard's files
+    .venv/Scripts/python tools/run_tests.py full              # every test
+    .venv/Scripts/python tools/run_tests.py nightly           # what `standard` leaves out
+    .venv/Scripts/python tools/run_tests.py plan [shards]     # each push shard's files
     .venv/Scripts/python tools/run_tests.py measure <log>...  # rewrite the files' seconds
     .venv/Scripts/python tools/run_tests.py history <folder>  # rewrite ci-history/
 
@@ -18,6 +19,15 @@ The levels (`tools/test_registry.py`'s `LEVELS`) each hold the one before it:
 - `standard`: every test file but those reading a full-size walk and the registry's
   `LEFT_OUT_OF_STANDARD_FILES`, without the tests its `LEFT_OUT_OF_STANDARD_MARKS` mark.
 - `full`: every test file, with `--full`.
+
+Where CI runs them: a push runs `standard` (`.github/workflows/dev.yml`), on all four
+configurations; `standard --scaling` adds the scaling tests (`test_scaling.py` and every test
+marked `scaling`), on the one configuration that runs them. The nightly
+(`.github/workflows/nightly.yml`, which the export ships to main, the branch a schedule runs
+from) runs `nightly`, the test files `standard` leaves out (every full-size walk's readers among
+them) but the memory test, on the same four configurations, and the memory test in a job of its
+own. Together they run every test `full` runs. Each entry passes the arguments after it, as
+`--shard I/K` and `--durations=0`, on to pytest.
 
 CI's shards: each test file goes whole to one of `.github/workflows/dev.yml`'s jobs, balanced by
 CI's own times, and the files that read the same walk go to one shard together. The one
@@ -118,6 +128,8 @@ CHEAP_CHECKS = ("tests/repo/test_local_paths.py", "tests/repo/test_no_planning_r
                 "tests/repo/test_offline_policy.py", "tests/repo/test_one_way.py",
                 "tests/repo/test_standard.py", "tests/repo/test_test_registry.py",
                 "tests/repo/test_toolbox_registry.py")
+# The scaling bounds' own file, which `standard` leaves out and a push's scaling job runs.
+SCALING_FILE = "tests/toolbox/test_scaling.py"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -607,12 +619,13 @@ def write_measured(logs: list[Path]) -> None:
 
 
 def plan_lines(count: int) -> Iterator[str]:
-    """Each shard's estimated CI minutes, its groups and their files, as `plan` prints them,
-    then why the plan is too slow, where it is. The `per_model` cases are those SECONDS_FILE
-    times, as a job collects its cases only once it runs."""
+    """Each push shard's estimated CI minutes, its groups and their files, as `plan` prints
+    them, then why the plan is too slow, where it is: the files of the push's job that runs the
+    scaling tests too, its slowest. The `per_model` cases are those SECONDS_FILE times, as a job
+    collects its cases only once it runs."""
     marked = per_model_tests()
     cases = [case for case in read_measured().tests if test_of(case) in marked]
-    plan = repo_plan(test_files(), count, cases)
+    plan = repo_plan(files_named(push_arguments(scaling=True)), count, cases)
     for shard in range(1, count + 1):
         here = plan.groups_in(shard)
         work = sum(group.seconds for group in here)
@@ -754,27 +767,67 @@ def pytest_arguments(level: str, changed: Iterable[str] = ()) -> list[str]:
     return ["--full", "-m", marks, *files_at(level)]
 
 
-def run_level(level: str, changed: Iterable[str] = ()) -> int:
-    """Run `level`'s tests from the repo's top, `changed` the files `near` starts from: pytest's
-    exit code."""
+def _keeping_scaling(files: Iterable[str]) -> list[str]:
+    """The pytest arguments that run `files` with every test but those `standard` leaves out
+    by a mark other than `scaling`."""
+    marks = " and ".join(f"not {mark}" for mark in test_registry.LEFT_OUT_OF_STANDARD_MARKS
+                         if mark != "scaling")
+    return ["--full", "-m", marks, *files]
+
+
+def push_arguments(scaling: bool) -> list[str]:
+    """The pytest arguments a push's job runs: `standard`'s, and with `scaling` the scaling
+    tests too, `test_scaling.py` and every test marked `scaling`."""
+    if not scaling:
+        return pytest_arguments("standard")
+    return _keeping_scaling(sorted({*files_at("standard"), SCALING_FILE}))
+
+
+def nightly_arguments() -> list[str]:
+    """The pytest arguments the nightly's walks job runs: every test file `standard` leaves out,
+    every full-size walk's readers among them, with every test of theirs but the memory test,
+    which the nightly's memory job runs alone."""
+    standard = set(files_at("standard"))
+    return _keeping_scaling(name for name in test_files() if name not in standard)
+
+
+def files_named(arguments: list[str]) -> list[str]:
+    """The test files pytest `arguments` name."""
+    return [argument for argument in arguments if argument.endswith(".py")]
+
+
+def pytest_arguments_for(entry: str, given: list[str]) -> list[str] | None:
+    """The pytest arguments the entry `entry`, given `given`, runs, or None where it runs no
+    tests or isn't given as it may be."""
+    if entry == "near" and len(given) <= 1:
+        return pytest_arguments(entry, changed_since(given[0] if given else "HEAD"))
+    if entry == "standard":
+        options = [argument for argument in given if argument != "--scaling"]
+        return [*push_arguments(scaling="--scaling" in given), *options]
+    if entry == "full" and not given:
+        return pytest_arguments(entry)
+    if entry == "nightly":
+        return [*nightly_arguments(), *given]
+    return None
+
+
+def run_pytest(arguments: list[str]) -> int:
+    """Run pytest with `arguments` from the repo's top: its exit code."""
     os.chdir(ROOT)
-    return int(pytest.main(pytest_arguments(level, changed)))
+    return int(pytest.main(arguments))
 
 
 def main(arguments: list[str]) -> int:
-    """`near [base]`, `standard` or `full`, each running its tests; `plan [shards]`;
-    `measure <log>...`; or `history <folder>`."""
+    """`near [base]`, `standard [--scaling] [pytest options]`, `full` or
+    `nightly [pytest options]`, each running its tests; `plan [shards]`; `measure <log>...`; or
+    `history <folder>`."""
     if not arguments:
         print(__doc__)
         return 2
     entry, given = arguments[0], arguments[1:]
-    if entry == "near" and len(given) <= 1:
-        base = "HEAD"
-        if given:
-            base = given[0]
-        return run_level(entry, changed_since(base))
-    if entry in test_registry.LEVELS and entry != "near" and not given:
-        return run_level(entry)
+    tests = pytest_arguments_for(entry, given)
+    if tests is not None:
+        return run_pytest(tests)
     if entry == "plan" and len(given) <= 1:
         print("\n".join(plan_lines(int(given[0]) if given else shard_count())))
     elif entry == "measure" and given:

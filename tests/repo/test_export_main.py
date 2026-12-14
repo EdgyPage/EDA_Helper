@@ -30,6 +30,9 @@ DEV_FILES = {
     "CHANGES.md": "# Changes\n\n## 0.1.0\n\n- The first export.\n",
     "LICENSE": "MIT No Attribution\n\nPermission is hereby granted.\n",
     "requirements.txt": "# Pins.\nnumpy==2.1.3\n",
+    ".github/workflows/nightly.yml": ("# The nightly run.\nname: nightly\n\n"
+                                      "permissions:\n  contents: read\n"),
+    ".github/workflows/dev.yml": "# The push's run.\nname: dev\n",
     ".scratch/drift.md": "# Drift\n\n## Items\n\n## Reviewed commits\n",
     "tools/a_dev_tool.py": "x = 1\n",
     "tests/test_something.py": "def test_x() -> None:\n    pass\n",
@@ -70,8 +73,8 @@ def test_main_s_tree_holds_the_allowlist_and_nothing_else(dev: Path, tmp_path: P
 
     assert built == "EDA Helper 0.1.0, exported 2026-12-03 14:05"
     assert files_in(tmp_path / "main") == [
-        ".github/README.md", "CHANGES.md", "LICENSE", "eda_helper/__init__.py",
-        "eda_helper/version.txt", "requirements.txt"]
+        ".github/README.md", ".github/workflows/nightly.yml", "CHANGES.md", "LICENSE",
+        "eda_helper/__init__.py", "eda_helper/version.txt", "requirements.txt"]
 
 
 def test_version_txt_says_which_version_and_when_and_from_which_dev_commit(
@@ -92,7 +95,7 @@ def test_the_readme_is_the_template_with_the_version_put_in(dev: Path, tmp_path:
 
 
 @pytest.mark.parametrize("path", ["eda_helper/__init__.py", "CHANGES.md", "LICENSE",
-                                  "requirements.txt"])
+                                  "requirements.txt", ".github/workflows/nightly.yml"])
 def test_every_other_file_is_dev_s_word_for_word(dev: Path, tmp_path: Path, path: str) -> None:
     export_main.build(dev, tmp_path / "main", WHEN, COMMIT)
 
@@ -118,6 +121,19 @@ def test_the_copilot_files_ship_at_dev_s_paths_once_dev_has_them(
         "copilot/00-start-here.md", "copilot/examples/cleaning.py"]
     assert (tmp_path / "main/copilot/examples/cleaning.py").read_text(encoding="utf-8") == (
         "x = 1\n")
+
+
+def test_main_ships_dev_s_nightly_workflow_byte_for_byte_and_its_tree_checks_pass_on_it(
+        dev: Path, tmp_path: Path) -> None:
+    """GitHub runs a schedule only from the default branch, main: main ships dev's own
+    nightly.yml, the one source, and main's tree checks read it like every shipped file."""
+    path = ".github/workflows/nightly.yml"
+    (dev / path).write_bytes((export_main.ROOT / path).read_bytes())
+
+    export_main.build(dev, tmp_path / "main", WHEN, COMMIT)
+
+    assert (tmp_path / "main" / path).read_bytes() == (export_main.ROOT / path).read_bytes()
+    assert ".github/workflows/dev.yml" not in files_in(tmp_path / "main")
 
 
 def refusal_of(dev: Path, into: Path) -> str:
@@ -174,7 +190,7 @@ def test_a_file_the_registry_lists_but_the_toolbox_lacks_is_refused(
 
 
 @pytest.mark.parametrize("path", ["CHANGES.md", "LICENSE", "requirements.txt",
-                                  "docs/main-readme.md"])
+                                  "docs/main-readme.md", ".github/workflows/nightly.yml"])
 def test_a_commit_without_a_file_main_ships_is_refused(
         dev: Path, tmp_path: Path, path: str) -> None:
     (dev / path).unlink()
@@ -206,6 +222,14 @@ def test_a_local_path_in_a_file_main_ships_is_refused(dev: Path, tmp_path: Path)
 
     message = refusal_of(dev, tmp_path / "main")
     assert "CHANGES.md:3 user path" in message
+
+
+def test_a_local_path_in_the_nightly_workflow_main_ships_is_refused(
+        dev: Path, tmp_path: Path) -> None:
+    write_files(dev, {".github/workflows/nightly.yml": f"# Reads {A_USER_PATH}.\nname: x\n"})
+
+    message = refusal_of(dev, tmp_path / "main")
+    assert ".github/workflows/nightly.yml:1 user path" in message
 
 
 def test_a_local_path_in_a_file_main_doesn_t_ship_is_left_to_dev(
@@ -291,7 +315,8 @@ def test_the_files_main_ships_are_read_from_dev_s_paths(dev: Path) -> None:
 
     assert export_main.shipped_sources(dev) == [
         "eda_helper/__init__.py", "eda_helper/version.txt", "copilot/00-start-here.md",
-        "CHANGES.md", "LICENSE", "requirements.txt", "docs/main-readme.md"]
+        "CHANGES.md", "LICENSE", "requirements.txt", "docs/main-readme.md",
+        ".github/workflows/nightly.yml"]
 
 
 @pytest.mark.parametrize(("text", "found"), [
@@ -344,10 +369,12 @@ def test_a_planning_reference_in_a_file_main_doesn_t_ship_is_left_to_dev(
 def test_anything_outside_the_allowlist_is_named() -> None:
     paths = [".github/README.md", "CHANGES.md", "LICENSE", "requirements.txt",
              "eda_helper/__init__.py", "copilot/00-start-here.md", "copilot/examples/a.py",
-             "eda_helper/inner/x.py", "tools/export_main.py", ".scratch/drift.md", "README.md"]
+             "eda_helper/inner/x.py", "tools/export_main.py", ".scratch/drift.md", "README.md",
+             ".github/workflows/nightly.yml", ".github/workflows/dev.yml"]
 
     assert export_main.outside_allowlist(paths) == [
-        "eda_helper/inner/x.py", "tools/export_main.py", ".scratch/drift.md", "README.md"]
+        "eda_helper/inner/x.py", "tools/export_main.py", ".scratch/drift.md", "README.md",
+        ".github/workflows/dev.yml"]
 
 
 # --- Committing to main ---------------------------------------------------------------------
@@ -399,8 +426,8 @@ def test_the_export_commits_main_s_tree_on_top_of_main(repo: Path) -> None:
     assert main_ref(repo) == commit
     assert export_main.git(repo, "rev-parse", f"{commit}^") == old_main
     assert tree_of(repo, commit) == [
-        ".github/README.md", "CHANGES.md", "LICENSE", "eda_helper/__init__.py",
-        "eda_helper/version.txt", "requirements.txt"]
+        ".github/README.md", ".github/workflows/nightly.yml", "CHANGES.md", "LICENSE",
+        "eda_helper/__init__.py", "eda_helper/version.txt", "requirements.txt"]
     version = export_main.git(repo, "show", f"{commit}:eda_helper/version.txt")
     assert version.splitlines()[1] == f"exported 2026-12-03 14:05 from dev commit {dev_commit}"
     message = export_main.git(repo, "log", "-1", "--format=%B", commit)

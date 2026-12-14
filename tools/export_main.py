@@ -13,7 +13,9 @@ main's tree from it in a temporary folder:
 - `copilot/`, the Copilot files, at dev's paths, as dev holds them, once dev has them;
 - `.github/README.md`, written from `docs/main-readme.md`, with the version put in at
   `<!-- VERSION -->` and line 1 saying it was generated;
-- `CHANGES.md`, `LICENSE` (MIT No Attribution) and `requirements.txt`, as dev holds them.
+- `CHANGES.md`, `LICENSE` (MIT No Attribution) and `requirements.txt`, as dev holds them;
+- `.github/workflows/nightly.yml`, as dev holds it: GitHub runs a schedule only from the default
+  branch, main, and the nightly's jobs check out dev.
 
 Each file is written as UTF-8 with LF line ends. Before anything in the tree is imported or
 run, it reads every file, and refuses on any finding:
@@ -109,6 +111,11 @@ COPILOT = "copilot"
 # The files main holds at its root, each as dev holds it: the change notes, the license, and
 # what the Toolbox needs beyond the standard library.
 ROOT_FILES = ("CHANGES.md", "LICENSE", "requirements.txt")
+# The nightly's workflow, which main holds as dev does, since GitHub runs a schedule only from
+# the default branch; its jobs check out dev. Dev's other workflow, the push's, stays on dev.
+NIGHTLY_WORKFLOW = ".github/workflows/nightly.yml"
+# The files main ships as dev holds them, beside the Toolbox and the Copilot files.
+DEV_FILES = (*ROOT_FILES, NIGHTLY_WORKFLOW)
 # What the export reads on dev, beside what main ships, to check the Statistics guide's page:
 # the page's sources (tools/build_guide.py).
 GUIDE_SOURCES = (build_guide.GUIDE_FOLDER, "tools/build_guide.py")
@@ -163,16 +170,18 @@ def exported_on(when: datetime.datetime) -> str:
 
 def shipped_sources(source: Path) -> list[str]:
     """Each file of the dev folder `source` that main ships, as a path from dev's top, in the
-    order the build writes them: the Toolbox's files, the Copilot files, the root files, and the
-    README's template, `docs/main-readme.md`, which main ships as `.github/README.md`. Dev's
-    `version.txt` is listed too, though main's gains when and from which commit."""
+    order the build writes them: the Toolbox's files, the Copilot files, the root files, the
+    README's template, `docs/main-readme.md`, which main ships as `.github/README.md`, and the
+    nightly's workflow. Dev's `version.txt` is listed too, though main's gains when and from
+    which commit."""
     return [*(f"{FOLDER}/{name}" for name in toolbox_files(source)), *copilot_files(source),
-            *ROOT_FILES, README_TEMPLATE]
+            *ROOT_FILES, README_TEMPLATE, NIGHTLY_WORKFLOW]
 
 
 def check_shipped_files_there(source: Path) -> None:
-    """Refuse a dev folder without the Toolbox's folder, the README template or a root file."""
-    missing = [path for path in (README_TEMPLATE, *ROOT_FILES) if not (source / path).is_file()]
+    """Refuse a dev folder without the Toolbox's folder, the README template, a root file or the
+    nightly's workflow."""
+    missing = [path for path in (README_TEMPLATE, *DEV_FILES) if not (source / path).is_file()]
     if not (source / FOLDER).is_dir():
         missing.insert(0, f"{FOLDER}/")
     if missing:
@@ -318,13 +327,13 @@ def planning_references(text: str, path: str) -> list[str]:
 
 def outside_allowlist(paths: list[str]) -> list[str]:
     """The paths main may not hold: it holds the Toolbox's flat folder, the Copilot files, the
-    README, and the root files, and nothing else."""
+    README, the root files and the nightly's workflow, and nothing else."""
     outside = []
     for path in paths:
         parts = path.split("/")
         is_in_the_toolbox = len(parts) == 2 and parts[0] == FOLDER
         is_a_copilot_file = len(parts) > 1 and parts[0] == COPILOT
-        if path == README or path in ROOT_FILES or is_in_the_toolbox or is_a_copilot_file:
+        if path == README or path in DEV_FILES or is_in_the_toolbox or is_a_copilot_file:
             continue
         outside.append(path)
     return outside
@@ -663,7 +672,7 @@ def extract_committed_files(repo: Path, commit: str, into: Path) -> Path:
     """
     into.mkdir()
     listed = git(repo, "ls-tree", "-r", "-z", "--name-only", commit, "--", FOLDER, COPILOT,
-                 README_TEMPLATE, *ROOT_FILES, *GUIDE_SOURCES, copilot_eval.TASKS)
+                 README_TEMPLATE, *DEV_FILES, *GUIDE_SOURCES, copilot_eval.TASKS)
     paths = [path for path in listed.split("\0") if path]
     if not paths:
         return into

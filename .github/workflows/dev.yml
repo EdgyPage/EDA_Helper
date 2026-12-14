@@ -3,13 +3,16 @@
 # Toolbox may import (requirements.txt, which dev tests on too) and at the newest release of
 # each (requirements-newest.txt, installed over the floor). AGENTS.md: "CI runs both".
 # tests/repo/test_requirements.py holds this file to those lists.
-# It runs every test, the slow ones too (`--full`; tests/conftest.py), but the Workflow memory
-# test (marked `memory`): that takes most of a job on its own, so it runs once a night, and on
-# request, in nightly.yml.
+# It runs `tools/run_tests.py standard`: every test but the full-size walks, the slow ones too,
+# and leaves out the files that read a full-size walk, the end-to-end runs, the README's walk
+# and the Workflow memory test (marked `memory`). Those run once a night, and on request, in
+# nightly.yml, which takes that load off each push; the push and the nightly together run every
+# test (tests/repo/test_run_tests.py holds this).
 # Each job has 30 minutes (0.2 D09 Q8, tests/toolbox/test_memory_budget.py's JOB_MINUTES), and
-# a job that runs longer is stopped and fails. With the scaling tests on all four, the newest
-# libraries' jobs passed 30 minutes, so, as D09 Q7 settles, the scaling tests (marked
-# `scaling`) run on one configuration, Python 3.13 at the floor, split across its shards like
+# a job that runs longer is stopped and fails; tools/run_tests.py's plan holds each shard to 15.
+# With the scaling tests on all four, the newest libraries' jobs passed 30 minutes, so, as D09
+# Q7 settles, the scaling tests (marked `scaling`, and tests/toolbox/test_scaling.py) run on one
+# configuration, Python 3.13 at the floor (`standard --scaling`), split across its shards like
 # its other tests, and the other three leave them out. That configuration shows measured growth
 # ratios in the captured output for passing tests (`-rP`).
 # Each configuration splits its tests across 4 shards, each a job of its own, so sixteen jobs in
@@ -25,7 +28,8 @@
 # so a restored walk is read only by the code that made it. After the tests, every walk no test
 # read in this job is removed, and the folder is saved only when the job wrote a walk it did not
 # restore.
-# `main` has no CI: export only a commit whose jobs passed here.
+# `main` runs no tests of its own (its nightly.yml checks out dev): export only a commit whose
+# jobs passed here and whose nightly passed.
 # Each action is pinned to the commit its tag named (ticket 04; actions/cache on 2026-12-14), so
 # a moved tag runs nothing new, and the jobs may only read the repo.
 name: dev
@@ -67,7 +71,7 @@ jobs:
           restore-keys: walked-runs-${{ matrix.python }}-${{ matrix.libraries }}-${{ matrix.shard }}-
       # The walks restored, listed by name, the list's time marking the tests' start.
       - run: mkdir -p "$EDA_HELPER_WALKED_RUNS" && ls "$EDA_HELPER_WALKED_RUNS" > "$RUNNER_TEMP/walks-restored"
-      - run: python -m pytest --full --shard ${{ matrix.shard }}/4 --durations=0 ${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && '-m "not memory" -rP' || '-m "not scaling and not memory"' }}
+      - run: python tools/run_tests.py standard --shard ${{ matrix.shard }}/4 --durations=0 ${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && '--scaling -rP' || '' }}
       # Each walk no test read since the start is removed (a read touches its `done` file); the
       # save runs only when a walk is left that was not restored.
       - id: walks
