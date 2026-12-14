@@ -3,13 +3,15 @@
 This is the **dev branch** of EDA Helper, where all work happens. `main` is what a user pastes
 onto the work computer: the Toolbox (`eda_helper/`), the Statistics guide, the Copilot files
 (`copilot/`), its README, `CHANGES.md`, its license (MIT No Attribution) and
-`requirements.txt`, generated from this branch by `tools/export_main.py` and never edited or
-committed to by hand. Each export commits to `main` locally and never pushes; pushing `main` is
-the user's step. A hook refuses commits and file edits while `main` is checked out. "Clean" is
-the Clean dataset's word, never the branch's.
+`requirements.txt`, with `.github/workflows/nightly.yml`, the nightly tests GitHub's
+schedule starts only from `main`, all generated from this branch by `tools/export_main.py` and
+never edited or committed to by hand. Each export commits to `main` locally and never pushes;
+pushing `main` is the user's step. A hook refuses commits and file edits while `main` is
+checked out. "Clean" is the Clean dataset's word, never the branch's.
 
 Every agent works from this file: Codex reads it as `AGENTS.md`, and Claude Code through
-`CLAUDE.md`, which imports it. Claude Code registers its hooks in `.claude/settings.json`.
+`CLAUDE.md`, which imports it. Claude Code registers one hook in `.claude/settings.json`, the
+one dispatcher `.claude/hooks/dispatch.py`, which runs each check that applies to a call.
 Local Codex registers its hooks in `.codex/hooks.json` and its roles in `.codex/agents/`.
 Review and trust the project hooks in Codex before relying on live refusals. Use the file
 edit tool for repository changes. A passing test suite checks the tree. The pre-push drift
@@ -33,35 +35,45 @@ and the export to `main`.
 
 ## Checks
 
-For 0.3's remaining build tickets and the 0.4 build, follow
-[Checkpoints](.scratch/eda-helper-v0.4-build/map.md#checkpoints): each ticket runs the tests near its
-change, and the repo-wide `--full` runs at four checkpoints. For other work, use the default
-checks below.
+A session's first step reads CI: `gh run list -b dev -L 1` for dev's last push and
+`gh run list -w nightly.yml -L 1` for the last nightly run. Fix any red one before new work.
+Before an export, the same step writes the CI record the export reads, from the repo's folder:
+`gh run list -L 200 --json workflowName,event,headSha,status,conclusion,createdAt > .ci.json`.
 
-`pytest` holds every principle a test can hold, so run `.venv/Scripts/python -m pytest`, which
-tests the Toolbox and the repo's own checks, before you commit. Use `--full` for a ticket that
-changes memory, run time or a whole Workflow's run. A plain run leaves out the slow
-tests (the Workflow memory test, the end-to-end runs and the scaling bounds:
-`tests/conftest.py`'s `SLOW_FILES` and the `slow` mark); `pytest --full` runs everything,
-except the memory test where a process's peak memory can't be read (Windows), which leaves
-it to CI's Linux runs. CI runs `--full` on every push (the `scaling` tests on one job and the
-`memory` tests on another, using the fixture in `tests/toolbox/test_memory_budget.py`). Once a
-build stage's tickets are merged, one `--full` run on dev checks them together (a build map may pair small stages under
-one run); a failure there is fixed first in the next stage. Dev runs in a virtual environment on Python 3.13, in `.venv`
-(git-ignored): make it with `py -3.13 -m venv .venv`, then
-`.venv/Scripts/python -m pip install -r requirements-dev.txt`, which pins what dev tests
-on. Run every Python command of the repo, its tools and tests, with `.venv/Scripts/python`,
-never a bare `python` (the client-launched hooks are the exception).
-For performance and model-fit changes, read `tests/toolbox/performance.md` beside the scaling tests.
-`requirements.txt` is what a user installs: the same pins, which a test holds to
+`pytest` holds every principle a test can hold, and `tools/run_tests.py` runs it at three
+levels:
+
+- `near`, the tests near your change: run `.venv/Scripts/python tools/run_tests.py near` while
+  you work.
+- `standard`, the Toolbox's tests and the repo's own checks, all but the full-size walks: run
+  `.venv/Scripts/python tools/run_tests.py standard` before each commit.
+- `full`, every test, is CI's. Run it locally only for a ticket that changes a walk or a whole
+  Workflow's run, and then only on the files near the change, with pytest's `--full` option.
+
+A pytest run without `--full` leaves out the slow tests: the Workflow memory test, the
+end-to-end runs and the scaling bounds (`tests/conftest.py`'s `SLOW_FILES` and the `slow`
+mark). With `--full` it runs them, except the memory test where a process's peak memory can't
+be read (Windows).
+
+CI runs the rest. A push runs `standard` (`.github/workflows/dev.yml`, with the `scaling` tests
+on one job). The nightly (`.github/workflows/nightly.yml`) runs what `standard` leaves out, the
+full walks among them, and runs the memory test in a job of its own, using the fixture in
+`tests/toolbox/test_memory_budget.py`. Together they run every test `full` runs.
+
+Dev runs in a virtual environment on Python 3.13, in `.venv` (git-ignored): make it with
+`py -3.13 -m venv .venv`, then `.venv/Scripts/python -m pip install -r requirements-dev.txt`,
+which pins what dev tests on. Run every Python command of the repo, its tools and tests, with
+`.venv/Scripts/python`, never a bare `python` (the client-launched hooks are the exception).
+For performance and model-fit changes, read `tests/toolbox/performance.md` beside the scaling
+tests. `requirements.txt` is what a user installs: the same pins, which a test holds to
 `requirements-dev.txt` and to the libraries `tools/toolbox_registry.py` lets the Toolbox import.
 
 The work computer is a managed Linux workspace that works in about 1 GB of RAM (2 GB at peak),
 Python 3.12 to 3.13 and the standard data science libraries, at versions not known: the
 Toolbox supports a stated minimum of each and the newest, and CI runs both:
 `requirements.txt` holds the minimums, `requirements-newest.txt` the newest releases, and
-`.github/workflows/dev.yml` runs pytest at each on Python 3.12 and 3.13. Export only a commit
-whose CI jobs passed.
+`.github/workflows/dev.yml` and `nightly.yml` run pytest at each on Python 3.12 and 3.13.
+Export only a commit whose CI jobs passed.
 
 What no test can hold is in `docs/agents/standards.md`, which the code reviewer reads; docs a
 person or Copilot follows are written to `docs/agents/instruction-rules.md`.
@@ -113,6 +125,10 @@ what they bought: `claude-usage.csv` (tokens, typed messages, tool calls by sess
 model), `output.csv` (each ticket's commits by area) and `report.html`. It never ships to
 `main`. Run `.venv/Scripts/python tools/claude_usage.py` at the end of each build wave and
 before each push, and commit what it changes. `usage/baseline.json` is the user's to write.
+
+`ci-history/` holds CI's run history the same way. At the same times, run the `gh` download
+loop at the top of `tools/ci_history.py`'s docstring in a scratch folder, then
+`.venv/Scripts/python tools/run_tests.py history <that folder>`, and commit what it changes.
 
 ## Offline
 
