@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / ".claude" / "hooks"))
 
 import local_paths_hook  # noqa: E402
+from test_codex_hooks import registered_commands  # noqa: E402
 
 NAMES = ("zorbax",)
 COMMIT = 'git commit -m "x"'
@@ -151,11 +152,11 @@ def test_the_hook_denies_a_commit_when_run_as_a_hook(
     assert "a.md:1 user path" in decision["permissionDecisionReason"]
 
 
-def test_the_hook_is_registered_for_bash_and_powershell() -> None:
-    settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    entries = [entry for entry in settings["hooks"]["PreToolUse"]
-               if any("local_paths_hook.py" in hook["command"] for hook in entry["hooks"])]
-    assert [entry["matcher"] for entry in entries] == ["Bash|PowerShell"]
+def test_the_hook_runs_through_the_dispatcher_for_bash_and_powershell() -> None:
+    for tool in ("Bash", "PowerShell"):
+        commands = registered_commands(tool)
+        assert any("dispatch.py" in command for command in commands), tool
+        assert not any("local_paths_hook.py" in command for command in commands), tool
 
 
 def test_a_commit_by_a_personal_email_is_refused(monkeypatch: pytest.MonkeyPatch,

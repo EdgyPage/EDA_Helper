@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / ".claude" / "hooks"))
 
 import offline_hook  # noqa: E402
+from test_codex_hooks import registered_commands  # noqa: E402
 
 LEFT_QUOTE, RIGHT_QUOTE = chr(0x201C), chr(0x201D)
 E_ACUTE = chr(0xE9)
@@ -302,8 +303,8 @@ def test_the_hook_knows_the_policys_strict_folders_without_it() -> None:
     assert set(offline_hook.READ_FILES) == set(offline_policy.READ_FILES)
 
 
-def test_the_hook_is_registered_for_the_file_tools() -> None:
-    settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    entries = [entry for entry in settings["hooks"]["PreToolUse"]
-               if any("offline_hook.py" in hook["command"] for hook in entry["hooks"])]
-    assert [entry["matcher"] for entry in entries] == ["Edit|Write|NotebookEdit"]
+def test_the_hook_runs_through_the_dispatcher_for_the_file_tools() -> None:
+    for tool in ("Edit", "Write", "NotebookEdit"):
+        commands = registered_commands(tool)
+        assert any("dispatch.py" in command for command in commands), tool
+        assert not any("offline_hook.py" in command for command in commands), tool
