@@ -253,27 +253,44 @@ def edited_file(hook: dict[str, object]) -> tuple[str, dict[str, object], Path]:
     return text_field(hook, "tool_name"), tool_input, (Path(cwd_of(hook)) / named).resolve()
 
 
-def main() -> None:
+# What a hook's call that can't be read raises: input that isn't a call names no file.
+NOT_A_CALL = (ValueError, KeyError, TypeError, AttributeError, OSError)
+
+
+def refusal(hook: dict[str, object]) -> str | None:
+    """Why this Edit, Write or NotebookEdit is refused, or None to let it through; an edit it
+    can't judge outside the strict folders is let through with `let_through`."""
     try:
-        tool, tool_input, file = edited_file(read_hook_input())
-    except (ValueError, KeyError, TypeError, AttributeError, OSError) as error:
+        tool, tool_input, file = edited_file(hook)
+    except NOT_A_CALL as error:
         let_through(f"its input isn't a file tool's call ({error!r})")
     root = checkout_of(file)
     if root is None or not (project_folder() / "tools" / "offline_policy.py").is_file():
-        return
+        return None
     relative = PurePosixPath(file.relative_to(root).as_posix())
     try:
         found = findings(tool, tool_input, file, root)
     except Exception as error:
         why = f"it couldn't judge the edit to {relative}: {error}"
         if is_strict(relative):
-            deny(f"The offline hook refuses this edit, since {plain_line(why, LONGEST_LINE)}. "
-                 "This folder reaches the user, so an edit the hook can't judge waits until "
-                 "what stops it is fixed: the file, or tools/offline_policy.py.")
-            return
+            return ("The offline hook refuses this edit, since "
+                    f"{plain_line(why, LONGEST_LINE)}. "
+                    "This folder reaches the user, so an edit the hook can't judge waits until "
+                    "what stops it is fixed: the file, or tools/offline_policy.py.")
         let_through(why)
     if found:
-        deny(why_refused(relative, found))
+        return why_refused(relative, found)
+    return None
+
+
+def main() -> None:
+    try:
+        hook = read_hook_input()
+    except NOT_A_CALL as error:
+        let_through(f"its input isn't a file tool's call ({error!r})")
+    why = refusal(hook)
+    if why:
+        deny(why)
 
 
 if __name__ == "__main__":

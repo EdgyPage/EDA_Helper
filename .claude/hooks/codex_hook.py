@@ -1,4 +1,6 @@
-"""Apply the shared repository checks to Codex PreToolUse calls."""
+"""Apply the shared repository checks to Codex PreToolUse calls: a shell call goes through
+`dispatch.shell_refusal`, the checks Claude Code runs, and a patch is replayed and judged
+here."""
 
 from __future__ import annotations
 
@@ -6,10 +8,9 @@ import re
 import sys
 from pathlib import Path, PurePosixPath
 
-import drift_gate
-import local_paths_hook
 import offline_hook
 import protect_main
+from dispatch import shell_refusal
 from drift_list import git
 from hook_io import cwd_of, deny, plain_line, read_hook_input, text_field, tool_input_of
 
@@ -146,18 +147,6 @@ def file_refusal(action: str, source: Path, target: Path, root: Path,
     if found:
         return offline_hook.why_refused(relative, found)
     return None
-
-
-def shell_refusal(tool_input: dict[str, object], cwd: str) -> str | None:
-    """Run the same command gates Claude uses, with the Codex call's working directory."""
-    command = text_field(tool_input, "command")
-    why = protect_main.command_refusal(command, cwd)
-    if why:
-        return why
-    why = local_paths_hook.refusal(tool_input, cwd)
-    if why:
-        return why
-    return drift_gate.command_refusal(command, cwd)
 
 
 def main() -> None:
