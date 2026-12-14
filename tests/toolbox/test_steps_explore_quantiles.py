@@ -53,18 +53,23 @@ def test_each_quantile_model_is_fitted_once_by_the_models_step_and_only_predicte
     with fewer_resamples(), pytest.MonkeyPatch.context() as patch:
         patch.setattr(QuantReg, "fit", counted_fit)
         result = steps_explore_models.models(dataclasses.replace(inputs, run_file=plain))
-        # order_value is the one number Target, its plain fit's models on the full and pruned
-        # Predictors: the quantile models are not compared, so none is tried with
-        # interactions; and the skewed Target's CQR ends at 90% coverage, the low end (0.05)
-        # first and the high end (0.95) only where the low one converged. Whether it converges
-        # within its iteration limit differs from one platform's maths libraries to another's,
-        # so the high end is fitted once where the intervals use the ends, at most once where
-        # they don't, and never twice.
+        # order_value is the one number Target, each quantile model fitted on the full and
+        # pruned Predictors; the median's is compared, so it is fitted once more where it
+        # ranks among the `suite.interaction_models` best tried with interactions, as the
+        # step's setup records (the 90th percentile's is never compared, so never tried).
+        # The skewed Target's CQR ends at 90% coverage, the low end (0.05) first and the high
+        # end (0.95) only where the low one converged. Whether it converges within its
+        # iteration limit differs from one platform's maths libraries to another's, so the
+        # high end is fitted once where the intervals use the ends, at most once where they
+        # don't, and never twice.
+        setup = artifact_of(result, artifact_id_of(
+            steps_explore_models.MODELS_PROFILE, "order_value")).data
+        medians = [0.5] * (2 + ("quantile_median" in setup.get("tried_with_interactions", [])))
         intervals = artifact_of(result, artifact_id_of(
             steps_explore_models.PREDICTION_INTERVALS, "order_value")).data
         high_ends = (1,) if intervals["quantile_ends"].any() else (0, 1)
         assert quantiles.count(0.95) in high_ends
-        assert sorted(q for q in quantiles if q != 0.95) == [0.05, 0.5, 0.5, 0.9, 0.9]
+        assert sorted(q for q in quantiles if q != 0.95) == [0.05, *medians, 0.9, 0.9]
         quantiles.clear()
         later = {step.__name__: step(inputs)
                  for step in (steps_explore_segments.segments_and_leads,
