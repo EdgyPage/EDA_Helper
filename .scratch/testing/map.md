@@ -41,8 +41,9 @@ AGENTS.md and the build workflow, deterministic.
   for what changed), `standard` (no walks, a few minutes), `full` (what CI runs). The test map's
   coverage and hashes are replaced by a declared mapping in `tools/toolbox_registry.py` plus
   the import graph, if research shows it misses nothing that matters.
-- **Configurations**: one runs everything; the others run what touches library behaviour,
-  decided from evidence.
+- **Configurations**: every configuration runs every test that reaches library code (about 99%
+  of the seconds, [the evidence](issues/01-which-tests-differ-across-configurations.md)); only
+  the 39 library-free files may run on one alone. The savings come from the growth rule.
 - **Dev-only plugins** (in `requirements-dev.txt`, never shipped) may replace custom code where
   they cover the need.
 - **Hooks**: made faster; the drift gate may check the pushed commit's CI. No tests in commit
@@ -60,6 +61,7 @@ AGENTS.md and the build workflow, deterministic.
 - [The test inventory](issues/04-test-inventory.md): `inventory.py` writes `inventory.md`; the full-size explore walks cost most and serve 43 tests, the small ones serve 205; duplicates are mostly copied contracts to parametrize.
 - [Plugins and test selection against the custom code](issues/03-plugins-and-selection-against-custom-code.md): an import-graph selector in the registry replaces the test map, missing nothing in 44 replayed tickets; try xdist worksteal; no testmon.
 - [Which tests go](issues/08-which-tests-go.md): three exact duplicates go; contracts copied per module become one test over a registry list; a repo test stops copies returning; walk tests left to 07.
+- [Which tests can differ across CI's configurations](issues/01-which-tests-differ-across-configurations.md): 124 of 163 files, 99% of the seconds, reach library code and have failed on one configuration alone; the split saves about 1%.
 
 ## Not yet specified
 
