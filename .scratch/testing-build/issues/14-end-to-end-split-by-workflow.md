@@ -31,3 +31,10 @@ Every test keeps its assertion; the split moves tests, it doesn't change them.
   before and after in the Answer.
 - The collected count is unchanged.
 - The `code-review` skill has run with this ticket as its spec.
+
+## Comments
+
+- Maintainer, 2026-12-14: after 16 moved the full walks off the push, the user kept this ticket
+  ("Keep the rule to make CI scale up for later runs"): split by Workflow, each full walk group
+  shards on its own in the nightly run, so its time grows by a shard per Workflow, not one job's
+  length. The plan's figures in the Answer read the nightly's shards.
