@@ -1,0 +1,69 @@
+# EDA Helper testing: scalable, complete tests that grow with features, not with fits
+
+Label: wayfinder:map
+
+Charted 2026-12-13 from the user's request: CI "seeming to get longer the more features we
+add"; make it "faster and more efficient"; drop the ad hoc parts ("test mapping through hashes
+and other crap"); "minimize redundant full sweep testing and unneeded tests"; tests
+"functionally complete without unnecessary length"; "parallelize the testing across the
+builds"; and no hack of "making things smaller just to meet a timer", but "better scalable
+testing", the hooks and AGENTS.md adjusted, and "more scripts for deterministic and efficient
+testing".
+
+At charting, one full sweep was about 8,500 s of test time plus 4,200 s of walks (about 3.5
+CPU hours), run whole on each of 4 Python and library configurations across 16 jobs; every one
+of dev's last 8 runs reached the 30-minute job limit. The largest costs were the explore
+searched walk (1,150 s), `test_end_to_end` (1,082 s), `test_readme` (711 s),
+`test_memory_budget` (659 s) and the other explore Report walks (380 to 630 s each).
+
+## Destination
+
+The test system rebuilt and on dev: every push to dev gets a complete verdict in about 15
+minutes of wall time (the 30-minute job limit stays as a backstop), and a new feature adds
+tests to one shard's time, not to every job's or every walk's. Run by scripts, named in
+AGENTS.md and the build workflow, deterministic.
+
+## Notes
+
+- **This map carries execution.** Its decision tickets settle the route; build tickets graduate
+  from the fog once they do, and are built inside this map with the phased build.
+- **The CI lock is lifted for this effort only** (the user, 2026-12-13): `.github/`,
+  `tools/ci_shards.py`, the hooks, AGENTS.md and `.claude/workflows/phased-build.js` are open to
+  it. New third-party actions are pinned to a commit, as the two already there are.
+- **The growth rule** (the user, 2026-12-13): a walk exists once per Workflow, never per
+  feature; a new model, statistic or chart is tested against a small shared fixture running the
+  same code paths; a new walk needs a new Workflow; a repo test counts the walks against a
+  registry.
+- **Speed hacks** (the user): allowed where they are mechanically the same as a full run (the
+  same code paths, fewer fits), and only on top of the architecture that keeps growth down;
+  never shrinking a test just to meet a timer.
+- **Three named levels** run by one script (`tools/run_tests.py`): `near` (the registry's tests
+  for what changed), `standard` (no walks, a few minutes), `full` (what CI runs). The test map's
+  coverage and hashes are replaced by a declared mapping in `tools/toolbox_registry.py` plus
+  the import graph, if research shows it misses nothing that matters.
+- **Configurations**: one runs everything; the others run what touches library behaviour,
+  decided from evidence.
+- **Dev-only plugins** (in `requirements-dev.txt`, never shipped) may replace custom code where
+  they cover the need.
+- **Hooks**: made faster; the drift gate may check the pushed commit's CI. No tests in commit
+  hooks.
+- **Removing a test**: an exact duplicate goes on the maintainer's judgement, listed in the
+  commit; a test that holds a stated principle or a promise to the user goes only on the
+  user's OK, from a proposed list.
+- Skills: `grilling` and `domain-modeling` for decisions, `research` for research,
+  `codebase-design` for the scripts' seams, `tdd` for the build.
+
+## Decisions so far
+
+## Not yet specified
+
+- The build tickets: what each decision turns into, in what order, and how CI stays green
+  while the test system changes under it.
+- Which explore walks fold together once the growth rule applies, and what small shared
+  fixture each model row's tests move onto.
+- Whether `test_readme` and `test_end_to_end` check the same runs twice.
+- How `tests/file_seconds.json` is kept (or retired) once shards are balanced another way.
+
+## Out of scope
+
+- Raising the Toolbox's own speed or memory use: tests change, the Toolbox doesn't.
