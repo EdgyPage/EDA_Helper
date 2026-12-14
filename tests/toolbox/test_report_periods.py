@@ -13,7 +13,8 @@ Each fixture is one run, made once for the file, from ticket 42's synthetic shif
 - `three_years`: Periods planted at north over three full ISO years, never in the same weeks
   of two years, so none recurs, and no Lead is raised.
 
-periods on the example Study, prepare's Clean dataset before it, is `test_end_to_end.py`'s.
+periods on the example Study, prepare's Clean dataset before it, is
+`test_end_to_end_periods.py`'s.
 """
 
 from __future__ import annotations

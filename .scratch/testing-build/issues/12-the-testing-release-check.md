@@ -35,3 +35,8 @@ The testing map's destination, checked. On dev after every ticket is merged:
   after, nightly on request, the second push restoring walks from the cache, the worksteal trial,
   `run_tests.py measure` on fresh logs (lifting the shard guard's xfail if it then fits); and a
   test that reading a walk touches its `done` file, which the cache prune relies on.
+- From [14](14-end-to-end-split-by-workflow.md), maintainer, 2026-12-14: the nightly walks job
+  shards 8 ways, and its plan guard, `tools/run_tests.py`'s `MOST_NIGHTLY_JOB_MINUTES`, stands at
+  the job's 60-minute timeout for now, a guard at the limit. Once real nightly logs are measured
+  (`run_tests.py measure` on the walks job's logs), revisit its margin (the push keeps half its
+  30) and the shard count `plan nightly` then gives.

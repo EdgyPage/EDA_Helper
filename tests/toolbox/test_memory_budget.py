@@ -38,7 +38,7 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
-import test_end_to_end as end_to_end
+import end_to_end
 from explore_walks import (decide_the_dates, edit_run_file, estimate_staffing, fewer_resamples,
                            go_to_the_end, name_described_orders, name_the_orders,
                            name_the_staffing, new_run, search_the_orders, staffing_graph)
