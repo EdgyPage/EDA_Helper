@@ -29,3 +29,13 @@ File: docs/main-readme.md
 
 The line beside a kept Proposal used "pass", not a glossary word, and an ownerless "its". It
 should say what happened and what the reader can do, without vouching for the model.
+
+## Added by the maintainer: stops F and H of the same reading
+
+- **F. `eda_helper/report.py`, `NO_LONGER_MADE`** (a reread): "pass" is no glossary word, "its
+  step" is ambiguous, and "its Decision stands" reads as vouching for the model. Answered in
+  22abe74: the line now says the step that made the Proposal ran again and no longer made it,
+  and how to change the Decision (`run.decide(...)`).
+- **H. `CHANGES.md`, "Decided Proposals stay"** (no stop): it left open what happens to a
+  Proposal whose Decision is stale. Answered in 22abe74: still dropped, since no step would ask it
+  again.
