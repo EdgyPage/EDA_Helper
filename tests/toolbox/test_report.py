@@ -875,6 +875,8 @@ def test_a_proposal_no_longer_made_shows_its_evidence_and_says_why_beside_its_de
     shown = report.proposal_html(kept, report.decision_of(kept.id, inputs), links)
     assert page.escaped_text(rejected.evidence) in shown
     assert report.NO_LONGER_MADE in shown
+    assert ("Its Decision stands until you change it, such as with <code>run.decide("
+            "&quot;transform:Average_wait&quot;, &quot;reject&quot;") in shown
     assert report.NO_LONGER_MADE not in report.proposal_html(
         rejected, report.decision_of(rejected.id, inputs), links)
 

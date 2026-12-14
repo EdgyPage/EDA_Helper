@@ -664,8 +664,9 @@ def claims_html(claims: list[Claim], links: ReportLinks) -> str:
 
 
 # What a Proposal a later pass of its step no longer made says beside its evidence.
-NO_LONGER_MADE = ("A later pass of its step no longer found this reason: the evidence above "
-                  "is from the pass that made the Proposal, and its Decision stands.")
+NO_LONGER_MADE = ("The step that made this Proposal ran again with the Proposals you "
+                  "accepted, and no longer made it: the evidence above is from when it was "
+                  "made.")
 
 
 def proposal_html(proposal: Proposal, decision: Decision | None, links: ReportLinks) -> str:
@@ -683,7 +684,9 @@ def proposal_html(proposal: Proposal, decision: Decision | None, links: ReportLi
     for sentence in proposal.warn:
         checks += f"<p><b>Warning:</b> {page.escaped_text(sentence)}</p>"
     if proposal.no_longer_made:
-        checks += f"<p>{NO_LONGER_MADE}</p>"
+        change = f'run.decide("{proposal.id}", "reject", reason="...")'
+        checks += (f"<p>{NO_LONGER_MADE} Its Decision stands until you change it, such as "
+                   f"with <code>{page.escaped_text(change)}</code>.</p>")
     return (f'<div class="{classes}" id="{proposal_anchor_of(proposal.id)}">'
             f"<p><b>Proposal</b> <code>{page.escaped_text(proposal.id)}</code>"
             f"{_for_columns_html(proposal.columns, links)} (change: "

@@ -359,6 +359,19 @@ def test_the_page_saves_the_same_run_file_text_the_toolbox_writes() -> None:
     assert run_file.hash_of(edited_run_file()) == NODE_PROPOSED_HASH
 
 
+def test_an_edit_an_older_page_saved_without_no_longer_made_reads_as_before(
+        tmp_path: Path) -> None:
+    run_path = tmp_path / "run.json"
+    run_file.write_run_file(opened_run_file(), run_path)
+    older = edited_run_file()
+    for entry in older["proposals"]:
+        del entry["no_longer_made"]
+    edit_path = tmp_path / "run.edit.json"
+    edit_path.write_text(json.dumps({"base_hash": NODE_BASE_HASH, "run_file": older}),
+                         encoding="utf-8")
+    assert run_file.read_edit(edit_path, run_path) == edited_run_file()
+
+
 def test_an_edit_the_page_saves_applies_with_its_base_hash(tmp_path: Path) -> None:
     run_path = tmp_path / "run.json"
     run_file.write_run_file(opened_run_file(), run_path)

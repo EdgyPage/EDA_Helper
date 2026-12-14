@@ -657,6 +657,7 @@ def read_edit(edit_path: Path, run_path: Path) -> dict[str, object]:
                "Dashboard, or open the run's own Dashboard in its folder, which the run "
                "writes again each time the Toolbox changes its Run file.")
     check_run_file(edit["run_file"], f"The Run file in {edit_path.name}")
+    # Each later key filled before the comparison, as an older page may leave them out.
     proposed = _in_fixed_order(edit["run_file"])
     if proposed["workflow"] != current["workflow"]:
         refuse(f'{edit_path.name} changes workflow from "{current["workflow"]}" to '
@@ -739,12 +740,22 @@ def replace_step_proposals(run_file: dict[str, object], step: str,
     made_ids = {proposal.id for proposal in made}
     kept = [Proposal(**{**entry, "no_longer_made": True})
             for entry in run_file["proposals"]
-            if entry["step"] == step and entry["id"] not in made_ids
-            and entry["id"] in decisions and not decisions[entry["id"]]["stale"]]
+            if _kept_though_not_made(entry, step, made_ids, decisions)]
     others = [entry for entry in run_file["proposals"] if entry["step"] != step]
     standing = [*made, *kept]
     run_file["proposals"] = others + [dataclasses.asdict(proposal) for proposal in standing]
     return standing
+
+
+def _kept_though_not_made(entry: dict[str, object], step: str, made_ids: set[str],
+                          decisions: dict[str, dict[str, object]]) -> bool:
+    """Whether the Run file's Proposal `entry` stays though the step `step`, run again, didn't
+    make it: the step made it before, didn't make it again (`made_ids`), and its Decision
+    stands: it has one, and it isn't stale. A stale Decision waits for an answer no step would
+    ask again, so its Proposal goes."""
+    proposal_id = entry["id"]
+    return (entry["step"] == step and proposal_id not in made_ids
+            and proposal_id in decisions and not decisions[proposal_id]["stale"])
 
 
 def _json_round_trip(value: object) -> object:
