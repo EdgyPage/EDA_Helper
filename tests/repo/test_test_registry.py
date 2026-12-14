@@ -119,15 +119,87 @@ def test_every_walk_the_tests_build_is_registered() -> None:
 
 
 @pytest.mark.parametrize("name", sorted(TODAY_S_WALKS))
-def test_each_walk_states_a_reason_exactly_when_it_is_a_variant_or_planted(name: str) -> None:
+def test_each_walk_names_a_workflow_and_an_own_walk_states_no_reason(name: str) -> None:
+    # A variant's or planted walk's reason is the walk rule's to hold (`walk_rule_breaks`).
     walk = test_registry.WALKS[name]
     assert walk.size in ("small", "full")
     assert walk.kind in ("walk", "variant", "planted")
     assert walk.workflow in workflow_names()
     if walk.kind == "walk":
         assert not walk.reason
-    else:
-        assert walk.reason.strip()
+
+
+# --- The walk rule (08) -------------------------------------------------------------------
+# `walk_rule_breaks` is the registry's guard: given walks by name, it says each way they break
+# the walk rule, as text a person reads, and says nothing of walks that keep it.
+
+
+def a_walk(workflow: str, size: str, kind: str, reason: str = "") -> test_registry.Walk:
+    # The rule reads no builder, so every made-up walk borrows the explore builder.
+    return test_registry.Walk(workflow, size, kind, test_registry.EXPLORE_WALKS, reason)
+
+
+def test_the_walk_rule_holds_on_the_registry_as_it_stands() -> None:
+    breaks = test_registry.walk_rule_breaks(test_registry.WALKS)
+    assert list(breaks) == [], "\n".join(breaks)
+
+
+def test_one_small_and_one_full_walk_of_a_workflow_keep_the_rule() -> None:
+    walks = {"small-explore": a_walk("explore", "small", "walk"),
+             "full-explore": a_walk("explore", "full", "walk"),
+             "full-prepare": a_walk("prepare", "full", "walk")}
+    assert list(test_registry.walk_rule_breaks(walks)) == []
+
+
+def test_the_walk_rule_refuses_a_second_full_walk_of_one_workflow() -> None:
+    walks = {"full-explore": a_walk("explore", "full", "walk"),
+             "full-explore-again": a_walk("explore", "full", "walk"),
+             "full-prepare": a_walk("prepare", "full", "walk")}
+    breaks = list(test_registry.walk_rule_breaks(walks))
+    assert len(breaks) == 1, breaks
+    assert "explore" in breaks[0]
+    assert "full-explore" in breaks[0] and "full-explore-again" in breaks[0]
+    assert "prepare" not in breaks[0]
+
+
+def test_the_walk_rule_refuses_a_second_small_walk_of_one_workflow() -> None:
+    walks = {"small-effects": a_walk("effects", "small", "walk"),
+             "small-effects-again": a_walk("effects", "small", "walk")}
+    breaks = list(test_registry.walk_rule_breaks(walks))
+    assert len(breaks) == 1, breaks
+    assert "small-effects-again" in breaks[0]
+
+
+def test_a_variant_or_planted_walk_with_its_reason_keeps_the_rule() -> None:
+    # A variant or planted walk is not the Workflow's own walk: it doesn't count against the one
+    # small walk, so long as it states why it is walked.
+    walks = {"small-explore": a_walk("explore", "small", "walk"),
+             "a-variant": a_walk("explore", "small", "variant", "For the narrowed Report."),
+             "a-planted": a_walk("explore", "small", "planted", "For the known blankets.")}
+    assert list(test_registry.walk_rule_breaks(walks)) == []
+
+
+@pytest.mark.parametrize("kind", ["variant", "planted"])
+@pytest.mark.parametrize("reason", ["", "   "])
+def test_the_walk_rule_refuses_a_variant_or_planted_walk_without_a_reason(
+        kind: str, reason: str) -> None:
+    walks = {"small-explore": a_walk("explore", "small", "walk"),
+             "reasonless": a_walk("explore", "small", kind, reason)}
+    breaks = list(test_registry.walk_rule_breaks(walks))
+    assert len(breaks) == 1, breaks
+    assert "reasonless" in breaks[0]
+    # A new row of either kind is the user's to approve, and the refusal says so.
+    assert re.search(r"\buser\b", breaks[0], re.IGNORECASE), breaks[0]
+    assert "reason" in breaks[0]
+
+
+def test_the_registry_s_docstring_states_the_growth_rule() -> None:
+    # The one place a builder adding a walk reads (the testing map's Notes).
+    doc = " ".join((test_registry.__doc__ or "").split())
+    assert re.search(r"once per Workflow", doc), doc
+    assert re.search(r"new walk needs a new Workflow", doc), doc
+    assert re.search(r"small shared fixture", doc), doc
+    assert re.search(r"user'?s? (OK|to approve|approv)", doc, re.IGNORECASE), doc
 
 
 def test_the_workflows_are_the_seven_each_with_one_full_walk() -> None:

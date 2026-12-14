@@ -8,6 +8,12 @@ tested:
   builds it, for a variant or planted Study why it is walked at all, and the other files its
   build follows: the full walks follow the README's tutorial. `copied_build` refuses a name
   not here.
+- The walk rule (`walk_rule_breaks`), the growth rule a builder adding a walk follows: a walk
+  exists once per Workflow, never per feature, so each Workflow has at most one small and one
+  full walk of its own. A new model, statistic or chart is tested against a small shared fixture
+  running the same code paths, and a new walk needs a new Workflow. A `variant` or `planted`
+  walk states its reason, and a new one is the user's to approve: ask for the user's OK before
+  adding one.
 - `sources_of`: a walk's sources, the test modules its builder imports, directly or through
   others, and the files it follows, which a build's fingerprint reads, so no list of them is
   kept by hand. Imports are read with the Toolbox registry's parser.
@@ -107,6 +113,27 @@ WALKS: dict[str, Walk] = {
         "The small example's explore run and a second run comparing with it, for the paired "
         "difference between two runs."),
 }
+
+
+def walk_rule_breaks(walks: dict[str, Walk]) -> tuple[str, ...]:
+    """Each way `walks` breaks the walk rule, as a sentence a person reads: a Workflow with a
+    second own walk of one size, and a variant or planted walk with no reason. The reason breaks
+    come first, in `walks` order, then the second-walk breaks."""
+    breaks = []
+    own: dict[tuple[str, str], list[str]] = {}
+    for name, walk in walks.items():
+        if walk.kind == "walk":
+            own.setdefault((walk.workflow, walk.size), []).append(name)
+        elif not walk.reason.strip():
+            breaks.append(f"The {walk.kind} walk {name!r} states no reason: give it one, and "
+                          f"since a new {walk.kind} walk is the user's to approve, ask the "
+                          "user before adding it.")
+    for (workflow, size), names in own.items():
+        if len(names) > 1:
+            breaks.append(f"The {workflow} Workflow has {len(names)} {size} walks of its own "
+                          f"({', '.join(map(repr, names))}): a walk exists once per Workflow, "
+                          "so test a new feature against a small shared fixture instead.")
+    return tuple(breaks)
 
 
 def unregistered_message(name: str) -> str:
