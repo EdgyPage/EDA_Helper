@@ -68,13 +68,15 @@ A ticket starts when everything it is blocked by is resolved; a stage is the ear
 - **Stage 4**: 03 CI: the nightly workflow, the walk cache and the shard guard; 07 variants and
   resume runs on the small example; 15 CI run history, kept and drawn.
 - **Stage 5**: 04 the export reads a CI record; 06 the README builds the full walks.
-- **Stage 6**: 14 end to end split by Workflow.
-- **Stage 7**: 08 the walk rule enforced; 11 AGENTS.md, the build workflow and the first step.
-- **Stage 8**: 12 the testing release check.
+- **Stage 6**: 16 nightly from main, the full walks off the push.
+- **Stage 7**: 14 end to end split by Workflow.
+- **Stage 8**: 08 the walk rule enforced; 11 AGENTS.md, the build workflow and the first step.
+- **Stage 9**: 12 the testing release check.
 
 13 and 14 were added on 2026-12-13, while stage 2 ran (the user: "Add the tickets"), after the
 planned shards showed every full walk's readers sharing one shard; 15 the same day, so CI runs
-can be "visualized and studied".
+can be "visualized and studied"; 16 on 2026-12-14 ("take CI pressure off of our pushes"),
+putting the full-size walks on a nightly run main's schedule starts.
 
 ## Dependency graph
 
@@ -88,13 +90,14 @@ can be "visualized and studied".
 - 07 ← 05
 - 04 ← 03
 - 06 ← 07
-- 14 ← 06, 13
+- 16 ← 06
+- 14 ← 06, 13, 16
 - 15 ← 13
 - 08 ← 06, 07, 09, 14
-- 11 ← 02, 03, 04, 10, 14, 15
+- 11 ← 02, 03, 04, 10, 14, 15, 16
 - 12 ← every other ticket
 
-The critical path: 01 → 02 → 05 → 07 → 06 → 14 → 08 → 12, eight stages.
+The critical path: 01 → 02 → 05 → 07 → 06 → 16 → 14 → 08 → 12, nine stages.
 
 ## Tickets
 
@@ -113,6 +116,7 @@ The critical path: 01 → 02 → 05 → 07 → 06 → 14 → 08 → 12, eight st
 - [13 Per-model tests across shards](issues/13-per-model-tests-across-shards.md)
 - [14 End to end split by Workflow](issues/14-end-to-end-split-by-workflow.md)
 - [15 CI run history, kept and drawn](issues/15-ci-run-history.md)
+- [16 Nightly from main, the full walks off the push](issues/16-nightly-from-main-full-walks-off-the-push.md)
 
 ## Decisions so far
 
