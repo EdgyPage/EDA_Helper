@@ -51,7 +51,8 @@ changed only when it is blocked by it, directly or through a chain.
 - `tests/file_seconds.json`: 02 only; after it, an unmeasured file counts as the median and 03
   refreshes the seconds from CI's logs (`run_tests.py measure`).
 - `tests/toolbox/explore_walks.py` and `tests/toolbox/test_end_to_end.py`: 01, then 05, 07, 06,
-  in that order.
+  in that order; 14 splits `test_end_to_end.py` last.
+- `tests/conftest.py`: 02, 13, 03, 14, 11, in that order.
 - `.github/workflows/`: 03 only.
 - `AGENTS.md` and `.claude/workflows/phased-build.js`: 11 only.
 
@@ -62,12 +63,16 @@ A ticket starts when everything it is blocked by is resolved; a stage is the ear
 - **Stage 1**: 01 the test registry; 10 one hook dispatcher.
 - **Stage 2**: 02 `tools/run_tests.py`; 09 copied checks as one test each.
 - **Stage 3**: 05 one full walk per Workflow (after 02, so the old shard test never sees a measured
-  file go).
+  file go); 13 per-model tests across shards.
 - **Stage 4**: 03 CI: the nightly workflow, the walk cache and the shard guard; 07 variants and
   resume runs on the small example.
 - **Stage 5**: 04 the export reads a CI record; 06 the README builds the full walks.
-- **Stage 6**: 08 the walk rule enforced; 11 AGENTS.md, the build workflow and the first step.
-- **Stage 7**: 12 the testing release check.
+- **Stage 6**: 14 end to end split by Workflow.
+- **Stage 7**: 08 the walk rule enforced; 11 AGENTS.md, the build workflow and the first step.
+- **Stage 8**: 12 the testing release check.
+
+13 and 14 were added on 2026-12-13, while stage 2 ran (the user: "Add the tickets"), after the
+planned shards showed every full walk's readers sharing one shard.
 
 ## Dependency graph
 
@@ -76,15 +81,17 @@ A ticket starts when everything it is blocked by is resolved; a stage is the ear
 - 02 ← 01
 - 09 ← 01, 10
 - 05 ← 02
-- 03 ← 02, 05
+- 13 ← 02, 09
+- 03 ← 02, 05, 13
 - 07 ← 05
 - 04 ← 03
 - 06 ← 07
-- 08 ← 06, 07, 09
-- 11 ← 02, 03, 04, 10
+- 14 ← 06, 13
+- 08 ← 06, 07, 09, 14
+- 11 ← 02, 03, 04, 10, 14
 - 12 ← every other ticket
 
-The critical path: 01 → 02 → 05 → 07 → 06 → 08 → 12, seven stages.
+The critical path: 01 → 02 → 05 → 07 → 06 → 14 → 08 → 12, eight stages.
 
 ## Tickets
 
@@ -100,6 +107,8 @@ The critical path: 01 → 02 → 05 → 07 → 06 → 08 → 12, seven stages.
 - [10 One hook dispatcher](issues/10-one-hook-dispatcher.md)
 - [11 AGENTS.md, the build workflow and a session's first step](issues/11-agents-md-the-build-workflow-and-the-first-step.md)
 - [12 The testing release check](issues/12-the-testing-release-check.md)
+- [13 Per-model tests across shards](issues/13-per-model-tests-across-shards.md)
+- [14 End to end split by Workflow](issues/14-end-to-end-split-by-workflow.md)
 
 ## Decisions so far
 
