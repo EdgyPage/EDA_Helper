@@ -10,7 +10,9 @@ from the Report of the describe steps' Clean dataset with a free-text column.
 
 The Statistics guide's page is built afresh from `docs/guide/` for the file, as the export
 builds it before it ships: the committed `guide.html` waits on its rebuild for the process
-capability and top terms entries.
+capability and top terms entries. The example's Report is written with it in place, so it is
+the same Report wherever it is written: `test_report_prepare.py` holds it, with each
+Workflow's example Report, to the honesty and chart-contract checks.
 
 What the Report must do: show each part the steps find, in order (distributions, missingness,
 the strongest pairs with their intervals, collinear clusters, groups of rows alike, weekly
@@ -38,7 +40,6 @@ import pytest
 
 import build_guide
 import report_checks
-from test_chart_contract import report_contract_problems_in
 import eda_helper as eh
 from eda_helper import charts_quality, report, report_describe, run_file, workflows
 from eda_helper.artifacts import artifact_id_of, packet_path_of
@@ -117,15 +118,22 @@ def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
         yield
 
 
-@pytest.fixture(scope="module", autouse=True)
-def guide_built_afresh(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
-    """The Statistics guide's page built from `docs/guide/`, read by every Report of the
-    file."""
-    guide_page = tmp_path_factory.mktemp("guide") / "guide.html"
+@contextmanager
+def guide_built_afresh_in(folder: Path) -> Iterator[None]:
+    """The Statistics guide's page built from `docs/guide/` into `folder`, read by every Report
+    written while the block runs."""
+    guide_page = folder / "guide.html"
     guide_page.write_text(build_guide.guide_page(build_guide.ROOT), encoding="utf-8")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(GUIDE_MODULE, "PAGE", guide_page)
         patch.setattr(report, "PAGE", guide_page)
+        yield
+
+
+@pytest.fixture(scope="module", autouse=True)
+def guide_built_afresh(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """The Statistics guide's page built afresh, read by every Report of the file."""
+    with guide_built_afresh_in(tmp_path_factory.mktemp("guide")):
         yield
 
 
@@ -146,7 +154,8 @@ def example(tmp_path_factory: pytest.TempPathFactory) -> Written:
 
     edit_run_file(run_folder, name_the_data)
     kept: list[StepInputs] = []
-    with inputs_kept(kept), fewer_resamples():
+    with guide_built_afresh_in(tmp_path_factory.mktemp("example-guide")), inputs_kept(kept), \
+            fewer_resamples():
         printed = printed_by(started[0].go)
     assert "The run is done" in printed, printed
     report_file = run_folder / "report.html"
@@ -262,15 +271,6 @@ def names_pair(question: dict[str, object], first: str, second: str) -> bool:
 
 
 # --- The whole page -------------------------------------------------------------------------
-
-
-def test_the_example_report_passes_every_honesty_check(example: Written) -> None:
-    assert report_checks.problems_in_report(example.report_file, is_effects=False) == []
-
-
-def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Written) -> None:
-    assert example.text.count('<figure class="figure">') > 0
-    assert report_contract_problems_in(example.text) == []
 
 
 def test_example_shows_the_adjusted_graph_or_explains_why_it_could_not_fit(

@@ -19,6 +19,7 @@
   "tests/repo/test_guide_and_glossary_wording.py": 0.9,
   "tests/repo/test_local_paths.py": 5.8,
   "tests/repo/test_local_paths_hook.py": 0.0,
+  "tests/repo/test_no_copied_tests.py": 2.2,
   "tests/repo/test_no_planning_references.py": 0.6,
   "tests/repo/test_offline_hook.py": 0.1,
   "tests/repo/test_offline_policy.py": 11.8,

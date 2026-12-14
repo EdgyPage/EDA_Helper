@@ -6,7 +6,8 @@ The checks every Copilot file keeps (its header's version, at most 9,000 charact
 instruction rules' shape, ids given once, no banned wording, dev and held-out tasks) run over
 the whole folder in `test_copilot_files.py`; every task's good answer passes in
 `test_copilot_eval.py`; what 0.2 and 0.3 gave 00 stays pinned in `test_copilot_files.py` and
-`test_copilot_file_00.py`, which also holds that 00 names no planning record. The simulated
+`test_copilot_file_00.py`, which also holds this file's `TOPICS` to the Index;
+`test_copilot_files.py` holds that no file names a planning record. The simulated
 rounds run once, in ticket 35. This file pins what 0.4 adds to file 00:
 
 - The files lists 12 and 13 by their full names, and the Terms name the two new Workflows.
@@ -117,12 +118,6 @@ def test_start_here_s_index_gives_each_new_file_a_line(number: str) -> None:
     loading = [words.lower() for _, words, loads in index_rows() if loads == number]
     assert loading, number
     assert any(NEW_WORKFLOWS[number] in words for words in loading), (number, loading)
-
-
-@pytest.mark.parametrize("topic", TOPICS)
-def test_start_here_s_index_sends_each_0_4_topic_to_the_file_teaching_it(topic: str) -> None:
-    loading = [words.lower() for _, words, number in index_rows() if number == TOPICS[topic]]
-    assert any(topic in words for words in loading), (topic, TOPICS[topic])
 
 
 @pytest.mark.parametrize("number", NEW_WORKFLOWS)

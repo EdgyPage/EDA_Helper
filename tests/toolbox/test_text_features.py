@@ -28,13 +28,10 @@ import pandas as pd
 import pytest
 from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
 
-import build_guide
 import scaling
 from eda_helper import text_features
 
-ROOT = Path(__file__).resolve().parents[2]
 SEED = 11
-GUIDE_ENTRIES = ("bag-of-words", "top-terms")
 ROWS = 6_000
 UNITS = 300
 BASE_WORDS_PER_ROW = 6
@@ -351,15 +348,6 @@ def test_no_raw_text_value_is_returned(ranked: pd.DataFrame, table: pd.DataFrame
     bag = bag_of(table, terms=200, pairs=True)
     shown = shown_strings(ranked, fit.loadings, pd.DataFrame(columns=list(bag.terms)))
     assert not shown & set(table["comment"])
-
-
-# --- The guide entries ---------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("name", GUIDE_ENTRIES)
-def test_each_method_has_a_guide_entry(name: str) -> None:
-    text = (ROOT / "docs" / "guide" / f"{name}.md").read_text(encoding="utf-8")
-    assert build_guide.entry_of(name, text).name == name
 
 
 # --- Scaling -------------------------------------------------------------------------------

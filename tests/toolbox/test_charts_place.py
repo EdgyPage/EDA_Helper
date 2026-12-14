@@ -2,8 +2,10 @@
 scaled by the cosine of the mean latitude so both axes share one scale, coloured by row count
 or by the Target's mean, with no basemap and no hexagon under
 `locations.HEXAGON_FLOOR_ROWS` rows drawn; and the binned Target against distance to the
-nearest site. Each is held to the chart contract (`contract_problems_of`), and each chart
-function of `charts_place` is drawn here (`chart_functions_not_drawn`)."""
+nearest site. Each chart function of `charts_place` is drawn here
+(`chart_functions_not_drawn`), and `GRAPHS` draws each graph for the chart contract
+(`contract_problems_of`), its palette and its "y by x" title, held for every chart module
+in `test_charts_experiment.py`."""
 
 from __future__ import annotations
 
@@ -14,9 +16,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import charts_place, locations, page, report
+from eda_helper import charts_place, locations
 from eda_helper.charts_distributions import Chart, DrawnFor
-from test_chart_contract import chart_functions_not_drawn, contract_problems_of, links
+from test_chart_contract import chart_functions_not_drawn
 
 DRAWN_FOR = DrawnFor(run="run-explore-stores-1", datasets=["clean-stores-1"],
                      made_by="locations", units={"spend": "dollars"}, level=0.95)
@@ -69,12 +71,6 @@ def corners_of(hexagon: ElementTree.Element) -> np.ndarray:
     return np.array([float(number) for number in numbers]).reshape(-1, 2)
 
 
-def keeps_the_palette(chart: Chart) -> bool:
-    figure = report.add_figure(chart, links())
-    document = page.page("Place graphs", figure, "".join(chart.css), [])
-    return page.problems_in_page(document) == []
-
-
 # --- Every chart of the module, for the contract ----------------------------------------------
 
 
@@ -103,21 +99,6 @@ GRAPHS: dict[str, Callable[[], Chart]] = {
     "hexbin of too few rows": _hexbin_of_too_few_rows,
     "Target by distance": _target_by_distance,
 }
-
-
-@pytest.mark.parametrize("name", GRAPHS)
-def test_each_place_graph_keeps_the_chart_contract(name: str) -> None:
-    assert contract_problems_of(GRAPHS[name]()) == []
-
-
-@pytest.mark.parametrize("name", GRAPHS)
-def test_each_place_graph_keeps_the_palette_and_shows_as_a_figure(name: str) -> None:
-    assert keeps_the_palette(GRAPHS[name]())
-
-
-@pytest.mark.parametrize("name", GRAPHS)
-def test_each_place_graph_s_title_is_y_by_x(name: str) -> None:
-    assert " by " in GRAPHS[name]().artifact.title
 
 
 def test_every_chart_function_of_the_module_is_drawn_for_the_contract() -> None:

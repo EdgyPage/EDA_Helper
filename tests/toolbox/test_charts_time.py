@@ -1,8 +1,9 @@
 """The graphs of time, on synthetic data: Kaplan-Meier curves by group, each with its band,
 the horizons marked and the censoring stated; and a forecast, its history, its forecast and
 its 80% and 95% bands, with how many held-out weeks fell inside them on Confirmation. Each is
-held to the chart contract (`contract_problems_of`), and each chart function of
-`charts_time` is drawn here (`chart_functions_not_drawn`)."""
+drawn by `GRAPHS` for the chart contract (`contract_problems_of`), its palette and its
+"y by x" title, held for every chart module in `test_charts_experiment.py`, and each chart
+function of `charts_time` is drawn here (`chart_functions_not_drawn`)."""
 
 from __future__ import annotations
 
@@ -11,13 +12,12 @@ from xml.etree import ElementTree
 
 import numpy as np
 import pandas as pd
-import pytest
 
-from eda_helper import charts_time, page, report, survival
+from eda_helper import charts_time, survival
 from eda_helper.charts_distributions import Chart, DrawnFor
 from eda_helper.forecasting import Forecast
 from eda_helper.text import number_text
-from test_chart_contract import chart_functions_not_drawn, contract_problems_of, links
+from test_chart_contract import chart_functions_not_drawn
 from test_survival import durations_of_table, grouped_table
 
 DRAWN_FOR = DrawnFor(run="run-explore-customers-1", datasets=["clean-customers-1"],
@@ -87,12 +87,6 @@ def words_of(chart: Chart) -> str:
     return f"{chart.artifact.caption} {chart.method}"
 
 
-def keeps_the_palette(chart: Chart) -> bool:
-    figure = report.add_figure(chart, links())
-    document = page.page("Time graphs", figure, "".join(chart.css), [])
-    return page.problems_in_page(document) == []
-
-
 # --- Every chart of the module, for the contract ----------------------------------------------
 
 
@@ -118,21 +112,6 @@ GRAPHS: dict[str, Callable[[], Chart]] = {
     "Kaplan-Meier of eight groups": _kaplan_meier_of_eight_groups,
     "forecast": _forecast,
 }
-
-
-@pytest.mark.parametrize("name", GRAPHS)
-def test_each_time_graph_keeps_the_chart_contract(name: str) -> None:
-    assert contract_problems_of(GRAPHS[name]()) == []
-
-
-@pytest.mark.parametrize("name", GRAPHS)
-def test_each_time_graph_keeps_the_palette_and_shows_as_a_figure(name: str) -> None:
-    assert keeps_the_palette(GRAPHS[name]())
-
-
-@pytest.mark.parametrize("name", GRAPHS)
-def test_each_time_graph_s_title_is_y_by_x(name: str) -> None:
-    assert " by " in GRAPHS[name]().artifact.title
 
 
 def test_every_chart_function_of_the_module_is_drawn_for_the_contract() -> None:

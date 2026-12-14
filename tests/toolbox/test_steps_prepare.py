@@ -6,6 +6,10 @@ Most tests read one prepare run of the example Study (`eh.example_study`), made 
 file; a test that changes a Decision works on a copy of it. The rest make small synthetic Raw
 data of their own. prepare's Report is ticket 44's, so each run here writes a stub Report in
 its place.
+
+Each Workflow's finished run is held here to its steps' stated cost, one test over the steps
+modules `tools/test_registry.py` lists: here, beside prepare's run, the costliest of them, so
+only the others' are run again on this file's worker.
 """
 
 from __future__ import annotations
@@ -55,7 +59,9 @@ from eda_helper.run import Run
 from eda_helper.text import number_text
 from eda_helper.workflows import Step, Workflow
 
+import test_registry
 from test_run_summary import recorded_lines, stated_work_not_counted
+from test_steps_effects import finished as effects_finished  # noqa: F401 (a fixture)
 
 STUB_REPORT = "<!DOCTYPE html><title>prepare's stub Report</title>"
 # The example's Raw data columns, as orders.zip holds them.
@@ -802,8 +808,32 @@ def test_an_export_deletes_the_typed_columns_it_supersedes(tmp_path: Path) -> No
 # --- Each step's stated work ------------------------------------------------------------------
 
 
-def test_each_prepare_step_leaves_no_size_of_its_stated_cost_not_known(
-        finished: Finished) -> None:
+# Each Workflow's finished run, by its steps module in test_registry.WORKFLOW_STEPS, as the
+# fixture that runs it. A Workflow's steps join the test below by being registered there and
+# their run named here; the other Workflows' steps are held to their stated cost in their own
+# files. effects' Units, cross-product table's columns, graphs' Nodes and independences, and
+# effects models fit are each the step's own counts.
+FINISHED_RUNS = {"steps_prepare": "finished", "steps_effects": "effects_finished"}
+# The other Workflows' steps: explore's, periods' and describe's are held to their stated cost
+# in their own test_steps_<workflow>.py; experiment's and forecast's are held to it nowhere yet.
+STEPS_NOT_HELD_HERE = ("steps_explore", "steps_periods", "steps_describe", "steps_experiment",
+                       "steps_forecast")
+
+
+def runs_in(modules: tuple[str, ...]) -> list[str]:
+    """Those of the steps modules `modules` whose finished run is named here."""
+    return [module for module in modules if module in FINISHED_RUNS]
+
+
+def test_each_registered_workflow_s_steps_are_named_here_or_as_not_held_here() -> None:
+    held = {*FINISHED_RUNS, *STEPS_NOT_HELD_HERE}
+    assert sorted(set(test_registry.WORKFLOW_STEPS) - held) == []
+
+
+@pytest.mark.parametrize("module", runs_in(test_registry.WORKFLOW_STEPS))
+def test_each_workflow_s_step_leaves_no_size_of_its_stated_cost_not_known(
+        module: str, request: pytest.FixtureRequest) -> None:
+    finished = request.getfixturevalue(FINISHED_RUNS[module])
     assert stated_work_not_counted(finished.run_folder) == []
 
 

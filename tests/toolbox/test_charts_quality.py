@@ -1,8 +1,9 @@
 """The graphs of quality, on synthetic data: capability, the histogram of a measure with its
 spec limits, its target and its fitted shape; and the Pareto chart, a category's levels by
 rows or by a weight's sum, largest first, at most `PARETO_BARS` bars with "Other" always last,
-and a cumulative-share line. Each is held to the chart contract (`contract_problems_of`), and
-each chart function of `charts_quality` is drawn here (`chart_functions_not_drawn`)."""
+and a cumulative-share line. Each chart function of `charts_quality` is drawn here
+(`chart_functions_not_drawn`), and `GRAPHS` draws each graph for the chart contract and its
+palette, held for every chart module in `test_charts_experiment.py`."""
 
 from __future__ import annotations
 
@@ -12,10 +13,10 @@ from xml.etree import ElementTree
 import numpy as np
 import pytest
 
-from eda_helper import charts_quality, page, report
+from eda_helper import charts_quality
 from eda_helper.capability import Capability, capability_of
 from eda_helper.charts_distributions import Chart, DrawnFor
-from test_chart_contract import chart_functions_not_drawn, contract_problems_of, links
+from test_chart_contract import chart_functions_not_drawn, contract_problems_of
 
 DRAWN_FOR = DrawnFor(run="run-describe-orders-1", datasets=["clean-orders-1"],
                      made_by="capability", units={"minutes": "minutes"}, level=0.95)
@@ -74,12 +75,6 @@ def bar_lengths(chart: Chart) -> np.ndarray:
     return heights if np.ptp(heights) > np.ptp(widths) else widths
 
 
-def keeps_the_palette(chart: Chart) -> bool:
-    figure = report.add_figure(chart, links())
-    document = page.page("Quality graphs", figure, "".join(chart.css), [])
-    return page.problems_in_page(document) == []
-
-
 # --- Every chart of the module, for the contract ----------------------------------------------
 
 
@@ -111,16 +106,6 @@ GRAPHS: dict[str, Callable[[], Chart]] = {
     "Pareto by rows": _pareto_by_rows,
     "Pareto by a weight's sum": _pareto_by_weight,
 }
-
-
-@pytest.mark.parametrize("name", GRAPHS)
-def test_each_quality_graph_keeps_the_chart_contract(name: str) -> None:
-    assert contract_problems_of(GRAPHS[name]()) == []
-
-
-@pytest.mark.parametrize("name", GRAPHS)
-def test_each_quality_graph_keeps_the_palette_and_shows_as_a_figure(name: str) -> None:
-    assert keeps_the_palette(GRAPHS[name]())
 
 
 def test_every_chart_function_of_the_module_is_drawn_for_the_contract() -> None:

@@ -25,12 +25,12 @@ from statsmodels.stats.anova import anova_lm
 
 import build_guide
 import scaling
+import test_registry
 from eda_helper import designs
 from eda_helper.refusals import Refused
 
 ROOT = Path(__file__).resolve().parents[2]
 SEED = 15
-GUIDE_ENTRIES = ("factorial-designs", "aliasing", "sample-ratio-mismatch", "lenth-pse")
 SRM_TEXT = ("the groups' sizes differ from the plan more than chance allows: check how rows "
             "were assigned before reading any effect")
 # The four factors of the 2^(4-1) design and each one's low and high setting.
@@ -408,10 +408,13 @@ def test_balance_reads_more_than_two_groups() -> None:
     assert not any("before_0" in warning for warning in balance.warnings)
 
 
-# --- The guide entries ---------------------------------------------------------------------
+# --- Every method's guide entry ---------------------------------------------------------------
+
+# Every method with a Statistics guide entry, a design's, a survival model's, a text feature's
+# or a forecast's, is held here, one test over the entries `tools/test_registry.py` lists.
 
 
-@pytest.mark.parametrize("name", GUIDE_ENTRIES)
+@pytest.mark.parametrize("name", test_registry.GUIDE_ENTRIES)
 def test_each_method_has_a_guide_entry(name: str) -> None:
     text = (ROOT / "docs" / "guide" / f"{name}.md").read_text(encoding="utf-8")
     assert build_guide.entry_of(name, text).name == name

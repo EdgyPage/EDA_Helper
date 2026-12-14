@@ -14,7 +14,6 @@ are also held to statsmodels' reference computations, and Harrell's C to a pair-
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -22,11 +21,9 @@ import pytest
 from scipy import stats
 from statsmodels.duration.survfunc import SurvfuncRight, survdiff
 
-import build_guide
 import scaling
 from eda_helper import survival
 
-ROOT = Path(__file__).resolve().parents[2]
 LEVEL = 0.95
 SEED = 7
 # Each group's hazard per day: north's median is 200 log 2 days, south's half that.
@@ -34,7 +31,6 @@ HAZARDS = {"north": 1 / 200, "south": 1 / 100}
 # The censoring hazard per day, and the last day of follow-up for every Unit.
 CENSORING_HAZARD = 1 / 800
 LAST_DAY = 700
-GUIDE_ENTRIES = ("kaplan-meier", "log-rank", "cox", "rmst", "concordance")
 
 
 def lifetimes(hazards: np.ndarray, rng: np.random.Generator, *,
@@ -415,15 +411,6 @@ def test_the_share_at_a_horizon_is_stated_for_two_groups_with_intervals() -> Non
         noun="customers", event="churned")
     assert sentence == ("At 90 days, 72% of north's customers (70 to 74) hadn't churned, "
                         "against 65% (63 to 67) at south.")
-
-
-# --- The guide entries ---------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("name", GUIDE_ENTRIES)
-def test_each_method_has_a_guide_entry(name: str) -> None:
-    text = (ROOT / "docs" / "guide" / f"{name}.md").read_text(encoding="utf-8")
-    assert build_guide.entry_of(name, text).name == name
 
 
 # --- Scaling -------------------------------------------------------------------------------

@@ -15,8 +15,7 @@ adds to the three files:
 - 05 teaches reading the detectable difference, groups called "alike", capability, the best
   level and its four readings, and Kaplan-Meier curves with their censored rows.
 - 08 teaches `cox` and scoring it by Harrell's C.
-- None names a planning record, and each task set asks for what the file now teaches, in dev
-  and in held-out.
+- Each task set asks for what the file now teaches, in dev and in held-out.
 """
 
 from __future__ import annotations
@@ -38,9 +37,6 @@ CHOOSING_MODELS = ROOT / "copilot" / "08-choosing-models.md"
 # The file 05 split its model and data parts into (0.4 build ticket 39).
 MODEL_AND_DATA_PARTS = ROOT / "copilot" / "18-a-report-s-model-and-data-parts.md"
 BLOCK = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
-# What a shipped file never names: a planning record, its tickets, gaps or questions.
-PLANNING_RECORD = re.compile(r"\.scratch|\bticket\b|\bG\d+\b|\bD\d\d\b|\bQ\d+\b|"
-                             r"\bv0\d?b-\d+|build map", re.IGNORECASE)
 # A Target's optional keys 0.4 adds.
 TARGET_OPTIONS = ("better", "smallest_difference", "spread_by")
 # The text settings and the location settings of `columns.features`.
@@ -216,14 +212,6 @@ def test_choosing_models_names_cox_and_harrell_s_c() -> None:
     assert "Harrell's C" in text
     assert "Kaplan-Meier" in text
     assert names_time_to_event(text)
-
-
-# The three files.
-
-@pytest.mark.parametrize("path", (WRITING_A_RUN_FILE, READING_A_REPORT, CHOOSING_MODELS),
-                         ids=lambda p: p.stem)
-def test_the_file_names_no_planning_record(path: Path) -> None:
-    assert PLANNING_RECORD.findall(text_of(path)) == []
 
 
 # Their tasks.

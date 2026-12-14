@@ -15,7 +15,9 @@ This file pins what 0.3 adds to file 00:
 - Every id it gave keeps its meaning: each Index line loads the file it loaded, and each rule
   still names the files it named.
 - Its task set gains 2 to 4 routing tasks to the files 0.3 changed, held-out ones among them.
-- Neither 00 nor the files given only a pointer name a planning record.
+- Each release's Index sends each thing it teaches to the file that teaches it: one test over
+  the releases `tools/test_registry.py` lists, 0.4's topics read from
+  `test_copilot_file_00_for_0_4.py`.
 
 00's Rules, all but R8 and R9, moved to file 24, which a person loads beside 00, so its rules
 are read from the two together.
@@ -29,21 +31,16 @@ from pathlib import Path
 import pytest
 
 import copilot_eval
+import test_registry
+from test_copilot_file_00_for_0_4 import TOPICS as TOPICS_IN_0_4
 
 ROOT = Path(__file__).resolve().parents[2]
 COPILOT = ROOT / "copilot"
 START_HERE = COPILOT / "00-start-here.md"
 # The Rules 00 split into, R1 to R7 and R10 on, loaded beside 00; R8 and R9 stay in 00.
 ROUTING_RULES = COPILOT / "24-when-two-index-lines-fit.md"
-# The files 0.3 leaves alone but for a one-line pointer to a file it changed.
-POINTER_ONLY = ("01-studies-and-runs.md", "03-a-cleaning-script.md",
-                "04-answering-proposals.md", "07-fixing-a-refusal.md", "09-graphs-and-notes.md")
 # The files 0.3 changed, which its new routing tasks send a person to.
 CHANGED_IN_0_3 = ("02", "05", "06", "08", "10", "11")
-# What a shipped file never names: a planning record, its tickets, gaps or questions.
-# Ids match by case, so a Study named "q3-review" is no question id.
-PLANNING_RECORD = re.compile(r"\.scratch|(?i:\bticket\b|build map)|\bG\d+\b|\bD\d\d\b|"
-                             r"\bQ\d+\b|\bv0\d?b-\d+")
 # The words 0.3 added to the glossary (CONTEXT.md), which 00's Terms define.
 WORDS_ADDED_IN_0_3 = ("Guided search", "Stage", "Stand-in model", "Plain fit", "Variant",
                       "Leaderboard", "Search plan", "Budget", "Markov blanket",
@@ -128,10 +125,24 @@ def test_start_here_s_terms_define_each_0_3_word(word: str) -> None:
     assert f"**{word.lower()}**" in terms, word
 
 
-@pytest.mark.parametrize("topic", TOPICS)
-def test_start_here_s_index_sends_each_0_3_topic_to_the_file_teaching_it(topic: str) -> None:
-    loading = [words.lower() for _, words, number in index_rows() if number == TOPICS[topic]]
-    assert any(topic in words for words in loading), (topic, TOPICS[topic])
+# What each release teaches, by its name in test_registry.COPILOT_INDEXES. A release joins the
+# test below by being registered there and its topics named here; a release registered with
+# no topics here fails the test's collection.
+TOPICS_OF = {"0.3": TOPICS, "0.4": TOPICS_IN_0_4}
+
+
+def topics_in(releases: dict[str, tuple[str, ...]]) -> list[object]:
+    """Each topic of each of `releases`, as a case of its release and its words."""
+    return [pytest.param(release, topic, id=f"{release}: {topic}")
+            for release in releases for topic in TOPICS_OF[release]]
+
+
+@pytest.mark.parametrize(("release", "topic"), topics_in(test_registry.COPILOT_INDEXES))
+def test_start_here_s_index_sends_each_release_s_topic_to_the_file_teaching_it(
+        release: str, topic: str) -> None:
+    number = TOPICS_OF[release][topic]
+    loading = [words.lower() for _, words, loads in index_rows() if loads == number]
+    assert any(topic in words for words in loading), (release, topic, number)
 
 
 @pytest.mark.parametrize("word", TIES)
@@ -167,8 +178,3 @@ def test_start_here_gains_two_to_four_routing_tasks_to_the_files_0_3_changed() -
     routes = {number for task in added for number in task.routes_to}
     assert routes <= set(CHANGED_IN_0_3), routes
     assert len(routes) >= 2, routes
-
-
-@pytest.mark.parametrize("name", ("00-start-here.md", *POINTER_ONLY))
-def test_no_file_names_a_planning_record(name: str) -> None:
-    assert PLANNING_RECORD.findall(text_of(COPILOT / name)) == []
