@@ -69,8 +69,9 @@ class Walk:
 
 EXPLORE_WALKS = "tests/toolbox/explore_walks.py"
 # Every walk, by the name `copied_build` builds it under: first the full walks, each Workflow
-# run on the example Study as test_end_to_end.py runs it, one per Workflow, each on the Study
-# the README's tutorial prepares, prepare's and explore's the tutorial's own runs.
+# run on the example Study as its test_end_to_end_<workflow>.py runs it, one per Workflow,
+# each on the Study the README's tutorial prepares, prepare's and explore's the tutorial's own
+# runs.
 WALKS: dict[str, Walk] = {
     **{f"example-{workflow}": Walk(workflow, "full", "walk", EXPLORE_WALKS,
                                    follows=(README_TEMPLATE,))
@@ -153,8 +154,9 @@ SIZES_AT: dict[str, tuple[str, ...]] = {"near": (), "standard": ("small",),
 LEVELS = tuple(SIZES_AT)
 # What `standard` leaves out besides the full-size walks: these files, and the tests these
 # marks mark.
-LEFT_OUT_OF_STANDARD_FILES = ("tests/toolbox/test_end_to_end.py", "tests/repo/test_readme.py",
-                              "tests/toolbox/test_scaling.py",
+LEFT_OUT_OF_STANDARD_FILES = (*(f"tests/toolbox/test_end_to_end_{workflow}.py"
+                                for workflow in workflows.WORKFLOWS),
+                              "tests/repo/test_readme.py", "tests/toolbox/test_scaling.py",
                               "tests/toolbox/test_memory_budget.py")
 LEFT_OUT_OF_STANDARD_MARKS = ("scaling", "memory")
 

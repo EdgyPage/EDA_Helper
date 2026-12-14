@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 import eda_helper as eh
-import test_end_to_end as end_to_end
+import end_to_end
 import test_memory_budget as wide
 from explore_walks import decide_the_dates, edit_run_file, new_run, printed_by
 from eda_helper import example, intervals, model_cards, run_file, run_summary, workflows

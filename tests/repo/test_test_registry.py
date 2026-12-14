@@ -10,10 +10,12 @@ from __future__ import annotations
 import ast
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
 
+import conftest
 import run_tests
 import test_registry
 import toolbox_registry
@@ -27,8 +29,8 @@ import walked_runs  # noqa: E402  (tests/toolbox, put on the path above)
 TOOLBOX = ROOT / toolbox_registry.FOLDER
 # The folders a test module's own imports are found in: its own, and tests/ on the pythonpath.
 TEST_FOLDERS = (TOOLBOX_TESTS, ROOT / "tests", ROOT / "tests" / "repo")
-# The seven Workflows' full walks, each the run `test_end_to_end.py` makes on the example Study
-# as a person runs it, one per Workflow (05).
+# The seven Workflows' full walks, each the run its `test_end_to_end_<workflow>.py` makes on the
+# example Study as a person runs it, one per Workflow (05).
 WORKFLOWS = ("prepare", "explore", "describe", "periods", "effects", "experiment", "forecast")
 FULL_WALKS = {workflow: f"example-{workflow}" for workflow in WORKFLOWS}
 # Today's walks as they are (06 and 08 reshape them): Workflow, size and kind. 05 put the seven
@@ -51,7 +53,22 @@ TODAY_S_WALKS = {
 # it missing from the hand-kept SOURCES).
 BUILT_IN_EXPLORE_WALKS = (set(TODAY_S_WALKS) - {"compared-small-example"}
                           - set(FULL_WALKS.values()))
-END_TO_END = "tests/toolbox/test_end_to_end.py"
+# The end-to-end tests, one file per Workflow (14), each reading its Workflow's full walk and
+# the prepare walk it builds on, so each full walk's readers shard apart.
+END_TO_END_FILES = {workflow: f"tests/toolbox/test_end_to_end_{workflow}.py"
+                    for workflow in WORKFLOWS}
+# The tests test_end_to_end.py collected with --full before the split: the split moves tests,
+# it doesn't drop or add one.
+END_TO_END_TESTS_BEFORE_THE_SPLIT = 61
+
+
+def end_to_end_file_of(test: str) -> str:
+    """The end-to-end file that defines the test function `test`."""
+    holding = [name for name in END_TO_END_FILES.values()
+               if re.search(rf"^def {test}\(", (ROOT / name).read_text(encoding="utf-8"),
+                            re.MULTILINE)]
+    assert len(holding) == 1, (test, holding)
+    return holding[0]
 
 
 def workflow_names() -> set[str]:
@@ -130,8 +147,55 @@ def test_the_seven_full_walks_are_built_by_one_builder() -> None:
     assert len(builders) == 1, builders
 
 
-def test_end_to_end_reads_the_seven_full_walks() -> None:
-    assert set(FULL_WALKS.values()) <= run_tests.walks_read([END_TO_END])[END_TO_END]
+def test_end_to_end_is_one_file_per_workflow() -> None:
+    assert not (TOOLBOX_TESTS / "test_end_to_end.py").exists()
+    found = {f"tests/toolbox/{path.name}"
+             for path in TOOLBOX_TESTS.glob("test_end_to_end_*.py")}
+    assert found == set(END_TO_END_FILES.values())
+
+
+@pytest.mark.parametrize("workflow", WORKFLOWS)
+def test_each_end_to_end_file_reads_its_workflow_s_full_walk_and_prepare_s(
+        workflow: str) -> None:
+    test_file = END_TO_END_FILES[workflow]
+    read = run_tests.walks_read([test_file])[test_file]
+    assert full_walks_in(read) == {FULL_WALKS[workflow], FULL_WALKS["prepare"]}
+
+
+def test_the_end_to_end_files_together_read_the_seven_full_walks() -> None:
+    files = list(END_TO_END_FILES.values())
+    read = set().union(*run_tests.walks_read(files).values())
+    assert set(FULL_WALKS.values()) <= read
+
+
+def test_the_end_to_end_files_collect_the_tests_the_one_file_did() -> None:
+    files = list(END_TO_END_FILES.values())
+    collected = CollectedItems()
+    exit_code = pytest.main(
+        ["--collect-only", "-q", "--full", "-n", "0", "-p", "no:cacheprovider",
+         "--rootdir", str(ROOT), *(str(ROOT / name) for name in files)],
+        plugins=[collected])
+    counts = Counter(item.nodeid.split("::")[0] for item in collected.items)
+    assert exit_code == pytest.ExitCode.OK, exit_code
+    assert set(counts) == set(files), counts
+    assert sum(counts.values()) == END_TO_END_TESTS_BEFORE_THE_SPLIT
+
+
+class CollectedItems:
+    """A plugin that keeps the tests a pytest run in this same Python collects."""
+
+    def __init__(self) -> None:
+        self.items: list[pytest.Item] = []
+
+    def pytest_collection_finish(self, session: pytest.Session) -> None:
+        self.items = list(session.items)
+
+
+@pytest.mark.parametrize("workflow", WORKFLOWS)
+def test_each_end_to_end_file_is_a_slow_file_left_out_of_standard(workflow: str) -> None:
+    test_file = END_TO_END_FILES[workflow]
+    assert Path(test_file).name in conftest.SLOW_FILES
+    assert test_file in test_registry.LEFT_OUT_OF_STANDARD_FILES
 
 
 @pytest.mark.parametrize("test_file", ["tests/toolbox/test_report_explore_full.py",
@@ -198,7 +262,7 @@ def test_the_full_steps_tests_still_read_the_full_explore_walk() -> None:
         STEPS_FULL, "test_explore_scores_period_levels_as_separate_segments")
 
 
-# test_end_to_end.py's fixtures of the full walks, and its resume and edit runs, which move to
+# The end-to-end files' fixtures of the full walks, and its resume and edit runs, which move to
 # the small example.
 END_TO_END_FULL_FIXTURES = frozenset({"study", "prepared", "staffing_prepared", "explored",
                                       "described", "searched", "estimated", "experimented",
@@ -211,11 +275,9 @@ RESUME_AND_EDIT_TESTS = (
 
 @pytest.mark.parametrize("test", RESUME_AND_EDIT_TESTS)
 def test_end_to_end_s_resume_and_edit_runs_read_the_small_example(test: str) -> None:
-    assert fixtures_reached(END_TO_END, test) & END_TO_END_FULL_FIXTURES == set()
-
-
-def test_end_to_end_reads_the_small_example_for_its_resume_and_edit_runs() -> None:
-    assert "prepared-small-example" in run_tests.walks_read([END_TO_END])[END_TO_END]
+    test_file = end_to_end_file_of(test)
+    assert fixtures_reached(test_file, test) & END_TO_END_FULL_FIXTURES == set()
+    assert "prepared-small-example" in run_tests.walks_read([test_file])[test_file]
 
 
 def test_the_searched_variant_s_file_is_folded_into_the_full_report_tests() -> None:
@@ -321,7 +383,7 @@ def test_near_reads_no_walk_standard_the_small_ones_and_full_every_one() -> None
 
 
 def test_standard_leaves_out_the_end_to_end_readme_scaling_and_memory_tests() -> None:
-    assert {"tests/toolbox/test_end_to_end.py", "tests/repo/test_readme.py",
+    assert {*END_TO_END_FILES.values(), "tests/repo/test_readme.py",
             "tests/toolbox/test_scaling.py", "tests/toolbox/test_memory_budget.py"
             } <= set(test_registry.LEFT_OUT_OF_STANDARD_FILES)
     assert {"scaling", "memory"} <= set(test_registry.LEFT_OUT_OF_STANDARD_MARKS)

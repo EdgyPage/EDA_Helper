@@ -37,6 +37,7 @@ os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 # (an error in a test run) when numpy came first. tests/toolbox/test_threads.py holds both in
 # a fresh Python.
 import eda_helper  # noqa: E402, F401 - imported for what its import does
+from eda_helper import workflows  # noqa: E402
 
 # Every test, and every library a test calls, reaches nothing off this computer.
 offline_trap.install()
@@ -52,7 +53,8 @@ MOST_WORKERS = 12
 # to end. With the tests using SLOW_FIXTURES and those marked `slow` (timed scaling bounds, fits
 # at a million rows), plain `pytest` leaves them out, and `pytest --full` runs everything, as
 # CI and the check after each build stage do (AGENTS.md, "Checks").
-SLOW_FILES = ("test_memory_budget.py", "test_end_to_end.py")
+SLOW_FILES = ("test_memory_budget.py",
+              *(f"test_end_to_end_{workflow}.py" for workflow in workflows.WORKFLOWS))
 # The Workflow memory test runs only where a process's peak memory can be read: Linux, as on
 # CI. Elsewhere (Windows) its peak checks would skip, so even `--full` leaves the whole file out
 # because it cannot measure the whole process there (the user, 2026-12-05).
