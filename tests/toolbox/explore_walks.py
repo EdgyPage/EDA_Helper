@@ -1,19 +1,28 @@
-"""The explore walks the explore tests read, and the helpers that walk them.
+"""The walks the tests read, and the helpers that walk them.
 
 A walk is a run of a Study taken from its first `go` to its Report as a person takes it: `go`,
 then `accept_all` or `decide`, then `go` again. Each walk a module-scoped fixture reads is made
 once for the code that makes it and kept on disk between test sessions (`walked_runs`, keyed on
 the Toolbox and the test modules that make it, which tools/test_registry.py reads), and copied
-into each fixture that reads it: the example Study's prepare walk (`prepared_example`) and
-explore walks (`walked_example`: at its full size and suite, or at a tenth of its orders fitting
-SMALL_SUITE), that run narrowed by suite.only (`narrowed_written`) or at the confidence level
-0.99 (`written_at_99`), and the planted Markov blankets' (`planted_blanket_walked`); and the
-models step run again with more of the example's values missing (`planted_models_of`,
-`report_fills_models`), kept as its Checkpoint keeps it (`kept_result`). test_steps_explore's
-and test_report_explore's files read the same explore walks: the steps' tests the stub Report's
-step results (`explored_example`), the Report's tests the real Report the runner writes from the
-same run's Checkpoints (`written_example`). Every walk's code is here, so a change to it makes
-the walks again.
+into each fixture that reads it.
+
+The full walks are the seven Workflows run on the example Study as test_end_to_end.py runs
+them, one walk each (`example-<workflow>`): prepare's orders (`prepared_example`), then on its
+Clean dataset explore (`explored_study`, the search at the Run file's default), and describe,
+periods, effects (with the staffing prepared and a Causal graph drawn), experiment and
+forecast, each an ORDERS_RUNS run (`walked_study`). Each run is stopped after its last
+Checkpoint, before its first Report, and resumed (`go_after_report_interruption`).
+
+The other walks: the small explore walk (`walked_example`, at a tenth of the orders fitting
+SMALL_SUITE, on `prepared_small_example`); the full explore run narrowed by suite.only
+(`narrowed_written`), a full explore run at the confidence level 0.99 (`written_at_99`) and
+the full run's models step run again with more of the example's values missing
+(`planted_models_of`, `report_fills_models`, kept as its Checkpoint keeps it: `kept_result`),
+each with the search off, as they were walked before the full walk searched; and the planted
+Markov blankets' (`planted_blanket_walked`). The steps' tests read an explore walk's stub
+Report's step results (`explored_example`), the Report's tests the real Report the runner
+writes from the same run's Checkpoints (`written_example`). Every walk's code is here, so a
+change to it makes the walks again.
 
 The suite's bootstraps draw RESAMPLES resamples in every walk rather than 2,000; the steps are
 the real ones.
@@ -35,6 +44,7 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
+import eda_helper.run as runner
 from eda_helper import cache as column_cache
 from eda_helper import (clean_dataset, intervals, report, report_explore, report_explore_models,
                         run_file, steps_explore, steps_explore_confirmation,
@@ -42,8 +52,9 @@ from eda_helper import (clean_dataset, intervals, report, report_explore, report
                         steps_explore_segments, suite_models, workflows)
 from eda_helper import example as example_data
 from eda_helper.checkpoints import saved_result, write_checkpoint
+from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
 from eda_helper.records import StepInputs, StepResult
-from eda_helper.run import Run
+from eda_helper.run import RECORD_FILE, Run
 
 import walked_runs
 from test_run_plan import prepare_run_file
@@ -173,12 +184,29 @@ def go_to_the_end(run: Run, decide: Callable[[Run], None] | None = None) -> list
     raise AssertionError("The run never finished:\n" + "\n".join(printed))
 
 
+# The reason each warned Proposal is accepted with, and the format and reason the
+# day-or-month billing date is decided with, as the README walks them.
+WARNED_REASON = "Checked; the numbers are as expected."
+BILLING_FORMAT = {"type": "date", "format": "%d/%m/%Y"}
+BILLING_REASON = "Billing is on the first of each month."
+
+
 def decide_warned(run: Run) -> None:
     """Accept, with a reason, each open Proposal that warns (accept_all leaves those)."""
     content = read_content(run._folder)
     for proposal in content["proposals"]:
         if proposal["warn"] and proposal["id"] not in content["decisions"]:
-            run.decide(proposal["id"], "accept", reason="Checked; the numbers are as expected.")
+            run.decide(proposal["id"], "accept", reason=WARNED_REASON)
+
+
+def decide_the_dates(run: Run) -> None:
+    """Decide the day-or-month billing date day first, where it is proposed and open, then
+    `decide_warned`."""
+    content = read_content(run._folder)
+    if "type:billing_date" in [p["id"] for p in content["proposals"]] and (
+            "type:billing_date" not in content["decisions"]):
+        run.decide("type:billing_date", BILLING_FORMAT, reason=BILLING_REASON)
+    decide_warned(run)
 
 
 def prepared_study(folder: Path, raw: dict[str, pd.DataFrame] | None = None,
@@ -202,30 +230,15 @@ def prepared_study(folder: Path, raw: dict[str, pd.DataFrame] | None = None,
     run_folder = folder / "run-prepare-first-look-1"
     edit_run_file(run_folder, name_the_data)
     run = opened_run(folder, "first-look")
-
-    def decide_dates(run: Run) -> None:
-        content = read_content(run._folder)
-        if "type:billing_date" in [p["id"] for p in content["proposals"]] and (
-                "type:billing_date" not in content["decisions"]):
-            run.decide("type:billing_date", {"type": "date", "format": "%d/%m/%Y"},
-                       reason="Billing is on the first of each month.")
-        decide_warned(run)
-
     with stub_report_in_place([]):
-        go_to_the_end(run, decide_dates)
+        go_to_the_end(run, decide_the_dates)
     return folder
 
 
-def prepared_example(factory: pytest.TempPathFactory, folder: Path) -> Path:
-    """`prepared_study(folder)` for the example Study, its prepare run walked once for the
-    code that makes it (`walked_runs`) and copied into `folder`."""
-    return walked_runs.copied_build(factory, "prepared-example", prepared_study, folder)
-
-
 def prepared_small_example(factory: pytest.TempPathFactory, folder: Path) -> Path:
-    """`prepared_example`, of an example Study whose sites take a tenth of the orders (about
-    5,000): the same columns, problems and Split, prepared once for the code
-    that makes it."""
+    """`prepared_study(folder)` of an example Study whose sites take a tenth of the orders
+    (about 5,000): the same columns, problems and Split, prepared once for the code that makes
+    it (`walked_runs`) and copied into `folder`."""
 
     def prepared_small(tree: Path) -> Path:
         with pytest.MonkeyPatch.context() as patch:
@@ -249,15 +262,16 @@ def new_explore_run(folder: Path, targets: dict[str, list[str]], *, slug: str = 
                     grouping: list[str] | None = None,
                     suite_add: list[str] | None = None,
                     units: dict[str, str] | None = None,
-                    costs: dict[str, object] | None = None) -> Run:
+                    costs: dict[str, object] | None = None, search: str = "off") -> Run:
     """A new explore run of the Study in `folder`, reading its Clean dataset, with `targets`
     and their Predictors, the `units` named for some of them, and the stated `costs` of
-    deciding some of them, where given. Its `suite.search` is "off": a test of the search
-    turns it on in a run of its own, so no walk repeats the search. Its
+    deciding some of them, where given. Its `suite.search` is `search`, "off" unless given:
+    the full explore walk searches at the Run file's default, and a test of the search turns
+    it on in a run of its own, so no other walk repeats the search. Its
     `suite.interaction_models` is 1: only the setting's own tests fit more."""
     if units is None:
         units = {}
-    printed_by(lambda: _study(folder).new_run("explore", slug))
+    printed_by(lambda: opened_study(folder).new_run("explore", slug))
     (run_folder,) = folder.glob(f"run-explore-{slug}-*")
     (clean_folder,) = folder.glob("clean-*")
 
@@ -275,14 +289,14 @@ def new_explore_run(folder: Path, targets: dict[str, list[str]], *, slug: str = 
         content["columns"]["grouping_columns"] = grouping or []
         content["suite"]["add"] = suite_add or []
         content["objective"]["costs"] = costs or {}
-        content["suite"]["search"] = "off"
+        content["suite"]["search"] = search
         content["suite"]["interaction_models"] = 1
 
     edit_run_file(run_folder, write_objective)
     return opened_run(folder, slug)
 
 
-def _study(folder: Path) -> eh.study.Study:
+def opened_study(folder: Path) -> eh.study.Study:
     """The Study in `folder`, opened quietly."""
     opened = []
     printed_by(lambda: opened.append(eh.open_study(folder)))
@@ -293,7 +307,9 @@ def _study(folder: Path) -> eh.study.Study:
 class Explored:
     """The example Study's explore run, run to its end: the Study's and run's folders, what
     each `go` printed, what the packet held at each stop, every step's result, and the models
-    each call scoring the Confirmation part was given, by Target."""
+    each call scoring the Confirmation part was given, by Target. The full walk, run as
+    test_end_to_end.py runs it, keeps no record of its stops: its `printed`,
+    `packet_at_stops` and `confirmed` are empty, and only the small walk's tests read them."""
 
     study_folder: Path
     run_folder: Path
@@ -318,28 +334,28 @@ WALK_RECORD = "walk.json"
 
 def walked_example(factory: pytest.TempPathFactory, into: Path, *,
                    small: bool = False) -> Path:
-    """The example's explore run `explored_to_the_end` walks, at its full size and suite, or,
-    where `small`, of `prepared_small_example` fitting SMALL_SUITE: walked once for the code
-    that makes it (`walked_runs`) and copied into `into`, its Study at `into / "study"`, its
-    WALK_RECORD beside it. It holds the stub Report: each fixture writes its own Report from
-    the run's Checkpoints (`report_rebuilt`). Return the run's folder."""
-
-    def walk(tree: Path) -> None:
-        if small:
-            folder = prepared_small_example(factory, tree / "study")
+    """The example's explore run, copied into `into`, its Study at `into / STUDY`: the full
+    walk (`explored_study`), or, where `small`, the run `explored_to_the_end` walks of
+    `prepared_small_example` fitting SMALL_SUITE, walked once for the code that makes it
+    (`walked_runs`), its WALK_RECORD beside the Study and its stub Report in place. Each
+    fixture writes its own Report from the run's Checkpoints (`report_rebuilt`). Return the
+    run's folder."""
+    if small:
+        def walk(tree: Path) -> None:
+            folder = prepared_small_example(factory, tree / STUDY)
             walked = explored_to_the_end(folder, only=SMALL_SUITE,
                                          decide=keep_hypotheses_predictors)
-        else:
-            walked = explored_to_the_end(prepared_example(factory, tree / "study"))
-        record = {"run_folder": walked.run_folder.relative_to(tree).as_posix(),
-                  "printed": walked.printed, "packet_at_stops": walked.packet_at_stops,
-                  "confirmed": walked.confirmed}
-        (tree / WALK_RECORD).write_text(json.dumps(record), encoding="utf-8")
+            record = {"run_folder": walked.run_folder.relative_to(tree).as_posix(),
+                      "printed": walked.printed, "packet_at_stops": walked.packet_at_stops,
+                      "confirmed": walked.confirmed}
+            (tree / WALK_RECORD).write_text(json.dumps(record), encoding="utf-8")
 
-    name = "explored-small-example" if small else "explored-example"
-    walked_runs.copied_build(factory, name, walk, into)
-    record = json.loads((into / WALK_RECORD).read_text(encoding="utf-8"))
-    return into / record["run_folder"]
+        walked_runs.copied_build(factory, "explored-small-example", walk, into)
+        record = json.loads((into / WALK_RECORD).read_text(encoding="utf-8"))
+        run_folder = into / record["run_folder"]
+    else:
+        run_folder = run_folder_in(explored_study(factory, into / STUDY))
+    return run_folder
 
 
 def report_rebuilt(run_folder: Path) -> None:
@@ -353,10 +369,11 @@ def report_rebuilt(run_folder: Path) -> None:
 
 def explored_example(factory: pytest.TempPathFactory, into: Path, *,
                      small: bool = False) -> Explored:
-    """`walked_example`'s run, as `explored_to_the_end` gave it: its stub Report written again
-    from its Checkpoints, which gives every step's result."""
+    """`walked_example`'s run: its stub Report written again from its Checkpoints, which
+    gives every step's result, and, for the small walk, its WALK_RECORD."""
     run_folder = walked_example(factory, into, small=small)
-    record = json.loads((into / WALK_RECORD).read_text(encoding="utf-8"))
+    record = (json.loads((into / WALK_RECORD).read_text(encoding="utf-8")) if small
+              else {"printed": [], "packet_at_stops": [], "confirmed": {}})
     results: list[dict[str, StepResult]] = []
     with stub_report_in_place(results, winner_charts=True):
         report_rebuilt(run_folder)
@@ -376,13 +393,14 @@ def keep_hypotheses_predictors(run: Run) -> None:
     decide_warned(run)
 
 
-def example_explore_run(folder: Path, *, only: list[str] | None = None) -> Run:
+def example_explore_run(folder: Path, *, only: list[str] | None = None,
+                        search: str = "off") -> Run:
     """A new explore run of the prepared Study in `folder` with TARGETS, HYPOTHESES and
-    SUITE_ADD, fitting `only` those models where named: the one place the shared walks'
-    suite settings are written."""
-    run = new_explore_run(folder, TARGETS, slug="first-look-explore", hypotheses=HYPOTHESES,
+    SUITE_ADD, fitting `only` those models where named, its search at `search`: the one
+    place the shared walks' suite settings are written."""
+    run = new_explore_run(folder, TARGETS, slug=EXPLORE_SLUG, hypotheses=HYPOTHESES,
                           grouping=["site"], suite_add=SUITE_ADD, units=UNITS,
-                          costs=COSTS)
+                          costs=COSTS, search=search)
     if only is not None:
         edit_run_file(run._folder, lambda content: content["suite"].update(only=only))
     return run
@@ -419,6 +437,218 @@ def explored_to_the_end(folder: Path, *, only: list[str] | None = None,
     return Explored(study_folder=folder, run_folder=run._folder, printed=printed,
                     packet_at_stops=packet_at_stops, results=results[-1],
                     confirmed=confirmed)
+
+
+# --- The full walks: each Workflow on the example Study, as test_end_to_end.py runs it ------
+
+
+# The Study's folder in the folder an explore fixture copies a walk into: a full walk's tree
+# is its Study, and an explore fixture's folder holds the Study and what it kept beside it.
+STUDY = "study"
+# The example's explore runs' name.
+EXPLORE_SLUG = "first-look-explore"
+# The search the full explore walk runs at: the Run file's default.
+DEFAULT_SEARCH = run_file.starting_run_file("explore")["suite"]["search"]
+EFFECTS_TARGETS = ["late", "order_value"]
+GRAPH = "causal-graph-1"
+EXPERIMENT_FACTORS = ["channel", "priority"]
+FORECAST_WEEKS = 13
+
+
+class Stopped(Exception):
+    """The kernel stopping mid-step, as a person's interrupt or a full memory stops it."""
+
+
+def new_run(folder: Path, workflow: str, name: str) -> Run:
+    """A new run of `workflow` named `name` in the Study in `folder`, started quietly."""
+    started = []
+    printed_by(lambda: started.append(opened_study(folder).new_run(workflow, name)))
+    return started[0]
+
+
+def apply_dashboard_edit(run: Run, change: Callable[[dict[str, object]], None]) -> str:
+    """Change the run's Run file as the Dashboard does: the edit saved as `run.edit.json` with
+    the hash of the Run file it read, then applied with `apply_edit`; return what it printed."""
+    current = read_content(run._folder)
+    proposed = json.loads(json.dumps(current))
+    change(proposed)
+    edit = run._folder / "run.edit.json"
+    edit.write_text(json.dumps({"base_hash": run_file.hash_of(current), "run_file": proposed}),
+                    encoding="utf-8")
+    return printed_by(lambda: run.apply_edit(edit))
+
+
+def go_after_report_interruption(run: Run) -> list[str]:
+    """Go to the end of `run`, deciding with `decide_the_dates`, stopped after its last
+    Checkpoint, before its first Report is written, then resumed: the resumed run rebuilds
+    the Report and runs no step. Return what each resumed `go` printed."""
+    def stop_before_report(*args: object, **kwargs: object) -> None:
+        raise Stopped("before the Report")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(runner, "_write_report", stop_before_report)
+        with pytest.raises(Stopped, match="before the Report"):
+            go_to_the_end(run, decide_the_dates)
+    assert not (run._folder / "report.html").exists()
+    record = run._folder / RECORD_FILE
+    saved = record.read_bytes()
+    resumed = go_to_the_end(run, decide_the_dates)
+    assert "Report rebuilt; no step ran." in resumed[0]
+    assert record.read_bytes() == saved
+    return resumed
+
+
+def name_the_orders(content: dict[str, object]) -> None:
+    content["inputs"]["raw_data_sources"] = ["orders.zip"]
+    content["split"]["date_column"] = "order_date"
+
+
+def name_the_staffing(content: dict[str, object]) -> None:
+    content["inputs"]["raw_data_sources"] = ["staffing-1.csv", "staffing-2.csv"]
+    content["split"]["date_column"] = "date"
+
+
+def name_described_orders(content: dict[str, object]) -> None:
+    """Describe the Clean orders with the same Grouping column and date at each size."""
+    content["inputs"]["clean_datasets"] = ["clean-orders-1"]
+    content["columns"]["grouping_columns"] = ["site"]
+    content["columns"]["period_columns"] = ["order_date"]
+
+
+def search_the_orders(content: dict[str, object]) -> None:
+    content["objective"]["targets"] = [
+        {"target": "order_value", "predictors": ["channel", "items", "distance_km"],
+         "notes": ""}]
+    content["inputs"]["clean_datasets"] = ["clean-orders-1"]
+    content["columns"]["period_columns"] = ["order_date"]
+    content["columns"]["grouping_columns"] = ["site"]
+
+
+def estimate_staffing(content: dict[str, object]) -> None:
+    content["objective"]["question"] = "How much do staff on shift and items change an order?"
+    content["objective"]["targets"] = [
+        {"target": target, "predictors": ["staff_scheduled", "items"], "notes": ""}
+        for target in EFFECTS_TARGETS]
+    content["inputs"]["clean_datasets"] = ["clean-staffing-1", "clean-orders-1"]
+    content["inputs"]["causal_graphs"] = [GRAPH]
+    content["columns"]["grouping_columns"] = ["site"]
+    content["effects"]["outcome_time_column"] = "order_date"
+
+
+def staffing_graph() -> CausalGraph:
+    """The Causal graph the README has a person draw: staffing, then orders, which holds both
+    Targets, each Node's dataset keyed by `order_id`."""
+    nodes = [
+        Node(name="staffing", datasets=[AttachedDataset(
+            dataset="clean-staffing-1", columns=["date", "staff_scheduled"],
+            unit_key="order_id")], exposures=["staff_scheduled"]),
+        Node(name="orders", datasets=[AttachedDataset(
+            dataset="clean-orders-1",
+            columns=["order_date", "items", "priority", "site", *EFFECTS_TARGETS],
+            unit_key="order_id")], exposures=["items"]),
+    ]
+    return CausalGraph(version=GRAPH, nodes=nodes, edges=[("staffing", "orders")])
+
+
+def experiment_on_the_orders(content: dict[str, object]) -> None:
+    content["objective"]["question"] = "Do an order's channel and priority change its value?"
+    content["objective"]["targets"] = [
+        {"target": "order_value", "predictors": EXPERIMENT_FACTORS, "notes": ""}]
+    content["objective"]["hypotheses"] = [
+        {"target": "order_value", "predictors": ["priority"],
+         "claim": "Orders of higher priority are worth more.", "direction": "two-sided",
+         "notes": ""}]
+    content["inputs"]["clean_datasets"] = ["clean-orders-1"]
+    content["experiment"]["factors"] = EXPERIMENT_FACTORS
+
+
+def forecast_the_orders(content: dict[str, object]) -> None:
+    content["objective"]["question"] = ("What will each site's orders be worth in the weeks "
+                                        "ahead?")
+    content["inputs"]["clean_datasets"] = ["clean-orders-1"]
+    content["forecast"].update(date="order_date", group="site", horizon=FORECAST_WEEKS,
+                               measures=[{"measure": "order_value", "how": "sum"}])
+
+
+def prepared_example(factory: pytest.TempPathFactory, folder: Path) -> Path:
+    """The example Study with its orders prepared to `clean-orders-1`, the full prepare walk
+    (`example-prepare`): its Run file written through a Dashboard edit, then `go`,
+    `accept_all` and the billing date decided, stopped before its Report and resumed. Walked
+    once for the code that makes it (`walked_runs`) and copied into `folder`; return it."""
+
+    def walk(study: Path) -> None:
+        eh.example_study(study)
+        run = new_run(study, "prepare", "orders")
+        assert "raw_data_sources" in apply_dashboard_edit(run, name_the_orders)
+        go_after_report_interruption(run)
+
+    return walked_runs.copied_build(factory, "example-prepare", walk, folder)
+
+
+def explored_study(factory: pytest.TempPathFactory, folder: Path) -> Path:
+    """The full explore walk (`example-explore`): `example_explore_run` on the prepared
+    example, its search at the Run file's default, copied into `folder`; return it."""
+
+    def walk(study: Path) -> None:
+        prepared_example(factory, study)
+        run = example_explore_run(study, search=DEFAULT_SEARCH)
+        with fewer_resamples():
+            go_after_report_interruption(run)
+
+    return walked_runs.copied_build(factory, "example-explore", walk, folder)
+
+
+def prepared_staffing(study: Path) -> None:
+    """The example's staffing files prepared in `study` and the README's Causal graph drawn."""
+    staffing = new_run(study, "prepare", "staffing")
+    edit_run_file(staffing._folder, name_the_staffing)
+    go_after_report_interruption(staffing)
+    write_causal_graph(staffing_graph(), study)
+
+
+@dataclasses.dataclass(frozen=True)
+class OrdersRun:
+    """A full walk's run on the prepared example: its Workflow, its run's name, the hand edit
+    to its Run file, whether its bootstraps draw RESAMPLES, and what is done in the Study
+    before it."""
+
+    workflow: str
+    name: str
+    change: Callable[[dict[str, object]], None]
+    fewer_resamples: bool = False
+    before: Callable[[Path], None] | None = None
+
+
+# The full walks run on the prepared example's Clean orders, by the walk's name, which
+# tools/run_tests.py reads where a caller writes it.
+ORDERS_RUNS = {
+    "example-describe": OrdersRun("describe", "orders", name_described_orders,
+                                  fewer_resamples=True),
+    "example-periods": OrdersRun("periods", "busy-weeks", search_the_orders),
+    "example-effects": OrdersRun("effects", "staffing", estimate_staffing,
+                                 before=prepared_staffing),
+    "example-experiment": OrdersRun("experiment", "channel-and-priority",
+                                    experiment_on_the_orders, fewer_resamples=True),
+    "example-forecast": OrdersRun("forecast", "site-values", forecast_the_orders),
+}
+
+
+def walked_study(factory: pytest.TempPathFactory, walk: str, folder: Path) -> Path:
+    """The full walk named `walk` of ORDERS_RUNS: the prepared example, then its run, its Run
+    file changed by hand and gone to its end after a stop before its Report. Walked once for
+    the code that makes it and copied into `folder`; return it."""
+    orders_run = ORDERS_RUNS[walk]
+
+    def walked(study: Path) -> None:
+        prepared_example(factory, study)
+        if orders_run.before is not None:
+            orders_run.before(study)
+        run = new_run(study, orders_run.workflow, orders_run.name)
+        edit_run_file(run._folder, orders_run.change)
+        with fewer_resamples() if orders_run.fewer_resamples else contextlib.nullcontext():
+            go_after_report_interruption(run)
+
+    return walked_runs.copied_build(factory, walk, walked, folder)
 
 
 # --- suite.only: a run narrowed to a list, or to the best of an earlier run ------------------
@@ -487,10 +717,12 @@ def order_value_models_planted(explored: Explored,
                                change: Callable[[dict[str, object]], None] | None = None
                                ) -> StepResult:
     """The models step of the example's explore run run again for order_value alone, with
-    PLANTED_MISSING planted and its Run file changed by `change`, where given."""
+    PLANTED_MISSING planted, the search off and its Run file changed by `change`, where
+    given."""
     content = read_content(explored.run_folder)
     content["objective"]["targets"] = [entry for entry in content["objective"]["targets"]
                                        if entry["target"] == "order_value"]
+    content["suite"]["search"] = "off"
     if change is not None:
         change(content)
     return models_with_planted_missing(StepInputs(run_file=content, earlier=explored.results,
@@ -597,12 +829,17 @@ def run_folder_in(folder: Path) -> Path:
 
 def narrowed_written(factory: pytest.TempPathFactory) -> Written:
     """The example's full explore run (`written_example`), copied and run again narrowed to
-    the models NARROWED names, and its Report: walked once for the code that makes it."""
+    the models NARROWED names with the search off, and its Report: walked once for the code
+    that makes it."""
+
+    def narrowed_unsearched(content: dict[str, object]) -> None:
+        narrowed_run_file(content, NARROWED)
+        content["suite"]["search"] = "off"
 
     def walk(tree: Path) -> None:
         written_example(factory, tree)
-        run = opened_run(tree / "study", "first-look-explore")
-        edit_run_file(run._folder, lambda content: narrowed_run_file(content, NARROWED))
+        run = opened_run(tree / STUDY, EXPLORE_SLUG)
+        edit_run_file(run._folder, narrowed_unsearched)
         # The rerun reaches the Confirmation part again, which warns that it was opened twice.
         with fewer_resamples(), warnings.catch_warnings():
             warnings.filterwarnings("ignore", "The Confirmation part has now been opened",
@@ -611,7 +848,7 @@ def narrowed_written(factory: pytest.TempPathFactory) -> Written:
 
     into = factory.mktemp("narrowed")
     walked_runs.copied_build(factory, "narrowed-example", walk, into)
-    return report_written(run_folder_in(into / "study"))
+    return report_written(run_folder_in(into / STUDY))
 
 
 def written_at_99(factory: pytest.TempPathFactory) -> Written:
@@ -619,8 +856,8 @@ def written_at_99(factory: pytest.TempPathFactory) -> Written:
     RESAMPLES times, and its Report: walked once for the code that makes it."""
 
     def walk(tree: Path) -> None:
-        folder = prepared_example(factory, tree / "study")
-        slug = "first-look-explore"
+        folder = prepared_example(factory, tree / STUDY)
+        slug = EXPLORE_SLUG
         first = new_explore_run(folder, TARGETS, slug=slug, hypotheses=[HYPOTHESIS],
                                 grouping=["site"], suite_add=SUITE_ADD, units=UNITS)
 
@@ -634,7 +871,7 @@ def written_at_99(factory: pytest.TempPathFactory) -> Written:
     into = factory.mktemp("example-99")
     walked_runs.copied_build(factory, "explored-example-99", walk, into)
     with more_resamples_as_few():
-        return report_written(run_folder_in(into / "study"))
+        return report_written(run_folder_in(into / STUDY))
 
 
 @contextlib.contextmanager
@@ -676,12 +913,14 @@ def planted_models_of(factory: pytest.TempPathFactory, explored_full: Explored, 
 
 def report_fills_models(factory: pytest.TempPathFactory, example_full: Written) -> StepResult:
     """The models step of the full example's explore run (`example_full`, its Report's
-    inputs) run again with PLANTED_MISSING planted and the Run file's columns.fills filling
-    distance_km with its median: made once for the code that makes it."""
+    inputs) run again with PLANTED_MISSING planted, the search off and the Run file's
+    columns.fills filling distance_km with its median: made once for the code that makes
+    it."""
 
     def models() -> StepResult:
         content = read_content(example_full.report_file.parent)
         content["columns"]["fills"] = {"distance_km": "median"}
+        content["suite"]["search"] = "off"
         planted = copy.deepcopy(example_full.inputs)
         return models_with_planted_missing(dataclasses.replace(planted, run_file=content))
 
@@ -699,13 +938,13 @@ def planted_blanket_walked(factory: pytest.TempPathFactory) -> Run:
                 run.decide(proposal["id"], "reject", reason="Checked the recording time.")
 
     def walk(tree: Path) -> None:
-        run = planted_blanket_run(tree / "study")
+        run = planted_blanket_run(tree / STUDY)
         with fewer_resamples():
             go_to_the_end(run, keep_columns)
 
     into = factory.mktemp("blanket")
     walked_runs.copied_build(factory, "planted-blanket", walk, into)
-    run_folder = run_folder_in(into / "study")
+    run_folder = run_folder_in(into / STUDY)
     return opened_run(run_folder.parent, run_folder.name)
 
 

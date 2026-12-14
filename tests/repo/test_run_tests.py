@@ -52,7 +52,7 @@ def test_each_file_reads_only_registered_walks_and_every_walk_has_a_reader() -> 
 def test_the_repo_s_files_that_read_the_full_example_s_walk_go_to_one_shard() -> None:
     files = run_tests.test_files()
     walks = run_tests.walks_read(files)
-    full_readers = [name for name in files if "explored-example" in walks[name]]
+    full_readers = [name for name in files if "example-explore" in walks[name]]
     assert {"tests/toolbox/test_report_explore_fills.py",
             "tests/toolbox/test_report_explore_narrowed.py",
             "tests/toolbox/test_steps_explore_best_run.py"} <= set(full_readers)
@@ -449,8 +449,7 @@ def test_near_picks_at_least_what_research_03_s_import_graph_picked(merge: str) 
 # goes on from it, so a test named `test_mapped_...` is not one.
 RETIRED = ("test" + "_map", ".test" + "-map", "ci" + "_shards")
 # Files that name them still, each left for the ticket that owns it.
-LEFT_FOR_THEIR_TICKETS = {".github/workflows/dev.yml": "03",
-                          ".claude/workflows/phased-build.js": "11"}
+LEFT_FOR_THEIR_TICKETS = {".github/workflows/dev.yml": "03"}
 
 
 def test_no_file_names_the_test_map_or_the_old_shard_script() -> None:

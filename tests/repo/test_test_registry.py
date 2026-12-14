@@ -27,15 +27,19 @@ import walked_runs  # noqa: E402  (tests/toolbox, put on the path above)
 TOOLBOX = ROOT / toolbox_registry.FOLDER
 # The folders a test module's own imports are found in: its own, and tests/ on the pythonpath.
 TEST_FOLDERS = (TOOLBOX_TESTS, ROOT / "tests", ROOT / "tests" / "repo")
-# Today's twelve walks as they are (05 to 08 reshape them): Workflow, size and kind.
+# The seven Workflows' full walks, each the run `test_end_to_end.py` makes on the example Study
+# as a person runs it, one per Workflow (05).
+WORKFLOWS = ("prepare", "explore", "describe", "periods", "effects", "experiment", "forecast")
+FULL_WALKS = {workflow: f"example-{workflow}" for workflow in WORKFLOWS}
+# Today's walks as they are (06 to 08 reshape them): Workflow, size and kind. 05 put the seven
+# full walks in the place of the explore walks with the search off (`prepared-example`,
+# `explored-example`) and of the searched variant, which the full explore walk holds.
 TODAY_S_WALKS = {
-    "prepared-example": ("prepare", "full", "walk"),
+    **{name: (workflow, "full", "walk") for workflow, name in FULL_WALKS.items()},
     "prepared-small-example": ("prepare", "small", "walk"),
-    "explored-example": ("explore", "full", "walk"),
     "explored-small-example": ("explore", "small", "walk"),
     "narrowed-example": ("explore", "full", "variant"),
     "explored-example-99": ("explore", "full", "variant"),
-    "searched-example": ("explore", "full", "variant"),
     "planted-models": ("explore", "full", "variant"),
     "filled-models": ("explore", "full", "variant"),
     "report-fills-models": ("explore", "full", "variant"),
@@ -44,7 +48,9 @@ TODAY_S_WALKS = {
 }
 # The walks explore_walks.py builds, whose closure holds test_run_plan.py (research 02 found
 # it missing from the hand-kept SOURCES).
-BUILT_IN_EXPLORE_WALKS = set(TODAY_S_WALKS) - {"searched-example", "compared-small-example"}
+BUILT_IN_EXPLORE_WALKS = (set(TODAY_S_WALKS) - {"compared-small-example"}
+                          - set(FULL_WALKS.values()))
+END_TO_END = "tests/toolbox/test_end_to_end.py"
 
 
 def workflow_names() -> set[str]:
@@ -73,7 +79,7 @@ def modules_imported_by(path: Path) -> set[Path]:
 # --- The walks -----------------------------------------------------------------------------
 
 
-def test_the_registry_holds_today_s_twelve_walks_as_they_are() -> None:
+def test_the_registry_holds_today_s_walks_as_they_are() -> None:
     held = {name: (walk.workflow, walk.size, walk.kind)
             for name, walk in test_registry.WALKS.items()}
     assert held == TODAY_S_WALKS
@@ -95,6 +101,38 @@ def test_each_walk_states_a_reason_exactly_when_it_is_a_variant_or_planted(name:
         assert not walk.reason
     else:
         assert walk.reason.strip()
+
+
+def test_the_workflows_are_the_seven_each_with_one_full_walk() -> None:
+    assert set(WORKFLOWS) == workflow_names()
+    for workflow in WORKFLOWS:
+        full = {name for name, walk in test_registry.WALKS.items()
+                if walk.workflow == workflow and walk.size == "full" and walk.kind == "walk"}
+        assert full == {FULL_WALKS[workflow]}, workflow
+
+
+def test_the_seven_full_walks_are_built_by_one_builder() -> None:
+    builders = {test_registry.WALKS[name].builder for name in FULL_WALKS.values()}
+    assert len(builders) == 1, builders
+
+
+def test_end_to_end_reads_the_seven_full_walks() -> None:
+    assert set(FULL_WALKS.values()) <= run_tests.walks_read([END_TO_END])[END_TO_END]
+
+
+@pytest.mark.parametrize("test_file", ["tests/toolbox/test_report_explore_full.py",
+                                       "tests/toolbox/test_steps_explore_full.py"])
+def test_the_full_explore_report_and_steps_tests_read_the_shared_explore_walk(
+        test_file: str) -> None:
+    read = run_tests.walks_read([test_file])[test_file]
+    assert FULL_WALKS["explore"] in read
+    assert {"explored-example", "searched-example"} & read == set()
+
+
+def test_the_searched_variant_s_file_is_folded_into_the_full_report_tests() -> None:
+    assert not (TOOLBOX_TESTS / "test_report_explore_searched.py").exists()
+    full = (TOOLBOX_TESTS / "test_report_explore_full.py").read_text(encoding="utf-8")
+    assert "def test_the_example_at_default_shows_each_target_s_search_path(" in full
 
 
 def test_copied_build_refuses_a_name_the_registry_does_not_hold(
