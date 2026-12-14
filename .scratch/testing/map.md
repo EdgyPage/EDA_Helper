@@ -69,7 +69,6 @@ AGENTS.md and the build workflow, deterministic.
 
 - The build tickets: what each decision turns into, in what order, and how CI stays green
   while the test system changes under it.
-- How `tests/file_seconds.json` is kept (or retired) once shards are balanced another way.
 
 ## Out of scope
 
