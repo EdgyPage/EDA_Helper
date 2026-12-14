@@ -132,7 +132,9 @@ def test_main_ships_dev_s_nightly_workflow_byte_for_byte_and_its_tree_checks_pas
 
     export_main.build(dev, tmp_path / "main", WHEN, COMMIT)
 
-    assert (tmp_path / "main" / path).read_bytes() == (export_main.ROOT / path).read_bytes()
+    # As git holds it: a Windows checkout may write the file with CRLF line endings.
+    held = (export_main.ROOT / path).read_bytes().replace(b"\r\n", b"\n")
+    assert (tmp_path / "main" / path).read_bytes() == held
     assert ".github/workflows/dev.yml" not in files_in(tmp_path / "main")
 
 
