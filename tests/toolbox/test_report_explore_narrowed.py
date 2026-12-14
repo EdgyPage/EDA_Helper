@@ -1,5 +1,5 @@
-"""explore's Report of the example's full run, copied and run again narrowed by suite.only to
-the models NARROWED names (`narrowed`).
+"""explore's Report of the small example's run, copied and run again from its models step
+narrowed by suite.only to the models NARROWED names (`narrowed`).
 """
 
 from __future__ import annotations
@@ -11,15 +11,8 @@ import pytest
 
 import report_checks
 from eda_helper import (suite_models, wording)
-from explore_walks import (NARROWED, narrowed_written, TARGETS, Written, written_example)
+from explore_walks import (NARROWED, narrowed_written, TARGETS, Written)
 from test_report_explore import (artifact_of, part_of, section_of, shown)
-
-
-@pytest.fixture(scope="module")
-def example_full(tmp_path_factory: pytest.TempPathFactory) -> Written:
-    """The example's explore run and its Report, at its full size and suite, as
-    `test_report_explore_full.example_full` reads it."""
-    return written_example(tmp_path_factory, tmp_path_factory.mktemp("example"))
 
 
 # --- A run narrowed by the Run file's suite.only ----------------------------------------------

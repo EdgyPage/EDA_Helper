@@ -1,8 +1,9 @@
 """explore's steps on the example Study at its full size and suite (`explored_full`,
 `explore_walks.walked_example`): the tests that need what the full example plants found, its
-Period levels as Segments, and the fills, whose tests run the models step again with more of
-the example's values made missing as the Clean dataset is opened (`planted_models`,
-`filled_models`). Their walks are made as `test_steps_explore.py` says.
+Period levels as Segments; and the fills, whose tests run the small example's models step
+(`explored_small`) again with more of the example's values made missing as the Clean dataset
+is opened (`planted_models`, `filled_models`). Their walks are made as `test_steps_explore.py`
+says.
 """
 
 from __future__ import annotations
@@ -38,6 +39,12 @@ def explored_full(tmp_path_factory: pytest.TempPathFactory) -> Explored:
     """The example Study's explore run, at its full size and suite: for the tests that need
     what it plants found."""
     return explored_example(tmp_path_factory, tmp_path_factory.mktemp("example"))
+
+
+@pytest.fixture(scope="module")
+def explored_small(tmp_path_factory: pytest.TempPathFactory) -> Explored:
+    """The small example's explore run, whose models step the fills' tests run again."""
+    return explored_example(tmp_path_factory, tmp_path_factory.mktemp("small"), small=True)
 
 
 # --- The leaderboard: every model ranked per Target, and what Confirmation checks -------------
@@ -177,15 +184,15 @@ def test_the_models_step_calibrates_each_model_s_interval_on_validation_by_site(
 
 
 @pytest.fixture(scope="module")
-def planted_models(explored_full: Explored,
+def planted_models(explored_small: Explored,
                    tmp_path_factory: pytest.TempPathFactory) -> StepResult:
-    return planted_models_of(tmp_path_factory, explored_full)
+    return planted_models_of(tmp_path_factory, explored_small)
 
 
 @pytest.fixture(scope="module")
-def filled_models(explored_full: Explored,
+def filled_models(explored_small: Explored,
                   tmp_path_factory: pytest.TempPathFactory) -> StepResult:
-    return planted_models_of(tmp_path_factory, explored_full, filled=True)
+    return planted_models_of(tmp_path_factory, explored_small, filled=True)
 
 
 def fill_proposals(result: StepResult) -> list[Proposal]:
@@ -194,8 +201,8 @@ def fill_proposals(result: StepResult) -> list[Proposal]:
 
 
 def test_a_fill_is_proposed_past_10_percent_ranked_by_the_rows_each_column_costs(
-        explored_full: Explored, planted_models: StepResult) -> None:
-    assert fill_proposals(explored_full.results["models"]) == [], "the example drops under 10%"
+        explored_small: Explored, planted_models: StepResult) -> None:
+    assert fill_proposals(explored_small.results["models"]) == [], "the example drops under 10%"
     (proposal,) = fill_proposals(planted_models)
     assert proposal.id == "fill:order_value"
     assert proposal.columns[:2] == ["distance_km", "travel_minutes"]
