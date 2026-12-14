@@ -24,7 +24,7 @@ from xdist.scheduler import LoadScopeScheduling
 from xdist.scheduler.protocol import Scheduling
 from xdist.workermanage import WorkerController
 
-import ci_shards
+import run_tests
 import offline_trap
 
 # No .pyc, here or in a Python a test starts, set before the Toolbox's import below, which
@@ -81,7 +81,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--slow-only", action="store_true",
                      help="with --full, run only the slow tests (the plain ones have passed)")
     parser.addoption("--shard", default=None, metavar="I/K",
-                     help="run only shard I of K, as CI's jobs do (tools/ci_shards.py)")
+                     help="run only shard I of K, as CI's jobs do (tools/run_tests.py)")
     parser.addoption("--workflow-growth-out", metavar="PROFILE.json",
                      help="with --full -n 0, write a serial Workflow growth profile")
     parser.addoption("--workflow-growth-revision", metavar="COMMIT",
@@ -137,7 +137,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 def keep_one_shard(config: pytest.Config, items: list[pytest.Item], shard: str) -> None:
     """Keep the tests of shard I of K (`shard`, as "I/K"), each test file whole in the one
-    shard `ci_shards.repo_plan` gives it, reporting the rest as deselected, and put the files
+    shard `run_tests.repo_plan` gives it, reporting the rest as deselected, and put the files
     that hold their worker longest first, so the job starts them first."""
     number, count = (int(part) for part in shard.split("/"))
     root = Path(str(config.rootpath))
@@ -145,7 +145,7 @@ def keep_one_shard(config: pytest.Config, items: list[pytest.Item], shard: str) 
     def file_of(item: pytest.Item) -> str:
         return item.path.relative_to(root).as_posix()
 
-    plan = ci_shards.repo_plan(sorted({file_of(item) for item in items}), count)
+    plan = run_tests.repo_plan(sorted({file_of(item) for item in items}), count)
     elsewhere = [item for item in items if plan.shard[file_of(item)] != number]
     if elsewhere:
         config.hook.pytest_deselected(items=elsewhere)
