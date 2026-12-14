@@ -62,6 +62,7 @@ AGENTS.md and the build workflow, deterministic.
 - [Plugins and test selection against the custom code](issues/03-plugins-and-selection-against-custom-code.md): an import-graph selector in the registry replaces the test map, missing nothing in 44 replayed tickets; try xdist worksteal; no testmon.
 - [Which tests go](issues/08-which-tests-go.md): three exact duplicates go; contracts copied per module become one test over a registry list; a repo test stops copies returning; walk tests left to 07.
 - [Which tests can differ across CI's configurations](issues/01-which-tests-differ-across-configurations.md): 124 of 163 files, 99% of the seconds, reach library code and have failed on one configuration alone; the split saves about 1%.
+- [The test architecture](issues/06-the-test-architecture.md): `near`/`standard`/`full` by `tools/run_tests.py`; a test registry of walks, mappings and contracts; one small and one full walk per Workflow; a guard at a 15-minute shard estimate; the test map goes.
 
 ## Not yet specified
 
