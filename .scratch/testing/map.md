@@ -63,14 +63,12 @@ AGENTS.md and the build workflow, deterministic.
 - [Which tests go](issues/08-which-tests-go.md): three exact duplicates go; contracts copied per module become one test over a registry list; a repo test stops copies returning; walk tests left to 07.
 - [Which tests can differ across CI's configurations](issues/01-which-tests-differ-across-configurations.md): 124 of 163 files, 99% of the seconds, reach library code and have failed on one configuration alone; the split saves about 1%.
 - [The test architecture](issues/06-the-test-architecture.md): `near`/`standard`/`full` by `tools/run_tests.py`; a test registry of walks, mappings and contracts; one small and one full walk per Workflow; a guard at a 15-minute shard estimate; the test map goes.
+- [Walks and shared fixtures](issues/07-walks-and-shared-fixtures.md): one full walk per Workflow, built by the README tutorial and end to end, read by all; the variants and resume runs move to the small example; planted Studies are their own kind.
 
 ## Not yet specified
 
 - The build tickets: what each decision turns into, in what order, and how CI stays green
   while the test system changes under it.
-- Which explore walks fold together once the growth rule applies, and what small shared
-  fixture each model row's tests move onto.
-- Whether `test_readme` and `test_end_to_end` check the same runs twice.
 - How `tests/file_seconds.json` is kept (or retired) once shards are balanced another way.
 
 ## Out of scope
