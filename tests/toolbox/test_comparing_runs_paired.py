@@ -19,7 +19,7 @@ import pytest
 
 import report_checks
 import walked_runs
-from explore_walks import (SOURCES, TARGETS, UNITS, Written, decide_warned, edit_run_file,
+from explore_walks import (TARGETS, UNITS, Written, decide_warned, edit_run_file,
                            fewer_resamples, go_to_the_end, new_explore_run, report_written,
                            stub_report_in_place, walked_example)
 from test_comparing import RANKING_WORDS, lines_holding, section_of, shown
@@ -61,8 +61,7 @@ def compared_runs_in(factory: pytest.TempPathFactory) -> Path:
     """The newer run's folder of `compared_walk`, copied into a folder of its own."""
     into = factory.mktemp("compared")
     walked_runs.copied_build(factory, "compared-small-example",
-                             lambda tree: compared_walk(tree, factory), into,
-                             sources=(*SOURCES, Path(__file__)))
+                             lambda tree: compared_walk(tree, factory), into)
     (newer_folder,) = (into / "study").glob(f"run-explore-{NEWER_SLUG}-*")
     return newer_folder
 

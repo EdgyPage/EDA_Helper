@@ -1,0 +1,237 @@
+"""The test registry, `tools/test_registry.py`: the one place the test facts live.
+
+It holds the walks `copied_build` builds, each walk's sources (its builder's import closure),
+the tests of each non-Python Toolbox file, the level rules and the contract lists the
+parametrized contract tests read. Each is checked here against what it names in the repo.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+import ci_shards
+import test_registry
+import toolbox_registry
+
+ROOT = Path(__file__).resolve().parents[2]
+TOOLBOX_TESTS = ROOT / "tests" / "toolbox"
+sys.path.insert(0, str(TOOLBOX_TESTS))
+
+import walked_runs  # noqa: E402  (tests/toolbox, put on the path above)
+
+TOOLBOX = ROOT / toolbox_registry.FOLDER
+# The folders a test module's own imports are found in: its own, and tests/ on the pythonpath.
+TEST_FOLDERS = (TOOLBOX_TESTS, ROOT / "tests", ROOT / "tests" / "repo")
+# Today's twelve walks as they are (05 to 08 reshape them): Workflow, size and kind.
+TODAY_S_WALKS = {
+    "prepared-example": ("prepare", "full", "walk"),
+    "prepared-small-example": ("prepare", "small", "walk"),
+    "explored-example": ("explore", "full", "walk"),
+    "explored-small-example": ("explore", "small", "walk"),
+    "narrowed-example": ("explore", "full", "variant"),
+    "explored-example-99": ("explore", "full", "variant"),
+    "searched-example": ("explore", "full", "variant"),
+    "planted-models": ("explore", "full", "variant"),
+    "filled-models": ("explore", "full", "variant"),
+    "report-fills-models": ("explore", "full", "variant"),
+    "planted-blanket": ("explore", "small", "planted"),
+    "compared-small-example": ("explore", "small", "planted"),
+}
+# The walks explore_walks.py builds, whose closure holds test_run_plan.py (research 02 found
+# it missing from the hand-kept SOURCES).
+BUILT_IN_EXPLORE_WALKS = set(TODAY_S_WALKS) - {"searched-example", "compared-small-example"}
+
+
+def workflow_names() -> set[str]:
+    from eda_helper import workflows
+    return set(workflows.WORKFLOWS)
+
+
+def modules_imported_by(path: Path) -> set[Path]:
+    """The test modules `path` imports by name, found in TEST_FOLDERS."""
+    # Its own walk of the imports, apart from the registry's parser, so the closure
+    # `sources_of` finds is checked by a second reading rather than by itself.
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        names = ([alias.name for alias in node.names] if isinstance(node, ast.Import)
+                 else [node.module] if isinstance(node, ast.ImportFrom) and node.level == 0
+                 else [])
+        for name in names:
+            for folder in (path.parent, *TEST_FOLDERS):
+                module = folder / f"{name.split('.')[0]}.py"
+                if module.is_file():
+                    found.add(module.resolve())
+                    break
+    return found
+
+
+# --- The walks -----------------------------------------------------------------------------
+
+
+def test_the_registry_holds_today_s_twelve_walks_as_they_are() -> None:
+    held = {name: (walk.workflow, walk.size, walk.kind)
+            for name, walk in test_registry.WALKS.items()}
+    assert held == TODAY_S_WALKS
+
+
+def test_every_walk_the_tests_build_is_registered() -> None:
+    built = set().union(*ci_shards.walks_read(ci_shards.test_files()).values())
+    assert built - set(test_registry.WALKS) == set()
+    assert set(test_registry.WALKS) - built == set()
+
+
+@pytest.mark.parametrize("name", sorted(TODAY_S_WALKS))
+def test_each_walk_states_a_reason_exactly_when_it_is_a_variant_or_planted(name: str) -> None:
+    walk = test_registry.WALKS[name]
+    assert walk.size in ("small", "full")
+    assert walk.kind in ("walk", "variant", "planted")
+    assert walk.workflow in workflow_names()
+    if walk.kind == "walk":
+        assert not walk.reason
+    else:
+        assert walk.reason.strip()
+
+
+def test_copied_build_refuses_a_name_the_registry_does_not_hold(
+        tmp_path_factory: pytest.TempPathFactory, tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(walked_runs.CACHE_VARIABLE, str(tmp_path / "cache"))
+    built = []
+    with pytest.raises(ValueError, match="never-registered") as refused:
+        walked_runs.copied_build(tmp_path_factory, "never-registered", built.append,
+                                 tmp_path / "into")
+    assert "tools/test_registry.py" in str(refused.value)
+    assert built == []
+
+
+# --- Each walk's sources -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", sorted(TODAY_S_WALKS))
+def test_each_walk_s_sources_are_its_builder_s_import_closure(name: str) -> None:
+    sources = set(test_registry.sources_of(name))
+    builder = (ROOT / test_registry.WALKS[name].builder).resolve()
+    assert builder in sources
+    assert (TOOLBOX_TESTS / "walked_runs.py").resolve() in sources
+    assert all(source.is_relative_to(ROOT / "tests") for source in sources)
+    for source in sources:
+        assert modules_imported_by(source) <= sources, source
+
+
+@pytest.mark.parametrize("name", sorted(BUILT_IN_EXPLORE_WALKS))
+def test_a_walk_explore_walks_builds_reads_test_run_plan(name: str) -> None:
+    sources = set(test_registry.sources_of(name))
+    assert (TOOLBOX_TESTS / "explore_walks.py").resolve() in sources
+    assert (TOOLBOX_TESTS / "test_run_plan.py").resolve() in sources
+
+
+def test_a_walk_built_in_a_test_file_reads_that_file_and_explore_walks() -> None:
+    sources = set(test_registry.sources_of("compared-small-example"))
+    assert (TOOLBOX_TESTS / "test_comparing_runs_paired.py").resolve() in sources
+    assert (TOOLBOX_TESTS / "explore_walks.py").resolve() in sources
+
+
+def test_a_walk_s_build_is_named_by_the_fingerprint_of_its_import_closure(
+        tmp_path_factory: pytest.TempPathFactory, tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    cache = tmp_path / "cache"
+    monkeypatch.setenv(walked_runs.CACHE_VARIABLE, str(cache))
+    name = "planted-blanket"
+
+    def build(tree: Path) -> None:
+        tree.mkdir(parents=True)
+        (tree / "made.txt").write_text("made", encoding="utf-8")
+
+    into = walked_runs.copied_build(tmp_path_factory, name, build, tmp_path / "into")
+    assert (into / "made.txt").read_text(encoding="utf-8") == "made"
+    fingerprint = walked_runs.fingerprint_of(tuple(test_registry.sources_of(name)))
+    assert (cache / f"{name}-{fingerprint}" / walked_runs.DONE_FILE).is_file()
+
+
+# --- The non-Python Toolbox files ----------------------------------------------------------
+
+
+def test_every_non_python_toolbox_file_is_mapped_to_tests_that_exist() -> None:
+    non_python = {name for name in toolbox_registry.FILES if not name.endswith(".py")}
+    assert set(test_registry.NON_PYTHON_TESTS) == non_python
+    for name, tests in test_registry.NON_PYTHON_TESTS.items():
+        assert tests, name
+        for test in tests:
+            assert (ROOT / test).is_file(), f"{name}: {test}"
+
+
+@pytest.mark.parametrize(("name", "test"), [
+    ("dashboard.html", "tests/toolbox/test_dashboard.py"),
+    ("guide.html", "tests/repo/test_build_guide.py"),
+    ("rules.json", "tests/toolbox/test_rules.py"),
+])
+def test_a_non_python_file_maps_to_the_test_that_reads_it(name: str, test: str) -> None:
+    assert test in test_registry.NON_PYTHON_TESTS[name]
+
+
+# --- The level rules -----------------------------------------------------------------------
+
+
+def test_the_levels_each_hold_the_one_before_it() -> None:
+    assert test_registry.LEVELS == ("near", "standard", "full")
+
+
+def test_near_reads_no_walk_standard_the_small_ones_and_full_every_one() -> None:
+    small = {name for name, walk in test_registry.WALKS.items() if walk.size == "small"}
+    assert test_registry.walks_in("near") == frozenset()
+    assert test_registry.walks_in("standard") == small
+    assert test_registry.walks_in("full") == set(test_registry.WALKS)
+
+
+def test_standard_leaves_out_the_end_to_end_readme_scaling_and_memory_tests() -> None:
+    assert {"tests/toolbox/test_end_to_end.py", "tests/repo/test_readme.py",
+            "tests/toolbox/test_scaling.py", "tests/toolbox/test_memory_budget.py"
+            } <= set(test_registry.LEFT_OUT_OF_STANDARD_FILES)
+    assert {"scaling", "memory"} <= set(test_registry.LEFT_OUT_OF_STANDARD_MARKS)
+    for test in test_registry.LEFT_OUT_OF_STANDARD_FILES:
+        assert (ROOT / test).is_file(), test
+
+
+# --- The contract lists --------------------------------------------------------------------
+
+
+def test_the_chart_modules_are_every_chart_module() -> None:
+    assert set(test_registry.CHART_MODULES) == {path.stem
+                                                for path in TOOLBOX.glob("charts_*.py")}
+
+
+def test_the_workflows_reports_and_steps_are_one_module_each() -> None:
+    workflows = workflow_names()
+    assert set(test_registry.WORKFLOW_REPORTS) == {f"report_{name}" for name in workflows}
+    assert set(test_registry.WORKFLOW_STEPS) == {f"steps_{name}" for name in workflows}
+    for module in (*test_registry.WORKFLOW_REPORTS, *test_registry.WORKFLOW_STEPS):
+        assert (TOOLBOX / f"{module}.py").is_file(), module
+
+
+def test_each_method_with_a_guide_entry_has_one() -> None:
+    entries = set(test_registry.GUIDE_ENTRIES)
+    # The methods test_designs.py and test_report_forecast.py each check today.
+    assert {"factorial-designs", "aliasing", "sample-ratio-mismatch", "lenth-pse",
+            "seasonal-naive", "ets", "arima", "stl", "mase", "rolling-origin"} <= entries
+    for name in entries:
+        assert (ROOT / "docs" / "guide" / f"{name}.md").is_file(), name
+
+
+def test_the_copilot_files_are_every_copilot_file() -> None:
+    assert set(test_registry.COPILOT_FILES) == {path.name
+                                                for path in (ROOT / "copilot").iterdir()}
+
+
+def test_each_release_s_copilot_index_names_files_start_here_loads() -> None:
+    assert {"0.3", "0.4"} <= set(test_registry.COPILOT_INDEXES)
+    start_here = (ROOT / "copilot" / "00-start-here.md").read_text(encoding="utf-8")
+    for release, files in test_registry.COPILOT_INDEXES.items():
+        assert files, release
+        for name in files:
+            assert name in test_registry.COPILOT_FILES, f"{release}: {name}"
+            assert re.search(rf"\b{name[:2]}\b", start_here), f"{release}: {name}"

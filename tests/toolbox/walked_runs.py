@@ -8,14 +8,16 @@ its own: a test may change its copy's files without reaching another file's test
 
 A build is kept on disk between test sessions, outside the repo, where the repo's own checks
 never read it: in the folder the CACHE_VARIABLE environment variable names, or else in
-DEFAULT_FOLDER in the computer's temporary folder. It is named by its name and a fingerprint of
+DEFAULT_FOLDER in the computer's temporary folder. Only a walk the test registry
+(`tools/test_registry.py`) holds is built. It is named by its name and a fingerprint of
 everything that makes it: every file of the Toolbox (`eda_helper/`), the test modules that walk
-it (`sources`, this one always among them) and the versions of Python and the libraries the
-Toolbox runs on. A change to any of these gives a new fingerprint, so a build is never read by
-code it was not made by, and checkouts of the same code share one build. A build is copied in
-under a name of its own and renamed into place whole, so no reader sees half of one; within a
-test session a lock folder lets one pytest-xdist worker build it while the others wait. A build
-no session has read in UNUSED_DAYS days is removed when a new one is written.
+it (its sources, the registry's `sources_of`, this one always among them) and the versions of
+Python and the libraries the Toolbox runs on. A change to any of these gives a new fingerprint,
+so a build is never read by code it was not made by, and checkouts of the same code share one
+build. A build is copied in under a name of its own and renamed into place whole, so no reader
+sees half of one; within a test session a lock folder lets one pytest-xdist worker build it
+while the others wait. A build no session has read in UNUSED_DAYS days is removed when a new one
+is written.
 """
 
 from __future__ import annotations
@@ -28,11 +30,13 @@ import sys
 import tempfile
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from functools import cache
 from pathlib import Path
 
 import pytest
+
+import test_registry
 
 # The file written once a build's folder is whole; its time is the build's last use.
 DONE_FILE = "done"
@@ -54,11 +58,14 @@ LEFT_DAYS = 1
 
 
 def copied_build(factory: pytest.TempPathFactory, name: str, build: Callable[[Path], object],
-                 into: Path, *, sources: Sequence[Path] = ()) -> Path:
+                 into: Path) -> Path:
     """`into`, a copy of the folder `build(folder)` writes at `folder`, which is not there
     before: built the first time a fixture asks for `name` made by this code, the Toolbox and
-    `sources`, the test modules that walk it, and kept for later sessions."""
-    key = f"{name}-{fingerprint_of(tuple(Path(source).resolve() for source in sources))}"
+    the test modules that walk it (`test_registry.sources_of`), and kept for later sessions.
+    A ValueError where the test registry holds no walk `name`."""
+    if name not in test_registry.WALKS:
+        raise ValueError(test_registry.unregistered_message(name))
+    key = f"{name}-{fingerprint_of(test_registry.sources_of(name))}"
     built = _built(cache_folder(), key, _session_folder(factory), build)
     shutil.copytree(built / TREE, into, dirs_exist_ok=True)
     return into

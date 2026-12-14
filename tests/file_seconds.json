@@ -29,6 +29,7 @@
   "tests/repo/test_scaling_marks.py": 2.3,
   "tests/repo/test_standard.py": 4.8,
   "tests/repo/test_test_map.py": 0.4,
+  "tests/repo/test_test_registry.py": 8.6,
   "tests/repo/test_toolbox_registry.py": 8.5,
   "tests/test_offline_trap.py": 0.1,
   "tests/toolbox/test_artifacts.py": 0.0,

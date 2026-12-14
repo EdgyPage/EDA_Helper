@@ -3,16 +3,17 @@
 A walk is a run of a Study taken from its first `go` to its Report as a person takes it: `go`,
 then `accept_all` or `decide`, then `go` again. Each walk a module-scoped fixture reads is made
 once for the code that makes it and kept on disk between test sessions (`walked_runs`, keyed on
-the Toolbox and this module, the SOURCES), and copied into each fixture that reads it: the
-example Study's prepare walk (`prepared_example`) and explore walks (`walked_example`: at its
-full size and suite, or at a tenth of its orders fitting SMALL_SUITE), that run narrowed by
-suite.only (`narrowed_written`) or at the confidence level 0.99 (`written_at_99`), and the
-planted Markov blankets' (`planted_blanket_walked`); and the models step run again with more of
-the example's values missing (`planted_models_of`, `report_fills_models`), kept as its
-Checkpoint keeps it (`kept_result`). test_steps_explore's and test_report_explore's files read
-the same explore walks: the steps' tests the stub Report's step results (`explored_example`),
-the Report's tests the real Report the runner writes from the same run's Checkpoints
-(`written_example`). Every walk's code is here, so a change to it makes the walks again.
+the Toolbox and the test modules that make it, which tools/test_registry.py reads), and copied
+into each fixture that reads it: the example Study's prepare walk (`prepared_example`) and
+explore walks (`walked_example`: at its full size and suite, or at a tenth of its orders fitting
+SMALL_SUITE), that run narrowed by suite.only (`narrowed_written`) or at the confidence level
+0.99 (`written_at_99`), and the planted Markov blankets' (`planted_blanket_walked`); and the
+models step run again with more of the example's values missing (`planted_models_of`,
+`report_fills_models`), kept as its Checkpoint keeps it (`kept_result`). test_steps_explore's
+and test_report_explore's files read the same explore walks: the steps' tests the stub Report's
+step results (`explored_example`), the Report's tests the real Report the runner writes from the
+same run's Checkpoints (`written_example`). Every walk's code is here, so a change to it makes
+the walks again.
 
 The suite's bootstraps draw RESAMPLES resamples in every walk rather than 2,000; the steps are
 the real ones.
@@ -48,10 +49,6 @@ import walked_runs
 from test_run_plan import prepare_run_file
 
 
-# The test modules whose code makes the walks kept between sessions (`walked_runs`): this one;
-# the planted Markov blankets' also take test_run_plan's prepare Run file.
-SOURCES = (Path(__file__),)
-BLANKET_SOURCES = (*SOURCES, Path(__file__).with_name("test_run_plan.py"))
 # The bootstraps' resamples in every walk: enough for an interval, few enough to run fast.
 RESAMPLES = 20
 
@@ -222,8 +219,7 @@ def prepared_study(folder: Path, raw: dict[str, pd.DataFrame] | None = None,
 def prepared_example(factory: pytest.TempPathFactory, folder: Path) -> Path:
     """`prepared_study(folder)` for the example Study, its prepare run walked once for the
     code that makes it (`walked_runs`) and copied into `folder`."""
-    return walked_runs.copied_build(factory, "prepared-example", prepared_study, folder,
-                                    sources=SOURCES)
+    return walked_runs.copied_build(factory, "prepared-example", prepared_study, folder)
 
 
 def prepared_small_example(factory: pytest.TempPathFactory, folder: Path) -> Path:
@@ -238,8 +234,7 @@ def prepared_small_example(factory: pytest.TempPathFactory, folder: Path) -> Pat
                            example_data.QUIET_DAY_ORDERS.items()})
             return prepared_study(tree)
 
-    return walked_runs.copied_build(factory, "prepared-small-example", prepared_small, folder,
-                                    sources=SOURCES)
+    return walked_runs.copied_build(factory, "prepared-small-example", prepared_small, folder)
 
 
 def opened_run(folder: Path, slug: str) -> Run:
@@ -342,7 +337,7 @@ def walked_example(factory: pytest.TempPathFactory, into: Path, *,
         (tree / WALK_RECORD).write_text(json.dumps(record), encoding="utf-8")
 
     name = "explored-small-example" if small else "explored-example"
-    walked_runs.copied_build(factory, name, walk, into, sources=SOURCES)
+    walked_runs.copied_build(factory, name, walk, into)
     record = json.loads((into / WALK_RECORD).read_text(encoding="utf-8"))
     return into / record["run_folder"]
 
@@ -615,7 +610,7 @@ def narrowed_written(factory: pytest.TempPathFactory) -> Written:
             go_to_the_end_keeping_the_list(run)
 
     into = factory.mktemp("narrowed")
-    walked_runs.copied_build(factory, "narrowed-example", walk, into, sources=SOURCES)
+    walked_runs.copied_build(factory, "narrowed-example", walk, into)
     return report_written(run_folder_in(into / "study"))
 
 
@@ -637,7 +632,7 @@ def written_at_99(factory: pytest.TempPathFactory) -> Written:
             go_to_the_end(opened_run(folder, slug), decide_warned)
 
     into = factory.mktemp("example-99")
-    walked_runs.copied_build(factory, "explored-example-99", walk, into, sources=SOURCES)
+    walked_runs.copied_build(factory, "explored-example-99", walk, into)
     with more_resamples_as_few():
         return report_written(run_folder_in(into / "study"))
 
@@ -660,7 +655,7 @@ def kept_result(factory: pytest.TempPathFactory, name: str,
         write_checkpoint(tree, name, name, result_of())
 
     into = factory.mktemp(name)
-    walked_runs.copied_build(factory, name, build, into, sources=SOURCES)
+    walked_runs.copied_build(factory, name, build, into)
     result = saved_result(into, name, name)
     assert result is not None, name
     return result
@@ -709,7 +704,7 @@ def planted_blanket_walked(factory: pytest.TempPathFactory) -> Run:
             go_to_the_end(run, keep_columns)
 
     into = factory.mktemp("blanket")
-    walked_runs.copied_build(factory, "planted-blanket", walk, into, sources=BLANKET_SOURCES)
+    walked_runs.copied_build(factory, "planted-blanket", walk, into)
     run_folder = run_folder_in(into / "study")
     return opened_run(run_folder.parent, run_folder.name)
 
