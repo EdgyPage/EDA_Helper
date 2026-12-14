@@ -59,6 +59,7 @@ AGENTS.md and the build workflow, deterministic.
 - [The memory and scaling jobs](issues/05-the-memory-and-scaling-jobs.md): memory test nightly and on request in its own 60-minute workflow; scaling tests every push, sharded; the export reads a CI record a `gh` step writes.
 - [The test inventory](issues/04-test-inventory.md): `inventory.py` writes `inventory.md`; the full-size explore walks cost most and serve 43 tests, the small ones serve 205; duplicates are mostly copied contracts to parametrize.
 - [Plugins and test selection against the custom code](issues/03-plugins-and-selection-against-custom-code.md): an import-graph selector in the registry replaces the test map, missing nothing in 44 replayed tickets; try xdist worksteal; no testmon.
+- [Which tests go](issues/08-which-tests-go.md): three exact duplicates go; contracts copied per module become one test over a registry list; a repo test stops copies returning; walk tests left to 07.
 
 ## Not yet specified
 
