@@ -6,7 +6,7 @@ tests that may check the same thing. Deterministic: the same tree and the same
 
 writes `.scratch/testing/inventory.md`. It runs no test: it collects them (`pytest
 --collect-only --full`), reads CI's measured seconds and the walks each file reads from
-`tools/ci_shards.py`, and parses every test file with `ast`.
+`tools/run_tests.py`, and parses every test file with `ast`.
 
 For each file: its own seconds and the walk it waits on, the walks it reads, its collected test
 count (parametrized cases counted), the Toolbox modules it imports, and the first sentence of
@@ -32,7 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tools"), str(ROOT / "tests" / "repo")]
-import ci_shards  # noqa: E402
+import run_tests  # noqa: E402
 from test_no_copied_tests import collected_tests, same_body_groups  # noqa: E402
 
 OUT = Path(__file__).resolve().parent / "inventory.md"
@@ -141,9 +141,9 @@ class Scan:
 
 
 def scan() -> Scan:
-    files = ci_shards.test_files()
-    times = ci_shards.measured()
-    walks = ci_shards.walks_read(files)
+    files = run_tests.test_files()
+    times = run_tests.read_measured()
+    walks = run_tests.walks_read(files)
     counts = collected_counts()
     found = Scan(same_body=same_body_groups(ROOT / name for name in files))
     for name in files:

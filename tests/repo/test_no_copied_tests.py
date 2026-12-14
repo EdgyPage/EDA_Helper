@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-import ci_shards
+import run_tests
 import test_registry
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -84,7 +84,7 @@ def same_body_groups(paths: Iterable[Path]) -> list[list[str]]:
 @cache
 def _all_groups() -> list[list[str]]:
     """The groups of copies among every test file of the repo."""
-    return same_body_groups(ROOT / name for name in ci_shards.test_files())
+    return same_body_groups(ROOT / name for name in run_tests.test_files())
 
 
 @cache
@@ -92,7 +92,7 @@ def _read_by_a_parametrize() -> frozenset[str]:
     """The test registry's names some parametrize mark of the repo's tests reads."""
     return frozenset().union(*(
         _parametrized_over(ast.parse((ROOT / file).read_text(encoding="utf-8")))
-        for file in ci_shards.test_files()))
+        for file in run_tests.test_files()))
 
 
 def _plant(folder: Path, name: str, source: str) -> Path:
