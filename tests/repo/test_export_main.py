@@ -601,7 +601,50 @@ def test_the_export_refuses_a_record_with_no_nightly_run(repo: Path) -> None:
     sha = export_main.git(repo, "rev-parse", "dev")
     write_ci_record(repo, [ci_run("dev", "push", sha, "success", LATER)])
 
-    ci_refusal(repo)
+    assert "nightly" in ci_refusal(repo)
+
+
+def move_main_to_a_commit_without_the_nightly_workflow(repo: Path) -> None:
+    """Point `main` at a commit whose tree holds no nightly workflow, as before the first
+    export put it there; the checkout stays on dev."""
+    export_main.git(repo, "checkout", "--quiet", "-b", "old-main", "main")
+    export_main.git(repo, "rm", "--quiet", export_main.NIGHTLY_WORKFLOW)
+    commit_all(repo, "main without the nightly workflow")
+    export_main.git(repo, "checkout", "--quiet", "dev")
+    export_main.git(repo, "branch", "--force", "main", "old-main")
+
+
+def test_a_main_without_the_nightly_workflow_waives_the_nightly_run_and_says_so(
+        repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    move_main_to_a_commit_without_the_nightly_workflow(repo)
+    sha = export_main.git(repo, "rev-parse", "dev")
+    write_ci_record(repo, [ci_run("dev", "push", sha, "success", LATER)])
+
+    commit = export_main.export(repo, WHEN)
+
+    assert main_ref(repo) == commit
+    said = capsys.readouterr().out
+    assert said.count("\n") == 1
+    assert "waived" in said
+    assert "main holds no nightly workflow yet" in said
+    assert "next export needs a passing nightly" in said
+
+
+def test_the_first_export_waives_the_nightly_run(repo: Path) -> None:
+    export_main.git(repo, "branch", "--delete", "--force", "main")
+    sha = export_main.git(repo, "rev-parse", "dev")
+    write_ci_record(repo, [ci_run("dev", "push", sha, "success", LATER)])
+
+    commit = export_main.export(repo, WHEN)
+
+    assert main_ref(repo) == commit
+
+
+def test_a_main_without_the_nightly_workflow_still_needs_the_push_run(repo: Path) -> None:
+    move_main_to_a_commit_without_the_nightly_workflow(repo)
+    write_ci_record(repo, [ci_run("nightly", "schedule", NIGHTLY_SHA, "success", LATER)])
+
+    assert "push run" in ci_refusal(repo)
 
 
 def test_the_export_reads_the_latest_nightly_run(repo: Path) -> None:

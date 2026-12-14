@@ -61,7 +61,8 @@ The export refuses unless the record shows:
   commit dev holds whose commits since touch no `eda_helper/` file: the newest such run counts,
   so one still going, or failed, refuses;
 - a passing latest run of the `nightly` workflow, started no earlier than dev's last commit that
-  touched `eda_helper/`.
+  touched `eda_helper/`; waived, with a line saying so, while main holds no nightly workflow,
+  since GitHub runs the nightly only from main and only an export puts it there.
 
 To look at main's tree without committing anything, build this checkout, uncommitted changes
 included, into a new or empty folder; a preview runs while a drift item is open:
@@ -454,8 +455,8 @@ def export(repo: Path, when: datetime.datetime) -> str:
     if still_open:
         raise ExportRefused(f"Drift items {', '.join(still_open)} are still open in dev's "
                             f"{DRIFT_LIST}. Fix them on dev first: drift never reaches main.")
-    check_ci_record(repo, dev)
     old_main = git(repo, "for-each-ref", "--format=%(objectname)", MAIN)
+    check_ci_record(repo, dev, old_main)
     with tempfile.TemporaryDirectory() as temporary:
         source = extract_committed_files(repo, dev, Path(temporary) / "dev")
         built = build(source, Path(temporary) / "main", when, dev)
@@ -532,13 +533,19 @@ class CiRun:
         return self.status
 
 
-def check_ci_record(repo: Path, dev: str) -> None:
+def check_ci_record(repo: Path, dev: str, old_main: str) -> None:
     """Refuse unless the CI record in `repo` shows a passing push run that tested the Toolbox
     as dev's commit `dev` holds it, and a passing latest nightly run started no earlier than
-    dev's last Toolbox change."""
+    dev's last Toolbox change. The nightly run is waived, saying so, while the old main's
+    commit `old_main` ("" before the first export) holds no nightly workflow: GitHub runs the
+    nightly only from main, and only an export puts its workflow there."""
     runs = read_ci_record(repo)
     check_push_run(repo, dev, [run for run in runs_of(runs, "dev") if run.event == "push"])
-    check_nightly_run(repo, dev, runs_of(runs, "nightly"))
+    if old_main and git(repo, "ls-tree", "--name-only", old_main, "--", NIGHTLY_WORKFLOW):
+        check_nightly_run(repo, dev, runs_of(runs, "nightly"))
+    else:
+        print("The nightly check was waived, because main holds no nightly workflow yet; the "
+              "next export needs a passing nightly run.")
 
 
 def check_push_run(repo: Path, dev: str, pushes: list[CiRun]) -> None:
