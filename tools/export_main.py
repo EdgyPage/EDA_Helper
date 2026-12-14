@@ -48,7 +48,18 @@ was, while the dev commit's `.scratch/drift.md` has an open item, or while `main
 out in a worktree.
 
 AGENTS.md: export only a commit whose CI jobs passed. CI's results are on the network, which
-this script never reaches, so check them yourself before you run it.
+this script never reaches, so you write them into a record it reads, `.ci.json` in this
+checkout, which git ignores. Write it, from the repo's folder, just before you export:
+
+    gh run list -L 200 --json workflowName,event,headSha,status,conclusion,createdAt > .ci.json
+
+The export refuses unless the record shows:
+
+- a passing push run of the `dev` workflow for the commit `dev` points at, or for an earlier
+  commit dev holds whose commits since touch no `eda_helper/` file: the newest such run counts,
+  so one still going, or failed, refuses;
+- a passing latest run of the `nightly` workflow, started no earlier than dev's last commit that
+  touched `eda_helper/`.
 
 To look at main's tree without committing anything, build this checkout, uncommitted changes
 included, into a new or empty folder; a preview runs while a drift item is open:
@@ -59,6 +70,7 @@ included, into a new or empty folder; a preview runs while a drift item is open:
 from __future__ import annotations
 
 import datetime
+import json
 import os
 import re
 import shutil
@@ -66,6 +78,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import build_guide
@@ -83,6 +96,11 @@ VERSION_FILE = "version.txt"
 DEV = "refs/heads/dev"
 MAIN = "refs/heads/main"
 DRIFT_LIST = ".scratch/drift.md"
+# The CI record, in the checkout and git-ignored, and the command that writes it: the docstring
+# says it, and each refusal over the record quotes it.
+CI_RECORD = ".ci.json"
+CI_RECORD_COMMAND = ("gh run list -L 200 --json "
+                     f"workflowName,event,headSha,status,conclusion,createdAt > {CI_RECORD}")
 README = ".github/README.md"
 README_TEMPLATE = "docs/main-readme.md"
 VERSION_MARKER = "<!-- VERSION -->"
@@ -427,6 +445,7 @@ def export(repo: Path, when: datetime.datetime) -> str:
     if still_open:
         raise ExportRefused(f"Drift items {', '.join(still_open)} are still open in dev's "
                             f"{DRIFT_LIST}. Fix them on dev first: drift never reaches main.")
+    check_ci_record(repo, dev)
     old_main = git(repo, "for-each-ref", "--format=%(objectname)", MAIN)
     with tempfile.TemporaryDirectory() as temporary:
         source = extract_committed_files(repo, dev, Path(temporary) / "dev")
@@ -480,6 +499,139 @@ def check_copilot_evaluation(repo: Path, source: Path, main_before: Path) -> Non
     if problems:
         raise ExportRefused("The Copilot evaluation doesn't let the export go yet:\n"
                             + "".join(f"  {problem}\n" for problem in problems))
+
+
+@dataclass(frozen=True)
+class CiRun:
+    """One run the CI record lists: its workflow, the event that started it, the commit it
+    tested, when it started, and how it ended or, while it runs, where it is."""
+    workflow: str
+    event: str
+    commit: str
+    started: datetime.datetime
+    status: str
+    conclusion: str
+
+    def has_passed(self) -> bool:
+        """Whether the run has finished, and passed."""
+        return self.status == "completed" and self.conclusion == "success"
+
+    def outcome(self) -> str:
+        """How the run ended, or, while it runs, where it is."""
+        if self.conclusion:
+            return self.conclusion
+        return self.status
+
+
+def check_ci_record(repo: Path, dev: str) -> None:
+    """Refuse unless the CI record in `repo` shows a passing push run that tested the Toolbox
+    as dev's commit `dev` holds it, and a passing latest nightly run started no earlier than
+    dev's last Toolbox change."""
+    runs = read_ci_record(repo)
+    check_push_run(repo, dev, [run for run in runs_of(runs, "dev") if run.event == "push"])
+    check_nightly_run(repo, dev, runs_of(runs, "nightly"))
+
+
+def check_push_run(repo: Path, dev: str, pushes: list[CiRun]) -> None:
+    """Refuse unless the newest of the dev workflow's push runs `pushes` for dev's commit `dev`
+    passed or, with none for it, the newest for an earlier commit dev holds passed, with no
+    Toolbox change since its commit."""
+    tested = [run for run in pushes if run.commit == dev]
+    if not tested:
+        tested = [run for run in pushes if is_ancestor(repo, run.commit, dev)]
+    if not tested:
+        raise ci_refused(f"The CI record has no push run of the dev workflow for dev's commit "
+                         f"{dev[:7]}, or for an earlier commit dev holds.")
+    push = latest_run_of(tested)
+    if not push.has_passed():
+        raise ci_refused(f"CI's newest push run on dev's history, for {push.commit[:7]}, is "
+                         f"{push.outcome()}, not a pass.")
+    if git(repo, "log", "-1", "--format=%H", f"{push.commit}..{dev}", "--", FOLDER):
+        raise ci_refused(f"CI's newest push run tested {push.commit[:7]}, and dev's commits "
+                         f"since change {FOLDER}/. Wait for the push run of dev's commit.")
+
+
+def check_nightly_run(repo: Path, dev: str, nightlies: list[CiRun]) -> None:
+    """Refuse unless the latest of the nightly runs `nightlies` passed, and started no earlier
+    than dev's last commit, of those `dev` holds, that touched the Toolbox."""
+    if not nightlies:
+        raise ci_refused("The CI record has no nightly run.")
+    nightly = latest_run_of(nightlies)
+    if not nightly.has_passed():
+        raise ci_refused(f"CI's latest nightly run is {nightly.outcome()}, not a pass.")
+    changed = git(repo, "log", "-1", "--format=%cI", dev, "--", FOLDER)
+    if changed and nightly.started < datetime.datetime.fromisoformat(changed):
+        raise ci_refused(f"CI's latest nightly run started before dev's last change to "
+                         f"{FOLDER}/, on {changed}. Run the nightly workflow on request.")
+
+
+def runs_of(runs: list[CiRun], workflow: str) -> list[CiRun]:
+    """The runs of `runs` that are of the workflow named `workflow`."""
+    return [run for run in runs if run.workflow == workflow]
+
+
+def latest_run_of(runs: list[CiRun]) -> CiRun:
+    """The run of `runs` started last."""
+    return max(runs, key=lambda run: run.started)
+
+
+def read_ci_record(repo: Path) -> list[CiRun]:
+    """The runs the CI record in `repo` lists. PowerShell's `>` may write it as UTF-16."""
+    try:
+        data = (repo / CI_RECORD).read_bytes()
+    except FileNotFoundError:
+        raise ci_refused(f"There is no CI record, {CI_RECORD}.") from None
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        encoding = "utf-16"
+    else:
+        encoding = "utf-8-sig"
+    try:
+        listed = json.loads(data.decode(encoding))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise ci_refused(f"{CI_RECORD} is not JSON.") from None
+    if not isinstance(listed, list):
+        raise ci_refused(f"{CI_RECORD} is not the list of runs `gh run list --json` prints.")
+    return [ci_run_from(run) for run in listed]
+
+
+def ci_run_from(listed: object) -> CiRun:
+    """The run `gh run list --json` lists as `listed`; refused unless it holds each field the
+    CI record's command asks for, as text, and a start time `gh` writes."""
+    fields = ("workflowName", "event", "headSha", "createdAt", "status", "conclusion")
+    if not isinstance(listed, dict) or not all(isinstance(listed.get(field), str)
+                                               for field in fields):
+        raise ci_refused(f"{CI_RECORD} lists a run without each field its command asks for.")
+    try:
+        started = datetime.datetime.fromisoformat(listed["createdAt"])
+    except ValueError:
+        raise ci_refused(not_a_start(listed["createdAt"])) from None
+    if started.tzinfo is None:
+        raise ci_refused(not_a_start(listed["createdAt"]))
+    return CiRun(workflow=listed["workflowName"], event=listed["event"],
+                 commit=listed["headSha"], started=started, status=listed["status"],
+                 conclusion=listed["conclusion"])
+
+
+def not_a_start(created: str) -> str:
+    """Why a run whose start `gh` should have written as `created` is refused."""
+    return f"{CI_RECORD} lists a run whose start, {created}, is not a time with its zone."
+
+
+def is_ancestor(repo: Path, commit: str, dev: str) -> bool:
+    """Whether dev's commit `dev` is `commit` or comes after it; False for a commit the repo
+    doesn't have."""
+    try:
+        git(repo, "merge-base", "--is-ancestor", commit, dev)
+    except ExportRefused:
+        return False
+    return True
+
+
+def ci_refused(why: str) -> ExportRefused:
+    """A refusal over the CI record, which says how to write it afresh."""
+    return ExportRefused(f"{why} Export only a commit whose CI runs passed: once they have, "
+                         f"write the CI record from the repo's folder with\n\n"
+                         f"    {CI_RECORD_COMMAND}\n\nthen export.")
 
 
 def check_main_not_checked_out(repo: Path) -> None:

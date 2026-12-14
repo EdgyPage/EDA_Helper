@@ -8,6 +8,8 @@ so none depends on what the repo's `eda_helper/` holds.
 from __future__ import annotations
 
 import datetime
+import json
+import os
 from pathlib import Path
 
 import pytest
@@ -361,7 +363,7 @@ def commit_all(repo: Path, message: str) -> str:
 @pytest.fixture
 def repo(dev: Path) -> Path:
     """A git repo whose `dev` branch holds the synthetic dev tree, and whose `main` holds an
-    earlier commit."""
+    earlier commit, with a passing CI record for dev's commit."""
     export_main.git(dev, "init", "--quiet", "--initial-branch=dev")
     export_main.git(dev, "config", "user.name", "Test")
     export_main.git(dev, "config", "user.email", "test@example.com")
@@ -370,6 +372,11 @@ def repo(dev: Path) -> Path:
     export_main.git(dev, "branch", "main")
     write_files(dev, {"tools/another_dev_tool.py": "y = 2\n"})
     commit_all(dev, "the commit to export")
+    # The record is git-ignored in the repo, as here.
+    (dev / ".git" / "info").mkdir(parents=True, exist_ok=True)
+    with (dev / ".git" / "info" / "exclude").open("a", encoding="utf-8") as exclude:
+        exclude.write(f"\n{export_main.CI_RECORD}\n")
+    record_passing_ci(dev)
     return dev
 
 
@@ -467,6 +474,182 @@ def test_a_drift_list_without_its_items_heading_is_refused() -> None:
         export_main.open_drift_items("# Drift\n\n- [ ] D1 | 1a2b3c4 | x | y\n")
 
 
+# --- The CI record --------------------------------------------------------------------------
+
+# A time after every commit a test makes now, and one before all of them.
+LATER = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)).strftime(
+    "%Y-%m-%dT%H:%M:%SZ")
+LONG_AGO = "2000-01-01T00:00:00Z"
+NIGHTLY_SHA = "fedcba9876543210fedcba9876543210fedcba98"
+
+
+def ci_run(workflow: str, event: str, sha: str, conclusion: str, at: str) -> dict[str, str]:
+    """One run as `gh run list --json` lists it."""
+    return {"workflowName": workflow, "event": event, "headSha": sha, "status": "completed",
+            "conclusion": conclusion, "createdAt": at}
+
+
+def write_ci_record(repo: Path, runs: list[dict[str, str]]) -> None:
+    """Write the CI record the maintainer's `gh run list` command writes, in the checkout."""
+    (repo / export_main.CI_RECORD).write_text(json.dumps(runs, indent=2), encoding="utf-8")
+
+
+def record_passing_ci(repo: Path, *, push_sha: str | None = None, push: str = "success",
+                      nightly: str = "success", nightly_at: str = LATER) -> None:
+    """A record of one push run, for dev's commit unless `push_sha` names another, and one
+    nightly run."""
+    sha = push_sha or export_main.git(repo, "rev-parse", "dev")
+    write_ci_record(repo, [ci_run("dev", "push", sha, push, LATER),
+                           ci_run("nightly", "schedule", NIGHTLY_SHA, nightly, nightly_at)])
+
+
+def commit_dated(repo: Path, files: dict[str, str], message: str, date: str) -> str:
+    """Write `files` and commit them on the checked-out branch, authored and committed at
+    `date`; return the commit's hash."""
+    write_files(repo, files)
+    export_main.git(repo, "add", "--all")
+    environment = dict(os.environ, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
+    export_main.git(repo, "commit", "--quiet", "-m", message, environment=environment)
+    return export_main.git(repo, "rev-parse", "HEAD")
+
+
+def ci_refusal(repo: Path) -> str:
+    """Why the export refuses `repo`, having checked main didn't move."""
+    old_main = main_ref(repo)
+    with pytest.raises(export_main.ExportRefused) as refused:
+        export_main.export(repo, WHEN)
+    assert main_ref(repo) == old_main
+    return str(refused.value)
+
+
+def test_the_command_that_writes_the_record_is_in_the_export_s_docstring() -> None:
+    assert "gh run list" in export_main.CI_RECORD_COMMAND
+    assert export_main.CI_RECORD in export_main.CI_RECORD_COMMAND
+    assert export_main.CI_RECORD_COMMAND in export_main.__doc__
+
+
+def test_the_ci_record_is_git_ignored() -> None:
+    # `git check-ignore` exits 1, which refuses, for a path git doesn't ignore.
+    export_main.git(export_main.ROOT, "check-ignore", "--quiet", "--no-index",
+                    export_main.CI_RECORD)
+
+
+def test_the_export_goes_on_a_good_record(repo: Path) -> None:
+    commit = export_main.export(repo, WHEN)
+
+    assert main_ref(repo) == commit
+
+
+def test_the_export_refuses_without_a_record_and_says_the_command(repo: Path) -> None:
+    (repo / export_main.CI_RECORD).unlink()
+
+    refusal = ci_refusal(repo)
+
+    assert export_main.CI_RECORD_COMMAND in refusal
+
+
+def test_the_export_refuses_a_failed_push_run(repo: Path) -> None:
+    record_passing_ci(repo, push="failure")
+
+    assert export_main.CI_RECORD_COMMAND in ci_refusal(repo)
+
+
+def test_the_export_refuses_a_push_run_still_going(repo: Path) -> None:
+    sha = export_main.git(repo, "rev-parse", "dev")
+    run = ci_run("dev", "push", sha, "", LATER) | {"status": "in_progress"}
+    write_ci_record(repo, [run, ci_run("nightly", "schedule", NIGHTLY_SHA, "success", LATER)])
+
+    ci_refusal(repo)
+
+
+def test_the_export_refuses_a_failed_nightly_run(repo: Path) -> None:
+    record_passing_ci(repo, nightly="failure")
+
+    ci_refusal(repo)
+
+
+def test_the_export_refuses_a_record_with_no_nightly_run(repo: Path) -> None:
+    sha = export_main.git(repo, "rev-parse", "dev")
+    write_ci_record(repo, [ci_run("dev", "push", sha, "success", LATER)])
+
+    ci_refusal(repo)
+
+
+def test_the_export_reads_the_latest_nightly_run(repo: Path) -> None:
+    sha = export_main.git(repo, "rev-parse", "dev")
+    later_still = "2999-01-01T00:00:00Z"
+    write_ci_record(repo, [ci_run("dev", "push", sha, "success", LATER),
+                           ci_run("nightly", "schedule", NIGHTLY_SHA, "failure", later_still),
+                           ci_run("nightly", "schedule", NIGHTLY_SHA, "success", LATER)])
+
+    ci_refusal(repo)
+
+
+def test_the_export_refuses_a_nightly_run_older_than_the_last_toolbox_change(
+        repo: Path) -> None:
+    record_passing_ci(repo, nightly_at=LONG_AGO)
+
+    ci_refusal(repo)
+
+
+def test_a_nightly_run_need_be_no_newer_than_the_last_toolbox_change(repo: Path) -> None:
+    commit_dated(repo, {"eda_helper/__init__.py": "ANSWER = 43\n"}, "a Toolbox change",
+                 "2090-01-01T00:00:00Z")
+    commit_dated(repo, {"tools/a_dev_tool.py": "x = 2\n"}, "a dev tool's change",
+                 "2090-12-01T00:00:00Z")
+    record_passing_ci(repo, nightly_at="2090-06-01T00:00:00Z")
+
+    commit = export_main.export(repo, WHEN)
+
+    assert main_ref(repo) == commit
+
+
+def test_a_nightly_run_before_a_later_toolbox_change_is_stale(repo: Path) -> None:
+    commit_dated(repo, {"eda_helper/__init__.py": "ANSWER = 43\n"}, "a Toolbox change",
+                 "2090-12-01T00:00:00Z")
+    record_passing_ci(repo, nightly_at="2090-06-01T00:00:00Z")
+
+    ci_refusal(repo)
+
+
+def test_the_export_refuses_a_record_for_another_commit(repo: Path) -> None:
+    record_passing_ci(repo, push_sha="0" * 40)
+
+    assert export_main.CI_RECORD_COMMAND in ci_refusal(repo)
+
+
+def test_a_push_run_for_an_earlier_commit_does_if_no_toolbox_file_changed_since(
+        repo: Path) -> None:
+    tested = export_main.git(repo, "rev-parse", "dev")
+    write_files(repo, {"tools/a_dev_tool.py": "x = 2\n", "CHANGES.md": "# Changes\n\nMore.\n"})
+    commit_all(repo, "no Toolbox change")
+    record_passing_ci(repo, push_sha=tested)
+
+    commit = export_main.export(repo, WHEN)
+
+    assert main_ref(repo) == commit
+
+
+def test_a_push_run_for_an_earlier_commit_doesn_t_once_a_toolbox_file_changed_since(
+        repo: Path) -> None:
+    tested = export_main.git(repo, "rev-parse", "dev")
+    write_files(repo, {"eda_helper/__init__.py": "ANSWER = 43\n"})
+    commit_all(repo, "a Toolbox change")
+    record_passing_ci(repo, push_sha=tested)
+
+    ci_refusal(repo)
+
+
+def test_a_push_run_for_a_commit_dev_doesn_t_hold_doesn_t(repo: Path) -> None:
+    export_main.git(repo, "switch", "--quiet", "--create", "elsewhere")
+    write_files(repo, {"tools/a_dev_tool.py": "x = 3\n"})
+    elsewhere = commit_all(repo, "a commit dev doesn't hold")
+    export_main.git(repo, "switch", "--quiet", "dev")
+    record_passing_ci(repo, push_sha=elsewhere)
+
+    ci_refusal(repo)
+
+
 def test_the_export_refuses_while_main_is_checked_out_in_a_worktree(
         repo: Path, tmp_path: Path) -> None:
     export_main.git(repo, "worktree", "add", "--quiet", str(tmp_path / "on-main"), "main")
@@ -480,6 +663,7 @@ def test_the_export_refuses_while_main_is_checked_out_in_a_worktree(
 def test_a_refused_build_leaves_main_as_it_was(repo: Path) -> None:
     write_files(repo, {"eda_helper/__init__.py": "import socket\n"})
     commit_all(repo, "network code")
+    record_passing_ci(repo)
     old_main = main_ref(repo)
 
     with pytest.raises(export_main.ExportRefused, match="network"):
