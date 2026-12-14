@@ -12,7 +12,9 @@ For each file: its own seconds and the walk it waits on, the walks it reads, its
 count (parametrized cases counted), the Toolbox modules it imports, and the first sentence of
 its docstring, the promise it states. Then three lists of candidates, never removals:
 
-- **Same body**: tests whose bodies are identical once the name and docstring are left out.
+- **Same body**: tests whose bodies are identical once the name and docstring are left out,
+  by `tests/repo/test_no_copied_tests.py`'s `same_body_groups`, the check that fails the suite
+  on a group T08 didn't allow.
 - **Same calls**: tests that call the same Toolbox functions with the same argument expressions,
   and assert the same things.
 - **Same claim**: tests that assert exactly the same statements, in files reading the same walk.
@@ -29,8 +31,9 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path[:0] = [str(ROOT), str(ROOT / "tools"), str(ROOT / "tests" / "repo")]
 import ci_shards  # noqa: E402
+from test_no_copied_tests import collected_tests, same_body_groups  # noqa: E402
 
 OUT = Path(__file__).resolve().parent / "inventory.md"
 
@@ -92,25 +95,6 @@ def _promise(tree: ast.Module) -> str:
     return first.replace("|", "/")
 
 
-def _tests_in(tree: ast.Module) -> list[ast.FunctionDef]:
-    found = []
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name.startswith("test"):
-            found.append(node)
-        elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
-            found += [n for n in node.body
-                      if isinstance(n, ast.FunctionDef) and n.name.startswith("test")]
-    return found
-
-
-def _body(test: ast.FunctionDef) -> list[ast.stmt]:
-    body = test.body
-    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) \
-            and isinstance(body[0].value.value, str):
-        body = body[1:]
-    return body
-
-
 def _dump(nodes: list[ast.AST]) -> str:
     return "\n".join(ast.dump(n, annotate_fields=False) for n in nodes)
 
@@ -137,20 +121,18 @@ def _groups(keyed: dict[object, list[str]]) -> list[list[str]]:
 
 @dataclasses.dataclass
 class Scan:
-    """Every file's row, and the tests keyed by body, by calls and by claim."""
+    """Every file's row, the groups of tests with the same body, and the tests keyed by calls
+    and by claim."""
     rows: list[tuple] = dataclasses.field(default_factory=list)
-    by_body: dict = dataclasses.field(default_factory=lambda: defaultdict(list))
+    same_body: list[list[str]] = dataclasses.field(default_factory=list)
     by_calls: dict = dataclasses.field(default_factory=lambda: defaultdict(list))
     by_claim: dict = dataclasses.field(default_factory=lambda: defaultdict(list))
 
     def add_tests(self, name: str, tree: ast.Module, aliases: dict[str, str],
                   walks: frozenset[str]) -> None:
         short = name.rsplit("/", 1)[-1]
-        for test in _tests_in(tree):
+        for test in collected_tests(tree):
             label = f"{short}::{test.name}"
-            body = _body(test)
-            if body:
-                self.by_body[_dump(body)].append(label)
             calls, asserts = _calls(test, aliases), _asserts(test)
             if calls and asserts:
                 self.by_calls[(calls, asserts)].append(label)
@@ -163,7 +145,7 @@ def scan() -> Scan:
     times = ci_shards.measured()
     walks = ci_shards.walks_read(files)
     counts = collected_counts()
-    found = Scan()
+    found = Scan(same_body=same_body_groups(ROOT / name for name in files))
     for name in files:
         tree = ast.parse((ROOT / name).read_text(encoding="utf-8"))
         aliases = _toolbox_aliases(tree)
@@ -219,7 +201,7 @@ def _candidate_lines(found: Scan) -> list[str]:
     lines: list[str] = []
     for title, why, groups in (
         ("Same body", "identical bodies, the name and docstring left out",
-         _groups(found.by_body)),
+         found.same_body),
         ("Same calls", "the same Toolbox calls with the same argument expressions, and the "
          "same asserts", _groups(found.by_calls)),
         ("Same claim", "exactly the same asserts, in files reading the same walk",

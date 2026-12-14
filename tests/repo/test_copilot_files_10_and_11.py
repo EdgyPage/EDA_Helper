@@ -15,8 +15,7 @@ the two files:
 - 11 teaches describe's Gaussian graphical model, unusual rows and drift by the Artifacts the
   Report cites; the paired difference on the Validation rows, with its caveat that both runs
   chose on them; and the Report's sentence when the runs can't be compared row by row.
-- Neither names a planning record, and each task set gains 2 to 4 tasks on what the file now
-  teaches, held-out ones among them.
+- Each task set gains 2 to 4 tasks on what the file now teaches, held-out ones among them.
 """
 
 from __future__ import annotations
@@ -35,9 +34,6 @@ from eda_helper.steps_explore import PSI_PARTS_ID, PSI_YEARS_ID, UNUSUAL_ROWS_ID
 ROOT = Path(__file__).resolve().parents[2]
 MODELS_AFTERWARDS = ROOT / "copilot" / "10-a-run-s-models-afterwards.md"
 DESCRIBE_AND_COMPARING = ROOT / "copilot" / "11-describe-and-comparing-runs.md"
-# What a shipped file never names: a planning record, its tickets, gaps or questions.
-PLANNING_RECORD = re.compile(r"\.scratch|\bticket\b|\bG\d+\b|\bD\d\d\b|\bQ\d+\b|"
-                             r"\bv0\d?b-\d+|build map", re.IGNORECASE)
 # The prediction table's columns 0.3 adds, as `Fitted.predict` writes them.
 INTERVAL_COLUMNS = ("prediction_interval_low", "prediction_interval_high")
 NEW_COLUMNS = (*INTERVAL_COLUMNS, "prediction_set", "decision", "uncertain_because")
@@ -160,12 +156,6 @@ def test_describe_and_comparing_new_tasks_cover_describe_the_pair_and_no_pair() 
 
 
 # Both files.
-
-@pytest.mark.parametrize("path", [MODELS_AFTERWARDS, DESCRIBE_AND_COMPARING],
-                         ids=lambda path: path.name)
-def test_neither_file_names_a_planning_record(path: Path) -> None:
-    assert PLANNING_RECORD.findall(text_of(path)) == []
-
 
 @pytest.mark.parametrize("path", [MODELS_AFTERWARDS, DESCRIBE_AND_COMPARING],
                          ids=lambda path: path.name)

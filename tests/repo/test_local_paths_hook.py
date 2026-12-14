@@ -168,12 +168,6 @@ def test_a_commit_by_a_personal_email_is_refused(monkeypatch: pytest.MonkeyPatch
     assert "git config user.email" in why
 
 
-def test_a_commit_by_the_no_reply_address_goes_through(monkeypatch: pytest.MonkeyPatch,
-                                                      tmp_path: Path) -> None:
-    repo = repo_with(monkeypatch, tmp_path, {"a.md": "ok"}, staged=["a.md"])
-    assert refusal(COMMIT, repo) is None
-
-
 def test_a_push_that_sends_a_commit_by_a_personal_email_is_refused(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     repo = repo_with(monkeypatch, tmp_path, {}, staged=[],

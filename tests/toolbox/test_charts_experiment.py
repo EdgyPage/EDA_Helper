@@ -3,9 +3,12 @@ mean at each level of each Factor, with its interval), the interaction plot (one
 levels across, a line for each level of another), a Pareto of standardized effects (largest
 first, each effect kept in the Target's units with its interval), the half-normal plot of an
 unreplicated 2-level design with Lenth's pseudo standard error (PSE), and the residuals' Q-Q
-plot and residuals against fitted values. Each is held to the chart contract
-(`contract_problems_of`), and each chart function of `charts_experiment` is drawn here
-(`chart_functions_not_drawn`)."""
+plot and residuals against fitted values. Each chart function of `charts_experiment` is drawn
+here (`chart_functions_not_drawn`).
+
+Every chart module's graphs, each module's drawn by its test file's `GRAPHS`, are held here to
+the chart contract (`contract_problems_of`), to the palette as a figure and to a "y by x"
+title: one test each, over the chart modules `tools/test_registry.py` lists."""
 
 from __future__ import annotations
 
@@ -22,12 +25,16 @@ import pytest
 from eda_helper import charts_experiment, designs, page, report
 from eda_helper.charts_distributions import MOST_POINTS, Chart, DrawnFor
 from eda_helper.refusals import Refused
+import test_registry
 from test_chart_contract import (
     chart_function_names_in,
     chart_functions_not_drawn,
     contract_problems_of,
     links,
 )
+from test_charts_place import GRAPHS as PLACE_GRAPHS
+from test_charts_quality import GRAPHS as QUALITY_GRAPHS
+from test_charts_time import GRAPHS as TIME_GRAPHS
 
 DRAWN_FOR = DrawnFor(run="run-experiment-trials-1", datasets=["clean-trials-1"],
                      made_by="design_effects", units={"yield": "percent"}, level=0.95)
@@ -153,25 +160,6 @@ def test_the_module_defines_each_graph_of_an_experiment() -> None:
 
 
 @pytest.mark.parametrize("name", GRAPHS)
-def test_each_experiment_graph_keeps_the_chart_contract(name: str) -> None:
-    assert contract_problems_of(GRAPHS[name]()) == []
-
-
-@pytest.mark.parametrize("name", GRAPHS)
-def test_each_experiment_graph_s_title_is_y_by_x(name: str) -> None:
-    title = GRAPHS[name]().artifact.title
-    assert " by " in title, title
-
-
-@pytest.mark.parametrize("name", GRAPHS)
-def test_each_experiment_graph_keeps_the_palette_and_shows_as_a_figure(name: str) -> None:
-    chart = GRAPHS[name]()
-    figure = report.add_figure(chart, links())
-    document = page.page("Experiment graphs", figure, "".join(chart.css), [])
-    assert page.problems_in_page(document) == []
-
-
-@pytest.mark.parametrize("name", GRAPHS)
 def test_each_experiment_graph_s_source_line_names_where_it_came_from(name: str) -> None:
     chart = GRAPHS[name]()
     for part in ("Source: run-experiment-trials-1; data: clean-trials-1", "; columns: ",
@@ -181,6 +169,54 @@ def test_each_experiment_graph_s_source_line_names_where_it_came_from(name: str)
 
 def test_every_chart_function_of_the_module_is_drawn_for_the_contract() -> None:
     assert chart_functions_not_drawn(charts_experiment, list(GRAPHS.values())) == []
+
+
+# --- Every chart module's graphs, for the contract --------------------------------------------
+
+# Each chart module's graphs, by its name in test_registry.CHART_MODULES, drawn by its test
+# file. A chart module joins the tests below by being registered there and its graphs named
+# here; the other chart modules' graphs are held to the contract in test_chart_contract.py.
+GRAPHS_OF: dict[str, dict[str, Callable[[], Chart]]] = {
+    "charts_experiment": GRAPHS, "charts_place": PLACE_GRAPHS,
+    "charts_quality": QUALITY_GRAPHS, "charts_time": TIME_GRAPHS,
+}
+# The chart modules whose graphs test_chart_contract.py holds to the contract instead.
+CHART_MODULES_HELD_IN_TEST_CHART_CONTRACT = ("charts_distributions", "charts_findings",
+                                             "charts_models", "charts_winner")
+# A capability chart's title, "Capability of <column> against its spec limits", is no y by x.
+TITLES_NOT_Y_BY_X = ("charts_quality",)
+
+
+def graphs_of(modules: tuple[str, ...]) -> list[object]:
+    """Each graph of each of `modules`, as a case of its module and its name."""
+    return [pytest.param(module, name, id=f"{module}: {name}")
+            for module in modules if module in GRAPHS_OF for name in GRAPHS_OF[module]]
+
+
+def test_each_registered_chart_module_is_named_here_or_in_test_chart_contract() -> None:
+    held = {*GRAPHS_OF, *CHART_MODULES_HELD_IN_TEST_CHART_CONTRACT}
+    assert sorted(set(test_registry.CHART_MODULES) - held) == []
+
+
+@pytest.mark.parametrize(("module", "name"), graphs_of(test_registry.CHART_MODULES))
+def test_each_chart_module_s_graph_keeps_the_chart_contract(module: str, name: str) -> None:
+    assert contract_problems_of(GRAPHS_OF[module][name]()) == []
+
+
+@pytest.mark.parametrize(("module", "name"), graphs_of(test_registry.CHART_MODULES))
+def test_each_chart_module_s_graph_keeps_the_palette_and_shows_as_a_figure(
+        module: str, name: str) -> None:
+    chart = GRAPHS_OF[module][name]()
+    figure = report.add_figure(chart, links())
+    document = page.page(f"{module} graphs", figure, "".join(chart.css), [])
+    assert page.problems_in_page(document) == []
+
+
+@pytest.mark.parametrize(("module", "name"), graphs_of(tuple(
+    module for module in test_registry.CHART_MODULES if module not in TITLES_NOT_Y_BY_X)))
+def test_each_chart_module_s_graph_s_title_is_y_by_x(module: str, name: str) -> None:
+    title = GRAPHS_OF[module][name]().artifact.title
+    assert " by " in title, title
 
 
 # --- The main effects plot --------------------------------------------------------------------

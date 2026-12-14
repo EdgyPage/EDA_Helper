@@ -8,8 +8,9 @@ Copilot proxy names them. Each teaches only what the Toolbox holds: file 01 writ
 name with its arguments and the Study's folders; file 02 names only the Run file's sections and
 keys, and every JSON block in it is sections the Run file check takes; every Python block in
 file 03 is a Cleaning script the Toolbox's own loader runs on synthetic Raw data; every other
-Python block calls only public names. Every sentence passes the banned wording, and every file
-has its evaluation tasks, dev and held-out, in `tools/copilot_tasks/`.
+Python block calls only public names. Every sentence passes the banned wording, no file names a
+planning record (each file `tools/test_registry.py` lists), and every file has its evaluation
+tasks, dev and held-out, in `tools/copilot_tasks/`.
 
 For 0.2 (build ticket 45; 0.2-43 Q1 to Q4), file 00 names the twelve files, gives index
 lines P8 to P11 and rules R10 to R13, keeps every id it gave, and its Terms hold the 0.2
@@ -21,14 +22,14 @@ which a person loads beside 00, the rules and ids are read from 00 and 24 togeth
 For 0.4 (build ticket 30; G7), file 12 teaches an experiment run: it names the `experiment`
 Workflow and each key of its Run file section, its JSON blocks are an experiment's sections
 the Run file check takes, it teaches the experiment's checks before its effects by the
-Artifacts the Report cites, and nothing in it names a planning record; its task set edits an
+Artifacts the Report cites; its task set edits an
 experiment's Run file and explains an experiment's Report.
 
 For 0.3 (build ticket 43; G16), file 05 teaches each part 0.3 adds to a Report, by its
 Artifact id or name, and has a rule writing a p-value last, after the interval and n; file 06
 shows the data's Markov blanket beside the drawn graph's and words "what if" inside "If the
-drawn graph is right". Neither names a planning record, and each task set gains two to four
-tasks explaining them, held-out ones among them.
+drawn graph is right". Each task set gains two to four tasks explaining them, held-out ones
+among them.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from pathlib import Path
 import pytest
 
 import copilot_eval
+import test_registry
 from eda_helper import paths
 from eda_helper.cleaning import cleaning_script_records
 from eda_helper.run import Run, take_away_name
@@ -65,6 +67,10 @@ FILES = sorted(COPILOT.glob("*.md"))
 # The Toolbox's name and version, as version.txt holds them: "EDA Helper 0.1.0".
 VERSION = (ROOT / "eda_helper" / "version.txt").read_text(encoding="utf-8").strip()
 MOST_CHARACTERS = 9000
+# What a shipped file never names: a planning record, its tickets, gaps or questions.
+# Ids match by case, so a Study named "q3-review" is no question id.
+PLANNING_RECORD = re.compile(r"\.scratch|(?i:\bticket\b|build map)|\bG\d+\b|\bD\d\d\b|"
+                             r"\bQ\d+\b|\bv0\d?b-\d+")
 # The eight Copilot files v1-28 Q113 names: 00 to 03 are ticket 50's, 04 to 07 ticket 51's.
 PLANNED = ("00-start-here.md", "01-studies-and-runs.md", "02-writing-a-run-file.md",
            "03-a-cleaning-script.md", "04-answering-proposals.md", "05-reading-a-report.md",
@@ -183,6 +189,11 @@ def test_no_sentence_uses_banned_wording(path: Path) -> None:
     found = banned_phrases_in(text_of(path), is_effects=path.name == EFFECTS_FILE,
                               inside_conditional=False)
     assert found == []
+
+
+@pytest.mark.parametrize("name", test_registry.COPILOT_FILES)
+def test_no_file_names_a_planning_record(name: str) -> None:
+    assert PLANNING_RECORD.findall(text_of(COPILOT / name)) == []
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda path: path.name)
@@ -400,9 +411,6 @@ def test_fixing_a_refusal_s_tasks_include_a_warning() -> None:
 
 
 EXPERIMENT_RUN = COPILOT / "12-an-experiment-run.md"
-# What a shipped file never names: a planning record, its tickets, gaps or questions.
-PLANNING_RECORD = re.compile(r"\.scratch|\bticket\b|\bG\d+\b|\bD\d\d\b|\bQ\d+\b|"
-                             r"\bv0\d?b-\d+|build map", re.IGNORECASE)
 
 
 def test_the_folder_holds_the_experiment_run_file() -> None:
@@ -442,10 +450,6 @@ def test_the_experiment_run_file_teaches_the_checks_before_the_effects() -> None
     steps = section_of(text, "Steps")
     assert steps.index(SAMPLE_RATIO_ID) < steps.index(EFFECTS_PREFIX)
     assert steps.index(BALANCE_ID) < steps.index(EFFECTS_PREFIX)
-
-
-def test_the_experiment_run_file_names_no_planning_record() -> None:
-    assert PLANNING_RECORD.findall(text_of(EXPERIMENT_RUN)) == []
 
 
 def test_the_experiment_run_s_tasks_edit_an_experiment_s_run_file() -> None:
@@ -532,11 +536,6 @@ def test_the_causal_graph_words_what_if_inside_if_the_drawn_graph_is_right() -> 
     passages = [passage for passage in passages_of(CAUSAL_GRAPH) if WHAT_IF_ID in passage]
     assert passages
     assert all("If the drawn graph is right" in passage for passage in passages), passages
-
-
-@pytest.mark.parametrize("path", [READING_A_REPORT, CAUSAL_GRAPH], ids=lambda path: path.name)
-def test_reading_a_report_and_the_causal_graph_name_no_planning_record(path: Path) -> None:
-    assert PLANNING_RECORD.findall(text_of(path)) == []
 
 
 @pytest.mark.parametrize("path", [READING_A_REPORT, CAUSAL_GRAPH], ids=lambda path: path.name)

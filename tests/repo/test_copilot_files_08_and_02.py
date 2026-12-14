@@ -15,8 +15,8 @@ over the whole folder in `test_copilot_files.py`, and every task's good answer p
   its JSON blocks are sections the Run file check takes.
 - 02 teaches `objective.costs`, `effects.what_if` and the feature requests in
   `columns.features`, each in a JSON block.
-- Neither names a planning record, and each task set gains 2 to 4 tasks that ask for what the
-  file now teaches, in dev and in held-out.
+- Each task set gains 2 to 4 tasks that ask for what the file now teaches, in dev and in
+  held-out.
 """
 
 from __future__ import annotations
@@ -40,9 +40,6 @@ GUIDED_SEARCH = ROOT / "copilot" / "20-the-guided-search.md"
 WRITING_A_RUN_FILE = ROOT / "copilot" / "02-writing-a-run-file.md"
 BLOCK = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
 DOTTED_NAME = re.compile(r"`([a-z_]+)\.([a-z_]+)")
-# What a shipped file never names: a planning record, its tickets, gaps or questions.
-PLANNING_RECORD = re.compile(r"\.scratch|\bticket\b|\bG\d+\b|\bD\d\d\b|\bQ\d+\b|"
-                             r"\bv0\d?b-\d+|build map", re.IGNORECASE)
 # The suite keys the search brings.
 SEARCH_KEYS = ("search", "pin", "budget", "interactions", "fit_weights", "coverage")
 # Those file 20, the Guided search, owns, and those 08 keeps: its tasks edit each owner's keys.
@@ -153,11 +150,6 @@ def test_writing_a_run_file_shows_costs_what_if_and_features_in_json_blocks() ->
 
 
 # Both files.
-
-@pytest.mark.parametrize("path", (CHOOSING_MODELS, WRITING_A_RUN_FILE), ids=lambda p: p.stem)
-def test_the_file_names_no_planning_record(path: Path) -> None:
-    assert PLANNING_RECORD.findall(text_of(path)) == []
-
 
 @pytest.mark.parametrize("stem", TASKS_BEFORE)
 def test_each_task_set_gains_two_to_four_tasks(stem: str) -> None:

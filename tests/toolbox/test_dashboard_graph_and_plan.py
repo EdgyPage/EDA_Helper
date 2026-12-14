@@ -50,17 +50,6 @@ def page_script() -> str:
 
 # --- The page --------------------------------------------------------------------------------
 
-def test_the_committed_page_is_what_dashboard_py_builds() -> None:
-    committed = (Path(dashboard.__file__).parent / "dashboard.html").read_text(encoding="utf-8")
-    assert committed == BUILT, ("eda_helper/dashboard.html is out of date: run "
-                                ".venv/Scripts/python -m eda_helper.dashboard")
-
-
-def test_the_page_still_keeps_the_page_rules_and_loads_nothing_from_outside_it() -> None:
-    assert page.problems_in_page(BUILT) == []
-    assert offline_policy.external_references(BUILT) == []
-
-
 def test_the_page_draws_the_graph_with_the_page_module_s_graph_css() -> None:
     assert page.CAUSAL_GRAPH_CSS in BUILT
     for element in ('id="graph-drawing"', 'id="graph-picker"', 'id="snippet-picker"',

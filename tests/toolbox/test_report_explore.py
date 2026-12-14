@@ -8,6 +8,8 @@ category), at a tenth of the example's orders fitting SMALL_SUITE (`example`): b
 tests' own run (`explore_walks.walked_example`), walked with the suite's bootstraps drawn
 `RESAMPLES` times, its Report written from the run's Checkpoints. A test that needs another
 shape of run writes the Report again from that run's step results, changed as its test says.
+`test_report_prepare.py` holds the example's Report, with each Workflow's, to the honesty and
+chart-contract checks.
 
 The tests of other walks are in files of their own, so pytest-xdist (`--dist loadscope`) runs
 each walk on its own worker: the full example's Report (`test_report_explore_full.py`), that
@@ -33,7 +35,6 @@ import pytest
 
 import eda_helper as eh
 import report_checks
-from test_chart_contract import report_contract_problems_in
 from eda_helper import (intervals, page, report, report_explore, report_explore_grid,
                         report_explore_models, report_explore_segments, report_explore_shared,
                         run_file, search, segments, steps_explore, steps_explore_model_rows,
@@ -182,18 +183,6 @@ def artifact_of(inputs: StepInputs, artifact_id: str) -> object:
 def shown(text: str) -> str:
     """A page's HTML as its text reads, tags taken out and references read."""
     return html.unescape(re.sub(r"<[^>]+>", "", text))
-
-
-# --- The checks every Report passes -----------------------------------------------------------
-
-
-def test_the_example_report_passes_every_honesty_check(example: Written) -> None:
-    assert report_checks.problems_in_report(example.report_file, is_effects=False) == []
-
-
-def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Written) -> None:
-    assert example.text.count('<figure class="figure">') > 0
-    assert report_contract_problems_in(example.text) == []
 
 
 def flat_text_of(part: str) -> str:

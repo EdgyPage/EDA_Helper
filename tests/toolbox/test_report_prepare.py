@@ -7,6 +7,10 @@ once for the file, and the step results it was written from; a test that needs a
 still open writes the Report again from those results, its Decision taken out. The rest make
 small synthetic Raw data of their own: a value no type reads, built to break a page, and a
 Split with no date.
+
+Each Workflow's example Report is held here to the honesty and chart-contract checks, one test
+each over the Reports `tools/test_registry.py` lists: here, beside prepare's, the costliest of
+them to write, so only the others' are written again on this file's worker.
 """
 
 from __future__ import annotations
@@ -27,8 +31,11 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
+import explore_walks
 import report_checks
+import test_registry
 from test_chart_contract import report_contract_problems_in
+from test_report_describe import example as describe_example  # noqa: F401 (a fixture)
 from eda_helper import column_types, lineage, report, report_prepare, run_file, workflows
 from eda_helper.records import StepInputs
 from eda_helper.text import number_text
@@ -240,11 +247,46 @@ def section_of(text: str, anchor: str) -> str:
 # --- The whole Report -------------------------------------------------------------------------
 
 
-def test_the_example_report_passes_every_honesty_check(example: Written) -> None:
+@pytest.fixture(scope="module")
+def explore_example(tmp_path_factory: pytest.TempPathFactory) -> explore_walks.Written:
+    """explore's example Report, as `test_report_explore.py`'s `example` writes it: a fixture
+    of this file's own, since that file's imports lead back here."""
+    return explore_walks.written_example(tmp_path_factory,
+                                         tmp_path_factory.mktemp("example-small"), small=True)
+
+
+# Each Workflow's example Report, by its module in test_registry.WORKFLOW_REPORTS, as the
+# fixture that writes it. A Workflow's Report joins the two checks below by being registered
+# there and its example named here; the other Workflows' Reports are checked in their own
+# files.
+EXAMPLE_REPORTS = {"report_prepare": "example", "report_describe": "describe_example",
+                   "report_explore": "explore_example"}
+# The other Workflows' Reports, each checked in its own test_report_<workflow>.py.
+REPORTS_CHECKED_IN_THEIR_OWN_FILES = ("report_effects", "report_periods", "report_experiment",
+                                      "report_forecast")
+
+
+def examples_in(modules: tuple[str, ...]) -> list[str]:
+    """Those of the Report modules `modules` whose example Report is named here."""
+    return [module for module in modules if module in EXAMPLE_REPORTS]
+
+
+def test_each_registered_workflow_s_report_is_checked_here_or_in_its_own_file() -> None:
+    held = {*EXAMPLE_REPORTS, *REPORTS_CHECKED_IN_THEIR_OWN_FILES}
+    assert sorted(set(test_registry.WORKFLOW_REPORTS) - held) == []
+
+
+@pytest.mark.parametrize("module", examples_in(test_registry.WORKFLOW_REPORTS))
+def test_each_workflow_s_example_report_passes_every_honesty_check(
+        module: str, request: pytest.FixtureRequest) -> None:
+    example = request.getfixturevalue(EXAMPLE_REPORTS[module])
     assert report_checks.problems_in_report(example.report_file, is_effects=False) == []
 
 
-def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Written) -> None:
+@pytest.mark.parametrize("module", examples_in(test_registry.WORKFLOW_REPORTS))
+def test_every_graph_of_each_workflow_s_example_report_keeps_the_chart_contract(
+        module: str, request: pytest.FixtureRequest) -> None:
+    example = request.getfixturevalue(EXAMPLE_REPORTS[module])
     assert example.text.count('<figure class="figure">') > 0
     assert report_contract_problems_in(example.text) == []
 
