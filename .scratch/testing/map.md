@@ -64,6 +64,7 @@ AGENTS.md and the build workflow, deterministic.
 - [Which tests can differ across CI's configurations](issues/01-which-tests-differ-across-configurations.md): 124 of 163 files, 99% of the seconds, reach library code and have failed on one configuration alone; the split saves about 1%.
 - [The test architecture](issues/06-the-test-architecture.md): `near`/`standard`/`full` by `tools/run_tests.py`; a test registry of walks, mappings and contracts; one small and one full walk per Workflow; a guard at a 15-minute shard estimate; the test map goes.
 - [Walks and shared fixtures](issues/07-walks-and-shared-fixtures.md): one full walk per Workflow, built by the README tutorial and end to end, read by all; the variants and resume runs move to the small example; planted Studies are their own kind.
+- [Hooks, AGENTS.md and the build workflow](issues/09-hooks-agents-md-and-the-build-workflow.md): one hook dispatcher; CI read by a session's first `gh` step, not a hook; AGENTS.md and the build workflow name the three levels; the Checkpoints retire.
 
 ## Not yet specified
 
