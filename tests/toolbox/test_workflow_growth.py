@@ -15,6 +15,7 @@ import re
 import sys
 import time
 import zipfile
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -23,6 +24,7 @@ import pytest
 import eda_helper as eh
 import test_end_to_end as end_to_end
 import test_memory_budget as wide
+from explore_walks import decide_the_dates, edit_run_file, new_run, printed_by
 from eda_helper import example, intervals, model_cards, run_file, run_summary, workflows
 from eda_helper.graph import write_causal_graph
 from eda_helper.paths import PACKET_FOLDER, RAW_FOLDER, RUN_FILE
@@ -119,6 +121,24 @@ def test_records_realized_choices_and_fit_samples(tmp_path: Path) -> None:
         | {"predictor_names": ["items"]}]
 
 
+def _answer_what_waits(run: Run) -> None:
+    """Accept every Proposal that needs no reason, then decide the billing date and each
+    warned Proposal as the README walks them."""
+    printed_by(run.accept_all)
+    printed_by(lambda: decide_the_dates(run))
+
+
+def _go_to_the_end(run: Run, answer: Callable[[Run], None]) -> None:
+    """Call `go`, then `answer` at each stop, until the run is done."""
+    printed = []
+    for _ in range(8):
+        printed.append(printed_by(run.go))
+        if "The run is done" in printed[-1]:
+            return
+        answer(run)
+    raise AssertionError("The run never finished:\n" + "\n".join(printed))
+
+
 def _answer_default_explore(run: Run) -> None:
     """Close optional Model proposals with the default fits and fills."""
     content = run_file.read_run_file(run._folder / RUN_FILE)
@@ -128,7 +148,7 @@ def _answer_default_explore(run: Run) -> None:
                 and proposal_id.startswith(OPTIONAL_MODEL_PROPOSAL_PREFIXES)
                 and proposal_id not in content["decisions"]):
             run.decide(proposal_id, "reject", reason="Measure the default model sweep.")
-    end_to_end.answer_what_waits(run)
+    _answer_what_waits(run)
 
 
 def test_default_profile_closes_optional_explore_work_first(
@@ -155,7 +175,7 @@ def test_default_profile_closes_optional_explore_work_first(
 
     monkeypatch.setattr(run_file, "read_run_file", read_run_file)
     monkeypatch.setattr(run, "decide", record_decision)
-    monkeypatch.setattr(end_to_end, "answer_what_waits", answer_remaining)
+    monkeypatch.setattr(sys.modules[__name__], "_answer_what_waits", answer_remaining)
 
     _answer_default_explore(run)
 
@@ -169,20 +189,21 @@ def _run_named(study: eh.Study, name: str, *,
     workflow, slug, change = RUNS[name]
     if workflow == "effects":
         write_causal_graph(wide.wide_staffing_graph(), study._folder)
-    run = end_to_end.new_run(study, workflow, slug)
+    run = new_run(study._folder, workflow, slug)
 
     def configure(content: dict[str, object]) -> None:
         change(content)
         if workflow == "prepare":
             content["split"]["seed"] = example.SEED
 
-    end_to_end.edit_run_file(run, configure)
+    edit_run_file(run._folder, configure)
     content = run_file.read_run_file(run._folder / RUN_FILE)
     started = time.perf_counter()
-    answer = end_to_end.answer_what_waits
+    answer = _answer_what_waits
     if workflow == "explore" and not accept_explore_additions:
         answer = _answer_default_explore
-    done = end_to_end.go_to_the_end(run, workflow, answer=answer)
+    _go_to_the_end(run, answer)
+    done = end_to_end.Ran(run=run, workflow=workflow)
     seconds = time.perf_counter() - started
     print(f"  {name} completed", flush=True)
     settings = {key: content[key] for key in SETTING_KEYS if key in content}

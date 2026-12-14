@@ -1,6 +1,7 @@
 """explore's Report of the example Study at its full size and suite (`example_full`,
-`explore_walks.written_example`): the tests that need what the full example plants found, and
-the Report written again with suite settings changed (`with_settings`).
+`explore_walks.written_example`, the explore full walk end to end reads, searched at the Run
+file's default): the tests that need what the full example plants found, each Target's search
+path, and the Report written again with suite settings changed (`with_settings`).
 """
 
 from __future__ import annotations
@@ -18,8 +19,10 @@ from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import (Decision)
 from eda_helper.run_plan import warning_ledger_entries
 from explore_walks import (HYPOTHESES, read_content, TARGETS, Written, written_example)
-from test_report_explore import (artifact_of, NOT_CONFIRMED, part_of, section_of, shown,
-                                 written_again)
+from test_report_explore import (artifact_of, assert_path_graph, assert_rung_rows,
+                                 assert_stage_tables, part_of, path_part,
+                                 section_of, shown, WINNERS_CURSE, written_again)
+from test_steps_explore_search import RUNGS_TABLE, SEARCH_PROFILE, STAGES_TABLE
 
 
 # The Report's sections, in the article's order.
@@ -103,14 +106,41 @@ def test_the_predictors_are_ranked_by_effect_size_each_opening_to_its_claim(
 # --- The search beside the plain fit ----------------------------------------------------------
 
 
+def test_the_full_walk_searches_at_the_run_file_s_default(example_full: Written) -> None:
+    default = run_file.starting_run_file("explore")["suite"]["search"]
+    assert read_content(example_full.report_file.parent)["suite"]["search"] == default
+
+
 @pytest.mark.slow
-def test_the_example_report_at_search_off_passes_every_honesty_check(
+def test_the_example_report_at_the_default_search_passes_every_honesty_check(
         example_full: Written) -> None:
-    # The walks run with the search off (`example_explore_run`), so the full one is this run.
-    assert read_content(example_full.report_file.parent)["suite"]["search"] == "off"
     report_file = example_full.report_file
     assert report_checks.problems_in_report(report_file, is_effects=False) == []
-    assert NOT_CONFIRMED not in report_file.read_text(encoding="utf-8")
+
+
+@pytest.mark.slow
+def test_the_example_at_default_shows_each_target_s_search_path(
+        example_full: Written) -> None:
+    written = example_full
+    assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
+    targets = [entry["target"] for entry in
+               read_content(written.report_file.parent)["objective"]["targets"]]
+    for target in targets:
+        stages = artifact_of(written.inputs, artifact_id_of(STAGES_TABLE, target)).data
+        rungs = artifact_of(written.inputs, artifact_id_of(RUNGS_TABLE, target)).data
+        tried = artifact_of(written.inputs, artifact_id_of(SEARCH_PROFILE, target)).data
+        part = path_part(written.text, target)
+        assert_stage_tables(part, {
+            stage: (sorted(set(rows["option"].astype(str))),
+                    set(rows.loc[rows["chosen"].astype(bool), "option"].astype(str)))
+            for stage, rows in stages.groupby("stage")})
+        assert_rung_rows(part, [(row.model, row.rung, row.entered, row.went_on)
+                                for row in rungs.itertuples()])
+        assert_path_graph(part)
+        first = rungs[rungs["rung"] == 1]["entered"].sum()
+        assert tried["candidates"] == first, "every candidate entered the first round"
+        assert WINNERS_CURSE.format(count=tried["candidates"]) in " ".join(
+            shown(part).split()), target
 
 
 # --- Settings changed in the Run file ---------------------------------------------------------

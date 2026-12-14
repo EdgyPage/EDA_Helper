@@ -64,24 +64,21 @@ class Walk:
 
 
 EXPLORE_WALKS = "tests/toolbox/explore_walks.py"
-# Every walk, by the name `copied_build` builds it under. Today's twelve, as they are.
+# Every walk, by the name `copied_build` builds it under: first the full walks, each Workflow
+# run on the example Study as test_end_to_end.py runs it, one per Workflow.
 WALKS: dict[str, Walk] = {
-    "prepared-example": Walk("prepare", "full", "walk", EXPLORE_WALKS),
+    **{f"example-{workflow}": Walk(workflow, "full", "walk", EXPLORE_WALKS)
+       for workflow in workflows.WORKFLOWS},
     "prepared-small-example": Walk("prepare", "small", "walk", EXPLORE_WALKS),
-    "explored-example": Walk("explore", "full", "walk", EXPLORE_WALKS),
     "explored-small-example": Walk("explore", "small", "walk", EXPLORE_WALKS),
     "narrowed-example": Walk(
         "explore", "full", "variant", EXPLORE_WALKS,
-        "The full example's explore run narrowed by suite.only, for the Report of a run that "
-        "fits fewer models."),
+        "The full example's explore run narrowed by suite.only, with the search off, for the "
+        "Report of a run that fits fewer models."),
     "explored-example-99": Walk(
         "explore", "full", "variant", EXPLORE_WALKS,
         "The full example's explore run at the confidence level 0.99, for the intervals and "
         "wording that follow the level."),
-    "searched-example": Walk(
-        "explore", "full", "variant", "tests/toolbox/test_report_explore_searched.py",
-        "The full example's explore run walked again with the search at \"default\" from the "
-        "models step on, for each Target's search path in the Report."),
     "planted-models": Walk(
         "explore", "full", "variant", EXPLORE_WALKS,
         "The full example's models step run again with more of its values missing, for the "

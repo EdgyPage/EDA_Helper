@@ -37,6 +37,9 @@ import pytest
 
 import eda_helper as eh
 import test_end_to_end as end_to_end
+from explore_walks import (decide_the_dates, edit_run_file, estimate_staffing, fewer_resamples,
+                           go_to_the_end, name_described_orders, name_the_orders,
+                           name_the_staffing, new_run, search_the_orders, staffing_graph)
 from eda_helper import cache, example, workflows
 from eda_helper.graph import CausalGraph, write_causal_graph
 
@@ -71,16 +74,30 @@ IN_USE_MIB = 1024
 PEAK_MIB = 2048
 
 
+# The example's number and category columns explore offers each Target's Predictors.
+ORDER_PREDICTORS = ["site", "channel", "priority", "items", "distance_km", "travel_minutes",
+                    "fuel_cost"]
+
+
 def explore_the_wide_orders(content: dict[str, object]) -> None:
-    """explore's Run file of the example, each Target offered the new number columns too."""
-    end_to_end.explore_the_orders(content)
-    for target in content["objective"]["targets"]:
-        target["predictors"] = [*target["predictors"], *WIDE_NUMBERS]
+    """explore's Run file of the example, two Targets and a Hypothesis, each Target offered
+    the new number columns too."""
+    content["objective"]["question"] = "What goes with an order's value, and with its lateness?"
+    content["objective"]["targets"] = [
+        {"target": "order_value", "predictors": [*ORDER_PREDICTORS, *WIDE_NUMBERS],
+         "notes": ""},
+        {"target": "late", "predictors": ["site", "channel", "priority", "items",
+                                          *WIDE_NUMBERS], "notes": ""}]
+    content["objective"]["hypotheses"] = [
+        {"target": "order_value", "predictors": ["priority"],
+         "claim": "Orders of higher priority are worth more.", "notes": ""}]
+    content["inputs"]["clean_datasets"] = ["clean-orders-1"]
+    content["columns"]["grouping_columns"] = ["site"]
 
 
 def search_the_wide_orders(content: dict[str, object]) -> None:
     """periods' Run file of the example, its Target offered the new number columns too."""
-    end_to_end.search_the_orders(content)
+    search_the_orders(content)
     target = content["objective"]["targets"][0]
     target["predictors"] = [*target["predictors"], *WIDE_NUMBERS]
 
@@ -89,12 +106,12 @@ def search_the_wide_orders(content: dict[str, object]) -> None:
 EXAMPLE_RAW_ORDERS = example._raw_orders
 # Each run, in order: its Workflow, its name, and how its Run file is written.
 RUNS = {
-    "prepare-orders": ("prepare", "orders", end_to_end.name_the_orders),
-    "prepare-staffing": ("prepare", "staffing", end_to_end.name_the_staffing),
+    "prepare-orders": ("prepare", "orders", name_the_orders),
+    "prepare-staffing": ("prepare", "staffing", name_the_staffing),
     "explore": ("explore", "orders", explore_the_wide_orders),
     "periods": ("periods", "busy-weeks", search_the_wide_orders),
-    "effects": ("effects", "staffing", end_to_end.estimate_staffing),
-    "describe": ("describe", "orders", end_to_end.name_described_orders),
+    "effects": ("effects", "staffing", estimate_staffing),
+    "describe": ("describe", "orders", name_described_orders),
 }
 # The runs that build what the others read, made one after another in the Study itself.
 PREPARE_RUNS = ["prepare-orders", "prepare-staffing"]
@@ -235,9 +252,9 @@ def wider_raw_orders(orders: pd.DataFrame, rng: np.random.Generator) -> pd.DataF
 
 
 def wide_staffing_graph() -> CausalGraph:
-    """The README's Causal graph (`test_end_to_end.staffing_graph`), its orders Node holding
+    """The README's Causal graph (`explore_walks.staffing_graph`), its orders Node holding
     `WIDE_NODE_COLUMNS` too."""
-    graph = end_to_end.staffing_graph()
+    graph = staffing_graph()
     staffing, orders = graph.nodes
     dataset = orders.datasets[0]
     wide = dataclasses.replace(dataset, columns=[*dataset.columns, *WIDE_NODE_COLUMNS])
@@ -246,19 +263,18 @@ def wide_staffing_graph() -> CausalGraph:
 
 
 def run_in_this_python(folder: str, name: str) -> dict[str, object]:
-    """Make the run `name` of RUNS in the Study at `folder`, as test_end_to_end.py makes it;
-    return its folder and this Python's whole peak in MiB. The fresh Python calls it."""
+    """Make the run `name` of RUNS in the Study at `folder`, as explore_walks.py's full walks
+    make it; return its folder and this Python's whole peak in MiB. The fresh Python calls
+    it."""
     workflow, slug, write_the_run_file = RUNS[name]
     study_folder = Path(folder)
-    studies = []
-    end_to_end.printed_by(lambda: studies.append(eh.open_study(study_folder)))
     if workflow == "effects":
         write_causal_graph(wide_staffing_graph(), study_folder)
-    run = end_to_end.new_run(studies[0], workflow, slug)
-    end_to_end.edit_run_file(run, write_the_run_file)
-    with end_to_end.fewer_resamples():
-        done = end_to_end.go_to_the_end(run, workflow)
-    return {"folder": str(done.folder), "peak_mib": whole_peak_mib()}
+    run = new_run(study_folder, workflow, slug)
+    edit_run_file(run._folder, write_the_run_file)
+    with fewer_resamples():
+        go_to_the_end(run, decide_the_dates)
+    return {"folder": str(run._folder), "peak_mib": whole_peak_mib()}
 
 
 def in_a_fresh_python(folder: Path, name: str) -> FreshRun:

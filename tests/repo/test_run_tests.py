@@ -55,7 +55,7 @@ def test_each_file_reads_only_registered_walks_and_every_walk_has_a_reader() -> 
 def test_the_repo_s_files_that_read_the_full_example_s_walk_go_to_one_shard() -> None:
     files = run_tests.test_files()
     walks = run_tests.walks_read(files)
-    full_readers = [name for name in files if "explored-example" in walks[name]]
+    full_readers = [name for name in files if "example-explore" in walks[name]]
     assert {"tests/toolbox/test_report_explore_fills.py",
             "tests/toolbox/test_report_explore_narrowed.py",
             "tests/toolbox/test_steps_explore_best_run.py"} <= set(full_readers)
