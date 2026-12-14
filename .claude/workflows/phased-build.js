@@ -44,7 +44,7 @@ the files near the change itself, once, after this phase.
 Change only the ticket's \`## Files\`, plus these routine edits outside them, each noted in one
 line under the ticket's \`## Comments\`: updating a caller, in any file, to a signature or return
 type the ticket changed; updating an expectation in another test that the ticket's new behaviour
-makes wrong (never one the tests phase wrote, never to hide a regression); regenerating \`eda_helper/dashboard.html\` (\`-m eda_helper.dashboard\`) or \`eda_helper/guide.html\` (\`tools/build_guide.py\`); setting \`docs/copilot-eval.md\`'s task counts to the tasks the ticket added; measuring a new test file's time for CI's shards (run it with \`--full --durations=0 > <scratch file>\`, then \`tools/ci_shards.py measure-log <that file>\`, which updates \`tests/file_seconds.json\`); shrinking
+makes wrong (never one the tests phase wrote, never to hide a regression); regenerating \`eda_helper/dashboard.html\` (\`-m eda_helper.dashboard\`) or \`eda_helper/guide.html\` (\`tools/build_guide.py\`); setting \`docs/copilot-eval.md\`'s task counts to the tasks the ticket added; measuring a new test file's time for CI's shards (run it with \`--full --durations=0 > <scratch file>\`, then \`tools/run_tests.py measure <that file>\`, which updates \`tests/file_seconds.json\`); shrinking
 a \`LEFT_FOR_THEIR_TICKETS\` counter in \`tests/repo/\` for a break the ticket fixed. Leave any
 other outside edit undone and list it in your reply. After creating a new file, run
 \`git add -N <file>\` so diffs show it. Never commit (unless told), push, merge or switch branches.`
@@ -94,27 +94,15 @@ const testsByName = (t) =>
   `grep -E '^eda_helper/[^/]*\\.py$' "${scratch}/t${t.n}/changed.txt" | sed -E 's#^eda_helper/(.*)\\.py$#tests/toolbox/test_\\1.py#'; } ` +
   `| sort -u | while read -r f; do [ -f "$f" ] && echo "$f"; done > "${scratch}/t${t.n}/nearby.txt"`
 
-// The test files near the ticket's change. Where the main checkout holds a test map
-// (tools/test_map.py, `.test-map/map.json`), it is first brought in step with the main
-// checkout's tree: `status` there, and on drift `update` (which reruns only what the drift
-// needs, under the map's lock, so builders never write it at once). Then the map's selection:
-// the files whose tests ran the changed functions or use its changed top-level names, with
-// those by name; an entry that has drifted from the ticket's base is not used, but its module's
-// test file by name. Its notes (unreached code, a drifted entry) go to map-notes.txt.
-// Otherwise, or if any step fails, those by name. tests/repo (the repo's own fast checks) is
-// added by the 'nearby' scope.
+// The test files near the ticket's change: tools/run_tests.py's `near` selection (the import
+// graph from the files changed since the ticket's base, less the walk readers), with the test
+// files by name, so the 'slow' scope still reaches a changed module's walk-reading tests.
+// tests/repo (the repo's own fast checks) is added by the 'nearby' scope.
 const nearbyTests = (t) => {
   const dir = `${scratch}/t${t.n}`
-  const tool = `"${python}" tools/test_map.py`
-  return `main="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"; ` +
-    `map="$main/.test-map/map.json"; ` +
-    `if [ -f tools/test_map.py ] && [ -f "$main/tools/test_map.py" ] && [ -f "$map" ] && ` +
-    `{ (cd "$main" && ${tool} status > "${dir}/map-status.txt"); s=$?; ` +
-    `[ $s = 0 ] || { [ $s = 1 ] && (cd "$main" && ${tool} update > "${dir}/map-update.txt" 2>&1); }; } && ` +
-    `git diff -U0 ${tip} > "${dir}/change.diff" && ` +
-    `${tool} select --map "$map" --new $(git ls-files --others --exclude-standard) ` +
-    `< "${dir}/change.diff" > "${dir}/selected.txt" 2> "${dir}/map-notes.txt"; ` +
-    `then { grep -vx tests/repo "${dir}/selected.txt" || true; } > "${dir}/nearby.txt"; else ${testsByName(t)}; fi`
+  return `${testsByName(t)} && "${python}" -c "import sys; sys.path.insert(0, 'tools'); ` +
+    `import run_tests; print(*run_tests.near_files(run_tests.changed_since('${tip}')), sep=chr(10))" | tr -d '\\r' ` +
+    `>> "${dir}/nearby.txt" && sort -u -o "${dir}/nearby.txt" "${dir}/nearby.txt"`
 }
 
 // Three scopes, each run at most once per green: 'nearby' (the files near the change, before
