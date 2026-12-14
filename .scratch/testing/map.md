@@ -55,6 +55,9 @@ AGENTS.md and the build workflow, deterministic.
 
 ## Decisions so far
 
+- [Sharing walks across CI jobs](issues/02-sharing-walks-across-ci-jobs.md): cache walks across runs with `actions/cache`, keyed so the walk fingerprint decides; nothing to share within a run; saves only on pushes that leave the Toolbox unchanged.
+- [The memory and scaling jobs](issues/05-the-memory-and-scaling-jobs.md): memory test nightly and on request in its own 60-minute workflow; scaling tests every push, sharded; the export reads a CI record a `gh` step writes.
+
 ## Not yet specified
 
 - The build tickets: what each decision turns into, in what order, and how CI stays green
