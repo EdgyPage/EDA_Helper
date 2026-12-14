@@ -54,6 +54,7 @@ changed only when it is blocked by it, directly or through a chain.
   in that order; 14 splits `test_end_to_end.py` last.
 - `tests/conftest.py`: 02, 13, 03, 14, 11, in that order.
 - `.github/workflows/`: 03 only.
+- `tools/run_tests.py`: 02, 13, 15, in that order.
 - `AGENTS.md` and `.claude/workflows/phased-build.js`: 11 only.
 
 ## Stages: which tickets can run at the same time
@@ -65,14 +66,15 @@ A ticket starts when everything it is blocked by is resolved; a stage is the ear
 - **Stage 3**: 05 one full walk per Workflow (after 02, so the old shard test never sees a measured
   file go); 13 per-model tests across shards.
 - **Stage 4**: 03 CI: the nightly workflow, the walk cache and the shard guard; 07 variants and
-  resume runs on the small example.
+  resume runs on the small example; 15 CI run history, kept and drawn.
 - **Stage 5**: 04 the export reads a CI record; 06 the README builds the full walks.
 - **Stage 6**: 14 end to end split by Workflow.
 - **Stage 7**: 08 the walk rule enforced; 11 AGENTS.md, the build workflow and the first step.
 - **Stage 8**: 12 the testing release check.
 
 13 and 14 were added on 2026-12-13, while stage 2 ran (the user: "Add the tickets"), after the
-planned shards showed every full walk's readers sharing one shard.
+planned shards showed every full walk's readers sharing one shard; 15 the same day, so CI runs
+can be "visualized and studied".
 
 ## Dependency graph
 
@@ -87,8 +89,9 @@ planned shards showed every full walk's readers sharing one shard.
 - 04 ← 03
 - 06 ← 07
 - 14 ← 06, 13
+- 15 ← 13
 - 08 ← 06, 07, 09, 14
-- 11 ← 02, 03, 04, 10, 14
+- 11 ← 02, 03, 04, 10, 14, 15
 - 12 ← every other ticket
 
 The critical path: 01 → 02 → 05 → 07 → 06 → 14 → 08 → 12, eight stages.
@@ -109,6 +112,7 @@ The critical path: 01 → 02 → 05 → 07 → 06 → 14 → 08 → 12, eight st
 - [12 The testing release check](issues/12-the-testing-release-check.md)
 - [13 Per-model tests across shards](issues/13-per-model-tests-across-shards.md)
 - [14 End to end split by Workflow](issues/14-end-to-end-split-by-workflow.md)
+- [15 CI run history, kept and drawn](issues/15-ci-run-history.md)
 
 ## Decisions so far
 

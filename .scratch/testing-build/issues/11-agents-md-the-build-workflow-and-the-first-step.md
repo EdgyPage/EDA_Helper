@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 02, 03, 04, 10, 14
+Blocked by: 02, 03, 04, 10, 14, 15
 
 ## What to build
 
@@ -35,3 +35,9 @@ From [T09](../../testing/issues/09-hooks-agents-md-and-the-build-workflow.md) an
   `run_tests.py`, shown in the Answer.
 - The drift review finds nothing open.
 - The `code-review` skill has run with this ticket as its spec.
+
+## Comments
+
+- From [15](15-ci-run-history.md): AGENTS.md names the download step and
+  `run_tests.py history`, beside the Claude usage section's "at the end of each build wave and
+  before each push".
