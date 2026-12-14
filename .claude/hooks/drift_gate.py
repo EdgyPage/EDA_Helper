@@ -28,7 +28,6 @@ from drift_list import (
     reviewed_commits,
     watched_paths_of,
 )
-from hook_io import cwd_of, deny, read_hook_input, text_field, tool_input_of
 
 SKIP = "DRIFT_REVIEW=skip"
 # The most commits a refusal names one by one; more are given as their range.
@@ -73,12 +72,6 @@ def refusal(commits: list[str], items: list[str]) -> str | None:
     return " ".join(reasons)
 
 
-def main() -> None:
-    hook = read_hook_input()
-    command = text_field(tool_input_of(hook), "command")
-    why = command_refusal(command, cwd_of(hook))
-    if why:
-        deny(why)
 
 
 def command_refusal(command: str, cwd: str) -> str | None:
@@ -92,6 +85,3 @@ def command_refusal(command: str, cwd: str) -> str | None:
     drift_text = drift_file.read_text(encoding="utf-8") if drift_file.exists() else ""
     return refusal(unreviewed(repo, drift_text), [item for item, _ in open_items(drift_text)])
 
-
-if __name__ == "__main__":
-    main()

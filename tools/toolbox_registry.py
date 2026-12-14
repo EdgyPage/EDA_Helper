@@ -211,7 +211,7 @@ def imports_outside(folder: Path) -> list[str]:
         allowed = sys.stdlib_module_names | may_import(path.name) | {"__future__"}
         tree = ast.parse(path.read_text(encoding="utf-8"))
         caught = _imports_caught(tree)
-        for name, node in _imported(tree):
+        for name, node in imported(tree):
             library = name.split(".")[0]
             if library not in allowed:
                 found.append(f"{path.name} imports {name}")
@@ -221,7 +221,7 @@ def imports_outside(folder: Path) -> list[str]:
     return sorted(found)
 
 
-def _imported(tree: ast.Module) -> list[tuple[str, ast.Import | ast.ImportFrom]]:
+def imported(tree: ast.Module) -> list[tuple[str, ast.Import | ast.ImportFrom]]:
     """Every module a file imports by name, with the statement that imports it; those of its
     own folder, imported relatively, aren't listed."""
     found = []

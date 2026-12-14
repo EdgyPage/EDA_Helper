@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 
 from drift_list import MAKES_A_COMMIT, git
-from hook_io import cwd_of, deny, read_hook_input, text_field, tool_input_of
+from hook_io import text_field
 
 MAIN_BRANCH = "main"
 # The export script run alone, as `python tools/export_main.py` with any path and arguments.
@@ -86,13 +86,4 @@ def command_refusal(command: str, cwd: str) -> str | None:
     return None
 
 
-def main() -> None:
-    hook = read_hook_input()
-    cwd = cwd_of(hook)
-    why = refusal(text_field(hook, "tool_name"), tool_input_of(hook), cwd)
-    if why:
-        deny(why)
 
-
-if __name__ == "__main__":
-    main()

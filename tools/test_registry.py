@@ -123,7 +123,7 @@ def sources_of(name: str) -> tuple[Path, ...]:
             continue
         found.add(module)
         tree = ast.parse(module.read_text(encoding="utf-8"))
-        for imported, _statement in toolbox_registry._imported(tree):
+        for imported, _statement in toolbox_registry.imported(tree):
             for folder in (module.parent, TESTS):
                 path = folder / f"{imported.split('.')[0]}.py"
                 if path.is_file():
