@@ -27,3 +27,11 @@ The testing map's destination, checked. On dev after every ticket is merged:
 
 - Each check above holds, its numbers in the Answer, or a failure is a new ticket's.
 - `usage/` is refreshed and the drift review is clean before the push.
+
+## Comments
+
+- From [03](03-ci-nightly-cache-and-shards.md): the items only a CI run of 03's code can show
+  come here, after the first push of dev: the four configurations green with times before and
+  after, nightly on request, the second push restoring walks from the cache, the worksteal trial,
+  `run_tests.py measure` on fresh logs (lifting the shard guard's xfail if it then fits); and a
+  test that reading a walk touches its `done` file, which the cache prune relies on.
