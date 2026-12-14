@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 import walked_runs
-from explore_walks import SOURCES, opened_run, report_written, run_folder_in
+from explore_walks import opened_run, report_written, run_folder_in
 from test_report_explore import (  # noqa: F401  (helpers the walk and its checks share)
     RUNGS_TABLE,
     SEARCH_PROFILE,
@@ -53,8 +53,7 @@ def example_searched(tmp_path_factory: pytest.TempPathFactory) -> Written:
             go_to_the_end(run, decide_warned)
 
     into = tmp_path_factory.mktemp("searched")
-    walked_runs.copied_build(tmp_path_factory, "searched-example", walk, into,
-                             sources=(*SOURCES, Path(__file__)))
+    walked_runs.copied_build(tmp_path_factory, "searched-example", walk, into)
     return report_written(run_folder_in(into / "study"))
 
 
