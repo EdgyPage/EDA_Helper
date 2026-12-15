@@ -13,11 +13,75 @@ Report stays, with its note, and the Report doesn't show it.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
+
+from . import page
 
 NOTES_FILE = "notes.md"
 # What starts a heading line: a note's own `###` heading is part of its text.
 HEADING = "## "
+NOTE_LABEL = f"Analyst note from {NOTES_FILE}. These are the analyst's own words."
+
+
+@dataclass(frozen=True, kw_only=True)
+class NoteSection:
+    """A section's stable identity, independent of its display heading and page."""
+
+    topic: str
+    section: str
+    target: str | None = None
+    graph: str | None = None
+
+    def note_id(self) -> str:
+        """Graph requests already have run-wide ids. Section keys are local to a Topic."""
+        if self.graph is not None:
+            return self.graph
+        key = f"{self.topic}.{self.section}"
+        if self.target is None:
+            return key
+        return f"{key} Target {self.target!r}"
+
+
+def attach_page_notes(path: Path, pages: list[list[NoteSection]]) -> list[list[str]]:
+    """Add missing headings and return one HTML slot per appearance, empty on continuations."""
+    section_ids = []
+    for sections in pages:
+        section_ids.extend(section.note_id() for section in sections)
+    add_note_headings(path, section_ids)
+    notes = read_notes(path)
+    seen: set[str] = set()
+    slots = []
+    for sections in pages:
+        row = []
+        for section in sections:
+            key = section.note_id()
+            if key in seen:
+                row.append("")
+                continue
+            seen.add(key)
+            row.append(note_html(key, notes.get(key),
+                                 noun="graph" if section.graph is not None else "section",
+                                 heading_added=True))
+        slots.append(row)
+    return slots
+
+
+def note_html(note_id: str, note: str | None, *,
+              noun: Literal["section", "graph"] = "section",
+              heading_added: bool = False) -> str:
+    """Show the person's escaped words or explain where to write them in the run folder."""
+    if note is None:
+        heading = f"<code>{page.escaped_text(f'{HEADING}{note_id}')}</code>"
+        where = (f"on the lines under {heading}" if noun == "section" or heading_added else
+                 f"under a heading {heading} that you add")
+        whole = "this whole section" if noun == "section" else "this graph"
+        return (f'<div class="note-slot"><p class="note-label">Analyst note placeholder, for '
+                f"{whole}</p><p>Your note on {whole} goes here: write it in {NOTES_FILE}, in "
+                f"this run's folder, {where}. The next run.go() shows it here.</p></div>")
+    return (f'<div class="analyst-note"><p class="note-label">{page.escaped_text(NOTE_LABEL)}'
+            f'</p><p class="note-text">{page.escaped_text(note)}</p></div>')
 
 
 def add_note_headings(path: Path, section_ids: list[str]) -> None:

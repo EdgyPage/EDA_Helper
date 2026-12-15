@@ -147,7 +147,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
                        "report_topics")),
     ("L1 storage and reading", (
         "paths", "read", "cache", "clean_dataset", "run_file", "lineage", "artifacts",
-        "checkpoints", "column_types", "cleaning", "guide", "rules", "costs", "notes")),
+        "checkpoints", "column_types", "cleaning", "guide", "rules", "costs")),
     ("L2 statistics", (
         "intervals", "effect_sizes", "associations", "collinearity", "units", "graph",
         "graph_data", "streamed_fits", "suite_distributions", "suite_control_charts",
@@ -160,8 +160,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "best_level", "survival", "text_features", "locations", "forecasting", "designs",
         "segments_detectable", "segments_best_level", "segments_survival")),
     ("L3 pages and graphs", (
-        "page", "charts_distributions", "charts_findings", "report", "report_evidence",
-        "graph_menu",
+        "page", "notes", "charts_distributions", "charts_findings", "report",
+        "report_evidence", "graph_menu",
         "comparing", "charts_winner", "charts_models", "charts_quality", "charts_time",
         "charts_place", "charts_experiment")),
     ("L4 steps", (

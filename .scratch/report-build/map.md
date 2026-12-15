@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [08 Keep Analyst notes attached to sections](issues/08-notes.md)
+  attaches notes once per stable section and retains missing sections for later recovery.
+
 - [06 Resolve citations and evidence dependencies](issues/06-evidence.md)
   resolves cited sections and shared evidence once and verifies each selected destination.
 

@@ -74,7 +74,6 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from itertools import chain
-from typing import Literal
 
 import pandas as pd
 
@@ -96,8 +95,8 @@ from .graph_menu import (
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
 from .intervals import confidence_of
 from .lineage import decision_in, lineage_of
-from .notes import HEADING as NOTE_HEADING
-from .notes import NOTES_FILE
+from .notes import NOTES_FILE as NOTES_FILE
+from .notes import note_html
 from .paths import PACKET_FOLDER
 from .records import GRAPH_REQUEST, ArtifactData, Claim, Decision, GraphRequest, LedgerEntry
 from .records import LineageEntry, Proposal, StepInputs, StepResult
@@ -156,8 +155,6 @@ MODEL_CURVE_SECTION = "load_model_curve"
 PAIRED_SECTION = "load_paired_targets"
 # The id of the element holding every section, for a link to the notes: report.html#notes.
 NOTES_ANCHOR = "notes"
-# What a note shows under, so no reader takes it for the run's own finding.
-NOTE_LABEL = f"The analyst's note, from {NOTES_FILE}: their words, not a result of this run"
 # Each section's id, as the contents rail `page.article` writes links it.
 CONTENTS_RAIL = re.compile(r'<nav class="contents".*?</nav>', re.DOTALL)
 RAIL_LINK = re.compile(r'href="#([^"]+)"')
@@ -931,7 +928,7 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
         linked = linked.replace(REQUESTED_PLACEHOLDER, "".join(requested.guide_links))
     body_sections.append((*METHODS, _methods_html(linked, links)))
     notes = _notes_of(inputs)
-    body_sections = [(anchor, heading, f"{body}{_note_html(anchor, notes.get(anchor))}")
+    body_sections = [(anchor, heading, f"{body}{note_html(anchor, notes.get(anchor))}")
                      for anchor, heading, body in body_sections]
     # The one element report.html#notes links to, holding every section and its note.
     article = f'<div id="{NOTES_ANCHOR}">{page.article(body_sections)}</div>'
@@ -1023,7 +1020,7 @@ def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs
         if request.table:
             names.append(request.table)
         names += columns_of(request)
-        note = _note_html(request.artifact_id, notes.get(request.artifact_id), noun="graph")
+        note = note_html(request.artifact_id, notes.get(request.artifact_id), noun="graph")
         entry = guide_entry_of(request)
         guide = ""
         if entry in links.guide_titles:
@@ -1187,25 +1184,6 @@ def _links_notice(linked: int, total: int) -> str:
 def _notes_of(inputs: StepInputs) -> dict[str, str]:
     """The Analyst notes the runner handed the page, by id; none for a page handed none."""
     return inputs.run_file.get(NOTES_SECTION, {})
-
-
-def _note_html(note_id: str, note: str | None, *,
-               noun: Literal["section", "graph"] = "section") -> str:
-    """The Analyst note under the id `note_id`, a section's or, `noun` "graph", a requested
-    graph's, as the page shows it: labelled as the person's, their text escaped and kept as
-    they wrote it, line breaks included; never a claim and citing nothing. For no note, a
-    muted placeholder in the note's place, saying where in notes.md one goes, which printing
-    leaves out."""
-    if note is None:
-        heading = f"<code>{page.escaped_text(f'{NOTE_HEADING}{note_id}')}</code>"
-        where = (f"on the lines under {heading}" if noun == "section" else
-                 f"under a heading {heading} that you add")
-        whole = "this whole section" if noun == "section" else "this graph"
-        return (f'<div class="note-slot"><p class="note-label">Analyst note placeholder, for '
-                f"{whole}</p><p>Your note on {whole} goes here: write it in {NOTES_FILE}, in "
-                f"this run's folder, {where}. The next run.go() shows it here.</p></div>")
-    return (f'<div class="analyst-note"><p class="note-label">{page.escaped_text(NOTE_LABEL)}'
-            f'</p><p class="note-text">{page.escaped_text(note)}</p></div>')
 
 
 def section_ids_of(text: str) -> list[str]:
