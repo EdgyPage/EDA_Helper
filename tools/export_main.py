@@ -68,6 +68,26 @@ To look at main's tree without committing anything, build this checkout, uncommi
 included, into a new or empty folder; a preview runs while a drift item is open:
 
     .venv/Scripts/python tools/export_main.py --preview <folder>
+
+Before the first full export, main may hold only the nightly's workflow, so that the nightly
+runs on dev while main holds none of the Toolbox (the user's decision, 2026-12-14). The
+nightly-only export puts it there:
+
+    .venv/Scripts/python tools/export_main.py --nightly
+
+It commits to `main` locally, on top of the old `main`, the files the old `main` holds, each
+byte for byte, with `.github/workflows/nightly.yml` added or replaced, the same bytes the full
+export ships; nothing of the Toolbox, the guide, the Copilot files, the README, the change
+notes, the license or the requirements. It reads the workflow as the full export reads main's
+tree, for a local path, anything that could reach the network, anything the code audit finds
+and a planning word, and refuses on a finding. The old `main`'s files it leaves as they are,
+unread, since it doesn't write them and the full export replaces them: the repo's first
+commit, a `.gitignore`, holds links in its comments. It refuses while dev's commit holds no
+nightly workflow, or while `main` is checked out. It needs no CI record, since nothing runs
+from main but the nightly, which tests dev. When `main` already holds that tree, it commits
+nothing and says so. It never pushes. Once it has run, main holds a nightly workflow, so the
+full export's waiver no longer applies: the first full export then needs a passing nightly
+run.
 """
 
 from __future__ import annotations
@@ -280,13 +300,24 @@ def write_file(target: Path, text: str) -> None:
 
 def check_tree(into: Path) -> None:
     """Refuse main's tree, built in `into`, on anything a reader finds in its files: a file
-    outside the allowlist, a local path, anything that could reach the network, anything the
-    code audit finds, a planning record or "work computer", or a Toolbox import the registry
+    outside the allowlist, what `check_contents` finds, or a Toolbox import the registry
     doesn't allow. It reads only text, so nothing in the tree has run yet."""
     outside = outside_allowlist(files_in(into))
     if outside:
         raise ExportRefused(f"main's tree holds files outside its allowlist: "
                             f"{', '.join(outside)}.")
+    check_contents(into)
+    imports = toolbox_registry.imports_outside(into / FOLDER)
+    if imports:
+        raise ExportRefused(
+            "The Toolbox may import only the standard library and what "
+            "tools/toolbox_registry.py allows each file: "
+            f"{'; '.join(f'{FOLDER}/{found}' for found in imports)}. Take each out on dev.")
+
+
+def check_contents(into: Path) -> None:
+    """Refuse main's tree, in `into`, on a local path, anything that could reach the network,
+    anything the code audit finds, or a planning record or "work computer", in any file."""
     found_paths = local_paths.scan_tree(into)
     if found_paths:
         raise ExportRefused(local_paths.refusal(found_paths) + " Take each out on dev.")
@@ -305,12 +336,6 @@ def check_tree(into: Path) -> None:
             + "On dev, delete each decision's citation, or write its reason in plain words "
             'where the reason matters, and write the plain thing for "the work computer", such '
             'as "your computer".')
-    imports = toolbox_registry.imports_outside(into / FOLDER)
-    if imports:
-        raise ExportRefused(
-            "The Toolbox may import only the standard library and what "
-            "tools/toolbox_registry.py allows each file: "
-            f"{'; '.join(f'{FOLDER}/{found}' for found in imports)}. Take each out on dev.")
 
 
 def planning_references(text: str, path: str) -> list[str]:
@@ -471,6 +496,45 @@ def export(repo: Path, when: datetime.datetime) -> str:
         tree = store_tree(repo, Path(temporary) / "main", Path(temporary) / "index")
     message = (f"{built}\n\nGenerated from dev {dev} by tools/export_main.py. Never edit this "
                "branch by hand.")
+    commit = commit_to_main(repo, tree, old_main, message)
+    # The held-out pass rates this export went on, which the next export must not fall below:
+    # kept only once main has moved, so only for an export that committed. Should keeping
+    # them fail, main has its commit all the same; `copilot_eval.py export-record` keeps them.
+    copilot_eval.record_export(repo)
+    return commit
+
+
+def export_nightly(repo: Path) -> str | None:
+    """Commit to `main`, on top of the old `main`, the old `main`'s files with dev's nightly
+    workflow put in as the full export ships it, and nothing of the Toolbox; return the new
+    commit's hash, or None when `main` already holds that tree. It reads only the workflow,
+    the one file it writes. Nothing is pushed."""
+    check_main_not_checked_out(repo)
+    dev = git(repo, "rev-parse", "--verify", f"{DEV}^{{commit}}")
+    if not git(repo, "ls-tree", "--name-only", dev, "--", NIGHTLY_WORKFLOW):
+        raise ExportRefused(f"dev's commit {dev[:7]} holds no {NIGHTLY_WORKFLOW}, the "
+                            "nightly's workflow this export puts on main. Commit it on dev "
+                            "first.")
+    old_main = git(repo, "for-each-ref", "--format=%(objectname)", MAIN)
+    with tempfile.TemporaryDirectory() as temporary:
+        into = Path(temporary) / "main"
+        into.mkdir()
+        source = extract_files(repo, dev, Path(temporary) / "dev", NIGHTLY_WORKFLOW)
+        copy_file(source, into, NIGHTLY_WORKFLOW)
+        check_contents(into)
+        tree = tree_with_file(repo, old_main, into, NIGHTLY_WORKFLOW, Path(temporary) / "index")
+    if old_main and tree == git(repo, "rev-parse", f"{old_main}^{{tree}}"):
+        return None
+    message = (f"The nightly's workflow, from dev {dev[:7]}\n\nGenerated from dev {dev} by "
+               "tools/export_main.py --nightly: main holds the nightly's workflow and none of "
+               "the Toolbox yet. Never edit this branch by hand.")
+    return commit_to_main(repo, tree, old_main, message)
+
+
+def commit_to_main(repo: Path, tree: str, old_main: str, message: str) -> str:
+    """Commit `tree` to `main` with `message`, on top of the old `main`'s commit `old_main`
+    ("" before the first export), as the repo's git config names its author; return the new
+    commit's hash."""
     parents = []
     if old_main:
         parents = ["-p", old_main]
@@ -478,10 +542,6 @@ def export(repo: Path, when: datetime.datetime) -> str:
     # Moves main only if it still points where it did when the export started; "" means it
     # must not exist yet.
     git(repo, "update-ref", MAIN, commit, old_main)
-    # The held-out pass rates this export went on, which the next export must not fall below:
-    # kept only once main has moved, so only for an export that committed. Should keeping
-    # them fail, main has its commit all the same; `copilot_eval.py export-record` keeps them.
-    copilot_eval.record_export(repo)
     return commit
 
 
@@ -677,13 +737,19 @@ def extract_committed_files(repo: Path, commit: str, into: Path) -> Path:
     The build reads these, not the checkout, so neither an uncommitted change nor a file git
     ignores can reach main. A file the commit lacks is left out, for the build to refuse.
     """
+    return extract_files(repo, commit, into, FOLDER, COPILOT, README_TEMPLATE, *DEV_FILES,
+                         *GUIDE_SOURCES, copilot_eval.TASKS)
+
+
+def extract_files(repo: Path, commit: str, into: Path, *pathspecs: str) -> Path:
+    """Write what `commit` holds under `pathspecs`, or every file it holds when none is given,
+    into the new folder `into`, and return it."""
     into.mkdir()
-    listed = git(repo, "ls-tree", "-r", "-z", "--name-only", commit, "--", FOLDER, COPILOT,
-                 README_TEMPLATE, *DEV_FILES, *GUIDE_SOURCES, copilot_eval.TASKS)
+    listed = git(repo, "ls-tree", "-r", "-z", "--name-only", commit, "--", *pathspecs)
     paths = [path for path in listed.split("\0") if path]
     if not paths:
         return into
-    archive = into.parent / "dev.tar"
+    archive = into.parent / f"{into.name}.tar"
     git(repo, "archive", "--format=tar", f"--output={archive}", commit, *paths)
     with tarfile.open(archive) as files:
         files.extractall(into, filter="data")
@@ -709,6 +775,18 @@ def store_tree(repo: Path, into: Path, index: Path) -> str:
     return tree
 
 
+def tree_with_file(repo: Path, base: str, into: Path, path: str, index: Path) -> str:
+    """Store the tree of the commit `base` ("" for none) with the file at `path`, built in
+    `into`, put in byte for byte, and return the tree's hash. Every other file stays the blob
+    `base` holds. It uses an index file of its own, so the checkout's index is never touched."""
+    environment = dict(os.environ, GIT_INDEX_FILE=str(index))
+    git(repo, "read-tree", base or "--empty", environment=environment)
+    blob = git(repo, "hash-object", "-w", "--no-filters", str(into / path))
+    git(repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},{path}",
+        environment=environment)
+    return git(repo, "write-tree", environment=environment)
+
+
 def git(repo: Path, *args: str, environment: dict[str, str] | None = None) -> str:
     """Run git in `repo` and return what it prints, stripped; a failure refuses the export."""
     process = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
@@ -724,15 +802,23 @@ def main(arguments: list[str]) -> int:
             built = preview(ROOT, Path(arguments[1]), datetime.datetime.now())
             print(f"Built {built} into {arguments[1]}. Nothing was committed.")
             return 0
-        if arguments:
+        if arguments == ["--nightly"]:
+            commit = export_nightly(ROOT)
+        elif arguments:
             print(__doc__)
             return 2
-        commit = export(ROOT, datetime.datetime.now())
+        else:
+            commit = export(ROOT, datetime.datetime.now())
     except ExportRefused as why:
         print(f"Export refused, and main is as it was: {why}", file=sys.stderr)
         return 1
+    if commit is None:
+        print("main already holds dev's nightly workflow, byte for byte. Nothing was "
+              "committed.")
+        return 0
     print(f"main is now {commit[:7]}: {git(ROOT, 'log', '-1', '--format=%s', commit)}.")
-    print("Nothing was pushed. Push main yourself, once you have checked it.")
+    print("Nothing was pushed. Push main yourself, once you have checked it:\n\n"
+          "    git push origin main")
     return 0
 
 

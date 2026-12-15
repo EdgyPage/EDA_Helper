@@ -6,7 +6,8 @@ onto the work computer: the Toolbox (`eda_helper/`), the Statistics guide, the C
 `requirements.txt`, with `.github/workflows/nightly.yml`, the nightly tests GitHub's
 schedule starts only from `main`, all generated from this branch by `tools/export_main.py` and
 never edited or committed to by hand. Each export commits to `main` locally and never pushes;
-pushing `main` is the user's step. A hook refuses commits and file edits while `main` is
+pushing `main` is the user's step. Before the first full export, `main` may hold only the
+nightly's workflow, written by the export's nightly-only mode (`--nightly`). A hook refuses commits and file edits while `main` is
 checked out. "Clean" is the Clean dataset's word, never the branch's.
 
 Every agent works from this file: Codex reads it as `AGENTS.md`, and Claude Code through
