@@ -84,61 +84,61 @@ run,commit,date,configuration,shard,wall_minutes,conclusion,planned_minutes,slow
 48448106920,59b9fc69e54e949bdd4cfdf8e620b9ee4dbb4473,2026-12-10T01:24:25Z,"Python 3.13, requirements-newest.txt",,30.2,cancelled at the limit,,,
 48448106920,59b9fc69e54e949bdd4cfdf8e620b9ee4dbb4473,2026-12-10T01:24:25Z,"Python 3.13, requirements.txt",,30.2,cancelled at the limit,,,
 48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.12, requirements-newest.txt",1,13.4,failure,33.5,tests/toolbox/test_end_to_end.py,429.1
-48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.12, requirements-newest.txt",2,24.2,failure,29.4,tests/toolbox/test_steps_explore_full.py,600.6
-48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.12, requirements-newest.txt",3,19.5,failure,26.2,tests/toolbox/test_report_explore_fills.py,760.5
+48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.12, requirements-newest.txt",2,24.2,failure,31.2,tests/toolbox/test_steps_explore_full.py,600.6
+48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.12, requirements-newest.txt",3,19.5,failure,24.3,tests/toolbox/test_report_explore_fills.py,760.5
 48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.12, requirements.txt",1,19.8,success,33.5,tests/toolbox/test_end_to_end.py,723.0
-48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.12, requirements.txt",2,25.2,failure,29.4,tests/toolbox/test_steps_explore_full.py,725.0
-48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.12, requirements.txt",3,30.3,cancelled at the limit,26.2,,
+48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.12, requirements.txt",2,25.2,failure,31.2,tests/toolbox/test_steps_explore_full.py,725.0
+48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.12, requirements.txt",3,30.3,cancelled at the limit,24.3,,
 48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.13, requirements-newest.txt",1,17.8,failure,33.5,tests/toolbox/test_end_to_end.py,569.8
-48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.13, requirements-newest.txt",2,15.3,failure,29.4,tests/toolbox/test_steps_explore_full.py,395.2
-48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.13, requirements-newest.txt",3,15.6,failure,26.2,tests/toolbox/test_report_explore_fills.py,599.5
+48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.13, requirements-newest.txt",2,15.3,failure,31.2,tests/toolbox/test_steps_explore_full.py,395.2
+48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.13, requirements-newest.txt",3,15.6,failure,24.3,tests/toolbox/test_report_explore_fills.py,599.5
 48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.13, requirements.txt",1,19.3,success,33.5,tests/toolbox/test_end_to_end.py,645.8
-48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.13, requirements.txt",2,25.1,failure,29.4,tests/toolbox/test_steps_explore_full.py,603.9
-48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.13, requirements.txt",3,30.2,cancelled at the limit,26.2,,
+48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.13, requirements.txt",2,25.1,failure,31.2,tests/toolbox/test_steps_explore_full.py,603.9
+48471937542,a509381ad157f84fdd9c576308be13442496e438,2026-12-10T04:26:16Z,"Python 3.13, requirements.txt",3,30.2,cancelled at the limit,24.3,,
 48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.12, requirements-newest.txt",1,23.0,success,33.5,tests/toolbox/test_end_to_end.py,724.6
-48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.12, requirements-newest.txt",2,22.8,failure,29.4,tests/toolbox/test_steps_explore_full.py,573.9
-48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.12, requirements-newest.txt",3,23.9,failure,26.2,tests/toolbox/test_report_explore_fills.py,916.1
+48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.12, requirements-newest.txt",2,22.8,failure,31.2,tests/toolbox/test_steps_explore_full.py,573.9
+48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.12, requirements-newest.txt",3,23.9,failure,24.3,tests/toolbox/test_report_explore_fills.py,916.1
 48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.12, requirements.txt",1,18.5,success,33.5,tests/toolbox/test_end_to_end.py,652.9
-48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.12, requirements.txt",2,25.4,success,29.4,tests/toolbox/test_steps_explore_full.py,637.6
-48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.12, requirements.txt",3,30.2,cancelled at the limit,26.2,,
+48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.12, requirements.txt",2,25.4,success,31.2,tests/toolbox/test_steps_explore_full.py,637.6
+48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.12, requirements.txt",3,30.2,cancelled at the limit,24.3,,
 48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.13, requirements-newest.txt",1,22.6,success,33.5,tests/toolbox/test_end_to_end.py,722.3
-48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.13, requirements-newest.txt",2,26.9,success,29.4,tests/toolbox/test_steps_explore_full.py,676.2
-48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.13, requirements-newest.txt",3,29.3,failure,26.2,tests/toolbox/test_report_explore_fills.py,1065.6
+48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.13, requirements-newest.txt",2,26.9,success,31.2,tests/toolbox/test_steps_explore_full.py,676.2
+48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.13, requirements-newest.txt",3,29.3,failure,24.3,tests/toolbox/test_report_explore_fills.py,1065.6
 48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.13, requirements.txt",1,16.7,success,33.5,tests/toolbox/test_end_to_end.py,549.4
-48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.13, requirements.txt",2,25.2,success,29.4,tests/toolbox/test_steps_explore_full.py,617.7
-48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.13, requirements.txt",3,19.0,failure,26.2,tests/toolbox/test_report_explore_narrowed.py,703.8
+48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.13, requirements.txt",2,25.2,success,31.2,tests/toolbox/test_steps_explore_full.py,617.7
+48476049379,9c8275af745ce85021c0394ffcf6ea010a6dc98c,2026-12-10T04:59:09Z,"Python 3.13, requirements.txt",3,19.0,failure,24.3,tests/toolbox/test_report_explore_narrowed.py,703.8
 48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.12, requirements-newest.txt",1,30.2,cancelled at the limit,33.5,,
-48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.12, requirements-newest.txt",2,25.4,failure,29.4,tests/toolbox/test_report_explore.py,1095.7
+48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.12, requirements-newest.txt",2,25.4,failure,31.2,tests/toolbox/test_report_explore.py,1095.7
 48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.12, requirements-newest.txt",3,17.9,success,14.2,tests/toolbox/test_report_explore_fills.py,894.0
 48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.12, requirements-newest.txt",4,17.8,success,14.2,tests/toolbox/test_report_explore_narrowed.py,803.7
 48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.12, requirements.txt",1,30.2,cancelled at the limit,33.5,,
-48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.12, requirements.txt",2,30.2,cancelled at the limit,29.4,,
+48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.12, requirements.txt",2,30.2,cancelled at the limit,31.2,,
 48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.12, requirements.txt",3,15.8,success,14.2,tests/toolbox/test_report_explore_fills.py,815.7
 48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.12, requirements.txt",4,24.2,success,14.2,tests/toolbox/test_report_explore_narrowed.py,1113.2
 48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.13, requirements-newest.txt",1,30.2,cancelled at the limit,33.5,,
-48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.13, requirements-newest.txt",2,30.2,cancelled at the limit,29.4,,
+48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.13, requirements-newest.txt",2,30.2,cancelled at the limit,31.2,,
 48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.13, requirements-newest.txt",3,10.4,success,14.2,tests/toolbox/test_report_explore_fills.py,510.5
 48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.13, requirements-newest.txt",4,15.6,success,14.2,tests/toolbox/test_report_explore_narrowed.py,702.0
 48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.13, requirements.txt",1,30.2,cancelled at the limit,33.5,,
-48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.13, requirements.txt",2,30.2,cancelled at the limit,29.4,,
+48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.13, requirements.txt",2,30.2,cancelled at the limit,31.2,,
 48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.13, requirements.txt",3,17.4,success,14.2,tests/toolbox/test_report_explore_full.py,669.8
 48490708758,f89916cc57773415d7e03cde62c405a73501a2b1,2026-12-10T06:51:08Z,"Python 3.13, requirements.txt",4,19.6,success,14.2,tests/toolbox/test_report_explore_narrowed.py,883.9
 48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.12, requirements-newest.txt",1,11.1,success,33.5,tests/toolbox/test_end_to_end.py,
-48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.12, requirements-newest.txt",2,18.9,success,26.1,tests/toolbox/test_report_explore.py,722.9
-48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.12, requirements-newest.txt",3,9.1,failure,23.7,tests/repo/test_readme.py,373.5
-48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.12, requirements-newest.txt",4,5.4,success,23.7,tests/toolbox/test_comparing.py,99.7
+48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.12, requirements-newest.txt",2,18.9,success,28.6,tests/toolbox/test_report_explore.py,722.9
+48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.12, requirements-newest.txt",3,9.1,failure,14.2,tests/repo/test_readme.py,373.5
+48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.12, requirements-newest.txt",4,5.4,success,14.2,tests/toolbox/test_comparing.py,99.7
 48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.12, requirements.txt",1,19.0,success,33.5,tests/toolbox/test_end_to_end.py,
-48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.12, requirements.txt",2,21.8,success,26.1,tests/toolbox/test_report_explore.py,908.6
-48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.12, requirements.txt",3,16.2,failure,23.7,tests/repo/test_readme.py,710.5
-48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.12, requirements.txt",4,14.2,failure,23.7,tests/toolbox/test_memory_budget.py,658.9
+48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.12, requirements.txt",2,21.8,success,28.6,tests/toolbox/test_report_explore.py,908.6
+48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.12, requirements.txt",3,16.2,failure,14.2,tests/repo/test_readme.py,710.5
+48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.12, requirements.txt",4,14.2,failure,14.2,tests/toolbox/test_memory_budget.py,658.9
 48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.13, requirements-newest.txt",1,14.7,success,33.5,tests/toolbox/test_end_to_end.py,
-48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.13, requirements-newest.txt",2,28.5,failure,26.1,tests/toolbox/test_report_explore.py,1150.1
-48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.13, requirements-newest.txt",3,15.2,failure,23.7,tests/repo/test_readme.py,618.5
-48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.13, requirements-newest.txt",4,8.8,success,23.7,tests/toolbox/test_comparing.py,175.1
+48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.13, requirements-newest.txt",2,28.5,failure,28.6,tests/toolbox/test_report_explore.py,1150.1
+48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.13, requirements-newest.txt",3,15.2,failure,14.2,tests/repo/test_readme.py,618.5
+48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.13, requirements-newest.txt",4,8.8,success,14.2,tests/toolbox/test_comparing.py,175.1
 48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.13, requirements.txt",1,15.3,success,33.5,tests/toolbox/test_end_to_end.py,
-48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.13, requirements.txt",2,24.3,success,26.1,tests/toolbox/test_report_explore.py,1010.1
-48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.13, requirements.txt",3,15.5,failure,23.7,tests/repo/test_readme.py,577.4
-48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.13, requirements.txt",4,13.2,success,23.7,tests/toolbox/test_comparing.py,226.3
+48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.13, requirements.txt",2,24.3,success,28.6,tests/toolbox/test_report_explore.py,1010.1
+48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.13, requirements.txt",3,15.5,failure,14.2,tests/repo/test_readme.py,577.4
+48498930444,f58ec39cade8f15e81feec9b8d58e5b62f599ede,2026-12-10T07:49:08Z,"Python 3.13, requirements.txt",4,13.2,success,14.2,tests/toolbox/test_comparing.py,226.3
 48530336697,66d594f999d03968c20bd88452ff387f293c9130,2026-12-10T10:57:09Z,"Python 3.12, requirements-newest.txt",1,11.6,success,33.5,tests/toolbox/test_end_to_end.py,
 48530336697,66d594f999d03968c20bd88452ff387f293c9130,2026-12-10T10:57:09Z,"Python 3.12, requirements-newest.txt",2,25.1,success,26.1,tests/toolbox/test_report_explore.py,939.5
 48530336697,66d594f999d03968c20bd88452ff387f293c9130,2026-12-10T10:57:09Z,"Python 3.12, requirements-newest.txt",3,12.1,failure,14.2,tests/repo/test_readme.py,502.4
@@ -155,275 +155,339 @@ run,commit,date,configuration,shard,wall_minutes,conclusion,planned_minutes,slow
 48530336697,66d594f999d03968c20bd88452ff387f293c9130,2026-12-10T10:57:09Z,"Python 3.13, requirements.txt",2,30.3,cancelled at the limit,26.1,,
 48530336697,66d594f999d03968c20bd88452ff387f293c9130,2026-12-10T10:57:09Z,"Python 3.13, requirements.txt",3,15.3,success,14.2,tests/repo/test_readme.py,595.8
 48530336697,66d594f999d03968c20bd88452ff387f293c9130,2026-12-10T10:57:09Z,"Python 3.13, requirements.txt",4,14.4,success,14.2,tests/toolbox/test_report_periods.py,230.5
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements-newest.txt",1,30.3,cancelled at the limit,21.1,,
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements-newest.txt",2,16.2,success,19.5,tests/toolbox/test_end_to_end.py,
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements-newest.txt",3,9.3,success,15.9,tests/toolbox/test_steps_explore.py,139.6
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements-newest.txt",4,10.4,success,15.9,tests/repo/test_readme.py,425.1
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements.txt",1,30.2,cancelled at the limit,21.1,,
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements.txt",2,18.9,success,19.5,tests/toolbox/test_end_to_end.py,
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements.txt",3,8.8,success,15.9,tests/toolbox/test_steps_explore.py,103.5
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements.txt",4,21.1,failure,15.9,tests/toolbox/test_memory_budget.py,949.8
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements-newest.txt",1,30.2,cancelled at the limit,21.1,,
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements-newest.txt",2,17.9,success,19.5,tests/toolbox/test_end_to_end.py,
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements-newest.txt",3,7.3,success,15.9,tests/toolbox/test_steps_explore.py,91.0
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements-newest.txt",4,15.4,success,15.9,tests/repo/test_readme.py,618.5
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements.txt",1,30.2,cancelled at the limit,21.1,,
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements.txt",2,19.0,success,19.5,tests/toolbox/test_end_to_end.py,
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements.txt",3,16.6,success,15.9,tests/toolbox/test_steps_explore.py,165.2
-48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements.txt",4,18.7,success,15.9,tests/repo/test_readme.py,800.0
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements-newest.txt",1,25.7,success,21.1,tests/toolbox/test_report_explore_searched.py,1390.7
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements-newest.txt",2,18.9,success,19.5,tests/toolbox/test_end_to_end.py,
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements-newest.txt",3,12.5,success,14.7,tests/repo/test_readme.py,678.3
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements-newest.txt",4,9.1,success,14.7,tests/toolbox/test_steps_explore.py,156.1
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements.txt",1,18.3,success,21.1,tests/toolbox/test_report_explore_searched.py,1020.7
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements.txt",2,12.9,success,19.5,tests/toolbox/test_end_to_end.py,
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements.txt",3,9.3,success,14.7,tests/repo/test_readme.py,512.9
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements.txt",4,16.9,failure,14.7,tests/toolbox/test_memory_budget.py,962.3
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements-newest.txt",1,25.0,success,21.1,tests/toolbox/test_report_explore_searched.py,1359.4
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements-newest.txt",2,18.4,success,19.5,tests/toolbox/test_end_to_end.py,
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements-newest.txt",3,12.7,success,14.7,tests/repo/test_readme.py,686.8
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements-newest.txt",4,7.1,success,14.7,tests/toolbox/test_steps_explore.py,133.2
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements.txt",1,18.0,success,21.1,tests/toolbox/test_report_explore_searched.py,1002.9
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements.txt",2,15.3,success,19.5,tests/toolbox/test_end_to_end.py,
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements.txt",3,17.7,success,14.7,tests/repo/test_readme.py,995.7
-48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements.txt",4,13.2,success,14.7,tests/toolbox/test_comparing.py,195.6
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements-newest.txt",1,25.1,success,21.1,tests/toolbox/test_report_explore_searched.py,1371.8
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements-newest.txt",2,15.7,success,19.5,tests/toolbox/test_end_to_end.py,
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements-newest.txt",3,11.4,success,14.7,tests/repo/test_readme.py,617.3
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements-newest.txt",4,9.6,success,14.7,tests/toolbox/test_steps_explore.py,169.0
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements.txt",1,23.9,success,21.1,tests/toolbox/test_report_explore_searched.py,1330.1
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements.txt",2,15.7,success,19.5,tests/toolbox/test_end_to_end.py,
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements.txt",3,15.6,success,14.7,tests/repo/test_readme.py,878.6
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,14.7,,
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements-newest.txt",1,14.8,success,21.1,tests/toolbox/test_report_explore_searched.py,782.3
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements-newest.txt",2,14.7,success,19.5,tests/toolbox/test_end_to_end.py,
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements-newest.txt",3,9.6,success,14.7,tests/repo/test_readme.py,504.3
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements-newest.txt",4,7.0,success,14.7,tests/toolbox/test_steps_explore.py,118.0
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements.txt",1,18.2,success,21.1,tests/toolbox/test_report_explore_searched.py,1020.1
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements.txt",2,13.0,success,19.5,tests/toolbox/test_end_to_end.py,
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements.txt",3,11.3,success,14.7,tests/repo/test_readme.py,632.6
-48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements.txt",4,13.1,success,14.7,tests/toolbox/test_comparing.py,195.0
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements-newest.txt",1,17.8,success,21.1,tests/toolbox/test_report_explore_searched.py,965.2
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements-newest.txt",2,15.2,success,19.5,tests/toolbox/test_end_to_end.py,
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements-newest.txt",3,14.4,success,14.8,tests/repo/test_readme.py,778.2
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements-newest.txt",4,9.5,success,14.8,tests/toolbox/test_steps_explore.py,185.7
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements.txt",1,27.3,success,21.1,tests/toolbox/test_report_explore_searched.py,1518.6
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements.txt",2,15.7,success,19.5,tests/toolbox/test_end_to_end.py,
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements.txt",3,14.1,success,14.8,tests/repo/test_readme.py,789.5
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,14.8,,
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements-newest.txt",1,14.5,success,21.1,tests/toolbox/test_report_explore_searched.py,757.7
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements-newest.txt",2,17.3,success,19.5,tests/toolbox/test_end_to_end.py,
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements-newest.txt",3,11.1,success,14.8,tests/repo/test_readme.py,592.6
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements-newest.txt",4,4.8,success,14.8,tests/toolbox/test_steps_explore.py,95.1
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements.txt",1,19.0,success,21.1,tests/toolbox/test_report_explore_searched.py,1060.7
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements.txt",2,12.7,success,19.5,tests/toolbox/test_end_to_end.py,
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements.txt",3,10.3,failure,14.8,tests/repo/test_readme.py,574.4
-48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements.txt",4,10.9,success,14.8,tests/toolbox/test_comparing.py,145.5
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements-newest.txt",1,23.1,success,21.1,tests/toolbox/test_report_explore_searched.py,1249.2
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements-newest.txt",2,15.2,success,19.5,tests/toolbox/test_end_to_end.py,
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements-newest.txt",3,13.8,success,14.8,tests/repo/test_readme.py,745.7
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements-newest.txt",4,5.6,success,14.8,tests/toolbox/test_steps_explore.py,110.1
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements.txt",1,20.7,success,21.1,tests/toolbox/test_report_explore_searched.py,1143.8
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements.txt",2,15.6,success,19.5,tests/toolbox/test_end_to_end.py,
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements.txt",3,12.2,success,14.8,tests/repo/test_readme.py,682.6
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,14.8,,
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements-newest.txt",1,14.7,success,21.1,tests/toolbox/test_report_explore_searched.py,763.2
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements-newest.txt",2,17.4,success,19.5,tests/toolbox/test_end_to_end.py,
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements-newest.txt",3,7.8,success,14.8,tests/repo/test_readme.py,408.8
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements-newest.txt",4,5.1,success,14.8,tests/toolbox/test_steps_explore.py,100.6
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements.txt",1,19.0,success,21.1,tests/toolbox/test_report_explore_searched.py,1053.5
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements.txt",2,18.4,success,19.5,tests/toolbox/test_end_to_end.py,
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements.txt",3,12.5,success,14.8,tests/repo/test_readme.py,688.6
-48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements.txt",4,9.1,success,14.8,tests/toolbox/test_comparing.py,116.8
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements-newest.txt",1,18.9,success,21.1,tests/toolbox/test_report_explore_searched.py,1021.2
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements-newest.txt",2,24.4,success,19.5,tests/toolbox/test_end_to_end.py,
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements-newest.txt",3,13.8,success,14.8,tests/repo/test_readme.py,747.5
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements-newest.txt",4,8.2,success,14.8,tests/toolbox/test_steps_explore.py,165.9
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements.txt",1,22.1,success,21.1,tests/toolbox/test_report_explore_searched.py,1232.6
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements.txt",2,30.2,cancelled at the limit,19.5,,
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements.txt",3,12.1,success,14.8,tests/repo/test_readme.py,673.5
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,14.8,,
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements-newest.txt",1,16.6,success,21.1,tests/toolbox/test_report_explore_searched.py,891.0
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements-newest.txt",2,28.9,success,19.5,tests/toolbox/test_end_to_end.py,
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements-newest.txt",3,10.8,success,14.8,tests/repo/test_readme.py,573.0
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements-newest.txt",4,9.0,success,14.8,tests/toolbox/test_steps_explore.py,146.1
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements.txt",1,22.1,success,21.1,tests/toolbox/test_report_explore_searched.py,1231.4
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements.txt",2,30.2,cancelled at the limit,19.5,,
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements.txt",3,16.6,success,14.8,tests/repo/test_readme.py,913.7
-48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements.txt",4,11.1,success,14.8,tests/toolbox/test_comparing.py,145.9
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements-newest.txt",1,18.4,success,21.1,tests/toolbox/test_report_explore_searched.py,994.7
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements-newest.txt",2,28.0,success,19.5,tests/toolbox/test_end_to_end.py,
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements-newest.txt",3,14.1,success,15.0,tests/repo/test_readme.py,761.8
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements-newest.txt",4,10.0,failure,15.0,tests/toolbox/test_steps_explore.py,154.3
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements.txt",1,22.4,success,21.1,tests/toolbox/test_report_explore_searched.py,1250.1
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements.txt",2,30.2,cancelled at the limit,19.5,,
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements.txt",3,15.2,success,15.0,tests/repo/test_readme.py,851.6
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements.txt",4,30.3,cancelled at the limit,15.0,,
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements-newest.txt",1,18.0,success,21.1,tests/toolbox/test_report_explore_searched.py,962.1
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements-newest.txt",2,30.2,cancelled at the limit,19.5,,
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements-newest.txt",3,10.7,success,15.0,tests/repo/test_readme.py,569.0
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements-newest.txt",4,9.8,failure,15.0,tests/toolbox/test_steps_explore.py,185.2
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements.txt",1,16.1,success,21.1,tests/toolbox/test_report_explore_searched.py,894.9
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements.txt",2,30.3,cancelled at the limit,19.5,,
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements.txt",3,9.7,success,15.0,tests/repo/test_readme.py,539.6
-48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements.txt",4,7.6,failure,15.0,tests/toolbox/test_comparing.py,92.8
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements-newest.txt",1,22.7,success,21.1,tests/toolbox/test_report_explore_searched.py,1215.5
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements-newest.txt",2,30.2,cancelled at the limit,19.5,,
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements-newest.txt",3,14.4,success,15.0,tests/repo/test_readme.py,774.3
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements-newest.txt",4,7.5,success,15.0,tests/toolbox/test_steps_explore.py,114.5
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements.txt",1,16.2,success,21.1,tests/toolbox/test_report_explore_searched.py,895.5
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements.txt",2,30.3,cancelled at the limit,19.5,,
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements.txt",3,15.3,success,15.0,tests/repo/test_readme.py,855.3
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,15.0,,
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements-newest.txt",1,23.4,success,21.1,tests/toolbox/test_report_explore_searched.py,1262.7
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements-newest.txt",2,30.3,cancelled at the limit,19.5,,
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements-newest.txt",3,10.7,success,15.0,tests/repo/test_readme.py,574.6
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements-newest.txt",4,10.1,success,15.0,tests/toolbox/test_steps_explore.py,190.2
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements.txt",1,20.6,success,21.1,tests/toolbox/test_report_explore_searched.py,1148.3
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements.txt",2,30.2,cancelled at the limit,19.5,,
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements.txt",3,13.6,success,15.0,tests/repo/test_readme.py,750.9
-48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements.txt",4,9.6,success,15.0,tests/toolbox/test_comparing.py,117.6
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements-newest.txt",1,23.2,success,21.1,tests/toolbox/test_report_explore_searched.py,1249.8
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements-newest.txt",2,24.9,success,19.5,tests/toolbox/test_end_to_end.py,
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements-newest.txt",3,13.9,success,15.0,tests/repo/test_readme.py,750.1
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements-newest.txt",4,6.4,success,15.0,tests/toolbox/test_steps_explore.py,116.6
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements.txt",1,22.1,success,21.1,tests/toolbox/test_report_explore_searched.py,1232.2
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements.txt",2,23.9,success,19.5,tests/toolbox/test_end_to_end.py,
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements.txt",3,15.2,success,15.0,tests/repo/test_readme.py,850.0
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements.txt",4,30.3,cancelled at the limit,15.0,,
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements-newest.txt",1,12.9,success,21.1,tests/toolbox/test_report_explore_searched.py,668.5
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements-newest.txt",2,22.4,success,19.5,tests/toolbox/test_end_to_end.py,
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements-newest.txt",3,10.5,success,15.0,tests/repo/test_readme.py,563.2
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements-newest.txt",4,7.3,success,15.0,tests/toolbox/test_steps_explore.py,151.1
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements.txt",1,27.3,success,21.1,tests/toolbox/test_report_explore_searched.py,1514.6
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements.txt",2,30.2,cancelled at the limit,19.5,,
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements.txt",3,10.2,success,15.0,tests/repo/test_readme.py,566.6
-48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements.txt",4,11.1,success,15.0,tests/toolbox/test_comparing.py,142.6
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements-newest.txt",1,18.7,success,21.1,tests/toolbox/test_report_explore_searched.py,1003.0
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements-newest.txt",2,28.4,success,19.5,tests/toolbox/test_end_to_end.py,
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements-newest.txt",3,11.0,failure,15.0,tests/repo/test_readme.py,587.6
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements-newest.txt",4,6.4,success,15.0,tests/toolbox/test_steps_explore.py,120.2
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements.txt",1,22.3,success,21.1,tests/toolbox/test_report_explore_searched.py,1241.2
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements.txt",2,30.2,cancelled at the limit,19.5,,
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements.txt",3,15.3,failure,15.0,tests/repo/test_readme.py,856.1
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements.txt",4,30.3,cancelled at the limit,15.0,,
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements-newest.txt",1,18.3,success,21.1,tests/toolbox/test_report_explore_searched.py,975.9
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements-newest.txt",2,30.2,cancelled at the limit,19.5,,
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements-newest.txt",3,13.9,failure,15.0,tests/repo/test_readme.py,755.9
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements-newest.txt",4,7.6,success,15.0,tests/toolbox/test_steps_explore.py,154.1
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements.txt",1,27.8,success,21.1,tests/toolbox/test_report_explore_searched.py,1545.6
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements.txt",2,30.2,cancelled at the limit,19.5,,
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements.txt",3,17.8,failure,15.0,tests/repo/test_readme.py,944.8
-48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements.txt",4,11.1,success,15.0,tests/toolbox/test_comparing.py,143.3
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements-newest.txt",1,18.9,success,21.1,tests/toolbox/test_report_explore_searched.py,1017.6
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements-newest.txt",2,26.4,success,19.5,tests/toolbox/test_end_to_end.py,
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements-newest.txt",3,11.1,success,15.0,tests/repo/test_readme.py,592.2
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements-newest.txt",4,9.9,success,15.0,tests/toolbox/test_steps_explore.py,159.0
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements.txt",1,26.2,success,21.1,tests/toolbox/test_report_explore_searched.py,1462.6
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements.txt",2,20.3,success,19.5,tests/toolbox/test_end_to_end.py,
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements.txt",3,15.2,success,15.0,tests/repo/test_readme.py,848.1
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,15.0,,
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements-newest.txt",1,15.3,success,21.1,tests/toolbox/test_report_explore_searched.py,792.6
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements-newest.txt",2,30.2,cancelled at the limit,19.5,,
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements-newest.txt",3,9.3,success,15.0,tests/repo/test_readme.py,493.7
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements-newest.txt",4,8.2,success,15.0,tests/toolbox/test_steps_explore.py,166.6
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements.txt",1,19.9,success,21.1,tests/toolbox/test_report_explore_searched.py,1110.0
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements.txt",2,27.7,success,19.5,tests/toolbox/test_end_to_end.py,
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements.txt",3,17.5,success,15.0,tests/repo/test_readme.py,942.9
-48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements.txt",4,11.4,success,15.0,tests/toolbox/test_comparing.py,156.9
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements-newest.txt",1,18.9,success,21.1,tests/toolbox/test_report_explore_searched.py,1015.9
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements-newest.txt",2,22.6,success,19.5,tests/toolbox/test_end_to_end.py,
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements-newest.txt",3,9.4,success,15.0,tests/repo/test_readme.py,494.9
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements-newest.txt",4,5.4,success,15.0,tests/toolbox/test_steps_explore.py,80.8
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements.txt",1,27.5,success,21.1,tests/toolbox/test_report_explore_searched.py,1528.0
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements.txt",2,16.3,success,19.5,tests/toolbox/test_end_to_end.py,
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements.txt",3,12.1,success,15.0,tests/repo/test_readme.py,669.9
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,15.0,,
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements-newest.txt",1,16.6,success,21.1,tests/toolbox/test_report_explore_searched.py,900.2
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements-newest.txt",2,16.1,success,19.5,tests/toolbox/test_end_to_end.py,
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements-newest.txt",3,13.1,success,15.0,tests/repo/test_readme.py,708.5
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements-newest.txt",4,9.8,success,15.0,tests/toolbox/test_steps_explore.py,167.7
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements.txt",1,22.4,success,21.1,tests/toolbox/test_report_explore_searched.py,1248.1
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements.txt",2,17.4,success,19.5,tests/toolbox/test_end_to_end.py,
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements.txt",3,13.3,success,15.0,tests/repo/test_readme.py,732.4
-48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements.txt",4,9.4,success,15.0,tests/toolbox/test_comparing.py,125.2
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements-newest.txt",1,24.1,success,21.1,tests/toolbox/test_report_explore_searched.py,1299.7
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements-newest.txt",2,17.2,success,19.5,tests/toolbox/test_end_to_end.py,
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements-newest.txt",3,14.2,success,15.0,tests/repo/test_readme.py,762.9
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements-newest.txt",4,5.5,success,15.0,tests/toolbox/test_steps_explore.py,100.8
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements.txt",1,22.8,success,21.1,tests/toolbox/test_report_explore_searched.py,1264.3
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements.txt",2,24.0,success,19.5,tests/toolbox/test_end_to_end.py,
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements.txt",3,10.2,success,15.0,tests/repo/test_readme.py,556.5
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,15.0,,
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements-newest.txt",1,19.0,success,21.1,tests/toolbox/test_report_explore_searched.py,1025.8
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements-newest.txt",2,18.1,success,19.5,tests/toolbox/test_end_to_end.py,
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements-newest.txt",3,14.0,success,15.0,tests/repo/test_readme.py,759.7
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements-newest.txt",4,7.3,success,15.0,tests/toolbox/test_steps_explore.py,146.9
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements.txt",1,27.6,success,21.1,tests/toolbox/test_report_explore_searched.py,1543.7
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements.txt",2,14.7,success,19.5,tests/toolbox/test_end_to_end.py,
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements.txt",3,17.9,success,15.0,tests/repo/test_readme.py,942.5
-48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements.txt",4,8.5,success,15.0,tests/toolbox/test_comparing.py,103.1
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements-newest.txt",1,13.6,success,21.1,tests/toolbox/test_report_explore_searched.py,717.2
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements-newest.txt",2,23.5,success,19.5,tests/toolbox/test_end_to_end.py,
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements-newest.txt",3,11.0,success,15.0,tests/repo/test_readme.py,588.3
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements-newest.txt",4,6.3,success,15.0,tests/toolbox/test_steps_explore.py,126.5
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements.txt",1,22.3,success,21.1,tests/toolbox/test_report_explore_searched.py,1241.4
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements.txt",2,21.4,success,19.5,tests/toolbox/test_end_to_end.py,
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements.txt",3,15.6,success,15.0,tests/repo/test_readme.py,853.8
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,15.0,,
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements-newest.txt",1,18.3,success,21.1,tests/toolbox/test_report_explore_searched.py,985.5
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements-newest.txt",2,18.5,success,19.5,tests/toolbox/test_end_to_end.py,
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements-newest.txt",3,7.5,success,15.0,tests/repo/test_readme.py,393.3
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements-newest.txt",4,10.0,success,15.0,tests/toolbox/test_steps_explore.py,204.4
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements.txt",1,16.7,success,21.1,tests/toolbox/test_report_explore_searched.py,923.6
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements.txt",2,21.8,success,19.5,tests/toolbox/test_end_to_end.py,
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements.txt",3,13.7,success,15.0,tests/repo/test_readme.py,744.5
-48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements.txt",4,8.7,success,15.0,tests/toolbox/test_comparing.py,117.5
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements-newest.txt",1,17.2,success,21.1,tests/toolbox/test_report_explore_searched.py,935.5
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements-newest.txt",2,21.1,success,19.5,tests/toolbox/test_end_to_end.py,
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements-newest.txt",3,11.2,failure,15.0,tests/repo/test_readme.py,597.3
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements-newest.txt",4,8.1,failure,15.0,tests/toolbox/test_steps_explore.py,152.9
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements.txt",1,24.4,success,21.1,tests/toolbox/test_report_explore_searched.py,1371.7
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements.txt",2,18.4,success,19.5,tests/toolbox/test_end_to_end.py,
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements.txt",3,10.2,failure,15.0,tests/repo/test_readme.py,556.7
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,15.0,,
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements-newest.txt",1,24.2,success,21.1,tests/toolbox/test_report_explore_searched.py,1320.4
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements-newest.txt",2,16.9,success,19.5,tests/toolbox/test_end_to_end.py,
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements-newest.txt",3,9.4,failure,15.0,tests/repo/test_readme.py,496.9
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements-newest.txt",4,8.0,failure,15.0,tests/toolbox/test_steps_explore.py,124.1
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements.txt",1,19.6,success,21.1,tests/toolbox/test_report_explore_searched.py,1086.4
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements.txt",2,21.9,success,19.5,tests/toolbox/test_end_to_end.py,
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements.txt",3,13.7,failure,15.0,tests/repo/test_readme.py,733.5
-48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements.txt",4,13.5,failure,15.0,tests/toolbox/test_steps_explore.py,178.4
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements-newest.txt",1,18.7,success,21.1,tests/toolbox/test_report_explore_searched.py,1006.2
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements-newest.txt",2,14.1,success,19.5,tests/toolbox/test_end_to_end.py,
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements-newest.txt",3,12.4,success,15.0,tests/repo/test_readme.py,668.2
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements-newest.txt",4,6.0,success,15.0,tests/toolbox/test_steps_explore.py,91.7
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements.txt",1,27.6,success,21.1,tests/toolbox/test_report_explore_searched.py,1534.3
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements.txt",2,16.3,success,19.5,tests/toolbox/test_end_to_end.py,
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements.txt",3,10.2,success,15.0,tests/repo/test_readme.py,557.7
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,15.0,,
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements-newest.txt",1,22.8,success,21.1,tests/toolbox/test_report_explore_searched.py,1226.9
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements-newest.txt",2,22.6,success,19.5,tests/toolbox/test_end_to_end.py,
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements-newest.txt",3,9.3,success,15.0,tests/repo/test_readme.py,495.5
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements-newest.txt",4,7.3,success,15.0,tests/toolbox/test_steps_explore.py,150.6
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements.txt",1,24.1,success,21.1,tests/toolbox/test_report_explore_searched.py,1343.6
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements.txt",2,19.5,success,19.5,tests/toolbox/test_end_to_end.py,
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements.txt",3,13.4,success,15.0,tests/repo/test_readme.py,743.9
-48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements.txt",4,13.8,success,15.0,tests/toolbox/test_comparing.py,194.2
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements-newest.txt",1,23.1,success,21.1,tests/toolbox/test_report_explore_searched.py,1244.2
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements-newest.txt",2,22.8,success,19.5,tests/toolbox/test_end_to_end.py,
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements-newest.txt",3,14.2,success,15.0,tests/repo/test_readme.py,766.0
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements-newest.txt",4,8.0,success,15.0,tests/toolbox/test_steps_explore.py,165.7
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements.txt",1,23.6,success,21.1,tests/toolbox/test_report_explore_searched.py,1309.1
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements.txt",2,24.6,success,19.5,tests/toolbox/test_end_to_end.py,
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements.txt",3,8.5,success,15.0,tests/repo/test_readme.py,467.1
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,15.0,,
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements-newest.txt",1,23.2,success,21.1,tests/toolbox/test_report_explore_searched.py,1256.0
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements-newest.txt",2,13.4,success,19.5,tests/toolbox/test_end_to_end.py,
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements-newest.txt",3,10.7,success,15.0,tests/repo/test_readme.py,571.7
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements-newest.txt",4,6.2,success,15.0,tests/toolbox/test_steps_explore.py,122.1
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements.txt",1,27.6,success,21.1,tests/toolbox/test_report_explore_searched.py,1534.4
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements.txt",2,12.6,success,19.5,tests/toolbox/test_end_to_end.py,
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements.txt",3,18.3,success,15.0,tests/repo/test_readme.py,969.2
-48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements.txt",4,8.4,success,15.0,tests/toolbox/test_comparing.py,100.4
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements-newest.txt",1,30.3,cancelled at the limit,22.4,,
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements-newest.txt",2,16.2,success,21.1,tests/toolbox/test_end_to_end.py,
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements-newest.txt",3,9.3,success,19.5,tests/toolbox/test_steps_explore.py,139.6
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements-newest.txt",4,10.4,success,19.5,tests/repo/test_readme.py,425.1
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements.txt",1,30.2,cancelled at the limit,22.4,,
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements.txt",2,18.9,success,21.1,tests/toolbox/test_end_to_end.py,
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements.txt",3,8.8,success,19.5,tests/toolbox/test_steps_explore.py,103.5
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.12, requirements.txt",4,21.1,failure,19.5,tests/toolbox/test_memory_budget.py,949.8
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements-newest.txt",1,30.2,cancelled at the limit,22.4,,
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements-newest.txt",2,17.9,success,21.1,tests/toolbox/test_end_to_end.py,
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements-newest.txt",3,7.3,success,19.5,tests/toolbox/test_steps_explore.py,91.0
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements-newest.txt",4,15.4,success,19.5,tests/repo/test_readme.py,618.5
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements.txt",1,30.2,cancelled at the limit,22.4,,
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements.txt",2,19.0,success,21.1,tests/toolbox/test_end_to_end.py,
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements.txt",3,16.6,success,19.5,tests/toolbox/test_steps_explore.py,165.2
+48535710475,0172efb6134f9776b67cd530336efb75a6439a4c,2026-12-10T11:28:22Z,"Python 3.13, requirements.txt",4,18.7,success,19.5,tests/repo/test_readme.py,800.0
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements-newest.txt",1,25.7,success,22.4,tests/toolbox/test_report_explore_searched.py,1390.7
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements-newest.txt",2,18.9,success,21.1,tests/toolbox/test_end_to_end.py,
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements-newest.txt",3,12.5,success,19.5,tests/repo/test_readme.py,678.3
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements-newest.txt",4,9.1,success,19.5,tests/toolbox/test_steps_explore.py,156.1
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements.txt",1,18.3,success,22.4,tests/toolbox/test_report_explore_searched.py,1020.7
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements.txt",2,12.9,success,21.1,tests/toolbox/test_end_to_end.py,
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements.txt",3,9.3,success,19.5,tests/repo/test_readme.py,512.9
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.12, requirements.txt",4,16.9,failure,19.5,tests/toolbox/test_memory_budget.py,962.3
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements-newest.txt",1,25.0,success,22.4,tests/toolbox/test_report_explore_searched.py,1359.4
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements-newest.txt",2,18.4,success,21.1,tests/toolbox/test_end_to_end.py,
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements-newest.txt",3,12.7,success,19.5,tests/repo/test_readme.py,686.8
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements-newest.txt",4,7.1,success,19.5,tests/toolbox/test_steps_explore.py,133.2
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements.txt",1,18.0,success,22.4,tests/toolbox/test_report_explore_searched.py,1002.9
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements.txt",2,15.3,success,21.1,tests/toolbox/test_end_to_end.py,
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements.txt",3,17.7,success,19.5,tests/repo/test_readme.py,995.7
+48558918186,de52c446e3e7bdb92d5a9c8cb7cd72340e578206,2026-12-10T13:40:44Z,"Python 3.13, requirements.txt",4,13.2,success,19.5,tests/toolbox/test_comparing.py,195.6
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements-newest.txt",1,25.1,success,22.4,tests/toolbox/test_report_explore_searched.py,1371.8
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements-newest.txt",2,15.7,success,21.1,tests/toolbox/test_end_to_end.py,
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements-newest.txt",3,11.4,success,19.5,tests/repo/test_readme.py,617.3
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements-newest.txt",4,9.6,success,19.5,tests/toolbox/test_steps_explore.py,169.0
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements.txt",1,23.9,success,22.4,tests/toolbox/test_report_explore_searched.py,1330.1
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements.txt",2,15.7,success,21.1,tests/toolbox/test_end_to_end.py,
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements.txt",3,15.6,success,19.5,tests/repo/test_readme.py,878.6
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,19.5,,
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements-newest.txt",1,14.8,success,22.4,tests/toolbox/test_report_explore_searched.py,782.3
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements-newest.txt",2,14.7,success,21.1,tests/toolbox/test_end_to_end.py,
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements-newest.txt",3,9.6,success,19.5,tests/repo/test_readme.py,504.3
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements-newest.txt",4,7.0,success,19.5,tests/toolbox/test_steps_explore.py,118.0
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements.txt",1,18.2,success,22.4,tests/toolbox/test_report_explore_searched.py,1020.1
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements.txt",2,13.0,success,21.1,tests/toolbox/test_end_to_end.py,
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements.txt",3,11.3,success,19.5,tests/repo/test_readme.py,632.6
+48580883717,b5bf1740e40f2e50af330f738349143d3b4990d0,2026-12-10T15:29:02Z,"Python 3.13, requirements.txt",4,13.1,success,19.5,tests/toolbox/test_comparing.py,195.0
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements-newest.txt",1,17.8,success,22.4,tests/toolbox/test_report_explore_searched.py,965.2
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements-newest.txt",2,15.2,success,21.1,tests/toolbox/test_end_to_end.py,
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements-newest.txt",3,14.4,success,19.5,tests/repo/test_readme.py,778.2
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements-newest.txt",4,9.5,success,19.5,tests/toolbox/test_steps_explore.py,185.7
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements.txt",1,27.3,success,22.4,tests/toolbox/test_report_explore_searched.py,1518.6
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements.txt",2,15.7,success,21.1,tests/toolbox/test_end_to_end.py,
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements.txt",3,14.1,success,19.5,tests/repo/test_readme.py,789.5
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,19.5,,
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements-newest.txt",1,14.5,success,22.4,tests/toolbox/test_report_explore_searched.py,757.7
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements-newest.txt",2,17.3,success,21.1,tests/toolbox/test_end_to_end.py,
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements-newest.txt",3,11.1,success,19.5,tests/repo/test_readme.py,592.6
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements-newest.txt",4,4.8,success,19.5,tests/toolbox/test_steps_explore.py,95.1
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements.txt",1,19.0,success,22.4,tests/toolbox/test_report_explore_searched.py,1060.7
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements.txt",2,12.7,success,21.1,tests/toolbox/test_end_to_end.py,
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements.txt",3,10.3,failure,19.5,tests/repo/test_readme.py,574.4
+48634479561,92c1b4aa70c3ec031d6bf84cee0365e0762b0446,2026-12-10T19:58:42Z,"Python 3.13, requirements.txt",4,10.9,success,19.5,tests/toolbox/test_comparing.py,145.5
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements-newest.txt",1,23.1,success,22.4,tests/toolbox/test_report_explore_searched.py,1249.2
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements-newest.txt",2,15.2,success,21.1,tests/toolbox/test_end_to_end.py,
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements-newest.txt",3,13.8,success,19.5,tests/repo/test_readme.py,745.7
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements-newest.txt",4,5.6,success,19.5,tests/toolbox/test_steps_explore.py,110.1
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements.txt",1,20.7,success,22.4,tests/toolbox/test_report_explore_searched.py,1143.8
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements.txt",2,15.6,success,21.1,tests/toolbox/test_end_to_end.py,
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements.txt",3,12.2,success,19.5,tests/repo/test_readme.py,682.6
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,19.5,,
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements-newest.txt",1,14.7,success,22.4,tests/toolbox/test_report_explore_searched.py,763.2
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements-newest.txt",2,17.4,success,21.1,tests/toolbox/test_end_to_end.py,
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements-newest.txt",3,7.8,success,19.5,tests/repo/test_readme.py,408.8
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements-newest.txt",4,5.1,success,19.5,tests/toolbox/test_steps_explore.py,100.6
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements.txt",1,19.0,success,22.4,tests/toolbox/test_report_explore_searched.py,1053.5
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements.txt",2,18.4,success,21.1,tests/toolbox/test_end_to_end.py,
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements.txt",3,12.5,success,19.5,tests/repo/test_readme.py,688.6
+48649796276,08676ed14faa47167243d034157dfc95cce9c30b,2026-12-10T21:18:11Z,"Python 3.13, requirements.txt",4,9.1,success,19.5,tests/toolbox/test_comparing.py,116.8
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements-newest.txt",1,18.9,success,22.4,tests/toolbox/test_report_explore_searched.py,1021.2
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements-newest.txt",2,24.4,success,21.1,tests/toolbox/test_end_to_end.py,
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements-newest.txt",3,13.8,success,19.5,tests/repo/test_readme.py,747.5
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements-newest.txt",4,8.2,success,19.5,tests/toolbox/test_steps_explore.py,165.9
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements.txt",1,22.1,success,22.4,tests/toolbox/test_report_explore_searched.py,1232.6
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements.txt",2,30.2,cancelled at the limit,21.1,,
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements.txt",3,12.1,success,19.5,tests/repo/test_readme.py,673.5
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,19.5,,
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements-newest.txt",1,16.6,success,22.4,tests/toolbox/test_report_explore_searched.py,891.0
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements-newest.txt",2,28.9,success,21.1,tests/toolbox/test_end_to_end.py,
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements-newest.txt",3,10.8,success,19.5,tests/repo/test_readme.py,573.0
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements-newest.txt",4,9.0,success,19.5,tests/toolbox/test_steps_explore.py,146.1
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements.txt",1,22.1,success,22.4,tests/toolbox/test_report_explore_searched.py,1231.4
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements.txt",2,30.2,cancelled at the limit,21.1,,
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements.txt",3,16.6,success,19.5,tests/repo/test_readme.py,913.7
+48683193584,2783b8d93e04edf80ce2fb1bd1785329089b1315,2026-12-11T00:37:24Z,"Python 3.13, requirements.txt",4,11.1,success,19.5,tests/toolbox/test_comparing.py,145.9
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements-newest.txt",1,18.4,success,22.4,tests/toolbox/test_report_explore_searched.py,994.7
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements-newest.txt",2,28.0,success,21.1,tests/toolbox/test_end_to_end.py,
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements-newest.txt",3,14.1,success,19.5,tests/repo/test_readme.py,761.8
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements-newest.txt",4,10.0,failure,19.5,tests/toolbox/test_steps_explore.py,154.3
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements.txt",1,22.4,success,22.4,tests/toolbox/test_report_explore_searched.py,1250.1
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements.txt",2,30.2,cancelled at the limit,21.1,,
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements.txt",3,15.2,success,19.5,tests/repo/test_readme.py,851.6
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.12, requirements.txt",4,30.3,cancelled at the limit,19.5,,
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements-newest.txt",1,18.0,success,22.4,tests/toolbox/test_report_explore_searched.py,962.1
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements-newest.txt",2,30.2,cancelled at the limit,21.1,,
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements-newest.txt",3,10.7,success,19.5,tests/repo/test_readme.py,569.0
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements-newest.txt",4,9.8,failure,19.5,tests/toolbox/test_steps_explore.py,185.2
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements.txt",1,16.1,success,22.4,tests/toolbox/test_report_explore_searched.py,894.9
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements.txt",2,30.3,cancelled at the limit,21.1,,
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements.txt",3,9.7,success,19.5,tests/repo/test_readme.py,539.6
+48699017319,ba5240af931e184b83d76eb49c874385d5cd0007,2026-12-11T02:33:09Z,"Python 3.13, requirements.txt",4,7.6,failure,19.5,tests/toolbox/test_comparing.py,92.8
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements-newest.txt",1,22.7,success,22.4,tests/toolbox/test_report_explore_searched.py,1215.5
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements-newest.txt",2,30.2,cancelled at the limit,21.1,,
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements-newest.txt",3,14.4,success,19.5,tests/repo/test_readme.py,774.3
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements-newest.txt",4,7.5,success,19.5,tests/toolbox/test_steps_explore.py,114.5
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements.txt",1,16.2,success,22.4,tests/toolbox/test_report_explore_searched.py,895.5
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements.txt",2,30.3,cancelled at the limit,21.1,,
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements.txt",3,15.3,success,19.5,tests/repo/test_readme.py,855.3
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,19.5,,
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements-newest.txt",1,23.4,success,22.4,tests/toolbox/test_report_explore_searched.py,1262.7
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements-newest.txt",2,30.3,cancelled at the limit,21.1,,
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements-newest.txt",3,10.7,success,19.5,tests/repo/test_readme.py,574.6
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements-newest.txt",4,10.1,success,19.5,tests/toolbox/test_steps_explore.py,190.2
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements.txt",1,20.6,success,22.4,tests/toolbox/test_report_explore_searched.py,1148.3
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements.txt",2,30.2,cancelled at the limit,21.1,,
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements.txt",3,13.6,success,19.5,tests/repo/test_readme.py,750.9
+48701848841,c4d4f2986bf987f847e2286d605398de4076c99e,2026-12-11T02:55:04Z,"Python 3.13, requirements.txt",4,9.6,success,19.5,tests/toolbox/test_comparing.py,117.6
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements-newest.txt",1,23.2,success,22.4,tests/toolbox/test_report_explore_searched.py,1249.8
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements-newest.txt",2,24.9,success,21.1,tests/toolbox/test_end_to_end.py,
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements-newest.txt",3,13.9,success,19.5,tests/repo/test_readme.py,750.1
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements-newest.txt",4,6.4,success,19.5,tests/toolbox/test_steps_explore.py,116.6
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements.txt",1,22.1,success,22.4,tests/toolbox/test_report_explore_searched.py,1232.2
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements.txt",2,23.9,success,21.1,tests/toolbox/test_end_to_end.py,
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements.txt",3,15.2,success,19.5,tests/repo/test_readme.py,850.0
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.12, requirements.txt",4,30.3,cancelled at the limit,19.5,,
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements-newest.txt",1,12.9,success,22.4,tests/toolbox/test_report_explore_searched.py,668.5
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements-newest.txt",2,22.4,success,21.1,tests/toolbox/test_end_to_end.py,
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements-newest.txt",3,10.5,success,19.5,tests/repo/test_readme.py,563.2
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements-newest.txt",4,7.3,success,19.5,tests/toolbox/test_steps_explore.py,151.1
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements.txt",1,27.3,success,22.4,tests/toolbox/test_report_explore_searched.py,1514.6
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements.txt",2,30.2,cancelled at the limit,21.1,,
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements.txt",3,10.2,success,19.5,tests/repo/test_readme.py,566.6
+48712017311,86d3f44d3a44abc038320e4c20ef6efba67c2c34,2026-12-11T04:16:44Z,"Python 3.13, requirements.txt",4,11.1,success,19.5,tests/toolbox/test_comparing.py,142.6
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements-newest.txt",1,18.7,success,22.4,tests/toolbox/test_report_explore_searched.py,1003.0
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements-newest.txt",2,28.4,success,21.1,tests/toolbox/test_end_to_end.py,
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements-newest.txt",3,11.0,failure,19.5,tests/repo/test_readme.py,587.6
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements-newest.txt",4,6.4,success,19.5,tests/toolbox/test_steps_explore.py,120.2
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements.txt",1,22.3,success,22.4,tests/toolbox/test_report_explore_searched.py,1241.2
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements.txt",2,30.2,cancelled at the limit,21.1,,
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements.txt",3,15.3,failure,19.5,tests/repo/test_readme.py,856.1
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.12, requirements.txt",4,30.3,cancelled at the limit,19.5,,
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements-newest.txt",1,18.3,success,22.4,tests/toolbox/test_report_explore_searched.py,975.9
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements-newest.txt",2,30.2,cancelled at the limit,21.1,,
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements-newest.txt",3,13.9,failure,19.5,tests/repo/test_readme.py,755.9
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements-newest.txt",4,7.6,success,19.5,tests/toolbox/test_steps_explore.py,154.1
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements.txt",1,27.8,success,22.4,tests/toolbox/test_report_explore_searched.py,1545.6
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements.txt",2,30.2,cancelled at the limit,21.1,,
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements.txt",3,17.8,failure,19.5,tests/repo/test_readme.py,944.8
+48717648988,0d80e310f70850e2f449042a2b6f67555367d0ee,2026-12-11T05:02:12Z,"Python 3.13, requirements.txt",4,11.1,success,19.5,tests/toolbox/test_comparing.py,143.3
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements-newest.txt",1,18.9,success,22.4,tests/toolbox/test_report_explore_searched.py,1017.6
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements-newest.txt",2,26.4,success,21.1,tests/toolbox/test_end_to_end.py,
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements-newest.txt",3,11.1,success,19.5,tests/repo/test_readme.py,592.2
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements-newest.txt",4,9.9,success,19.5,tests/toolbox/test_steps_explore.py,159.0
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements.txt",1,26.2,success,22.4,tests/toolbox/test_report_explore_searched.py,1462.6
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements.txt",2,20.3,success,21.1,tests/toolbox/test_end_to_end.py,
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements.txt",3,15.2,success,19.5,tests/repo/test_readme.py,848.1
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,19.5,,
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements-newest.txt",1,15.3,success,22.4,tests/toolbox/test_report_explore_searched.py,792.6
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements-newest.txt",2,30.2,cancelled at the limit,21.1,,
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements-newest.txt",3,9.3,success,19.5,tests/repo/test_readme.py,493.7
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements-newest.txt",4,8.2,success,19.5,tests/toolbox/test_steps_explore.py,166.6
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements.txt",1,19.9,success,22.4,tests/toolbox/test_report_explore_searched.py,1110.0
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements.txt",2,27.7,success,21.1,tests/toolbox/test_end_to_end.py,
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements.txt",3,17.5,success,19.5,tests/repo/test_readme.py,942.9
+48731990008,ebade5fdcef09a41cdb74cdda6dc785773c958f1,2026-12-11T06:54:31Z,"Python 3.13, requirements.txt",4,11.4,success,19.5,tests/toolbox/test_comparing.py,156.9
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements-newest.txt",1,18.9,success,22.4,tests/toolbox/test_report_explore_searched.py,1015.9
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements-newest.txt",2,22.6,success,21.1,tests/toolbox/test_end_to_end.py,
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements-newest.txt",3,9.4,success,19.5,tests/repo/test_readme.py,494.9
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements-newest.txt",4,5.4,success,19.5,tests/toolbox/test_steps_explore.py,80.8
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements.txt",1,27.5,success,22.4,tests/toolbox/test_report_explore_searched.py,1528.0
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements.txt",2,16.3,success,21.1,tests/toolbox/test_end_to_end.py,
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements.txt",3,12.1,success,19.5,tests/repo/test_readme.py,669.9
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,19.5,,
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements-newest.txt",1,16.6,success,22.4,tests/toolbox/test_report_explore_searched.py,900.2
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements-newest.txt",2,16.1,success,21.1,tests/toolbox/test_end_to_end.py,
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements-newest.txt",3,13.1,success,19.5,tests/repo/test_readme.py,708.5
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements-newest.txt",4,9.8,success,19.5,tests/toolbox/test_steps_explore.py,167.7
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements.txt",1,22.4,success,22.4,tests/toolbox/test_report_explore_searched.py,1248.1
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements.txt",2,17.4,success,21.1,tests/toolbox/test_end_to_end.py,
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements.txt",3,13.3,success,19.5,tests/repo/test_readme.py,732.4
+48813705318,d8f7dfdda5f292b51ffbe5f0764cb77e2c0a3304,2026-12-11T15:27:19Z,"Python 3.13, requirements.txt",4,9.4,success,19.5,tests/toolbox/test_comparing.py,125.2
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements-newest.txt",1,24.1,success,22.4,tests/toolbox/test_report_explore_searched.py,1299.7
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements-newest.txt",2,17.2,success,21.1,tests/toolbox/test_end_to_end.py,
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements-newest.txt",3,14.2,success,19.5,tests/repo/test_readme.py,762.9
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements-newest.txt",4,5.5,success,19.5,tests/toolbox/test_steps_explore.py,100.8
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements.txt",1,22.8,success,22.4,tests/toolbox/test_report_explore_searched.py,1264.3
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements.txt",2,24.0,success,21.1,tests/toolbox/test_end_to_end.py,
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements.txt",3,10.2,success,19.5,tests/repo/test_readme.py,556.5
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,19.5,,
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements-newest.txt",1,19.0,success,22.4,tests/toolbox/test_report_explore_searched.py,1025.8
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements-newest.txt",2,18.1,success,21.1,tests/toolbox/test_end_to_end.py,
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements-newest.txt",3,14.0,success,19.5,tests/repo/test_readme.py,759.7
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements-newest.txt",4,7.3,success,19.5,tests/toolbox/test_steps_explore.py,146.9
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements.txt",1,27.6,success,22.4,tests/toolbox/test_report_explore_searched.py,1543.7
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements.txt",2,14.7,success,21.1,tests/toolbox/test_end_to_end.py,
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements.txt",3,17.9,success,19.5,tests/repo/test_readme.py,942.5
+48822764118,fb548c100fbb5e7a631774009a21241e728f2b03,2026-12-11T16:14:56Z,"Python 3.13, requirements.txt",4,8.5,success,19.5,tests/toolbox/test_comparing.py,103.1
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements-newest.txt",1,13.6,success,22.4,tests/toolbox/test_report_explore_searched.py,717.2
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements-newest.txt",2,23.5,success,21.1,tests/toolbox/test_end_to_end.py,
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements-newest.txt",3,11.0,success,19.5,tests/repo/test_readme.py,588.3
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements-newest.txt",4,6.3,success,19.5,tests/toolbox/test_steps_explore.py,126.5
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements.txt",1,22.3,success,22.4,tests/toolbox/test_report_explore_searched.py,1241.4
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements.txt",2,21.4,success,21.1,tests/toolbox/test_end_to_end.py,
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements.txt",3,15.6,success,19.5,tests/repo/test_readme.py,853.8
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,19.5,,
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements-newest.txt",1,18.3,success,22.4,tests/toolbox/test_report_explore_searched.py,985.5
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements-newest.txt",2,18.5,success,21.1,tests/toolbox/test_end_to_end.py,
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements-newest.txt",3,7.5,success,19.5,tests/repo/test_readme.py,393.3
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements-newest.txt",4,10.0,success,19.5,tests/toolbox/test_steps_explore.py,204.4
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements.txt",1,16.7,success,22.4,tests/toolbox/test_report_explore_searched.py,923.6
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements.txt",2,21.8,success,21.1,tests/toolbox/test_end_to_end.py,
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements.txt",3,13.7,success,19.5,tests/repo/test_readme.py,744.5
+48831531736,82be4a89db793f20dec42ee8f8b706afff17a4b3,2026-12-11T17:01:20Z,"Python 3.13, requirements.txt",4,8.7,success,19.5,tests/toolbox/test_comparing.py,117.5
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements-newest.txt",1,17.2,success,22.4,tests/toolbox/test_report_explore_searched.py,935.5
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements-newest.txt",2,21.1,success,21.1,tests/toolbox/test_end_to_end.py,
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements-newest.txt",3,11.2,failure,19.5,tests/repo/test_readme.py,597.3
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements-newest.txt",4,8.1,failure,19.5,tests/toolbox/test_steps_explore.py,152.9
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements.txt",1,24.4,success,22.4,tests/toolbox/test_report_explore_searched.py,1371.7
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements.txt",2,18.4,success,21.1,tests/toolbox/test_end_to_end.py,
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements.txt",3,10.2,failure,19.5,tests/repo/test_readme.py,556.7
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,19.5,,
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements-newest.txt",1,24.2,success,22.4,tests/toolbox/test_report_explore_searched.py,1320.4
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements-newest.txt",2,16.9,success,21.1,tests/toolbox/test_end_to_end.py,
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements-newest.txt",3,9.4,failure,19.5,tests/repo/test_readme.py,496.9
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements-newest.txt",4,8.0,failure,19.5,tests/toolbox/test_steps_explore.py,124.1
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements.txt",1,19.6,success,22.4,tests/toolbox/test_report_explore_searched.py,1086.4
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements.txt",2,21.9,success,21.1,tests/toolbox/test_end_to_end.py,
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements.txt",3,13.7,failure,19.5,tests/repo/test_readme.py,733.5
+48847760049,22f79893df62e6a1a1eaeeb3eb226c68500d91a3,2026-12-11T18:29:06Z,"Python 3.13, requirements.txt",4,13.5,failure,19.5,tests/toolbox/test_steps_explore.py,178.4
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements-newest.txt",1,18.7,success,22.4,tests/toolbox/test_report_explore_searched.py,1006.2
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements-newest.txt",2,14.1,success,21.1,tests/toolbox/test_end_to_end.py,
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements-newest.txt",3,12.4,success,19.5,tests/repo/test_readme.py,668.2
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements-newest.txt",4,6.0,success,19.5,tests/toolbox/test_steps_explore.py,91.7
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements.txt",1,27.6,success,22.4,tests/toolbox/test_report_explore_searched.py,1534.3
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements.txt",2,16.3,success,21.1,tests/toolbox/test_end_to_end.py,
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements.txt",3,10.2,success,19.5,tests/repo/test_readme.py,557.7
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,19.5,,
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements-newest.txt",1,22.8,success,22.4,tests/toolbox/test_report_explore_searched.py,1226.9
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements-newest.txt",2,22.6,success,21.1,tests/toolbox/test_end_to_end.py,
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements-newest.txt",3,9.3,success,19.5,tests/repo/test_readme.py,495.5
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements-newest.txt",4,7.3,success,19.5,tests/toolbox/test_steps_explore.py,150.6
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements.txt",1,24.1,success,22.4,tests/toolbox/test_report_explore_searched.py,1343.6
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements.txt",2,19.5,success,21.1,tests/toolbox/test_end_to_end.py,
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements.txt",3,13.4,success,19.5,tests/repo/test_readme.py,743.9
+48855039859,4f71139acd0ae7bcfd2167729cf9257b019ba124,2026-12-11T19:08:52Z,"Python 3.13, requirements.txt",4,13.8,success,19.5,tests/toolbox/test_comparing.py,194.2
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements-newest.txt",1,23.1,success,22.4,tests/toolbox/test_report_explore_searched.py,1244.2
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements-newest.txt",2,22.8,success,21.1,tests/toolbox/test_end_to_end.py,
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements-newest.txt",3,14.2,success,19.5,tests/repo/test_readme.py,766.0
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements-newest.txt",4,8.0,success,19.5,tests/toolbox/test_steps_explore.py,165.7
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements.txt",1,23.6,success,22.4,tests/toolbox/test_report_explore_searched.py,1309.1
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements.txt",2,24.6,success,21.1,tests/toolbox/test_end_to_end.py,
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements.txt",3,8.5,success,19.5,tests/repo/test_readme.py,467.1
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.12, requirements.txt",4,30.2,cancelled at the limit,19.5,,
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements-newest.txt",1,23.2,success,22.4,tests/toolbox/test_report_explore_searched.py,1256.0
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements-newest.txt",2,13.4,success,21.1,tests/toolbox/test_end_to_end.py,
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements-newest.txt",3,10.7,success,19.5,tests/repo/test_readme.py,571.7
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements-newest.txt",4,6.2,success,19.5,tests/toolbox/test_steps_explore.py,122.1
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements.txt",1,27.6,success,22.4,tests/toolbox/test_report_explore_searched.py,1534.4
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements.txt",2,12.6,success,21.1,tests/toolbox/test_end_to_end.py,
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements.txt",3,18.3,success,19.5,tests/repo/test_readme.py,969.2
+48872346807,7eb476a6147e6b58c733e26832b0d0b398f4ec3f,2026-12-11T20:46:41Z,"Python 3.13, requirements.txt",4,8.4,success,19.5,tests/toolbox/test_comparing.py,100.4
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.12, requirements-newest.txt",1,7.5,success,38.1,tests/toolbox/test_steps_explore.py,235.8
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.12, requirements-newest.txt",2,4.1,success,12.5,tests/toolbox/test_comparing.py,0.2
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.12, requirements-newest.txt",3,5.3,failure,11.4,tests/toolbox/test_report_periods.py,54.3
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.12, requirements-newest.txt",4,4.1,success,11.4,tests/toolbox/test_workflow_notebooks.py,115.3
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.12, requirements.txt",1,6.5,success,38.1,tests/toolbox/test_steps_explore.py,215.9
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.12, requirements.txt",2,3.8,success,12.5,tests/toolbox/test_comparing.py,0.3
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.12, requirements.txt",3,5.9,failure,11.4,tests/toolbox/test_report_periods.py,65.5
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.12, requirements.txt",4,6.1,failure,11.4,tests/toolbox/test_workflow_notebooks.py,227.1
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.13, requirements-newest.txt",1,6.8,success,38.1,tests/toolbox/test_steps_explore.py,214.6
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.13, requirements-newest.txt",2,3.4,success,12.5,tests/toolbox/test_comparing.py,0.2
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.13, requirements-newest.txt",3,8.9,failure,11.4,tests/toolbox/test_report_periods.py,102.5
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.13, requirements-newest.txt",4,3.5,success,11.4,tests/toolbox/test_workflow_notebooks.py,95.4
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.13, requirements.txt",1,5.3,success,38.1,tests/toolbox/test_steps_explore.py,178.6
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.13, requirements.txt",2,3.9,success,12.5,tests/toolbox/test_comparing.py,0.2
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.13, requirements.txt",3,12.6,failure,11.4,tests/toolbox/test_predictions.py,111.2
+49427260571,3145fbd9d61b94e33841a7611e5b9cce7166d9ab,2026-12-15T00:14:57Z,"Python 3.13, requirements.txt",4,8.8,failure,11.4,tests/toolbox/test_steps_explore_search.py,175.1
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.12, requirements-newest.txt",1,9.1,success,38.1,tests/toolbox/test_steps_explore.py,292.9
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.12, requirements-newest.txt",2,4.7,success,12.5,tests/toolbox/test_comparing.py,0.2
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.12, requirements-newest.txt",3,5.6,success,11.4,tests/toolbox/test_report_periods.py,56.8
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.12, requirements-newest.txt",4,4.2,success,11.4,tests/toolbox/test_workflow_notebooks.py,115.8
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.12, requirements.txt",1,5.5,success,38.1,tests/toolbox/test_steps_explore.py,176.6
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.12, requirements.txt",2,3.6,success,12.5,tests/toolbox/test_comparing.py,0.2
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.12, requirements.txt",3,7.5,success,11.4,tests/toolbox/test_report_periods.py,87.2
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.12, requirements.txt",4,6.0,success,11.4,tests/toolbox/test_workflow_notebooks.py,223.2
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.13, requirements-newest.txt",1,5.5,success,38.1,tests/toolbox/test_steps_explore.py,176.5
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.13, requirements-newest.txt",2,5.5,success,12.5,tests/toolbox/test_comparing.py,0.3
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.13, requirements-newest.txt",3,7.3,success,11.4,tests/toolbox/test_report_periods.py,74.2
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.13, requirements-newest.txt",4,4.8,success,11.4,tests/toolbox/test_steps_periods.py,138.1
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.13, requirements.txt",1,8.3,success,38.1,tests/toolbox/test_steps_explore.py,284.6
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.13, requirements.txt",2,4.0,success,12.5,tests/toolbox/test_comparing.py,0.2
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.13, requirements.txt",3,8.0,success,11.4,tests/toolbox/test_predictions.py,66.5
+49436948112,0c7e40b8b167bab99a7be183728aa7b89d942458,2026-12-15T01:17:49Z,"Python 3.13, requirements.txt",4,7.8,success,11.4,tests/toolbox/test_steps_explore_search.py,143.7
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.12, requirements-newest.txt",1,6.9,success,38.1,tests/toolbox/test_steps_explore.py,222.2
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.12, requirements-newest.txt",2,4.7,success,12.5,tests/toolbox/test_comparing.py,0.5
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.12, requirements-newest.txt",3,6.4,success,11.4,tests/toolbox/test_report_periods.py,62.4
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.12, requirements-newest.txt",4,6.3,success,11.4,tests/toolbox/test_steps_periods.py,179.9
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.12, requirements.txt",1,6.1,success,38.1,tests/toolbox/test_steps_explore.py,195.4
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.12, requirements.txt",2,3.6,success,12.5,tests/toolbox/test_comparing.py,0.2
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.12, requirements.txt",3,7.7,success,11.4,tests/toolbox/test_report_periods.py,88.4
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.12, requirements.txt",4,6.3,success,11.4,tests/toolbox/test_workflow_notebooks.py,228.8
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.13, requirements-newest.txt",1,5.9,success,38.1,tests/toolbox/test_steps_explore.py,173.4
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.13, requirements-newest.txt",2,4.5,success,12.5,tests/toolbox/test_comparing.py,0.2
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.13, requirements-newest.txt",3,9.3,success,11.4,tests/toolbox/test_report_periods.py,101.2
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.13, requirements-newest.txt",4,4.0,success,11.4,tests/toolbox/test_workflow_notebooks.py,115.2
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.13, requirements.txt",1,6.5,success,38.1,tests/toolbox/test_steps_explore.py,210.9
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.13, requirements.txt",2,5.9,success,12.5,tests/toolbox/test_comparing.py,0.3
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.13, requirements.txt",3,5.8,success,11.4,tests/toolbox/test_report_periods.py,69.1
+49473391609,d9135c6126e94134303f4cbbc2de943b6320f66c,2026-12-15T05:44:14Z,"Python 3.13, requirements.txt",4,5.9,success,11.4,tests/toolbox/test_workflow_notebooks.py,226.4
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.12, requirements-newest.txt",1,7.5,success,38.1,tests/toolbox/test_steps_explore.py,233.9
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.12, requirements-newest.txt",2,3.4,success,12.5,tests/toolbox/test_comparing.py,0.2
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.12, requirements-newest.txt",3,5.4,success,11.4,tests/toolbox/test_report_periods.py,53.5
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.12, requirements-newest.txt",4,3.4,success,11.4,tests/toolbox/test_workflow_notebooks.py,92.4
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.12, requirements.txt",1,5.1,success,38.1,tests/toolbox/test_steps_explore.py,156.6
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.12, requirements.txt",2,3.4,success,12.5,tests/toolbox/test_comparing.py,0.2
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.12, requirements.txt",3,7.8,success,11.4,tests/toolbox/test_report_periods.py,90.9
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.12, requirements.txt",4,3.6,success,11.4,tests/toolbox/test_workflow_notebooks.py,132.7
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.13, requirements-newest.txt",1,6.9,success,38.1,tests/toolbox/test_steps_explore.py,215.9
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.13, requirements-newest.txt",2,4.0,success,12.5,tests/toolbox/test_comparing.py,0.2
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.13, requirements-newest.txt",3,5.2,success,11.4,tests/toolbox/test_report_periods.py,47.8
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.13, requirements-newest.txt",4,5.2,success,11.4,tests/toolbox/test_workflow_notebooks.py,151.4
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.13, requirements.txt",1,6.4,success,38.1,tests/toolbox/test_steps_explore.py,213.0
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.13, requirements.txt",2,4.6,success,12.5,tests/toolbox/test_comparing.py,0.5
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.13, requirements.txt",3,9.4,success,11.4,tests/toolbox/test_report_periods.py,112.3
+49475159476,6ecfe526f52ecc03912deb41b86cf466c1941f9d,2026-12-15T05:57:12Z,"Python 3.13, requirements.txt",4,4.6,success,11.4,tests/toolbox/test_workflow_notebooks.py,176.6
