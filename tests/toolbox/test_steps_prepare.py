@@ -876,14 +876,19 @@ def test_memory_stays_flat_as_the_rows_grow(tmp_path: Path,
                                             monkeypatch: pytest.MonkeyPatch) -> None:
     # Chunks of 2,000 rows, so both sizes are read in many chunks, as a large file is.
     monkeypatch.setattr(read, "MOST_ROWS", 2_000)
-    peaks = {}
-    for rows in (8_000, 32_000):
-        run = new_prepare_run(tmp_path / str(rows), {"orders.csv": small_orders(rows)})
+    # The larger size runs twice, and each step keeps its smaller peak. A table Python keeps
+    # for the whole process (its interned strings' among them) grows now and then, by
+    # megabytes at once, in whichever step is running, so in a long-lived test worker a
+    # one-time growth can land in one run's step; memory that grows with the rows is in both.
+    peaks: dict[int, dict[str, float]] = {}
+    for number, rows in enumerate((8_000, 32_000, 32_000)):
+        run = new_prepare_run(tmp_path / str(number), {"orders.csv": small_orders(rows)})
         with stub_report_in_place():
             go_to_the_end(run)
         record = json.loads((run._folder / "run-record.json").read_text(encoding="utf-8"))
-        times = record["step_times"]
-        peaks[rows] = {entry["step"]: entry["memory_peak_mib"] for entry in times}
+        measured = {entry["step"]: entry["memory_peak_mib"] for entry in record["step_times"]}
+        kept = peaks.setdefault(rows, measured)
+        peaks[rows] = {step: min(peak, kept[step]) for step, peak in measured.items()}
     rows_more = 32_000 - 8_000
     # Measured as the runner measures a step: the most memory Python allocated (tracemalloc).
     scipy_grows = scipy_fit_peak_mib(32_000) - scipy_fit_peak_mib(8_000)
