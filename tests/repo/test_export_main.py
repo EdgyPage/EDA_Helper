@@ -763,6 +763,158 @@ def test_a_preview_runs_while_a_drift_item_is_open(repo: Path, tmp_path: Path) -
     export_main.preview(repo, tmp_path / "preview", WHEN)
 
 
+# --- The nightly-only export ----------------------------------------------------------------
+
+# As the real main's first commit, GitHub's .gitignore, holds: a link the full export's tree
+# checks would refuse, in a file only the full export replaces.
+MAIN_S_FILE = {".gitignore": "# See https://github.com/github/gitignore\r\n__pycache__/\r\n"}
+
+
+@pytest.fixture
+def first_main(repo: Path) -> Path:
+    """The repo, its `main` a commit of its own holding only a `.gitignore`, as the real main
+    held before any export: written with CRLF, which main keeps byte for byte, unread."""
+    export_main.git(repo, "checkout", "--quiet", "--orphan", "first-main")
+    export_main.git(repo, "rm", "-r", "--quiet", "--cached", ".")
+    (repo / ".gitignore").write_bytes(MAIN_S_FILE[".gitignore"].encode("utf-8"))
+    export_main.git(repo, "-c", "core.autocrlf=false", "add", ".gitignore")
+    export_main.git(repo, "commit", "--quiet", "-m", "the initial commit")
+    export_main.git(repo, "branch", "--force", "main", "first-main")
+    (repo / ".gitignore").unlink()
+    export_main.git(repo, "checkout", "--quiet", "--force", "dev")
+    return repo
+
+
+def blob_of(repo: Path, commit: str, path: str) -> str:
+    """The hash of the bytes git holds of `path` in `commit`."""
+    return export_main.git(repo, "rev-parse", f"{commit}:{path}")
+
+
+def blob_of_file(repo: Path, file: Path) -> str:
+    """The hash git gives the bytes of `file`, as they are."""
+    return export_main.git(repo, "hash-object", "--no-filters", str(file))
+
+
+def test_the_nightly_only_export_adds_dev_s_nightly_workflow_to_main_s_files_and_no_toolbox(
+        first_main: Path, tmp_path: Path) -> None:
+    """The user's decision, 2026-12-14: main holds none of the Toolbox yet, but the nightly
+    runs on dev. main keeps what it holds and gains dev's nightly.yml, as the full export
+    ships it."""
+    repo = first_main
+    path = export_main.NIGHTLY_WORKFLOW
+    (repo / path).write_bytes((export_main.ROOT / path).read_bytes())
+    commit_all(repo, "the real nightly workflow")
+    old_main = main_ref(repo)
+    dev_commit = export_main.git(repo, "rev-parse", "dev")
+    (repo / export_main.CI_RECORD).unlink()
+
+    commit = export_main.export_nightly(repo)
+
+    assert main_ref(repo) == commit
+    assert export_main.git(repo, "rev-parse", f"{commit}^") == old_main
+    assert tree_of(repo, commit) == [".github/workflows/nightly.yml", ".gitignore"]
+    assert blob_of(repo, commit, ".gitignore") == blob_of(repo, old_main, ".gitignore")
+    # As git holds it, LF, and the same bytes the full export ships.
+    held = tmp_path / "held.yml"
+    held.write_bytes((export_main.ROOT / path).read_bytes().replace(b"\r\n", b"\n"))
+    shipped = blob_of(repo, commit, path)
+    assert shipped == blob_of_file(repo, held)
+    export_main.build(repo, tmp_path / "full", WHEN, COMMIT)
+    assert shipped == blob_of_file(repo, tmp_path / "full" / path)
+    assert dev_commit in export_main.git(repo, "log", "-1", "--format=%B", commit)
+    assert export_main.git(repo, "symbolic-ref", "HEAD") == "refs/heads/dev"
+
+
+def test_the_nightly_only_export_starts_main_with_only_the_nightly_workflow(repo: Path) -> None:
+    export_main.git(repo, "branch", "--delete", "--force", "main")
+
+    commit = export_main.export_nightly(repo)
+
+    assert tree_of(repo, commit) == [export_main.NIGHTLY_WORKFLOW]
+    assert export_main.git(repo, "rev-list", "--count", commit) == "1"
+
+
+def test_a_rerun_of_the_nightly_only_export_is_a_no_op(first_main: Path) -> None:
+    commit = export_main.export_nightly(first_main)
+
+    assert export_main.export_nightly(first_main) is None
+    assert main_ref(first_main) == commit
+
+
+def test_the_nightly_only_export_refuses_a_dev_without_the_nightly_workflow(repo: Path) -> None:
+    export_main.git(repo, "rm", "--quiet", export_main.NIGHTLY_WORKFLOW)
+    commit_all(repo, "no nightly")
+    old_main = main_ref(repo)
+
+    with pytest.raises(export_main.ExportRefused, match="nightly.yml"):
+        export_main.export_nightly(repo)
+    assert main_ref(repo) == old_main
+
+
+@pytest.mark.parametrize(("files", "found"), [
+    ({".github/workflows/nightly.yml": f"# Reads {A_USER_PATH}.\nname: x\n"}, "user path"),
+    ({".github/workflows/nightly.yml": "name: x\nrun: curl https://example.com/x\n"},
+     "network"),
+    ({".github/workflows/nightly.yml": f"name: x{ZERO_WIDTH}\n"}, "code audit"),
+])
+def test_the_nightly_only_export_refuses_what_main_s_tree_checks_find(
+        first_main: Path, files: dict[str, str], found: str) -> None:
+    write_files(first_main, files)
+    commit_all(first_main, "a finding")
+    old_main = main_ref(first_main)
+
+    with pytest.raises(export_main.ExportRefused, match=found):
+        export_main.export_nightly(first_main)
+    assert main_ref(first_main) == old_main
+
+
+def test_the_nightly_only_export_reads_only_the_workflow_it_writes(repo: Path) -> None:
+    """The fixture's old main holds dev's first commit, the whole synthetic dev tree, whose
+    dev.yml the code audit would refuse: the export doesn't write it, so leaves it as it is."""
+    write_files(repo, {export_main.NIGHTLY_WORKFLOW: ("# A new nightly.\nname: nightly\n\n"
+                                                         "permissions:\n  contents: read\n")})
+    commit_all(repo, "a new nightly")
+    old_main = main_ref(repo)
+
+    commit = export_main.export_nightly(repo)
+
+    assert tree_of(repo, commit) == tree_of(repo, old_main)
+    assert blob_of(repo, commit, ".github/workflows/dev.yml") == blob_of(
+        repo, old_main, ".github/workflows/dev.yml")
+
+
+def test_the_nightly_only_export_never_pushes_and_says_the_push_is_yours(
+        first_main: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    repo = first_main
+    origin = tmp_path / "origin.git"
+    export_main.git(tmp_path, "init", "--quiet", "--bare", str(origin))
+    export_main.git(repo, "remote", "add", "origin", str(origin))
+    export_main.git(repo, "push", "--quiet", "origin", "main")
+    pushed = export_main.git(origin, "rev-parse", "refs/heads/main")
+    monkeypatch.setattr(export_main, "ROOT", repo)
+
+    assert export_main.main(["--nightly"]) == 0
+
+    assert export_main.git(origin, "rev-parse", "refs/heads/main") == pushed
+    assert main_ref(repo) != pushed
+    said = capsys.readouterr().out
+    assert "Nothing was pushed" in said
+    assert "git push origin main" in said
+    assert export_main.main(["--nightly"]) == 0
+    assert "already holds" in capsys.readouterr().out
+
+
+def test_after_the_nightly_only_export_a_full_export_needs_a_passing_nightly(
+        first_main: Path) -> None:
+    repo = first_main
+    export_main.export_nightly(repo)
+    sha = export_main.git(repo, "rev-parse", "dev")
+    write_ci_record(repo, [ci_run("dev", "push", sha, "success", LATER)])
+
+    assert "nightly run" in ci_refusal(repo)
+
+
 @pytest.mark.parametrize("arguments", [["--preview"], ["--push"], ["a", "b"]])
 def test_anything_but_no_arguments_or_a_preview_folder_shows_how_to_run_it(
         arguments: list[str], capsys: pytest.CaptureFixture[str]) -> None:
