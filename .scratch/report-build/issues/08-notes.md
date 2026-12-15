@@ -1,7 +1,7 @@
 # Keep Analyst notes attached to sections
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 02
 
 ## What to build

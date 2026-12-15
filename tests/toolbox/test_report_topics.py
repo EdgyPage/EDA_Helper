@@ -1,0 +1,124 @@
+"""Report Topics answer the same questions across Workflows and runs."""
+
+from dataclasses import replace
+
+import pytest
+
+from eda_helper import workflows
+
+DECLARED = {"objective": {"hypotheses": [{"claim": "Temperature affects yield"}]}}
+
+
+@pytest.mark.parametrize(("workflow", "core"), [
+    ("prepare", "data_quality data_preparation population_and_sampling preparation_impact"),
+    ("describe", "eda population_structure research_opportunities"),
+    ("explore", "eda data_stability process_performance feature_engineering model_selection "
+                "model_evaluation segments_and_leads confirmation"),
+    ("effects", "causal_structure graph_evaluation effect_estimation "
+                "robustness_and_sensitivity what_if_analysis confirmation"),
+    ("periods", "temporal_structure change_detection period_comparisons "
+                "recurrence_and_validation segments_and_leads"),
+    ("experiment", "experimental_design design_integrity hypothesis_testing effect_estimation "
+                   "interactions diagnostics"),
+    ("forecast", "temporal_structure model_selection forecast_results confirmation"),
+])
+def test_workflow_topics_in_reading_order(workflow: str, core: str) -> None:
+    from eda_helper import report_topics
+
+    contributions = workflows.WORKFLOWS[workflow].topics
+    keys = [item.key for item in contributions]
+    assert [key for key in keys if key in core.split()] == core.split()
+    if workflow in {"experiment", "periods"}:
+        assert "confirmation" not in keys
+    for key in keys:
+        topic = report_topics.TOPICS[key]
+        assert topic.question.endswith("?")
+        assert topic.sections and len(set(topic.sections)) == len(topic.sections)
+
+
+@pytest.mark.parametrize("workflow", workflows.WORKFLOWS)
+def test_only_missing_required_evidence_stops_a_topic(workflow: str) -> None:
+    from eda_helper import report_topics
+
+    contributions = workflows.WORKFLOWS[workflow].topics
+    required = {name: ("finding",) for item in contributions for name in item.required}
+    plan = report_topics.planned_topics(contributions, required, run_file=DECLARED)
+    assert [entry.key for entry in plan] == [item.key for item in contributions]
+    assert all(not entry.missing_evidence and callable(entry.renderer) for entry in plan)
+    assert any(item.optional for item in contributions)
+
+    first = next(item for item in contributions if item.required)
+    absent = first.required[0]
+    del required[absent]
+    incomplete = report_topics.planned_topics(contributions, required, run_file=DECLARED)
+    affected = next(entry for entry in incomplete if entry.key == first.key)
+    assert absent in affected.missing_evidence
+
+
+def test_exploratory_pairs_alone_do_not_answer_declared_hypotheses() -> None:
+    from eda_helper import report_topics
+
+    evidence = {"predictors_against_targets": ("exploratory pair",)}
+    run_file = {"objective": {"hypotheses": []}}
+    plan = report_topics.planned_topics(workflows.EXPLORE.topics, evidence, run_file=run_file)
+    assert "hypothesis_testing" not in {item.key for item in plan}
+    assert "eda" in {item.key for item in plan}
+
+
+@pytest.mark.parametrize(("step", "affected"), [
+    ("weekly_distances", {"temporal_structure", "change_detection"}),
+    ("found_periods", {"change_detection", "period_comparisons", "recurrence_and_validation"}),
+    ("held_out_tests", {"change_detection", "period_comparisons", "recurrence_and_validation"}),
+    ("dated_clean_dataset", {"temporal_structure", "segments_and_leads"}),
+])
+def test_periods_reports_missing_inputs(step: str, affected: set[str]) -> None:
+    from eda_helper import report_topics
+
+    plan = report_topics.planned_topics(workflows.PERIODS.topics, {}, run_file={})
+    assert {item.key for item in plan if step in item.missing_evidence} == affected
+
+
+def test_more_targets_and_candidates_keep_one_model_comparison() -> None:
+    from eda_helper import report_topics
+
+    contributions = workflows.EXPLORE.topics
+    selection = next(item for item in contributions if item.key == "model_selection")
+    evidence = {name: [("yield", "base")] for item in contributions for name in item.required}
+    before = report_topics.planned_topics(contributions, evidence, run_file=DECLARED)
+    evidence[selection.required[0]].extend(("cost", f"model-{i}") for i in range(100))
+    after = report_topics.planned_topics(contributions, evidence, run_file=DECLARED)
+    keys = [entry.key for entry in after]
+    assert keys == [entry.key for entry in before]
+    assert keys.count("model_selection") == 1
+
+
+def test_duplicate_topic_and_section_identities_are_refused() -> None:
+    from eda_helper import report_topics
+
+    eda = report_topics.TOPICS["eda"]
+    with pytest.raises(ValueError, match="eda"):
+        report_topics.topic_registry((eda, eda))
+    with pytest.raises(ValueError, match="section"):
+        report_topics.topic_registry((replace(eda, sections=("patterns", "patterns")),))
+
+
+def test_ambiguous_or_unbound_workflow_contributions_are_refused() -> None:
+    from eda_helper import report_topics
+
+    eda = next(item for item in workflows.DESCRIBE.topics if item.key == "eda")
+    evidence = dict.fromkeys(eda.required, ("finding",))
+    with pytest.raises(ValueError, match="eda"):
+        report_topics.planned_topics((eda, eda), evidence, run_file=DECLARED)
+    with pytest.raises(ValueError, match="eda"):
+        report_topics.planned_topics(
+            (replace(eda, renderer=None),), evidence, run_file=DECLARED
+        )
+
+
+def test_circular_topic_dependencies_are_refused() -> None:
+    from eda_helper import report_topics
+
+    first, second, *_ = workflows.PREPARE.topics
+    cycle = (replace(first, depends_on=(second.key,)), replace(second, depends_on=(first.key,)))
+    with pytest.raises(ValueError, match="(?i)cycl"):
+        report_topics.planned_topics(cycle, {}, run_file=DECLARED)

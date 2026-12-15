@@ -1,7 +1,7 @@
 # Resolve citations and evidence dependencies
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 02
 
 ## What to build

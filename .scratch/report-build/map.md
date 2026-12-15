@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [02 Define the shared Topic registry](issues/02-topics.md)
+  defines 29 shared questions and checks Workflow applicability and evidence.
+
 - [27 Copilot baseline](issues/27-copilot-start.md) established both held-out arms
   on OpenAI Luna before the first change to the evaluated inputs.
 - [04 Exposure history](issues/04-exposure.md) records held-out availability

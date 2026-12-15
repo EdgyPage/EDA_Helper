@@ -65,6 +65,7 @@ FILES: tuple[str, ...] = (
     "dashboard.py", "dashboard.html",                   # 34, 39 the Dashboard (generated)
     "leads.py",                                         # 36 Leads
     "run.py",                                           # 37 the runner
+    "report_topics.py",
     "report.py",                                        # 38 the Report's shell
     "report_exposure.py",
     "steps_prepare.py", "steps_explore.py",             # 40, 41 the Workflows' steps
@@ -142,7 +143,8 @@ FILES: tuple[str, ...] = (
 # exactly one layer. Read from research 02's role table; `guide` is L1, as it finds its page
 # through `paths`.
 LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("L0 foundation", ("records", "refusals", "wording", "text", "cleaning_template")),
+    ("L0 foundation", ("records", "refusals", "wording", "text", "cleaning_template",
+                       "report_topics")),
     ("L1 storage and reading", (
         "paths", "read", "cache", "clean_dataset", "run_file", "lineage", "artifacts",
         "checkpoints", "column_types", "cleaning", "guide", "rules", "costs", "notes")),

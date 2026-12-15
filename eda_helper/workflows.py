@@ -48,6 +48,9 @@ from . import (
     report_effects,
     report_experiment,
     report_explore,
+    report_explore_control_charts,
+    report_explore_drift,
+    report_explore_models,
     report_forecast,
     report_periods,
     report_prepare,
@@ -71,6 +74,7 @@ from .records import StepInputs, StepResult
 from .paths import RUN_PREFIX
 from .refusals import refuse
 from .report import ReportPage
+from .report_topics import Contribution
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -103,6 +107,7 @@ class Workflow:
     steps: tuple[Step, ...]
     report: Callable[[StepInputs], ReportPage]
     report_reads: tuple[str, ...]
+    topics: tuple[Contribution, ...] = ()
 
 
 # The title of every Workflow's last step, the one that writes its Report.
@@ -136,6 +141,11 @@ EXPLORE_FEATURES_NOTE = (
     "previous value and rolling windows. For an optional change such as clipping, bins or "
     "target encoding, read the Proposal's evidence and accept it to include the feature. "
     "Each fitted model's Report section links its Predictors to Lineage and fitted settings.")
+
+
+def _has_declared_hypotheses(run_file: dict[str, object]) -> bool:
+    return bool(run_file["objective"]["hypotheses"])
+
 
 PREPARE = Workflow(
     name="prepare",
@@ -173,6 +183,20 @@ PREPARE = Workflow(
              reads=("columns", "split", "decisions")),
     ),
     report=report_prepare.prepare_report,
+    topics=(
+        Contribution(key="data_quality", renderer=report_prepare._data_quality_html,
+                     required=("data_quality",),
+                     optional=("raw_data_profile",)),
+        Contribution(key="data_preparation", renderer=report_prepare._columns_html,
+                     required=("column_proposals", "cleaning_scripts"),
+                     optional=("type_proposals", "transform_proposals")),
+        Contribution(key="population_and_sampling", renderer=report_prepare._split_html,
+                     required=("split_proposal",),
+                     optional=("clean_dataset_export",)),
+        Contribution(key="preparation_impact", renderer=report_prepare._opening_html,
+                     required=("raw_data_profile", "clean_dataset_export"),
+                     optional=("cleaning_scripts",)),
+    ),
     report_reads=("inputs", "compare_with", "decisions"),
 )
 
@@ -231,6 +255,36 @@ EXPLORE = Workflow(
              reads=("objective",)),
     ),
     report=report_explore.explore_report,
+    topics=(
+        Contribution(key="data_quality", renderer=report_prepare._data_quality_html,
+                     required=("data_quality",)),
+        Contribution(key="eda", renderer=report_explore._distributions_html,
+                     required=("distributions",),
+                     optional=("predictors_against_targets", "collinearity_and_pruning")),
+        Contribution(key="data_stability", renderer=report_explore_drift.drift_html,
+                     required=("unusual_rows_and_drift",)),
+        Contribution(key="process_performance",
+                     renderer=report_explore_control_charts._control_charts_html,
+                     required=("distributions",)),
+        Contribution(key="hypothesis_testing", renderer=report_explore._ranked_html,
+                     applies=_has_declared_hypotheses,
+                     required=("predictors_against_targets",)),
+        Contribution(key="feature_engineering", renderer=report_explore._collinearity_html,
+                     required=("collinearity_and_pruning",),
+                     optional=("models",)),
+        Contribution(key="model_selection", renderer=report_explore_models._leaderboards_html,
+                     required=("models",)),
+        Contribution(key="model_evaluation", renderer=report_explore_models._score_details_html,
+                     required=("models",)),
+        Contribution(key="diagnostics", renderer=report_explore_models._checks_html,
+                     required=("models",)),
+        Contribution(key="segments_and_leads", renderer=report_explore._segments_html,
+                     required=("segments_and_leads",),
+                     optional=("models",)),
+        Contribution(key="confirmation", renderer=report_explore._confirmation_html,
+                     required=("confirmation",),
+                     optional=("models", "segments_and_leads")),
+    ),
     report_reads=("objective", "inputs", "suite", "graphs", "compare_with", "decisions"),
 )
 
@@ -275,6 +329,29 @@ EFFECTS = Workflow(
              reads=("objective",)),
     ),
     report=report_effects.effects_report,
+    topics=(
+        Contribution(key="causal_structure", renderer=report_effects._proposed_graph_html,
+                     required=("graphs_and_units",),
+                     optional=("graph_search",)),
+        Contribution(key="graph_evaluation", renderer=report_effects._checks_html,
+                     required=("graph_checks",),
+                     optional=("graph_search",)),
+        Contribution(key="effect_estimation", renderer=report_effects._estimates_html,
+                     required=("node_effects",),
+                     optional=("adjustment_sets",),
+                     question="If the graph is right, how much might changing a business "
+                              "quantity in the graph affect the Target?"),
+        Contribution(key="robustness_and_sensitivity", renderer=report_effects._robustness_html,
+                     required=("robustness",),
+                     optional=("node_effects",)),
+        Contribution(key="what_if_analysis", renderer=report_effects._what_if_html,
+                     required=("node_effects", "graphs_and_units"),
+                     optional=("robustness",)),
+        Contribution(key="confirmation", renderer=report_effects._confirmation_html,
+                     required=("confirmation",),
+                     optional=("node_effects",),
+                     question="Which estimates held up on independent data?"),
+    ),
     report_reads=("objective", "inputs", "graphs", "compare_with", "decisions"),
 )
 
@@ -308,6 +385,20 @@ PERIODS = Workflow(
              reads=("objective.confidence", "decisions"), decision=True),
     ),
     report=report_periods.periods_report,
+    topics=(
+        Contribution(key="temporal_structure", renderer=report_periods._week_by_week_html,
+                     required=("dated_clean_dataset", "weekly_distances")),
+        Contribution(key="change_detection", renderer=report_periods._distances_html,
+                     required=("weekly_distances", "found_periods", "held_out_tests")),
+        Contribution(key="period_comparisons", renderer=report_periods._effects_html,
+                     required=("found_periods", "held_out_tests")),
+        Contribution(key="recurrence_and_validation", renderer=report_periods._recurring_html,
+                     required=("found_periods", "held_out_tests")),
+        Contribution(key="segments_and_leads", renderer=report_periods._leads_html,
+                     required=("dated_clean_dataset",),
+                     optional=("period_column_proposal",),
+                     question="Where do prediction errors differ across Periods?"),
+    ),
     report_reads=("objective", "inputs", "graphs", "compare_with", "decisions"),
 )
 
@@ -347,6 +438,24 @@ DESCRIBE = Workflow(
              reads=("objective.confidence",)),
     ),
     report=report_describe.describe_report,
+    topics=(
+        Contribution(key="data_quality", renderer=report_describe._missingness_html,
+                     required=("missingness",),
+                     optional=("data_quality",)),
+        Contribution(key="eda", renderer=report_describe._distributions_html,
+                     required=("distributions",),
+                     optional=("associations", "collinearity")),
+        Contribution(key="data_stability", renderer=report_describe._drift_read_html,
+                     required=("unusual_rows_and_drift",)),
+        Contribution(key="process_performance", renderer=report_describe._weekly_html,
+                     required=("weekly_charts",)),
+        Contribution(key="population_structure", renderer=report_describe._row_groups_html,
+                     required=("row_groups",),
+                     optional=("unusual_rows_and_drift",)),
+        Contribution(key="research_opportunities", renderer=report_describe._questions_html,
+                     required=("associations",),
+                     optional=("row_groups", "collinearity")),
+    ),
     report_reads=("objective", "inputs", "graphs", "compare_with"),
 )
 
@@ -387,6 +496,23 @@ EXPERIMENT = Workflow(
                     "inputs", "experiment")),
     ),
     report=report_experiment.experiment_report,
+    topics=(
+        Contribution(key="experimental_design", renderer=report_experiment._design_html,
+                     required=("experiment_design",)),
+        Contribution(key="design_integrity", renderer=report_experiment._checks_html,
+                     required=("experiment_checks",)),
+        Contribution(key="hypothesis_testing", renderer=report_experiment._hypotheses_html,
+                     required=("experiment_effects",),
+                     optional=("experiment_checks",)),
+        Contribution(key="effect_estimation", renderer=report_experiment._target_section,
+                     required=("experiment_effects",),
+                     optional=("best_levels",)),
+        Contribution(key="interactions", renderer=report_experiment._graphs_html,
+                     required=("experiment_effects",)),
+        Contribution(key="diagnostics", renderer=report_experiment._graphs_html,
+                     required=("experiment_effects",),
+                     optional=("experiment_checks",)),
+    ),
     report_reads=("objective", "inputs", "experiment", "compare_with", "decisions"),
 )
 
@@ -410,6 +536,23 @@ FORECAST = Workflow(
              reads=("forecast",)),
     ),
     report=report_forecast.forecast_report,
+    topics=(
+        Contribution(key="temporal_structure", renderer=report_forecast._read_html,
+                     required=("weekly_series",),
+                     optional=("dated_clean_dataset",),
+                     question="Which historical patterns inform the forecast?"),
+        Contribution(key="model_selection", renderer=report_forecast._series_html,
+                     required=("forecasts",),
+                     optional=("weekly_series",),
+                     question="How did the methods compare on Validation weeks?"),
+        Contribution(key="forecast_results", renderer=report_forecast._series_html,
+                     required=("forecasts",),
+                     optional=("weekly_series",)),
+        Contribution(key="confirmation", renderer=report_forecast._series_html,
+                     required=("forecasts",),
+                     optional=("weekly_series",),
+                     question="How accurately did the selected method predict unseen weeks?"),
+    ),
     report_reads=("objective", "inputs", "forecast", "compare_with", "decisions"),
 )
 
