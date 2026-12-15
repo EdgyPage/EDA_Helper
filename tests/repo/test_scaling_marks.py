@@ -16,9 +16,6 @@ from pathlib import Path
 
 TOOLBOX_TESTS = Path(__file__).resolve().parents[1] / "toolbox"
 CHECKS = ("check_time_scales", "check_peak_flat")
-# The file that tests the two checks themselves, on small jobs.
-HELPER_TESTS = "test_scaling.py"
-
 
 def unmarked_scaling_tests(source: str) -> list[str]:
     """The names of the tests in `source` that reach a scaling check, straight or through a
@@ -100,5 +97,5 @@ def test_a_module_marked_scaling_passes() -> None:
 
 def test_every_scaling_test_carries_the_scaling_mark() -> None:
     found = {path.name: unmarked_scaling_tests(path.read_text(encoding="utf-8"))
-             for path in sorted(TOOLBOX_TESTS.glob("test_*.py")) if path.name != HELPER_TESTS}
+             for path in sorted(TOOLBOX_TESTS.glob("test_*.py"))}
     assert {name: tests for name, tests in found.items() if tests} == {}
