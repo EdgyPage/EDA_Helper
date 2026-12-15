@@ -382,10 +382,17 @@ def test_anything_outside_the_allowlist_is_named() -> None:
 # --- Committing to main ---------------------------------------------------------------------
 
 
-def commit_all(repo: Path, message: str) -> str:
-    """Commit everything in `repo`'s checkout, and return the commit's hash."""
+# When the fixtures' commits are made, unless a test dates one: a fixed time, so a CI run the
+# record stamps LATER starts after each of them however long the tests take.
+COMMITTED = "2026-01-01T00:00:00Z"
+
+
+def commit_all(repo: Path, message: str, date: str = COMMITTED) -> str:
+    """Commit everything in `repo`'s checkout, authored and committed at `date`, and return
+    the commit's hash."""
     export_main.git(repo, "add", "--all")
-    export_main.git(repo, "commit", "--quiet", "-m", message)
+    environment = dict(os.environ, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
+    export_main.git(repo, "commit", "--quiet", "-m", message, environment=environment)
     return export_main.git(repo, "rev-parse", "HEAD")
 
 
@@ -506,8 +513,8 @@ def test_a_drift_list_without_its_items_heading_is_refused() -> None:
 # --- The CI record --------------------------------------------------------------------------
 
 # A time after every commit a test makes now, and one before all of them.
-LATER = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)).strftime(
-    "%Y-%m-%dT%H:%M:%SZ")
+# A run started after the fixtures' commits, COMMITTED.
+LATER = "2026-01-02T00:00:00Z"
 LONG_AGO = "2000-01-01T00:00:00Z"
 NIGHTLY_SHA = "fedcba9876543210fedcba9876543210fedcba98"
 
@@ -536,10 +543,7 @@ def commit_dated(repo: Path, files: dict[str, str], message: str, date: str) -> 
     """Write `files` and commit them on the checked-out branch, authored and committed at
     `date`; return the commit's hash."""
     write_files(repo, files)
-    export_main.git(repo, "add", "--all")
-    environment = dict(os.environ, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
-    export_main.git(repo, "commit", "--quiet", "-m", message, environment=environment)
-    return export_main.git(repo, "rev-parse", "HEAD")
+    return commit_all(repo, message, date)
 
 
 def ci_refusal(repo: Path) -> str:
