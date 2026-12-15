@@ -56,10 +56,13 @@ end-to-end runs and the scaling bounds (`tests/conftest.py`'s `SLOW_FILES` and t
 mark). With `--full` it runs them, except the memory test where a process's peak memory can't
 be read (Windows).
 
-CI runs the rest. A push runs `standard` (`.github/workflows/dev.yml`, with the `scaling` tests
-on one job). The nightly (`.github/workflows/nightly.yml`) runs what `standard` leaves out, the
-full walks among them, and runs the memory test in a job of its own, using the fixture in
-`tests/toolbox/test_memory_budget.py`. Together they run every test `full` runs.
+CI runs the rest but the scaling tests. A push runs `standard` (`.github/workflows/dev.yml`).
+The nightly (`.github/workflows/nightly.yml`) runs what `standard` leaves out, the full walks
+among them, and runs the memory test in a job of its own, using the fixture in
+`tests/toolbox/test_memory_budget.py`. No CI job runs the scaling tests (every test marked
+`scaling`, `tests/toolbox/test_scaling.py`'s among them): for a ticket that changes a step's
+cost or memory, run them with `.venv/Scripts/python tools/run_tests.py scaling`.
+CI's runs and the scaling tests together run every test `full` runs.
 
 Dev runs in a virtual environment on Python 3.13, in `.venv` (git-ignored): make it with
 `py -3.13 -m venv .venv`, then `.venv/Scripts/python -m pip install -r requirements-dev.txt`,

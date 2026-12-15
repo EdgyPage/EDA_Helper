@@ -16,11 +16,12 @@ outside the measurement. Where the code exposes deterministic counts, verify the
 runtime ratios. Measure the fit regimes that matter when a sample cap or solver switch can
 change the curve. Keep the observed range and the conditions for extrapolating from it.
 
-Use the shared helpers in `scaling.py` for the existing growth and peak checks. The passing-test
+Use the shared helpers in `scaling.py` for the existing growth and peak checks. No CI job runs
+the scaling tests, so run them all for a change to a step's cost or memory; the passing-test
 output can show measured ratios:
 
 ```powershell
-.venv/Scripts/python -B -m pytest --full -m scaling -n 0 -rP
+.venv/Scripts/python tools/run_tests.py scaling -n 0 -rP
 ```
 
 For whole Workflows, [measure a named baseline](../../docs/runtime-growth.md) and keep its

@@ -4,6 +4,7 @@
     .venv/Scripts/python tools/run_tests.py standard               # all but the full-size walks
     .venv/Scripts/python tools/run_tests.py full                   # every test
     .venv/Scripts/python tools/run_tests.py nightly                # what `standard` leaves out
+    .venv/Scripts/python tools/run_tests.py scaling                # the scaling tests, no CI's
     .venv/Scripts/python tools/run_tests.py plan [shards]          # each push shard's files
     .venv/Scripts/python tools/run_tests.py plan nightly [shards]  # each nightly shard's files
     .venv/Scripts/python tools/run_tests.py measure <log>...       # rewrite the files' seconds
@@ -22,15 +23,17 @@ The levels (`tools/test_registry.py`'s `LEVELS`) each hold the one before it:
 - `full`: every test file, with `--full`.
 
 Where CI runs them: a push runs `standard` (`.github/workflows/dev.yml`), on all four
-configurations; `standard --scaling` adds the scaling tests (`test_scaling.py` and every test
-marked `scaling`), on the one configuration that runs them. The nightly
-(`.github/workflows/nightly.yml`, which the export ships to main, the branch a schedule runs
-from) runs `nightly`, the test files `standard` leaves out (every full-size walk's readers among
-them) but the memory test, on the same four configurations, and the memory test in a job of its
-own. Together they run every test `full` runs. A level names only the files with a test it
-keeps: one whose module's `pytestmark` marks every test of it with a mark the level leaves
-out (the memory test's) is none of its, so no shard is dealt it. Each entry passes the
-arguments after it, as `--shard I/K` and `--durations=0`, on to pytest.
+configurations. The nightly (`.github/workflows/nightly.yml`, which the export ships to main,
+the branch a schedule runs from) runs `nightly`, the test files `standard` leaves out (every
+full-size walk's readers among them) but the memory test and the scaling tests, on the same
+four configurations, and the memory test in a job of its own. No CI job runs the scaling tests
+(every test marked `scaling`, `tests/toolbox/test_scaling.py`'s by its module's `pytestmark`):
+they time and trace growth, which a shared runner tells too little about, so `scaling` runs
+them on request, for a change to a step's cost or memory (`tests/toolbox/performance.md`).
+CI's runs and `scaling` together run every test `full` runs. A level names only the files with
+a test it keeps: one whose module's `pytestmark` marks every test of it with a mark the level
+leaves out (the memory test's, the scaling bounds') is none of its, so no shard is dealt it.
+Each entry passes the arguments after it, as `--shard I/K` and `--durations=0`, on to pytest.
 
 CI's shards: each test file goes whole to one of `.github/workflows/dev.yml`'s jobs (or the
 nightly walks job's, `nightly.yml`), balanced by CI's own times, and the files that read the
@@ -61,8 +64,8 @@ built there or by another worker, and counts as the file's walk; the rest of its
 own. A group's walk is the longest of its files' walks, as the last of them ends once every
 walk they read is built. A `per_model` test's cases are timed by their test ids, apart from
 their file's own seconds. A file's own seconds, its walk and a case's seconds are the most any
-log gave, so the plan is for the slowest job. The memory and scaling tests run on one job each
-and count there.
+log gave, so the plan is for the slowest job. The memory test runs on a job of its own and
+counts there; the scaling tests run on none.
 
 A job's minutes are estimated as its start, then the longer of its WORKERS workers' share of
 its groups' time and its slowest file: that file's wait for its walks and its own tests, all on
@@ -149,8 +152,6 @@ CHEAP_CHECKS = ("tests/repo/test_local_paths.py", "tests/repo/test_no_planning_r
                 "tests/repo/test_offline_policy.py", "tests/repo/test_one_way.py",
                 "tests/repo/test_standard.py", "tests/repo/test_test_registry.py",
                 "tests/repo/test_toolbox_registry.py")
-# The scaling bounds' own file, which `standard` leaves out and a push's scaling job runs.
-SCALING_FILE = "tests/toolbox/test_scaling.py"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -731,11 +732,10 @@ def write_measured(logs: list[Path]) -> None:
 
 def plan_lines(count: int, nightly: bool = False) -> Iterator[str]:
     """Each shard's estimated CI minutes, its groups and their files, as `plan` prints them,
-    then why the plan is too slow, where it is: a push's, the files of the push's job that
-    runs the scaling tests too, its slowest; or, where `nightly`, the nightly walks job's. The
-    `per_model` cases are those of its files SECONDS_FILE times, as a job collects its cases
-    only once it runs."""
-    arguments = nightly_arguments() if nightly else push_arguments(scaling=True)
+    then why the plan is too slow, where it is: a push's, or, where `nightly`, the nightly
+    walks job's. The `per_model` cases are those of its files SECONDS_FILE times, as a job
+    collects its cases only once it runs."""
+    arguments = nightly_arguments() if nightly else pytest_arguments("standard")
     files = files_named(arguments)
     marked = per_model_tests()
     cases = [case for case in read_measured().tests
@@ -892,27 +892,14 @@ def _leaving_out(files: Iterable[str], marks: Iterable[str]) -> list[str]:
             *(name for name in files if not module_marks(name) & left_out)]
 
 
-def _keeping_scaling(files: Iterable[str]) -> list[str]:
-    """The pytest arguments that run `files` with every test but those `standard` leaves out
-    by a mark other than `scaling`."""
-    return _leaving_out(files, (mark for mark in test_registry.LEFT_OUT_OF_STANDARD_MARKS
-                                if mark != "scaling"))
-
-
-def push_arguments(scaling: bool) -> list[str]:
-    """The pytest arguments a push's job runs: `standard`'s, and with `scaling` the scaling
-    tests too, `test_scaling.py` and every test marked `scaling`."""
-    if not scaling:
-        return pytest_arguments("standard")
-    return _keeping_scaling(sorted({*files_at("standard"), SCALING_FILE}))
-
-
 def nightly_arguments() -> list[str]:
     """The pytest arguments the nightly's walks job runs: every test file `standard` leaves out,
-    every full-size walk's readers among them, with every test of theirs but the memory test,
-    which the nightly's memory job runs alone."""
+    every full-size walk's readers among them, with every test of theirs but those `standard`
+    leaves out by mark: the memory test, which the nightly's memory job runs alone, and the
+    scaling tests, which `scaling` runs."""
     standard = set(files_at("standard"))
-    return _keeping_scaling(name for name in test_files() if name not in standard)
+    return _leaving_out((name for name in test_files() if name not in standard),
+                        test_registry.LEFT_OUT_OF_STANDARD_MARKS)
 
 
 def files_named(arguments: list[str]) -> list[str]:
@@ -922,16 +909,18 @@ def files_named(arguments: list[str]) -> list[str]:
 
 def pytest_arguments_for(entry: str, given: list[str]) -> list[str] | None:
     """The pytest arguments the entry `entry`, given `given`, runs, or None where it runs no
-    tests or isn't given as it may be."""
+    tests or isn't given as it may be. `scaling` runs every test marked `scaling`, in every test
+    file."""
     if entry == "near" and len(given) <= 1:
         return pytest_arguments(entry, changed_since(given[0] if given else "HEAD"))
     if entry == "standard":
-        options = [argument for argument in given if argument != "--scaling"]
-        return [*push_arguments(scaling="--scaling" in given), *options]
+        return [*pytest_arguments(entry), *given]
     if entry == "full" and not given:
         return pytest_arguments(entry)
     if entry == "nightly":
         return [*nightly_arguments(), *given]
+    if entry == "scaling":
+        return ["--full", "-m", "scaling", *given]
     return None
 
 
@@ -942,8 +931,8 @@ def run_pytest(arguments: list[str]) -> int:
 
 
 def main(arguments: list[str]) -> int:
-    """`near [base]`, `standard [--scaling] [pytest options]`, `full` or
-    `nightly [pytest options]`, each running its tests; `plan [nightly] [shards]`;
+    """`near [base]`, `standard [pytest options]`, `full`, `nightly [pytest options]` or
+    `scaling [pytest options]`, each running its tests; `plan [nightly] [shards]`;
     `measure <log>...`; or `history <folder>`."""
     if not arguments:
         print(__doc__)

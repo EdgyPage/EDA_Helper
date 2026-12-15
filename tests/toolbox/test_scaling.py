@@ -15,6 +15,9 @@ import pytest
 
 import scaling
 
+# Every test here is a scaling bound's own, so it runs where the scaling tests run.
+pytestmark = pytest.mark.scaling
+
 # One mebibyte of float64 values.
 MIB_OF_FLOATS = 2**20 // 8
 

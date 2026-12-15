@@ -6,15 +6,12 @@
 # It runs `tools/run_tests.py standard`: every test but the full-size walks, the slow ones too,
 # and leaves out the files that read a full-size walk, the end-to-end runs, the README's walk
 # and the Workflow memory test (marked `memory`). Those run once a night, and on request, in
-# nightly.yml, which takes that load off each push; the push and the nightly together run every
-# test (tests/repo/test_run_tests.py holds this).
+# nightly.yml, which takes that load off each push; the push, the nightly and the scaling tests
+# together run every test (tests/repo/test_run_tests.py holds this).
 # Each job has 30 minutes (0.2 D09 Q8, tests/toolbox/test_memory_budget.py's JOB_MINUTES), and
 # a job that runs longer is stopped and fails; tools/run_tests.py's plan holds each shard to 15.
-# With the scaling tests on all four, the newest libraries' jobs passed 30 minutes, so, as D09
-# Q7 settles, the scaling tests (marked `scaling`, and tests/toolbox/test_scaling.py) run on one
-# configuration, Python 3.13 at the floor (`standard --scaling`), split across its shards like
-# its other tests, and the other three leave them out. That configuration shows measured growth
-# ratios in the captured output for passing tests (`-rP`).
+# No job runs the scaling tests (.scratch/testing-build/issues/18-scaling-tests-off-ci.md);
+# tools/run_tests.py's docstring says why and how they run on request.
 # Each configuration splits its tests across 4 shards, each a job of its own, so sixteen jobs in
 # all: `--shard I/4` keeps the test files tools/run_tests.py's plan gives shard I, each file
 # whole in one shard and the files that read the same walk in one shard together, balanced by
@@ -71,7 +68,7 @@ jobs:
           restore-keys: walked-runs-${{ matrix.python }}-${{ matrix.libraries }}-${{ matrix.shard }}-
       # The walks restored, listed by name, the list's time marking the tests' start.
       - run: mkdir -p "$EDA_HELPER_WALKED_RUNS" && ls "$EDA_HELPER_WALKED_RUNS" > "$RUNNER_TEMP/walks-restored"
-      - run: python tools/run_tests.py standard --shard ${{ matrix.shard }}/4 --durations=0 ${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && '--scaling -rP' || '' }}
+      - run: python tools/run_tests.py standard --shard ${{ matrix.shard }}/4 --durations=0
       # Each walk no test read since the start is removed (a read touches its `done` file); the
       # save runs only when a walk is left that was not restored.
       - id: walks
