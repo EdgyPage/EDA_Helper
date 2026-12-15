@@ -16,9 +16,19 @@ _Avoid_: pipeline, process, job
 **describe**:
 The Workflow that explores a Clean dataset with no Target, built from explore's steps: each
 column's distribution, the missing values, how every pair of columns goes together, and groups
-of similar rows, each described by how it differs from the rest. Every finding is exploratory, and its Report ends with questions worth asking
-in a later explore run.
+of similar rows, each described by how it differs from the rest. It uses Training by default.
+A researcher can explicitly choose the whole population. Every finding is exploratory,
+and the Report ends with questions worth asking in a later explore run.
 _Avoid_: survey (it reads as survey data), data profiling (profile is prepare's word)
+
+**Exploratory data analysis (EDA)**:
+The study of data quality, distributions and relationships among observed columns.
+In **describe** it needs no Target. In **explore** it uses the Training part to examine
+the data and how Predictors relate to each Target.
+
+**EDA-only run**:
+An **explore** run that ends after EDA, before feature engineering and predictive modeling.
+The usual **explore** run continues through both.
 
 **experiment**:
 The Workflow that reads a designed experiment, built from explore's and effects' steps. Its
@@ -170,9 +180,17 @@ _Avoid_: fragment
 **Split**:
 The three parts a Clean dataset is divided into before any Analysis: the **Training part**
 models are fitted on, the **Validation part** models and Segments are judged on, and the
-**Confirmation part**, opened only to confirm. Never made at plain random. A run reads the
+**Confirmation part**, reserved for independent checks. A Split is never made at plain random. A run reads the
 Clean dataset through its Split, except in an experiment or forecast run.
 _Avoid_: test set, holdout, train/test (a "test" is a statistical test)
+
+**Data stability**:
+The Report Topic that shows how distributions change across populations or over time.
+Each comparison names the populations it covers.
+
+**Process performance**:
+The Report Topic that uses control charts to examine whether a process is stable
+and capability measures to assess how well it meets specification limits.
 
 **Stratum**:
 One group the Split keeps in proportion across its three parts, such as a site in a month.
@@ -251,6 +269,10 @@ _Avoid_: season, regime, window, segment
 The Derived set a periods run writes, holding its Period column, such as `periods-weekly-2`.
 _Avoid_: period file, period columns
 
+**Recurrence and validation**:
+The Topic that examines whether a pattern found in earlier observations also appears
+in later observations. A periods run keeps the Confirmation part unopened.
+
 **Causal graph**:
 A drawing of which business quantities the person believes cause which, with Raw data and
 Clean datasets attached to the Nodes they measure.
@@ -259,6 +281,14 @@ _Avoid_: DAG, causal diagram, model graph
 **Node**:
 One business quantity in a Causal graph.
 _Avoid_: vertex, variable
+
+**What-if analysis**:
+The Topic that compares the estimated outcomes of requested scenarios, including
+the uncertainty and causal assumptions behind each estimate.
+
+**Robustness and sensitivity**:
+The Topic that shows how findings depend on the assumptions or analytical choices
+examined by a run.
 
 **Markov blanket**:
 Once you know the values of this set of columns, the remaining columns add no information
@@ -343,8 +373,66 @@ A file a run writes that holds one result: a table, a plot, or a test's output.
 _Avoid_: output, result file
 
 **Report**:
-The interactive HTML file a run writes, in which every claim cites an Artifact.
+The findings of one run, organized into Topics. Every claim cites an Artifact.
 _Avoid_: notebook output, dashboard (that word means the Dashboard)
+
+**Report overview**:
+The opening summary of the run's principal findings, limitations and warnings, followed
+by an index that distinguishes completed, excluded, inapplicable and failed Topics.
+
+**Analytical scope**:
+The work a researcher chooses to run, such as EDA alone or a full explore run.
+
+**Reporting scope**:
+The Topics a researcher chooses to present from the available findings. This choice
+preserves the underlying analysis and the warnings needed to interpret those findings.
+
+**Export scope**:
+The Topics a researcher chooses to share, together with the evidence needed to
+verify their findings.
+
+**Report snapshot**:
+A named copy of a completed Report and its supporting evidence that a researcher
+chooses to keep across later revisions.
+
+**Topic**:
+A part of a Report that answers a distinct question a reader can investigate on its own.
+It includes the context, methods, limitations and evidence needed to understand the answer.
+Comparing the models a search tried is one Topic, even when it spans several pages.
+
+**Preparation impact**:
+The Topic that compares the original population with the population retained after
+Preparation and shows how the distributions and composition changed.
+
+**Population structure**:
+The Topic that describes groups of similar observations, what distinguishes them
+from the rest of the population and which observations are unusual.
+
+**Research opportunities**:
+The Topic that connects exploratory findings to candidate Targets and hypotheses
+for a later study.
+
+**Hypothesis testing**:
+The Topic that brings together the results for the hypotheses declared before analysis.
+A declared test can use all eligible observations in an experiment.
+
+**Diagnostics**:
+The Topic that examines whether the assumptions behind the findings are reasonable.
+Warnings also accompany the findings they affect.
+
+**Forecast results**:
+The Topic that presents each future estimate alongside its prediction intervals.
+Readers can find the same series by measure or by group.
+
+**Evidence library**:
+The part of a Report where readers can inspect the full Test ledger, Lineage, methods
+and Run summary across Topics. It also holds the Model cards for fitted models.
+
+**Potential exposure**:
+An earlier Report made held-out findings available to a researcher. This alone does
+not establish whether the researcher read or used them.
+Exposure can carry across versions of a Clean dataset within a Study when observations
+overlap and the findings concern the same Target or related variables.
 
 **Data packet**:
 The folder that travels with a Report, holding every Artifact it cites and the data behind
@@ -433,6 +521,10 @@ One graph a person asks a run's Report for, from the Graph menu, drawn from what
 without running any step again.
 _Avoid_: custom plot, ad hoc chart
 
+**Graph gallery**:
+An index of the graphs requested for a run. Each graph also appears in the Topic
+that explains its context.
+
 **Model curve**:
 A graph that shows how a fitted model's predictions change as one Predictor varies.
 For example, the graph tries each order size on the same sampled orders, keeping each
@@ -455,17 +547,19 @@ observed class for about 90 out of 100 comparable new rows.
 
 **Analyst note**:
 Text a person writes beside a part of a Report, shown as theirs and never cited as evidence.
+It stays with the same analytical section when the heading or page changes.
 _Avoid_: comment, annotation, commentary
 
 **Run summary**:
 The record of how long each step of a run took, when it started and ended, the memory it used
-and the work it did, beside each method's stated cost. It holds nothing that identifies the
-computer.
+and the work it did, beside each method's stated cost. It also records Report coverage,
+size, Artifact reuse and generation cost. It holds nothing that identifies the computer.
 _Avoid_: performance log, timings, benchmark
 
 **Runtime profile**:
 Measured runtimes for comparable Workflows, recorded with their data sizes, run settings and
 a named baseline for estimating runtime as a multiple of that reference.
+It distinguishes analytical work, graph generation, Report assembly and evidence verification.
 
 **Operation**:
 One basic calculation, as a method's stated cost counts them: a rough count of work from the
@@ -509,8 +603,8 @@ _Avoid_: preview, dry run
   checks of them, are primary findings; everything else the run finds is exploratory.
 - A **Period** is found in the data or named by the person, or left out: by default a dataset
   is one **Period**, and no run needs Periods.
-- A **Workflow** always runs its full list of steps; the **Objective** frames the results,
-  never skips a step.
+- A **Workflow** runs its full list of steps unless the person explicitly chooses an
+  **EDA-only run** in **explore**. The **Objective** frames the results.
 - An Analysis run's suite waits on a **Decision** about its **Run plan**; a **Run plan**
   that refuses a column's role is never accepted by the take-every-Proposal shortcut.
 - A **Lead** is followed up outside the Toolbox, by qualitative research; what it finds may come
@@ -521,12 +615,29 @@ _Avoid_: preview, dry run
 - **Preparation** reads **Raw data** and exports a **Clean dataset**; **Analysis** reads only
   a **Clean dataset**. Both stages make **Proposals**, and nothing changes until a
   **Decision** accepts it.
+- **describe** and **explore** share an **EDA** Topic. Where the **Preparation** history
+  is available, readers can compare the **Raw data** with the **Clean dataset** to see
+  how preparation changed the population studied.
+- **EDA** includes collinearity diagnostics. Recommendations to prune Predictors belong
+  to feature engineering.
+- **EDA** includes columns from a **Derived set** only when explicitly selected and
+  identifies where each came from.
+- A **Report** warns when an earlier run may have exposed Validation or Confirmation
+  data used again. Findings influenced by that exposure need a qualification about
+  their independence.
 - A **Report** names the **Raw data** or **Clean dataset** it came from, and the
   **Decisions** behind it.
 - A run writes one **Report** and many **Artifacts**.
+- The **Topics** of a **Report** share one **Data packet**. Within a **Topic**, readers
+  see shared findings once and can follow the findings for each **Target**.
+- A **Topic** answers the same question across **Workflows**. Its findings reflect
+  the evidence available to each run.
+- A researcher can share selected **Topics** with the **Artifacts** they cite and
+  all supporting evidence those Artifacts depend on.
 - Each claim in a **Report** carries one or more **Citations**, each to an **Artifact**.
-- A run analyses one or more **Targets**, each against the **Predictors** offered for it; a
-  **Target** is offered as a **Predictor** of another only when named.
+- **describe** needs no **Target**. An **explore** run analyses one or more **Targets**,
+  each against the **Predictors** offered for it. A **Target** is offered as a **Predictor**
+  of another only when named.
 - Each method a **Report** uses has an entry in the **Statistics guide**, and links to it.
 - A **Unit** is tracked at some **Nodes** of a **Causal graph** and not others. A **Node**
   whose dataset carries the **Unit key** measures the **Unit** there; a **Node** whose dataset

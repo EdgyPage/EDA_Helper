@@ -1,0 +1,23 @@
+# Establish the Copilot sweep baseline
+
+Type: task
+Status: claimed
+Blocked by: -
+
+## What to build
+
+[Map and shared checks](../map.md#notes) · [Report decisions](../../../docs/adr/0002-report-topics.md) · Q46, 69, user request for Copilot sweeps
+
+Use the unchanged map-start revision for the baseline before integrating public name or Run file changes. Before changing Copilot files or tasks, inventory all files 00 through 24, matching tasks, public names and Run file dependencies. Follow the map’s Copilot procedure. Check session status first. Reuse a valid standing sweep or establish the missing held-out rounds for both arms.
+
+## Files
+
+- `docs/copilot-eval.md` and tools/copilot_eval.py (read)
+- .eval-local/copilot/ (local only)
+- this ticket
+
+## Done when
+
+Confirm both full arms stand on the starting inputs. Record completion and actual proxy model in the ticket, keeping all measurement data local. Identify affected routing, report explanation, Run file and notebook tasks. No tuning on held-out replies.
+
+## Comments
