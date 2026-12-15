@@ -296,6 +296,17 @@ def test_the_nightly_puts_each_full_walk_s_group_on_a_shard_of_its_own(
     assert printed == [str(shard) for shard in range(1, run_tests.shard_count(NIGHTLY) + 1)]
 
 
+def test_every_nightly_shard_is_dealt_tests_the_nightly_runs(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # The plan deals only files with a test the nightly's `-m` keeps: a file whose every test it
+    # leaves out (the memory test's) would be a shard that runs nothing.
+    arguments = ran_with(monkeypatch, ["nightly"])
+    files = run_tests.files_named(arguments)
+    assert {name for name, _ in runs(arguments)} == set(files)
+    plan = run_tests.repo_plan(files, run_tests.shard_count(NIGHTLY))
+    assert set(plan.shard.values()) == set(range(1, plan.count + 1)), plan.shard
+
+
 def test_the_nightly_guard_says_to_raise_nightly_yml_s_count() -> None:
     plan = run_tests.plan_of([group(f"{at}.py", 2400.0) for at in range(8)], 1)
     message = run_tests.slow_plan_message(plan, run_tests.MOST_NIGHTLY_JOB_MINUTES, NIGHTLY)
@@ -337,16 +348,28 @@ def test_the_scaling_tests_are_split_across_the_shards_so_no_job_carries_them_al
 KINDS = ("plain", *test_registry.LEFT_OUT_OF_STANDARD_MARKS)
 
 
+# A module's `pytestmark`, marking every test of the file, read apart from tools/run_tests.py.
+MODULE_MARKS = re.compile(r"^pytestmark = (.*)$", re.MULTILINE)
+
+
+def kinds_in(name: str) -> set[str]:
+    """The kinds of test file `name` holds: those its module marks every test with, or any."""
+    marked = {mark for line in MODULE_MARKS.findall((ROOT / name).read_text(encoding="utf-8"))
+              for mark in re.findall(r"pytest\.mark\.(\w+)", line)}
+    return marked & set(KINDS) or set(KINDS)
+
+
 def runs(arguments: list[str]) -> set[tuple[str, str]]:
     """Each (test file, kind of test) pytest `arguments` run: their files, or every one, and
-    the kinds their `-m` expression keeps; none without `--full`, which runs the slow tests."""
+    the kinds of each that their `-m` expression keeps; none without `--full`, which runs the
+    slow tests."""
     if "--full" not in arguments:
         return set()
     terms = []
     if "-m" in arguments:
         terms = arguments[arguments.index("-m") + 1].split(" and ")
-    kept = {kind for kind in KINDS if all(keeps(term, kind) for term in terms)}
-    return {(name, kind) for name in files_of(arguments) for kind in kept}
+    return {(name, kind) for name in files_of(arguments) for kind in kinds_in(name)
+            if all(keeps(term, kind) for term in terms)}
 
 
 def keeps(term: str, kind: str) -> bool:
@@ -387,8 +410,12 @@ def test_the_nightly_runs_what_standard_leaves_out_but_the_memory_test(
     assert given[-3:] == ["--shard", "1/2", "--durations=0"]
     nightly = runs(given[:-3])
     standard = set(run_tests.files_at("standard"))
+    memory_only = {name for name in run_tests.test_files() if kinds_in(name) == {"memory"}}
+    assert memory_only
     files = {name for name, _ in nightly}
-    assert files == set(run_tests.test_files()) - standard
+    assert files == set(run_tests.test_files()) - standard - memory_only
+    # A file whose every test the run leaves out is not named, so no shard is dealt it.
+    assert not memory_only & set(run_tests.files_named(given))
     assert not {kind for _, kind in nightly} & {"memory"}
     # Every full-size walk is read there.
     read = set().union(*run_tests.walks_read(sorted(files)).values())
@@ -401,7 +428,7 @@ def test_every_test_runs_on_the_push_or_the_nightly_and_together_they_are_full_s
     push = (runs(ran_with(monkeypatch, ["standard"]))
             | runs(ran_with(monkeypatch, ["standard", "--scaling"])))
     nightly = runs(ran_with(monkeypatch, ["nightly"])) | runs(memory_job_arguments())
-    assert full == {(name, kind) for name in run_tests.test_files() for kind in KINDS}
+    assert full == {(name, kind) for name in run_tests.test_files() for kind in kinds_in(name)}
     assert push | nightly == full
 
 

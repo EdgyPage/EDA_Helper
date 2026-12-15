@@ -120,9 +120,12 @@ def pytest_report_header(config: pytest.Config) -> str | None:
     return f"{MEMORY_FILE} is left out: it runs where peak memory can be read (CI's Linux)"
 
 
+@pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Leave out every slow test without `--full`, every plain one with `--slow-only`, and the
-    memory test where peak memory can't be read, reporting them as deselected."""
+    memory test where peak memory can't be read, reporting them as deselected; then, with
+    `--shard`, every test of the other shards. It runs last, after `-m` has deselected, so the
+    shards are dealt only the tests the run keeps."""
     full = config.getoption("--full")
     slow_only = config.getoption("--slow-only")
     kept = []

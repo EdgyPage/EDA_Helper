@@ -27,8 +27,10 @@ marked `scaling`), on the one configuration that runs them. The nightly
 (`.github/workflows/nightly.yml`, which the export ships to main, the branch a schedule runs
 from) runs `nightly`, the test files `standard` leaves out (every full-size walk's readers among
 them) but the memory test, on the same four configurations, and the memory test in a job of its
-own. Together they run every test `full` runs. Each entry passes the arguments after it, as
-`--shard I/K` and `--durations=0`, on to pytest.
+own. Together they run every test `full` runs. A level names only the files with a test it
+keeps: one whose module's `pytestmark` marks every test of it with a mark the level leaves
+out (the memory test's) is none of its, so no shard is dealt it. Each entry passes the
+arguments after it, as `--shard I/K` and `--durations=0`, on to pytest.
 
 CI's shards: each test file goes whole to one of `.github/workflows/dev.yml`'s jobs (or the
 nightly walks job's, `nightly.yml`), balanced by CI's own times, and the files that read the
@@ -188,6 +190,27 @@ def per_model_tests() -> frozenset[str]:
                     _is_per_model(decorator) for decorator in node.decorator_list):
                 marked.add(f"{name}::{node.name}")
     return frozenset(marked)
+
+
+def _marks_named(value: ast.expr) -> set[str]:
+    """The marks `value`, `pytest.mark.name` or a list or tuple of them, names."""
+    if isinstance(value, (ast.List, ast.Tuple)):
+        return set().union(*map(_marks_named, value.elts))
+    if (isinstance(value, ast.Attribute) and isinstance(value.value, ast.Attribute)
+            and value.value.attr == "mark"):
+        return {value.attr}
+    return set()
+
+
+def module_marks(name: str) -> frozenset[str]:
+    """The marks test file `name`'s module `pytestmark` gives every test of it."""
+    marks: set[str] = set()
+    for node in _parsed(ROOT / name).body:
+        if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == "pytestmark"
+                for target in node.targets):
+            marks |= _marks_named(node.value)
+    return frozenset(marks)
 
 
 def test_of(case: str) -> str:
@@ -856,16 +879,24 @@ def pytest_arguments(level: str, changed: Iterable[str] = ()) -> list[str]:
         return ["--full"]
     if level == "near":
         return files_at(level, changed)
-    marks = " and ".join(f"not {mark}" for mark in test_registry.LEFT_OUT_OF_STANDARD_MARKS)
-    return ["--full", "-m", marks, *files_at(level)]
+    return _leaving_out(files_at(level), test_registry.LEFT_OUT_OF_STANDARD_MARKS)
+
+
+def _leaving_out(files: Iterable[str], marks: Iterable[str]) -> list[str]:
+    """The pytest arguments that run `files` with every test but those `marks` mark, naming
+    only the files with a test left to run: a file whose module marks every test of it with
+    one of `marks` runs none here, so no shard is dealt it."""
+    left_out = frozenset(marks)
+    expression = " and ".join(f"not {mark}" for mark in sorted(left_out))
+    return ["--full", "-m", expression,
+            *(name for name in files if not module_marks(name) & left_out)]
 
 
 def _keeping_scaling(files: Iterable[str]) -> list[str]:
     """The pytest arguments that run `files` with every test but those `standard` leaves out
     by a mark other than `scaling`."""
-    marks = " and ".join(f"not {mark}" for mark in test_registry.LEFT_OUT_OF_STANDARD_MARKS
-                         if mark != "scaling")
-    return ["--full", "-m", marks, *files]
+    return _leaving_out(files, (mark for mark in test_registry.LEFT_OUT_OF_STANDARD_MARKS
+                                if mark != "scaling"))
 
 
 def push_arguments(scaling: bool) -> list[str]:

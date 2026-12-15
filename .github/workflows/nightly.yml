@@ -4,7 +4,7 @@
 # their tests but the memory test, on the same four configurations as a push: each Python the
 # Toolbox supports (tools/toolbox_registry.py's PYTHONS), at the libraries' floor
 # (requirements.txt) and newest (requirements-newest.txt). Each configuration splits them
-# across 8 shards, each a job of its own: `--shard I/8` keeps the files
+# across 7 shards, one for each Workflow, each a job of its own: `--shard I/7` keeps the files
 # `tools/run_tests.py plan nightly` gives shard I, each full walk's readers one group on a shard
 # of its own (prepare's walk, which each is built on, built on each), so the nightly grows by a
 # shard per Workflow, not by one job's length.
@@ -51,7 +51,7 @@ jobs:
       matrix:
         python: ["3.12", "3.13"]
         libraries: ["requirements.txt", "requirements-newest.txt"]
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     name: EDA Helper full-size walks (Python ${{ matrix.python }}, ${{ matrix.libraries }}, shard ${{ matrix.shard }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,7 +62,7 @@ jobs:
           python-version: "${{ matrix.python }}"
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pip install -r ${{ matrix.libraries }}
-      - run: python tools/run_tests.py nightly --shard ${{ matrix.shard }}/8 --durations=0
+      - run: python tools/run_tests.py nightly --shard ${{ matrix.shard }}/7 --durations=0
   memory:
     needs: dev-changed
     if: github.event_name == 'workflow_dispatch' || needs.dev-changed.outputs.changed == '1'
