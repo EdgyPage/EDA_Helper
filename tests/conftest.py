@@ -52,7 +52,7 @@ MOST_WORKERS = 12
 # The test files too heavy to run on every ticket: the million-row runs and whole Studies end
 # to end. With the tests using SLOW_FIXTURES and those marked `slow` (timed scaling bounds, fits
 # at a million rows), plain `pytest` leaves them out, and `pytest --full` runs everything, as
-# CI's push and nightly runs do together.
+# CI's push and nightly runs, plus `tools/run_tests.py scaling`, together do.
 SLOW_FILES = ("test_memory_budget.py",
               *(f"test_end_to_end_{workflow}.py" for workflow in workflows.WORKFLOWS))
 # The Workflow memory test runs only where a process's peak memory can be read: Linux, as on
@@ -102,9 +102,8 @@ def pytest_configure(config: pytest.Config) -> None:
     """Register the `slow`, `scaling`, `memory` and `per_model` marks."""
     config.addinivalue_line("markers", "slow: left out of a plain run; `pytest --full` runs it")
     config.addinivalue_line(
-        "markers", "scaling: times or traces a job's growth as its size doubles; CI runs "
-        "these on one of its four configurations, split across its shards "
-        "(.github/workflows/dev.yml)")
+        "markers", "scaling: times or traces a job's growth as its size doubles; no CI job "
+        "runs these, `tools/run_tests.py scaling` runs them on request")
     config.addinivalue_line(
         "markers", "memory: the Workflow memory test; CI runs it once a night and on request, "
         "never on a push (.github/workflows/nightly.yml)")

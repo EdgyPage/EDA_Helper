@@ -153,13 +153,10 @@ def test_ci_runs_each_python_the_work_computer_may_run_at_the_floor_and_the_newe
 
 
 # The tests every push job runs: `tools/run_tests.py standard`, every test but the full-size
-# walks (the memory test among them), on all four configurations; on Python 3.13 at the floor,
-# which alone runs the scaling tests, split across its shards, with the scaling tests
-# (`--scaling`).
-# The full-size walks run nightly, on the same four, and the memory test once a night alone.
+# walks, the memory test and the scaling tests, on all four configurations.
+# The full-size walks run nightly, on the same four, and the memory test once a night alone;
+# the scaling tests on no CI job.
 PUSH_START = "python tools/run_tests.py standard --shard ${{ matrix.shard }}/"
-PUSH_SCALING = ("${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && "
-                "'--scaling -rP' || '' }}")
 NIGHTLY_START = "python tools/run_tests.py nightly"
 
 
@@ -201,12 +198,13 @@ def test_ci_installs_dev_then_the_matrix_s_libraries_over_it_then_runs_the_tests
     assert "--durations=0" in step
 
 
-def test_a_push_runs_the_standard_level_and_one_configuration_the_scaling_tests() -> None:
-    """No push job runs a full-size walk or the memory test: `standard` leaves both out, and the
-    scaling tests stay on the push, on one configuration."""
+def test_a_push_runs_the_standard_level_and_no_scaling_test() -> None:
+    """No push job runs a full-size walk, the memory test or a scaling test: `standard` leaves
+    them out, and no configuration adds the scaling tests back."""
     assert not pytest_steps(workflow_text())
     (step,) = run_by(workflow_text())
-    assert step.endswith(f" {PUSH_SCALING}"), step
+    assert step.endswith(" --durations=0"), step
+    assert "scaling" not in step and "matrix.python" not in step, step
     assert "--full" not in step and "-m " not in step, step
 
 

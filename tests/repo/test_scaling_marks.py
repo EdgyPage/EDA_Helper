@@ -1,9 +1,9 @@
 """Every scaling test carries the `scaling` mark (tests/conftest.py).
 
-CI runs the tests marked `scaling` on one job and leaves them out of the other three
-(`.github/workflows/dev.yml`), so a test that times or traces a job's growth as its size
-doubles, by `scaling.check_time_scales` or `scaling.check_peak_flat`, is marked
-`@pytest.mark.scaling`, or its module's `pytestmark` holds the mark. This test reads each test
+No CI job runs the tests marked `scaling`: `tools/run_tests.py scaling` runs them on request.
+So a test that times or traces a job's growth as its size doubles, by
+`scaling.check_time_scales` or `scaling.check_peak_flat`, is marked `@pytest.mark.scaling`, or
+its module's `pytestmark` holds the mark. This test reads each test
 file under `tests/toolbox` and finds each test that reaches one of the two checks, straight
 or through a function of its own file, without the mark. `test_scaling.py` tests the two
 checks themselves on small jobs, so it is left out. A planted file shows both ways in.

@@ -1,7 +1,8 @@
 # Runs, once a night and on request, never on a push, the tests a push leaves out (dev.yml).
 # The walks job runs `tools/run_tests.py nightly`: every test file `standard` leaves out, the
 # readers of each full-size walk, the end-to-end runs and the README's walk among them, with all
-# their tests but the memory test, on the same four configurations as a push: each Python the
+# their tests but the memory test and the scaling tests (tools/run_tests.py's `scaling` runs
+# those, on request), on the same four configurations as a push: each Python the
 # Toolbox supports (tools/toolbox_registry.py's PYTHONS), at the libraries' floor
 # (requirements.txt) and newest (requirements-newest.txt). Each configuration splits them
 # across 7 shards, one for each Workflow, each a job of its own: `--shard I/7` keeps the files
@@ -12,7 +13,8 @@
 # tests/toolbox/test_memory_budget.py) whole, on Python 3.12 at the floor of each library the
 # Toolbox may import (requirements-dev.txt, which pins requirements.txt's floors), where a
 # process's peak memory can be read (Linux). Both build every walk they read afresh, with no
-# cache. A push's tests and these together run every test (tests/repo/test_run_tests.py).
+# cache. A push's tests, these and the scaling tests together run every test
+# (tests/repo/test_run_tests.py).
 # GitHub runs a schedule only from the repo's default branch, main, so the export
 # (tools/export_main.py) ships this file to main byte for byte; dev's copy is the one source.
 # Each job checks out dev. A scheduled night runs only when dev's last commit is newer than a

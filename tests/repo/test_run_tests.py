@@ -30,6 +30,8 @@ from run_tests import Group, Measured
 ROOT = run_tests.ROOT
 WORKFLOW = ROOT / ".github" / "workflows" / "dev.yml"
 NIGHTLY = ROOT / ".github" / "workflows" / "nightly.yml"
+# The scaling bounds' own file, every test of it marked `scaling` by its module's `pytestmark`.
+SCALING_FILE = "tests/toolbox/test_scaling.py"
 TOOLBOX = ROOT / toolbox_registry.FOLDER
 sys.path.insert(0, str(ROOT / ".claude" / "hooks"))
 
@@ -240,13 +242,20 @@ def test_the_guard_fails_a_plan_whose_slowest_job_passes_15_minutes_saying_to_ra
     assert "15" in message and "raise" in message and ".github/workflows/dev.yml" in message
 
 
-def ran_with(monkeypatch: pytest.MonkeyPatch, arguments: list[str]) -> list[str]:
-    """The arguments `run_tests.main(arguments)` hands pytest, which runs nothing here."""
+def ran_each(monkeypatch: pytest.MonkeyPatch, arguments: list[str]) -> list[list[str]]:
+    """The arguments of each pytest run `run_tests.main(arguments)` starts, none run here."""
     handed: list[list[str]] = []
     monkeypatch.chdir(ROOT)
     monkeypatch.setattr(pytest, "main", lambda given: handed.append(list(given)) or 0)
     assert run_tests.main(arguments) == 0
-    (given,) = handed
+    assert handed
+    return handed
+
+
+def ran_with(monkeypatch: pytest.MonkeyPatch, arguments: list[str]) -> list[str]:
+    """The arguments `run_tests.main(arguments)` hands its one pytest run, which runs nothing
+    here."""
+    (given,) = ran_each(monkeypatch, arguments)
     return given
 
 
@@ -257,9 +266,8 @@ def files_of(arguments: list[str]) -> list[str]:
 
 
 def push_files(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The test files a push's jobs run, on the configuration that runs the scaling tests too:
-    the push's plan."""
-    return files_of(ran_with(monkeypatch, ["standard", "--scaling"]))
+    """The test files a push's jobs run: the push's plan."""
+    return files_of(ran_with(monkeypatch, ["standard"]))
 
 
 def test_the_repo_s_push_shards_at_dev_yml_s_count_each_fit_in_15_minutes(
@@ -328,17 +336,12 @@ def test_the_push_s_plan_holds_no_full_size_walk(monkeypatch: pytest.MonkeyPatch
     assert "more than 15" not in printed
 
 
-# A scaling test's mark, on a test's decorator or as its module's `pytestmark`, never in prose.
-SCALING_MARK = re.compile(r"^(?:\s*@|pytestmark = .*)pytest\.mark\.scaling\b", re.MULTILINE)
-
-
-def test_the_scaling_tests_are_split_across_the_shards_so_no_job_carries_them_all(
-        monkeypatch: pytest.MonkeyPatch) -> None:
-    files = push_files(monkeypatch)
-    plan = run_tests.repo_plan(files, run_tests.shard_count())
-    scaling = [name for name in files
-               if SCALING_MARK.search((ROOT / name).read_text(encoding="utf-8"))]
-    assert len({plan.shard[name] for name in scaling}) > 1
+def test_the_push_s_plan_carries_no_scaling_test(monkeypatch: pytest.MonkeyPatch,
+                                                 capsys: pytest.CaptureFixture[str]) -> None:
+    assert SCALING_FILE not in push_files(monkeypatch)
+    assert "scaling" not in WORKFLOW.read_text(encoding="utf-8").split("\njobs:")[1]
+    assert run_tests.main(["plan"]) == 0
+    assert SCALING_FILE not in capsys.readouterr().out
 
 
 # --- where each test runs: the push and the nightly -----------------------------------------
@@ -365,11 +368,16 @@ def runs(arguments: list[str]) -> set[tuple[str, str]]:
     slow tests."""
     if "--full" not in arguments:
         return set()
-    terms = []
-    if "-m" in arguments:
-        terms = arguments[arguments.index("-m") + 1].split(" and ")
+    expression = arguments[arguments.index("-m") + 1] if "-m" in arguments else ""
     return {(name, kind) for name in files_of(arguments) for kind in kinds_in(name)
-            if all(keeps(term, kind) for term in terms)}
+            if not expression or keeps_expression(expression, kind)}
+
+
+def keeps_expression(expression: str, kind: str) -> bool:
+    """Whether an `-m` expression, clauses of terms joined by `and` joined by `or`, keeps a
+    test of `kind`."""
+    return any(all(keeps(term, kind) for term in clause.split(" and "))
+               for clause in expression.split(" or "))
 
 
 def keeps(term: str, kind: str) -> bool:
@@ -395,13 +403,31 @@ def test_a_push_passes_its_shard_and_pytest_options_on_to_pytest(
     assert given[len(standard):] == ["--shard", "2/4", "--durations=0", "-rP"]
 
 
-def test_the_push_s_scaling_configuration_runs_standard_and_the_scaling_tests(
+def scaling_runs(monkeypatch: pytest.MonkeyPatch, options: list[str]) -> set[tuple[str, str]]:
+    """Each (test file, kind of test) `run_tests.py scaling` runs, given pytest `options`, each
+    of its pytest runs checked to pass them on."""
+    each = ran_each(monkeypatch, ["scaling", *options])
+    assert all(given[len(given) - len(options):] == options for given in each), each
+    return set().union(*(runs(given[:len(given) - len(options)]) for given in each))
+
+
+def test_the_scaling_level_runs_every_scaling_test_and_nothing_else(
         monkeypatch: pytest.MonkeyPatch) -> None:
-    plain = runs(ran_with(monkeypatch, ["standard"]))
-    scaling = runs(ran_with(monkeypatch, ["standard", "--scaling", "--shard", "1/4"]))
-    assert plain < scaling
-    assert {kind for _, kind in scaling} == {"plain", "scaling"}
-    assert ("tests/toolbox/test_scaling.py", "scaling") in scaling
+    scaling = scaling_runs(monkeypatch, ["-n", "0", "-rP"])
+    full = runs(run_tests.pytest_arguments("full"))
+    # Every test marked `scaling`, and test_scaling.py whole, the scaling bounds' own file.
+    assert {(name, kind) for name, kind in full if kind == "scaling"} <= scaling
+    assert {(name, kind) for name, kind in full if name == SCALING_FILE} <= scaling
+    assert {(name, kind) for name, kind in scaling
+            if kind != "scaling" and name != SCALING_FILE} == set()
+
+
+def test_the_push_runs_no_scaling_test_and_keeps_no_scaling_option(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    push = runs(ran_with(monkeypatch, ["standard", "--shard", "1/4"]))
+    assert {kind for _, kind in push} == {"plain"}
+    assert SCALING_FILE not in {name for name, _ in push}
+    assert "--scaling" not in run_tests.main.__doc__
 
 
 def test_the_nightly_runs_what_standard_leaves_out_but_the_memory_test(
@@ -413,23 +439,31 @@ def test_the_nightly_runs_what_standard_leaves_out_but_the_memory_test(
     memory_only = {name for name in run_tests.test_files() if kinds_in(name) == {"memory"}}
     assert memory_only
     files = {name for name, _ in nightly}
-    assert files == set(run_tests.test_files()) - standard - memory_only
+    assert files == (set(run_tests.test_files()) - standard - memory_only
+                     - {SCALING_FILE})
     # A file whose every test the run leaves out is not named, so no shard is dealt it.
-    assert not memory_only & set(run_tests.files_named(given))
-    assert not {kind for _, kind in nightly} & {"memory"}
+    assert not (memory_only | {SCALING_FILE}) & set(run_tests.files_named(given))
+    assert not {kind for _, kind in nightly} & {"memory", "scaling"}
     # Every full-size walk is read there.
     read = set().union(*run_tests.walks_read(sorted(files)).values())
     assert set(test_registry.WALKS) - test_registry.walks_in("standard") <= read
 
 
-def test_every_test_runs_on_the_push_or_the_nightly_and_together_they_are_full_s(
+def test_ci_runs_no_scaling_test_and_ci_with_the_scaling_level_is_full_s(
         monkeypatch: pytest.MonkeyPatch) -> None:
     full = runs(run_tests.pytest_arguments("full"))
-    push = (runs(ran_with(monkeypatch, ["standard"]))
-            | runs(ran_with(monkeypatch, ["standard", "--scaling"])))
+    push = runs(ran_with(monkeypatch, ["standard"]))
     nightly = runs(ran_with(monkeypatch, ["nightly"])) | runs(memory_job_arguments())
+    ci = push | nightly
+    assert not {(name, kind) for name, kind in ci
+                if kind == "scaling" or name == SCALING_FILE}
     assert full == {(name, kind) for name in run_tests.test_files() for kind in kinds_in(name)}
-    assert push | nightly == full
+    assert ci | scaling_runs(monkeypatch, []) == full
+
+
+def test_agents_md_and_performance_md_name_the_scaling_level() -> None:
+    for name in ("AGENTS.md", "tests/toolbox/performance.md"):
+        assert "tools/run_tests.py scaling" in (ROOT / name).read_text(encoding="utf-8"), name
 
 
 def test_ci_runs_each_shard_as_a_job_of_its_own_listing_every_test_s_time() -> None:
