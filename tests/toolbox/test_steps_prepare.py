@@ -59,6 +59,7 @@ from eda_helper.run import Run
 from eda_helper.text import number_text
 from eda_helper.workflows import Step, Workflow
 
+import scaling
 import test_registry
 from test_run_summary import recorded_lines, stated_work_not_counted
 from test_steps_effects import finished as effects_finished  # noqa: F401 (a fixture)
@@ -887,8 +888,7 @@ def test_memory_stays_flat_as_the_rows_grow(tmp_path: Path,
             go_to_the_end(run)
         record = json.loads((run._folder / "run-record.json").read_text(encoding="utf-8"))
         measured = {entry["step"]: entry["memory_peak_mib"] for entry in record["step_times"]}
-        kept = peaks.setdefault(rows, measured)
-        peaks[rows] = {step: min(peak, kept[step]) for step, peak in measured.items()}
+        scaling.keep_smaller_peaks(peaks, rows, measured)
     rows_more = 32_000 - 8_000
     # Measured as the runner measures a step: the most memory Python allocated (tracemalloc).
     scipy_grows = scipy_fit_peak_mib(32_000) - scipy_fit_peak_mib(8_000)
@@ -902,7 +902,8 @@ def test_memory_stays_flat_as_the_rows_grow(tmp_path: Path,
         elif step in COLUMN_READERS:
             # A step that reads whole typed columns grows with them, by a few copies of
             # the few columns it reads: under 256 bytes for each row more.
-            assert (large - small) * 2**20 / rows_more < 256, (step, small, large)
+            grew = scaling.bytes_a_row_more(small, large, rows_more)
+            assert grew < scaling.COLUMN_COPIES_BYTES, (step, small, large)
         else:
             # A step that reads chunk by chunk holds a chunk or two, whatever the rows.
             assert large <= 1.5 * small + 1.0, (step, small, large)

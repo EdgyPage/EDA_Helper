@@ -950,12 +950,12 @@ def test_each_step_s_memory_grows_only_by_a_few_copies_of_its_columns_as_the_row
     peaks: dict[int, dict[str, float]] = {}
     for number, rows in enumerate((10_000, 40_000, 40_000)):
         measured = describe_peaks_of(tmp_path / str(number), rows)
-        kept = peaks.setdefault(rows, measured)
-        peaks[rows] = {step: min(peak, kept[step]) for step, peak in measured.items()}
+        scaling.keep_smaller_peaks(peaks, rows, measured)
     assert {*GROWN_STEPS, GROWS_PAST_THE_BOUND} <= set(peaks[10_000])
     rows_more = 40_000 - 10_000
     for step in GROWN_STEPS:
         small, large = peaks[10_000][step], peaks[40_000][step]
         # A step that reads whole typed columns grows with them, by a few copies of the
         # columns it reads, as prepare's column readers do: under 256 bytes for each row more.
-        assert (large - small) * 2**20 / rows_more < 256, (step, small, large)
+        grew = scaling.bytes_a_row_more(small, large, rows_more)
+        assert grew < scaling.COLUMN_COPIES_BYTES, (step, small, large)

@@ -945,8 +945,7 @@ def test_memory_stays_flat_as_the_rows_grow(tmp_path: Path) -> None:
         for entry in record["step_times"]:
             measured[entry["step"]] = max(entry["memory_peak_mib"],
                                           measured.get(entry["step"], 0.0))
-        kept = peaks.setdefault(orders_a_day, measured)
-        peaks[orders_a_day] = {step: min(peak, kept[step]) for step, peak in measured.items()}
+        scaling.keep_smaller_peaks(peaks, orders_a_day, measured)
     print({step: (small, peaks[80][step]) for step, small in peaks[20].items()})
     assert set(HOLDS_THE_UNIT_TABLE) < set(peaks[20])
     for step, small in peaks[20].items():

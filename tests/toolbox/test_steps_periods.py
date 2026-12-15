@@ -47,6 +47,7 @@ from eda_helper.records import StepInputs
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
 
+import scaling
 from test_run_summary import stated_work_not_counted
 
 STUB_REPORT = "<!DOCTYPE html><title>periods' stub Report</title>"
@@ -605,13 +606,13 @@ def test_each_step_s_memory_stays_flat_but_for_its_columns_as_the_rows_double(
             go_to_the_end(run)
         record = json.loads((run._folder / "run-record.json").read_text(encoding="utf-8"))
         measured = {entry["step"]: entry["memory_peak_mib"] for entry in record["step_times"]}
-        kept = peaks.setdefault(rows_per_day, measured)
-        peaks[rows_per_day] = {step: min(peak, kept[step]) for step, peak in measured.items()}
+        scaling.keep_smaller_peaks(peaks, rows_per_day, measured)
     rows_more = 7 * WEEKS * (48 - 24)
     for step in COLUMN_READERS:
         small, large = peaks[24][step], peaks[48][step]
         # A few copies of a date and two Predictors: under 256 bytes for each row more.
-        assert (large - small) * 2**20 / rows_more < 256, (step, small, large)
+        grew = scaling.bytes_a_row_more(small, large, rows_more)
+        assert grew < scaling.COLUMN_COPIES_BYTES, (step, small, large)
 
 
 # --- Wording ----------------------------------------------------------------------------------

@@ -9,6 +9,11 @@ and "Memory at size"):
   Use `pytest --full -m scaling -n 0 -rP` to see the observed ratios with the test names.
 - `check_peak_flat`: a step's memory peak stays nearly flat as the count it loops over doubles.
 
+A Workflow's test of its steps' memory as the rows grow reads each step's peak from its Run's
+record, at a smaller size and twice at a larger: `keep_smaller_peaks` keeps each step's smaller
+peak of the two, and `bytes_a_row_more` is what it grew for each row more, which a step that
+reads whole typed columns holds under `COLUMN_COPIES_BYTES`.
+
 Each takes `job_at`, which is given a size and returns the job to measure at that size, so the
 data a job needs is made before it is timed, and each size's is let go before the next.
 
@@ -39,6 +44,9 @@ TIMINGS = 3
 # and again until its runs add up to it, and its time per run kept, since one run of a few
 # milliseconds is mostly the clock's and a busy machine's noise.
 SHORTEST_TIMING = 0.05
+# The most bytes a step that reads whole typed columns may grow for each row more: a few copies
+# of the few columns it reads, 32 numbers.
+COLUMN_COPIES_BYTES = 256
 
 
 def allowed_growth() -> float:
@@ -82,6 +90,23 @@ def check_peak_flat(job_at: Callable[[int], Callable[[], object]],
         f"The memory peak at {larger} was {larger_peak / 2**20:.1f} MiB, more than "
         f"{FLAT_PEAK_GROWTH} times the {smaller_peak / 2**20:.1f} MiB at {smaller}: the job "
         "holds what grows with the count at once.")
+
+
+def keep_smaller_peaks[Step](peaks: dict[int, dict[Step, float]], size: int,
+                             measured: dict[Step, float]) -> None:
+    """Put `measured`, each step's memory peak in a run at `size`, into `peaks` at `size`, each
+    step keeping the smaller of it and the peak of a run at `size` before. A test runs its
+    larger size twice: a table Python keeps for the whole process (its interned strings' among
+    them) grows now and then, by megabytes at once, in whichever step is running; memory that
+    grows with the rows is in both runs."""
+    kept = peaks.setdefault(size, measured)
+    peaks[size] = {step: min(peak, kept[step]) for step, peak in measured.items()}
+
+
+def bytes_a_row_more(small_mib: float, large_mib: float, rows_more: int) -> float:
+    """How many bytes a peak grew for each row more, from `small_mib` to `large_mib` MiB as the
+    rows grew by `rows_more`."""
+    return (large_mib - small_mib) * 2**20 / rows_more
 
 
 def _fastest_seconds_of(job: Callable[[], object]) -> float:

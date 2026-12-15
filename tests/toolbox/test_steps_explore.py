@@ -1895,10 +1895,9 @@ def test_each_step_s_memory_grows_by_a_few_column_copies_as_the_rows_double(
         for rows, folder in ((smaller, str(smaller)), (larger, str(larger)),
                              (larger, "again")):
             measured = explored_peaks(tmp_path / folder)
-            kept = peaks.setdefault(rows, measured)
-            peaks[rows] = {piece: min(peak, kept[piece]) for piece, peak in measured.items()}
+            scaling.keep_smaller_peaks(peaks, rows, measured)
     rows_more = larger - smaller
-    grown = {piece: (peaks[larger][piece] - small) * 2**20 / rows_more
+    grown = {piece: scaling.bytes_a_row_more(small, peaks[larger][piece], rows_more)
              for piece, small in peaks[smaller].items()}
     for (step, piece), bytes_a_row in sorted(grown.items()):
         print(f"{step} ({piece}): {peaks[smaller][(step, piece)]:.1f} MiB at {smaller:,} rows, "
@@ -1906,9 +1905,11 @@ def test_each_step_s_memory_grows_by_a_few_column_copies_as_the_rows_double(
               "a row more")
     assert {step for step, _ in grown} >= {*HELD_TO_COLUMN_COPIES, *GROWS_PAST_COLUMN_COPIES}
     held = [piece for piece in grown if piece[0] in HELD_TO_COLUMN_COPIES]
-    # Under 256 bytes (32 numbers) for each row more, test_steps_prepare.py's bound for a step
-    # that reads whole typed columns.
-    assert {piece: grown[piece] for piece in held if grown[piece] >= 256} == {}
+    # A step that reads whole typed columns grows with them, by a few copies of the few
+    # columns it reads: under 256 bytes for each row more.
+    over = {piece: grown[piece] for piece in held
+            if grown[piece] >= scaling.COLUMN_COPIES_BYTES}
+    assert over == {}
 
 
 # --- Confirmation's scoring as its candidates double ------------------------------------------
