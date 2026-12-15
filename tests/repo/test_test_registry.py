@@ -8,8 +8,10 @@ parametrized contract tests read. Each is checked here against what it names in 
 from __future__ import annotations
 
 import ast
+import os
 import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -390,6 +392,27 @@ def test_a_walk_s_build_is_named_by_the_fingerprint_of_its_import_closure(
     assert (into / "made.txt").read_text(encoding="utf-8") == "made"
     fingerprint = walked_runs.fingerprint_of(tuple(test_registry.sources_of(name)))
     assert (cache / f"{name}-{fingerprint}" / walked_runs.DONE_FILE).is_file()
+
+
+def test_reading_a_kept_build_touches_its_done_file(
+        tmp_path_factory: pytest.TempPathFactory, tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # The prune (`_remove_old`, and dev.yml's walk cache step) keeps a build by its `done`
+    # file's time, so a read, not only a build, must move it on.
+    cache = tmp_path / "cache"
+    monkeypatch.setenv(walked_runs.CACHE_VARIABLE, str(cache))
+    name = sorted(test_registry.WALKS)[0]
+    fingerprint = walked_runs.fingerprint_of(tuple(test_registry.sources_of(name)))
+    done = cache / f"{name}-{fingerprint}" / walked_runs.DONE_FILE
+    (done.parent / walked_runs.TREE).mkdir(parents=True)
+    done.touch()
+    unused = time.time() - (walked_runs.UNUSED_DAYS + 1) * 86_400
+    os.utime(done, (unused, unused))
+    built = []
+
+    walked_runs.copied_build(tmp_path_factory, name, built.append, tmp_path / "into")
+    assert built == []
+    assert done.stat().st_mtime > time.time() - 60
 
 
 # --- The non-Python Toolbox files ----------------------------------------------------------
