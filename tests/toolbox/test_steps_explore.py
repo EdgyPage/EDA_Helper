@@ -829,6 +829,35 @@ def test_confirmation_scores_its_candidates_together_in_one_call_per_target(
         assert all(claim.checked_on_confirmation and not claim.primary for claim in here)
 
 
+def assert_confirmation_checks_the_winner_and_each_family_s_best(
+        explored: Explored, target: str, label: str) -> None:
+    """Confirmation checks one view's winner and each other family's best among the top
+    slots, each kept model with interactions beside its plain full fit, and the best plain
+    fit: no more, in the leaderboard's order."""
+    board = leaderboard(explored, target, label)
+    top = board[board["slot"] <= leaderboard_size(explored)]
+    winner = top.iloc[0]
+    others = top[top["family"] != winner["family"]].drop_duplicates("family")
+    # Each kept model with interactions is also checked, beside its plain full fit, and the
+    # best plain fit, so the search's gain over it is measured.
+    augmented = f"({steps_explore.WITH_INTERACTIONS})"
+    kept = [model for model in board["model"] if model.endswith(augmented)]
+    plain = board.loc[board["plain_fit"].astype(bool), "model"].iloc[0]
+    chosen = {winner["model"], *others["model"], *kept,
+              *(model.replace(augmented, "(full)") for model in kept), plain}
+    checked = board.loc[board["checked_on_confirmation"].astype(bool), "model"].tolist()
+    assert checked == [model for model in board["model"] if model in chosen]
+
+
+# The full walk's Targets are the README tutorial's, order_value and late, so its test of
+# what Confirmation checks holds those; a Target of several classes is held here.
+@pytest.mark.parametrize(("target", "label"), [view for view in LEADERBOARD_VIEWS
+                                              if view[0] == "priority"])
+def test_confirmation_checks_each_class_s_winner_and_each_other_family_s_best(
+        explored: Explored, target: str, label: str) -> None:
+    assert_confirmation_checks_the_winner_and_each_family_s_best(explored, target, label)
+
+
 # --- Conformal prediction intervals: calibrated on Validation, checked on Confirmation ------
 
 
@@ -845,6 +874,43 @@ def confirmation_sites(explored: Explored) -> set[str]:
     part = pd.Series(columns[clean_dataset.PART_COLUMN]).astype(str)
     sites = pd.Series(columns["site"]).astype("string").fillna("missing")
     return {f"site = {site}" for site in set(sites[part == "confirmation"])}
+
+
+def calibrated_by_site(explored: Explored, target: str) -> bool:
+    """Assert each model's interval for `target` is calibrated on Validation at the Run
+    file's coverage: one pooled row, and one row per site whose value is its own or, for a
+    level under the Validation rows it needs, the pooled one. True when some level was
+    calibrated alone."""
+    table = artifact(explored, artifact_id_of("table:prediction-intervals", target)).data
+    assert set(table["model"]) >= confirmation_models(explored, target)
+    assert set(table["target_coverage"]) == {conformal.DEFAULT_COVERAGE}
+    # A number Target's interval is a half width, or a calibrated widening of its fitted
+    # quantile ends; a class Target's set keeps each class whose chance reaches a threshold.
+    value = "half_width" if target == "order_value" else "threshold"
+    some_level_alone = False
+    for model, rows in table.groupby("model"):
+        pooled = rows[rows["grouping_column"] == ""]
+        assert len(pooled) == 1, model
+        pooled_value = float(pooled[value].item())
+        assert np.isfinite(pooled_value), model
+        if value == "threshold":
+            assert 0 <= pooled_value <= 1, model
+        levels = rows[rows["grouping_column"] == "site"]
+        assert not levels.empty, "Mondrian: one row per level of each Grouping column"
+        small = levels["validation_rows"] < conformal.MIN_LEVEL_VALIDATION_ROWS
+        assert (levels["uses_pooled"].astype(bool) == small).all(), model
+        assert (levels.loc[small, value] == pooled_value).all(), model
+        some_level_alone |= bool((~small).any())
+    return some_level_alone
+
+
+# The full walk's Targets are the README tutorial's, so its calibration test holds
+# order_value and late; a Target of several classes is held here. The small example's sites
+# are each under the Validation rows a level needs to be calibrated alone, so every level
+# here takes the pooled threshold: that a level is calibrated alone is held by the full walk.
+def test_a_class_target_s_prediction_set_is_calibrated_on_validation_by_site(
+        explored: Explored) -> None:
+    calibrated_by_site(explored, "priority")
 
 
 @pytest.mark.parametrize("target", TARGETS)

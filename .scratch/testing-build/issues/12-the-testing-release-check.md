@@ -105,6 +105,21 @@ Two more go beyond that list, for the maintainer to confirm against "No test is 
   parametrized over its Targets. 06's fix phase says the small walk keeps `priority`; this check
   did not find a small-walk test holding these four promises for `priority` by name
   (`test_segments.py`'s Confirmation test of the same name runs on a planted leaderboard).
+  **Restored on the small walk** (`priority` is among its Targets), each sharing its assertion
+  body with the full test through a helper both call: `test_steps_explore.py`'s
+  `test_confirmation_checks_each_class_s_winner_and_each_other_family_s_best[priority-Low|Medium|High]`
+  (`assert_confirmation_checks_the_winner_and_each_family_s_best`) and
+  `test_a_class_target_s_prediction_set_is_calibrated_on_validation_by_site`
+  (`calibrated_by_site`; the small sites are each under the Validation rows a level needs to
+  be calibrated alone, so the "some level calibrated alone" clause stays with the full walk);
+  `test_report_explore.py`'s `test_a_class_target_s_models_part_opens_with_its_changed_setting`
+  (`assert_the_models_part_opens_with_each_changed_setting`) and
+  `test_each_class_s_leaderboard_marks_a_model_whose_setting_changed`
+  (`assert_each_table_marks_the_changed_model`, now over each class's leaderboard), both on
+  the small Report written again with the shallow tree's depth changed (the small suite has
+  no gradient boosting); and `test_its_sections_come_in_the_article_s_order_one_per_target`
+  (`assert_sections_in_the_article_s_order`), holding the `target-priority` section the full
+  walk's section list lost.
 
 ### 2. The inventory rerun
 

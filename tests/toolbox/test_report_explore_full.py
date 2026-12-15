@@ -14,22 +14,20 @@ import re
 import pytest
 
 import report_checks
-from eda_helper import (page, report, run_file, wording)
+from eda_helper import (report, run_file, wording)
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import (Decision)
 from eda_helper.run_plan import warning_ledger_entries
 from explore_walks import (read_content, TUTORIAL_HYPOTHESES, TUTORIAL_TARGETS, Written,
                            written_example)
-from test_report_explore import (artifact_of, assert_path_graph, assert_rung_rows,
+from test_report_explore import (artifact_of, assert_each_table_marks_the_changed_model,
+                                 assert_path_graph, assert_rung_rows,
+                                 assert_sections_in_the_article_s_order,
+                                 assert_the_models_part_opens_with_each_changed_setting,
+                                 DEPTH_LINE,
                                  assert_stage_tables, part_of, path_part,
                                  section_of, shown, WINNERS_CURSE, written_again)
 from test_steps_explore_search import RUNGS_TABLE, SEARCH_PROFILE, STAGES_TABLE
-
-
-# The Report's sections, in the article's order.
-SECTIONS = ["summary", "run-plan", "unusual-rows-and-drift", "targets",
-            "target-order_5f_value", "target-late", "lineage",
-            "what-it-read", "run-times-and-versions", "test-ledger", "methods"]
 
 
 @pytest.fixture(scope="module")
@@ -43,8 +41,7 @@ def example_full(tmp_path_factory: pytest.TempPathFactory) -> Written:
 
 
 def test_its_sections_come_in_the_article_s_order(example_full: Written) -> None:
-    anchors = re.findall(r'<section id="([^"]+)">', example_full.text)
-    assert [anchor for anchor in anchors if not anchor.startswith("guide-")] == SECTIONS
+    assert_sections_in_the_article_s_order(example_full, TUTORIAL_TARGETS)
 
 
 # --- What explore read, and the Run plan ------------------------------------------------------
@@ -166,16 +163,6 @@ def with_settings(example_full: Written) -> Written:
     return written_again(example_full, planted, "with-settings.html")
 
 
-def line_anchor(models: str, line: str) -> str:
-    """The id of the element holding `line` in the models part's HTML `models`."""
-    start = page.escaped_text(line.split(":", 1)[0]) + ":"
-    assert start in models, "the line is in the models part"
-    at = models.index(start)
-    ids = re.findall(r'id="([^"]+)"', models[:at])
-    assert ids, "the line has an anchor"
-    return ids[-1]
-
-
 def test_a_report_with_settings_changed_passes_every_honesty_check(
         with_settings: Written) -> None:
     assert report_checks.problems_in_report(with_settings.report_file, is_effects=False) == []
@@ -184,26 +171,15 @@ def test_a_report_with_settings_changed_passes_every_honesty_check(
 @pytest.mark.parametrize("target", TUTORIAL_TARGETS)
 def test_the_models_part_opens_with_one_line_per_changed_setting(with_settings: Written,
                                                                  target: str) -> None:
-    models = part_of(with_settings.text, target, "models")
-    read = shown(models)
-    assert read.count(BOOSTING_LINE) == 1
-    assert read.count("set in the Run file.") == 2, "leaves, set to its default, isn't changed"
-    assert re.search(r"depth 4 \(default 3\), set in the Run file\.", read)
-    scores = artifact_id_of("table:model-scores", target)
-    assert models.index("set in the Run file.") < models.index(scores), "the part opens with it"
+    # Gradient boosting's leaves, set to their default, are not a change.
+    assert_the_models_part_opens_with_each_changed_setting(with_settings, target,
+                                                          [BOOSTING_LINE, DEPTH_LINE])
 
 
 @pytest.mark.parametrize("target", TUTORIAL_TARGETS)
 def test_each_table_marks_a_model_whose_setting_changed_linking_to_its_line(
         with_settings: Written, target: str) -> None:
-    models = part_of(with_settings.text, target, "models")
-    anchor = line_anchor(models, BOOSTING_LINE)
-    assert with_settings.text.count(f'id="{anchor}"') == 1, "one anchor on the whole page"
-    scores_at = models.index(artifact_id_of("table:model-scores", target))
-    assert f'href="#{anchor}"' in models[scores_at:], "the scores table marks it"
-    board = artifact_id_of("table:leaderboard", target)
-    board_at = models.index(board)
-    assert f'href="#{anchor}"' in models[board_at:], "the leaderboard marks it"
+    assert_each_table_marks_the_changed_model(with_settings, target, BOOSTING_LINE)
 
 
 def test_the_settings_lines_pass_the_banned_wording_check(with_settings: Written) -> None:

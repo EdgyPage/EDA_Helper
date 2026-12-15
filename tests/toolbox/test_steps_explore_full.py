@@ -16,8 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import conformal
-from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
+from eda_helper import (steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_segments)
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.clean_dataset import open_clean_dataset, write_derived_set
@@ -31,8 +30,8 @@ from explore_walks import (decide_warned, edit_run_file, Explored, explored_exam
                            fewer_resamples, go_to_the_end, new_explore_run, planted_models_of,
                            read_content, stub_report_in_place, TARGETS,
                            TUTORIAL_TARGETS)
-from test_steps_explore import (artifact, confirmation_models, leaderboard, leaderboard_size,
-                                LEADERBOARD_VIEWS, model_cards_in)
+from test_steps_explore import (assert_confirmation_checks_the_winner_and_each_family_s_best,
+                                calibrated_by_site, LEADERBOARD_VIEWS, model_cards_in)
 
 
 @pytest.fixture(scope="module")
@@ -55,19 +54,7 @@ def explored_small(tmp_path_factory: pytest.TempPathFactory) -> Explored:
                                               if view[0] in TUTORIAL_TARGETS])
 def test_confirmation_checks_the_winner_and_each_other_family_s_best_in_the_top_slots(
         explored_full: Explored, target: str, label: str) -> None:
-    board = leaderboard(explored_full, target, label)
-    top = board[board["slot"] <= leaderboard_size(explored_full)]
-    winner = top.iloc[0]
-    others = top[top["family"] != winner["family"]].drop_duplicates("family")
-    # Each kept model with interactions is also checked, beside its plain full fit, and the
-    # best plain fit, so the search's gain over it is measured.
-    augmented = f"({steps_explore.WITH_INTERACTIONS})"
-    kept = [model for model in board["model"] if model.endswith(augmented)]
-    plain = board.loc[board["plain_fit"].astype(bool), "model"].iloc[0]
-    chosen = {winner["model"], *others["model"], *kept,
-              *(model.replace(augmented, "(full)") for model in kept), plain}
-    checked = board.loc[board["checked_on_confirmation"].astype(bool), "model"].tolist()
-    assert checked == [model for model in board["model"] if model in chosen]
+    assert_confirmation_checks_the_winner_and_each_family_s_best(explored_full, target, label)
 
 
 PERIOD_LEVELS = ("Period 1 (2025-01-06 to 2025-03-30)",
@@ -159,27 +146,8 @@ def test_the_models_step_calibrates_each_model_s_interval_on_validation_by_site(
         explored_full: Explored, target: str) -> None:
     # The full example: the smaller one's sites are each under the Validation rows a level
     # needs to be calibrated alone.
-    table = artifact(explored_full, artifact_id_of("table:prediction-intervals", target)).data
-    assert set(table["model"]) >= confirmation_models(explored_full, target)
-    assert set(table["target_coverage"]) == {conformal.DEFAULT_COVERAGE}
-    # A number Target's interval is a half width, or a calibrated widening of its fitted
-    # quantile ends; a class Target's set keeps each class whose chance reaches a threshold.
-    value = "half_width" if target == "order_value" else "threshold"
-    some_level_alone = False
-    for model, rows in table.groupby("model"):
-        pooled = rows[rows["grouping_column"] == ""]
-        assert len(pooled) == 1, model
-        pooled_value = float(pooled[value].item())
-        assert np.isfinite(pooled_value), model
-        if value == "threshold":
-            assert 0 <= pooled_value <= 1, model
-        levels = rows[rows["grouping_column"] == "site"]
-        assert not levels.empty, "Mondrian: one row per level of each Grouping column"
-        small = levels["validation_rows"] < conformal.MIN_LEVEL_VALIDATION_ROWS
-        assert (levels["uses_pooled"].astype(bool) == small).all(), model
-        assert (levels.loc[small, value] == pooled_value).all(), model
-        some_level_alone |= bool((~small).any())
-    assert some_level_alone, "the example's sites each have hundreds of Validation rows"
+    assert calibrated_by_site(explored_full, target), (
+        "the example's sites each have hundreds of Validation rows")
 
 
 # --- Fills: a model's missing values given a value, on the Training part only ----------------

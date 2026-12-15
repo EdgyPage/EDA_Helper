@@ -28,6 +28,7 @@ import math
 import re
 import shutil
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 
 import pandas as pd
@@ -61,6 +62,7 @@ from explore_walks import (
 from test_steps_explore_search import (PATH_TABLE, RUNGS_TABLE, SEARCH_PROFILE,
                                        STAGES_TABLE)
 from test_steps_explore import (
+    LEADERBOARD_VIEWS,
     MISSINGNESS_FOUND,
     SEARCH_GAIN,
     card_id_of,
@@ -348,6 +350,21 @@ def test_the_example_report_draws_one_undirected_graph_of_the_number_columns(
 
     words = " ".join(report_checks.text_outside_methods_of(example.text).split()).lower()
     assert "related once every other number column is adjusted for" in words
+
+
+def assert_sections_in_the_article_s_order(written: Written, targets: Iterable[str]) -> None:
+    """The Report's sections come in the article's order, one for each of `targets` in the
+    Run file's order."""
+    anchors = re.findall(r'<section id="([^"]+)">', written.text)
+    expected = ["summary", "run-plan", "unusual-rows-and-drift", "targets",
+                *(report.target_anchor_of(target) for target in targets), "lineage",
+                "what-it-read", "run-times-and-versions", "test-ledger", "methods"]
+    assert [anchor for anchor in anchors if not anchor.startswith("guide-")] == expected
+
+
+def test_its_sections_come_in_the_article_s_order_one_per_target(example: Written) -> None:
+    # The full walk's Targets are the README tutorial's two; the third, priority, is here.
+    assert_sections_in_the_article_s_order(example, TARGETS)
 
 
 def test_each_target_s_section_has_its_parts_in_order(example: Written) -> None:
@@ -719,6 +736,68 @@ def planted_models_part(example: Written,
     planted.run_file["suite"]["leaderboard"] = size
     written = written_again(example, planted, name)
     return written, shown(part_of(written.text, "order_value", "models"))
+
+
+def line_anchor(models: str, line: str) -> str:
+    """The id of the element holding `line` in the models part's HTML `models`."""
+    start = page.escaped_text(line.split(":", 1)[0]) + ":"
+    assert start in models, "the line is in the models part"
+    at = models.index(start)
+    ids = re.findall(r'id="([^"]+)"', models[:at])
+    assert ids, "the line has an anchor"
+    return ids[-1]
+
+
+def assert_each_table_marks_the_changed_model(written: Written, target: str,
+                                              line: str) -> None:
+    """`target`'s scores table and each of its leaderboards mark the model whose setting
+    `line` says changed, linking to the line's one anchor on the page."""
+    models = part_of(written.text, target, "models")
+    anchor = line_anchor(models, line)
+    assert written.text.count(f'id="{anchor}"') == 1, "one anchor on the whole page"
+    scores_at = models.index(artifact_id_of("table:model-scores", target))
+    assert f'href="#{anchor}"' in models[scores_at:], "the scores table marks it"
+    for label in [label for name, label in LEADERBOARD_VIEWS if name == target]:
+        board_at = models.index(artifact_id_of("table:leaderboard", target, label))
+        assert f'href="#{anchor}"' in models[board_at:], f"the {label} leaderboard marks it"
+
+
+def assert_the_models_part_opens_with_each_changed_setting(written: Written, target: str,
+                                                          lines: list[str]) -> None:
+    """`target`'s models part opens with one line for each changed setting, `lines`, and no
+    other: a setting set to its default is not a change."""
+    models = part_of(written.text, target, "models")
+    read = shown(models)
+    for line in lines:
+        assert read.count(line) == 1, line
+    assert read.count("set in the Run file.") == len(lines)
+    scores = artifact_id_of("table:model-scores", target)
+    assert models.index("set in the Run file.") < models.index(scores), "the part opens with it"
+
+
+DEPTH_LINE = (f"{suite_models.model_row('shallow_tree').title}: depth 4 (default 3), "
+              "set in the Run file.")
+
+
+@pytest.fixture(scope="module")
+def with_depth(example: Written) -> Written:
+    """The small example's Report written again with the shallow tree's depth changed in its
+    Run file: the small suite's one model with a setting."""
+    planted = copy.deepcopy(example.inputs)
+    planted.run_file["suite"]["settings"] = {"shallow_tree": {"depth": 4}}
+    return written_again(example, planted, "with-depth.html")
+
+
+# The full walk's Targets are the README tutorial's two; a Target of several classes, with a
+# leaderboard per class, is held on the small walk by the next two tests.
+def test_a_class_target_s_models_part_opens_with_its_changed_setting(
+        with_depth: Written) -> None:
+    assert_the_models_part_opens_with_each_changed_setting(with_depth, "priority", [DEPTH_LINE])
+
+
+def test_each_class_s_leaderboard_marks_a_model_whose_setting_changed(
+        with_depth: Written) -> None:
+    assert_each_table_marks_the_changed_model(with_depth, "priority", DEPTH_LINE)
 
 
 @pytest.mark.parametrize("target", TARGETS)
