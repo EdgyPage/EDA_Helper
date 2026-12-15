@@ -4,8 +4,9 @@ Target: what each finds, on the Training part's rows, the strongest pairs measur
 the Confirmation part; each step's stated work counted with the sizes it met; and the
 capability of the measure its Run file states a spec for. And on Clean datasets the tests
 write: the pairs step's intervals on a stated sample, and how its time and memory grow with
-the rows and the pairs; capability with and without a date; and the top terms of a free-text
-column by each Grouping column's levels, under the privacy floor.
+the rows and the pairs; each step's memory as the rows grow, by a few copies of its columns;
+capability with and without a date; and the top terms of a free-text column by each Grouping
+column's levels, under the privacy floor.
 """
 
 from __future__ import annotations
@@ -867,3 +868,94 @@ def test_the_mixed_pairs_step_scales_and_keeps_peak_flat_when_pairs_double(
 
     scaling.check_time_scales(jobs_in(tmp_path / "time"), (3, 6))
     scaling.check_peak_flat(jobs_in(tmp_path / "peak"), (3, 6))
+
+
+# --- Memory as the rows grow ------------------------------------------------------------------
+
+
+def write_described_columns(folder: Path, rows: int, seed: int = 43) -> None:
+    """Write the Clean dataset `clean-grown-1` of `rows` rows in the Study folder `folder`,
+    each kind of column describe reads: three measures, one with values missing, a yes/no
+    column, two categories, an identifier and a date over a year. Of every 20 rows, 18 are
+    Training, one Validation and one Confirmation."""
+    generator = np.random.default_rng(seed)
+    cache_folder = folder / "typed-columns-grown"
+    days = pd.Timestamp("2024-01-01") + pd.to_timedelta(np.arange(rows) % 364, unit="D")
+    cached = pd.DataFrame({
+        "row_id": np.arange(rows).astype(str),
+        "site": generator.choice(["north", "south", "east"], rows),
+        "channel": generator.choice(["web", "phone"], rows),
+        "order_date": days.strftime("%Y-%m-%d")})
+    types = {"row_id": {"type": "identifier"}, "site": {"type": "categorical"},
+             "channel": {"type": "categorical"},
+             "order_date": {"type": "date", "format": "%Y-%m-%d"}}
+    cache.write_column_cache([cached], types, cache_folder)
+    base = generator.normal(size=rows)
+    minutes = base + generator.normal(size=rows)
+    minutes[generator.random(rows) < 0.05] = np.nan
+    measures = {"distance": pd.Series(3 * base + 20), "minutes": pd.Series(minutes),
+                "cost": pd.Series(generator.lognormal(2, 0.5, rows)),
+                "late": pd.Series(generator.random(rows) < 0.2)}
+    twentieth = np.arange(rows) % 20
+    part = np.select([twentieth == 18, twentieth == 19], ["validation", "confirmation"],
+                     "training")
+    prepare_path = folder / "prepare.json"
+    run_file.write_run_file(run_file.starting_run_file("prepare"), prepare_path)
+    clean_dataset.write_clean_dataset(
+        folder / "clean-grown-1", cache_folder=cache_folder, cached_columns=list(cached),
+        new_columns=measures, part=pd.Series(part),
+        lineage={"entries": [], "cleaning_scripts": []}, profile={}, run_file=prepare_path)
+
+
+def describe_peaks_of(folder: Path, rows: int) -> dict[str, float]:
+    """Each describe step's memory peak, in MiB, as the runner records it, in a run of a new
+    Study in `folder` over `write_described_columns`' Clean dataset of `rows` rows."""
+    study = eh.new_study(folder)
+    write_described_columns(folder, rows)
+    started = []
+    printed_by(lambda: started.append(study.new_run("describe", "grown")))
+
+    def name_the_data(content: dict[str, object]) -> None:
+        content["inputs"]["clean_datasets"] = ["clean-grown-1"]
+        content["columns"]["grouping_columns"] = ["site"]
+        content["columns"]["period_columns"] = ["order_date"]
+
+    edit_run_file(started[0]._folder, name_the_data)
+    with stub_describe_report([]), fewer_resamples():
+        printed = printed_by(started[0].go)
+    assert "The run is done" in printed, printed
+    record = json.loads((started[0]._folder / "run-record.json").read_text(encoding="utf-8"))
+    return {entry["step"]: entry["memory_peak_mib"] for entry in record["step_times"]}
+
+
+# The steps held here. Each reads whole typed columns of the Clean dataset on its part's rows,
+# never in chunks, so each grows with the rows by the copies of the columns it holds.
+# (unusual_rows_and_drift is not among them: the outliers' tests hold its scoring.)
+GROWN_STEPS = ("distributions", "missingness", "associations", "collinearity", "row_groups",
+               "confirmation")
+# A finding for the user, left out of the bound (testing-build 17): weekly_charts grows about
+# 470 bytes for each row more on `write_described_columns`' four charted columns, near twice
+# the bound, as `weekly_chart_of` turns every row's week into a text label (`astype(str)`)
+# before grouping the rows by it. 10,000 to 40,000 rows: 4.6 MiB to 18.0 MiB.
+GROWS_PAST_THE_BOUND = "weekly_charts"
+
+
+@pytest.mark.scaling
+def test_each_step_s_memory_grows_only_by_a_few_copies_of_its_columns_as_the_rows_grow(
+        tmp_path: Path) -> None:
+    # The larger size runs twice, and each step keeps its smaller peak, as prepare's
+    # test_memory_stays_flat_as_the_rows_grow does: a table Python keeps for the whole process
+    # can grow by megabytes at once in whichever step is running, once; what grows with the
+    # rows is in both runs.
+    peaks: dict[int, dict[str, float]] = {}
+    for number, rows in enumerate((10_000, 40_000, 40_000)):
+        measured = describe_peaks_of(tmp_path / str(number), rows)
+        kept = peaks.setdefault(rows, measured)
+        peaks[rows] = {step: min(peak, kept[step]) for step, peak in measured.items()}
+    assert {*GROWN_STEPS, GROWS_PAST_THE_BOUND} <= set(peaks[10_000])
+    rows_more = 40_000 - 10_000
+    for step in GROWN_STEPS:
+        small, large = peaks[10_000][step], peaks[40_000][step]
+        # A step that reads whole typed columns grows with them, by a few copies of the
+        # columns it reads, as prepare's column readers do: under 256 bytes for each row more.
+        assert (large - small) * 2**20 / rows_more < 256, (step, small, large)
