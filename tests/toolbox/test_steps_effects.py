@@ -103,16 +103,16 @@ def printed_by(call: Callable[[], None]) -> str:
     return printed.getvalue()
 
 
-def raw_tables(seed: int = SEED, site_shift: dict[str, float] | None = None
-               ) -> dict[str, pd.DataFrame]:
+def raw_tables(seed: int = SEED, site_shift: dict[str, float] | None = None,
+               orders_a_day: int = ORDERS_A_DAY) -> dict[str, pd.DataFrame]:
     """The three Nodes' Raw data, every value a string, with each row's part of the Split: by
-    order for orders and deliveries, by day for staffing. `site_shift`, where given, adds each
-    site's planted shift to its orders' delivery days."""
+    order for orders and deliveries, by day for staffing, `orders_a_day` orders each day.
+    `site_shift`, where given, adds each site's planted shift to its orders' delivery days."""
     rng = np.random.default_rng(seed)
     days = pd.date_range(FIRST_DAY, periods=DAYS, freq="D")
     staff = rng.integers(5, 16, size=DAYS)
-    count = DAYS * ORDERS_A_DAY
-    day_of_order = np.repeat(np.arange(DAYS), ORDERS_A_DAY)
+    count = DAYS * orders_a_day
+    day_of_order = np.repeat(np.arange(DAYS), orders_a_day)
     ordered_at = (days[day_of_order] + pd.to_timedelta(rng.integers(8 * 3600, 16 * 3600,
                                                                      size=count), "s"))
     items = 1 + rng.poisson(2, size=count)
@@ -187,11 +187,13 @@ def nodes_of(staff_exposures: list[str] | None = None,
 
 
 def make_study(folder: Path, site_shift: dict[str, float] | None = None,
-               order_exposures: list[str] | None = None) -> Path:
+               order_exposures: list[str] | None = None,
+               orders_a_day: int = ORDERS_A_DAY) -> Path:
     """The synthetic Study: its three Clean datasets and the two Causal graphs, with each
-    site's planted shift in delivery days and the orders Node's exposures where given."""
+    site's planted shift in delivery days, the orders Node's exposures and the orders each day
+    where given."""
     eh.new_study(folder)
-    tables = raw_tables(site_shift=site_shift)
+    tables = raw_tables(site_shift=site_shift, orders_a_day=orders_a_day)
     write_clean_dataset(folder, "clean-orders-1", tables["orders"], ORDERS_TYPES, "order_id")
     write_clean_dataset(folder, "clean-staffing-1", tables["staffing"], STAFFING_TYPES, None)
     write_clean_dataset(folder, "clean-deliveries-1", tables["deliveries"], DELIVERIES_TYPES,
@@ -912,6 +914,45 @@ def test_each_step_keeps_within_its_memory_budget(finished: Finished) -> None:
     record = json.loads((finished.run_folder / "run-record.json").read_text("utf-8"))
     for entry in record["step_times"]:
         assert entry["memory_peak_mib"] < MEMORY_BUDGET_MIB, entry
+
+
+# The steps that build the whole Unit table, one row per Unit, and hold it at once: effects
+# reads each Node's typed columns whole, never in chunks. A finding for the user (testing-build
+# ticket 17), not a bound: from 4,000 orders to 16,000 their peaks grew from about 2 MiB to
+# 8 MiB, about 500 bytes for each Unit more (run_plan_proposal's about 230, counting the
+# Nodes' datasets), so they are left out of the flat check until the user decides.
+HOLDS_THE_UNIT_TABLE = ("run_plan_proposal", "graphs_and_units", "graph_checks",
+                        "graph_search", "node_effects", "confirmation")
+
+
+@pytest.mark.scaling
+def test_memory_stays_flat_as_the_rows_grow(tmp_path: Path) -> None:
+    # The Study at 4,000 orders and at 16,000, each run to its end. The larger size runs
+    # twice, and each step keeps its smaller peak, as prepare's test of the same name does.
+    peaks: dict[int, dict[str, float]] = {}
+    for number, orders_a_day in enumerate((20, 80, 80)):
+        folder = make_study(tmp_path / str(number) / "study", orders_a_day=orders_a_day)
+        run = eh.open_study(folder).new_run("effects", "delivery")
+        run_folder = folder / "run-effects-delivery-1"
+        edit_run_file(run_folder, name_the_run)
+        with stub_report_in_place():
+            printed_by(run.go)
+            run.decide("run-plan", "accept", reason=PLAN_REASON)
+            printed_by(run.go)
+        record = json.loads((run_folder / "run-record.json").read_text(encoding="utf-8"))
+        # A step's peak is its largest piece's: each Target is a piece.
+        measured: dict[str, float] = {}
+        for entry in record["step_times"]:
+            measured[entry["step"]] = max(entry["memory_peak_mib"],
+                                          measured.get(entry["step"], 0.0))
+        kept = peaks.setdefault(orders_a_day, measured)
+        peaks[orders_a_day] = {step: min(peak, kept[step]) for step, peak in measured.items()}
+    print({step: (small, peaks[80][step]) for step, small in peaks[20].items()})
+    assert set(HOLDS_THE_UNIT_TABLE) < set(peaks[20])
+    for step, small in peaks[20].items():
+        if step not in HOLDS_THE_UNIT_TABLE:
+            large = peaks[80][step]
+            assert large <= 1.5 * small + 1.0, (step, small, large)
 
 
 # --- A category exposure: each site against the best -----------------------------------------
