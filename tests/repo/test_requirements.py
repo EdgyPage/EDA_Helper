@@ -337,7 +337,11 @@ def test_each_push_job_restores_its_walks_before_the_tests_and_saves_them_after(
                for index in (restore, save)}
     assert len(commits) == 1, commits
     # Both name the folder the walks are kept in, which the job's environment names for them.
-    assert re.search(r"^\s+EDA_HELPER_WALKED_RUNS: \S", workflow, re.MULTILINE)
+    folder = re.search(r"^\s+EDA_HELPER_WALKED_RUNS: (\S.*)$", workflow, re.MULTILINE)
+    assert folder
+    # actions/cache refuses, with only a warning, a path with a `.` or `..` part, and then never
+    # saves (dev run 49436948112).
+    assert not {".", ".."} & set(folder.group(1).split("/")), folder.group(1)
     assert setting_in(blocks[restore], "path") == setting_in(blocks[save], "path")
     assert "EDA_HELPER_WALKED_RUNS" in setting_in(blocks[restore], "path")
 

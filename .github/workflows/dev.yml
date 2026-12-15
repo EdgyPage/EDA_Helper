@@ -52,7 +52,8 @@ jobs:
         shard: [1, 2, 3, 4]
     name: EDA Helper (Python ${{ matrix.python }}, ${{ matrix.libraries }}, shard ${{ matrix.shard }})
     env:
-      EDA_HELPER_WALKED_RUNS: ${{ github.workspace }}/../eda-helper-walked-runs
+      # Beside the checkout, never in it; actions/cache refuses a path with a `..` in it.
+      EDA_HELPER_WALKED_RUNS: ${{ github.workspace }}-walked-runs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
