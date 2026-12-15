@@ -930,13 +930,13 @@ def describe_peaks_of(folder: Path, rows: int) -> dict[str, float]:
 
 # The steps held here. Each reads whole typed columns of the Clean dataset on its part's rows,
 # never in chunks, so each grows with the rows by the copies of the columns it holds.
-# (unusual_rows_and_drift is not among them: the outliers' tests hold its scoring.)
 GROWN_STEPS = ("distributions", "missingness", "associations", "collinearity", "row_groups",
-               "confirmation")
-# A finding for the user, left out of the bound (testing-build 17): weekly_charts grows about
-# 470 bytes for each row more on `write_described_columns`' four charted columns, near twice
-# the bound, as `weekly_chart_of` turns every row's week into a text label (`astype(str)`)
-# before grouping the rows by it. 10,000 to 40,000 rows: 4.6 MiB to 18.0 MiB.
+               "unusual_rows_and_drift", "confirmation")
+# A finding for 0.5, left out of the bound (testing-build 17; .scratch/eda-helper-v0.5/
+# notes.md): weekly_charts grows about 470 bytes for each row more on
+# `write_described_columns`' four charted columns, near twice the bound, as `weekly_chart_of`
+# turns every row's week into a text label (`astype(str)`) before grouping the rows by it.
+# 10,000 to 40,000 rows: 4.6 MiB to 18.0 MiB.
 GROWS_PAST_THE_BOUND = "weekly_charts"
 
 

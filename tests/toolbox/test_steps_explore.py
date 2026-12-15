@@ -1818,14 +1818,16 @@ GROWTH_SUITE = {"only": ["baseline", "ols", "logit", "shallow_tree"], "budget": 
 # whole columns of the Clean dataset, so its peak grows with them, as test_steps_prepare.py's
 # COLUMN_READERS do, and is held to their bound, a few copies of the few columns it reads.
 # models is one piece for every Target, its yes/no suite, interaction screen and search among
-# it. explore's other steps are held elsewhere (test_memory_budget.py's docstring names where).
+# it.
 HELD_TO_COLUMN_COPIES = ("run_plan_proposal", "clean_dataset_and_objective",
-                         "predictors_against_targets", "collinearity_and_pruning")
+                         "predictors_against_targets", "collinearity_and_pruning",
+                         "unusual_rows_and_drift")
 # The steps whose memory grows by more than that with each row, which test_memory_budget.py's
-# small Study can't bound at a million rows; testing-build 17's Comments hold their numbers.
-# Measured from 20,000 to 40,000 rows: distributions about 460 bytes a row more, models about
-# 325 and confirmation about 315 to 370.
-GROWS_PAST_COLUMN_COPIES = ("distributions", "models", "confirmation")
+# small Study can't bound at a million rows: findings for 0.5, in
+# .scratch/eda-helper-v0.5/notes.md. Measured from 20,000 to 40,000 rows: distributions about
+# 460 bytes a row more, models about 325, confirmation about 315 to 370 and segments_and_leads
+# about 315 to 350.
+GROWS_PAST_COLUMN_COPIES = ("distributions", "models", "confirmation", "segments_and_leads")
 
 
 def two_target_orders(rows: int) -> pd.DataFrame:
