@@ -226,8 +226,12 @@ def test_every_step_keeps_far_under_the_memory_budget_on_the_example(named_run: 
 
 def test_each_report_rebuilds_from_checkpoints(named_run: Ran) -> None:
     before = comparable_text_of(named_run)
+    inventory = report_checks.saved_report_inventory(named_run.run)
+    assert inventory.artifacts
+    assert not inventory.dangling_citations
     record = named_run.folder / RECORD_FILE
     previous_record = record.read_bytes()
     assert "Report rebuilt; no step ran." in printed_by(named_run.run.go)
     assert record.read_bytes() == previous_record
     assert comparable_text_of(named_run) == before
+    assert report_checks.saved_report_inventory(named_run.run) == inventory

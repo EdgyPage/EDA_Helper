@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [01 Capture Report behavior and cost before replacement](issues/01-baseline.md)
+  captures saved evidence, rendered findings and costs across all seven Workflows.
+
 - [02 Define the shared Topic registry](issues/02-topics.md)
   defines 29 shared questions and checks Workflow applicability and evidence.
 

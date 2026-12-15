@@ -16,7 +16,9 @@ import datetime
 import html
 import re
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -24,6 +26,7 @@ import pytest
 
 import offline_policy
 import report_checks
+import scaling
 from scaling import check_peak_flat
 from eda_helper import charts_distributions as charts
 from eda_helper import (cache, clean_dataset, lineage, page, paths, report, run,
@@ -288,6 +291,44 @@ def run_folder(tmp_path: Path) -> Path:
 @pytest.fixture
 def report_text(run_folder: Path) -> str:
     return _report_text(run_folder)
+
+
+def test_report_inventory_keeps_the_evidence_across_rebuilds(run_folder: Path) -> None:
+    inputs = _inputs(run_folder)
+    inputs.run_file[report.NOTES_SECTION] = {"minutes": "Check the night shift."}
+    before = report_checks.report_inventory(inputs)
+    assert set(before.claims) == {claim.text for claim in _claims()}
+    assert "site_code repeats site." in before.warnings
+    assert "table:minutes-by-site" in before.artifacts
+    assert set(before.graphs) == {"graph:site", "graph:minutes"}
+    assert "guide-hedges-g" in before.methods
+    assert before.notes["minutes"] == "Check the night shift."
+    assert before.model_count == 0
+    assert not before.dangling_citations
+    assert report_checks.report_inventory(inputs) == before
+
+    missing = inputs.earlier["models"].claims.pop()
+    after = report_checks.report_inventory(inputs)
+    assert set(before.claims) - set(after.claims) == {missing.text}
+    assert not after.dangling_citations
+    inputs.earlier["models"].claims[0].citations.append("test:absent")
+    assert "test:absent" in report_checks.report_inventory(inputs).dangling_citations
+
+
+def test_inventory_detects_losses_in_the_page_alone(run_folder: Path, report_text: str) -> None:
+    links = report.links_of(_inputs(run_folder), PREDICTORS)
+    first = _claims()[0]
+    before = report_checks.rendered_inventory(report_text)
+    assert set(before.claims) == {claim.text for claim in _claims()}
+    assert "site_code repeats site." in before.warnings
+    without_claim = report_checks.rendered_inventory(report_text.replace(first.text, ""))
+    assert set(before.claims) - set(without_claim.claims) == {first.text}
+
+    chip = report.citation_chips(first.citations[:1], links)
+    without_chip = report_checks.rendered_inventory(report_text.replace(chip, "", 1))
+    assert without_chip.claims == before.claims
+    assert without_chip.citations.count(first.citations[0]) == before.citations.count(
+        first.citations[0]) - 1
 
 
 def _section_of(text: str, anchor: str) -> str:
@@ -666,6 +707,7 @@ def test_a_search_past_its_budget_warns_in_the_run_summary(run_folder: Path) -> 
     assert warning is not None
     notice = re.search(r'<p class="notice[^"]*">(.*?)</p>', summary, re.DOTALL)
     assert notice is not None and page.escaped_text(warning) in notice.group(1)
+    assert warning in report_checks.rendered_inventory(text).warnings
 
 
 def test_a_run_with_no_search_shows_no_search_cost(report_text: str) -> None:
@@ -808,8 +850,11 @@ def test_a_report_over_the_size_budget_warns_in_its_header(run_folder: Path,
                                                            ) -> None:
     assert "size-warning" not in _report_text(run_folder)
     monkeypatch.setattr(report, "WARN_BYTES", 1_000)
-    header = re.search(r"<header>.*?</header>", _report_text(run_folder), re.DOTALL).group()
+    text = _report_text(run_folder)
+    header = re.search(r"<header>.*?</header>", text, re.DOTALL).group()
     assert 'class="notice size-warning"' in header
+    assert any("may open slowly" in warning
+               for warning in report_checks.rendered_inventory(text).warnings)
 
 
 def test_hostile_text_is_escaped_everywhere(run_folder: Path) -> None:
@@ -1075,6 +1120,11 @@ def graphs_page_of(inputs: StepInputs) -> report.ReportPage:
     links = report.links_of(inputs, [])
     minutes_chart, sites_chart = _charts()
     fixed = report.add_figure(minutes_chart, links) + report.add_figure(sites_chart, links)
+    return _render_graphs_page(inputs, links, fixed)
+
+
+def _render_graphs_page(inputs: StepInputs, links: report.ReportLinks,
+                        fixed: str) -> report.ReportPage:
     return report.report_page(title="explore: delivery minutes", inputs=inputs, links=links,
                               sections=[("fixed", "Fixed graphs", fixed)],
                               lineage=_lineage(), method_entries=METHOD_ENTRIES,
@@ -1088,6 +1138,72 @@ def graphs_page(run_folder: Path, graphs: list[dict[str, object]], *, rows: int 
     if not (run_folder.parent / CLEAN).is_dir():
         write_orders_clean_dataset(run_folder.parent, rows, measures=measures)
     return graphs_page_of(graphs_inputs(run_folder, graphs, **given))
+
+
+def measure_report_costs(workloads: list[StepInputs], *, rows: int,
+                         repeats: int) -> dict[str, scaling.ReportCost]:
+    """Count requested figures, pages assembled and packet links checked, respectively."""
+    graphs = []
+    rendering = []
+    verification = []
+    prepared = {}
+
+    def reuse_graphs(given: StepInputs, links: report.ReportLinks) -> report.RequestedGraphs:
+        return prepared[id(given)]
+
+    for inputs in workloads:
+        requests = len(inputs.run_file["graphs"])
+        links = report.links_of(inputs, [])
+        minutes, sites = _charts()
+        fixed = report.add_figure(minutes, links) + report.add_figure(sites, links)
+        draw = partial(_draw_requests, inputs, links)
+        requested = report._requested_graphs(inputs, links)
+        assert requested is not None
+        prepared[id(inputs)] = requested
+        graphs.append((requests, len(requested.figures), draw))
+        render = partial(_render_graphs_page, inputs, links, fixed)
+        rendering.append((requests, 1, render))
+        with patch.object(report, "_requested_graphs", reuse_graphs):
+            written = render()
+        folder = inputs.study_folder / report.run_name_of(inputs)
+        for chart in written.charts:
+            write_artifact(chart.artifact, folder / paths.PACKET_FOLDER, graph_css=chart.css)
+        verify = partial(report_checks.unresolved_citations_in, written.text, folder)
+        assert not verify()
+        elements = report_checks.elements_of(report_checks.tree_of(written.text))
+        links_checked = sum(element.attributes.get("href", "").startswith(
+            f"{paths.PACKET_FOLDER}/") for element in elements if element.tag == "a")
+        verification.append((requests, links_checked, verify))
+    with patch.object(report, "_requested_graphs", reuse_graphs):
+        assembly = scaling.report_cost(rendering, rows, repeats)
+    costs = {"graphs": scaling.report_cost(graphs, rows, repeats),
+             "rendering": assembly,
+             "verification": scaling.report_cost(verification, rows, repeats)}
+    for component, cost in costs.items():
+        print(component, cost, cost.observed_range)
+    return costs
+
+
+def _draw_requests(inputs: StepInputs, links: report.ReportLinks) -> report.RequestedGraphs:
+    """Use a fresh drawing registry on each repetition."""
+    requested = report._requested_graphs(inputs, dataclasses.replace(links, drawn={}))
+    assert requested is not None
+    return requested
+
+
+def test_report_costs_isolate_graphs_rendering_and_verification(run_folder: Path) -> None:
+    write_orders_clean_dataset(run_folder.parent, rows=800, measures=4)
+    workloads = [graphs_inputs(run_folder, histograms(n)) for n in (2, 4)]
+    costs = measure_report_costs(workloads, rows=800, repeats=3)
+    assert set(costs) == {"graphs", "rendering", "verification"}
+    for component in costs.values():
+        assert [(sample.rows, sample.requests) for sample in component.samples] == [
+            (800, 2), (800, 4)]
+        assert all(sample.operations > 0 and sample.peak_bytes > 0
+                   for sample in component.samples)
+        assert len(component.ratios) == 3
+        assert component.observed_range == (min(component.ratios), max(component.ratios))
+    assert [sample.operations for sample in costs["graphs"].samples] == [2, 4]
 
 
 def charts_by_id(written: report.ReportPage) -> dict[str, charts.Chart]:

@@ -44,12 +44,14 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from html.parser import HTMLParser
 from pathlib import Path
 
 import offline_policy
-from eda_helper import page
+from eda_helper import page, report, run
+from eda_helper.model_cards import CARD_PREFIX
+from eda_helper.records import StepInputs
 from eda_helper.wording import banned_phrases_in
 
 # The id of the JSON block listing the Report's data names and Predictors.
@@ -182,6 +184,101 @@ def ids_of(root: Element) -> set[str]:
 
 
 # --- Citations ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RenderedInventory:
+    claims: tuple[str, ...]
+    citations: tuple[str, ...]
+    warnings: tuple[str, ...]
+
+
+def rendered_inventory(text: str) -> RenderedInventory:
+    """Keep repeated findings, chips and notices independent of their page order."""
+    claims = []
+    citations = []
+    warnings = []
+    for element in elements_of(tree_of(text)):
+        classes = element.classes()
+        if "claim-text" in classes:
+            claims.append("".join(child if isinstance(child, str) else text_of(child)
+                                  for child in element.children
+                                  if isinstance(child, str) or "badge" not in child.classes()))
+        if "cite" in classes:
+            citations.append(element.attributes["data-artifact"])
+        if "notice" in classes:
+            warnings.append(text_of(element))
+        elif element.tag == "p" and text_of(element).startswith("Warning: "):
+            warnings.append(text_of(element).removeprefix("Warning: "))
+    return RenderedInventory(tuple(sorted(claims)), tuple(sorted(citations)),
+                             tuple(sorted(warnings)))
+
+
+@dataclass(frozen=True)
+class ReportInventory:
+    claims: tuple[str, ...]
+    citations: tuple[tuple[str, ...], ...]
+    warnings: tuple[str, ...]
+    artifacts: frozenset[str]
+    graphs: frozenset[str]
+    methods: frozenset[str]
+    notes: dict[str, str]
+    model_count: int
+    dangling_citations: tuple[str, ...]
+    rendered: RenderedInventory | None = None
+
+
+def report_inventory(inputs: StepInputs) -> ReportInventory:
+    """Snapshot the evidence handed to a Report, preserving Claim order and multiplicity."""
+    artifacts = report.links_of(inputs, []).artifacts
+    claims = report.claims_of(inputs)
+    methods = {entry.method for entry in report.ledger_entries_of(inputs)}
+    missing = []
+    for claim in claims:
+        methods.update(claim.guide_entries)
+        if not claim.citations:
+            missing.append(claim.text)
+        missing.extend(key for key in claim.citations if key not in artifacts)
+    warnings = []
+    for proposal in report.proposals_of(inputs):
+        warnings.extend(proposal.warn)
+        missing.extend(key for key in proposal.artifact_ids if key not in artifacts)
+    return ReportInventory(
+        claims=tuple(claim.text for claim in claims),
+        citations=tuple(tuple(claim.citations) for claim in claims),
+        warnings=tuple(warnings), artifacts=frozenset(artifacts),
+        graphs=frozenset(key for key, item in artifacts.items() if item.kind == "graph"),
+        methods=frozenset(methods), notes=dict(inputs.run_file.get(report.NOTES_SECTION, {})),
+        model_count=sum(key.startswith(f"{CARD_PREFIX}:") for key in artifacts),
+        dangling_citations=tuple(missing))
+
+
+def saved_report_inventory(saved: run.Run) -> ReportInventory:
+    """Include the runner's and Report's packet files, without rerunning any step."""
+    folder = saved._folder
+    content = run.read_run_file(folder / run.RUN_FILE)
+    earlier = {}
+    for name, fingerprint in run.step_fingerprints_of(folder.parent, content).items():
+        result = run.saved_result(folder, name, fingerprint)
+        assert result is not None, name
+        earlier[name] = result
+    sections = {**content, report.NOTES_SECTION: run.read_notes(folder / run.NOTES_FILE)}
+    facts = report_inventory(StepInputs(run_file=sections, earlier=earlier,
+                                       study_folder=folder.parent))
+    packet = folder / run.PACKET_FOLDER
+    artifacts = set()
+    graphs = set()
+    for path in packet.glob("*/*"):
+        if path.suffix in {".csv", ".json", ".svg"}:
+            key = f"{path.parent.name}:{path.stem}"
+            artifacts.add(key)
+            if path.suffix == ".svg":
+                graphs.add(key)
+    text = (folder / run.REPORT_FILE).read_text(encoding="utf-8")
+    problems = unresolved_citations_in(text, folder)
+    return replace(facts, rendered=rendered_inventory(text), artifacts=frozenset(artifacts),
+                   graphs=frozenset(graphs),
+                   dangling_citations=(*facts.dangling_citations, *problems))
 
 
 def unresolved_citations_in(text: str, report_folder: Path) -> list[str]:

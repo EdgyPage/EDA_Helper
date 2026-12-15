@@ -27,6 +27,7 @@ import os
 import time
 import tracemalloc
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 # The rows a scaling test doubles, from and to.
 ROWS = (250_000, 500_000)
@@ -136,3 +137,41 @@ def _peak_bytes_of(job: Callable[[], object]) -> int:
     finally:
         tracemalloc.stop()
     return peak
+
+
+@dataclass(frozen=True)
+class ReportSample:
+    rows: int
+    requests: int
+    operations: int
+    peak_bytes: int
+    seconds: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class ReportCost:
+    samples: tuple[ReportSample, ReportSample]
+    ratios: tuple[float, ...]
+
+    @property
+    def observed_range(self) -> tuple[float, float]:
+        return min(self.ratios), max(self.ratios)
+
+
+def report_cost(jobs: list[tuple[int, int, Callable[[], object]]], rows: int,
+                repeats: int) -> ReportCost:
+    """Pair elapsed times at two request counts. Trace allocations in separate runs."""
+    samples = []
+    for requests, operations, job in jobs:
+        samples.append(ReportSample(rows, requests, operations, _peak_bytes_of(job), ()))
+    small, large = samples
+    durations = [[], []]
+    for _ in range(repeats):
+        for index, (_, _, job) in enumerate(jobs):
+            start = time.perf_counter()
+            job()
+            durations[index].append(time.perf_counter() - start)
+    baseline, increased = durations
+    ratios = tuple(b / a for a, b in zip(baseline, increased, strict=True))
+    return ReportCost((replace(small, seconds=tuple(baseline)),
+                       replace(large, seconds=tuple(increased))), ratios)
