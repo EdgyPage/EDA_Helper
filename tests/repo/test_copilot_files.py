@@ -45,7 +45,7 @@ import copilot_eval
 import test_registry
 from eda_helper import paths
 from eda_helper.cleaning import cleaning_script_records
-from eda_helper.run import Run, take_away_name
+from eda_helper.run import REPORT_FILE, Run, take_away_name
 from eda_helper.run_file import SECTION_KEYS, SECTIONS, WORKFLOWS, problems_in_run_file
 from eda_helper.run_file import starting_run_file
 from eda_helper.run_plan import BLANKET_TABLE, LEADERBOARD_PREFIX
@@ -84,6 +84,7 @@ START_HERE = COPILOT / "00-start-here.md"
 ROUTING_RULES = COPILOT / "24-when-two-index-lines-fit.md"
 STUDIES_AND_RUNS = COPILOT / "01-studies-and-runs.md"
 RUN_FILE = COPILOT / "02-writing-a-run-file.md"
+EXPERIMENT_RUN = COPILOT / "12-an-experiment-run.md"
 CLEANING_SCRIPT = COPILOT / "03-a-cleaning-script.md"
 READING_A_REPORT = COPILOT / "05-reading-a-report.md"
 # The file 05 split its model and data parts into (0.4 build ticket 39).
@@ -234,9 +235,29 @@ def test_writing_a_run_file_names_every_section_and_workflow() -> None:
         assert f"`{name}`" in text or f'"{name}"' in text, name
 
 
-def test_writing_a_run_file_names_only_the_run_file_s_keys() -> None:
-    named = DOTTED_NAME.findall(text_of(RUN_FILE))
+def test_writing_a_run_file_names_each_scope_setting() -> None:
+    text = text_of(RUN_FILE)
+    for section in ("analysis", "report"):
+        for key in SECTION_KEYS[section]:
+            assert f"`{section}.{key}`" in text
+
+
+def test_only_the_report_definition_can_name_the_file_as_a_filename() -> None:
+    text = f"- **Report**: `{REPORT_FILE}`, set `report.html` and `report.unknown`."
+    assert run_file_names(text) == [("report", "html"), ("report", "unknown")]
+
+
+def run_file_names(text: str) -> list[tuple[str, str]]:
+    definition = f"- **Report**: `{REPORT_FILE}`"
+    return DOTTED_NAME.findall(text.replace(definition, "", 1))
+
+
+@pytest.mark.parametrize("path", [RUN_FILE, EXPERIMENT_RUN, COPILOT / "13-a-forecast-run.md"])
+def test_it_names_only_the_run_file_s_keys(path: Path) -> None:
+    named = run_file_names(text_of(path))
     assert named
+    if path.name.startswith("13-"):
+        assert any(section == "forecast" for section, _ in named)
     for section, key in named:
         if section in SECTIONS:
             assert key in SECTION_KEYS.get(section, ()), f"{section}.{key}"
@@ -410,7 +431,6 @@ def test_fixing_a_refusal_s_tasks_include_a_warning() -> None:
     assert any("Warning:" in task.prompt and "Refused:" not in task.prompt for task in tasks)
 
 
-EXPERIMENT_RUN = COPILOT / "12-an-experiment-run.md"
 
 
 def test_the_folder_holds_the_experiment_run_file() -> None:
@@ -423,14 +443,6 @@ def test_the_experiment_run_file_names_its_workflow_and_each_key_of_its_section(
     for key in SECTION_KEYS["experiment"]:
         if key != "notes":
             assert f"`experiment.{key}`" in text, key
-
-
-def test_the_experiment_run_file_names_only_the_run_file_s_keys() -> None:
-    named = DOTTED_NAME.findall(text_of(EXPERIMENT_RUN))
-    assert named
-    for section, key in named:
-        if section in SECTIONS:
-            assert key in SECTION_KEYS.get(section, ()), f"{section}.{key}"
 
 
 def test_each_json_block_of_the_experiment_run_file_is_an_experiment_s_sections() -> None:

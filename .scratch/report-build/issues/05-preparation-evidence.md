@@ -1,7 +1,7 @@
 # Preserve evidence for Raw and Clean comparisons
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 03
 
 ## What to build

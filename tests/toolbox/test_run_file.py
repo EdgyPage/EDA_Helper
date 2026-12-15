@@ -60,7 +60,8 @@ def a_run_file() -> dict[str, object]:
 # v1-21 Q70, Q71 and Q108, v1-31 Q126 and Q127, gap G2.
 SECTIONS = ["workflow", "objective", "inputs", "columns", "split", "suite", "combinations",
             "effects", "periods", "experiment", "forecast", "cleaning_scripts",
-            "quality_rules", "graphs", "compare_with", "proposals", "decisions"]
+            "quality_rules", "graphs", "compare_with", "analysis", "report", "proposals",
+            "decisions"]
 # Each section's keys, where it is an object; `notes` wherever a comment would go.
 SECTION_KEYS = {
     "objective": ["question", "targets", "hypotheses", "confidence", "notes"],
@@ -495,6 +496,8 @@ def broken_run_file() -> dict[str, object]:
     broken["graphs"] = [{"kind": "box", "y": "revenue", "x": "site", "group": None,
                          "parts": ["confirmation"], "table": None}]
     broken["compare_with"] = 7
+    broken["analysis"] = False
+    broken["report"] = False
     broken["proposals"][0]["change"] = "date"
     broken["decisions"]["type:order_date"]["answer"] = "maybe"
     return broken
@@ -1051,7 +1054,12 @@ def test_a_list_of_names_is_said_with_and_a_choice_with_or() -> None:
 # --- The keys a Run file gained later, each read at its default --------------------------
 
 # Each key a Run file gained after the first release, by where it sits, with its default.
-LATER_SECTIONS = {"quality_rules": [], "graphs": [], "compare_with": None}
+LATER_SECTIONS = {
+    "quality_rules": [], "graphs": [], "compare_with": None,
+    "analysis": {"explore": "full", "describe": "training", "compare_preparation": False},
+    "report": {"topics": None, "export_topics": None, "preferred_page_mib": 5,
+               "warning_page_mib": 10, "memory_share": 0.25},
+}
 LATER_SECTION_KEYS = {("objective", "confidence"): 0.95, ("columns", "fills"): {},
                       ("suite", "only"): None, ("suite", "settings"): {},
                       ("suite", "leaderboard"): 10}
@@ -1087,6 +1095,53 @@ def test_a_run_file_written_before_the_later_keys_reads_with_each_at_its_default
     assert run_file.read_run_file(path) == a_run_file()
     assert run_file.hash_of(earlier) == run_file.hash_of(a_run_file())
     assert run_file.warnings_in_run_file(earlier) == []
+
+
+@pytest.mark.parametrize(("workflow", "choice", "value"), [
+    ("explore", "explore", "eda"), ("describe", "describe", "whole_population"),
+    ("explore", "compare_preparation", True),
+])
+def test_analysis_choices_change_analytical_inputs(
+        workflow: str, choice: str, value: object) -> None:
+    starting = run_file.starting_run_file(workflow)
+    changed = run_file.starting_run_file(workflow)
+    changed["analysis"][choice] = value
+    assert run_file.problems_in_run_file(changed) == []
+    assert run_file.analytical_inputs(changed) != run_file.analytical_inputs(starting)
+
+
+def test_report_selection_and_export_leave_analytical_inputs_unchanged(tmp_path: Path) -> None:
+    changed = a_run_file()
+    changed["report"] = {"topics": ["eda", "model_selection"], "export_topics": ["eda"],
+                         "preferred_page_mib": 1, "warning_page_mib": 1, "memory_share": 1}
+    path = tmp_path / "run.json"
+    run_file.write_run_file(changed, path)
+    saved = run_file.read_run_file(path)
+    assert saved == changed
+    assert run_file.hash_of(saved) != run_file.hash_of(a_run_file())
+    assert run_file.analytical_inputs(saved) == run_file.analytical_inputs(a_run_file())
+
+
+@pytest.mark.parametrize(("workflow", "section", "key", "value"), [
+    ("explore", "analysis", "describe", "whole_population"),
+    ("describe", "analysis", "explore", "eda"),
+    ("explore", "analysis", "explore", "partial"),
+    ("describe", "analysis", "describe", "validation"),
+    ("explore", "analysis", "compare_preparation", "yes"),
+    ("explore", "report", "topics", ["eda", "unknown"]),
+    ("explore", "report", "export_topics", ["unknown"]),
+    ("explore", "report", "preferred_page_mib", 0),
+    ("explore", "report", "warning_page_mib", 4),
+    ("explore", "report", "memory_share", 0),
+    ("explore", "report", "memory_share", 1.01),
+    ("explore", "report", "memory_share", True),
+])
+def test_invalid_analysis_or_report_choice_names_the_setting(
+        workflow: str, section: str, key: str, value: object) -> None:
+    changed = run_file.starting_run_file(workflow)
+    changed[section][key] = value
+    problems = run_file.problems_in_run_file(changed)
+    assert any(f"{section}.{key}" in problem for problem in problems)
 
 
 def test_a_describe_run_file_needs_no_target() -> None:

@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [03 Separate analysis choices from Topic selection](issues/03-scope.md)
+  separates research, page generation and sharing choices with Dashboard validation.
+
 - [01 Capture Report behavior and cost before replacement](issues/01-baseline.md)
   captures saved evidence, rendered findings and costs across all seven Workflows.
 

@@ -1,7 +1,7 @@
 # Render standalone pages and paginate by section
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 01, 02, 03
 
 ## What to build

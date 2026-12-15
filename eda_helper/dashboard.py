@@ -573,6 +573,33 @@ COMPARE_WITH_FIELD = field(
     "The folder name of an earlier run in this Study, such as run-explore-orders-1, for the "
     "Report to show what changed since. Leave it empty to compare with none.")
 
+ANALYSIS_FIELD = field("analysis", "Analysis", "object", fields=[
+    field("explore", "Explore scope", "one_of",
+          "EDA uses only Training rows in both modes. Choose eda to stop before "
+          "feature engineering and predictive modeling.",
+          allowed="explore"),
+    field("describe", "Rows to describe", "one_of",
+          "Choosing whole_population includes held-out rows.", allowed="describe"),
+    field("compare_preparation", "Compare Raw and Clean data", "flag",
+          "Check whether Preparation saved Raw and Clean summaries for this dataset. "
+          "Detailed comparisons need comparable Training rows in both summaries."),
+])
+
+REPORT_FIELD = field("report", "Report", "object", fields=[
+    *[field(key, label, "names_or_null", "An empty list selects no Topics.",
+            toggle_label="Select all applicable Topics", names_label="Topic keys",
+            names_help=f"Enter one key per line. Choose from {', '.join(run_file.TOPICS)}.")
+      for key, label in (("topics", "Topics to generate"),
+                         ("export_topics", "Topics to export"))],
+    field("preferred_page_mib", "Preferred page size in MiB", "whole",
+          f"At least {run_file.REPORT_BOUNDS['least_page_mib']} MiB."),
+    field("warning_page_mib", "Page size warning in MiB", "whole",
+          "At least the preferred page size."),
+    field("memory_share", "Share of available working memory", "number",
+          f"Enter a fraction above {run_file.REPORT_BOUNDS['memory_share_above']} and up to "
+          f"{run_file.REPORT_BOUNDS['most_memory_share']}. Use 0.25 for a quarter."),
+])
+
 DECISIONS_FIELD = field("decisions", "Decisions", "decisions")
 
 # Each panel, in the Run file's section order: the section it edits, its heading, the
@@ -627,6 +654,12 @@ PANELS: list[dict[str, object]] = [
     {"section": "compare_with", "title": "Compare with an earlier run",
      "intro": "An earlier run whose results the Report sets beside this run's.",
      "field": COMPARE_WITH_FIELD},
+    {"section": "analysis", "title": "Analysis",
+     "intro": "Choose the scope of the analysis and whether to compare Raw and Clean data.",
+     "field": ANALYSIS_FIELD},
+    {"section": "report", "title": "Report",
+     "intro": "Choose Topics and size limits without changing the analysis.",
+     "field": REPORT_FIELD},
     {"section": "decisions", "title": "Proposals and Decisions",
      "intro": "Each change the Toolbox proposes, with its evidence. Nothing changes until a "
               "Decision accepts it. Accept it as it is, change it by giving the value to use "
@@ -1243,8 +1276,8 @@ function problemsInRunFile(runFile) {
     combinations: combinationsProblems, effects: effectsProblems, periods: periodsProblems,
     experiment: experimentProblems, forecast: forecastProblems,
     cleaning_scripts: cleaningScriptsProblems, quality_rules: qualityRulesProblems,
-    graphs: graphsProblems, compare_with: compareWithProblems, proposals: proposalsProblems,
-    decisions: decisionsProblems,
+    graphs: graphsProblems, compare_with: compareWithProblems, analysis: analysisProblems,
+    report: reportProblems, proposals: proposalsProblems, decisions: decisionsProblems,
   };
   for (const [section, problemsOfSection] of Object.entries(sectionProblems)) {
     if (hasKey(runFile, section)) {
@@ -2675,6 +2708,59 @@ function compareWithProblems(compareWith) {
     return [];
   }
   return [checkSentence('compare_with', {value: jsonOf(compareWith)})];
+}
+
+function analysisProblems(analysis) {
+  const problems = objectProblems('analysis', analysis, ORDERS.section_keys.analysis);
+  if (problems.length > 0) {
+    return problems;
+  }
+  for (const key of ['explore', 'describe']) {
+    problems.push(...oneOfProblems(`analysis.${key}`, analysis[key], ALLOWED_VALUES[key]));
+  }
+  if (typeof analysis.compare_preparation !== 'boolean') {
+    problems.push(checkSentence('true_or_false',
+      {label: 'analysis.compare_preparation', value: jsonOf(analysis.compare_preparation)}));
+  }
+  return problems;
+}
+
+function reportProblems(report) {
+  const problems = objectProblems('report', report, ORDERS.section_keys.report);
+  if (problems.length > 0) {
+    return problems;
+  }
+  for (const key of ['topics', 'export_topics']) {
+    const topics = report[key];
+    if (topics === null) {
+      continue;
+    }
+    const label = `report.${key}`;
+    const topicProblems = namesProblems(label, topics, EXAMPLES['report.topics']);
+    problems.push(...topicProblems);
+    if (topicProblems.length === 0) {
+      for (const topic of topics) {
+        problems.push(...oneOfProblems(label, topic, DATA.report_topics));
+      }
+    }
+  }
+  const bounds = RUN_FILE.report_bounds;
+  const least = bounds.least_page_mib;
+  const pageProblems = wholeNumberProblems(
+    'report.preferred_page_mib', report.preferred_page_mib, least);
+  pageProblems.push(...wholeNumberProblems(
+    'report.warning_page_mib', report.warning_page_mib, least));
+  problems.push(...pageProblems);
+  if (pageProblems.length === 0 && report.warning_page_mib < report.preferred_page_mib) {
+    problems.push(checkSentence('page_order'));
+  }
+  const share = report.memory_share;
+  const above = bounds.memory_share_above;
+  const most = bounds.most_memory_share;
+  if (!(isNumber(share) && share > above && share <= most)) {
+    problems.push(checkSentence('memory_share', {above, most}));
+  }
+  return problems;
 }
 
 function proposalsProblems(proposals) {
@@ -6517,6 +6603,7 @@ def dashboard_data() -> dict[str, object]:
         "table_prefix": run_file.TABLE_PREFIX,
     }
     return {"rules": rules.RULES, "record_keys": record_keys, "patterns": patterns,
+            "report_topics": list(run_file.TOPICS),
             "panels": PANELS, "sections_of_workflows": sections_of_workflows(),
             "artifact_suffixes": ARTIFACT_SUFFIXES, "packet_folder": PACKET_FOLDER,
             "graph": graph_data(), "clean_dataset": clean_dataset_data(),

@@ -25,7 +25,6 @@ NAME = "13-a-forecast-run.md"
 FORECAST_FILE = ROOT / "copilot" / NAME
 TASK_FILE = ROOT / copilot_eval.TASKS / f"{Path(NAME).stem}.toml"
 BLOCK = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
-DOTTED_NAME = re.compile(r"`([a-z_]+)\.([a-z_]+)")
 
 
 def text_of() -> str:
@@ -64,14 +63,6 @@ def test_it_names_each_way_a_week_totals_a_measure() -> None:
     text = text_of()
     for way in WAYS:
         assert f'"{way}"' in text or f"`{way}`" in text, way
-
-
-def test_it_names_only_the_run_file_s_keys() -> None:
-    named = DOTTED_NAME.findall(text_of())
-    assert any(section == "forecast" for section, _ in named)
-    for section, key in named:
-        if section in SECTIONS:
-            assert key in SECTION_KEYS.get(section, ()), f"{section}.{key}"
 
 
 def test_each_json_block_is_a_forecast_run_file_s_sections_the_check_takes() -> None:

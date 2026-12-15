@@ -122,6 +122,15 @@ newline, so the Dashboard computes the same hash from the same content.
   Changing a request reruns no step.
 - `compare_with`: the folder name of an earlier run to compare this run's Report with, or
   null. No step reads it either.
+- `analysis`: leave `explore` at "full" or choose "eda" to stop before feature engineering
+  and predictive modeling. Leave `describe` at "training" or choose "whole_population"
+  to include held-out rows in Describe. Set `compare_preparation` to true to compare Raw
+  and Clean data where Preparation history permits.
+- `report`: select Topic keys independently for generation (`topics`) and export
+  (`export_topics`). Each defaults to null for all applicable Topics. An empty list
+  selects none. Set `preferred_page_mib` and `warning_page_mib` in positive whole MiB
+  per page, and `memory_share` to the fraction of available working memory the Report
+  may use. These choices leave the analysis unchanged.
 - `proposals`: written by the Toolbox, never by hand: each Proposal's `id`, `step`,
   `columns`, `change`, `evidence`, `artifact_ids`, its `refuse` and `warn` checks, and
   `no_longer_made` (true when a later pass of its step no longer made it, so it is kept, as
@@ -163,6 +172,7 @@ from pathlib import Path
 
 from .records import Decision, Proposal
 from .refusals import refuse
+from .report_topics import TOPICS
 from .rules import RULES, sentence_of
 from .text import number_text
 from .wording import joined_as_list
@@ -277,6 +287,7 @@ SHARES_TOLERANCE = RUN_FILE_RULES["shares_tolerance"]
 LEAST = RUN_FILE_RULES["least"]
 # The example each list's sentence gives, by the list's label.
 EXAMPLES = RUN_FILE_RULES["examples"]
+REPORT_BOUNDS = RUN_FILE_RULES["report_bounds"]
 # The range each option runs best in, by its label, as [lowest, highest]: outside it, a
 # warning, and the run uses the value as written.
 RANGES = RUN_FILE_RULES["ranges"]
@@ -349,13 +360,16 @@ def _with_later_keys(run_file: dict[str, object]) -> dict[str, object]:
         if isinstance(filled.get(section), dict):
             for key, default in defaults.items():
                 filled[section].setdefault(key, copy.deepcopy(default))
-    suite = filled.get("suite")
-    if isinstance(suite, dict):
-        for key in ("interactions", "interaction_models"):
-            count = suite[key]
+    for section, keys in (("suite", ("interactions", "interaction_models")),
+                          ("report", ("preferred_page_mib", "warning_page_mib"))):
+        settings = filled.get(section)
+        if not isinstance(settings, dict):
+            continue
+        for key in keys:
+            count = settings[key]
             if (isinstance(count, float) and count.is_integer()
                     and abs(count) <= LARGEST_WHOLE_NUMBER):
-                suite[key] = int(count)
+                settings[key] = int(count)
     objective = filled.get("objective")
     if isinstance(objective, dict):
         _fill_item_defaults(objective.get("hypotheses"), LATER_KEYS["hypothesis"])
@@ -593,6 +607,12 @@ def hash_of(run_file: dict[str, object]) -> str:
     its sections came in."""
     check_run_file(run_file, "The Run file to hash")
     return hashlib.sha256(_run_file_text(run_file).encode("utf-8")).hexdigest()
+
+
+def analytical_inputs(run_file: dict[str, object]) -> dict[str, object]:
+    """Copy a checked Run file with defaults filled and presentation choices left out."""
+    return {key: value for key, value in _in_fixed_order(run_file).items()
+            if key not in ("graphs", "compare_with", "report")}
 
 
 def target_units_of(objective: dict[str, object]) -> dict[str, str]:
@@ -950,7 +970,8 @@ def problems_in_run_file(run_file: object) -> list[str]:
         "experiment": _experiment_problems, "forecast": _forecast_problems,
         "cleaning_scripts": _cleaning_scripts_problems,
         "quality_rules": _quality_rules_problems, "graphs": _graphs_problems,
-        "compare_with": _compare_with_problems, "proposals": _proposals_problems,
+        "compare_with": _compare_with_problems, "analysis": _analysis_problems,
+        "report": _report_problems, "proposals": _proposals_problems,
         "decisions": _decisions_problems,
     }
     for section, problems_of_section in section_problems.items():
@@ -2208,6 +2229,52 @@ def _compare_with_problems(compare_with: object) -> list[str]:
     if compare_with is None or _is_text(compare_with):
         return []
     return [_sentence("compare_with", value=_json_of(compare_with))]
+
+
+def _analysis_problems(analysis: object) -> list[str]:
+    """Check how far Explore runs, which rows Describe uses and the comparison switch."""
+    problems = _object_problems("analysis", analysis, SECTION_KEYS["analysis"])
+    if problems:
+        return problems
+    for key in ("explore", "describe"):
+        allowed = tuple(ALLOWED_VALUES[key])
+        problems += _one_of_problems(f"analysis.{key}", analysis[key], allowed)
+    compare = analysis["compare_preparation"]
+    if not isinstance(compare, bool):
+        problems.append(_sentence("true_or_false", label="analysis.compare_preparation",
+                                  value=_json_of(compare)))
+    return problems
+
+
+def _report_problems(report: object) -> list[str]:
+    """Check generation and export separately, then the page and working memory limits."""
+    problems = _object_problems("report", report, SECTION_KEYS["report"])
+    if problems:
+        return problems
+    for key in ("topics", "export_topics"):
+        topics = report[key]
+        if topics is None:
+            continue
+        label = f"report.{key}"
+        topic_problems = _names_problems(label, topics, EXAMPLES["report.topics"])
+        problems += topic_problems
+        if not topic_problems:
+            for topic in topics:
+                problems += _one_of_problems(label, topic, tuple(TOPICS))
+    preferred = report["preferred_page_mib"]
+    warning = report["warning_page_mib"]
+    least = REPORT_BOUNDS["least_page_mib"]
+    page_problems = _whole_number_problems("report.preferred_page_mib", preferred, least)
+    page_problems += _whole_number_problems("report.warning_page_mib", warning, least)
+    problems += page_problems
+    if not page_problems and warning < preferred:
+        problems.append(_sentence("page_order"))
+    share = report["memory_share"]
+    above = REPORT_BOUNDS["memory_share_above"]
+    most = REPORT_BOUNDS["most_memory_share"]
+    if not _is_json_number(share) or not above < share <= most:
+        problems.append(_sentence("memory_share", above=above, most=most))
+    return problems
 
 
 def _proposals_problems(proposals: object) -> list[str]:

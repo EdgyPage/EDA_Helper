@@ -2,31 +2,30 @@
 
 **Follow the steps below in order, as written, and add nothing to them.**
 
-Objective: write the Run file sections a request changes, in one JSON object.
+Objective: write changed Run file sections as one JSON object.
 Load it alone in a new chat.
 
 ## Terms
 
-- **Run file**: `run.json` in a run's folder, seventeen sections in this order: `workflow`,
-  `objective`, `inputs`, `columns`, `split`, `suite`, `combinations`, `effects`, `periods`,
-  `experiment`, `forecast`, `cleaning_scripts`, `quality_rules`, `graphs`, `compare_with`,
-  `proposals`, `decisions`.
+- **Run file**: `run.json` in the run folder. Includes `quality_rules`,
+  `graphs`, `compare_with`, `experiment` and `forecast`.
 - **Study**: one business problem's folder; `raw/` holds each **Raw data source**.
 - **Workflow**: `"prepare"` (Raw data to a **Clean dataset**, such as `"clean-orders-1"`),
-  then `"explore"`, `"effects"`, `"periods"` or `"describe"`, each reading one.
+  then `"explore"`, `"effects"`, `"periods"` or `"describe"`, on it.
 - **Target**: a column a run explains. **Predictor**: a column offered to explain it.
 - **Time-to-event Target**: how long each Unit waits for an event (censored if waiting).
 - **Declared hypothesis**: a claim about a Target written before the run.
 - **Grouping column**: a category whose values are analysed apart.
 - **Split**: the three parts prepare divides the rows into. **Unit**: one thing followed.
-- **Derived set**: a column a run made.
+- **Derived set**: versioned columns aligned row for row with a Clean dataset.
+- **Topic**: one Report question answered on one or more pages.
 
 ## Patterns: when the person says X, write Y
 
 | ID | The person says | Section | Copy |
 |---|---|---|---|
-| P1 | "make X the Target", "a second Target", "my hypothesis" | `objective` | W1 |
-| P2 | "by site", "a Grouping column", "tag X as a category" | `columns` | W1, R3 |
+| P1 | "make X the Target", "my hypothesis" | `objective` | W1 |
+| P2 | "by site", "tag X as a category" | `columns` | W1, R3 |
 | P3 | "it reads", "dates are in", "my Cleaning script" | `inputs`, `split`, `cleaning_scripts` | W2, R9 |
 | P4 | "Periods along", "day by day" | `objective`, `inputs`, `columns`, `periods` | R14 |
 | P5 | "X divided by Y", "the sum of" | `combinations` | R9 |
@@ -38,32 +37,30 @@ Load it alone in a new chat.
 | P11 | "time until", "days to churn" | `objective` | W1, R18 |
 | P12 | "lower is better", "a change that matters", "spread by week" | `objective` | W1, R3, R10 |
 | P13 | "capability", "spec limits" | `suite` | W1, R11 |
+| P14 | "EDA only", "whole population", "Topics", "page size" | `analysis`, `report` | R20, R21 |
 
 ## Rules
 
 - **R1** Copy only changed sections from `run.json`, with every key in order.
 - **R2** Never write `workflow`, `proposals` or `decisions` (file `04-answering-proposals.md`).
-- **R3** Use only these keys. Target: `{"target", "predictors", "notes"}`, plus, if named,
+- **R3** Target: `{"target", "predictors", "notes"}`, plus, if named,
   `units`, `better` (`"higher"` or `"lower"`), `smallest_difference` (in its units) and
-  `spread_by` (a column to read its spread across). Hypothesis: `{"target",
+  `spread_by` (a column). Hypothesis: `{"target",
   "predictors", "claim", "direction", "notes"}`. Kind: `{"column", "kind"}` with
   `"category"`, `"number"` or `"date"`.
 - **R4** Inputs are lists, even `["orders.zip"]`. Use `""` for empty `notes`.
-- **R5** Each Target is listed once, with at least one Predictor, never itself.
+- **R5** List each Target once with a Predictor other than itself.
 - **R6** A hypothesis names one Target and only Predictors offered for it; its `claim` is
   one sentence in the person's words; its `"direction"` is `"greater"` or `"less"` only if
   they say up or down, else `"two-sided"`. Change `objective.confidence` only if asked.
 - **R7** Use exact versions, such as `"clean-orders-3"`, and Raw data file names.
-- **R8** prepare: `inputs.raw_data_sources`, `split`, `columns`, `combinations`,
-  `cleaning_scripts`. explore: `objective`, `inputs.clean_datasets`, `inputs.derived_sets`,
-  `columns`, `suite`, `combinations`. effects: `objective`, `inputs.causal_graphs`,
-  `inputs.clean_datasets`, `columns`, `effects`. periods: R14.
-- **R9** `split`, and `combinations` in any Workflow: file `14-a-split-and-combinations.md`,
+- **R8** prepare reads `inputs.raw_data_sources`. explore reads `inputs.clean_datasets`
+  and `inputs.derived_sets`. effects reads Clean datasets and `inputs.causal_graphs`.
+- **R9** `split`, `combinations`: file `14-a-split-and-combinations.md`,
   loaded beside this one.
-- **R10** A Target's `smallest_difference` is in its units; for a yes/no Target, a share of
+- **R10** `smallest_difference` uses Target units. For yes/no use the share of
   yes: `0.05` is 5 percentage points. `spread_by` names a column that groups rows into
-  periods, such as a batch, a shift or a date part; a yes/no Target's spread is read only
-  across them, since its rows' spread is fixed by its rate.
+  periods, such as a batch, a shift or a date part. For yes/no read spread only across groups.
 - **R11** `suite.add` adds to explore's defaults: a model such as `"naive_bayes"`,
   `"control_chart:<column>"`, or `"capability:<column>:<LSL>:<USL>:<target>"` (lower and
   upper spec limits, then an optional target; empty for a one-sided limit:
@@ -89,6 +86,15 @@ Load it alone in a new chat.
 - **R19** `columns.locations`, explore, lists each location's `"name"`, `"lat"` and `"lon"`
   columns.
 
+- **R20** `analysis.explore`: `"full"` by default or `"eda"` (Training only, no models).
+  `analysis.describe`: `"training"` unless explicitly asked for `"whole_population"`.
+  `analysis.compare_preparation`: `true` to compare Raw and Clean data.
+- **R21** Set `report.topics` (generate), `report.export_topics` (export) and analysis
+  independently. Use unique keys from `eda_helper/report_topics.py` like `["eda"]`,
+  `null` for all applicable or `[]` for none.
+  Whole MiB, 1 <= `report.preferred_page_mib` <= `report.warning_page_mib`.
+  0 < `report.memory_share` <= 1.
+
 ## Always
 
 - **A1** Write only Run file sections; never Toolbox code.
@@ -96,7 +102,7 @@ Load it alone in a new chat.
 
 ## Worked patterns
 
-### W1: explore, its objective, columns and suite
+### W1: explore
 
 ```json
 {
@@ -112,16 +118,14 @@ Load it alone in a new chat.
     "costs": {"late": {"yes": {"no": 400}, "no": {"yes": 25}}, "units": "dollars"},
     "notes": ""},
   "columns": {"grouping_columns": ["site"], "period_columns": [], "kinds": [],
-    "features": {"date_pairs": [["ordered", "shipped"]], "holidays": "holidays.csv",
-    "terms": 80, "word_pairs": ["comment"], "tfidf": ["comment"],
-    "radius_km": 5, "location_clusters": {"store": 8}},
+    "features": {"terms": 80, "radius_km": 5},
     "locations": [{"name": "store", "lat": "store_lat", "lon": "store_lon"}], "notes": ""},
   "suite": {"add": ["capability:fill_time:2:9:5"], "only": null, "settings": {},
     "leaderboard": 10, "notes": ""}
 }
 ```
 
-### W2: prepare, what it reads and its Cleaning script
+### W2: prepare
 
 ```json
 {
@@ -131,7 +135,7 @@ Load it alone in a new chat.
 }
 ```
 
-### W3: effects, a what-if
+### W3: effects
 
 ```json
 {"effects": {"outcome_time_column": null, "follow_up_days": null, "keyless_lag_days": 0,

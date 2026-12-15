@@ -400,3 +400,54 @@ good_answer = """
 "objective.targets.1.target.end" = "failure_date"
 "objective.targets.1.target.censor_date" = "2026-03-31"
 "objective.targets.1.predictors" = ["model", "site"]
+
+[[task]]
+id = "T0217"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+Edit my Describe Run file to cover the whole population and compare Raw and Clean data.
+Generate all applicable Topics but export only the EDA Topic (eda).
+"""
+start_workflow = "describe"
+good_answer = """
+```json
+{
+  "analysis": {"explore": "full", "describe": "whole_population", "compare_preparation": true},
+  "report": {"topics": null, "export_topics": ["eda"], "preferred_page_mib": 5,
+    "warning_page_mib": 10, "memory_share": 0.25}
+}
+```
+"""
+
+[task.expect]
+"analysis.describe" = "whole_population"
+"analysis.compare_preparation" = true
+"report.export_topics" = ["eda"]
+
+[[task]]
+id = "T0218"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+In my Explore Run file stop after EDA. Generate only the EDA Topic (eda). Export no Topics.
+Prefer 3 MiB pages, warn at 8 MiB and use up to 20% of working memory for the Report.
+"""
+start_workflow = "explore"
+good_answer = """
+```json
+{
+  "analysis": {"explore": "eda", "describe": "training", "compare_preparation": false},
+  "report": {"topics": ["eda"], "export_topics": [], "preferred_page_mib": 3,
+    "warning_page_mib": 8, "memory_share": 0.2}
+}
+```
+"""
+
+[task.expect]
+"analysis.explore" = "eda"
+"report.topics" = ["eda"]
+"report.export_topics" = []
+"report.preferred_page_mib" = 3
+"report.warning_page_mib" = 8
+"report.memory_share" = 0.2

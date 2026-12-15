@@ -1,7 +1,7 @@
 # Enforce research boundaries in the execution plan
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 03, 04
 
 ## What to build

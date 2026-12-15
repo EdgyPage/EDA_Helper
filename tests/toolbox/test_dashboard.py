@@ -131,6 +131,7 @@ def test_the_page_orders_keys_as_the_run_file_does() -> None:
 
 def test_the_page_offers_the_values_the_check_allows() -> None:
     assert page_data()["rules"]["run_file"]["allowed_values"] == json.loads(json.dumps({
+        "explore": ["full", "eda"], "describe": ["training", "whole_population"],
         "workflows": run_file.WORKFLOWS, "split_methods": run_file.SPLIT_METHODS,
         "time_split_methods": run_file.TIME_SPLIT_METHODS, "cycles": run_file.CYCLES,
         "blocks": run_file.BLOCKS, "kinds": run_file.KINDS, "operations": run_file.OPERATIONS,
@@ -204,7 +205,8 @@ def test_every_one_of_field_names_a_list_of_allowed_values() -> None:
             one_of_fields.append(field)
     assert {field["key"] for field in one_of_fields} == {"method", "cycle", "block", "kind",
                                                          "operation", "grain", "direction",
-                                                         "if_failing", "search", "fit_weights"}
+                                                         "if_failing", "search", "fit_weights",
+                                                         "explore", "describe"}
     allowed_values = data["rules"]["run_file"]["allowed_values"]
     assert all(field["allowed"] in allowed_values for field in one_of_fields)
 
@@ -344,8 +346,8 @@ def edited_run_file() -> dict[str, object]:
 # What the page's script printed in Node 22 for `opened_run_file` and its edit: the hash it
 # computed of the opened Run file, the hash of the Run file it saved, and the Decision its
 # `decisionOf` wrote for "change" to a date read as day first, on 2026-12-03.
-NODE_BASE_HASH = "5015b18d47187a07bc9b50cff0185e7bcc53ca14cbf11f7f54af00db90a86eae"
-NODE_PROPOSED_HASH = "2d8eda1d42e6815da0e3ee44230a0b8557695255c684e64757b8fac8c9d8ff5d"
+NODE_BASE_HASH = "72432358c6293a27751decba8ca1dc4dbdc7a816440f90131ef9368ff9f54d6d"
+NODE_PROPOSED_HASH = "98108a81119963020efd8e235cebc625cf7705c4d3a8f4187ef942ebcdf91d31"
 NODE_DECISION = {"answer": "change", "reason": "The site writes days first.",
                  "date": "2026-12-03", "new_value": {"type": "date", "format": "%d/%m/%Y"},
                  "made_in_bulk": False, "stale": False}
@@ -357,6 +359,41 @@ def test_the_page_hashes_a_run_file_as_the_toolbox_does() -> None:
 
 def test_the_page_saves_the_same_run_file_text_the_toolbox_writes() -> None:
     assert run_file.hash_of(edited_run_file()) == NODE_PROPOSED_HASH
+
+
+def test_the_page_hashes_explicit_analysis_and_report_choices_as_the_toolbox_does() -> None:
+    chosen = edited_run_file()
+    chosen["analysis"] = {"explore": "eda", "compare_preparation": True}
+    chosen["report"] = {"topics": ["eda"], "export_topics": [], "warning_page_mib": 5,
+                        "memory_share": 1}
+    assert run_file.problems_in_run_file(chosen) == []
+    assert run_file.hash_of(chosen) == (
+        "a9d0a429632a108241507dc87b22182d9a4dfed99ee5df1879dcdb487b59ec49")
+
+
+def test_the_page_and_toolbox_accept_whole_mib_written_as_decimals() -> None:
+    chosen = edited_run_file()
+    chosen["report"] = {"preferred_page_mib": 5.0, "warning_page_mib": 10.0}
+    assert run_file.problems_in_run_file(chosen) == []
+    assert run_file.hash_of(chosen) == NODE_PROPOSED_HASH
+
+
+def test_the_page_refuses_invalid_analysis_and_report_choices_as_the_toolbox_does() -> None:
+    broken = edited_run_file()
+    broken["analysis"] = {"explore": "other", "compare_preparation": 1}
+    broken["report"] = {"topics": ["bad"], "export_topics": ["eda", "eda"],
+                        "warning_page_mib": 4, "memory_share": 0}
+    topics = page_data()["report_topics"]
+    assert topics == list(run_file.TOPICS)
+    allowed = ", ".join(json.dumps(key) for key in topics[:-1]) + f' or "{topics[-1]}"'
+    assert run_file.problems_in_run_file(broken) == [
+        "analysis.explore: \"other\" isn't one of \"full\" or \"eda\".",
+        "analysis.compare_preparation: needs true or false, not 1.",
+        f"report.topics: \"bad\" isn't one of {allowed}.",
+        'report.export_topics: "eda" is listed more than once.',
+        "Set report.warning_page_mib to at least report.preferred_page_mib.",
+        "Set report.memory_share to a number above 0 and at most 1, such as 0.5 for half "
+        "the available working memory."]
 
 
 def test_an_edit_an_older_page_saved_without_no_longer_made_reads_as_before(
@@ -385,7 +422,7 @@ def test_an_edit_the_page_saves_applies_with_its_base_hash(tmp_path: Path) -> No
 
 # What the page's script printed in Node 22 for `edited_run_file` with its Target's units,
 # "dollars", named (its keys given out of order), and for units of 7 (0.2 ticket 19 Q16).
-NODE_UNITS_HASH = "ece4d8a243926e1a135d4f8b328bca93c36b2a23d03a8e044dd471ba2070790b"
+NODE_UNITS_HASH = "0e5e1483eafd2a5c1ed051b00fb544e104c60eb1357e54c1f95db29c7724f454"
 NODE_UNITS_PROBLEMS = [
     "objective.targets item 1.units: needs the Target's units in words, such as \"dollars\" "
     "or \"minutes\", not 7; leave units out where it has none."]
@@ -483,11 +520,11 @@ def test_the_page_names_every_problem_as_the_toolbox_does() -> None:
 def earlier_run_file() -> dict[str, object]:
     """`edited_run_file` as a Run file written before the 0.2 keys: none of them in it."""
     earlier = edited_run_file()
-    for section in run_file.LATER_KEYS["sections"]:
-        del earlier[section]
     for section, keys in run_file.LATER_KEYS["section_keys"].items():
         for key in keys:
             del earlier[section][key]
+    for section in run_file.LATER_KEYS["sections"]:
+        del earlier[section]
     return earlier
 
 
@@ -547,8 +584,8 @@ def with_new_keys_set() -> dict[str, object]:
 # `with_new_keys_set`, every problem it named in `with_new_keys_broken`, every problem it named
 # in a prepare Run file holding a fill and a Graph request (and an earlier run to compare with,
 # which any Workflow may name), and every warning it gave on `with_warnings`.
-NODE_EARLIER_HASH = "2d8eda1d42e6815da0e3ee44230a0b8557695255c684e64757b8fac8c9d8ff5d"
-NODE_NEW_KEYS_HASH = "0fe8864b0276fd261fefc67c053f1a89bf067ea97f9f9d10899bffe8e424f962"
+NODE_EARLIER_HASH = "98108a81119963020efd8e235cebc625cf7705c4d3a8f4187ef942ebcdf91d31"
+NODE_NEW_KEYS_HASH = "243c9389deccc142686ff61cb55882438c0ddaee0e77030394190d8b33397c4f"
 NODE_NEW_KEYS_PROBLEMS = [
     'objective.hypotheses item 1.direction: "up" isn\'t one of "two-sided", "greater" or '
     '"less".',
@@ -929,7 +966,7 @@ def test_a_take_away_carries_the_run_plan_s_counts(take_aways: TakeAways) -> Non
 # move first; the hash the page's script must print for it in Node 22, as the Toolbox does (the
 # script of 2026-12-05, before the take-away, printed
 # 5a26f2325b5b5f3d910e0b3242e3a5b7d211b80fd015dbc44176193b7cbe856d, the keys reordered).
-NODE_DIGITS_KEY_HASH = "29a6e51c070da1926328e814617b8e51b400e8309d96e8a6a4ed9c5293256010"
+NODE_DIGITS_KEY_HASH = "76a26a236414bf129fc7f03c4469a78a7908993e0f20ff6bcc324bd34f49197b"
 
 
 def with_a_digits_key() -> dict[str, object]:
@@ -1545,7 +1582,7 @@ NODE_0_4_SHAPES: list[dict[str, object]] = [
             "columns.features.location_clusters: \"depot\" isn't a location named in "
             "columns.locations, so the run makes no clusters for it.",
         ],
-        "hash": "f0600dffc54efc24e107dc44f7acba46ed18759ecd7814266ad0fbbad0cc2a43",
+        "hash": "64661036f20ef88ac3db7ffc0897ff1c250744643907c6801019f83336b5b90a",
     },
     {
         "problems": [],
@@ -1553,7 +1590,7 @@ NODE_0_4_SHAPES: list[dict[str, object]] = [
             "experiment.planned_shares: the planned shares don't add to 1. The run checks "
             "each group's share against them as written.",
         ],
-        "hash": "4b28bfdf7b220c4d5c7f33ae8ccf9bf5def694f1d40967961d41947f06a99f04",
+        "hash": "aa9a8e7ad8ce081cb0b17e1a0985ddf4f5e4a15862f837985deacf2366868495",
     },
     {
         "problems": [],
@@ -1561,22 +1598,22 @@ NODE_0_4_SHAPES: list[dict[str, object]] = [
             "forecast.horizon: 60 is outside 4 to 52, the range it is made for. The run uses "
             "it as written.",
         ],
-        "hash": "4edb2ed5e019959bdd0f5795d0fde35e41b75d23d2fc10a0dc3429150fc3a7ea",
+        "hash": "78ced1174fb1aba49d293470b6d8e58e7fcc73e7e3fcab284bdd692b2b7009ba",
     },
     {
         "problems": [],
         "warnings": [],
-        "hash": "2d8eda1d42e6815da0e3ee44230a0b8557695255c684e64757b8fac8c9d8ff5d",
+        "hash": "98108a81119963020efd8e235cebc625cf7705c4d3a8f4187ef942ebcdf91d31",
     },
     {
         "problems": [],
         "warnings": [],
-        "hash": "4a0aea54d7564957b731b1b30eb9a283c74653b50c59c0a94f44b0e4c1e72f95",
+        "hash": "188f3b77e71b49551cdc91ec37c109ddb61b2850c723a1ebfc2e4e564b27e125",
     },
     {
         "problems": [],
         "warnings": [],
-        "hash": "758cfb244158c5af688b8790d65425b86615d0ef811e1921a0513bea84c667e0",
+        "hash": "f28191681f98d7014ab43a48c1653fc33e111151f70aed9bce4cb27b138bfb7c",
     },
 ]
 NODE_0_4_PROBLEMS: list[dict[str, object]] = [
