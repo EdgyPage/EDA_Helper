@@ -1,7 +1,7 @@
 # Build reusable analytical sections
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 06, 07
 
 ## What to build

@@ -1,0 +1,146 @@
+"""Standalone Report pages, with each finding and its evidence kept together."""
+
+from dataclasses import dataclass
+
+from .page import article, escaped_text, extra_styles, page
+from .report_topics import Topic
+from .rules import RULES
+
+
+_DEFAULTS = RULES["run_file"]["later_keys"]["section_keys"]["report"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Section:
+    """Body HTML includes the summary, warnings, methods and essential previews.
+
+    Only additional detail HTML with a local evidence link can give way to save space.
+    """
+
+    key: str
+    heading: str
+    body: str
+    detail: str = ""
+    detail_href: str = ""
+
+    def content(self, compact: bool) -> tuple[str, str, str]:
+        link = ""
+        if self.detail_href:
+            link = f'<p><a href="{escaped_text(self.detail_href)}">Detailed evidence</a></p>'
+        detail = "" if compact and link else self.detail
+        return self.key, self.heading, "".join((self.body, detail, link))
+
+
+@dataclass(frozen=True, kw_only=True)
+class TopicPage:
+    filename: str
+    html: str
+    section_keys: tuple[str, ...]
+    oversized_sections: tuple[str, ...]
+    warning: bool
+
+
+def _filename(topic: Topic, number: int) -> str:
+    suffix = "" if number == 1 else f"-{number}"
+    return f"{topic.key}{suffix}.html"
+
+
+def _navigation(topic: Topic, number: int, more: bool) -> str:
+    if number == 1 and not more:
+        return ""
+    links = []
+    if number > 1:
+        previous = escaped_text(_filename(topic, number - 1))
+        links.append(f'<a href="{previous}">Previous page</a>')
+    links.append(f"Page {number}")
+    if more:
+        following = escaped_text(_filename(topic, number + 1))
+        links.append(f'<a href="{following}">Next page</a>')
+    return f'<nav aria-label="Topic pages">{" · ".join(links)}</nav>'
+
+
+def _style_bytes(styles: list[str]) -> int:
+    return sum(len(style.encode()) + 1 for style in styles)
+
+
+def _detail_fits(sections: list[Section], remaining: int, styles: list[str]) -> bool:
+    """Check optional detail before materializing a potentially large page."""
+    for section in sections:
+        if not section.detail_href or not section.detail:
+            continue
+        if len(section.detail) > remaining:
+            return False
+        remaining -= len(section.detail.encode())
+        if not styles:
+            styles = extra_styles(section.detail)
+            remaining -= _style_bytes(styles)
+        if remaining < 0:
+            return False
+    return True
+
+
+def _check_section_keys(topic: Topic, sections: list[Section]) -> None:
+    seen = set()
+    for section in sections:
+        if section.key in seen:
+            raise ValueError(
+                f"Duplicate section {section.key!r} in Topic {topic.key!r}. "
+                "Report this to the Toolbox maintainer. Leave your Run file unchanged."
+            )
+        seen.add(section.key)
+
+
+def render_topic(topic: Topic, *, context: str, sections: list[Section],
+                 preferred_page_mib: int = _DEFAULTS["preferred_page_mib"],
+                 warning_page_mib: int = _DEFAULTS["warning_page_mib"]) -> list[TopicPage]:
+    """Repeat the question and context HTML on every page of the Topic."""
+    _check_section_keys(topic, sections)
+    preferred = preferred_page_mib * 2**20
+    warning = warning_page_mib * 2**20
+    opening = f"<h1>{escaped_text(topic.question)}</h1>{context}"
+    pages = []
+
+    def finish(group: list[tuple[str, str, str]], more: bool) -> None:
+        number = len(pages) + 1
+        body = f"{opening}{_navigation(topic, number, more)}{article(group)}"
+        html = page(topic.question, body, [], [])
+        size = len(html.encode())
+        keys = tuple(key for key, _, _ in group)
+        pages.append(TopicPage(filename=_filename(topic, number), html=html,
+                               section_keys=keys,
+                               oversized_sections=keys if size > preferred else (),
+                               warning=size > warning))
+
+    # Count each contribution once, including its contents link. The shared layout
+    # separates adjacent sections with one newline and adds numeric table CSS once.
+    empty_size = len(article([]).encode())
+    fixed = len(page(topic.question, f"{opening}{article([])}", [], []).encode())
+    context_styles = extra_styles(opening)
+    group = []
+    size = fixed
+    styles = context_styles
+    for index, section in enumerate(sections):
+        item = section.content(compact=True)
+        fragment = article([item])
+        contribution = len(fragment.encode()) - empty_size
+        item_styles = extra_styles(fragment)
+        style_size = _style_bytes(item_styles)
+        more = index + 1 < len(sections)
+        navigation = _navigation(topic, len(pages) + 1, more)
+        candidate = size + contribution + (1 if group else 0)
+        if not styles:
+            candidate += style_size
+        if group and candidate + len(navigation.encode()) > preferred:
+            finish(group, True)
+            group = []
+            styles = context_styles
+            candidate = fixed + contribution + (0 if styles else style_size)
+        group.append(item)
+        size = candidate
+        if not styles:
+            styles = item_styles
+
+    if not pages and _detail_fits(sections, preferred - size, styles):
+        group = [section.content(compact=False) for section in sections]
+    finish(group, False)
+    return pages

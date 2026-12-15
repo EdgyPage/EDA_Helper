@@ -1,7 +1,7 @@
 # Assemble the Evidence library and Model cards
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 06, 07
 
 ## What to build

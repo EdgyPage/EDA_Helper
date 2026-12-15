@@ -1,7 +1,7 @@
 # Bound rendering work and invalidate affected pages
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 06, 07, 08
 
 ## What to build

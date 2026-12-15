@@ -1,7 +1,7 @@
 # Place requested graphs in context and in the gallery
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 06, 07, 08
 
 ## What to build

@@ -1,7 +1,7 @@
 # Summarize findings and navigate by Topic
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 04, 06, 07
 
 ## What to build

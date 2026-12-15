@@ -232,7 +232,7 @@ def page(title: str, body: str, css: list[str], script: list[str]) -> str:
         if END_OF_SCRIPT.search(piece):
             raise ValueError(f"A script piece would end the page's <script> early: "
                              f"{piece[:80]}")
-    table_css = [_NUMERIC_TABLE_CSS] if f'{_NUMERIC_TABLE_CLASS}">' in body else []
+    table_css = extra_styles(body)
     styles = "\n".join([tokens_css(), BASE_CSS, *table_css, *css])
     head = ('<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -241,6 +241,11 @@ def page(title: str, body: str, css: list[str], script: list[str]) -> str:
         return f"{head}{body}\n</body></html>\n"
     scripts = "\n".join([ELEMENT_SCRIPT, *script])
     return f"{head}{body}\n<script>\n{scripts}\n</script></body></html>\n"
+
+
+def extra_styles(body: str) -> list[str]:
+    """Styles included once when the page contains a numeric table."""
+    return [_NUMERIC_TABLE_CSS] if f'{_NUMERIC_TABLE_CLASS}">' in body else []
 
 
 def escaped_text(text: str) -> str:
