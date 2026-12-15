@@ -198,3 +198,6 @@ flowchart TD
 
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
+
+- [27 Copilot baseline](issues/27-copilot-start.md) established both held-out arms
+  on OpenAI Luna before the first change to the evaluated inputs.

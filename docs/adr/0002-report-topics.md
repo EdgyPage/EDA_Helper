@@ -209,10 +209,11 @@ for every historical format.
 
 ## Report performance
 
-Give Report generation a configurable share of available working memory. Size batches
-from their estimated memory cost. Render sequentially when memory is constrained.
-Allow concurrent rendering only when the combined working sets fit the budget and
-measurements show a benefit. Store each Artifact once within a Report. Pages may
+Give Report generation a configurable share of available working memory, initially
+one quarter. Size batches from their estimated memory cost. Render sequentially
+by default even when multiple cores are visible. Any concurrency requires explicit
+opt-in, a combined working set within budget and a measured benefit. Development
+and test parallelism is independent of this choice. Store each Artifact once within a Report. Pages may
 repeat essential previews and context for independent reading.
 
 Measure growth against input rows, columns, Targets, models, Topics, graphs,
