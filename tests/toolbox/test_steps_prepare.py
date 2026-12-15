@@ -32,6 +32,7 @@ from scipy import stats
 
 import eda_helper as eh
 from eda_helper import (
+    clean_dataset,
     column_types,
     features,
     read,
@@ -1046,6 +1047,207 @@ def quality_run(tmp_path: Path, raw: pd.DataFrame, rules: list[dict[str, object]
     run = new_prepare_run(tmp_path, {"orders.csv": raw})
     edit_run_file(run._folder, lambda content: content.update(quality_rules=rules))
     return run
+
+
+def comparison_export(folder: Path, *, held_out: str = "70.00", partition: bool = True,
+                      compare: bool = True, mixed_sources: bool = False,
+                      equal_means: bool = False,
+                      cohort: tuple[str, ...] = ("first", "second", "third")) -> Path:
+    """Raw Training has 600 northern orders. A script and a rule each lose 200."""
+    raw = small_orders(2_000).drop(columns=["order_date"])
+    raw["cohort"] = np.repeat(cohort, [1_200, 400, 400])
+    raw.loc[:599, "site"] = "north"
+    raw.loc[600:1199, "site"] = "south"
+    raw.loc[:599, "revenue"] = "90.00"
+    raw.loc[600:1199, "revenue"] = "10.00"
+    raw.loc[1200:, "revenue"] = held_out
+    if equal_means:
+        raw.loc[:199, "revenue"] = "0.00"
+        raw.loc[200:399, "revenue"] = "100.00"
+        raw.loc[400:1199, "revenue"] = "50.00"
+    raw["staff"] = [""] * 200 + ["18"] * 200 + [str(i % 12 + 1) for i in range(1600)]
+    if mixed_sources:
+        first = raw.iloc[:600].assign(region="north")
+        run = new_prepare_run(folder, {"orders.csv": first, "second.csv": raw.iloc[600:]})
+        edit_run_file(run._folder, lambda content: content.update(quality_rules=[STAFF_RULE]))
+    else:
+        run = quality_run(folder, raw, [STAFF_RULE])
+    study = folder / "study"
+    script = CLEANING_SCRIPT.replace("return chunk", 'return chunk[chunk["staff"].notna()'
+                                     ' & (chunk["staff"] != "")]')
+    (study / "cleaning" / "orders-1.py").write_text(script, encoding="utf-8")
+    if mixed_sources:
+        (study / "cleaning" / "second-1.py").write_text(script, encoding="utf-8")
+
+    def configure(content: dict[str, object]) -> None:
+        content["analysis"]["compare_preparation"] = compare
+        content["cleaning_scripts"] = ["orders-1.py"]
+        if mixed_sources:
+            content["cleaning_scripts"].append("second-1.py")
+        column = "cohort" if partition else "region"
+        parts = cohort if partition else ["NORTH", "SOUTH", "EAST"]
+        if "-" in cohort[0]:
+            content["split"]["date_column"] = column
+        content["split"].update(method="column", partition_column=column,
+                                partition_map={"training": [parts[0]], "validation": [parts[1]],
+                                               "confirmation": [parts[2]]})
+
+    edit_run_file(run._folder, configure)
+    with stub_report_in_place():
+        go_to_the_end(run)
+    return clean_folder_of(study)
+
+
+@pytest.mark.scaling
+def test_raw_comparison_pass_growth(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Double rows and width independently. The reader holds a chunk across all columns."""
+    chunk_rows = 10_000
+    monkeypatch.setattr(read, "MOST_ROWS", chunk_rows)
+    mapping = {"training": ["north"], "validation": ["south"]}
+
+    def job(rows: int, width: int) -> Callable[[], None]:
+        path = tmp_path / f"orders-{rows}-{width}.csv"
+        data = pd.DataFrame({f"x{i}": np.arange(rows) % 100 for i in range(width)})
+        decided = {name: {"type": "numeric"} for name in data}
+        data["site"] = np.tile(["north", "south"], rows // 2)
+        decided["site"] = {"type": "categorical"}
+        write_csv(data, path)
+
+        def run() -> None:
+            raw, reason = steps_prepare._raw_training_pass([[path]], "site", mapping, decided)
+            assert reason is None
+            assert raw["rows"] == rows // 2
+            assert len(raw["columns"]) == width + 1
+            assert raw["columns"][f"x{width - 1}"]["range"] == 98
+
+        return run
+
+    scaling.check_time_scales(lambda rows: job(rows, 4), scaling.ROWS)
+    scaling.check_peak_flat(lambda rows: job(rows, 4), (40_000, 80_000))
+    scaling.check_time_scales(lambda width: job(40_000, width), (8, 16))
+    peaks = []
+    for width in (8, 16):
+        run = job(40_000, width)
+        tracemalloc.start()
+        try:
+            run()
+            peaks.append(tracemalloc.get_traced_memory()[1])
+        finally:
+            tracemalloc.stop()
+    print(f"Raw pass peak bytes at 8 and 16 numeric columns: {peaks}")
+    assert peaks[1] - peaks[0] < 8 * chunk_rows * scaling.COLUMN_COPIES_BYTES
+
+
+@pytest.mark.scaling
+def test_raw_comparison_export_memory_growth(tmp_path: Path,
+                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    """Include the extra Raw pass after exclusions in the export's column budget."""
+    monkeypatch.setattr(read, "MOST_ROWS", 2_000)
+
+    def by_site(content: dict[str, object]) -> None:
+        content["split"].update(method="column", partition_column="site",
+                                partition_map={"training": ["north"], "validation": ["south"],
+                                               "confirmation": ["east"]})
+
+    peaks: dict[int, dict[str, float]] = {}
+    step = "clean_dataset_export"
+    for number, rows in enumerate((8_000, 32_000, 32_000)):
+        folder = tmp_path / str(number)
+        raw = small_orders(rows).drop(columns=["order_date"])
+        run = quality_run(folder, raw, [STAFF_RULE])
+        edit_run_file(run._folder, by_site)
+        with stub_report_in_place():
+            go_to_the_end(run)
+        evidence = clean_dataset.read_preparation_evidence(clean_folder_of(folder / "study"))
+        training = evidence["training"]
+        north = raw["site"] == "north"
+        assert training["raw"]["rows"] == north.sum()
+        assert training["clean"]["rows"] == (north & ~staff_over_12(raw)).sum()
+        record = json.loads((run._folder / "run-record.json").read_text(encoding="utf-8"))
+        measured = {entry["step"]: entry["memory_peak_mib"] for entry in record["step_times"]}
+        scaling.keep_smaller_peaks(peaks, rows, measured)
+    small, large = peaks[8_000][step], peaks[32_000][step]
+    grew = scaling.bytes_a_row_more(small, large, 32_000 - 8_000)
+    assert grew < scaling.COLUMN_COPIES_BYTES, (small, large)
+
+
+def test_preparation_evidence_distinguishes_equal_means(tmp_path: Path) -> None:
+    folder = comparison_export(tmp_path, equal_means=True)
+    training = clean_dataset.read_preparation_evidence(folder)["training"]
+    before = training["raw"]["columns"]["revenue"]
+    after = training["clean"]["columns"]["revenue"]
+    assert before["mean"] == after["mean"] == 50
+    assert before["range"] == 100
+    assert after["range"] == 0
+
+
+def test_preparation_evidence_omits_partial_raw_columns(tmp_path: Path) -> None:
+    folder = comparison_export(tmp_path, mixed_sources=True)
+    training = clean_dataset.read_preparation_evidence(folder)["training"]
+    assert training["clean"]["columns"]["region"]["present"] == 800
+    assert "region" not in training["raw"]["columns"]
+    assert training["raw"]["incomplete"]["region"]["covered_rows"] == 600
+    assert training["raw"]["columns"]["site"]["present"] == 1_200
+
+
+def test_preparation_evidence_keeps_the_raw_profile_and_each_loss(tmp_path: Path) -> None:
+    folder = comparison_export(tmp_path, compare=False)
+    (tmp_path / "study" / "raw" / "orders.csv").unlink()
+    evidence = clean_dataset.read_preparation_evidence(folder)
+    source, = evidence["sources"]
+    assert source["source"] == "orders.csv"
+    assert source["rows"] == 2_000
+    profiles = {p["column"]: p for p in evidence["raw_profiles"]}
+    assert "region" not in profiles
+    assert profiles["staff"]["missing"] == 200
+    script, = evidence["scripts"]
+    assert script["file_name"] == "orders-1.py"
+    assert script["rows_out"] == 1_800
+    assert evidence["decisions"]["type:staff"]["answer"] == "accept"
+    rule, = evidence["quality_rules"]
+    assert rule["rule"] == STAFF_RULE["rule"]
+    assert rule["excluded"] == 200
+    assert evidence["clean_rows"] == 1_600
+    assert evidence["parts"] == {"training": 800, "validation": 400, "confirmation": 400}
+    assert evidence["training"]["clean"]["rows"] == 800
+
+
+def test_preparation_evidence_compares_only_training_across_chunk_sizes(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    first = comparison_export(tmp_path / "first")
+    monkeypatch.setattr(read, "MOST_ROWS", 1_000)
+    changed = comparison_export(tmp_path / "changed", held_out="900.00")
+    training = clean_dataset.read_preparation_evidence(first)["training"]
+    assert clean_dataset.read_preparation_evidence(changed)["training"] == training
+    before, after = training["raw"], training["clean"]
+    assert (before["rows"], after["rows"]) == (1_200, 800)
+    assert before["columns"]["site"]["shares"]["north"] == pytest.approx(0.5)
+    assert after["columns"]["site"]["shares"]["north"] == pytest.approx(0.25)
+    assert before["columns"]["revenue"]["mean"] == pytest.approx(50)
+    assert after["columns"]["revenue"]["mean"] == pytest.approx(30)
+    assert before["columns"]["staff"]["missing"] == 200
+    assert after["columns"]["staff"]["missing"] == 0
+
+
+@pytest.mark.parametrize("cohort", [
+    ("1", "2.5", "3"),
+    ("2025-01-01 00:00:00", "2025-02-01 00:00:00", "2025-03-01 00:00:00"),
+])
+def test_preparation_evidence_uses_typed_split_labels(
+        tmp_path: Path, cohort: tuple[str, ...]) -> None:
+    folder = comparison_export(tmp_path, cohort=cohort)
+    training = clean_dataset.read_preparation_evidence(folder)["training"]
+    assert training["raw"]["rows"] == 1_200
+    assert training["clean"]["rows"] == 800
+
+
+def test_preparation_evidence_explains_a_split_created_after_raw_rows_were_lost(
+        tmp_path: Path) -> None:
+    folder = comparison_export(tmp_path, partition=False)
+    evidence = clean_dataset.read_preparation_evidence(folder)
+    assert evidence["training"]["raw"] is None
+    assert "region" in evidence["training"]["reason"]
+    assert evidence["clean_rows"] == 1_600
 
 
 def proposals_of_step(run_folder: Path, step: str) -> dict[str, dict[str, object]]:

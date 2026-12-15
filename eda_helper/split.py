@@ -388,7 +388,7 @@ def _rows_of(columns: Mapping[str, pd.Series], options: dict[str, object],
         own_days = _days_of(columns[options["date_column"]], options["date_column"])
     days, long_lived = _placed(own_days, units)
     samples = []
-    code_columns = [_codes_and_levels(columns[column]) for column in strata_columns]
+    code_columns = [codes_and_levels(columns[column]) for column in strata_columns]
     if options["cluster_strata"] is not None:
         groups, sample = _found_groups(columns, options["cluster_strata"], count, seed)
         code_columns.append(groups)
@@ -482,9 +482,8 @@ def _placed(days: np.ndarray | None, units: np.ndarray) -> tuple[np.ndarray | No
     return np.where(long_lived[units], days, first[units]), long_lived
 
 
-def _codes_and_levels(values: pd.Series) -> tuple[np.ndarray, list[str]]:
-    """A category column's codes and level names, a missing value as its own level
-    "missing"."""
+def codes_and_levels(values: pd.Series) -> tuple[np.ndarray, list[str]]:
+    """A typed column's row codes and Split labels, including a level for missing values."""
     if isinstance(values.dtype, pd.CategoricalDtype):
         codes = values.cat.codes.to_numpy().astype(np.int64)
         levels = [str(level) for level in values.cat.categories]
@@ -560,7 +559,7 @@ def _numbers_and_categories_of(columns: Mapping[str, pd.Series],
         if is_number and not pd.api.types.is_bool_dtype(values.dtype):
             numbers[column] = _numbers_of(values, column)
         else:
-            categories[column] = _codes_and_levels(values)[0]
+            categories[column] = codes_and_levels(values)[0]
     return numbers, categories
 
 
@@ -932,7 +931,7 @@ def _column_drawn(columns: Mapping[str, pd.Series], rows: _Rows,
     or a missing value, goes to no part. Under `hold_out_units`, a Unit with rows in a
     held-out part has its Training rows left out."""
     column = options["partition_column"]
-    codes, levels = _codes_and_levels(columns[column])
+    codes, levels = codes_and_levels(columns[column])
     level_part = np.full(len(levels), -1, dtype=np.int8)
     for code, part_name in enumerate(PARTS):
         for value in options["partition_map"][part_name]:

@@ -34,23 +34,25 @@ import re
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from itertools import chain
 
 import numpy as np
 import pandas as pd
 
 from . import column_types, data_quality as quality
-from .artifacts import artifact_id_of
+from .artifacts import artifact_id_of, artifact_of
 from .cache import (
     DATE_TYPES,
     MEASURE_TYPES,
+    NUMBER_TYPES,
     SLICE_ROWS,
     Histogram,
     cached_column,
     histogram_of,
     is_column_folder,
     read_column_index,
+    typed_column,
 )
 from .checkpoints import fingerprint_of
 from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset
@@ -76,7 +78,7 @@ from .records import (
 )
 from .refusals import refuse
 from .run_file import combination_needs_training
-from .split import Split, method_text, split_of
+from .split import Split, codes_and_levels, method_text, split_of
 from .suite_transforms import MOST_ROWS as TRANSFORM_SAMPLE_ROWS
 from .suite_transforms import (
     combination_proposals,
@@ -481,20 +483,153 @@ def clean_dataset_export(inputs: StepInputs) -> StepResult:
         if proposal.id.startswith("was_missing:") and _is_going_ahead(proposal.id, decisions):
             values, record = _was_missing_column(folder, proposal)
             _add_new_column(made, records, values, record, kept)
-    split, _, named = _split_of_typed_columns(inputs, folder)
+    split, options, named = _split_of_typed_columns(inputs, folder)
     for values, record in _split_columns(split, named):
         _add_new_column(made, records, values, record, kept)
     entries.append(_part_entry(named))
     inputs.columns.update(made)
     profile = _profile_artifact(inputs.earlier).data
+    columns = open_clean_dataset(folder, kept)
+    evidence = _preparation_evidence(inputs, split, options, decided, columns)
     return StepResult(change_records=records, lineage_entries=entries, study_items=[
         CleanDatasetToWrite(name=_clean_name_of(inputs), cache_name=folder.name,
                             cached_columns=kept, new_columns=list(made), part=split.part,
-                            profile=profile | {"split_cut_dates": split.cut_dates},
+                            profile=profile | {"split_cut_dates": split.cut_dates,
+                                               "preparation": evidence},
                             split_units=split.units)],
-        artifacts=[_missing_patterns_artifact(open_clean_dataset(folder, kept),
-                                              len(split.part))],
+        artifacts=[_missing_patterns_artifact(columns, len(split.part))],
         sizes={"n": len(split.part), "c": len(decided)})
+
+
+@dataclass(frozen=True, kw_only=True)
+class _TrainingColumn:
+    """Summarize one typed column across chunks. Omit shares beyond the level budget."""
+
+    kind: str
+    missing: int = 0
+    present: int = 0
+    total: float = 0.0
+    minimum: float = math.inf
+    maximum: float = -math.inf
+    counts: dict[str, int] | None = field(default_factory=dict)
+
+    def add(self, values: pd.Series) -> _TrainingColumn:
+        """Count only observed Training levels, even with a shared category dictionary."""
+        present = values.count()
+        updated = replace(self, missing=self.missing + int(len(values) - present),
+                          present=self.present + int(present))
+        if self.kind in NUMBER_TYPES and present:
+            return replace(updated, total=self.total + float(values.sum()),
+                           minimum=min(self.minimum, float(values.min())),
+                           maximum=max(self.maximum, float(values.max())))
+        if self.kind in ("categorical", "boolean", "ordinal") and self.counts is not None:
+            combined = self.counts.copy()
+            counts = values.value_counts(sort=False)
+            for level, count in counts[counts > 0].items():
+                key = str(level)
+                combined[key] = combined.get(key, 0) + int(count)
+                if len(combined) > column_types.MOST_LEVELS_HELD:
+                    return replace(updated, counts=None)
+            return replace(updated, counts=combined)
+        return updated
+
+    def summary(self) -> dict[str, object]:
+        """Means and level shares use nonmissing Training values as their denominator."""
+        result = {"type": self.kind, "missing": self.missing, "present": self.present}
+        if self.kind in NUMBER_TYPES and self.present and math.isfinite(self.total):
+            result["mean"] = self.total / self.present
+            if math.isfinite(self.maximum - self.minimum):
+                result["range"] = self.maximum - self.minimum
+        if self.counts:
+            result["shares"] = {key: n / self.present for key, n in self.counts.items()}
+        return result
+
+
+def _raw_training(inputs: StepInputs, sources: list[dict[str, object]],
+                  options: dict[str, object], decided: dict[str, dict[str, object]],
+                  clean: dict[str, object]) -> tuple[dict[str, object] | None, str | None]:
+    """Reuse typed summaries when untouched. Otherwise require a stable partition."""
+    scripts = inputs.earlier["cleaning_scripts"].cleaning_scripts
+    if not scripts and not _data_quality_found(inputs.earlier)["rows_left_out"]:
+        return clean, None
+    partition = options["partition_column"]
+    if options["method"] != "column" or options["hold_out_units"]:
+        return None, ("The Split was made after preparation. We cannot tell which Raw rows "
+                      "would have been in Training.")
+    if (any(partition not in source["columns"] for source in sources)
+            or any(partition in script.columns_changed for script in scripts)):
+        return None, f"The partition {partition} was absent or changed during cleaning."
+    batches = []
+    for batch in _batches_read(inputs.earlier):
+        batches.append([inputs.study_folder / source["path"] for source in batch["sources"]])
+    return _raw_training_pass(batches, partition, options["partition_map"], decided)
+
+
+def _raw_training_pass(batches: list[list[Path]], partition: str, mapping: dict[str, list[str]],
+                       decided: dict[str, dict[str, object]]
+                       ) -> tuple[dict[str, object] | None, str | None]:
+    """Read each batch once and compare only columns covering all Raw Training rows."""
+    known = list(chain.from_iterable(mapping.values()))
+    summaries = {}
+    rows = 0
+    for paths in batches:
+        for _, chunk in raw_chunks(paths):
+            values = typed_column(chunk[partition], decided[partition])
+            codes, levels = codes_and_levels(values)
+            labels = pd.Index(levels)
+            if not labels.isin(known)[codes].all():
+                return None, (f"Some Raw rows belong to groups in {partition} that the Split "
+                              "does not assign to any part.")
+            mask = labels.isin(mapping["training"])[codes]
+            rows += int(mask.sum())
+            for name in chunk.columns.intersection(decided):
+                if name not in summaries:
+                    summaries[name] = _TrainingColumn(kind=decided[name]["type"])
+                typed = typed_column(chunk[name][mask], decided[name])
+                summaries[name] = summaries[name].add(typed)
+    complete = {}
+    incomplete = {}
+    for name, summary in summaries.items():
+        covered = summary.present + summary.missing
+        if covered == rows:
+            complete[name] = summary.summary()
+        else:
+            incomplete[name] = {"covered_rows": covered,
+                                "reason": "Some Raw Training rows came from source files "
+                                          "without this column."}
+    return {"rows": rows, "columns": complete, "incomplete": incomplete}, None
+
+
+def _preparation_evidence(inputs: StepInputs, split: Split, options: dict[str, object],
+                          decided: dict[str, dict[str, object]], columns: dict[str, pd.Series]
+                          ) -> dict[str, object]:
+    """Keep overall counts and decisions separate from comparable Training statistics."""
+    sources = []
+    profiles = []
+    fields = ("column", "rows", "rows_checked", "missing", "proposed_type", "failed")
+    for batch in _batches_read(inputs.earlier):
+        sources.extend(batch["sources"])
+        for profile in batch["profiles"]:
+            counts = {key: profile[key] for key in fields}
+            profiles.append(counts | {"batch": batch["batch"]})
+    rules = artifact_of(inputs.earlier["data_quality"], QUALITY_RULES_ID).data
+    training = (split.part == "training").to_numpy() & ~split.left_out
+    summaries = {}
+    for name, values in columns.items():
+        summary = _TrainingColumn(kind=decided[name]["type"])
+        summaries[name] = summary.add(values[training]).summary()
+    clean = {"rows": int(training.sum()), "columns": summaries}
+    raw, reason = _raw_training(inputs, sources, options, decided, clean)
+    scripts = inputs.earlier["cleaning_scripts"].cleaning_scripts
+    exclusions = rules.rename(columns={"failing rows": "excluded"})
+    return {"sources": sources, "raw_profiles": profiles,
+            "scripts": [asdict(script) for script in scripts],
+            "decisions": inputs.run_file["decisions"], "types": decided,
+            "quality_rules": exclusions.to_dict("records"),
+            "quality": _data_quality_found(inputs.earlier), "clean_rows": len(split.part),
+            "split": options, "parts": split.part.value_counts().to_dict(),
+            "split_left_out": int(split.left_out.sum()),
+            "training": {RAW_FOLDER: raw, "clean": clean, "reason": reason}}
 
 
 def _missing_patterns_artifact(columns: dict[str, pd.Series], rows: int) -> ArtifactData:

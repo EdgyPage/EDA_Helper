@@ -153,6 +153,15 @@ def write_clean_dataset(folder: Path, *, cache_folder: Path, cached_columns: lis
     partial.rename(folder)
 
 
+def read_preparation_evidence(folder: Path) -> dict[str, object] | None:
+    """Read the preparation counts and Training summaries saved with a Clean dataset.
+
+    Older profiles have no such evidence. Never reopen the original Raw data.
+    """
+    profile = json.loads((folder / "profile.json").read_text(encoding="utf-8"))
+    return profile.get("preparation")
+
+
 def read_split_units(folder: Path, rows: int) -> np.ndarray | None:
     """Map the Split's saved Unit codes, where a Clean dataset carries them."""
     path = folder / SPLIT_UNITS_FILE

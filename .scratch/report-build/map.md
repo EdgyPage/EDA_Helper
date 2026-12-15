@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [05 Preserve evidence for Raw and Clean comparisons](issues/05-preparation-evidence.md)
+  saves preparation counts and compares Raw and Clean Training values only where membership is known.
+
 - [07 Render standalone pages and paginate by section](issues/07-pages.md)
   paginates standalone Topics at section boundaries and exposes each section’s final page.
 
