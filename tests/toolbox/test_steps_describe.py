@@ -1,7 +1,7 @@
 """The steps of the describe Workflow, `eda_helper/steps_describe.py`, as a run of the example
 Study (`eh.example_study`) runs them once its prepare run has written its Clean dataset, with no
-Target: what each finds, on the Training part's rows, the strongest pairs measured once more on
-the Confirmation part; each step's stated work counted with the sizes it met; and the
+Target: what each finds on eligible Training rows, drift on the explicit whole population,
+each step's stated work counted with the sizes it met, and the
 capability of the measure its Run file states a spec for. And on Clean datasets the tests
 write: the pairs step's intervals on a stated sample, and how its time and memory grow with
 the rows and the pairs; each step's memory as the rows grow, by a few copies of its columns;
@@ -31,7 +31,7 @@ from eda_helper import (
 )
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.checkpoints import CHECKPOINTS_FOLDER
-from eda_helper.clean_dataset import PART_COLUMN, open_clean_dataset
+from eda_helper.clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset
 from eda_helper.collinearity import vif_table
 from eda_helper.missing_data import missing_patterns
 from eda_helper.records import ArtifactData, StepInputs, StepResult
@@ -50,8 +50,8 @@ STUB_REPORT = "<!DOCTYPE html><title>describe's stub Report</title>"
 MEASURES = ["items", "distance_km", "travel_minutes", "fuel_cost", "order_value"]
 CATEGORIES = ["site", "channel", "priority", "supplier", "late"]
 # Columns no association is measured on: the identifier, the dates and the Split's part.
-NOT_PAIRED = {"order_id", "order_date", "billing_date", PART_COLUMN}
-# The pairs ranked first, measured with intervals and again on the Confirmation part.
+NOT_PAIRED = {"order_id", "order_date", "billing_date", PART_COLUMN, LEFT_OUT_COLUMN}
+# The pairs ranked first, measured with intervals.
 TOP_PAIRS = 30
 # The most rows the intervals of the strongest pairs are made on.
 INTERVAL_ROWS = 200_000
@@ -145,12 +145,14 @@ def artifact_in(result: StepResult, artifact_id: str) -> ArtifactData:
     return found[0]
 
 
-def part_columns(described: Described, names: list[str], part: str) -> dict[str, pd.Series]:
-    """The Clean dataset's columns `names` on the rows of the Split's `part` only, renumbered
-    from 0."""
-    columns = open_clean_dataset(described.clean_folder, [*names, PART_COLUMN])
-    rows = np.flatnonzero(np.asarray(columns[PART_COLUMN].astype(str)) == part)
-    return {name: columns[name].iloc[rows].reset_index(drop=True) for name in names}
+def part_columns(described: Described, names: list[str],
+                 part: str | None) -> dict[str, pd.Series]:
+    """Eligible rows of one part or, with None, the whole population."""
+    columns = open_clean_dataset(described.clean_folder, [*names, PART_COLUMN, LEFT_OUT_COLUMN])
+    rows = ~columns[LEFT_OUT_COLUMN].isin([True])
+    if part is not None:
+        rows &= columns[PART_COLUMN] == part
+    return {name: columns[name][rows].reset_index(drop=True) for name in names}
 
 
 def training_rows(described: Described) -> int:
@@ -158,9 +160,10 @@ def training_rows(described: Described) -> int:
 
 
 def described_names(described: Described) -> list[str]:
-    """Every column of the Clean dataset but the Split's part, in its order."""
+    """Every column except Split assignment and exclusion markers, in dataset order."""
     index = cache.read_column_index(described.clean_folder)
-    return [entry["name"] for entry in index["columns"] if entry["name"] != PART_COLUMN]
+    return [entry["name"] for entry in index["columns"]
+            if entry["name"] not in (PART_COLUMN, LEFT_OUT_COLUMN)]
 
 
 def pair_of(row: pd.Series) -> frozenset[str]:
@@ -192,8 +195,8 @@ def test_unusual_rows_are_ranked_among_complete_training_rows(described: Describ
     unusual = artifact_in(result, "table:unusual-rows")
     differences = artifact_in(result, "table:unusual-row-differences")
     names = MEASURES + CATEGORIES
-    columns = open_clean_dataset(described.clean_folder, [*names, PART_COLUMN])
-    training = np.asarray(columns[PART_COLUMN].astype(str)) == "training"
+    columns = open_clean_dataset(described.clean_folder, [*names, PART_COLUMN, LEFT_OUT_COLUMN])
+    training = (columns[PART_COLUMN] == "training") & ~columns[LEFT_OUT_COLUMN].isin([True])
     predictors = pd.DataFrame({name: columns[name] for name in names}, copy=False)
     eligible = training & predictors.notna().all(axis=1).to_numpy()
     row_column = next(name for name in unusual.data if name.lower() in {"row", "row number"})
@@ -208,7 +211,11 @@ def test_unusual_rows_are_ranked_among_complete_training_rows(described: Describ
 
 def test_drift_compares_the_parts_and_years_using_only_predictors(
         described: Described) -> None:
-    result = described.results["unusual_rows_and_drift"]
+    content = run_file.read_run_file(described.run_folder / "run.json")
+    content["analysis"]["describe"] = "whole_population"
+    with fewer_resamples():
+        result = steps_describe.unusual_rows_and_drift(StepInputs(
+            run_file=content, study_folder=described.study_folder))
     by_part = artifact_in(result, "table:psi-between-parts").data
     by_year = artifact_in(result, "table:psi-between-years").data
     adversarial = artifact_in(result, "table:adversarial-validation").data
@@ -262,12 +269,12 @@ def test_each_describe_step_leaves_no_size_of_its_stated_cost_not_known(
 
 def test_the_columns_described_are_counted_never_taken_as_0(described: Described) -> None:
     # describe has no Target, so no Objective counts its Predictors: they are the columns it
-    # describes, every column of the Clean dataset, which the steps give themselves.
+    # describes, excluding the Split assignment and exclusion markers.
     lines = {line["step"]: line for line in recorded_lines(described.run_folder)}
     for line in lines.values():
         assert COLUMNS_DESCRIBED_AS_0.search(line["big_o"]) is None, line["big_o"]
     weekly = lines["weekly_charts"]
-    assert f"p = {number_text(weekly['columns'])}" in weekly["big_o"]
+    assert f"p = {number_text(len(described_names(described)))}" in weekly["big_o"]
 
 
 # --- Distributions ---------------------------------------------------------------------------
@@ -433,7 +440,7 @@ def test_the_top_terms_are_found_for_each_grouping_column_s_levels(
     assert len(made) == 2
     assert all("notes" in item.title for item in made)
     by_site = top_terms_by(results, "site")
-    assert {"group", "term", "confirmation_log_odds"} <= set(by_site.data.columns)
+    assert {"group", "term", "log_odds"} <= set(by_site.data.columns)
     assert set(by_site.data["group"].astype(str)) == set(TEXT_BY_SITE)
     for site, words in TEXT_BY_SITE.items():
         terms = set(by_site.data.loc[by_site.data["group"].astype(str) == site, "term"])
@@ -441,13 +448,14 @@ def test_the_top_terms_are_found_for_each_grouping_column_s_levels(
     top_terms_by(results, "shift")
 
 
-def test_the_top_terms_are_found_on_training_and_checked_once_on_confirmation(
+def test_the_top_terms_are_found_on_training_without_confirmation(
         notes_described: NotesRun) -> None:
     folder, results = notes_described
     by_site = top_terms_by(results, "site")
     training = clean_dataset.open_clean_dataset(folder / NOTES_DATASET, [PART_COLUMN])
     assert 0 < by_site.n <= int((training[PART_COLUMN].astype(str) == "training").sum())
-    assert by_site.data["confirmation_log_odds"].notna().all()
+    assert "confirmation_log_odds" not in by_site.data
+    assert "Confirmation" not in by_site.caption
 
 
 def test_no_term_under_the_privacy_floor_nor_any_raw_text_is_carried(
@@ -624,59 +632,65 @@ def test_with_no_date_nothing_is_charted(described: Described) -> None:
     assert result.sizes["W"] == 0
 
 
-# --- The strongest pairs, measured once on the Confirmation part ---------------------------
+# --- Describe confines each analysis to the selected rows ---------------------------------
 
 
-def confirmation_table(described: Described) -> pd.DataFrame:
-    return artifact_in(described.results["confirmation"],
-                       "table:associations-confirmation").data
-
-
-def test_the_strongest_pairs_found_on_training_are_measured_once_on_confirmation(
+def test_default_describe_never_checks_pairs_or_drift_on_held_out_parts(
         described: Described) -> None:
-    table = confirmation_table(described)
-    top = set(ranked_pairs(associations_table(described))[:TOP_PAIRS])
-    assert set(ranked_pairs(table)) == top
-    measured = [(*sorted(pair_of(row)), row["measure"]) for _, row in table.iterrows()]
-    assert len(measured) == len(set(measured))
-    line = next(line for line in recorded_lines(described.run_folder)
-                if line["step"] == "confirmation")
-    assert f"strongest_pairs = {TOP_PAIRS}" in line["big_o"]
+    assert "confirmation" not in described.results
+    assert all(line["step"] != "confirmation" for line in recorded_lines(described.run_folder))
+    ids = {item.id for result in described.results.values() for item in result.artifacts}
+    assert ids.isdisjoint({"table:associations-confirmation", "table:psi-between-parts",
+                           "table:psi-between-years", "table:adversarial-validation"})
 
 
-def test_each_confirmation_measure_reads_the_confirmation_rows_at_the_run_s_level(
+def test_default_pairs_run_without_access_to_held_out_values(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    inputs = write_numbers(tmp_path / "study", rows=20, measures=2)
+
+    def training_only(folder: Path, names: list[str]) -> dict[str, pd.Series]:
+        columns = open_clean_dataset(folder, names)
+        for name in {"x0", "x1"}.intersection(columns):
+            columns[name] = columns[name].iloc[:18]
+        return columns
+
+    monkeypatch.setattr(steps_describe, "open_clean_dataset", training_only)
+    result = steps_describe.associations(inputs)
+    assert result.claims
+    assert all(claim.n == 18 and not claim.checked_on_confirmation for claim in result.claims)
+
+
+def test_an_unmeasurable_pair_has_a_reason_and_no_claim(tmp_path: Path) -> None:
+    inputs = write_numbers(tmp_path / "study", rows=1, measures=2)
+    result = steps_describe.associations(inputs)
+    table = artifact_in(result, "table:associations").data
+    assert not table.empty
+    assert table["estimate"].isna().all()
+    assert table["note"].str.len().gt(0).all()
+    assert result.claims == []
+
+
+def test_whole_population_pairs_use_all_eligible_rows_at_the_run_s_level(
         described: Described) -> None:
-    row = row_of(confirmation_table(described), "distance_km", "travel_minutes", "Pearson r")
-    confirmation = part_columns(described, ["distance_km", "travel_minutes"], "confirmation")
-    both = confirmation["distance_km"].notna() & confirmation["travel_minutes"].notna()
-    expected = stats.pearsonr(confirmation["distance_km"][both],
-                              confirmation["travel_minutes"][both])
+    content = run_file.read_run_file(described.run_folder / "run.json")
+    content["analysis"]["describe"] = "whole_population"
+    with fewer_resamples():
+        result = steps_describe.associations(StepInputs(
+            run_file=content, study_folder=described.study_folder))
+    table = artifact_in(result, "table:associations").data
+    row = row_of(table, "distance_km", "travel_minutes", "Pearson r")
+    columns = part_columns(described, ["distance_km", "travel_minutes"], None)
+    both = columns["distance_km"].notna() & columns["travel_minutes"].notna()
+    expected = stats.pearsonr(columns["distance_km"][both], columns["travel_minutes"][both])
     interval = expected.confidence_interval(LEVEL)
     assert row["n"] == int(both.sum())
     assert row["estimate"] == pytest.approx(expected.statistic)
     assert (row["low"], row["high"]) == pytest.approx((interval.low, interval.high))
-
-
-def test_each_pair_checked_on_confirmation_is_marked_so_never_primary(
-        described: Described) -> None:
-    claims = described.results["confirmation"].claims
-    assert len(claims) == TOP_PAIRS
-    for claim in claims:
-        assert claim.checked_on_confirmation and not claim.primary
-        assert claim.citations == ["table:associations-confirmation"]
-        assert CAUSAL_WORDS.search(claim.text) is None, claim.text
-
-
-def test_confirmation_names_an_association_it_could_not_estimate() -> None:
-    claim = steps_describe._pair_claim(
-        {"first": "site", "second": "cost", "estimate": math.nan,
-         "measure": "correlation ratio eta", "low": math.nan, "high": math.nan, "n": 18,
-         "note": "Site has only one level on these rows."}, LEVEL, checked=True)
-    assert claim.checked_on_confirmation
-    assert claim.citations == ["table:associations-confirmation"]
-    assert "could not be estimated on 18 Confirmation rows" in claim.text
-    assert claim.greyed_reason == "Site has only one level on these rows."
-    assert claim.estimate is None and claim.interval is None
+    assert len(result.claims) == TOP_PAIRS
+    for claim in result.claims:
+        assert not claim.checked_on_confirmation and not claim.primary
+        assert claim.citations == ["table:associations"]
+        assert "whole eligible population" in claim.text
 
 
 # --- The pairs step on Clean datasets the tests write -------------------------------------
@@ -870,6 +884,28 @@ def test_the_mixed_pairs_step_scales_and_keeps_peak_flat_when_pairs_double(
     scaling.check_peak_flat(jobs_in(tmp_path / "peak"), (3, 6))
 
 
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_weekly_charts_without_dates_skip_categories_as_rows_and_columns_grow(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def split_only(folder: Path, names: list[str]) -> dict[str, pd.Series]:
+        assert set(names) <= {PART_COLUMN, LEFT_OUT_COLUMN}
+        return open_clean_dataset(folder, names)
+
+    monkeypatch.setattr(steps_describe, "open_clean_dataset", split_only)
+
+    def weekly_job(rows: int, categories: int) -> Callable[[], StepResult]:
+        folder = tmp_path / f"weekly-{rows}-{categories}"
+        write_numbers(folder, rows, 1, categories=categories)
+        content = run_file.starting_run_file("describe")
+        content["inputs"]["clean_datasets"] = ["clean-numbers-1"]
+        inputs = StepInputs(run_file=content, study_folder=folder)
+        return lambda: steps_describe.weekly_charts(inputs)
+
+    scaling.check_time_scales(lambda rows: weekly_job(rows, 4), scaling.ROWS)
+    scaling.check_time_scales(lambda count: weekly_job(scaling.ROWS[0], count), (8, 16))
+
+
 # --- Memory as the rows grow ------------------------------------------------------------------
 
 
@@ -931,7 +967,7 @@ def describe_peaks_of(folder: Path, rows: int) -> dict[str, float]:
 # The steps held here. Each reads whole typed columns of the Clean dataset on its part's rows,
 # never in chunks, so each grows with the rows by the copies of the columns it holds.
 GROWN_STEPS = ("distributions", "missingness", "associations", "collinearity", "row_groups",
-               "unusual_rows_and_drift", "confirmation")
+               "unusual_rows_and_drift")
 # A finding for 0.5, left out of the bound (testing-build 17; .scratch/eda-helper-v0.5/
 # notes.md): weekly_charts grows about 470 bytes for each row more on
 # `write_described_columns`' four charted columns, near twice the bound, as `weekly_chart_of`

@@ -22,8 +22,8 @@ models read the Objective together. The other steps run in pieces, one for each 
    its Predictors, and writes what the later steps read about it in its
    `profile:explore-<target>` Artifact: the dataset, each column's type, the Unit key and the
    date prepare's Split used, the transforms prepare made, the top levels prepare's Decisions
-   kept, and the years of history. The Target's spread in the Training and Validation parts
-   is shown, its balance across them once the Target is known. Each Clean dataset gets one
+   kept, and the years of eligible Training history. The same rows show the Target's
+   spread. Each Clean dataset gets one
    Gaussian graphical model of the number Targets and their kept number Predictors.
 3. `distributions`: each Predictor's whole distribution, the Target's too: quantiles, the
    distribution fits before and after its transform, box plots per level, and a weekly control
@@ -66,7 +66,7 @@ models read the Objective together. The other steps run in pieces, one for each 
 Segments and Confirmation fit the models again with the same rows, lists and seed: a fit
 costs far less than a score, and no step hands another a model.
 
-**Rows.** The early steps use Training and Validation. The unusual-row and drift
+**Rows.** Discovery uses eligible Training rows. Full Explore's unusual-row and drift
 step can read Confirmation Predictor values for marking unusual rows and comparing parts.
 `confirmation` opens the Confirmation part to score Targets once
 per Target, as the runner counts. The models leave out the rows the Split left out (its
@@ -112,7 +112,8 @@ import pandas as pd
 from . import data_quality, drift
 from .artifacts import artifact_id_of, artifact_of, json_number_of, packet_files_of
 from .cache import read_column_index
-from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset, read_split_units
+from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, eligible_part_rows,
+                            open_clean_dataset, read_split_units)
 from .collinearity import pruning_proposals
 from .features import PLACE_TYPES, TEXT_TYPE
 from .lineage import decision_in, raw_columns_of, read_lineage, standing_ids_under, stands
@@ -292,9 +293,11 @@ def _profile_of(earlier: dict[str, StepResult], target: str) -> dict[str, object
 
 
 def _opened_columns(study_folder: Path, profile: dict[str, object],
-                    names: list[str]) -> dict[str, pd.Series]:
+                    names: list[str], positions: np.ndarray | None = None
+                    ) -> dict[str, pd.Series]:
     """The columns `names` of the Target's Clean dataset and its Derived sets, mapped from
-    their files, each Predictor with top levels read as its Decision kept them."""
+    their files, each Predictor with top levels read as its Decision kept them. When
+    positions are given, select and renumber those rows before pooling levels."""
     names = list(dict.fromkeys(names))
     folder = study_folder / profile["dataset"]
     held = [entry["name"] for entry in read_column_index(folder)["columns"]]
@@ -304,28 +307,26 @@ def _opened_columns(study_folder: Path, profile: dict[str, object],
         in_set = [entry["name"] for entry in read_column_index(derived_folder)["columns"]]
         columns |= open_clean_dataset(derived_folder,
                                       [name for name in names if name in in_set])
+    if positions is not None:
+        columns = {name: values.iloc[positions].reset_index(drop=True)
+                   for name, values in columns.items()}
     for name, kept in profile["top_levels"].items():
         if name in columns:
             columns[name] = with_top_levels(columns[name], kept["levels"], kept["other"])
     return columns
 
 
-def _columns_at(study_folder: Path, profile: dict[str, object], names: list[str],
-                positions: np.ndarray) -> dict[str, pd.Series]:
-    """The columns `names` on the Clean dataset's rows at `positions` only, renumbered from
-    0."""
-    columns = _opened_columns(study_folder, profile, names)
-    return {name: series.iloc[positions].reset_index(drop=True)
-            for name, series in columns.items()}
-
-
 def _analysis_columns(study_folder: Path, profile: dict[str, object],
                       names: list[str]) -> dict[str, pd.Series]:
-    """The columns `names` on the Training and Validation parts' rows only: what every step
-    before the last reads, so the Confirmation part stays unopened."""
-    part = open_clean_dataset(study_folder / profile["dataset"], [PART_COLUMN])[PART_COLUMN]
-    positions = np.flatnonzero(np.isin(np.asarray(part.astype(str)), [TRAINING, VALIDATION]))
-    return _columns_at(study_folder, profile, names, positions)
+    """The columns on eligible Training rows only."""
+    split = open_clean_dataset(study_folder / profile["dataset"],
+                               [PART_COLUMN, LEFT_OUT_COLUMN])
+    positions = np.flatnonzero(eligible_part_rows(split, TRAINING))
+    columns = _opened_columns(study_folder, profile, names, positions)
+    for name, values in columns.items():
+        if isinstance(values.dtype, pd.CategoricalDtype):
+            columns[name] = values.cat.remove_unused_categories()
+    return columns
 
 
 # --- Unusual rows and drift, which explore and describe both add ------------------------------
@@ -340,6 +341,7 @@ ADVERSARIAL_ID = "table:adversarial-validation"
 def add_unusual_row_findings(
     result: StepResult, columns: dict[str, pd.Series], predictors: list[str],
     training: np.ndarray, method: str, *, dataset: str = "", part: np.ndarray | None = None,
+    positions: np.ndarray | None = None, population: str = "eligible Training rows",
 ) -> None:
     """Save original Clean dataset row numbers and comparisons with other scored rows."""
     table = pd.DataFrame({name: columns[name] for name in predictors},
@@ -347,12 +349,13 @@ def add_unusual_row_findings(
     compare = None if part is None else (part >= 0) & ~training
     found = unusual_rows_of(table, predictors, training, SEED, method=method,
                             compare=compare)
-    result.artifacts.append(_unusual_rows_artifact(found, method, dataset, part))
+    result.artifacts.append(_unusual_rows_artifact(
+        found, method, dataset, part, positions, population))
     if len(found.rows):
         result.artifacts.append(ArtifactData(
             id=artifact_id_of(UNUSUAL_DIFFERENCES_ID, dataset), kind="table",
             title="How the unusual rows differ",
-            caption="Unusual rows compared with the other scored Training rows.",
+            caption=f"Unusual rows compared with the other scored rows in the {population}.",
             n=found.scored_rows, data=found.description,
         ))
     result.samples.extend(found.fit_samples)
@@ -371,19 +374,21 @@ def add_unusual_row_findings(
 
 
 def _unusual_rows_artifact(found: UnusualRows, method: str, dataset: str,
-                           part: np.ndarray | None) -> ArtifactData:
+                           part: np.ndarray | None, original: np.ndarray | None,
+                           population: str) -> ArtifactData:
     """Label the scorer's marks with the original row number and Split part."""
     named = ("Robust Mahalanobis distance" if method == "mahalanobis" else "Isolation forest")
     caption = found.note
     if not found.note:
         caption = (
-            f"{named} marked the highest-scoring 1% of eligible Training rows, rounded up. "
-            f"It scored {number_text(found.scored_rows)} Training rows and left out "
+            f"{named} marked the highest-scoring 1% of the {population}, rounded up. "
+            f"It scored {number_text(found.scored_rows)} rows and left out "
             f"{number_text(found.left_out_rows)} with unusable values. The row numbers "
             "count from 1 in the Clean dataset. All rows remain in that dataset."
         )
-    shown = pd.DataFrame({"row number": found.rows + 1})
-    title = "Unusual Training rows"
+    marked = found.rows if original is None else original[found.rows]
+    shown = pd.DataFrame({"row number": marked + 1})
+    title = f"Unusual rows in the {population}"
     if part is not None:
         positions = found.rows if found.later_rows is None else np.sort(
             np.concatenate((found.rows, found.later_rows)))

@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [09 Enforce research boundaries in the execution plan](issues/09-research-scope.md)
+  restricts discovery to eligible Training rows by default and keeps earlier decisions out of narrower runs.
+
 - [05 Preserve evidence for Raw and Clean comparisons](issues/05-preparation-evidence.md)
   saves preparation counts and compares Raw and Clean Training values only where membership is known.
 

@@ -50,7 +50,8 @@ import pandas as pd
 
 from .artifacts import packet_files_of
 from .cache import MEASURE_TYPES, is_column_folder, read_column_index
-from .clean_dataset import PART_COLUMN, open_clean_dataset
+from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, eligible_part_rows,
+                            open_clean_dataset)
 from .costs import COSTS, StatedCost, big_o_of, method_cost_of, step_cost_of
 from .intervals import confidence_of, resamples_of
 from .paths import PACKET_FOLDER, RUN_PREFIX, toolbox_version
@@ -297,7 +298,7 @@ def _not_known_sizes(sizes: dict[str, float]) -> dict[str, float]:
 
 def _call_text(call: dict[str, object]) -> str:
     """One method a step calls, as its big O, times how often the step calls it where the
-    stated cost counts its calls: "targets·p_m × (O(n_tv + W) a column)"."""
+    stated cost counts its calls: "targets·p_m × (O(n_selected + W) a column)"."""
     factors = []
     if call["coefficient"] != 1:
         factors.append(number_text(call["coefficient"]))
@@ -325,7 +326,7 @@ def operations_text(operations: float) -> str:
 @dataclass(frozen=True, kw_only=True)
 class DatasetSizes:
     """The Clean datasets a Run file names, as the runner reads them once a step: their sizes,
-    by their names in the stated costs (`n`, `n_tr`, `n_v`, `n_c`, `n_tv` and `c`), and each
+    by their names in the stated costs (including discovery's `n_selected`), and each
     column's type, by its name."""
 
     sizes: dict[str, float]
@@ -338,7 +339,7 @@ def dataset_sizes_of(run_file: dict[str, object], study_folder: Path | None) -> 
     Training and Validation together, and their columns except the Split's (`c`), each summed
     over the datasets; and each column's type. Both are empty where no dataset is written
     yet. A step's pieces all read the same datasets, so the runner reads this once a step,
-    which reads the Split's column once from its file to count each part's rows."""
+    which reads the Split and exclusions once to count discovery rows separately."""
     sizes: dict[str, float] = {}
     column_types: dict[str, str] = {}
     for name in run_file.get("inputs", {}).get("clean_datasets", []):
@@ -347,8 +348,16 @@ def dataset_sizes_of(run_file: dict[str, object], study_folder: Path | None) -> 
         folder = study_folder / name
         index = read_column_index(folder)
         column_types |= {entry["name"]: entry["type"] for entry in index["columns"]}
-        parts = open_clean_dataset(folder, [PART_COLUMN])[PART_COLUMN].value_counts()
+        split = open_clean_dataset(folder, [PART_COLUMN, LEFT_OUT_COLUMN])
+        parts = split[PART_COLUMN].value_counts()
         dataset_sizes = {"n": index["rows"], "c": len(index["columns"]) - 1}
+        analysis = run_file.get("analysis", {})
+        if run_file.get("workflow") in ("describe", "explore") or "explore" in analysis:
+            whole = (run_file.get("workflow") == "describe"
+                     and analysis.get("describe") == "whole_population")
+            selected = PARTS if whole else ["training"]
+            dataset_sizes["n_selected"] = sum(int(eligible_part_rows(split, part).sum())
+                                              for part in selected)
         dataset_sizes |= {size: int(parts.get(part, 0)) for part, size in PART_SIZES.items()}
         dataset_sizes["n_tv"] = dataset_sizes["n_tr"] + dataset_sizes["n_v"]
         for size, value in dataset_sizes.items():

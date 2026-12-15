@@ -10,15 +10,14 @@ from .artifacts import artifact_id_of
 from .collinearity import condition_indices, pruning_proposals, vif_table
 from .records import ArtifactData, StepInputs, StepResult
 from .run_summary import gathered_sizes
+from .run_file import eda_only
 from .steps_explore import _analysis_columns, _profile_of, _targets_of
 
 
 # The captions of the collinearity tables.
-VIF_CAPTION = ("Each Predictor's variance inflation factor (VIF), from the Training and "
-               "Validation rows: how much its coefficient's variance grows because the other "
-               "Predictors overlap it. Over 5 is worth a look; where several overlap over 10, "
-               "the pruning Proposal drops one at a time from the pruned models until none "
-               "is, and the full models keep them all.")
+VIF_CAPTION = ("Each Predictor's variance inflation factor (VIF), from eligible "
+               "Training rows: how much its coefficient's variance grows because the other "
+               "Predictors overlap it. Over 5 is worth a look.")
 CONDITION_CAPTION = ("The condition indices of the Predictors' correlations: over 30, one "
                      "Predictor is nearly a weighted sum of others, so their coefficients are "
                      "imprecise and hard to tell apart.")
@@ -48,6 +47,8 @@ def collinearity_and_pruning(inputs: StepInputs) -> StepResult:
                          title=f"{target}'s Predictors: combinations that nearly cancel out",
                          caption=CONDITION_CAPTION, n=len(columns[predictors[0]]),
                          data=condition_indices(columns, predictors))])
+        if eda_only(inputs.run_file):
+            continue
         for proposal in pruning_proposals(columns, predictors, [], vif_id):
             result.proposals.append(replace(
                 proposal, id=_pruning_id(target, proposal.id)))

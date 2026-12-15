@@ -31,9 +31,10 @@ from .segments import (
 )
 from .steps_explore import (
     MEASURE_TYPES, MODELS_PROFILE, NOT_COMPARED_ROWS, SEED, SEGMENTS_PROFILE,
-    UNUSUAL_ROWS_ID, VALIDATION, WITH_INTERACTIONS, YEARS_TO_TEST_PERSISTENCE, _columns_at,
+    UNUSUAL_ROWS_ID, VALIDATION, WITH_INTERACTIONS, YEARS_TO_TEST_PERSISTENCE, _opened_columns,
     _event_words_of, _for_each_target, _profile_of, _table_artifact, _whose_of,
 )
+from .steps_explore_dataset import _persistence_profile
 from .steps_explore_models import _rows_and_fits_again_of
 from .suite_models import CLASS_TYPES, NUMBER_TYPES, ModelFits, ModelRows, predictions_of
 from .text import number_text
@@ -101,7 +102,7 @@ def _segments_of_kind(inputs: StepInputs, target: str) -> StepResult:
 def _segments_of(inputs: StepInputs, target: str) -> StepResult:
     """One Target's Segments, every compared model's Segment table, the best model in each,
     and, with under three years of history, its Leads."""
-    profile = _profile_of(inputs.earlier, target)
+    profile = _persistence_profile(inputs, _profile_of(inputs.earlier, target))
     rows, fits = _rows_and_fits_again_of(inputs, profile)
     validation, grouping, period_columns = _validation_segment_rows_of(inputs, profile, rows)
     scores = artifact_of(inputs.earlier["models"],
@@ -169,7 +170,7 @@ def _time_to_event_segments_of(inputs: StepInputs, profile: dict[str, object], p
     positions = np.flatnonzero(np.asarray(split[PART_COLUMN].astype(str)) == part)
     unit = profile["unit_key"]
     names = [*profile["time_to_event"].values(), *grouping, *([unit] if unit else [])]
-    table = pd.DataFrame(_columns_at(inputs.study_folder, profile, names, positions))
+    table = pd.DataFrame(_opened_columns(inputs.study_folder, profile, names, positions))
     durations = survival.durations_of(table, profile["time_to_event"], unit=unit)
     found = [(segment.name, segment.kind, segment.positions)
              for segment in naive_segments_of(table, grouping, None)]
@@ -284,7 +285,7 @@ def _part_rows_of(study_folder: Path, profile: dict[str, object], rows: ModelRow
     names = [*profile["predictors"], *grouping]
     if date is not None:
         names.append(date)
-    table = pd.DataFrame(_columns_at(study_folder, profile, names, positions))
+    table = pd.DataFrame(_opened_columns(study_folder, profile, names, positions))
     readers = {name: partial(_period_values_at, study_folder / derived, name, positions)
                for name, derived in period_columns.items()}
     units = positions

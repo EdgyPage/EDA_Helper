@@ -65,7 +65,7 @@ DECISION_STEPS = {
 }
 # describe's steps, in order, as its decision names them (0.2 build ticket 11, D46 Q1 and Q2).
 DESCRIBE_STEPS = ["distributions", "missingness", "associations", "collinearity",
-                  "row_groups", "weekly_charts", "confirmation"]
+                  "row_groups", "weekly_charts"]
 UNUSUAL_ROWS_STEP = "Find unusual rows and measure drift"
 # The Workflows whose Report shows Graph requests (D15, D16 Q5, gap G8); every Workflow's
 # Report can compare with an earlier run (D44 Q18).
@@ -80,7 +80,7 @@ JUDGING_STEPS = {
                 "robustness", "confirmation"],
     "periods": ["dated_clean_dataset", "weekly_distances", "found_periods", "held_out_tests",
                 "period_column_proposal"],
-    "describe": ["distributions", "associations", "confirmation"],
+    "describe": ["distributions", "associations"],
 }
 # The Workflows whose suite waits on a Run plan (v1-31 Q130, Q131).
 ANALYSIS = ["explore", "effects", "periods"]

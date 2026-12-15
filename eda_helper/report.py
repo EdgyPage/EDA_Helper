@@ -75,13 +75,14 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from itertools import chain
 
+import numpy as np
 import pandas as pd
 
 from . import page
 from .artifacts import CHECK_METHOD, packet_path_of
 from .cache import read_column_index
 from .charts_distributions import Chart, DrawnFor
-from .clean_dataset import PART_COLUMN, open_clean_dataset
+from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, eligible_part_rows, open_clean_dataset
 from .comparing import compared_with_html
 from .effect_sizes import TWO_SIDED, bound_text, direction_of
 from .graph_menu import (
@@ -101,7 +102,8 @@ from .paths import PACKET_FOLDER
 from .records import GRAPH_REQUEST, ArtifactData, Claim, Decision, GraphRequest, LedgerEntry
 from .records import LineageEntry, Proposal, StepInputs, StepResult
 from .refusals import Refused, refuse
-from .run_file import LATER_KEYS, MODEL_GRAPH_KIND, MOST_GRAPHS, target_name, target_units_of
+from .run_file import (LATER_KEYS, MODEL_GRAPH_KIND, MOST_GRAPHS, eda_only, target_name,
+                       target_units_of)
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .rules import sentence_of
 from .run_summary import SEARCH_COST_ID, search_cost_warning
@@ -1040,6 +1042,13 @@ def _requested_chart(request: GraphRequest, inputs: StepInputs, links: ReportLin
                      drawn_for: DrawnFor) -> Chart:
     """The graph `request` asks for, drawn from the run table it names or the columns it
     names; refused where it can't be drawn."""
+    analysis = inputs.run_file.get("analysis", {})
+    training = eda_only(inputs.run_file) or (
+        inputs.run_file.get("workflow", "describe") == "describe"
+        and analysis.get("describe") == "training")
+    if training and (request.kind == MODEL_GRAPH_KIND or "validation" in request.parts):
+        refuse("This analysis uses eligible Training rows only. Choose Training alone "
+               "for column graphs. Model curves need Validation in full Explore.")
     if request.kind == MODEL_GRAPH_KIND:
         load = inputs.run_file.get(MODEL_CURVE_SECTION)
         if not callable(load):
@@ -1077,7 +1086,7 @@ def _run_table_of(request: GraphRequest, links: ReportLinks) -> pd.DataFrame:
 def _request_columns(request: GraphRequest, inputs: StepInputs) -> dict[str, pd.Series]:
     """The columns `request` names, read from the first Clean dataset the Run file names and
     its Derived sets, at the versions the run read, on only the rows of the parts it names.
-    Only those columns and the Split's part are opened; a column none of them holds is
+    Only those columns and Split metadata are opened; a column none of them holds is
     refused, naming the columns they do."""
     dataset_names = datasets_requests_read(inputs.run_file)
     if inputs.study_folder is None or not dataset_names:
@@ -1097,9 +1106,14 @@ def _request_columns(request: GraphRequest, inputs: StepInputs) -> dict[str, pd.
         read_from = f"of {joined_as_list([str(name) for name in dataset_names])}"
         refuse(sentence_of("graph_menu", "no_column", column=missing[0], read_from=read_from,
                            columns=", ".join(held_names)))
-    part = open_clean_dataset(folders[0], [PART_COLUMN])[PART_COLUMN]
-    keep = part.isin(request.parts).to_numpy()
-    return {column: series[keep].reset_index(drop=True)
+    if "analysis" in inputs.run_file:
+        split = open_clean_dataset(folders[0], [PART_COLUMN, LEFT_OUT_COLUMN])
+        keep = np.logical_or.reduce([eligible_part_rows(split, part) for part in request.parts])
+    else:
+        part = open_clean_dataset(folders[0], [PART_COLUMN])[PART_COLUMN]
+        keep = part.isin(request.parts).to_numpy()
+    positions = np.flatnonzero(keep)
+    return {column: series.iloc[positions].reset_index(drop=True)
             for column, series in opened_columns.items()}
 
 

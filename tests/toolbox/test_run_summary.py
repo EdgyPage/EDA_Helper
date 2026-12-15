@@ -68,11 +68,11 @@ def test_a_step_whose_sizes_are_all_known_has_its_big_o_filled_in_and_its_count_
 
 def test_a_step_whose_cost_reads_a_size_the_runner_can_t_read_says_so_and_counts_nothing(
         ) -> None:
-    row = row_at("collinearity_and_pruning", {"n_tv": 800, "targets": 1, "p": 3})
+    row = row_at("collinearity_and_pruning", {"n_selected": 800, "targets": 1, "p": 3})
     assert math.isnan(row.operations)
     # Each method the step calls once a Target is that many times its whole big O.
-    assert row.big_o.startswith("targets × (O(2·n_tv·q²) + O(2·q³)) + targets × (")
-    assert "n_tv = 800" in row.big_o
+    assert row.big_o.startswith("targets × (O(2·n_selected·q²) + O(2·q³)) + targets × (")
+    assert "n_selected = 800" in row.big_o
     assert row.big_o.endswith("not known: q")
 
 
@@ -239,7 +239,7 @@ def test_a_models_step_that_names_each_model_s_fits_has_its_work_counted(
 
 def test_the_run_summary_artifact_holds_every_line_with_its_step_s_title() -> None:
     first = row_at("clean_dataset_and_objective", {"n": 1_000, "c": 10})
-    second = row_at("collinearity_and_pruning", {"n_tv": 800})
+    second = row_at("collinearity_and_pruning", {"n_selected": 800})
     artifact = run_summary.run_summary_artifact(
         [first, second], {"clean_dataset_and_objective": "Read the Clean dataset",
                           "collinearity_and_pruning": "Check collinearity"})

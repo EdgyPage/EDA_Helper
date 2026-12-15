@@ -80,6 +80,8 @@ Starts from:
 
 End goal: what relates to each Target, and where the models of each Target predict worse, in a Report.
 
+The diagram shows the default Run file setting `analysis.explore = "full"`. For EDA alone, set `analysis.explore = "eda"`. Explore uses eligible Training rows, skips the unusual rows and drift step and writes the Report after measuring Predictor overlap. It skips pruning, predictive models and Confirmation.
+
 "Find unusual rows and measure drift" fits an unusual-row scorer on Training, compares Predictor distributions across the Split and across years, and checks whether a model can tell the parts apart from their Predictors. The Predictor-only comparison does not count as an opening of the Confirmation part.
 
 The models step adds date parts for configured dates, missing indicators and levels, Training category frequencies, and Training counts for named Grouping columns. In the Run file, use `columns.features.date_pairs` for days between dates, `columns.features.holidays` for a holiday file, or `columns.features.lags` for the previous value and rolling windows. For an optional change such as clipping, bins or target encoding, read the Proposal's evidence and accept it to include the feature. Each fitted model's Report section links its Predictors to Lineage and fitted settings.
@@ -227,6 +229,8 @@ Starts from:
 
 End goal: each column's shape and how the columns relate to each other, in a Report.
 
+By default, Describe finds unusual rows on eligible Training rows only and skips drift. To measure drift, set `analysis.describe = "whole_population"` in the Run file. This includes eligible Validation and Confirmation rows throughout Describe.
+
 ```mermaid
 flowchart TD
     m0(["a Clean dataset, with no Target needed"])
@@ -237,8 +241,7 @@ flowchart TD
     s5["5. Find groups of rows alike, each described by how it differs from the rest"]
     s6["6. Find unusual rows and measure drift"]
     s7["7. Chart each column week by week (control charts), when the data has a date"]
-    s8["8. Measure the strongest pairs, found on the Training part, once on the Confirmation part"]
-    s9["9. Write the Report"]
+    s8["8. Write the Report"]
     goal(["each column's shape and how the columns relate to each other, in a Report"])
     m0 --> s1
     s1 --> s2
@@ -248,8 +251,7 @@ flowchart TD
     s5 --> s6
     s6 --> s7
     s7 --> s8
-    s8 --> s9
-    s9 --> goal
+    s8 --> goal
 ```
 
 | # | Step | Function | Reads from the Run file | Decision |
@@ -261,8 +263,7 @@ flowchart TD
 | 5 | Find groups of rows alike, each described by how it differs from the rest | `steps_describe.row_groups` | objective.confidence, columns.grouping_columns, inputs |  |
 | 6 | Find unusual rows and measure drift | `steps_describe.unusual_rows_and_drift` | objective.confidence, inputs, suite.add |  |
 | 7 | Chart each column week by week (control charts), when the data has a date | `steps_describe.weekly_charts` | objective.confidence, columns.period_columns, inputs, suite.add |  |
-| 8 | Measure the strongest pairs, found on the Training part, once on the Confirmation part | `steps_describe.confirmation` | objective.confidence |  |
-| 9 | Write the Report | `report_describe.describe_report` | objective, inputs, graphs, compare_with |  |
+| 8 | Write the Report | `report_describe.describe_report` | objective, inputs, graphs, compare_with |  |
 
 ## experiment
 

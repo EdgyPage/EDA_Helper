@@ -15,12 +15,10 @@ how the columns relate, with no Target: each a plain function from `StepInputs` 
 6. `unusual_rows_and_drift` is the step for finding unusual rows and measuring drift.
 7. `weekly_charts` charts each measure and yes/no column week by week, when the data has a
    date.
-8. `confirmation` measures the strongest pairs, found on the Training part, once on the
-   Confirmation part, each marked "Checked on Confirmation".
 
-**Rows.** The adjusted graph and unusual rows use Training. Drift compares columns across the
-Split's parts and years. Only `confirmation` checks how the strongest Training pairs measure
-on Confirmation, once, as the runner counts. The strongest pairs' intervals are made on a
+**Rows.** Describe uses eligible Training rows unless the researcher selects the whole
+eligible population. Only that wider analysis compares drift across parts and years.
+The strongest pairs' intervals are made on a
 stated sample of at most `INTERVAL_ROWS`; the sampled fits state their own sample sizes.
 
 **Honesty.** describe tests nothing it was asked beforehand, so every finding is exploratory
@@ -28,8 +26,8 @@ and worded as an association, never as one column making another happen. Its fin
 description: no step makes a Proposal.
 
 **The Clean dataset.** A describe run describes one Clean dataset, the one the Run file's
-`inputs.clean_datasets` names. The steps that read the Run file's `inputs` read it there; the
-two that don't (`missingness` and `confirmation`) read it from what `distributions` wrote
+`inputs.clean_datasets` names. The steps that read the Run file's `inputs` read it there.
+`missingness` reads it from what `distributions` wrote
 (`PROFILE`). A step opens one column of the part's rows at a time and holds one or two
 (`missingness` holds a byte a row of each, where it is missing), except `collinearity` and
 `row_groups`, which read their columns together, as their functions do.
@@ -48,9 +46,10 @@ from . import intervals
 from .artifacts import artifact_id_of, artifact_of
 from .associations import MATRIX_COLUMNS, association_matrix
 from .capability import Capability, capability_of
-from .cache import MEASURE_TYPES, read_column_index, read_levels, stated_sample
+from .cache import MEASURE_TYPES, read_column_index, stated_sample
 from .charts_distributions import left_out_sentence
-from .clean_dataset import PART_COLUMN, open_clean_dataset, read_split_units
+from .clean_dataset import (PART_COLUMN, PARTS, eligible_part_rows, open_clean_dataset,
+                            read_split_units)
 from .collinearity import condition_indices, pruning_proposals, vif_table
 from .graphical_models import gaussian_graphical_model_of
 from .missing_data import missing_patterns
@@ -61,9 +60,8 @@ from .report import TRANSFORM_PROPOSAL_PREFIX
 from .run_file import capability_limits
 from .run_summary import weeks_of
 from .segments import cluster_segments_of, row_group_contrasts_of
-from .split import TRAINING as TRAINING_CODE
 from .steps_explore import (
-    CATEGORY_TYPES, CONFIRMATION, DATE_TYPES, PREDICTOR_TYPES, TRAINING, YES_NO_TYPES,
+    CATEGORY_TYPES, DATE_TYPES, PREDICTOR_TYPES, TRAINING, YES_NO_TYPES,
     add_drift_findings, add_unusual_row_findings,
 )
 from .steps_prepare import LEFT_OUT_COLUMN, TEXT_TYPE, WEIGHT_COLUMN
@@ -87,16 +85,15 @@ SEED = 41
 # What `distributions` writes for the later steps that don't read the Run file's inputs.
 PROFILE = "profile:describe"
 ASSOCIATIONS_ID = "table:associations"
-CONFIRMATION_ID = "table:associations-confirmation"
 VIF_ID = "table:collinearity"
 GGM_ID = "table:gaussian-graphical-model"
 GGM_FIT_ID = "profile:gaussian-graphical-model"
 # What names one measure of one pair in the associations table, and its interval.
 PAIR_KEYS = ["first", "second", "measure"]
 INTERVAL_COLUMNS = ["low", "high", "interval method"]
-# The pairs ranked first, measured with intervals and again on the Confirmation part.
+# The pairs ranked first, measured with intervals.
 TOP_PAIRS = 30
-# The most Training rows the strongest pairs' intervals are made on.
+# The most selected rows the strongest pairs' intervals are made on.
 INTERVAL_ROWS = 200_000
 # The columns of the types paired and measured for collinearity, every number and category:
 # never an identifier, a date or the part.
@@ -121,19 +118,20 @@ EXPLORATORY_SENTENCE = ("Exploratory: found by ranking every pair, it says the t
 
 
 def distributions(inputs: StepInputs) -> StepResult:
-    """Show each column's whole distribution, on the Training rows: each measure's quantiles
+    """Show each column's whole distribution, on the selected rows: each measure's quantiles
     and the families of distributions fitted to it, the best by AIC ranked first, and each
     category's levels."""
     dataset = _clean_dataset_of(inputs)
-    rows = _part_rows(dataset.folder, TRAINING)
+    rows = dataset.rows
     measures = _names_of(dataset, MEASURE_TYPES)
     categories = _names_of(dataset, CATEGORY_TYPES)
-    result = StepResult(sizes={"p_m": _stated_sizes(dataset)["p_m"]})
+    result = StepResult(sizes={"p_m": len(measures)})
     result.artifacts.append(ArtifactData(
         id=PROFILE, kind="test result", title="What describe reads",
         caption=f"The Clean dataset {dataset.folder.name}, including its saved Split.",
-        n=len(rows), data={"clean_dataset": dataset.folder.name}))
-    result.artifacts.append(_quantiles_artifact(dataset.folder, rows, measures))
+        n=len(rows), data={"clean_dataset": dataset.folder.name,
+                           "population": dataset.population}))
+    result.artifacts.append(_quantiles_artifact(dataset, measures))
     for name in measures:
         values = numbers_of(_column_at(dataset.folder, name, rows))
         fits = fits_of(values, dataset.types[name], SEED)
@@ -145,10 +143,10 @@ def distributions(inputs: StepInputs) -> StepResult:
 
 
 def missingness(inputs: StepInputs) -> StepResult:
-    """Profile where values are missing, on the Training rows: how many in each column, and
+    """Profile where values are missing, on the selected rows: how many in each column, and
     which columns go missing together."""
     dataset = _clean_dataset_of(inputs)
-    rows = _part_rows(dataset.folder, TRAINING)
+    rows = dataset.rows
     counts = []
     # Each column as a byte a row, missing where it is, which is all `missing_patterns` reads
     # of it: every column is held at once, so never whole.
@@ -162,24 +160,24 @@ def missingness(inputs: StepInputs) -> StepResult:
     return StepResult(artifacts=[
         ArtifactData(
             id="table:missing-by-column", kind="table", title="Missing values in each column",
-            caption="Each column's missing values and their share of the Training rows.",
+            caption="Each column's missing values and their share of the selected rows.",
             n=len(rows), data=pd.DataFrame(counts, columns=["column", "missing", "share"])),
         ArtifactData(
             id="table:missing-patterns", kind="table",
             title="Which columns go missing together",
             caption=("The most common sets of columns missing together, most rows first, on "
-                     "the Training rows: a row is counted once, in the set of every column it "
+                     "the selected rows: a row is counted once, in the set of every column it "
                      "misses."),
             n=len(rows), data=missing_patterns(marks))])
 
 
 def associations(inputs: StepInputs) -> StepResult:
-    """Measure how strongly each pair of columns is associated, on every Training row,
+    """Measure how strongly each pair of columns is associated, on every selected row,
     ranked by effect size, never by p-value; the 30 strongest with intervals at the run's
     confidence level, made on a stated sample, each an exploratory claim."""
     level = intervals.confidence_of(inputs.run_file)
     dataset = _clean_dataset_of(inputs)
-    rows = _part_rows(dataset.folder, TRAINING)
+    rows = dataset.rows
     paired = [name for name in _names_of(dataset, PREDICTOR_TYPES)
               if name not in dataset.transformed]
     estimates = _matrices_as_one([_pair_matrix(dataset.folder, rows, pair, level=None)
@@ -195,13 +193,14 @@ def associations(inputs: StepInputs) -> StepResult:
     table = estimates.merge(measured[[*PAIR_KEYS, *INTERVAL_COLUMNS]], on=PAIR_KEYS,
                             how="left")[MATRIX_COLUMNS]
     table["interval method"] = table["interval method"].fillna("")
-    sizes = _stated_sizes(dataset)
+    widest = max((_column_at(dataset.folder, name, rows).nunique() for name in paired
+                  if dataset.types[name] in CATEGORY_TYPES), default=0)
     return StepResult(
         artifacts=[ArtifactData(
             id=ASSOCIATIONS_ID, kind="table",
             title="How strongly each pair of columns goes together",
             caption=("Every pair of the number and category columns, each measured as its "
-                     "two types call for, on every Training row it has both values in, ranked "
+                     "two types call for, on every selected row it has both values in, ranked "
                      "by the size of its measure, never by a p-value; a column prepare made by "
                      "transforming another is left out, since it pairs as that column "
                      "does. The "
@@ -209,25 +208,29 @@ def associations(inputs: StepInputs) -> StepResult:
                      f"{intervals.level_text(level)} interval, made on "
                      f"{sample_size_text(sample)}. {EXPLORATORY_SENTENCE}"),
             n=len(rows), data=table)],
-        claims=[_pair_claim(row, level, checked=False)
+        claims=[_pair_claim(row, level, part=dataset.population)
                 for row in _strongest_rows(table).to_dict("records")],
-        samples=[sample], sizes={"p": len(paired), "k": sizes["k"],
+        samples=[sample], sizes={"p": len(paired), "k": widest, "n_selected": len(rows),
                                  "interval_pairs": len(strongest), "m_a": sample.size})
 
 
 def collinearity(inputs: StepInputs) -> StepResult:
     """Find clusters of columns that overlap (collinearity), with each column's variance
-    inflation factor (VIF) and the condition indices, on the Training rows. Its terms (`q`)
+    inflation factor (VIF) and the condition indices, on the selected rows. Its terms (`q`)
     are its design's: the constant, and each column's own (a category's levels but one).
     A missing indicator is left out, since it holds one value wherever its column has one,
     so on every row the overlap is measured on; so is a category of more than `MOST_LEVELS`
     levels, whose levels would take most of the design."""
     dataset = _clean_dataset_of(inputs)
-    rows = _part_rows(dataset.folder, TRAINING)
-    overlapping = [name for name in _names_of(dataset, PREDICTOR_TYPES)
-                   if name not in dataset.indicators
-                   and dataset.levels.get(name, 0) <= MOST_LEVELS]
-    columns = {name: _column_at(dataset.folder, name, rows) for name in overlapping}
+    rows = dataset.rows
+    columns = {}
+    for name in _names_of(dataset, PREDICTOR_TYPES):
+        if name in dataset.indicators:
+            continue
+        values = _column_at(dataset.folder, name, rows)
+        if dataset.types[name] not in CATEGORY_TYPES or values.nunique() <= MOST_LEVELS:
+            columns[name] = values
+    overlapping = list(columns)
     vifs = vif_table(columns, overlapping)
     clusters = []
     for number, proposal in enumerate(pruning_proposals(columns, overlapping, [], VIF_ID),
@@ -238,7 +241,7 @@ def collinearity(inputs: StepInputs) -> StepResult:
         ArtifactData(
             id=VIF_ID, kind="table", title="Each column's variance inflation factor (VIF)",
             caption=("How many times each column's overlap with the other number and category "
-                     "columns multiplies the variance of its estimated effect, on the Training "
+                     "columns multiplies the variance of its estimated effect, on the selected "
                      "rows that have every one: over 5 is flagged."),
             n=used, data=vifs),
         ArtifactData(
@@ -258,18 +261,19 @@ def collinearity(inputs: StepInputs) -> StepResult:
 
 
 def row_groups(inputs: StepInputs) -> StepResult:
-    """Find groups of Training rows alike in their measures and compare each group's
-    medians and shares with the other complete Training rows. Then, for each free-text
+    """Find groups of selected rows alike in their measures and compare each group's
+    medians and shares with the other complete selected rows. Then, for each free-text
     column and each Grouping column, find the top terms of each level."""
     dataset = _clean_dataset_of(inputs)
     measures = _names_of(dataset, MEASURE_TYPES)
-    result = StepResult(sizes={"p_m": _stated_sizes(dataset)["p_m"]})
+    result = StepResult(sizes={"p_m": len(measures)})
     result.artifacts.extend(_top_terms_artifacts(inputs, dataset))
     if not measures:
         return result
-    rows = _part_rows(dataset.folder, TRAINING)
+    rows = dataset.rows
     table = pd.DataFrame({name: _column_at(dataset.folder, name, rows) for name in measures})
     groups, sample = cluster_segments_of(table, measures, SEED)
+    result.sizes["m_groups"] = sample.size
     result.samples.append(sample)
     if not groups:
         return result
@@ -282,16 +286,16 @@ def row_groups(inputs: StepInputs) -> StepResult:
         described.append(contrast)
     result.artifacts.append(ArtifactData(
         id="table:row-groups", kind="table", title="Groups of rows alike",
-        caption=("Groups of Training rows alike in their measures, found by k-means on "
+        caption=("Groups of selected rows alike in their measures, found by k-means on "
                  f"{sample_size_text(sample)} (seed {SEED}). Each group's medians and shares "
-                 "describe how it differs from the other Training rows. "
+                 "describe how it differs from the other selected rows. "
                  "A row missing any measure is in no group."),
         n=sample.population, data=pd.concat(described, ignore_index=True)))
     return result
 
 
 def unusual_rows_and_drift(inputs: StepInputs) -> StepResult:
-    """Fit the adjusted graph and rank unusual Training rows, then compare parts and years.
+    """Fit the adjusted graph and rank unusual selected rows, then compare parts and years.
 
     Use the source number and category columns and leave out Split bookkeeping and copies
     made from other columns. Compare the rows of each assigned Split part.
@@ -302,34 +306,36 @@ def unusual_rows_and_drift(inputs: StepInputs) -> StepResult:
         if name not in dataset.derived and name not in (LEFT_OUT_COLUMN, WEIGHT_COLUMN)
     ]
     measures = [name for name in predictors if dataset.types[name] in MEASURE_TYPES]
-    dates = _names_of(dataset, DATE_TYPES)
-    date = dates[0] if dates else None
-    names = [*predictors, PART_COLUMN]
-    if date is not None:
-        names.append(date)
-    columns = open_clean_dataset(dataset.folder, names)
-    part = columns.pop(PART_COLUMN).array.codes
-    training = part == TRAINING_CODE
+    rows = dataset.rows
+    columns = {name: _column_at(dataset.folder, name, rows) for name in predictors}
+    training = np.ones(len(rows), dtype=bool)
     result = StepResult(sizes={"p": len(predictors), "p_m": len(measures),
-                               "n_tr": int(training.sum())})
-    _add_adjusted_graph(result, dataset.folder, columns, measures, np.flatnonzero(training),
-                        len(part))
+                               "n_selected": len(rows)})
+    _add_adjusted_graph(result, dataset.folder, columns, measures, rows)
     named_methods = inputs.run_file.get("suite", {}).get("add", [])
     method = "mahalanobis" if "mahalanobis" in named_methods else "isolation_forest"
-    add_unusual_row_findings(result, columns, predictors, training, method)
-    level = intervals.confidence_of(inputs.run_file)
-    add_drift_findings(result, columns, predictors, part, date, level)
+    add_unusual_row_findings(result, columns, predictors, training, method,
+                             positions=rows, population=dataset.population)
+    if dataset.population == "whole eligible population":
+        dates = _names_of(dataset, DATE_TYPES)
+        date = dates[0] if dates else None
+        if date is not None:
+            columns[date] = _column_at(dataset.folder, date, rows)
+        part = open_clean_dataset(dataset.folder, [PART_COLUMN])[PART_COLUMN].array.codes[rows]
+        add_drift_findings(result, columns, predictors, part, date,
+                           intervals.confidence_of(inputs.run_file))
     return result
 
 
 def _add_adjusted_graph(result: StepResult, folder: Path, columns: dict[str, pd.Series],
-                        measures: list[str], training: np.ndarray, rows: int) -> None:
+                        measures: list[str], rows: np.ndarray) -> None:
     """Save the adjusted associations and the information the Report needs to draw them."""
+    units = _split_units_of(folder)
     fit = gaussian_graphical_model_of(
-        {name: numbers_of(columns[name]) for name in measures}, training=training,
-        unit_codes=read_split_units(folder, rows), seed=SEED,
+        {name: numbers_of(columns[name]) for name in measures}, training=np.arange(len(rows)),
+        unit_codes=None if units is None else units[rows], seed=SEED,
     )
-    caption = (f"Training draw: {sample_size_text(fit.sample)}. "
+    caption = (f"Sample: {sample_size_text(fit.sample)}. "
                f"Rows with usable numbers in every column considered for the fit: "
                f"{number_text(fit.rows)}.")
     if fit.penalties_tried is not None:
@@ -348,7 +354,7 @@ def _add_adjusted_graph(result: StepResult, folder: Path, columns: dict[str, pd.
                      caption=caption, n=fit.rows, data=edges),
         ArtifactData(id=GGM_FIT_ID, kind="test result", title="Gaussian graphical model fit",
                      caption=caption, n=fit.rows,
-                     data={"columns": fit.columns, "training rows": fit.sample.population,
+                     data={"columns": fit.columns, "selected rows": fit.sample.population,
                            "sample rows": fit.sample.size, "penalty": fit.penalty,
                            "reason": fit.why_not_fitted,
                            "penalties tried": fit.penalties_tried,
@@ -365,17 +371,17 @@ def _add_adjusted_graph(result: StepResult, folder: Path, columns: dict[str, pd.
 
 
 def weekly_charts(inputs: StepInputs) -> StepResult:
-    """Chart each measure and yes/no column week by week (control charts), on the Training
+    """Chart each measure and yes/no column week by week (control charts), on the selected
     rows, when the data has a date: the first of the Run file's period columns that is a date
     of the Clean dataset. Its weeks (`W`) are the weeks that date holds, or 0 with none. Then
     read the capability of each measure the Run file's `suite.add` names a
     `capability:<column>:<LSL>:<USL>[:<target>]` for, against its spec limits."""
     dataset = _clean_dataset_of(inputs)
-    sizes = {"p": _stated_sizes(dataset)["p"], "W": 0}
+    sizes = {"p": len(dataset.types), "W": 0}
     dates = [name for name in inputs.run_file["columns"]["period_columns"]
              if dataset.types.get(name) in DATE_TYPES]
     date = dates[0] if dates else None
-    rows = _part_rows(dataset.folder, TRAINING)
+    rows = dataset.rows
     artifacts = []
     if date is not None:
         days = _column_at(dataset.folder, date, rows)
@@ -393,12 +399,12 @@ def weekly_charts(inputs: StepInputs) -> StepResult:
 
 def _capability_reading_of(folder: Path, request: dict[str, object], level: float
                           ) -> tuple[np.ndarray, Capability]:
-    """The Training values of the measure a capability request `request` (a
+    """The selected values of the measure a capability request `request` (a
     `CAPABILITY_READ_ID` Artifact's data) names in the Clean dataset in `folder`, and their
     capability against its limits at confidence `level`: by weeks of its date where it names
     one, its share outside spec resampling the Split's Units where it has them. The one
     reading of capability, the step's and the Report's graph's."""
-    rows = _part_rows(folder, TRAINING)
+    rows = _population_rows(folder, request["population"])
     values = numbers_of(_column_at(folder, str(request["column"]), rows))
     days = None
     if request["date"] is not None:
@@ -414,7 +420,7 @@ def _capability_reading_of(folder: Path, request: dict[str, object], level: floa
 def _capability_artifacts(dataset: _CleanDataset, name: str, date: str | None,
                           level: float) -> list[ArtifactData]:
     """The capability of the measure the `capability:` name `name` asks for, read on the
-    Training rows with a value (and, with the period column `date`, a date): its table, the
+    selected rows with a value (and, with the period column `date`, a date): its table, the
     share outside spec first, and the request the Report reads to draw it."""
     column = name.split(":")[1]
     if dataset.types.get(column) not in MEASURE_TYPES:
@@ -423,11 +429,11 @@ def _capability_artifacts(dataset: _CleanDataset, name: str, date: str | None,
                f"take {name} out of the Run file's suite.add, and call run.go() again.")
     lower, upper, target = capability_limits(name)
     request = {"column": column, "date": date, "lower": lower, "upper": upper,
-               "target": target}
+               "target": target, "population": dataset.population}
     _, reading = _capability_reading_of(dataset.folder, request, level)
-    rows_read = "Training rows with a value."
+    rows_read = "selected rows with a value."
     if date is not None:
-        rows_read = f"Training rows with a value and a date in {date}."
+        rows_read = f"selected rows with a value and a date in {date}."
     caption = " ".join([f"The capability of {column} against its spec limits, on the "
                         f"{rows_read}", *reading.lines])
     return [ArtifactData(id=artifact_id_of(CAPABILITY_ID, column), kind="table",
@@ -459,41 +465,42 @@ def _capability_table_of(reading: Capability) -> pd.DataFrame:
 
 def _top_terms_artifacts(inputs: StepInputs, dataset: _CleanDataset) -> list[ArtifactData]:
     """For each free-text column and each Grouping column that is a category of the Clean
-    dataset, the top terms of each level (`text_features.top_terms_of`): found on the Training
-    rows, checked once on the Confirmation rows, and only those past the privacy floor."""
+    dataset, the top terms of each level (`text_features.top_terms_of`), limited to selected
+    rows and terms past the privacy floor."""
     texts = _names_of(dataset, (TEXT_TYPE,))
     groupings = [name for name in inputs.run_file["columns"]["grouping_columns"]
                  if dataset.types.get(name) in CATEGORY_TYPES]
     if not texts or not groupings:
         return []
     level = intervals.confidence_of(inputs.run_file)
-    training = _part_rows(dataset.folder, TRAINING)
-    confirmation = _part_rows(dataset.folder, CONFIRMATION)
+    training = np.arange(len(dataset.rows))
+    confirmation = np.empty(0, dtype=int)
     units = _split_units_of(dataset.folder)
+    if units is not None:
+        units = units[dataset.rows]
     stop_words = stop_words_of(inputs.study_folder)
     tables = []
     for text in texts:
         # A Clean dataset holds its text as a category; the terms are read from its values.
-        values = open_clean_dataset(dataset.folder, [text])[text].astype(object)
+        values = _column_at(dataset.folder, text, dataset.rows).astype(object)
         for grouping in groupings:
-            groups = open_clean_dataset(dataset.folder, [grouping])[grouping]
+            groups = _column_at(dataset.folder, grouping, dataset.rows)
             if units is None:
                 units = np.arange(len(groups))
             terms = top_terms_of(values, groups, units, training, confirmation, level=level,
-                                 stop_words=stop_words)
+                                 stop_words=stop_words).drop(columns="confirmation_log_odds")
             rows_read = int(min(groups.iloc[training].notna().sum(), TEXT_SAMPLE_ROWS))
             floor = (f"at least {number_text(PRIVACY_ROWS)} rows of at least "
                      f"{number_text(PRIVACY_UNITS)} Units hold it")
             found = (f"The words of {text} that set each level of {grouping} apart: each "
                      "word's log-odds ratio, with its "
                      f"{intervals.level_text(level)} interval, found on "
-                     f"{number_text(rows_read)} Training rows, and its log-odds ratio on the "
-                     "Confirmation rows in the last column. A word shows only where its "
+                     f"{number_text(rows_read)} selected rows. A word shows only where its "
                      f"interval lies above 0 and {floor}, and digits, emails and web "
                      "addresses are masked first, so no text is shown as written. "
                      "Exploratory: a word goes with a level; it says nothing of why.")
             none = (f"No word of {text} set a level of {grouping} apart on the "
-                    f"{number_text(rows_read)} Training rows read: a word shows only where "
+                    f"{number_text(rows_read)} selected rows read: a word shows only where "
                     f"its {intervals.level_text(level)} interval lies above 0 and {floor}.")
             tables.append(ArtifactData(
                 id=artifact_id_of(TOP_TERMS_ID, f"{text}-by-{grouping}"), kind="table",
@@ -502,43 +509,17 @@ def _top_terms_artifacts(inputs: StepInputs, dataset: _CleanDataset) -> list[Art
     return tables
 
 
-def confirmation(inputs: StepInputs) -> StepResult:
-    """Measure the strongest pairs, found on the Training part, once on the Confirmation
-    part, each at the run's confidence level and marked "Checked on Confirmation"."""
-    level = intervals.confidence_of(inputs.run_file)
-    dataset = _clean_dataset_of(inputs)
-    rows = _part_rows(dataset.folder, CONFIRMATION)
-    strongest = _strongest_rows(artifact_of(inputs.earlier["associations"],
-                                            ASSOCIATIONS_ID).data)
-    tables = []
-    claims = []
-    for row in strongest.to_dict("records"):
-        measured = _pair_matrix(dataset.folder, rows, (row["first"], row["second"]), level)
-        tables.append(measured)
-        checked = measured[measured["measure"] == row["measure"]].iloc[0].to_dict()
-        claims.append(_pair_claim(checked, level, checked=True))
-    return StepResult(
-        artifacts=[ArtifactData(
-            id=CONFIRMATION_ID, kind="table",
-            title="The strongest pairs, checked on Confirmation",
-            caption=(f"The {number_text(len(strongest))} strongest pairs the Training rows "
-                     "ranked, each measured once on every Confirmation row it has both values "
-                     f"in, with a {intervals.level_text(level)} interval. "
-                     f"{EXPLORATORY_SENTENCE}"),
-            n=len(rows), data=_matrices_as_one(tables))],
-        claims=claims, sizes={"strongest_pairs": len(strongest)})
-
-
 @dataclass(frozen=True, kw_only=True)
 class _CleanDataset:
     """The Clean dataset a describe run reads: its folder; each column's type, by name, every
-    column but the Split's part, in its order; each category's count of levels; and the
+    column but the Split's part and exclusion flag, in its order, and the
     columns prepare made by transforming another, such as `distance_km_log`, and to mark
     where another is missing, such as `distance_km_was_missing`."""
 
     folder: Path
+    population: str
+    rows: np.ndarray
     types: dict[str, str]
-    levels: dict[str, int]
     transformed: set[str]
     indicators: set[str]
     derived: set[str]
@@ -563,11 +544,14 @@ def _clean_dataset_of(inputs: StepInputs) -> _CleanDataset:
     decided = {entry.column: entry.decision_id for entry in lineage
                if entry.decision_id is not None}
     types = {entry["name"]: entry["type"] for entry in read_column_index(folder)["columns"]
-             if entry["name"] != PART_COLUMN}
+             if entry["name"] not in (PART_COLUMN, LEFT_OUT_COLUMN)}
+    population = "eligible Training rows"
+    if inputs.run_file.get("analysis", {}).get("describe") == "whole_population":
+        population = "whole eligible population"
+    rows = _population_rows(folder, population)
     return _CleanDataset(
+        rows=rows, population=population,
         folder=folder, types=types,
-        levels={column: len(read_levels(folder, column)) for column, kind in types.items()
-                if kind in CATEGORY_TYPES},
         transformed={column for column, decision in decided.items()
                      if decision.startswith(TRANSFORM_PROPOSAL_PREFIX)},
         indicators={column for column, decision in decided.items()
@@ -581,18 +565,12 @@ def _names_of(dataset: _CleanDataset, kinds: tuple[str, ...]) -> list[str]:
     return [name for name, kind in dataset.types.items() if kind in kinds]
 
 
-def _stated_sizes(dataset: _CleanDataset) -> dict[str, float]:
-    """The sizes of the columns described by the stated costs' names: the columns (`p`), the
-    measures among them (`p_m`), and the levels of the widest category (`k`)."""
-    return {"p": len(dataset.types), "p_m": len(_names_of(dataset, MEASURE_TYPES)),
-            "k": max(dataset.levels.values(), default=0)}
-
-
-def _part_rows(folder: Path, part: str) -> np.ndarray:
-    """The positions of the rows of the Split's `part` in the Clean dataset in `folder`."""
-    column = open_clean_dataset(folder, [PART_COLUMN])[PART_COLUMN]
-    codes = np.flatnonzero(column.cat.categories == part)
-    return np.flatnonzero(np.isin(column.array.codes, codes))
+def _population_rows(folder: Path, population: str) -> np.ndarray:
+    """Original positions of eligible rows in the requested population."""
+    split = open_clean_dataset(folder, [PART_COLUMN, LEFT_OUT_COLUMN])
+    parts = PARTS if population == "whole eligible population" else [TRAINING]
+    return np.flatnonzero(np.logical_or.reduce([eligible_part_rows(split, part)
+                                               for part in parts]))
 
 
 def _split_units_of(folder: Path) -> np.ndarray | None:
@@ -603,14 +581,18 @@ def _split_units_of(folder: Path) -> np.ndarray | None:
 def _column_at(folder: Path, name: str, rows: np.ndarray) -> pd.Series:
     """The column `name` of the Clean dataset in `folder` on the rows at positions `rows`
     only, numbered from 0: the one copy of it a step holds."""
-    return open_clean_dataset(folder, [name])[name].iloc[rows].reset_index(drop=True)
+    values = open_clean_dataset(folder, [name])[name].iloc[rows].reset_index(drop=True)
+    if isinstance(values.dtype, pd.CategoricalDtype):
+        return values.cat.remove_unused_categories()
+    return values
 
 
-def _quantiles_artifact(folder: Path, rows: np.ndarray, measures: list[str]) -> ArtifactData:
-    """Each measure's quantiles, exact, from every Training row (`rows`)."""
+def _quantiles_artifact(dataset: _CleanDataset, measures: list[str]) -> ArtifactData:
+    """Each measure on the selected population."""
+    folder, rows = dataset.folder, dataset.rows
     return ArtifactData(
         id="table:quantiles", kind="table", title="The quantiles of each measure",
-        caption=("Each measure's median and quantiles, exact, from every Training row: a "
+        caption=(f"Each measure's median and quantiles from the {dataset.population}. A "
                  "skewed measure is read by these, not by its mean."),
         n=len(rows),
         data=quantiles_table_of((name, _column_at(folder, name, rows)) for name in measures))
@@ -623,17 +605,17 @@ def _fits_artifact(name: str, fits: DistributionFits) -> ArtifactData:
         id=artifact_id_of("table:fits", name), kind="table",
         title=f"Distributions fitted to {name}",
         caption=(f"Each distribution fitted to {name} by maximum likelihood, on "
-                 f"{sample_size_text(fits.sample)} of the Training part; its skew is "
+                 f"{sample_size_text(fits.sample)} of the selected population; its skew is "
                  f"{number_text(fits.skew)}. The lower a fit's AIC, the better it fits among "
                  "fits of its kind."),
         n=fits.sample.size, data=fits_table_of(fits))
 
 
 def _levels_artifact(folder: Path, rows: np.ndarray, categories: list[str]) -> ArtifactData:
-    """Each category's levels, with their Training rows (`rows`) and share."""
+    """Each category's levels, with their selected rows (`rows`) and share."""
     return ArtifactData(
         id="table:levels", kind="table", title="The levels of each category column",
-        caption="Each level's rows and share of the Training rows with a value.",
+        caption="Each level's rows and share of the selected rows with a value.",
         n=len(rows),
         data=levels_table_of((name, _column_at(folder, name, rows)) for name in categories))
 
@@ -663,32 +645,19 @@ def _strongest_rows(table: pd.DataFrame) -> pd.DataFrame:
     return firsts[firsts["estimate"].notna()].head(TOP_PAIRS)
 
 
-def _pair_claim(row: dict[str, object], level: float, *, checked: bool) -> Claim:
-    """The exploratory claim of one pair's measure in `row`: found on the Training part,
-    citing the associations table, or, `checked`, measured on the Confirmation part, citing
-    its table and marked so."""
+def _pair_claim(row: dict[str, object], level: float, *, part: str) -> Claim:
+    """An exploratory association measured on the selected population."""
     low, high = float(row["low"]), float(row["high"])
-    part, citation, opening = "Training", ASSOCIATIONS_ID, ""
-    if checked:
-        part, citation, opening = "Confirmation", CONFIRMATION_ID, "Checked on Confirmation: "
     estimate, n = float(row["estimate"]), int(row["n"])
-    if np.isfinite(estimate):
-        text = (f"{opening}{row['first']} and {row['second']} are associated: "
-                f"{row['measure']} {number_text(estimate)} "
-                f"({intervals.level_text(level)} interval {number_text(low)} to "
-                f"{number_text(high)}) on {number_text(n)} {part} rows. "
-                f"{EXPLORATORY_SENTENCE}")
-    else:
-        text = (f"{opening}{row['measure']} for {row['first']} and {row['second']} "
-                f"could not be estimated on {number_text(n)} {part} rows.")
-        return Claim(text=text, n=n, primary=False, citations=[citation],
-                     guide_entries=[MEASURE_ENTRIES[row["measure"]]],
-                     greyed_reason=row["note"], checked_on_confirmation=checked)
+    text = (f"{row['first']} and {row['second']} are associated: "
+            f"{row['measure']} {number_text(estimate)} "
+            f"({intervals.level_text(level)} interval {number_text(low)} to "
+            f"{number_text(high)}) on {number_text(n)} rows from the {part}. "
+            f"{EXPLORATORY_SENTENCE}")
     return Claim(
-        text=text, n=n, primary=False, citations=[citation], estimate=estimate,
+        text=text, n=n, primary=False, citations=[ASSOCIATIONS_ID], estimate=estimate,
         interval=(low, high), effect_standardized=estimate,
-        standardized_measure=row["measure"], guide_entries=[MEASURE_ENTRIES[row["measure"]]],
-        checked_on_confirmation=checked)
+        standardized_measure=row["measure"], guide_entries=[MEASURE_ENTRIES[row["measure"]]])
 
 
 def _chart_artifact(name: str, chart: ControlChart) -> ArtifactData:
@@ -697,7 +666,7 @@ def _chart_artifact(name: str, chart: ControlChart) -> ArtifactData:
         id=artifact_id_of("table:control-chart", name), kind="table",
         title=f"{name} week by week",
         caption=" ".join([f"{name} each week on the {chart.chart} chart, the week's mean (for "
-                          "yes/no, its share of yes) as one point, from the Training rows, "
+                          "yes/no, its share of yes) as one point, from the selected rows, "
                           "with limits at 3 sigma.", *chart.notes,
                           left_out_sentence(chart.rows_missing, "with no value")]),
         n=chart.n, data=chart_table_of(chart))

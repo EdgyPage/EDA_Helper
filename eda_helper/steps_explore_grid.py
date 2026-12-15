@@ -420,7 +420,7 @@ def _associations_artifact(columns: dict[str, pd.Series], target: str,
         title=f"How {target} and its Predictors go together, pair by pair",
         caption=(f"Every pair of {target} and its Predictors, each measured as its two types "
                  f"call for, with a {intervals.level_text(level)} interval (seed {SEED}), on "
-                 "the Training and Validation rows."),
+                 "the eligible Training rows."),
         n=len(columns[target]), data=matrix)
 
 

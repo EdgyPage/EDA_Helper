@@ -130,9 +130,9 @@ def test_the_validation_scores_resample_every_validation_row() -> None:
 
 def test_kruskal_wallis_s_bootstrap_reuses_the_value_order() -> None:
     cost = costs.method_cost_of("many_group_tests", {**AT_A_MILLION_ROWS, "k": 3})
-    expected = 3 * 800_000 * math.log2(800_000) + 3 * 2_000 * 800_000 + 2 * 3**2
+    expected = 3 * 600_000 * math.log2(600_000) + 3 * 2_000 * 600_000 + 2 * 3**2
     assert cost.operations == pytest.approx(expected)
-    assert cost.memory_bytes == 96 * 800_000 + 8 * 2_000
+    assert cost.memory_bytes == 96 * 600_000 + 8 * 2_000
 
 
 def test_describe_association_intervals_count_selected_pairs_on_the_sample() -> None:
@@ -322,7 +322,7 @@ def test_a_size_given_is_read_before_the_rule_that_works_it_out() -> None:
 
 
 def test_a_log_of_a_size_under_two_counts_one() -> None:
-    cost = costs.method_cost_of("number_pair_tests", {"n_tv": 1})
+    cost = costs.method_cost_of("number_pair_tests", {"n_selected": 1})
     assert cost.operations == 1 + 1
 
 

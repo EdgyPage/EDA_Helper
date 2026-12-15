@@ -17,13 +17,14 @@ import pandas as pd
 from .artifacts import artifact_id_of
 from .capability import Capability, capability_of
 from .charts_distributions import left_out_sentence
-from .clean_dataset import PART_COLUMN, open_clean_dataset, read_split_units
+from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, eligible_part_rows,
+                            open_clean_dataset, read_split_units)
 from .records import ArtifactData
 from .refusals import refuse
 from .run_file import capability_limits
 from .steps_describe import _capability_table_of
 from .steps_explore import (
-    MEASURE_TYPES, SEED, TRAINING, VALIDATION, YES_NO_TYPES, _arguments_of,
+    MEASURE_TYPES, SEED, TRAINING, YES_NO_TYPES, _arguments_of,
 )
 from .suite_control_charts import RUN_RULES, ControlChart, chart_table_of, weekly_chart_of
 from .suite_transforms import numbers_of
@@ -43,7 +44,7 @@ def _charts_and_capabilities(added: list[str], profile: dict[str, object],
                              level: float) -> tuple[list[ArtifactData], dict[str, int]]:
     """The weekly control charts (`_control_chart_artifacts`) and, beside them, the
     capability of each column a `capability:` name in `added` asks for, read on `columns`
-    (the Training and Validation rows) at confidence `level`; with the sizes they cost."""
+    (the eligible Training rows) at confidence `level`; with the sizes they cost."""
     artifacts = _control_chart_artifacts(added, profile, columns)
     asked = _capabilities_asked(added, profile)
     units = None
@@ -92,7 +93,7 @@ def _chart_artifact(artifact_id: str, name: str, chart: ControlChart) -> Artifac
     return ArtifactData(
         id=artifact_id, kind="table", title=f"{name} week by week",
         caption=" ".join([f"{name} each week on the {chart.chart} chart, {each_week}, from the "
-                          "Training and Validation rows, with limits at 3 sigma.",
+                          "eligible Training rows, with limits at 3 sigma.",
                           *chart.notes, left_out_sentence(chart.rows_missing,
                                                           "with no value")]),
         n=chart.n, data=chart_table_of(chart))
@@ -139,14 +140,14 @@ def _capabilities_asked(added: list[str], profile: dict[str, object]) -> list[Ca
 
 
 def _capability_units(study_folder: Path, profile: dict[str, object]) -> np.ndarray | None:
-    """The Split's Unit codes on the Training and Validation rows, in their order, where the
+    """The Split's Unit codes on the eligible Training rows, in their order, where the
     Clean dataset carries them; None where it doesn't."""
     folder = study_folder / profile["dataset"]
-    part = open_clean_dataset(folder, [PART_COLUMN])[PART_COLUMN]
-    units = read_split_units(folder, len(part))
+    split = open_clean_dataset(folder, [PART_COLUMN, LEFT_OUT_COLUMN])
+    units = read_split_units(folder, len(split[PART_COLUMN]))
     if units is None:
         return None
-    positions = np.flatnonzero(np.isin(np.asarray(part.astype(str)), [TRAINING, VALIDATION]))
+    positions = np.flatnonzero(eligible_part_rows(split, TRAINING))
     return np.asarray(units)[positions]
 
 
@@ -154,7 +155,7 @@ def _capability_of(request: CapabilityAsked, columns: dict[str, pd.Series],
                    units: np.ndarray | None, date: str | None,
                    level: float) -> tuple[np.ndarray, Capability]:
     """The values of the column `request` asks for and their capability at confidence
-    `level`, read on `columns` (the Training and Validation rows, with `units` their Units):
+    `level`, read on `columns` (the eligible Training rows, with `units` their Units):
     by weeks of the Target's date `date` where it has one, the share outside spec resampling
     the Units where there are any. The one reading of explore's capability, the step's and
     the Report's graph's."""
@@ -175,7 +176,7 @@ def _capability_artifact(request: CapabilityAsked, date: str | None, capability:
     column has a date but no weekly control chart (`charted` false), the caption says how to
     draw the chart its flagged weeks come from."""
     column = request.column
-    rows_read = "Training and Validation rows with a value"
+    rows_read = "eligible Training rows with a value"
     chart_note = []
     if date is not None and charted:
         rows_read += f" and a date in {date}, the rows its weekly control chart reads"

@@ -9,7 +9,7 @@ Its own sections, between the shell's Summary and its Lineage:
 - **One section per Target**, after an index of them, each in this order:
   - *What explore read*: the Clean dataset, the Target's type, its Predictors (each linking
     its Lineage), the Unit key, the date and its years of history, the transforms prepare
-    made, and the Target in the Training and Validation parts (`profile:explore-<t>`,
+    made, and the Target in the eligible Training parts (`profile:explore-<t>`,
     `table:target-by-part-<t>`).
   - *Distributions*, shown whole rather than as one average: each measure's
     quantiles, each category's rows at each level (drawn), each measure's distribution fits
@@ -140,6 +140,18 @@ def explore_report(inputs: StepInputs) -> report.ReportPage:
     profiles = _profiles_of(inputs)
     lineage = _lineage_of(inputs, profiles)
     links = report.links_of(inputs, _linked_columns_of(inputs, profiles))
+    if MODELS not in inputs.earlier:
+        bodies = [
+            (str(profile["target"]), _target_html(inputs, links, lineage, profile, {}, {}))
+            for profile in profiles]
+        return report.report_page(
+            title=TITLE, inputs=inputs, links=links, lineage=lineage,
+            sections=[("run-plan", "The Run plan", _run_plan_html(inputs, links)),
+                      *report.target_sections(bodies)],
+            method_entries=_method_entries(links), rows_dropped=[],
+            data_names=_data_names(inputs, links, profiles),
+            css=[*DISTRIBUTION_CSS, *FINDINGS_CSS, EXPLORE_CSS],
+            opening="<p>EDA only. Findings use eligible Training rows.</p>")
     inputs = _with_openings_said(inputs, links)
     segment_claims = _claims_by_table(inputs.earlier[SEGMENTS].claims)
     confirmation_claims = _claims_by_table(inputs.earlier[CONFIRMATION].claims)
@@ -224,6 +236,8 @@ def _linked_columns_of(inputs: StepInputs, profiles: list[dict[str, object]]) ->
     for artifact in inputs.earlier[RUN_PLAN_STEP].artifacts:
         if artifact.id.startswith(f"{BLANKET_SOURCE}-"):
             columns.extend(artifact.data["selected_predictors"])
+    if MODELS not in inputs.earlier:
+        return list(dict.fromkeys(columns))
     for artifact in inputs.earlier[MODELS].artifacts:
         if artifact.id.startswith(f"{MODELS_PROFILE}-"):
             for feature in artifact.data.get("features", []):
@@ -261,14 +275,15 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
                  confirmation_claims: dict[str, list[Claim]]) -> str:
     """One Target's section: an index of its parts, then each part in PARTS' order."""
     target = str(profile["target"])
-    views = _views_of(links, profile)
     bodies = {"read": _read_html(links, profile),
               "distributions": _distributions_html(inputs, links, profile),
               "ranked": _ranked_html(inputs, links, profile),
               "associations": _associations_html(links, target, profile["dataset"]),
               "time_to_event": _time_to_event_html(links, profile),
-              "collinearity": _collinearity_html(inputs, links, target),
-              "models": _models_html(inputs, links, lineage, profile, views),
+              "collinearity": _collinearity_html(inputs, links, target)}
+    if MODELS in inputs.earlier:
+        views = _views_of(links, profile)
+        bodies.update({"models": _models_html(inputs, links, lineage, profile, views),
               "cards": _cards_html(inputs, links, profile),
               "search": _search_path_html(links, target),
               "text": _text_html(links, target),
@@ -276,11 +291,15 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
               "segments": _segments_html(links, profile, views, segment_claims),
               "leads": _leads_html(links, profile, views),
               "confirmation": _confirmation_html(inputs, links, profile, views,
-                                                   confirmation_claims)}
-    if profile["time_to_event"] is not None:
-        bodies["leads"] = TIME_TO_EVENT_LEADS
+                                                   confirmation_claims)})
+        if profile["time_to_event"] is not None:
+            bodies["leads"] = TIME_TO_EVENT_LEADS
     parts = []
     for key, heading in PARTS:
+        if key not in bodies:
+            continue
+        if key == "collinearity" and MODELS not in inputs.earlier:
+            heading = "Collinearity"
         parts.append((key, heading))
         for later_key, later_heading in LATER_PARTS.get(key, ()):
             if bodies.get(later_key):
@@ -308,7 +327,7 @@ def _claims_by_table(claims: list[Claim]) -> dict[str, list[Claim]]:
 def _rows_dropped(links: report.ReportLinks, profiles: list[dict[str, object]]
                   ) -> list[tuple[str, int, int, str]]:
     """The rows each Target's models leave out, part by part, and why; the distributions and
-    tests read every Training and Validation row, each test those with both its values."""
+    tests read every eligible Training row, each test those with both its values."""
     drops = []
     for profile in profiles:
         target = str(profile["target"])

@@ -11,19 +11,17 @@ them:
 - **Missing values**: each column's count, and the columns missing together
   (`table:missing-by-column`, `table:missing-patterns`).
 - **The strongest pairs of columns**: the pairs ranked by effect size, each an exploratory
-  claim with its interval at the run's level, then the same pairs measured once on the
-  Confirmation part, each marked "Checked on Confirmation" (`table:associations`,
-  `table:associations-confirmation`).
+  claim with its interval at the run's level (`table:associations`).
 - **Columns that overlap**: each column's VIF, the condition indices, and each cluster of
   columns that overlap (`table:collinearity`, `table:condition-indices`,
   `table:collinear-clusters`).
 - **Gaussian graphical model**: an undirected drawing of adjusted associations among
-  number columns fitted on Training.
+  number columns fitted on the selected rows.
 - **Groups of rows alike**: each group's rows and its medians against the other rows'
   (`table:row-groups`); then the top terms of each free-text column by each Grouping column's
-  levels, found on Training and read again on Confirmation (`table:top-terms-<text>-by-
+  levels, found on the selected rows (`table:top-terms-<text>-by-
   <grouping>`).
-- **Unusual rows**: the highest-scoring 1% of eligible Training rows and how they differ.
+- **Unusual rows**: the highest-scoring 1% of eligible selected rows and how they differ.
 - **Drift**: Predictor distributions across parts and years, and how well a model can
   distinguish the parts.
 - **Each measure week by week**: each weekly control chart, the first `CHARTS_DRAWN` drawn
@@ -71,10 +69,8 @@ from .steps_describe import (
     ASSOCIATIONS_ID,
     CAPABILITY_ID,
     CAPABILITY_READ_ID,
-    CONFIRMATION_ID,
     GGM_FIT_ID,
     GGM_ID,
-    PAIR_KEYS,
     PROFILE,
     TOP_TERMS_ID,
     VIF_ID,
@@ -122,8 +118,6 @@ WEEKLY_STEP = "weekly_charts"
 ROW_GROUPS_STEP = "row_groups"
 # The weekly_charts step's size that counts the weeks its date holds.
 WEEKS_SIZE = "W"
-# The suffix the strongest pairs' Confirmation measures take beside their Training ones.
-CONFIRMATION_SUFFIX = " on confirmation"
 # The page's bounds. Full results remain in the Data packet.
 LEVELS_SHOWN = 10
 CHARTS_DRAWN = 20
@@ -141,16 +135,18 @@ def describe_report(inputs: StepInputs) -> report.ReportPage:
                 (*CLUSTERS, _clusters_html(links)),
                 (*ADJUSTED_GRAPH, _adjusted_graph_html(links)),
                 (*ROW_GROUPS, _row_groups_html(inputs, links)),
-                (*UNUSUAL_ROWS, unusual_rows_html(links)),
-                (*DRIFT, drift_html(links)),
-                (*WEEKLY, _weekly_html(inputs, links)),
-                (*QUESTIONS, _questions_html(links))]
+                (*UNUSUAL_ROWS, unusual_rows_html(links))]
+    if DRIFT_READ_ID in links.artifacts:
+        sections.append((*DRIFT, drift_html(links)))
+    sections.extend([(*WEEKLY, _weekly_html(inputs, links)),
+                     (*QUESTIONS, _questions_html(links))])
+    population = links.artifacts[PROFILE].data["population"]
     return report.report_page(
         title=TITLE, inputs=inputs, links=links, sections=sections,
         lineage=_lineage_of(inputs, links), method_entries={},
         rows_dropped=_rows_dropped(links), data_names=_data_names(links),
         css=[*DISTRIBUTION_CSS, *FINDINGS_CSS], lineage_of_what="column",
-        opening=_drift_read_html(links))
+        opening=f"<p>Describe used the {population}.</p>{_drift_read_html(links)}")
 
 
 # --- What the results hold --------------------------------------------------------------------
@@ -189,7 +185,7 @@ def _distributions_html(inputs: StepInputs, links: report.ReportLinks) -> str:
     fits it best by AIC, with each fit's table; and each category's levels."""
     columns = links.predictors
     named = ", ".join(report.predictor_link(column) for column in columns)
-    shown = [f"<p>describe read the Training rows of the Clean dataset "
+    shown = [f"<p>describe read the selected rows of the Clean dataset "
              f"<code>{page.escaped_text(_clean_dataset_of(links))}</code>: "
              f"{count_of(len(columns), 'column')}, each linking how it was made, its "
              f"Lineage: {named}.</p>"]
@@ -207,7 +203,7 @@ def _distributions_html(inputs: StepInputs, links: report.ReportLinks) -> str:
     if LEVELS_ID in links.artifacts:
         levels = links.artifacts[LEVELS_ID]
         levels_shown = _levels_shown(levels)
-        sentence = ("Each category's levels, with their rows and share of the Training rows "
+        sentence = ("Each category's levels, with their rows and share of the selected rows "
                     "that have a value.")
         if len(levels_shown) < len(levels.data):
             sentence += (f" Each category shows its {number_text(LEVELS_SHOWN)} most common "
@@ -235,7 +231,7 @@ def _paretos_html(levels: ArtifactData, links: report.ReportLinks) -> list[str]:
     for column in columns[:CHARTS_DRAWN]:
         own = data[data["column"].astype(str) == column]
         rows = own["rows"].to_numpy(dtype=np.int64)
-        # The Pareto counts its rows from each row's level, -1 for a Training row with none.
+        # The Pareto counts its rows from each row's level, -1 for a selected row with none.
         codes = np.concatenate([np.repeat(np.arange(len(rows), dtype=np.int32), rows),
                                 np.full(max(levels.n - int(rows.sum()), 0), -1, np.int32)])
         chart = pareto_chart(codes, own["level"].astype(str).tolist(), column,
@@ -280,7 +276,7 @@ def _best_fit_item(fit: ArtifactData, links: report.ReportLinks) -> str:
 
 def _missingness_html(links: report.ReportLinks) -> str:
     """Each column's missing values, and the sets of columns missing together."""
-    shown = ["<p>How many values each column is missing on the Training rows, then which "
+    shown = ["<p>How many values each column is missing on the selected rows, then which "
              "columns go missing together, the most common sets first. Nothing here is "
              "filled in.</p>",
              _evidence(list(MISSING_IDS), links)]
@@ -293,13 +289,12 @@ def _missingness_html(links: report.ReportLinks) -> str:
 
 def _pairs_html(inputs: StepInputs, links: report.ReportLinks) -> str:
     """The strongest pairs, ranked by effect size, each an exploratory claim with its interval
-    at the run's level; then the same pairs measured once on the Confirmation part."""
+    at the run's level."""
     training_claims = inputs.earlier["associations"].claims
-    confirmation_claims = inputs.earlier["confirmation"].claims
     level = level_text(links.level)
     pairs = links.artifacts[ASSOCIATIONS_ID].data.drop_duplicates(["first", "second"])
     shown = [f"<p>Every pair of the number and category columns, "
-             f"{count_of(len(pairs), 'pair')}, was measured on the Training "
+             f"{count_of(len(pairs), 'pair')}, was measured on the selected "
              "rows, each by the measure its two types call for, and the pairs ranked by "
              "effect size: the size of that measure, whichever way it points. The "
              f"{count_of(len(training_claims), 'strongest pair')} are shown in rank order, "
@@ -307,15 +302,7 @@ def _pairs_html(inputs: StepInputs, links: report.ReportLinks) -> str:
              "looking at every pair, it says two columns are associated, not that one sets "
              "the other.</p>",
              _evidence([ASSOCIATIONS_ID], links),
-             report.claims_html(training_claims, links),
-             "<h3>The same pairs, checked on the Confirmation part</h3>"
-             f"<p>Each of these pairs measured once on the Confirmation part, whose rows no "
-             f"ranking saw, with its {level} interval. A pair whose measure there is near "
-             "its Training one held on rows that played no part in finding it; it is still "
-             "exploratory: an association to ask about, never one column setting the "
-             "other.</p>",
-             _evidence([CONFIRMATION_ID], links),
-             report.claims_html(confirmation_claims, links)]
+             report.claims_html(training_claims, links)]
     return "\n".join(shown)
 
 
@@ -370,7 +357,7 @@ def _row_groups_html(inputs: StepInputs, links: report.ReportLinks) -> str:
 
 def _groups_alike_html(links: report.ReportLinks) -> str:
     """Each group of rows alike, with its rows, then its medians against the other rows'."""
-    shown = [f"<p>Groups of Training rows alike in their measures, each told by its median of "
+    shown = [f"<p>Groups of selected rows alike in their measures, each told by its median of "
              "each measure against the other rows'. A group describes the rows; it is never "
              f"tested. {_guide_links(ROW_GROUP_ENTRIES, links)}</p>"]
     if ROW_GROUPS_ID not in links.artifacts:
@@ -395,8 +382,8 @@ def _top_terms_html(inputs: StepInputs, links: report.ReportLinks) -> list[str]:
     if not tables:
         return []
     shown = ["<p>The words of each free-text column that set the rows of one level of a "
-             "Grouping column apart from the rest, found on the Training rows and read again "
-             "on the Confirmation rows. Each describes the rows; none is a significance test. "
+             "Grouping column apart from the rest, on the selected rows. Each describes the "
+             "rows. None is a significance test. "
              f"{_available_guide_links(TOP_TERMS_ENTRIES, links)}</p>"]
     for table in tables:
         # A table with no word shows its caption, which says so, in place of an empty table.
@@ -422,7 +409,7 @@ def _adjusted_graph_html(links: report.ReportLinks) -> str:
     if status.data.get("penalty") is None:
         return "<p>No adjusted graph was recorded for this run.</p>"
     columns = status.data["columns"]
-    training_rows = status.data["training rows"]
+    selected_rows = status.data["selected rows"]
     chart = undirected_graph_chart(
         columns, [
             UndirectedEdge(first=row["first column"], second=row["second column"],
@@ -430,7 +417,7 @@ def _adjusted_graph_html(links: report.ReportLinks) -> str:
             for row in edges.data.to_dict("records")
         ],
         "graph:gaussian-graphical-model", drawn_for=report.drawn_from(links, GGM_ID),
-        rows_drawn=edges.n, rows_left_out=training_rows - edges.n,
+        rows_drawn=edges.n, rows_left_out=selected_rows - edges.n,
     )
     caption = _adjusted_graph_caption(status, edges)
     intro = f"<p>Exploratory. {guide}</p>"
@@ -454,7 +441,7 @@ def _adjusted_graph_caption(status: ArtifactData, edges: ArtifactData) -> str:
     sampled_rows = status.data.get("sample rows")
     if sampled_rows is None:
         return text
-    outside = count_of(status.data["training rows"] - sampled_rows, "Training row")
+    outside = count_of(status.data["selected rows"] - sampled_rows, "selected row")
     unusable = count_of(sampled_rows - edges.n, "sampled row")
     return (f"{text} The draw left out {outside}. The fit left out "
             f"{unusable} with missing or unusable numbers.")
@@ -468,8 +455,6 @@ def _drift_read_html(links: report.ReportLinks) -> str:
     parts = joined_as_list([part.capitalize() for part in read.data["parts"]], "and")
     shown = (f"<p>The drift checks read measured column values from {page.escaped_text(parts)}."
              " These columns serve as Predictors for comparing the Split parts.")
-    if "confirmation" in read.data["parts"]:
-        shown += " The separate Confirmation check measures the selected Training associations."
     return f"{shown}</p>{_evidence([DRIFT_READ_ID], links)}"
 
 
@@ -561,17 +546,16 @@ def _questions_html(links: report.ReportLinks) -> str:
              "empty; to ask more than one block, copy all their items into those same two "
              "lists. Write your own question in <code>objective</code>'s "
              "<code>question</code>. Nothing runs from a block on its own.</p>",
-             "<p>Each of the strongest pairs whose interval leaves out 0, on the same side, "
-             "on both the Training and the Confirmation part becomes a declared hypothesis. "
+             "<p>Each of the strongest pairs whose interval leaves out 0 becomes a "
+             "declared hypothesis. "
              "Its Target is the pair's number column, or its first column when both or "
              "neither are numbers. A cluster of columns that overlap becomes a suggested "
              "Target, its first column the Target and the others its Predictors.</p>",
-             "<p>These questions come from this Clean dataset's rows, and this run has "
-             "opened its Confirmation part, so an explore run of the same Clean dataset "
-             "isn't a fresh test of them. They are best asked of rows this run didn't read, "
+             "<p>These questions come from this run's selected rows. They are best asked of "
+             "rows this run didn't read, "
              "such as a later Clean dataset.</p>"]
     if not questions:
-        shown.append("<p>No pair held on one side of 0 on both parts, and no columns "
+        shown.append("<p>No pair held on one side of 0, and no columns "
                      "overlap in a cluster, so there is no question to suggest.</p>")
     for number, (heading, question) in enumerate(questions, start=1):
         written = json.dumps(question, ensure_ascii=False, indent=1)
@@ -583,25 +567,17 @@ def _questions_html(links: report.ReportLinks) -> str:
 def _pair_questions(links: report.ReportLinks) -> list[tuple[str, dict[str, object]]]:
     """Each strong pair, in rank order, as a heading and the `objective` keys of a declared
     hypothesis about a suggested Target: a pair among the strongest whose interval lies wholly
-    on one side of 0 on both parts."""
+    on one side of 0."""
     strongest = _strongest_rows(links.artifacts[ASSOCIATIONS_ID].data)
-    confirmation = links.artifacts[CONFIRMATION_ID].data[[*PAIR_KEYS, "estimate", "low",
-                                                          "high"]]
-    pairs = strongest.merge(confirmation, on=PAIR_KEYS, how="left",
-                            suffixes=("", CONFIRMATION_SUFFIX))
     measures = _measures_of(links)
     questions = []
-    for row in pairs.to_dict("records"):
-        above = row["low"] > 0 and row[f"low{CONFIRMATION_SUFFIX}"] > 0
-        below = row["high"] < 0 and row[f"high{CONFIRMATION_SUFFIX}"] < 0
-        if not (above or below):
+    for row in strongest.to_dict("records"):
+        if not (row["low"] > 0 or row["high"] < 0):
             continue
         target, predictor = str(row["first"]), str(row["second"])
         if target not in measures and predictor in measures:
             target, predictor = predictor, target
-        measured = (f"{row['measure']} {number_text(row['estimate'])} on its Training rows "
-                    f"and {number_text(row[f'estimate{CONFIRMATION_SUFFIX}'])} on its "
-                    "Confirmation rows")
+        measured = (f"{row['measure']} {number_text(row['estimate'])} on its selected rows")
         questions.append((f"is {predictor} associated with {target} on new rows?", {
             "targets": [{"target": target, "predictors": [predictor],
                          "notes": f"Suggested by the describe run {links.run}: {measured}."}],
@@ -635,7 +611,7 @@ def _cluster_questions(links: report.ReportLinks) -> list[tuple[str, dict[str, o
 
 
 def _rows_dropped(links: report.ReportLinks) -> list[tuple[str, int, int, str]]:
-    """The Training rows the overlap and the groups of rows leave out, and why."""
+    """The selected rows the overlap and the groups of rows leave out, and why."""
     training = links.artifacts[MISSING_IDS[0]].n
     dropped = [("collinearity", training, links.artifacts[VIF_ID].n,
               "a row missing any of the columns measured isn't read when their overlap is "

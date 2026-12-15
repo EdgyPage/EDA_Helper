@@ -382,8 +382,8 @@ def test_serial_workflow_growth(tmp_path: Path, pytestconfig: pytest.Config) -> 
     [
         ("prepare", "raw_data_profile", {"n": 250_000, "c": 40},
          {"n": 500_000}, 250_000 * 40),
-        ("describe", "missingness", {"n": 250_000, "c": 40},
-         {"n": 500_000}, 250_000 * 40**2),
+        ("describe", "missingness", {"n_selected": 250_000, "c": 40},
+         {"n_selected": 500_000}, 250_000 * 40**2),
         ("explore", "clean_dataset_and_objective", {"n": 250_000, "c": 40},
          {"n": 500_000}, 250_000 * 40),
         ("periods", "weekly_distances",

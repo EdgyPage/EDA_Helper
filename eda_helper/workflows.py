@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NoReturn
 
 from . import (
@@ -75,6 +75,7 @@ from .paths import RUN_PREFIX
 from .refusals import refuse
 from .report import ReportPage
 from .report_topics import Contribution
+from .run_file import eda_only
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -432,10 +433,6 @@ DESCRIBE = Workflow(
         Step(function=steps_describe.weekly_charts,
              title="Chart each column week by week (control charts), when the data has a date",
              reads=("objective.confidence", "columns.period_columns", "inputs", "suite.add")),
-        Step(function=steps_describe.confirmation,
-             title="Measure the strongest pairs, found on the Training part, once on the "
-                   "Confirmation part",
-             reads=("objective.confidence",)),
     ),
     report=report_describe.describe_report,
     topics=(
@@ -599,6 +596,26 @@ newline='\\n')"
 """
 
 
+def workflow_of(content: dict[str, object]) -> Workflow:
+    """The steps this run takes, with the analysis choice in their Checkpoints."""
+    workflow = WORKFLOWS[content["workflow"]]
+    if workflow.name not in ("explore", "describe"):
+        return workflow
+    scope = f"analysis.{workflow.name}"
+    steps = []
+    for step in workflow.steps:
+        if eda_only(content):
+            if step.function == steps_explore_drift.unusual_rows_and_drift:
+                continue
+            if step.function == steps_explore_models.models:
+                break
+            if step.function == steps_explore_pruning.collinearity_and_pruning:
+                step = replace(step, title="Measure how much the Predictors overlap",
+                               decision=False)
+        steps.append(replace(step, reads=(*step.reads, scope)))
+    return replace(workflow, steps=tuple(steps), report_reads=(*workflow.report_reads, scope))
+
+
 def run_file_sections(reads: tuple[str, ...], run_file: dict[str, object]
                   ) -> dict[str, object]:
     """What a step or Report whose reads are `reads` sees of `run_file`: each section it
@@ -634,7 +651,19 @@ def _workflow_overview_lines(workflow: Workflow) -> list[str]:
     lines += [f"- {material}" for material in workflow.start_materials]
     lines += ["", f"End goal: {workflow.end_goal}.", ""]
     if workflow.name == "explore":
+        lines += [
+            'The diagram shows the default Run file setting `analysis.explore = "full"`. '
+            'For EDA alone, set `analysis.explore = "eda"`. Explore uses eligible Training '
+            'rows, skips the unusual rows and drift step and writes the Report after '
+            'measuring Predictor overlap. It skips pruning, predictive models and '
+            'Confirmation.', ""]
         lines += [UNUSUAL_ROWS_AND_DRIFT_NOTE, "", EXPLORE_FEATURES_NOTE, ""]
+    elif workflow.name == "describe":
+        lines += [
+            'By default, Describe finds unusual rows on eligible Training rows only and '
+            'skips drift. To measure drift, set `analysis.describe = "whole_population"` '
+            'in the Run file. This includes eligible Validation and Confirmation rows '
+            'throughout Describe.', ""]
     lines += _flowchart_lines(workflow)
     lines += [""]
     lines += _table_lines(workflow)

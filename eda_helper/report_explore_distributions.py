@@ -33,7 +33,7 @@ def _distributions_html(inputs: StepInputs, links: report.ReportLinks,
     each level, each measure's fits as read and after its transform, the box plots' five
     numbers, and the weekly control charts."""
     target = str(profile["target"])
-    shown = ["<p>Each column's whole distribution, from the Training and Validation rows. A "
+    shown = ["<p>Each column's whole distribution, from the eligible Training rows. A "
              "measure is read by its median and quantiles, never its mean alone, since most "
              "business measures are skewed; a category by its rows at each level. "
              f"{_guide_links(DISTRIBUTION_ENTRIES, links)}</p>"]
@@ -52,7 +52,7 @@ def _distributions_html(inputs: StepInputs, links: report.ReportLinks,
 def _level_figures(levels: ArtifactData, profile: dict[str, object],
                    links: report.ReportLinks) -> list[str]:
     """Each category's rows at each level, drawn with `charts_distributions`' level counts from
-    the levels table: the rows of the Training and Validation parts with no value are those the
+    the levels table: the rows of the eligible Training part with no value are those the
     table doesn't count."""
     figures = []
     table = levels.data

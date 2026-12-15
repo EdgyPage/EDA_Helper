@@ -150,6 +150,7 @@ from .run_file import (
     MODEL_GRAPH_KIND,
     causal_graphs_of_edit,
     changes_between,
+    eda_only,
     graph_model_parts,
     replace_step_proposals,
     models_fitted_by,
@@ -165,7 +166,7 @@ from .suite_models import FittedModel as ModelFit
 from .text import duration_text, number_text
 from .understanding import MODEL_CURVE_ROWS, model_curve_of
 from .wording import count_of, joined_as_list
-from .workflows import RUN_FOLDER_PATTERN, WORKFLOWS, Step, Workflow, run_file_sections
+from .workflows import RUN_FOLDER_PATTERN, Step, Workflow, run_file_sections, workflow_of
 
 REPORT_FILE = "report.html"
 # The runner's own record of the run, in its folder: each piece's Run summary line, with its
@@ -387,13 +388,14 @@ def _go(run_folder: Path) -> None:
     """Run the Workflow of the run in `run_folder`, as `Run.go` says."""
     run_path = run_folder / RUN_FILE
     content = read_run_file(run_path)
-    if _sync_interaction_combinations(content):
+    retired = _retire_model_proposals(content)
+    if _sync_interaction_combinations(content) or retired:
         write_run_file(content, run_path)
     # A warning never stops the run: it is said first, and the run goes on as written.
     for warning in warnings_in_run_file(content):
         print(f"Warning: {warning}")
     _check_graph_requests(run_folder.parent, content)
-    workflow = WORKFLOWS[content["workflow"]]
+    workflow = workflow_of(content)
     fingerprints = step_fingerprints_of(run_folder.parent, content)
     anything_to_run = len(steps_to_run(run_folder, list(fingerprints), fingerprints)) > 0
     sitting = _sitting_of(_read_record(run_folder / RECORD_FILE))
@@ -675,6 +677,18 @@ def _piece_text(piece: tuple[str, ...]) -> str:
     return ", ".join(piece)
 
 
+def _retire_model_proposals(content: dict[str, object]) -> bool:
+    """Keep decided full Explore Proposals as history when switching to EDA."""
+    if not eda_only(content):
+        return False
+    retired = {item["step"] for item in content["proposals"]
+               if item["step"] in ("models", "collinearity_and_pruning")
+               and not item["no_longer_made"]}
+    for step in sorted(retired):
+        replace_step_proposals(content, step, [])
+    return bool(retired)
+
+
 def _write_proposals(run_path: Path, step_name: str,
                      proposals: list[Proposal]) -> list[Proposal]:
     """Put `proposals`, the Proposals the step `step_name` made, in the Run file in place of
@@ -686,6 +700,8 @@ def _write_proposals(run_path: Path, step_name: str,
                              f"step {proposal.step!r}; a Proposal names the step that made it.")
     content = read_run_file(run_path)
     standing = replace_step_proposals(content, step_name, proposals)
+    if eda_only(content) and step_name == "collinearity_and_pruning":
+        standing = proposals
     _sync_interaction_combinations(content)
     write_run_file(content, run_path)
     return standing
@@ -1058,8 +1074,9 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     Report has and it lacks, and is copied into the Data packet. Where `rebuilt`, no step ran,
     and it says so before naming the Report."""
     record = _read_record(run_folder / RECORD_FILE)
-    lines = [_line_of(entry) for entry in record["step_times"]]
-    titles = {entry["step"]: entry["title"] for entry in record["step_times"]}
+    current = [entry for entry in record["step_times"] if entry["step"] in results]
+    lines = [_line_of(entry) for entry in current]
+    titles = {entry["step"]: entry["title"] for entry in current}
     openings = pd.DataFrame(record["confirmation_openings"], columns=["step", "piece", "date"])
     run_record = StepResult(ledger_entries=_run_plan_warning_entries(content), artifacts=[
         run_summary_artifact(
@@ -1202,7 +1219,8 @@ def _take_away_inputs_of(run_folder: Path) -> dict[str, object]:
     plan_table = plan_files[0].read_text(encoding="utf-8") if plan_files else None
     run_file = read_run_file(run_folder / RUN_FILE)
     model_library = None
-    if run_file["workflow"] in run_plan.SUITE_WORKFLOWS:
+    if (run_file["workflow"] in run_plan.SUITE_WORKFLOWS
+            and run_file["analysis"]["explore"] == "full"):
         model_library = run_plan.model_library_of(run_file, study_folder)
     return {"run_file": run_file, "clean_datasets": clean_datasets,
             "causal_graphs": causal_graphs, "run_plan_table": plan_table,
@@ -1306,7 +1324,7 @@ def step_fingerprints_of(study_folder: Path, run_file: dict[str, object]) -> dic
     versions, when it reads `inputs`; each Cleaning script, by its name and the hash of its
     text, when it reads `cleaning_scripts`, since a person edits a script in place; the
     Toolbox's version; and the step before it."""
-    workflow = WORKFLOWS[run_file["workflow"]]
+    workflow = workflow_of(run_file)
     version = toolbox_version()
     fingerprints = {}
     earlier_fingerprint = ""

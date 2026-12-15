@@ -17,8 +17,8 @@ Workflow's example Report, to the honesty and chart-contract checks.
 What the Report must do: show each part the steps find, in order (distributions, missingness,
 the strongest pairs with their intervals, collinear clusters, groups of rows alike, weekly
 charts, with capability beside its measure's), each category's levels drawn as a Pareto,
-each finding exploratory and worded as association, the strongest pairs' Confirmation
-measures marked "Checked on Confirmation"; then end with "Questions worth asking", each strong
+each finding exploratory and worded as association, even on the whole eligible population.
+Then end with "Questions worth asking", each strong
 pair or group written as JSON ready to copy into an explore Run file's `objective`; then the
 shell's own parts.
 """
@@ -43,7 +43,7 @@ import report_checks
 import eda_helper as eh
 from eda_helper import charts_quality, report, report_describe, run_file, workflows
 from eda_helper.artifacts import artifact_id_of, packet_path_of
-from eda_helper.records import ArtifactData, Claim, StepInputs, StepResult
+from eda_helper.records import ArtifactData, StepInputs, StepResult
 from eda_helper.run import RECORD_FILE
 from eda_helper.text import number_text
 from explore_walks import edit_run_file, fewer_resamples, prepared_example, printed_by
@@ -55,7 +55,7 @@ from test_steps_describe import (
 # The run's confidence level: not the default, so a level of 95% shows.
 LEVEL = 0.9
 LEVEL_TEXT = "90%"
-# The pairs ranked first, shown with intervals and measured again on the Confirmation part.
+# The pairs ranked first, shown with intervals on the selected rows.
 TOP_PAIRS = 30
 # describe's own parts, each by what its heading says, in the order the steps find them, then
 # the part that ends them.
@@ -146,6 +146,7 @@ def example(tmp_path_factory: pytest.TempPathFactory) -> Written:
     (clean_folder,) = folder.glob("clean-*")
 
     def name_the_data(content: dict[str, object]) -> None:
+        content["analysis"]["describe"] = "whole_population"
         content["inputs"]["clean_datasets"] = [clean_folder.name]
         content["columns"]["grouping_columns"] = ["site"]
         content["columns"]["period_columns"] = ["order_date"]
@@ -239,14 +240,6 @@ def artifact_of(inputs: StepInputs, artifact_id: str) -> ArtifactData:
     return found[0]
 
 
-def pair_claims_of(inputs: StepInputs, *, checked: bool) -> list[Claim]:
-    """The strongest pairs' claims, in rank order: found on Training, or, `checked`,
-    measured on the Confirmation part."""
-    step = "confirmation" if checked else "associations"
-    return [claim for claim in inputs.earlier[step].claims
-            if claim.checked_on_confirmation == checked]
-
-
 def copied_questions(example: Written) -> list[dict[str, object]]:
     """Each question worth asking, as the JSON a person copies from its block."""
     blocks = PRE.findall(questions_of(example.text))
@@ -313,7 +306,7 @@ def test_example_records_confirmation_predictor_reads_as_separate_evidence(
     assert set(persisted["parts"]) == {"training", "validation", "confirmation"}
     assert read.id in cited(section_of(example.text, SUMMARY))
     record = json.loads((example.run_folder / RECORD_FILE).read_text(encoding="utf-8"))
-    assert [opening["step"] for opening in record["confirmation_openings"]] == ["confirmation"]
+    assert record["confirmation_openings"] == []
 
 
 def test_a_dense_gaussian_graph_keeps_the_complete_drawing_in_the_packet(
@@ -394,7 +387,7 @@ def test_the_missingness_part_shows_each_column_s_count_and_the_patterns(
 def test_the_strongest_30_pairs_show_in_rank_order_with_intervals_at_the_run_s_level(
         example: Written) -> None:
     part = part_of(example.text, "pairs")
-    claims = pair_claims_of(example.inputs, checked=False)
+    claims = example.inputs.earlier["associations"].claims
     assert len(claims) == TOP_PAIRS
     assert "table:associations" in cited(part)
     text = shown(part)
@@ -413,16 +406,14 @@ def test_the_pairs_are_ranked_by_effect_size_and_never_by_a_p_value(example: Wri
     assert P_VALUE.findall(text) == []
 
 
-def test_the_strongest_pairs_confirmation_measures_are_marked_checked_on_confirmation(
+def test_whole_population_pairs_remain_exploratory_even_with_confirmation_rows(
         example: Written) -> None:
-    checked = pair_claims_of(example.inputs, checked=True)
-    assert len(checked) == TOP_PAIRS
-    assert "table:associations-confirmation" in cited(example.text)
-    text = shown(example.text)
-    for claim in checked:
-        assert claim.text.replace("−", "-") in text
-    assert example.text.count('<span class="badge checked">Checked on Confirmation</span>') \
-        >= TOP_PAIRS
+    assert "whole eligible population" in shown(section_of(example.text, SUMMARY))
+    assert "table:associations-confirmation" not in cited(example.text)
+    assert '<span class="badge checked">Checked on Confirmation</span>' not in example.text
+    for claim in example.inputs.earlier["associations"].claims:
+        assert not claim.checked_on_confirmation
+        assert "whole eligible population" in claim.text
 
 
 def test_each_collinear_cluster_names_its_columns(example: Written) -> None:
@@ -616,12 +607,12 @@ def test_a_question_s_json_survives_a_column_name_built_to_break_a_page(
     pairs = artifact_of(example.inputs, "table:associations").data
     strongest = pairs[pairs["estimate"].notna()].iloc[0]
     earlier = dict(example.inputs.earlier)
-    for step in ("associations", "confirmation"):
-        earlier[step] = renamed_column(earlier[step], strongest["first"], hostile)
+    earlier["associations"] = renamed_column(earlier["associations"], strongest["first"],
+                                             hostile)
     written = written_again(example, dataclasses.replace(example.inputs, earlier=earlier),
                             "report-hostile.html")
     assert "<script>alert" not in written.text
-    claim = pair_claims_of(written.inputs, checked=False)[0]
+    claim = written.inputs.earlier["associations"].claims[0]
     assert hostile in claim.text
     assert claim.text.replace("−", "-") in shown(written.text)
     assert any(names_pair(question, hostile, strongest["second"])

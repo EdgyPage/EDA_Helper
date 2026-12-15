@@ -316,6 +316,12 @@ HOLIDAY_FILE_PATTERN = re.compile(RUN_FILE_RULES["holiday_file_pattern"])
 HISTORY_FOLDER = "history"
 
 
+def eda_only(content: dict[str, object]) -> bool:
+    """Whether this Explore run stops after observed-data analysis."""
+    return content.get("workflow", "explore") == "explore" and (
+        content.get("analysis", {}).get("explore") == "eda")
+
+
 def starting_run_file(workflow: str) -> dict[str, object]:
     """A new run's Run file for `workflow`, every section in order at its default: nothing
     named yet, the Split `auto`, the graph search's time limit 10 minutes, weekly Periods,

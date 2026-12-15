@@ -9,12 +9,13 @@ from . import page, report
 from .artifacts import artifact_id_of
 from .report_explore_shared import TYPE_WORDS
 from .text import duration_text, number_text
+from .wording import joined_as_list
 
 
 def _read_html(links: report.ReportLinks, profile: dict[str, object]) -> str:
     """What explore read for the Target: its Clean dataset and parts, its Predictors, its
-    Unit key and date, the transforms prepare made, and the Target in the Training and
-    Validation parts."""
+    Unit key and date, the transforms prepare made, and the Target on eligible Training
+    rows."""
     target = str(profile["target"])
     parts = profile["rows_by_part"]
     unit = "It has no Unit key, so each row is its own Unit in every interval."
@@ -31,12 +32,14 @@ def _read_html(links: report.ReportLinks, profile: dict[str, object]) -> str:
              f"{TYPE_WORDS.get(str(profile['target_type']), str(profile['target_type']))} "
              f"Target, read from the Clean dataset "
              f"{page.escaped_text(str(profile['dataset']))}: its Training part "
-             f"({number_text(parts['training'])} rows) and Validation part "
-             f"({number_text(parts['validation'])} rows) in every step but the last, and its "
-             f"Confirmation part ({number_text(parts['confirmation'])} rows) in the last "
-             f"alone. {unit} {dated}</p>",
+             f"({number_text(parts['training'])} rows). "
+             f"Of these, {number_text(profile['eligible_training'])} are eligible for EDA. "
+             f"{unit} {dated}</p>",
              f"<p>Its Predictors, each linking its Lineage: {predictors}.</p>",
              _transforms_html(profile)]
+    if profile.get("derived_sets"):
+        names = joined_as_list(profile["derived_sets"])
+        shown.append(f"<p>Selected Derived sets include {page.escaped_text(names)}.</p>")
     shown += _top_levels_html(profile)
     by_part = links.artifacts.get(artifact_id_of("table:target-by-part", target))
     if by_part is not None:

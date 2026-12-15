@@ -53,7 +53,7 @@ from .segments import leaderboard_of, leaderboard_slots_of, ranking_measures_of,
 from .steps_explore import (
     CONFIRMATION, MODELS_PROFILE, NOT_COMPARED_ROWS, SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS,
     SEARCH_STAGES, SEED, TIME_TO_EVENT_TYPE, TRAINING, VALIDATION,
-    WITH_INTERACTIONS, _check_suite_names, _columns_at, _every_predictor_in, _interval_of,
+    WITH_INTERACTIONS, _check_suite_names, _opened_columns, _every_predictor_in, _interval_of,
     _predictor_sets_of, _profile_of,
     _table_artifact, _targets_of, _whose_of,
 )
@@ -334,7 +334,7 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
     part = open_clean_dataset(inputs.study_folder / profile["dataset"], [PART_COLUMN])
     labels = np.asarray(part[PART_COLUMN].astype(str))
     positions = np.flatnonzero(np.isin(labels, [TRAINING, VALIDATION]))
-    columns = _columns_at(inputs.study_folder, profile, names, positions)
+    columns = _opened_columns(inputs.study_folder, profile, names, positions)
     durations = survival.durations_of(pd.DataFrame(columns), profile["time_to_event"],
                                       unit=unit)
     durations = durations.at(complete_follow_up_of(durations, columns, sets["full"],
@@ -929,7 +929,7 @@ def _decision_rows_of(study_folder: Path, profile: dict[str, object], rows: Mode
     columns = None
     if named:
         columns = {name: series.to_numpy(dtype=float) for name, series in
-                   _columns_at(study_folder, profile, named, positions).items()}
+                   _opened_columns(study_folder, profile, named, positions).items()}
     return DecisionRows(actual=classes[rows.values[positions].astype(np.int64)],
                         chances=chances, units=_units_at(rows, positions), columns=columns)
 
@@ -2069,8 +2069,8 @@ def _prediction_intervals_of(inputs: StepInputs, profile: dict[str, object], row
     `unfit` says why, where they were tried and didn't converge."""
     coverage = float(inputs.run_file["suite"]["coverage"])
     names = _interval_grouping_of(inputs, profile)
-    grouping = _grouping_table(pd.DataFrame(_columns_at(inputs.study_folder, profile, names,
-                                                        scores.positions)), names)
+    columns = _opened_columns(inputs.study_folder, profile, names, scores.positions)
+    grouping = _grouping_table(pd.DataFrame(columns), names)
     ends = _predicted_ends_of(quantile_ends, rows, scores.positions)
     compared = {fit.name for fit in fits.fits if fit.row not in NOT_COMPARED_ROWS}
     predictions = {name: predicted for name, predicted in scores.predictions.items()

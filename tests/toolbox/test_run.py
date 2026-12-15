@@ -250,7 +250,8 @@ def test_a_step_gets_its_run_file_sections_the_earlier_results_and_the_study_fol
     ])
     run, run_folder = started_run(tmp_path)
     run.go()
-    assert list(given[0].run_file) == ["split", "suite"]
+    assert list(given[0].run_file) == ["split", "suite", "analysis"]
+    assert given[0].run_file["analysis"] == {"explore": "full"}
     assert given[0].run_file["suite"] == read_content(run_folder)["suite"]
     assert list(given[0].earlier) == ["first"]
     assert given[0].study_folder == tmp_path / "study"
@@ -753,8 +754,9 @@ def test_the_report_is_given_the_run_times_and_every_earlier_result(
     run.go()
     # The sections it reads, then the run's folder name, which each graph's Source line names,
     # and the Analyst notes.
-    assert list(given[0].run_file) == ["objective", "decisions", "run_folder",
+    assert list(given[0].run_file) == ["objective", "decisions", "analysis", "run_folder",
                                        report.NOTES_SECTION]
+    assert given[0].run_file["analysis"] == {"explore": "full"}
     assert given[0].run_file["run_folder"] == run._folder.name
     assert list(given[0].earlier) == ["tests", "run_record"]
     assert [artifact.id for artifact in given[0].earlier["run_record"].artifacts] == [

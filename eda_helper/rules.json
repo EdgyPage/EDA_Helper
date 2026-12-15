@@ -1005,6 +1005,12 @@
    "n_tr": {
     "meaning": "Training rows"
    },
+   "n_selected": {
+    "meaning": "eligible Training rows for discovery, or all eligible rows for whole-population Describe",
+    "least_of": [
+     "n_tr"
+    ]
+   },
    "n_v": {
     "meaning": "Validation rows"
    },
@@ -1105,9 +1111,6 @@
    "effects_fits": {
     "meaning": "effects models: one for each Target, graph, exposure and group of Units (every Unit, and each named Segment)"
    },
-   "strongest_pairs": {
-    "meaning": "pairs of columns measured again on the Confirmation part"
-   },
    "B": {
     "meaning": "resamples of an interval",
     "default": 2000
@@ -1149,7 +1152,7 @@
    "m_d": {
     "meaning": "rows a distribution fit reads",
     "least_of": [
-     "n_tv",
+     "n_selected",
      "distribution_rows"
     ]
    },
@@ -1191,8 +1194,15 @@
     "default": 300
    },
    "cluster_rows": {
-    "meaning": "the most Validation rows the clusters are fit on",
+    "meaning": "the most rows the clusters are fit on",
     "default": 100000
+   },
+   "m_groups": {
+    "meaning": "selected rows in Describe's clustering sample",
+    "least_of": [
+     "n_selected",
+     "cluster_rows"
+    ]
    },
    "m_c": {
     "meaning": "rows the clusters are fit on",
@@ -1428,13 +1438,13 @@
     ]
    },
    "association_interval_cap": {
-    "meaning": "the most Training rows Describe uses for association intervals",
+    "meaning": "the most selected rows Describe uses for association intervals",
     "default": 200000
    },
    "m_a": {
-    "meaning": "Training rows in Describe's association interval sample",
+    "meaning": "selected rows in Describe's association interval sample",
     "least_of": [
-     "n_tr",
+     "n_selected",
      "association_interval_cap"
     ]
    },
@@ -1496,9 +1506,9 @@
     "default": 5
    },
    "m_graphical": {
-    "meaning": "Training rows used by the Gaussian graphical model",
+    "meaning": "selected rows used by the Gaussian graphical model",
     "least_of": [
-     "n_tr",
+     "n_selected",
      "graphical_lasso_rows"
     ]
    },
@@ -1542,27 +1552,27 @@
     "default": 256
    },
    "m_isolation_tree": {
-    "meaning": "Training rows used to grow one isolation tree",
+    "meaning": "selected rows used to grow one isolation tree",
     "least_of": [
-     "n_tr",
+     "n_selected",
      "isolation_tree_rows"
     ]
    },
    "m_isolation_chunk": {
-    "meaning": "Training rows scored together by the isolation forest",
+    "meaning": "selected rows scored together by the isolation forest",
     "least_of": [
-     "n_tr",
+     "n_selected",
      "predict_rows"
     ]
    },
    "robust_covariance_rows": {
-    "meaning": "the most Training rows used to fit robust covariance",
+    "meaning": "the most selected rows used to fit robust covariance",
     "default": 200000
    },
    "m_robust_covariance": {
-    "meaning": "Training rows in the robust covariance fit",
+    "meaning": "selected rows in the robust covariance fit",
     "least_of": [
-     "n_tr",
+     "n_selected",
      "robust_covariance_rows"
     ]
    },
@@ -3321,47 +3331,47 @@
     "source": "the outlier check's robust fit on the sample, and the overdispersion check's pass over the Training rows; own count"
    },
    "number_pair_tests": {
-    "big_o": "O(n_tv) + O(n_tv·log n_tv)",
+    "big_o": "O(n_selected) + O(n_selected·log n_selected)",
     "time": [
      {
       "coefficient": 1,
       "powers": {
-       "n_tv": 1
+       "n_selected": 1
       }
      },
      {
       "coefficient": 1,
       "powers": {
-       "n_tv": 1
+       "n_selected": 1
       },
-      "log": "n_tv"
+      "log": "n_selected"
      }
     ],
     "memory": [
      {
       "coefficient": 24,
       "powers": {
-       "n_tv": 1
+       "n_selected": 1
       }
      }
     ],
     "source": "Pearson's and Spearman's correlations; scipy 1.14.1 ranks by sorting"
    },
    "two_group_tests": {
-    "big_o": "O(n_tv·log n_tv) + O(3·B·n_tv)",
+    "big_o": "O(n_selected·log n_selected) + O(3·B·n_selected)",
     "time": [
      {
       "coefficient": 1,
       "powers": {
-       "n_tv": 1
+       "n_selected": 1
       },
-      "log": "n_tv"
+      "log": "n_selected"
      },
      {
       "coefficient": 3,
       "powers": {
        "B": 1,
-       "n_tv": 1
+       "n_selected": 1
       }
      }
     ],
@@ -3369,27 +3379,27 @@
      {
       "coefficient": 16,
       "powers": {
-       "n_tv": 1
+       "n_selected": 1
       }
      }
     ],
     "source": "Welch's t, Mann–Whitney and their effect sizes, the difference in medians bootstrapped, and the bootstraps a small or skewed group or an outer fence calls for, each counted, so this is a bound; own count"
    },
    "many_group_tests": {
-    "big_o": "O(3·n_tv·log n_tv) + O(3·B·n_tv) + O(2·k²)",
+    "big_o": "O(3·n_selected·log n_selected) + O(3·B·n_selected) + O(2·k²)",
     "time": [
      {
       "coefficient": 3,
       "powers": {
-       "n_tv": 1
+       "n_selected": 1
       },
-      "log": "n_tv"
+      "log": "n_selected"
      },
      {
       "coefficient": 3,
       "powers": {
        "B": 1,
-       "n_tv": 1
+       "n_selected": 1
       }
      },
      {
@@ -3403,7 +3413,7 @@
      {
       "coefficient": 96,
       "powers": {
-       "n_tv": 1
+       "n_selected": 1
       }
      },
      {
@@ -3416,12 +3426,12 @@
     "source": "Kruskal-Wallis ranks the observed rows and reuses value order for its seeded effect-size draws on finite numeric data. The counted terms include Welch's ANOVA, Mood's median, the row-linear bootstraps and Games-Howell over every pair of levels. Each studentized range counts as one operation. The generic bootstrap for other input types can sort each draw; own count."
    },
    "table_tests": {
-    "big_o": "O(n_tv) + O(F·k²)",
+    "big_o": "O(n_selected) + O(F·k²)",
     "time": [
      {
       "coefficient": 1,
       "powers": {
-       "n_tv": 1
+       "n_selected": 1
       }
      },
      {
@@ -3443,22 +3453,22 @@
     "source": "the chi-square test and two proportions, and Fisher's exact test past two by two by F drawn tables (numpy's multivariate hypergeometric draw); own count"
    },
    "associations": {
-    "big_o": "O(p²·n_tv·log n_tv) + O(p²·B·n_tv) + O(p²·B·k²) over every pair",
+    "big_o": "O(p²·n_selected·log n_selected) + O(p²·B·n_selected) + O(p²·B·k²) over every pair",
     "time": [
      {
       "coefficient": 1,
       "powers": {
        "p": 2,
-       "n_tv": 1
+       "n_selected": 1
       },
-      "log": "n_tv"
+      "log": "n_selected"
      },
      {
       "coefficient": 1,
       "powers": {
        "p": 2,
        "B": 1,
-       "n_tv": 1
+       "n_selected": 1
       }
      },
      {
@@ -3474,19 +3484,19 @@
      {
       "coefficient": 24,
       "powers": {
-       "n_tv": 1
+       "n_selected": 1
       }
      }
     ],
     "source": "each pair's correlation, Spearman's ranks, eta (bootstrapped where a level is small or skewed) and Cramér's V with B tables, every branch counted, so this is a bound; own count"
    },
    "vif": {
-    "big_o": "O(2·n_tv·q²) + O(2·q³)",
+    "big_o": "O(2·n_selected·q²) + O(2·q³)",
     "time": [
      {
       "coefficient": 2,
       "powers": {
-       "n_tv": 1,
+       "n_selected": 1,
        "q": 2
       }
      },
@@ -3514,12 +3524,12 @@
     "source": "two chunked passes of cross-products, then an eigen-decomposition and each Predictor's determinant (Wikipedia, Eigenvalue algorithm); own count"
    },
    "condition_indices": {
-    "big_o": "O(2·n_tv·q²) + O(q³)",
+    "big_o": "O(2·n_selected·q²) + O(q³)",
     "time": [
      {
       "coefficient": 2,
       "powers": {
-       "n_tv": 1,
+       "n_selected": 1,
        "q": 2
       }
      },
@@ -3547,12 +3557,12 @@
     "source": "as the VIF table"
    },
    "vif_pruning": {
-    "big_o": "O(n_tv·q²) + O(2·p·q³) + O(p²)",
+    "big_o": "O(n_selected·q²) + O(2·p·q³) + O(p²)",
     "time": [
      {
       "coefficient": 1,
       "powers": {
-       "n_tv": 1,
+       "n_selected": 1,
        "q": 2
       }
      },
@@ -3627,12 +3637,12 @@
     "source": "eight families, each sorting the sample for Anderson–Darling; gamma, beta and Weibull by search (scipy 1.14.1's fit methods, brentq's 100 steps at most); own count"
    },
    "control_charts": {
-    "big_o": "O(n_tv + W) a column",
+    "big_o": "O(n_selected + W) a column",
     "time": [
      {
       "coefficient": 1,
       "powers": {
-       "n_tv": 1
+       "n_selected": 1
       }
      },
      {
@@ -3646,7 +3656,7 @@
      {
       "coefficient": 8,
       "powers": {
-       "n_tv": 1
+       "n_selected": 1
       }
      }
     ],
@@ -4413,12 +4423,12 @@
     "source": "every column of the Clean dataset read; own count"
    },
    "missingness_profile": {
-    "big_o": "O(n·c²)",
+    "big_o": "O(n_selected·c²)",
     "time": [
      {
       "coefficient": 1,
       "powers": {
-       "n": 1,
+       "n_selected": 1,
        "c": 2
       }
      }
@@ -4427,44 +4437,44 @@
      {
       "coefficient": 1,
       "powers": {
-       "n": 1,
+       "n_selected": 1,
        "c": 1
       }
      }
     ],
     "source": "each column's missing rows, and each pair of columns' missing rows together; own count"
    },
-   "confirmation_associations": {
-    "big_o": "O(B·n_c) a pair",
+   "describe_groups": {
+    "big_o": "O(15·cluster_epochs·m_groups·p_m) + O(6·n_selected·p_m)",
     "time": [
      {
-      "coefficient": 1,
-      "powers": {
-       "B": 1,
-       "n_c": 1
+      "from_method": "cluster_segments",
+      "sizes": {
+       "n_v": "n_selected",
+       "m_c": "m_groups"
       }
      }
     ],
     "memory": [
      {
-      "coefficient": 16,
-      "powers": {
-       "n_c": 1
+      "from_method": "cluster_segments",
+      "sizes": {
+       "n_v": "n_selected"
       }
      }
     ],
-    "source": "each pair's association again on the Confirmation part, bootstrapped; own count"
+    "source": "Describe fits and assigns the selected rows using the cluster_segments method."
    },
    "describe_associations": {
-    "big_o": "O(p²·n_tr·log n_tr) + O(p²·k²) + O(p²·log p) + O(interval_pairs·m_a·log m_a) + O(B·interval_pairs·m_a) + O(B·interval_pairs·k²)",
+    "big_o": "O(p²·n_selected·log n_selected) + O(p²·k²) + O(p²·log p) + O(interval_pairs·m_a·log m_a) + O(B·interval_pairs·m_a) + O(B·interval_pairs·k²)",
     "time": [
      {
       "coefficient": 1,
       "powers": {
        "p": 2,
-       "n_tr": 1
+       "n_selected": 1
       },
-      "log": "n_tr"
+      "log": "n_selected"
      },
      {
       "coefficient": 1,
@@ -4509,7 +4519,7 @@
      {
       "coefficient": 24,
       "powers": {
-       "n_tr": 1
+       "n_selected": 1
       }
      },
      {
@@ -4531,7 +4541,7 @@
       }
      }
     ],
-    "source": "Full Training point estimates with rank sorts and contingency tables, and a sort of the retained pairs. Intervals use the stated sample for selected pairs. Memory counts row and table buffers and bootstrap replicates for one pair, plus numeric fields retained for all pairs; own count."
+    "source": "Point estimates on all selected rows with rank sorts and contingency tables, and a sort of the retained pairs. Intervals use the stated sample for selected pairs. Memory counts row and table buffers and bootstrap replicates for one pair, plus numeric fields retained for all pairs; own count."
    },
    "interaction_screen": {
     "big_o": "O(m_screen·interaction_pairs)",
@@ -4834,12 +4844,12 @@
     "source": "The what-if decision draws each sampled Unit down the fitted graph and resamples whole Units for the Target's interval. The draw keeps the columns still in use."
    },
    "isolation_forest": {
-    "big_o": "O(n_tr·isolation_trees·log m_isolation_tree)",
+    "big_o": "O(n_selected·isolation_trees·log m_isolation_tree)",
     "time": [
      {
       "coefficient": 1,
       "powers": {
-       "n_tr": 1,
+       "n_selected": 1,
        "isolation_trees": 1
       },
       "log": "m_isolation_tree"
@@ -4849,7 +4859,7 @@
      {
       "coefficient": 8,
       "powers": {
-       "n_tr": 1
+       "n_selected": 1
       }
      },
      {
@@ -4874,7 +4884,7 @@
       }
      }
     ],
-    "source": "The unusual-rows decision uses scikit-learn's IsolationForest, 100 trees with at most 256 Training rows each, and counts the leading work to score all Training rows."
+    "source": "The unusual-rows decision uses scikit-learn's IsolationForest, 100 trees with at most 256 selected rows each, and counts the leading work to score all selected rows."
    },
    "min_cov_det": {
     "big_o": "O(m_robust_covariance·robust_covariance_predictors²) per covariance step",
@@ -4902,7 +4912,7 @@
       }
      }
     ],
-    "source": "The robust Mahalanobis decision uses scikit-learn's MinCovDet on sampled Training rows. This is one covariance step over the sampled rows and numeric Predictors."
+    "source": "The robust Mahalanobis decision uses scikit-learn's MinCovDet on sampled selected rows. This is one covariance step over the sampled rows and numeric Predictors."
    },
    "population_stability_index": {
     "big_o": "O(drift_rows·p)",
@@ -8572,7 +8582,7 @@
     ],
     "row_groups": [
      {
-      "method": "cluster_segments",
+      "method": "describe_groups",
       "coefficient": 1,
       "powers": {}
      }
@@ -8627,15 +8637,6 @@
       "coefficient": 1,
       "powers": {
        "p": 1
-      }
-     }
-    ],
-    "confirmation": [
-     {
-      "method": "confirmation_associations",
-      "coefficient": 1,
-      "powers": {
-       "strongest_pairs": 1
       }
      }
     ]

@@ -121,7 +121,8 @@ from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
 from .costs import model_cost_of, settings_to_lower
 from .halving import RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS
-from .run_file import OUT, is_time_to_event, models_fitted_by, read_run_file, target_name
+from .run_file import (OUT, eda_only, is_time_to_event, models_fitted_by, read_run_file,
+                       target_name)
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
                           earlier_rates, estimate_text, gathered_sizes, operations_text,
@@ -298,6 +299,13 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
         refuse("The Run plan counts from the Clean datasets the Run file names, which are in "
                "the Study's folder, and no folder was given. Run the Workflow from its Run, "
                "which knows its Study.")
+    if workflow == "explore" and eda_only(inputs.run_file):
+        return _eda_plan(roles, inputs.study_folder)
+    return _plan_with_estimates(inputs, workflow, roles)
+
+
+def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> StepResult:
+    """Count the selected datasets and estimate the work for a full run."""
     datasets = [_opened_dataset(inputs.study_folder, name, roles.derived_sets)
                 for name in roles.clean_datasets]
     sizes = sizes_of(inputs.run_file, dataset_sizes_of(inputs.run_file, inputs.study_folder))
@@ -334,6 +342,38 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
     if workflow in LEAVE_OUT_WORKFLOWS:
         add_result(result, _explore_leakage(roles, datasets, confidence_of(inputs.run_file)))
     return result
+
+
+def _eda_plan(roles: _Roles, study: Path) -> StepResult:
+    """Check the observed columns without predictive budgets or leakage fits."""
+    refusals, warnings = _checks_from_the_run_file(roles)
+    rows = []
+    total = 0
+    planned = set()
+    for name in roles.clean_datasets:
+        columns, _, _, _ = _columns_and_types(study, name, roles.derived_sets)
+        total += int(eligible_part_rows(columns, TRAINING_PART).sum())
+        for target, predictors in roles.predictors.items():
+            required = [*roles.time_to_event.get(target, [target]), *predictors]
+            if target in planned or not all(key in columns for key in required):
+                continue
+            row = _section_row(_Section(target=target), "explore", name)
+            row["makes"] = "Distributions, associations and Predictor overlap"
+            rows.append(row)
+            planned.add(target)
+    for target in roles.predictors:
+        if target not in planned:
+            refusals.append(f"No named Clean dataset holds {target} and all its Predictors. "
+                            "Check the column names and selected Derived sets.")
+    caption = ("Explore will describe eligible Training rows and measure Predictor overlap. "
+               "It stops before pruning, feature engineering and predictive modelling.")
+    plan = _plan_artifact(rows, total, caption)
+    checks = _checks_sentence(refusals, warnings, "Every check")
+    proposal = Proposal(id=PROPOSAL_ID, step=STEP, columns=_role_columns(roles),
+                        change=_change_of(roles) | {"explore": "eda"},
+                        evidence=f"{caption}{checks}",
+                        artifact_ids=[plan.id], refuse=refusals, warn=warnings)
+    return StepResult(proposals=[proposal], artifacts=[plan])
 
 
 def memory_warnings_of(run_file: dict[str, object], sizes: dict[str, float], *,

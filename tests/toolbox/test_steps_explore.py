@@ -275,10 +275,10 @@ def missingness_entries(explored: Explored) -> dict[tuple[str, str], LedgerEntry
 
 
 def analysis_rows(explored: Explored, names: list[str]) -> pd.DataFrame:
-    """The columns `names` of the Clean dataset on the Training and Validation parts' rows."""
+    """The columns `names` on the Clean dataset's eligible Training rows."""
     (clean_folder,) = explored.study_folder.glob("clean-*")
     columns = open_clean_dataset(clean_folder)
-    kept = np.isin(columns["part"].astype(str).to_numpy(), ["training", "validation"])
+    kept = clean_dataset.eligible_part_rows(columns, "training")
     return pd.DataFrame({name: columns[name][kept].reset_index(drop=True) for name in names})
 
 

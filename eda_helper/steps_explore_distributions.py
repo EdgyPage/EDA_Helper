@@ -75,12 +75,13 @@ def _partners_of(profile: dict[str, object]) -> list[str]:
 
 def _quantiles_artifact(target: str, columns: dict[str, pd.Series],
                         measures: list[str]) -> ArtifactData:
-    """Each measure's quantiles, from every Training and Validation row."""
+    """Each measure's quantiles, from every Training row."""
     return ArtifactData(
         id=artifact_id_of("table:quantiles", target), kind="table",
         title=f"The quantiles of {target} and its measured Predictors",
-        caption=("Each measure's median and quantiles, exact, from every Training and "
-                 "Validation row: a skewed measure is read by these, not by its mean."),
+        caption=("Each measure's exact median and quantiles use eligible Training rows "
+                 "with a value for that measure. For skewed measures, read these "
+                 "quantiles alongside the mean."),
         n=len(next(iter(columns.values()))),
         data=quantiles_table_of((name, columns[name]) for name in measures))
 
@@ -91,8 +92,8 @@ def _levels_artifact(target: str, columns: dict[str, pd.Series],
     return ArtifactData(
         id=artifact_id_of("table:levels", target), kind="table",
         title=f"The levels of {target}'s category columns",
-        caption=("Each level's rows and share of the rows with a value, in the Training and "
-                 "Validation parts. A Predictor read with only its top levels shows them so."),
+        caption=("Each level's rows and share of the rows with a value, in the Training part. "
+                 "A Predictor read with only its top levels shows them so."),
         n=len(next(iter(columns.values()))),
         data=levels_table_of((name, columns[name]) for name in categories))
 
@@ -131,8 +132,8 @@ def _box_artifacts(profile: dict[str, object],
             id=artifact_id_of("table:box", target, name), kind="table",
             title=f"{measure} by each level of {groups}",
             caption=(f"A box plot's five numbers of {measure} at each level of {groups}: "
-                     "minimum, quartiles, median and maximum, exact, from the Training and "
-                     "Validation rows. Brown-Forsythe's test of their spreads is in the test "
+                     "minimum, quartiles, median and maximum, exact, from the Training rows. "
+                     "Brown-Forsythe's test of their spreads is in the test "
                      "grid."),
             n=len(columns[measure]), data=_box_table(columns[measure], columns[groups])))
     return artifacts

@@ -35,6 +35,7 @@ from .steps_explore import (
     YEARS_TO_TEST_PERSISTENCE, _for_each_target, _interval_of, _profile_of, _table_artifact,
     _whose_of,
 )
+from .steps_explore_dataset import _persistence_profile
 from .steps_explore_model_rows import _shared_scoring_rows, _weights_sentence_of
 from .error_costs import CostAssessment, decision_with_confirmation
 from .steps_explore_models import (
@@ -110,6 +111,7 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
                                artifact_id_of(SEGMENTS_PROFILE, target)).data["grouping"]
         return StepResult(artifacts=[
             _time_to_event_segments_of(inputs, profile, CONFIRMATION, grouping)])
+    profile = _persistence_profile(inputs, profile)
     rows, fits = _rows_and_fits_again_of(inputs, profile)
     chosen, boards = _confirmation_candidates_of(inputs, rows)
     persistence = profile["years_of_history"] >= YEARS_TO_TEST_PERSISTENCE

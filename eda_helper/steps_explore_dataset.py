@@ -2,7 +2,7 @@
 dataset that holds it and its Predictors, and its profile (`profile:explore-<target>`): the
 dataset, each column's type, the Unit key and the date prepare's Split used, the transforms
 prepare made, the top levels prepare's Decisions kept and the years of history; the Target's
-spread in the Training and Validation parts; the Objective's hypotheses checked; and one
+spread in the Training part; the Objective's hypotheses checked; and one
 Gaussian graphical model of each Clean dataset's number Targets and kept number Predictors
 (`steps_explore` describes the Workflow whole).
 """
@@ -45,7 +45,7 @@ DAYS_A_YEAR = 365.25
 def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
     """Read the Clean dataset and the Objective: for each Target, the Clean dataset holding
     it and its Predictors, each column's type, its Unit key, date and transforms, and the
-    Target's spread in the Training and Validation parts. Fit one Gaussian graphical model
+    Target's spread in the Training part. Fit one Gaussian graphical model
     for the number columns used in each Clean dataset."""
     clean_datasets = inputs.run_file["inputs"]["clean_datasets"]
     if len(clean_datasets) == 0:
@@ -101,10 +101,15 @@ def _number_graph_fit(study_folder: Path, profiles: list[dict[str, object]]) -> 
                                     "rows. Export the Clean dataset again from Prepare to "
                                     "save them."))
     else:
-        columns = _opened_columns(study_folder, profile, list(sources))
+        columns = _opened_columns(study_folder, profile, list(sources), training)
+        # The graph takes original row positions. Fill only the eligible slots.
+        aligned = {}
+        for name in sources:
+            values = np.full(len(units), np.nan)
+            values[training] = numbers_of(columns.pop(name))
+            aligned[name] = values
         fit = gaussian_graphical_model_of(
-            {name: numbers_of(columns[name]) for name in sources}, training=training,
-            unit_codes=units, seed=SEED)
+            aligned, training=training, unit_codes=units, seed=SEED)
         rows = fit.rows
         data.update(columns=fit.columns, edges=[asdict(edge) for edge in fit.edges],
                     penalty=fit.penalty, unsampled=fit.sample.population - fit.sample.size,
@@ -169,7 +174,7 @@ def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
             places = [name for name in predictors if types[name] in PLACE_TYPES]
             read = [name for name in predictors if name not in (*text, *places)]
             profile = _profile_of_dataset(inputs.study_folder, dataset, derived, target,
-                                          read, types, time_to_event)
+                                          read, types, time_to_event, sources=sources)
             profile["text_predictors"] = text
             profile["place_predictors"] = places
             profile["feature_types"] = types
@@ -183,22 +188,28 @@ def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
 
 def _profile_of_dataset(study_folder: Path, dataset: str, derived: list[str], target: str,
                         predictors: list[str], types: dict[str, str],
-                        time_to_event: dict[str, str] | None) -> dict[str, object]:
+                        time_to_event: dict[str, str] | None, *,
+                        sources: dict[str, str]
+                        ) -> dict[str, object]:
     """`_profile_made`'s profile, from the Clean dataset `dataset` that holds the Target."""
     folder = study_folder / dataset
     prepare_run_file = read_run_file(folder / RUN_FILE)
     lineage, _ = read_lineage(folder)
-    columns = open_clean_dataset(folder)
-    unit_keys = [key for key in unit_keys_of(prepare_run_file) if key in columns]
+    columns = open_clean_dataset(folder, [PART_COLUMN, LEFT_OUT_COLUMN])
+    unit_keys = [key for key in unit_keys_of(prepare_run_file) if key in types]
     unit_key = None
     if unit_keys:
         unit_key = unit_keys[0]
     split_unit, known_split_unit = prepared_split_unit(prepare_run_file)
-    if known_split_unit and split_unit in columns:
+    if known_split_unit and split_unit in types:
         unit_key = split_unit
     date_column = _date_column_of(prepare_run_file, types)
     names = [*_target_columns_of(target, time_to_event), *predictors]
     transforms = _transforms_of(lineage, names)
+    if date_column is not None:
+        date_folder = study_folder / sources[date_column]
+        dates = open_clean_dataset(date_folder, [date_column])[date_column]
+        columns[date_column] = dates.iloc[np.flatnonzero(eligible_part_rows(columns, TRAINING))]
     parts = pd.Series(columns[PART_COLUMN]).value_counts()
     read_types = {name: types[name] for name in [*names, *transforms] if name in types}
     if time_to_event:
@@ -222,6 +233,7 @@ def _profile_of_dataset(study_folder: Path, dataset: str, derived: list[str], ta
             "top_levels": _top_levels_of(prepare_run_file, predictors),
             "raw_columns": {name: _raw_columns_of(lineage, name) for name in names},
             "rows": len(columns[PART_COLUMN]),
+            "eligible_training": int(eligible_part_rows(columns, TRAINING).sum()),
             "rows_by_part": {part: int(parts.get(part, 0))
                              for part in (TRAINING, VALIDATION, CONFIRMATION)}}
 
@@ -243,6 +255,19 @@ def _date_column_of(prepare_run_file: dict[str, object], types: dict[str, str]) 
     if dates:
         return dates[0]
     return None
+
+
+def _persistence_profile(inputs: StepInputs, profile: dict[str, object]) -> dict[str, object]:
+    """Extend the date span to all eligible parts for the later test of persistence."""
+    date = profile["date_column"]
+    if date is None:
+        return profile
+    folder = inputs.study_folder / profile["dataset"]
+    split = open_clean_dataset(folder, [PART_COLUMN, LEFT_OUT_COLUMN])
+    eligible = np.logical_or.reduce([eligible_part_rows(split, part)
+                                     for part in (TRAINING, VALIDATION, CONFIRMATION)])
+    columns = _opened_columns(inputs.study_folder, profile, [date], np.flatnonzero(eligible))
+    return profile | {"years_of_history": _years_of(columns, date)}
 
 
 def _years_of(columns: dict[str, pd.Series], date_column: str | None) -> float:
@@ -358,49 +383,32 @@ def _check_hypotheses(run_file: dict[str, object], target: str,
 
 
 def _target_by_part_artifact(study_folder: Path, profile: dict[str, object]) -> ArtifactData:
-    """The Target's spread in the Training and Validation parts, side by side: the Split's
-    balance on the Target, once it is known (prepare's checks never read a Target). A
-    time-to-event Target's is its follow-up in each part (`_follow_up_by_part`)."""
+    """The Target's spread or follow-up on eligible Training rows."""
     target = profile["target"]
     time_to_event = profile["time_to_event"]
-    columns = _analysis_columns(study_folder, profile,
-                                [*_target_columns_of(target, time_to_event), PART_COLUMN])
-    part = np.asarray(columns[PART_COLUMN].astype(str))
+    names = _target_columns_of(target, time_to_event)
+    columns = _analysis_columns(study_folder, profile, names)
     what = "quantiles (or each level's share)"
     if time_to_event is not None:
-        rows = _follow_up_by_part(pd.DataFrame(columns), time_to_event, part)
+        summary = _follow_up_summary(pd.DataFrame(columns), time_to_event)
         what = "follow-up (its rows with an event, those censored, and the days followed)"
     else:
-        rows = [{"part": name} | _summary_of(columns[target][part == name],
-                                             profile["target_type"])
-                for name in (TRAINING, VALIDATION)]
+        summary = _summary_of(columns[target], profile["target_type"])
     return ArtifactData(
         id=artifact_id_of("table:target-by-part", target), kind="table",
-        title=f"{target} in the Training and Validation parts",
-        caption=(f"{target}'s {what} in the Training and the Validation part: parts drawn "
-                 "alike should hold it alike, so compare them. The Confirmation part "
-                 "stays unopened until the last step."),
-        n=len(part), data=pd.DataFrame(rows))
+        title=f"{target} in the Training part",
+        caption=(f"{target}'s {what} on eligible Training rows."),
+        n=len(columns[names[0]]), data=pd.DataFrame([{"part": TRAINING} | summary]))
 
 
-def _follow_up_by_part(table: pd.DataFrame, time_to_event: dict[str, str],
-                       part: np.ndarray) -> list[dict[str, object]]:
-    """A time-to-event Target's follow-up in the Training and the Validation part: each
-    part's rows, those left out for no usable follow-up, those whose event was seen, those
-    censored, and the five quantiles of the days followed, every row censored at the data's
-    end (`survival.durations_of`)."""
+def _follow_up_summary(table: pd.DataFrame, time_to_event: dict[str, str]) -> dict[str, object]:
+    """Eligible Training follow-up, with events, censoring and days followed."""
     durations = survival.durations_of(table, time_to_event)
-    kept_part = part[durations.rows]
-    rows = []
-    for name in (TRAINING, VALIDATION):
-        in_part = kept_part == name
-        events = int(durations.event[in_part].sum())
-        days = exact_quantiles(durations.time[in_part], BOX_QUANTILES)
-        rows.append({"part": name, "rows": int((part == name).sum()),
-                     "missing": int((part == name).sum() - in_part.sum()), "events": events,
-                     "censored": int(in_part.sum()) - events}
-                    | {f"days {box}": day for box, day in zip(BOX_NAMES, days, strict=True)})
-    return rows
+    events = int(durations.event.sum())
+    days = exact_quantiles(durations.time, BOX_QUANTILES)
+    return {"rows": len(table), "missing": len(table) - len(durations.rows),
+            "events": events, "censored": len(durations.rows) - events,
+            **{f"days {box}": day for box, day in zip(BOX_NAMES, days, strict=True)}}
 
 
 def _summary_of(series: pd.Series, column_type: str) -> dict[str, object]:
