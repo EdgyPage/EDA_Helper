@@ -281,7 +281,7 @@ def nightly_files(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return files_of(ran_with(monkeypatch, ["nightly"]))
 
 
-def test_the_nightly_s_walks_shard_at_nightly_yml_s_count_each_fit_in_60_minutes(
+def test_the_nightly_s_walks_shard_at_nightly_yml_s_count_each_fit_in_30_minutes(
         monkeypatch: pytest.MonkeyPatch) -> None:
     plan = run_tests.repo_plan(nightly_files(monkeypatch), run_tests.shard_count(NIGHTLY))
     assert run_tests.slow_plan_message(plan, run_tests.MOST_NIGHTLY_JOB_MINUTES, NIGHTLY) == ""
@@ -318,7 +318,7 @@ def test_every_nightly_shard_is_dealt_tests_the_nightly_runs(
 def test_the_nightly_guard_says_to_raise_nightly_yml_s_count() -> None:
     plan = run_tests.plan_of([group(f"{at}.py", 2400.0) for at in range(8)], 1)
     message = run_tests.slow_plan_message(plan, run_tests.MOST_NIGHTLY_JOB_MINUTES, NIGHTLY)
-    assert "more than 60" in message and ".github/workflows/nightly.yml" in message
+    assert "more than 30" in message and ".github/workflows/nightly.yml" in message
 
 
 def test_the_push_s_plan_holds_no_full_size_walk(monkeypatch: pytest.MonkeyPatch,

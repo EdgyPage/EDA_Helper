@@ -132,12 +132,12 @@ NIGHTLY_WORKFLOW = ROOT / ".github" / "workflows" / "nightly.yml"
 WORKERS = 4
 # The minutes a CI job takes before its tests start: checkout, Python, installs, collection.
 JOB_START_MINUTES = 1.5
-# The most minutes a CI job's estimate may take before the shard count is raised.
+# The most minutes a CI job's estimate may take before the shard count is raised: half of
+# dev.yml's 30-minute timeout, as a job runs past its estimate (its start, a slow runner).
 MOST_JOB_MINUTES = 15
-# The same for the nightly walks job: its timeout, 60, a guard at the limit until the walks
-# job's own logs are measured. Its slowest file waits for the full explore walk and runs its
-# tests on one worker, past half that by today's times, which no shard count shortens.
-MOST_NIGHTLY_JOB_MINUTES = 60
+# The same for the nightly walks job: half of nightly.yml's 60-minute timeout. Its slowest
+# shard, the full explore walk's readers, was planned at 17.5 and took 16 to 24 minutes.
+MOST_NIGHTLY_JOB_MINUTES = 30
 # The function every walk is built by, in the module that defines it.
 BUILDER = ("walked_runs", "copied_build")
 # A line `pytest --durations=0` writes: "12.34s setup    tests/x/test_y.py::test_z[...]".
