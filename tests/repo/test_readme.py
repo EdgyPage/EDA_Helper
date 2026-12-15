@@ -17,6 +17,7 @@ import ast
 import contextlib
 import csv
 import html
+import importlib.metadata
 import io
 import json
 import re
@@ -39,6 +40,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "toolbox"))
 
 import explore_walks  # noqa: E402  (tests/toolbox, put on the path above)
+from test_requirements import FLOOR, is_installed, pins_of  # noqa: E402  (tests/repo)
 from explore_walks import (blocks_of, calls_in, LEFT_FOR_YOU, LIBRARIES,  # noqa: E402
                            notebook_of, OWN_NOTEBOOK, PATH_LINES, path_named, python_blocks,
                            RUN_IS_DONE, RUN_WAITS, Tutorial, TUTORIAL, TUTORIAL_TARGETS,
@@ -65,10 +67,14 @@ QUOTED_PRINTS = [
     "Step 1 of 9: Propose the Run plan",
     "Step 6 of 9: Measure how much the Predictors overlap",
     "Step 7 of 9: Fit the models",
-    "Proposals accepted in bulk: 28",
     "Every check passed.",
     "No Proposal waits for a Decision now",
 ]
+# What the README quotes the explore run printing that counts Proposals a screen's borderline
+# result can tip: quoted as the floor pins (requirements.txt) print them, and checked printed
+# only there, since newer libraries may make one or two more or fewer (user decision
+# 2026-12-14; at the newest, the interaction screen passes one more Interaction feature).
+FLOOR_COUNTS = ["Proposals accepted in bulk: 28"]
 # The headings of each Report the README names, by run.
 REPORT_HEADINGS = {
     "run-prepare-orders-1": ["Summary", "The Raw data", "Each column", "The Types form",
@@ -265,11 +271,28 @@ def test_step_16_s_rules_say_what_applying_the_edit_again_and_an_empty_edit_prin
     assert "applied already" not in nothing
 
 
+def prints_to_check() -> list[str]:
+    """The quoted prints the walk must have printed: every one at the floor pins, and all but
+    the counts a borderline screen can tip on any other versions."""
+    return QUOTED_PRINTS + FLOOR_COUNTS if is_installed(pins_of(FLOOR)) else QUOTED_PRINTS
+
+
+def test_the_counts_a_borderline_screen_can_tip_are_checked_printed_only_at_the_floor(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    floor = pins_of(FLOOR)
+    installed = dict(floor)
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: installed[name])
+    assert prints_to_check() == QUOTED_PRINTS + FLOOR_COUNTS
+    installed["scikit-learn"] = "1.9.1"
+    assert prints_to_check() == QUOTED_PRINTS
+
+
 def test_what_the_readme_quotes_the_toolbox_printed(walked: Tutorial) -> None:
     printed = "\n".join(walked.printed)
-    text = tutorial_text()
-    for phrase in QUOTED_PRINTS:
+    for phrase in prints_to_check():
         assert phrase in printed, phrase
+    text = tutorial_text()
+    for phrase in QUOTED_PRINTS + FLOOR_COUNTS:
         assert f"`{phrase}" in text, phrase
 
 

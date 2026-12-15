@@ -685,7 +685,10 @@ answered by the notebook's step 4 cell:
   and the mean of `items` at each site, and for `order_value` **Interaction features**:
   Predictors made from two Predictors together, such as `items` with `priority`. In all, 28
   Proposals: for `order_value` 8 new Predictors, 8 Interaction features and 5 models, and for
-  `late` 6 new Predictors and 1 model.
+  `late` 6 new Predictors and 1 model. These counts are what the run makes with the library
+  versions `requirements.txt` names. With newer versions, a check whose result sits close to
+  its cutoff can fall on the other side, so you may see one or two Proposals more or fewer,
+  here and in what the step 4 cell prints.
   Each Proposal carries its check's evidence. The step 4 cell accepts them all, printing
   `Proposals accepted in bulk: 28`, and when you run the step 3 cell again, step 7 runs again
   and fits them too.
