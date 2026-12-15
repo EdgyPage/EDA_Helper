@@ -178,6 +178,20 @@ def test_caches_environments_and_git_are_not_read(tmp_path: Path) -> None:
     assert code_audit.audit(tmp_path, audited=()) == []
 
 
+def test_in_a_git_checkout_only_what_git_tracks_or_would_track_is_read(tmp_path: Path) -> None:
+    # A test run's compiled .pyc, beside the Toolbox's code, is a file git ignores: never read.
+    code_audit.git(tmp_path, "init", "--quiet")
+    (tmp_path / ".gitignore").write_text("__pycache__/\n*.py[cod]\n", encoding="utf-8")
+    (tmp_path / "eda_helper" / "__pycache__").mkdir(parents=True)
+    (tmp_path / "eda_helper" / "__pycache__" / "x.cpython-313.pyc").write_bytes(b"\xcb\r\r\n")
+    (tmp_path / "eda_helper" / "x.pyc").write_bytes(b"\xcb\r\r\n")
+    for name in ("tracked.md", "untracked.md"):
+        (tmp_path / name).write_text(f"a{RLO}\n", encoding="utf-8")
+    code_audit.git(tmp_path, "add", "tracked.md")
+    found = code_audit.audit(tmp_path, audited=())
+    assert sorted(finding.path for finding in found) == ["tracked.md", "untracked.md"]
+
+
 def test_an_audited_site_passes_and_one_that_matches_nothing_is_stale(tmp_path: Path) -> None:
     (tmp_path / "x.md").write_text(f"a{RLO}\n", encoding="utf-8")
     entry = code_audit.Audited("x.md", "hidden text", "U+202E", "a test's own sample")
