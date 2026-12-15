@@ -102,6 +102,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+# No .pyc, as in tests/conftest.py: the test registry imports the Toolbox before pytest loads
+# conftest, and would otherwise write its `__pycache__` into the Toolbox's folder.
+sys.dont_write_bytecode = True
+os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 # Run as a script, only tools/ is on the path: the repo's top is added for the Toolbox the test
 # registry imports, and .claude/hooks for git.
 for folder in (ROOT, ROOT / ".claude" / "hooks"):
