@@ -1,7 +1,7 @@
 # The testing release check
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 13, 14, 15, 16
 
 ## What to build
@@ -45,6 +45,12 @@ The testing map's destination, checked. On dev after every ticket is merged:
   its Workflow, size, kind and reason, and a summary line counting each kind and
   `walk_rule_breaks`; before, it listed only walks some file read, with no Workflow or reason.
   The checks below that need no push are in the Answer; Status stays open for the CI half.
+- The CI half, 2026-12-15, on dev after 635d7d4: outside Files, asked of this ticket's close,
+  each its own commit: `tests/file_seconds.json` measured from CI's logs (b318f26);
+  `tools/run_tests.py`'s `MOST_NIGHTLY_JOB_MINUTES` 60 to 30, with `tests/repo/test_run_tests.py`'s
+  nightly guard tests renamed and reworded to it (e35df08); 03's `done`-file test in
+  `tests/repo/test_test_registry.py`, where walked_runs' tests are (d3b87b3). The worksteal trial
+  and the nightly planner's gap go to the map's Not yet specified.
 
 ## Answer
 
@@ -186,20 +192,71 @@ once), 12.5 (`test_memory_budget.py`), 4.6 (periods), 2.6 (prepare, describe and
 readers), 2.2 (effects), 2.0 (forecast), 2.0 (describe), 1.9 (experiment, `test_scaling.py`).
 14's figures for explore's walk are this computer's, about 3.6 times CI's.
 
-### 5. What waits on CI (the user's push)
+### 5. The CI half (2026-12-15)
 
-- One push's wall times on all four configurations, the slowest within 15 minutes, beside the
-  table above.
-- The nightly workflow passing on request (`workflow_dispatch`; the schedule fires only from the
-  default branch's copy, 16's nightly from main).
-- The walk cache: a second push restoring the walks the first saved.
-- The worksteal trial (03).
-- `run_tests.py measure` on that push's fresh logs, refreshing `tests/file_seconds.json`, and on
-  the nightly walks job's logs.
-- The nightly guard: `MOST_NIGHTLY_JOB_MINUTES` stands at the job's 60-minute timeout; once
-  nightly logs are measured, give it a margin (the push's guard keeps half its 30) and take the
-  shard count `plan nightly` then gives (14's Comment).
-- A test that reading a walk touches its `done` file, which the cache's prune relies on (03's
-  Comment): `walked_runs.walked_run` touches it today but no test holds that; it belongs with
-  `tests/toolbox/walked_runs.py`'s tests, outside this ticket's Files.
-- `usage/` refreshed and the drift review clean before the push (Done when).
+Job times are each job's start to its end (`gh run view <id> --json jobs`).
+
+**One push's CI.** Before, run 48872346807 (`7eb476a`): cancelled at the 30-minute limit, its
+slowest job 30.2 min (3.12 floor, shard 4), the others 6.2 to 27.6 (the table in 4). On the new
+layout:
+
+| Run | Commit | Result | Slowest job | Note |
+|---|---|---|---:|---|
+| 49427260571 | 3145fbd | red | 12.6 | the audit's `.pyc`, the export's clock race, a memory-scaling artifact: each fixed |
+| 49436948112 | 0c7e40b | green | 9.1 | |
+| 49473391609 | d9135c6 | green | 9.3 | the scaling tests off CI (17, 18) |
+| 49475159476 | 6ecfe52 | green | 9.4 | the first to save walk caches: 8, shards 1 and 3 of each configuration |
+| 49478975122 | 635d7d4 | green | 8.1 | the walks restored on shards 1 and 3 of all four configurations |
+
+49478975122 by shard, 3.12 newest / 3.12 floor / 3.13 newest / 3.13 floor: shard 1 4.9 / 3.4 /
+5.0 / 2.9; shard 2 5.7 / 4.1 / 5.7 / 3.5; shard 3 8.1 / 6.8 / 5.9 / 6.9; shard 4 3.8 / 4.7 / 6.3
+/ 6.2. Every job within 15 minutes, the slowest 8.1 against 30.2. Shards 2 and 4 read no walk,
+so save none, by design. The cache's gain shows on shard 1, the small explore walks' shard then:
+3.13 floor 6.4 cold (49475159476) to 2.9 restored, 3.12 newest 7.5 to 4.9.
+
+**The nightly on request.** 49437005118 red: an empty shard 2, the README's count on the newest
+libraries, the memory test cancelled at 60 minutes; each fixed or decided. 49473421809 (6e1beee)
+green, 30 jobs: the `dev-changed` check, the memory test 9.6 min, and 28 walks jobs (7 shards on
+each configuration): shard 1, the full explore walk's readers, 15.7 / 23.9 / 18.6 / 16.6 (3.12
+newest / 3.12 floor / 3.13 newest / 3.13 floor), shards 2 to 7 1.0 to 2.9. The schedule runs from
+main, which holds `.gitignore` and `nightly.yml` (the nightly-only export, pushed by the user).
+
+**`run_tests.py measure` on fresh logs** (b318f26): the job logs of 49475159476 and 49478975122
+(the push, cold and restored) and of 49473421809 (the nightly). Each time is the most any log
+gave, so the cold run keeps the small explore walks' wait, 233.9 s, which a push pays on a cache
+miss (any change to the Toolbox or a walk's sources); the restored run alone gave 3 s. The full
+explore walk is CI's 763.6 s, against this computer's 1,981 s before.
+
+| | Planned before | Planned now | CI took (on the old plan) |
+|---|---|---|---|
+| `plan`, 4 shards | 12.0, 9.7, 9.4, 9.4 | 8.4 (`test_report_periods.py` alone), 6.9 (92 files, the small explore walks' group), 6.9, 6.9 | at most 8.1, 5.7, 9.4, 6.3 per shard over the last two pushes |
+| `plan nightly`, 7 shards | 38.1, then 1.9 to 4.6 | 17.5, then 1.8 to 3.0 | 15.7 to 23.9, then 1.0 to 2.9 |
+
+The nightly's shard 1 ran past its plan by up to 6.4 minutes: its six files are more than the
+four workers, all four wait out the walk together, and the two not waiting on it then queue
+behind them (`test_steps_explore_best_run.py` 342 s, `test_steps_explore_quantiles.py` 274 s),
+where `job_minutes` counts only the slowest file's wait and its own tests. A follow-up in the
+map's Not yet specified; the guard below leaves room for it.
+
+**The nightly guard** (e35df08): `MOST_NIGHTLY_JOB_MINUTES` 60 to 30, half nightly.yml's
+60-minute timeout, as the push's 15 is half dev.yml's 30. The plan's slowest 17.5 fits, and so
+did CI's slowest, 23.9. The 7 shards stay: the plan fits at that count. (`plan nightly 2` fits
+too, 17.5 on shard 1, since the explore group alone sets the time; fewer shards would save job
+starts, not wall time.)
+
+**The `done`-file test** (d3b87b3): `test_test_registry.py`'s
+`test_reading_a_kept_build_touches_its_done_file`: a kept build whose `done` is past
+`UNUSED_DAYS` is read without a build, and its `done` is new after. It failed with `_built`'s
+touch taken out.
+
+**The worksteal trial** (03): not run. It needs two CI runs of the same code, one with
+`--dist worksteal` in place of `ShardScheduling`'s order, which is a push this close does not
+make. On the numbers above there is little to win on the push (its jobs end at 3 to 8 minutes),
+and on the nightly the time is set by the walk wait, which no scheduler shortens. A follow-up in
+the map's Not yet specified.
+
+**The Done when.** Each check holds with its numbers: the push's slowest job 8.1 min (within 15,
+against 30.2), the nightly green on request, the count, the inventory and the dry feature (1 to
+3). `usage/` was refreshed (32ff5de) and the drift review clean (635d7d4) before the push that
+ran 49478975122. This close adds one test (9,328 by the local half's count; 17 and 18's changes
+are their own) and four commits a later push's drift review reads.

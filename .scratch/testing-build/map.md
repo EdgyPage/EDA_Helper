@@ -124,6 +124,13 @@ The critical path: 01 → 02 → 05 → 07 → 06 → 16 → 14 → 08 → 12, n
 
 ## Not yet specified
 
+- **The worksteal trial** (03, carried by 12): `--dist worksteal` against `ShardScheduling`'s
+  slowest-first order, on two CI runs of the same code. Not run: it needs a push of its own.
+- **A walk group's queue in `job_minutes`** (from 12): where a group's walk-waiting files fill
+  all four workers, the files behind them start only once the walk is built; `job_minutes`
+  counts only the slowest file's wait and tests, so it planned the nightly's explore shard at
+  17.5 minutes and CI took up to 23.9 (run 49473421809).
+
 ## Out of scope
 
 - Raising the Toolbox's own speed or memory use (the testing map's Out of scope).
