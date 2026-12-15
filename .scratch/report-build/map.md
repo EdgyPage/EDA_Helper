@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [06 Resolve citations and evidence dependencies](issues/06-evidence.md)
+  resolves cited sections and shared evidence once and verifies each selected destination.
+
 - [03 Separate analysis choices from Topic selection](issues/03-scope.md)
   separates research, page generation and sharing choices with Dashboard validation.
 

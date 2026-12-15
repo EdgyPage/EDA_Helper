@@ -27,3 +27,7 @@ Inject interruption, bad link, missing evidence and failed render. Reopening the
   Keep missing older records visible. Resolve the dependency on `run.runs_of` and
   `run.REPORT_FILE` before importing `report_exposure` in the runner. Verify that
   interrupted publication cannot erase earlier exposure history.
+- From 09, scope changes invalidate checkpoints. Test replacing full Explore with
+  EDA-only Explore and population Describe with Training-only Describe. After
+  publication, the current packet must contain no leftover files from the wider
+  scope. A failed replacement must leave the prior generation intact.

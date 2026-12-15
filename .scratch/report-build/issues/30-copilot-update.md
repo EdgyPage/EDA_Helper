@@ -24,3 +24,10 @@ Review all files and task dependencies. Author new held-out cases before tuning.
 Check file limits, IDs, Index routing, task counts and existing scorer contracts. Prove fabricated numbers, wrong Artifact IDs and stale directions fail relevant checks. Run dev tasks for affected files and routing. Keep held-out material out of tuning and retain the proxy’s message-only boundary.
 
 ## Comments
+
+- Ticket 03 brought forward the two new Run file sections in Copilot 02 and
+  their paired cases. Both Luna dev arms handled the new scope case. Address
+  two dev issues in this ticket. T0214 needs an example showing that
+  `location_clusters` maps a location name to a count. T0212 routed to 14
+  as well as 02. Clarify the boundary in the Index and Rules. Run change-only
+  dev rounds after each affected edit. Keep the held-out cases separate.
