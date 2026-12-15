@@ -4,6 +4,8 @@ Type: task
 Status: open
 Blocked by: none
 
+Note: ticket 18 takes the scaling tests off CI; these tests run on request.
+
 ## What to build
 
 The memory test (`tests/toolbox/test_memory_budget.py`) runs a smaller Study since 2026-12-14,
