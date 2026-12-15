@@ -7,20 +7,36 @@ Targets every number column and accepts all its Proposals at once, so its models
 refits about 125 terms. Width, terms, models and Proposals are what this Study holds at
 full size; its rows are few. Call wide_runs with 20 for the million-row stress measurement.
 
-The rows are few because the Toolbox reads, caches and fits in chunks, so a step's peak
-stays flat as the rows grow, and these scaling tests hold that, each doubling or more the
-rows of the steps run here:
+The rows are few on the premise that the Toolbox reads, caches and fits in chunks, so a
+step's peak stays flat as the rows grow. That holds only for the steps that read chunk by
+chunk, most of them prepare's. These scaling tests measure each Workflow's steps as their rows
+double or more:
 - every prepare step: test_steps_prepare.py's test_memory_stays_flat_as_the_rows_grow, with
   the chunked reading and caching every Workflow reads through (test_read.py's
   test_reading_holds_one_chunk_at_a_time_within_the_measured_peak and test_cache.py's
   test_caching_more_rows_than_a_chunk_holds_memory_to_a_few_chunks);
-- explore's and describe's unusual_rows_and_drift: test_outliers.py's
+- explore's steps: test_steps_explore.py's
+  test_each_step_s_memory_grows_by_a_few_column_copies_as_the_rows_double;
+- describe's steps: test_steps_describe.py's
+  test_each_step_s_memory_grows_only_by_a_few_copies_of_its_columns_as_the_rows_grow;
+- effects' steps: test_steps_effects.py's test_memory_stays_flat_as_the_rows_grow;
+- periods' steps: test_steps_periods.py's
+  test_each_step_s_memory_stays_flat_but_for_its_columns_as_the_rows_double.
+Most steps' memory grows with the rows: they read whole columns, not chunks, and the tests
+hold them under 256 bytes for each row more, a few copies of the columns a step reads, as
+prepare's test holds its column readers. Explore's distributions, models,
+confirmation and segments_and_leads, describe's weekly_charts and effects' steps that hold the
+Unit table grow faster; the tests name them as findings for 0.5, with their numbers in
+.scratch/eda-helper-v0.5/notes.md. These hold only a routine inside a step flat, while the
+whole step grows:
+- unusual_rows_and_drift's scoring: test_outliers.py's
   test_isolation_forest_uses_bounded_scoring_memory_as_wide_training_orders_double;
-- explore's models: test_streamed_fits.py's test_memory_stays_flat_as_the_rows_grow and
+- models' fits: test_streamed_fits.py's test_memory_stays_flat_as_the_rows_grow and
   test_suite_models.py's test_a_million_row_number_target_fits_with_memory_flat_as_rows_grow;
-- explore's segments_and_leads: test_segments.py's
+- segments_and_leads' search: test_segments.py's
   test_finding_segments_holds_memory_flat_as_rows_grow.
-The peaks measured here are this Study's; they say nothing alone of a larger file's.
+So the peaks measured here are this Study's: they do not bound the work computer's at a
+million rows.
 
 The Study held about 100,000 orders until explore's bulk accept made its second models
 sitting refit 125 terms on 58,024 Training rows (about 2,100 seconds), and its runs passed

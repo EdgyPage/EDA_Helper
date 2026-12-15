@@ -1,0 +1,42 @@
+# EDA Helper 0.5: notes to chart from
+
+Findings set aside for 0.5, to fold into its map's Destination or Not yet specified when it is
+charted. Each names where its evidence lives.
+
+## Memory grows with rows in most steps (testing-build 17)
+
+The user, 2026-12-14: "Note the failure for the upcoming .5 version. I thought I made a rule to
+chunk data reads whenever possible so this requires examination and validates keeping the tests
+around."
+
+The rule is `docs/agents/standards.md`'s "Memory at size": the Toolbox stays within 1 GB (2 GB at
+peak) at 1,000,000 rows by 40 columns, and Raw data streams through `read.raw_chunks`, with any
+working batch bounded from its bytes per row and a memory budget. Testing-build 17's scaling tests
+ran each Workflow's steps at two row counts, the larger twice, and found every step's peak roughly
+doubling with its rows: the steps read whole columns of the Clean dataset, not chunks.
+
+Bytes of peak memory for each row more, read from each step's `run-record.json` peak:
+
+| Workflow | Over 256 bytes a row (left out of the tests' bound, as findings) | Under it |
+|---|---|---|
+| explore | `distributions` ~460, `models` ~325, `confirmation` ~315-370, `segments_and_leads` ~315-350 | `run_plan_proposal` 163, `clean_dataset_and_objective` 147, `predictors_against_targets` 204-231, `collinearity_and_pruning` 121, `unusual_rows_and_drift` 126 |
+| describe | `weekly_charts` ~470 | `distributions` 126, `missingness` 122, `associations` 147, `collinearity` 129, `row_groups` 87, `confirmation` ~4 |
+| effects | `graphs_and_units`, `graph_checks`, `graph_search`, `node_effects`, `confirmation`: ~500 a Unit (~260 an input row), holding the Unit table whole; `run_plan_proposal` ~230 a Unit | `adjustment_sets`, `robustness` (read no rows) |
+| periods | none | `weekly_distances` ~228 (close to the bound), `found_periods`, `held_out_tests`, `period_column_proposal` ~60 |
+| prepare | none | its chunked steps flat, its column readers (`data_quality`, `transform_proposals`, `split_proposal`, `clean_dataset_export`) under it: `test_steps_prepare.py::test_memory_stays_flat_as_the_rows_grow` |
+
+At 1,000,000 rows the steps over 256 bytes a row project to about 300-470 MiB of peak each, on
+top of the process's own, against the 1 GB budget. Two places the memory test's docstring named as
+flat hold only a part of a step flat: `test_segments.py` and `test_outliers.py` test the core
+routine, while the whole `segments_and_leads` and `unusual_rows_and_drift` steps grow.
+
+The tests: `test_steps_explore.py`, `test_steps_describe.py`, `test_steps_effects.py` and
+`test_steps_periods.py`, each one `scaling` test over its Workflow's steps (run with
+`tools/run_tests.py scaling`; no CI job runs them, testing-build 18). Each holds its steps under
+256 bytes a row more and names the steps over it as findings, so a 0.5 fix moves a step from the
+findings into the bound.
+
+For 0.5 to examine: why each step reads whole columns (a whole-column statistic, a sort, a model
+fit's design matrix, the Unit table); which can stream or sample within the standard's rule; and
+the memory test (`test_memory_budget.py`), whose Study shrank to about 7,500 orders on the premise
+that chunking keeps memory flat, and which therefore can't bound these steps at size.
