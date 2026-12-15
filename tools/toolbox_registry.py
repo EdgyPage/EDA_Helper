@@ -66,6 +66,7 @@ FILES: tuple[str, ...] = (
     "leads.py",                                         # 36 Leads
     "run.py",                                           # 37 the runner
     "report.py",                                        # 38 the Report's shell
+    "report_exposure.py",
     "steps_prepare.py", "steps_explore.py",             # 40, 41 the Workflows' steps
     "steps_periods.py", "steps_effects.py",             # 42, 43
     "report_prepare.py", "report_explore.py",           # 44, 45 the Workflows' Reports
@@ -177,6 +178,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "report_explore_read", "report_explore_segments", "report_explore_shared",
         "report_experiment", "report_forecast")),
     ("L6 running and the Study", (
+        "report_exposure",
         "workflows", "run", "notebooks", "study", "dashboard", "example", "predictions",
         "runtime_growth", "__init__")),
 )

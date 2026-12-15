@@ -1,0 +1,162 @@
+"""What an earlier Report made available within one Study."""
+
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+import pandas as pd
+import pytest
+from scaling import ROWS, check_peak_flat, check_time_scales
+
+from eda_helper.records import LineageEntry
+from eda_helper.study import new_study
+from eda_helper.report_exposure import ExposureScope, prior_exposure, record_exposure
+
+
+def published_run(study: Path) -> Path:
+    new_study(study).new_run("describe", "orders")
+    run = study / "run-describe-orders-1"
+    (run / "report.html").write_text("Order findings", encoding="utf-8")
+    return run
+
+
+def scope(dataset: str = "clean-orders-1", target: str = "cost",
+          ids: list[str | None] | pd.Series | None = None,
+          lineage: Sequence[LineageEntry] | None = (),
+          parts: Sequence[str] | pd.Series = ("training", "validation", "confirmation")
+          ) -> ExposureScope:
+    return ExposureScope(dataset=dataset, target=target, row_ids=ids,
+                         columns={"part": pd.Series(parts)},
+                         lineage=None if lineage is None else list(lineage))
+
+
+def test_replacing_a_report_with_training_only_keeps_earlier_availability(
+        tmp_path: Path) -> None:
+    study = tmp_path / "orders"
+    run = published_run(study)
+    record_exposure(run, [scope()])
+    (run / "report.html").write_text("Training only", encoding="utf-8")
+    record_exposure(run, [])
+
+    finding, = prior_exposure(study, scope())
+    assert finding.status == "possible"
+    assert finding.run == run.name
+    assert finding.dataset == "clean-orders-1"
+    assert finding.target == "cost"
+
+
+def test_replacing_an_unrecorded_report_keeps_unknown_history(tmp_path: Path) -> None:
+    study = tmp_path / "orders"
+    run = published_run(study)
+    record_exposure(run, [], replacing=True)
+    record_exposure(run, [], replacing=True)
+    finding, = prior_exposure(study, scope())
+    assert finding.status == "unknown"
+
+
+@pytest.mark.parametrize("missing", [1, 2])
+def test_missing_publication_metadata_leaves_a_gap(tmp_path: Path, missing: int) -> None:
+    study = tmp_path / "orders"
+    run = published_run(study)
+    record_exposure(run, [scope()])
+    record_exposure(run, [scope()])
+    (run / f"exposure-{missing}.json").unlink()
+    record_exposure(run, [])
+    assert sorted(item.status for item in prior_exposure(study, scope())) == [
+        "possible", "unknown"]
+
+
+@pytest.mark.parametrize(("ids", "expected"), [
+    (["w", "z", "x"], "possible"),
+    (["z", "x", "w"], "disjoint"),
+    (None, "unknown"),
+    (["w", None, "z"], "possible"),
+    (["w", None, "x"], "unknown"),
+])
+def test_changed_version_compares_held_out_identities_across_the_split(
+        tmp_path: Path, ids: list[str | None] | None, expected: str) -> None:
+    study = tmp_path / "orders"
+    record_exposure(published_run(study), [scope(ids=["x", "y", "z"])])
+    finding, = prior_exposure(study, scope(dataset="clean-orders-2", ids=ids))
+    assert finding.status == expected
+
+
+@pytest.mark.parametrize("working_bytes", [1, 192, 4096])
+def test_partial_earlier_keys_across_batches(tmp_path: Path, working_bytes: int) -> None:
+    study = tmp_path / "orders"
+    earlier = scope(ids=pd.Series(["a", None, "b", "c", "d"], index=range(5, 10)),
+                    parts=("validation",) * 5)
+    record_exposure(published_run(study), [earlier], working_bytes=working_bytes)
+    for key, expected in [("d", "possible"), ("a", "possible"), ("e", "unknown")]:
+        current = scope(dataset="clean-orders-2", ids=["a", "f", key])
+        finding, = prior_exposure(study, current, working_bytes=working_bytes)
+        assert finding.status == expected
+
+
+def test_same_version_without_keys_uses_the_split_and_excludes_left_out_rows(
+        tmp_path: Path) -> None:
+    study = tmp_path / "orders"
+    earlier = scope()
+    earlier.columns["split_left_out"] = pd.Series([False, True, False])
+    record_exposure(published_run(study), [earlier])
+    current = scope(parts=("confirmation", "validation", "training"))
+    finding, = prior_exposure(study, current)
+    assert finding.status == "disjoint"
+
+
+def test_lineage_connects_renamed_targets_but_spares_unrelated_ones(tmp_path: Path) -> None:
+    study = tmp_path / "orders"
+    scaled = LineageEntry(column="cents", step="scale", reason="Units", raw_columns=["cost"])
+    logged = LineageEntry(column="log_cost", step="log", reason="Skew", raw_columns=["cents"])
+    record_exposure(published_run(study), [scope(target="log_cost", lineage=[scaled, logged])])
+    finding, = prior_exposure(study, scope())
+    assert finding.status == "possible"
+    assert finding.target == "log_cost"
+    assert prior_exposure(study, scope(target="weight")) == []
+
+
+def test_untraceable_variable_warns_broadly(tmp_path: Path) -> None:
+    study = tmp_path / "orders"
+    record_exposure(published_run(study), [scope(target="score", lineage=None)])
+    finding, = prior_exposure(study, scope(target="weight"))
+    assert finding.status == "possible"
+
+
+def test_missing_history_is_unknown_even_when_another_study_has_the_same_run(
+        tmp_path: Path) -> None:
+    other = published_run(tmp_path / "other")
+    record_exposure(other, [scope()])
+    study = tmp_path / "orders"
+    run = published_run(study)
+    finding, = prior_exposure(study, scope())
+    assert finding.status == "unknown"
+    assert finding.run == run.name
+
+
+@pytest.mark.scaling
+@pytest.mark.parametrize("dimension", ["rows", "scopes", "history"])
+def test_exposure_scales(tmp_path: Path, dimension: str) -> None:
+    def job_at(size: int) -> Callable[[], object]:
+        rows = size if dimension == "rows" else ROWS[0]
+        scopes = size if dimension == "scopes" else 1
+        history = size if dimension == "history" else 1
+        study = tmp_path / str(size)
+        run = published_run(study)
+        parts = pd.Series(["training", "validation", "training", "confirmation"] * (rows // 4))
+        ids = pd.Series(range(rows), dtype="string")
+        earlier = [scope(target=f"cost{i}", ids=ids, parts=parts) for i in range(scopes)]
+        if dimension == "scopes":
+            return lambda: record_exposure(run, earlier)
+        for _ in range(history):
+            record_exposure(run, earlier)
+        current = scope(dataset="clean-orders-2", target="cost0",
+                        ids=pd.Series(range(rows, rows * 2), dtype="string"), parts=parts)
+
+        def lookup() -> None:
+            findings = prior_exposure(study, current)
+            assert [item.status for item in findings] == ["disjoint"] * history
+
+        return lookup
+
+    check_time_scales(job_at, ROWS if dimension == "rows" else (3, 6))
+    if dimension != "rows":
+        check_peak_flat(job_at, (4, 8))

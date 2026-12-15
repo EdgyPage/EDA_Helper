@@ -201,3 +201,5 @@ approved design. Ticket status and phase notes live in each linked issue.
 
 - [27 Copilot baseline](issues/27-copilot-start.md) established both held-out arms
   on OpenAI Luna before the first change to the evaluated inputs.
+- [04 Exposure history](issues/04-exposure.md) records held-out availability
+  by Study, Target and population. Missing history stays unknown across replacements.

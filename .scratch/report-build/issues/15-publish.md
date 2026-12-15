@@ -22,3 +22,8 @@ Connect a shared publisher to the runner. Build a candidate set, verify required
 Inject interruption, bad link, missing evidence and failed render. Reopening the last successful generation still resolves its own evidence. Retry publishes one consistent set. A note-only rebuild runs no analytical step. Tests distinguish unavailable history from a clean history.
 
 ## Comments
+
+- From 04, pass `replacing=True` to `record_exposure` when replacing a Report.
+  Keep missing older records visible. Resolve the dependency on `run.runs_of` and
+  `run.REPORT_FILE` before importing `report_exposure` in the runner. Verify that
+  interrupted publication cannot erase earlier exposure history.
