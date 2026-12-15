@@ -158,8 +158,9 @@ def packet_rows(run: Run, artifact_id: str) -> list[dict[str, str]]:
 
 
 def shifts_table(volume_of_day: dict[str, np.ndarray], seed: int, *, weeks: int = WEEKS,
-                 lead_site: str | None = None, weekend_shift: float = 0.0) -> pd.DataFrame:
-    """Shifts as Raw data strings, `ROWS_PER_DAY` a day for `weeks` weeks from
+                 lead_site: str | None = None, weekend_shift: float = 0.0,
+                 rows_per_day: int = ROWS_PER_DAY) -> pd.DataFrame:
+    """Shifts as Raw data strings, `rows_per_day` a day for `weeks` weeks from
     `FIRST_MONDAY`, the day's rows shared among the sites `volume_of_day` names: `volume`,
     drawn near its site's level that day (plus `weekend_shift` on Saturdays and Sundays);
     `channel`, a category drawn alike every day; `region`, a column no Run file names as a
@@ -168,8 +169,8 @@ def shifts_table(volume_of_day: dict[str, np.ndarray], seed: int, *, weeks: int 
     rng = np.random.default_rng(seed)
     days = pd.date_range(FIRST_MONDAY, periods=7 * weeks, freq="D")
     sites = list(volume_of_day)
-    rows = len(days) * ROWS_PER_DAY
-    day_of_row = np.repeat(np.arange(len(days)), ROWS_PER_DAY)
+    rows = len(days) * rows_per_day
+    day_of_row = np.repeat(np.arange(len(days)), rows_per_day)
     site_of_row = np.array(sites)[np.arange(rows) % len(sites)]
     level = np.empty(rows)
     for site, levels in volume_of_day.items():
@@ -571,6 +572,46 @@ def test_a_run_with_no_date_column_to_search_along_is_refused(tmp_path: Path) ->
         printed_by(lambda: decide_the_run_plan(run))
         with pytest.raises(Refused, match="columns.period_columns"):
             printed_by(run.go)
+
+
+# --- Memory at size ---------------------------------------------------------------------------
+
+
+# The steps that read the Clean dataset's columns, whole and mapped from their files rather than
+# chunk by chunk, so no chunk size is set: each holds a few copies of the few columns a search
+# reads (a date and its Predictors), however many weeks those rows fill. Measured 2026-12-14
+# from 17,472 rows to 34,944, in MiB: weekly_distances 4.0 to 7.8 (about 228 bytes for each row
+# more), found_periods 1.0 to 2.0, held_out_tests 1.0 to 2.0,
+# period_column_proposal 1.2 to 2.2.
+COLUMN_READERS = ("weekly_distances", "found_periods", "held_out_tests",
+                  "period_column_proposal")
+
+
+@pytest.mark.scaling
+def test_each_step_s_memory_stays_flat_but_for_its_columns_as_the_rows_double(
+        tmp_path: Path) -> None:
+    # The same 104 weeks of planted Periods, 24 rows a day and then 48: the rows double while
+    # the weeks a search compares, and so its permutation tests, stay as they are. The larger
+    # size runs twice and each step keeps its smaller peak, as prepare's memory test does: a
+    # table Python keeps for the whole process grows now and then, in whichever step is
+    # running; memory that grows with the rows is in both runs.
+    volume = levels_of_periods(PLANTED_WEEKS, PLANTED_LEVELS)
+    peaks: dict[int, dict[str, float]] = {}
+    for number, rows_per_day in enumerate((24, 48, 48)):
+        table = shifts_table({"north": volume}, seed=3, rows_per_day=rows_per_day)
+        run = new_periods_run(tmp_path / str(number), table, grouping=[])
+        del table
+        with stub_report_in_place():
+            go_to_the_end(run)
+        record = json.loads((run._folder / "run-record.json").read_text(encoding="utf-8"))
+        measured = {entry["step"]: entry["memory_peak_mib"] for entry in record["step_times"]}
+        kept = peaks.setdefault(rows_per_day, measured)
+        peaks[rows_per_day] = {step: min(peak, kept[step]) for step, peak in measured.items()}
+    rows_more = 7 * WEEKS * (48 - 24)
+    for step in COLUMN_READERS:
+        small, large = peaks[24][step], peaks[48][step]
+        # A few copies of a date and two Predictors: under 256 bytes for each row more.
+        assert (large - small) * 2**20 / rows_more < 256, (step, small, large)
 
 
 # --- Wording ----------------------------------------------------------------------------------
