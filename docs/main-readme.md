@@ -685,13 +685,19 @@ answered by the notebook's step 4 cell:
   and the mean of `items` at each site, and for `order_value` **Interaction features**:
   Predictors made from two Predictors together, such as `items` with `priority`. In all, 28
   Proposals: for `order_value` 8 new Predictors, 8 Interaction features and 5 models, and for
-  `late` 6 new Predictors and 1 model. These counts are what the run makes with the library
-  versions `requirements.txt` names. With newer versions, a check whose result sits close to
-  its cutoff can fall on the other side, so you may see one or two Proposals more or fewer,
-  here and in what the step 4 cell prints.
+  `late` 6 new Predictors and 1 model.
   Each Proposal carries its check's evidence. The step 4 cell accepts them all, printing
   `Proposals accepted in bulk: 28`, and when you run the step 3 cell again, step 7 runs again
-  and fits them too.
+  and fits them too. That 28 is what the run makes with each library at the version
+  `requirements.txt` gives. The check that proposes Interaction features tests each candidate
+  pair on Validation against a cutoff for its adjusted p-value, and with newer library
+  versions a candidate near that cutoff can come out the other way: you may see a Proposal
+  more or fewer, such as a ninth Interaction feature for `order_value` and
+  `Proposals accepted in bulk: 29`. That is expected, not an error, and the later numbers
+  shift with it: the Report's "Models" part and the other parts step 20 reads, and the
+  comparisons in step 21. To count the Proposals of each kind, read the list the step 3 cell
+  prints at this stop: each Proposal's name starts with its kind, `feature:`, `interaction:`
+  or `model:`.
 
 Only then do steps 8 and 9 run: the Segments, and the chosen models scored once on the
 Confirmation part. Then `The run is done`.
