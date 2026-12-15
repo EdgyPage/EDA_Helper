@@ -117,6 +117,7 @@ The critical path: 01 → 02 → 05 → 07 → 06 → 16 → 14 → 08 → 12, n
 - [14 End to end split by Workflow](issues/14-end-to-end-split-by-workflow.md)
 - [15 CI run history, kept and drawn](issues/15-ci-run-history.md)
 - [16 Nightly from main, the full walks off the push](issues/16-nightly-from-main-full-walks-off-the-push.md)
+- [17 Memory flat as rows grow, for every step](issues/17-memory-flat-as-rows-grow-for-every-step.md)
 
 ## Decisions so far
 
