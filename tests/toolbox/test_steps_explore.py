@@ -42,14 +42,14 @@ import pytest
 import eda_helper as eh
 from eda_helper import augmentation
 from eda_helper import cache as column_cache
-from eda_helper import (clean_dataset, intervals, leads, model_cards, predictions, run_file,
-                        steps_explore_interactions)
+from eda_helper import (clean_dataset, collinearity, graph_data, intervals, leads,
+                        model_cards, predictions, run_file, steps_explore_interactions)
 from eda_helper import conformal, segments
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_distributions, steps_explore_grid,
                         steps_explore_model_rows, steps_explore_models, steps_explore_segments,
                         suite_models, understanding)
-from eda_helper import wording, workflows
+from eda_helper import read, streamed_fits, wording, workflows
 from eda_helper.artifacts import artifact_id_of, id_name_of
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.missing_data import MEAN_DIFFERENCE, MissingDifference
@@ -1802,6 +1802,113 @@ def three_years_of_orders(rows: int = 9_000, seed: int = 3) -> pd.DataFrame:
         "order_date": days.strftime("%Y-%m-%d"), "site": sites,
         "items": items.astype(str), "distance_km": np.round(distance, 2).astype(str),
         "order_value": np.round(value, 2).astype(str)})
+
+
+# --- Memory as the rows grow ------------------------------------------------------------------
+
+
+# The rows of the smaller and the larger Study.
+GROWTH_ROWS = (20_000, 40_000)
+# The models each Target's suite fits there, the search trying each within 2 minutes and
+# gradient boosting at the fewest iterations it takes: the yes/no suite, the number suite, the
+# interaction screen and the search all run, in seconds.
+GROWTH_SUITE = {"only": ["baseline", "ols", "logit", "shallow_tree"], "budget": "2 minutes",
+                "settings": {"gradient_boosting": {"iterations": 20}}}
+# The steps the test below holds. None holds its memory flat as its rows double: each reads
+# whole columns of the Clean dataset, so its peak grows with them, as test_steps_prepare.py's
+# COLUMN_READERS do, and is held to their bound, a few copies of the few columns it reads.
+# models is one piece for every Target, its yes/no suite, interaction screen and search among
+# it. explore's other steps are held elsewhere (test_memory_budget.py's docstring names where).
+HELD_TO_COLUMN_COPIES = ("run_plan_proposal", "clean_dataset_and_objective",
+                         "predictors_against_targets", "collinearity_and_pruning")
+# The steps whose memory grows by more than that with each row, which test_memory_budget.py's
+# small Study can't bound at a million rows; testing-build 17's Comments hold their numbers.
+# Measured from 20,000 to 40,000 rows: distributions about 460 bytes a row more, models about
+# 325 and confirmation about 315 to 370.
+GROWS_PAST_COLUMN_COPIES = ("distributions", "models", "confirmation")
+
+
+def two_target_orders(rows: int) -> pd.DataFrame:
+    """Small synthetic orders over two years at four sites, each order its own Unit, with a
+    number Target, order_value, and a yes/no Target, late, more likely the longer the
+    distance; seeded."""
+    rng = np.random.default_rng(5)
+    days = pd.Timestamp("2024-01-01") + pd.to_timedelta(np.arange(rows) % 731, "D")
+    sites = rng.choice(["north", "south", "east", "west"], rows)
+    items = rng.integers(1, 10, rows)
+    distance = rng.gamma(4.0, 5.0, rows)
+    value = 20 + 6 * items + 0.8 * distance + rng.normal(0, 5, rows)
+    late = rng.random(rows) < 1 / (1 + np.exp(-(distance - 20) / 6))
+    return pd.DataFrame({
+        "order_id": [f"o{number}" for number in range(rows)],
+        "order_date": days.strftime("%Y-%m-%d"), "site": sites,
+        "items": items.astype(str), "distance_km": np.round(distance, 2).astype(str),
+        "order_value": np.round(value, 2).astype(str),
+        "late": np.where(late, "yes", "no")})
+
+
+@contextlib.contextmanager
+def small_chunks() -> Iterator[None]:
+    """Every chunk the Toolbox reads, caches, fits or measures at a time made small, so both of
+    GROWTH_ROWS are read in many, as a large file is: 2,000 rows a chunk or slice, and a fit's
+    or a design's chunk 20,000 values (at least streamed_fits.FEWEST_CHUNK_ROWS rows)."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(read, "MOST_ROWS", 2_000)
+        for module in [module for name, module in sys.modules.items()
+                       if name.startswith("eda_helper.") and hasattr(module, "SLICE_ROWS")]:
+            patch.setattr(module, "SLICE_ROWS", 2_000)
+        patch.setattr(streamed_fits, "CHUNK_VALUES", 20_000)
+        patch.setattr(graph_data, "CHUNK_VALUES", 20_000)
+        patch.setattr(collinearity, "DESIGN_CELLS", 20_000)
+        yield
+
+
+def explored_peaks(folder: Path) -> dict[tuple[str, str], float]:
+    """Each step's and piece's memory peak, in MiB, as the runner measures it (tracemalloc), in
+    an explore run of both Targets of `two_target_orders` in the prepared Study in `folder`,
+    its suite GROWTH_SUITE."""
+    predictors = ["site", "items", "distance_km"]
+    run = new_explore_run(folder, {"order_value": predictors, "late": predictors},
+                          search="default")
+    edit_run_file(run._folder, lambda content: content["suite"].update(GROWTH_SUITE))
+    with stub_report_in_place([]), fewer_resamples():
+        go_to_the_end(run, decide_warned)
+    record = json.loads((run._folder / "run-record.json").read_text(encoding="utf-8"))
+    return {(entry["step"], entry["piece"]): entry["memory_peak_mib"]
+            for entry in record["step_times"]}
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_each_step_s_memory_grows_by_a_few_column_copies_as_the_rows_double(
+        tmp_path: Path) -> None:
+    smaller, larger = GROWTH_ROWS
+    peaks: dict[int, dict[tuple[str, str], float]] = {}
+    with small_chunks():
+        for rows in GROWTH_ROWS:
+            prepared_study(tmp_path / str(rows), {"orders.csv": two_target_orders(rows)})
+        # The larger size runs twice, each in its own copy of its Study, and each step keeps
+        # its smaller peak, as test_steps_prepare.py's test_memory_stays_flat_as_the_rows_grow
+        # does: a table Python keeps for the whole process grows now and then, in whichever
+        # step is running; memory that grows with the rows is in both runs.
+        shutil.copytree(tmp_path / str(larger), tmp_path / "again")
+        for rows, folder in ((smaller, str(smaller)), (larger, str(larger)),
+                             (larger, "again")):
+            measured = explored_peaks(tmp_path / folder)
+            kept = peaks.setdefault(rows, measured)
+            peaks[rows] = {piece: min(peak, kept[piece]) for piece, peak in measured.items()}
+    rows_more = larger - smaller
+    grown = {piece: (peaks[larger][piece] - small) * 2**20 / rows_more
+             for piece, small in peaks[smaller].items()}
+    for (step, piece), bytes_a_row in sorted(grown.items()):
+        print(f"{step} ({piece}): {peaks[smaller][(step, piece)]:.1f} MiB at {smaller:,} rows, "
+              f"{peaks[larger][(step, piece)]:.1f} MiB at {larger:,}, {bytes_a_row:.0f} bytes "
+              "a row more")
+    assert {step for step, _ in grown} >= {*HELD_TO_COLUMN_COPIES, *GROWS_PAST_COLUMN_COPIES}
+    held = [piece for piece in grown if piece[0] in HELD_TO_COLUMN_COPIES]
+    # Under 256 bytes (32 numbers) for each row more, test_steps_prepare.py's bound for a step
+    # that reads whole typed columns.
+    assert {piece: grown[piece] for piece in held if grown[piece] >= 256} == {}
 
 
 # --- Confirmation's scoring as its candidates double ------------------------------------------
