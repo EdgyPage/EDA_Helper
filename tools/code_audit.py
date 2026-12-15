@@ -25,10 +25,12 @@ notes in `.scratch/` among them:
 - **notebook:** a notebook that was run, whose cells keep an output or a count, or whose
   Markdown holds a script.
 
-It only reads text, never imports or runs what it reads, and reaches nothing. It skips the
-folders the offline policy skips (`offline_policy.not_read`: the git folder, caches, Python
-environments and Claude Code's worktrees, but none inside the Toolbox or user-copied code),
-apart from `.scratch/`, which it reads, since a note can hide text too. `AUDITED` lists each
+It only reads text, never imports or runs what it reads, and reaches nothing. In a git
+checkout it reads the files git tracks or would track, never one git ignores, such as the .pyc
+a test run compiles; in any other folder, every file. It skips the folders the offline policy
+skips (`offline_policy.not_read`: the git folder, caches, Python environments and Claude
+Code's worktrees, but none inside the Toolbox or user-copied code), apart from `.scratch/`,
+which it reads, since a note can hide text too. `AUDITED` lists each
 reviewed site, by file, kind and what its finding says, with the reason it is no harm; an entry
 that matches nothing is stale. Ported from SQL-Composer's audit of the same name.
 
@@ -54,6 +56,11 @@ import offline_policy
 from offline_policy import Finding
 
 ROOT = offline_policy.ROOT
+# Run as a script, only tools/ is on the path: .claude/hooks is added for git.
+if str(ROOT / ".claude" / "hooks") not in sys.path:
+    sys.path.append(str(ROOT / ".claude" / "hooks"))
+
+from drift_list import git  # noqa: E402
 
 # --- What it looks for ---------------------------------------------------------------------
 
@@ -156,14 +163,33 @@ def everything_found(root: Path) -> list[Finding]:
 
 
 def files_to_read(root: Path) -> list[Path]:
-    """Every file under `root` the audit reads, in a steady order."""
+    """Every file under `root` the audit reads, in a steady order: at the top of a git checkout,
+    each file git tracks or would track, none it ignores (such as the .pyc a run compiles);
+    in any other folder (a sample, or main's tree before its commit), every file. Either way,
+    none in a folder the offline policy skips, apart from `.scratch/`."""
+    top = git(root, "rev-parse", "--show-toplevel")
+    if top and Path(top).resolve() == root.resolve():
+        listed = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        names = [Path(name) for name in listed.split("\0") if name]
+        skipped = set()
+        for folder in {name.parent for name in names}:
+            # The folder and each one it lies in, but `root` itself (".", the last).
+            if any(is_skipped(root / part, root) for part in [folder, *folder.parents][:-1]):
+                skipped.add(folder)
+        return sorted(root / name for name in names
+                      if name.parent not in skipped and (root / name).is_file())
     found = []
     for folder, subfolders, names in os.walk(root):
-        subfolders[:] = sorted(name for name in subfolders
-                               if name == ".scratch"
-                               or not offline_policy.not_read(Path(folder, name), root))
-        found += [Path(folder, name) for name in sorted(names)]
-    return found
+        subfolders[:] = [name for name in subfolders
+                         if not is_skipped(Path(folder, name), root)]
+        found += [Path(folder, name) for name in names]
+    return sorted(found)
+
+
+def is_skipped(folder: Path, root: Path) -> bool:
+    """Whether the audit skips `folder` under `root`: one the offline policy skips, apart
+    from `.scratch/`, which it reads."""
+    return folder.name != ".scratch" and offline_policy.not_read(folder, root)
 
 
 def findings_in_file(root: Path, data: bytes, path: str, suffix: str) -> list[Finding]:
