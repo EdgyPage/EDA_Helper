@@ -1,11 +1,33 @@
-"""Check the memory budget across the Workflows on roughly 100,000 orders and 40 columns.
+"""Check the memory budget across the Workflows on about 7,500 orders and 40 columns.
 
 The Study multiplies the example's daily order rates by HOSTED_SCALE and keeps the same
 two years, six sites and staffing files. The added columns and the Run files exercise
-the same Workflow and Report steps as the million-row stress run. The separate scaling
-tests cover row and count growth, including 250,000 to 500,000 rows. The memory ceilings
-here apply to the measured workload. Call wide_runs with 20 to collect million-row
-stress measurements.
+the same Workflow and Report steps as the million-row stress run: explore offers both
+Targets every number column and accepts all its Proposals at once, so its models step
+refits about 125 terms. Width, terms, models and Proposals are what this Study holds at
+full size; its rows are few. Call wide_runs with 20 for the million-row stress measurement.
+
+The rows are few because the Toolbox reads, caches and fits in chunks, so a step's peak
+stays flat as the rows grow, and these scaling tests hold that, each doubling or more the
+rows of the steps run here:
+- every prepare step: test_steps_prepare.py's test_memory_stays_flat_as_the_rows_grow, with
+  the chunked reading and caching every Workflow reads through (test_read.py's
+  test_reading_holds_one_chunk_at_a_time_within_the_measured_peak and test_cache.py's
+  test_caching_more_rows_than_a_chunk_holds_memory_to_a_few_chunks);
+- explore's and describe's unusual_rows_and_drift: test_outliers.py's
+  test_isolation_forest_uses_bounded_scoring_memory_as_wide_training_orders_double;
+- explore's models: test_streamed_fits.py's test_memory_stays_flat_as_the_rows_grow and
+  test_suite_models.py's test_a_million_row_number_target_fits_with_memory_flat_as_rows_grow;
+- explore's segments_and_leads: test_segments.py's
+  test_finding_segments_holds_memory_flat_as_rows_grow.
+The peaks measured here are this Study's; they say nothing alone of a larger file's.
+
+The Study held about 100,000 orders until explore's bulk accept made its second models
+sitting refit 125 terms on 58,024 Training rows (about 2,100 seconds), and its runs passed
+the job's 60 minutes. The user chose, 2026-12-14: "If the memory is stable with the auto
+chunking, there really isn't a reason to do a full million rows. Change the test." At about
+6,300 orders and fewer, explore's model search warns that a yes/no model has no Validation
+score, which the suite turns into an error, so the Study keeps some room above that.
 
 Each prepare run precedes the next. Explore, periods and effects run in parallel after
 prepare, each in its own copy of the Study. Describe follows them so its subprocess does
@@ -16,8 +38,7 @@ count. The Report checks cover step records and output size.
 
 The memory mark keeps these tests off every push's CI jobs (.github/workflows/dev.yml): they
 run once a night and on request in .github/workflows/nightly.yml, on Python 3.12 at the floor,
-whose job has 60 minutes. That timeout is a runner limit. Separate scaling tests check how
-work grows with input size.
+whose job has 60 minutes. That timeout is a runner limit.
 """
 
 from __future__ import annotations
@@ -48,9 +69,9 @@ from eda_helper.graph import CausalGraph, write_causal_graph
 # CI runs this file on one of its four jobs (.github/workflows/dev.yml).
 pytestmark = pytest.mark.memory
 
-# Multiply the example's daily order rates to make about 100,000 rows.
-HOSTED_SCALE = 2
-HOSTED_ROW_RANGE = range(95_000, 105_001)
+# Multiply the example's daily order rates (about 50,000 rows) to make about 7,500 rows.
+HOSTED_SCALE = 0.15
+HOSTED_ROW_RANGE = range(7_000, 8_001)
 # The seed of the 26 columns the Study's orders gain beyond the example's 14.
 WIDE_SEED = 808
 WIDE_LEVELS = {
@@ -119,8 +140,9 @@ RUNS = {
 PREPARE_RUNS = ["prepare-orders", "prepare-staffing"]
 # The runs that only read what the prepare runs made, made at once in copies of the Study.
 RUNS_AT_ONCE = ["explore", "periods", "effects"]
-# The most seconds one run's fresh Python may take: explore took about 7 minutes at -n 2.
-LONGEST_RUN_SECONDS = 3600
+# The most seconds one run's fresh Python may take, so a run that hangs fails here inside the
+# nightly job's 60 minutes: explore, the longest, took about 10 minutes on Windows.
+LONGEST_RUN_SECONDS = 1800
 # Where Linux keeps a process's memory figures; its VmHWM line is the peak resident memory.
 STATUS_FILE = Path("/proc/self/status")
 NO_PEAK = ("This computer's standard library can't read a process's peak memory (Linux reads "
@@ -292,7 +314,7 @@ def in_a_fresh_python(folder: Path, name: str) -> FreshRun:
                     ended=ended)
 
 
-def wide_runs(folder: Path, scale: int) -> dict[str, FreshRun]:
+def wide_runs(folder: Path, scale: float) -> dict[str, FreshRun]:
     """Multiply example order rates by `scale` for a 40-column Study in `folder`; prepare it,
     then explore, periods and effects at once, each in its own copy of the prepared Study.
 
@@ -323,7 +345,7 @@ def wide_study(tmp_path_factory: pytest.TempPathFactory) -> dict[str, FreshRun]:
     return wide_runs(tmp_path_factory.mktemp("memory-budget") / "wide", HOSTED_SCALE)
 
 
-def test_the_study_holds_about_a_hundred_thousand_wide_orders(
+def test_the_study_holds_about_seven_and_a_half_thousand_wide_orders(
         wide_study: dict[str, FreshRun]) -> None:
     clean = wide_study["prepare-orders"].folder.parent / "clean-orders-1"
     index = cache.read_column_index(clean)
