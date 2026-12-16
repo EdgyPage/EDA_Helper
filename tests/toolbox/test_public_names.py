@@ -42,7 +42,7 @@ from eda_helper import (  # noqa: F401 - imported to show each one imports
     report_explore_opening, report_explore_pruning, report_explore_read,
     report_explore_segments, report_explore_shared, report_exposure, report_forecast,
     report_gallery, report_library, report_overview, report_pages, report_periods,
-    report_shared_topics,
+    report_publish, report_shared_topics,
     report_prepare, rules, run, run_file, run_plan, run_summary, runtime_growth, search,
     segments, segments_best_level, segments_detectable, segments_survival, split,
     steps_describe, steps_effects, steps_experiment, steps_explore, steps_explore_confirmation,

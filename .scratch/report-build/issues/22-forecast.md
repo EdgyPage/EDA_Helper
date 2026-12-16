@@ -1,7 +1,7 @@
 # Publish Forecast by measure and group
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 10, 15
 
 ## What to build

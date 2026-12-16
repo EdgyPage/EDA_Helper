@@ -39,7 +39,7 @@ writes what it returns; no step writes anything itself.
   Proposal's checks (a Refuse is never accepted, a Warn needs a reason), and the Run plan's
   to `run_plan.check_run_plan_decision`, whether `decide`, `accept_all`, an edit or a hand
   wrote it.
-- **At the end**, writes one Report, `report.html`, from the Workflow's Report function, and
+- **At the end**, writes the Report from the Workflow's Report function and
   the Artifacts of the Run summary (`table:run-summary`) and of each opening of the
   Confirmation part, which the Report is given under `RUN_RECORD`, with the Run plan's
   warnings for the Test ledger. The Report is given the Analyst notes of the run's
@@ -50,6 +50,10 @@ writes what it returns; no step writes anything itself.
   earlier run, the Report is given a loader of the paired difference too, under
   `PAIRED_SECTION` (`predictions.paired_targets_of`): the two runs' saved models predicting
   the same Validation rows.
+  When a Workflow returns a Report plan, open `overview.html` in the run's folder
+  to browse its Topics. The overview and its links keep opening the preceding Report
+  until the new pages and their own Data packet pass verification. A Workflow
+  returning a single page writes `report.html`.
   Every time, it writes the run's Lineage, `lineage.json` in the run's folder, the
   Study's overview, which lists what each run wrote and read, and the run's take-away
   Dashboard.
@@ -91,7 +95,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import page, run_plan
+from . import page, report_publish, run_plan
+from .report_exposure import REPORT_FILE
 from .report import (
     MODEL_CURVE_SECTION,
     NOTES_SECTION,
@@ -99,6 +104,7 @@ from .report import (
     PAIRED_SECTION,
     RUN_FOLDER_SECTION,
     RUN_RECORD,
+    ReportPlan,
     section_ids_of,
 )
 from .notes import NOTES_FILE, add_note_headings, read_notes
@@ -166,9 +172,10 @@ from .suite_models import FittedModel as ModelFit
 from .text import duration_text, number_text
 from .understanding import MODEL_CURVE_ROWS, model_curve_of
 from .wording import count_of, joined_as_list
-from .workflows import RUN_FOLDER_PATTERN, Step, Workflow, run_file_sections, workflow_of
+from .workflows import RUN_FOLDER_PATTERN as RUN_FOLDER_PATTERN
+from .workflows import RunFolder as RunFolder
+from .workflows import Step, Workflow, run_file_sections, runs_of, workflow_of
 
-REPORT_FILE = "report.html"
 # The runner's own record of the run, in its folder: each piece's Run summary line, with its
 # step's title, and each opening of the Confirmation part.
 RECORD_FILE = "run-record.json"
@@ -195,16 +202,6 @@ OVERVIEW_INTRODUCTION = (
     "traced to no run. "
     "The Toolbox writes this page again each time the Study is opened, a run is started or "
     "opened, or a run writes something for later runs, so edit nothing here.")
-
-
-@dataclass(frozen=True, kw_only=True)
-class RunFolder:
-    """A run's folder in a Study, `run-<workflow>-<name>-<version>`, and what its name says."""
-
-    folder_name: str
-    workflow: str
-    name: str
-    version: int
 
 
 class Run:
@@ -424,7 +421,9 @@ def _go(run_folder: Path) -> None:
             stopped = True
             break
     _write_run_lineage(run_folder, workflow, results, content)
-    report_path = run_folder / REPORT_FILE
+    report_path = run_folder / OVERVIEW
+    if not report_path.is_file():
+        report_path = run_folder / REPORT_FILE
     if not stopped:
         _write_report(run_folder, workflow, content, results, columns, rebuilt=not ran_a_step)
     elif report_path.is_file():
@@ -1064,7 +1063,7 @@ def _load_model_curve(run_folder: Path, content: dict[str, object],
 def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, object],
                   results: dict[str, StepResult], columns: dict[str, pd.Series], *,
                   rebuilt: bool) -> None:
-    """Write the run's one Report, `report.html`, from the Workflow's Report function, given
+    """Write the run's Report from the Workflow's Report function, given
     the sections it reads, every step's result, and the runner's own record under RUN_RECORD:
     its Artifacts (the Run summary, each opening of the Confirmation part) and a Test ledger
     entry for each warning of a decided Run plan, with its reason. Each graph the Report
@@ -1103,13 +1102,17 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
                         earlier={**results, RUN_RECORD: run_record},
                         study_folder=run_folder.parent)
     written = workflow.report(inputs)
-    for chart in written.charts:
-        write_artifact(chart.artifact, run_folder / PACKET_FOLDER, graph_css=chart.css)
-    report_path = run_folder / REPORT_FILE
-    report_path.write_text(written.text, encoding="utf-8", newline="\n")
-    add_note_headings(notes_path, section_ids_of(written.text))
-    if notes_path.is_file():
-        shutil.copyfile(notes_path, run_folder / PACKET_FOLDER / NOTES_FILE)
+    if isinstance(written, ReportPlan):
+        report_path = report_publish.publish(run_folder, inputs, written, workflow.topics,
+                                             content, rebuilt=rebuilt)
+    else:
+        for chart in written.charts:
+            write_artifact(chart.artifact, run_folder / PACKET_FOLDER, graph_css=chart.css)
+        report_path = run_folder / REPORT_FILE
+        report_path.write_text(written.text, encoding="utf-8", newline="\n")
+        add_note_headings(notes_path, section_ids_of(written.text))
+        if notes_path.is_file():
+            shutil.copyfile(notes_path, run_folder / PACKET_FOLDER / NOTES_FILE)
     if rebuilt:
         print("Report rebuilt; no step ran.")
     print(f"The run is done. Its Report is {report_path}: open it in a browser.")
@@ -1367,17 +1370,6 @@ def _cleaning_script_version(study_folder: Path, script: str) -> str:
     if not path.is_file():
         return script
     return f"{script}:{script_hash_of(path)}"
-
-
-def runs_of(study_folder: Path) -> list[RunFolder]:
-    """Each run's folder in the Study, in order of Workflow, name and version."""
-    runs = []
-    for path in study_folder.iterdir():
-        found = RUN_FOLDER_PATTERN.fullmatch(path.name)
-        if path.is_dir() and found is not None:
-            runs.append(RunFolder(folder_name=path.name, workflow=found.group(1),
-                                  name=found.group(2), version=int(found.group(3))))
-    return sorted(runs, key=lambda run: (run.workflow, run.name, run.version))
 
 
 def write_overview(study_folder: Path) -> None:

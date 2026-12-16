@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [15 Verify and publish a complete generation](issues/15-publish.md)
+  verifies a generation before switching the overview and preserves prior evidence on failure.
+
 - [10 Build reusable analytical sections](issues/10-shared-topics.md)
   renders shared findings with stable notes and distinct links to the actual packet, guide and ledger.
 

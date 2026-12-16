@@ -26,6 +26,17 @@ from .text import number_text
 
 
 @dataclass(frozen=True, kw_only=True)
+class ExposureScope:
+    """A Target and its Split in dataset order. Row identities must span versions."""
+
+    dataset: str
+    target: str | None
+    row_ids: list[str | None] | pd.Series | None
+    columns: dict[str, pd.Series]
+    lineage: list[LineageEntry] | None
+
+
+@dataclass(frozen=True, kw_only=True)
 class Exposure:
     """An earlier run and the evidence for overlap with the current held-out rows."""
 

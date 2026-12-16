@@ -1,7 +1,7 @@
 # Publish Experiment and declared tests
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 10, 15
 
 ## What to build

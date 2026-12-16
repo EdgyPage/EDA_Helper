@@ -1,7 +1,7 @@
 # Expose research and reporting choices in the Dashboard
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 15
 
 ## What to build

@@ -1,7 +1,7 @@
 # Export selected Topics with verifiable evidence
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 15
 
 ## What to build

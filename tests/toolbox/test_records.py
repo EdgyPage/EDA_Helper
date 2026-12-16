@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Q129 and gap G2, as build ticket 01 lists them.
 FIELDS = {
     "Exposure": ["run", "dataset", "target", "status"],
+    "ExposureScope": ["dataset", "target", "row_ids", "columns", "lineage"],
     "Proposal": ["id", "step", "columns", "change", "evidence", "artifact_ids", "refuse",
                  "warn", "no_longer_made"],
     "Decision": ["proposal_id", "answer", "reason", "date", "new_value", "made_in_bulk",

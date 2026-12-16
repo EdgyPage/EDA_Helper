@@ -1,7 +1,7 @@
 # Publish the eight core Explore Topics
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 05, 10, 15
 
 ## What to build

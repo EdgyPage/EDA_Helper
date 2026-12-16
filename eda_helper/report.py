@@ -101,6 +101,8 @@ from .notes import note_html
 from .paths import PACKET_FOLDER
 from .records import GRAPH_REQUEST, ArtifactData, Claim, Decision, GraphRequest, LedgerEntry
 from .records import LineageEntry, Proposal, StepInputs, StepResult
+from .records import ExposureScope
+from .report_overview import Finding
 from .refusals import Refused, refuse
 from .run_file import (LATER_KEYS, MODEL_GRAPH_KIND, MOST_GRAPHS, eda_only, target_name,
                        target_units_of)
@@ -249,6 +251,27 @@ class ReportLinks:
     # Each graph the Report's parts drew, by its id, kept as `add_figure` shows it, for
     # `report_page` to hand the runner, which writes each into the Data packet.
     drawn: dict[str, Chart] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReportPlan:
+    """A Workflow's opening findings, evidence and held-out results made available.
+
+    Supply drawings alongside their requests for the gallery. Use links for other
+    drawings and to share the Workflow's Predictor names with the Evidence library.
+    """
+
+    context: str
+    findings: tuple[Finding, ...] = ()
+    previews: tuple[ExposureScope, ...] = ()
+    inapplicable: dict[str, str] = field(default_factory=dict)
+    failed: dict[str, str] = field(default_factory=dict)
+    links: ReportLinks | None = None
+    graphs: tuple[tuple[GraphRequest, Chart], ...] = ()
+    extra_topics: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    method_entries: dict[str, str] = field(default_factory=dict)
+    rows_dropped: list[tuple[str, int, int, str]] = field(default_factory=list)
+    lineage: list[LineageEntry] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

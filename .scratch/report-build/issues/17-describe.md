@@ -1,7 +1,7 @@
 # Publish Describe for discovery and population research
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 05, 10, 15
 
 ## What to build

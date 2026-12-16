@@ -9,22 +9,12 @@ import pandas as pd
 
 from .clean_dataset import eligible_part_rows
 from .lineage import raw_columns_of
-from .paths import next_version_name
-from .records import Exposure, LineageEntry
-from .run import REPORT_FILE, runs_of
+from .paths import OVERVIEW, next_version_name
+from .records import Exposure, ExposureScope
+from .workflows import runs_of
 
+REPORT_FILE = "report.html"
 _WORKING_BYTES = 8 * 1024 * 1024
-
-
-@dataclass(frozen=True, kw_only=True)
-class ExposureScope:
-    """A Target and its Split in dataset order. Row identities must span versions."""
-
-    dataset: str
-    target: str | None
-    row_ids: list[str | None] | pd.Series | None
-    columns: dict[str, pd.Series]
-    lineage: list[LineageEntry] | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -72,6 +62,11 @@ def _evidence_of(scope: ExposureScope, working_bytes: int) -> _Evidence:
 
 def _evidence_path(path: Path, index: int, kind: str) -> Path:
     return path.with_name(f"{path.stem}-{index}-{kind}.npy")
+
+
+def has_report(run_folder: Path) -> bool:
+    """An earlier Report may have either entry point during the Workflow migration."""
+    return (run_folder / OVERVIEW).is_file() or (run_folder / REPORT_FILE).is_file()
 
 
 def record_exposure(run_folder: Path, scopes: list[ExposureScope], *,
@@ -158,7 +153,7 @@ def prior_exposure(study_folder: Path, scope: ExposureScope, *,
     for run in runs_of(study_folder):
         folder = study_folder / run.folder_name
         next_number = int(next_version_name(folder, "exposure").removeprefix("exposure-"))
-        if next_number == 1 and (folder / REPORT_FILE).exists():
+        if next_number == 1 and has_report(folder):
             findings.append(Exposure(run=folder.name))
         for number in range(1, next_number):
             path = folder / f"exposure-{number}.json"

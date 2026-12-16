@@ -15,6 +15,7 @@ import hashlib
 import html
 import json
 import math
+import os
 import platform
 import re
 import time
@@ -29,6 +30,7 @@ import report_checks
 from scaling import check_peak_flat
 from test_dashboard import take_away_of
 from test_report import CLEAN, graph_request, write_orders_clean_dataset
+from test_report_gallery import distribution
 
 import eda_helper as eh
 from eda_helper import bayesian_network
@@ -37,6 +39,11 @@ from eda_helper import (charts_models, clean_dataset, lineage, model_cards, step
                         steps_explore_dataset, steps_explore_model_rows, steps_explore_models)
 from eda_helper import suite_models, understanding
 from eda_helper.report import ReportPage
+from eda_helper.report_exposure import prior_exposure
+from eda_helper.report_overview import Finding
+from eda_helper.report_pages import Section
+from eda_helper.report_topics import Contribution
+from test_report_exposure import scope
 from eda_helper.records import (
     ArtifactData,
     ChangeRecord,
@@ -1821,6 +1828,217 @@ def test_the_report_is_handed_the_notes_whatever_sections_its_workflow_reads(
     assert handed[-1][report.NOTES_SECTION] == {report.SUMMARY[0]: NOTE}
 
 
+
+def publication_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, workflow: str,
+                    calls: Calls, rendered: list[str], faults: list[str], *,
+                    shared_graph: bool = False) -> tuple[Run, Path]:
+    """Two Topics share a step. The wider analysis also shows a held-out preview."""
+    wide = "full" if workflow == "explore" else "whole_population"
+
+    def wider(content: dict[str, object]) -> bool:
+        return content["analysis"][workflow] == wide
+
+    def measure(inputs: StepInputs) -> StepResult:
+        rows = {"counts": 3, "preview": 2} if wider(inputs.run_file) else {"counts": 1}
+        if "recount" in faults:
+            rows["counts"] = 4
+        return StepResult(artifacts=[
+            ArtifactData(id=f"table:{key}", kind="table", title=key, caption="Orders",
+                         n=count, data=pd.DataFrame({"orders": [count]}))
+            for key, count in rows.items()])
+
+    def plan(inputs: StepInputs) -> report.ReportPlan:
+        previews = (scope(),) if wider(inputs.run_file) else ()
+        graphs = (distribution(),) if shared_graph else ()
+        return report.ReportPlan(
+            context="<p>Order counts</p>", previews=previews,
+            graphs=graphs, extra_topics={r.artifact_id: ("data_quality",) for r, _ in graphs},
+            findings=(Finding(topic="eda", text="Order totals", evidence="table:counts"),))
+
+    def distributions(inputs: StepInputs) -> list[Section]:
+        rendered.append("eda")
+        if "render" in faults:
+            raise RuntimeError("Cannot draw orders")
+        if "empty" in faults:
+            return []
+        destinations = {("anchor",): "data_quality.html#absent",
+                        ("overview",): "overview.html",
+                        ("missing",): "packet/table/preview.csv"}
+        destination = destinations.get(tuple(faults), "packet/table/counts.csv")
+        count = inputs.earlier["measure"].artifacts[0].n
+        body = f'<a href="{destination}">Orders</a><p>Counted {count} orders</p>'
+        if wider(inputs.run_file):
+            body += '<a href="packet/table/preview.csv">Held-out preview</a>'
+        return [Section(key="distributions", heading="Distribution", body=body)]
+
+    def checks(inputs: StepInputs) -> list[Section]:
+        rendered.append("quality")
+        return [Section(key="source_checks", heading="Source", body="<p>Orders</p>")]
+
+    step = Step(function=stub_step("measure", calls, measure), title="Count orders",
+                reads=("inputs",))
+    topics = (Contribution(key="eda", required=("measure",), renderer=distributions),
+              Contribution(key="data_quality", required=("measure",), renderer=checks))
+    definition = Workflow(name=workflow, start_materials=("Orders",), end_goal="Counts",
+                          steps=(step,), report=plan, report_reads=("objective", "inputs"),
+                          topics=topics)
+    monkeypatch.setitem(workflows.WORKFLOWS, workflow, definition)
+    study = eh.new_study(tmp_path)
+    run = study.new_run(workflow, "orders")
+    folder = tmp_path / f"run-{workflow}-orders-1"
+    edit_run_file(folder, lambda content: content["analysis"].update({workflow: wide}))
+    return run, folder
+
+
+def published_orders(folder: Path, count: int) -> Path:
+    """Follow both overview routes. The same evidence must open from the Topic."""
+    overview = (folder / "overview.html").read_text(encoding="utf-8")
+    links = re.findall(r'href="([^"]+)"', overview)
+    topic, = {folder / link for link in links if link.endswith("/eda.html")}
+    packet = topic.parent / "packet"
+    counts = packet / "table/counts.csv"
+    assert counts.relative_to(folder).as_posix() in links
+    assert 'href="packet/table/counts.csv"' in topic.read_text(encoding="utf-8")
+    assert counts.read_text(encoding="utf-8").splitlines() == ["orders", str(count)]
+    assert (topic.parent / "data_quality.html").is_file()
+    return topic
+
+
+def test_publication_retries_with_changed_evidence_under_the_same_settings(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    faults = []
+    run, folder = publication_run(tmp_path, monkeypatch, "explore", calls, [], faults)
+    run.go()
+    published_orders(folder, 3)
+    (folder / "checkpoints/measure.json").unlink()
+    faults.extend(["recount", "render"])
+    with pytest.raises(RuntimeError, match="Cannot draw orders"):
+        run.go()
+    published_orders(folder, 3)
+    faults.clear()
+    run.go()
+    current = published_orders(folder, 4)
+    assert "Counted 4 orders" in current.read_text(encoding="utf-8")
+    assert calls.steps_called() == ["measure", "measure"]
+
+
+def test_publication_reuses_a_retained_topic_when_only_selection_changes(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rendered = []
+    run, folder = publication_run(tmp_path, monkeypatch, "explore", Calls(), rendered, [])
+    run.go()
+    published_orders(folder, 3)
+    rendered.clear()
+    edit_run_file(folder, lambda content: content["report"].update(topics=["eda"]))
+    run.go()
+    overview = (folder / "overview.html").read_text(encoding="utf-8")
+    assert "/eda.html" in overview
+    assert "/data_quality.html" not in overview
+    assert rendered == []
+
+
+def test_publication_keeps_a_shared_graph_when_its_primary_topic_is_excluded(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run, folder = publication_run(tmp_path, monkeypatch, "explore", Calls(), [], [],
+                                  shared_graph=True)
+    edit_run_file(folder, lambda content: content["report"].update(topics=["data_quality"]))
+    run.go()
+    overview = (folder / "overview.html").read_text(encoding="utf-8")
+    gallery, = re.findall(r'href="([^"]+/gallery.html)"', overview)
+    index = (folder / gallery).read_text(encoding="utf-8")
+    assert 'href="eda.html#' not in index
+    anchor, = re.findall(r'href="data_quality.html#([^"]+)"', index)
+    page = (folder / gallery).with_name("data_quality.html")
+    assert f'id="{anchor}"' in page.read_text(encoding="utf-8")
+
+
+def test_publication_rebuilds_only_the_annotated_topic_from_checkpoints(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    rendered = []
+    run, folder = publication_run(tmp_path, monkeypatch, "explore", calls, rendered, [])
+    run.go()
+    published_orders(folder, 3)
+    assert not (folder / "report.html").exists()
+    assert "eda.distributions" in note_headings(notes_text(folder))
+    write_note(folder, "eda.distributions", "Investigate <orders>")
+    rendered.clear()
+    run.go()
+    topic = published_orders(folder, 3)
+    assert "Investigate &lt;orders&gt;" in topic.read_text(encoding="utf-8")
+    assert (topic.parent / "packet/notes.md").read_text(encoding="utf-8") == notes_text(folder)
+    assert calls.steps_called() == ["measure"]
+    assert rendered == ["eda"]
+
+
+@pytest.mark.parametrize(("workflow", "narrow", "fault"), [
+    ("explore", "eda", "anchor"),
+    ("explore", "eda", "overview"),
+    ("explore", "eda", "missing"),
+    ("describe", "training", "empty"),
+    ("describe", "training", "render"),
+    ("explore", "eda", "interrupt"),
+])
+def test_publication_preserves_the_last_complete_packet_until_the_switch(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, workflow: str, narrow: str,
+        fault: str) -> None:
+    faults = []
+    run, folder = publication_run(tmp_path, monkeypatch, workflow, Calls(), [], faults)
+    run.go()
+    old = published_orders(folder, 3)
+    entry = folder / "overview.html"
+    original = entry.read_bytes()
+    previous = {file: file.read_bytes() for file in old.parent.rglob("*") if file.is_file()}
+    preview = old.parent / "packet/table/preview.csv"
+    assert preview in previous
+    assert [item.status for item in prior_exposure(tmp_path, scope())] == ["possible"]
+    edit_run_file(folder, lambda content: content["analysis"].update({workflow: narrow}))
+    replace = os.replace
+
+    def interrupt(source: Path, destination: Path) -> None:
+        if Path(destination) == entry:
+            raise KeyboardInterrupt
+        replace(source, destination)
+
+    with monkeypatch.context() as patch:
+        faults.append(fault)
+        expected = (ValueError, Refused)
+        if fault == "interrupt":
+            patch.setattr(os, "replace", interrupt)
+            expected = KeyboardInterrupt
+        elif fault == "render":
+            expected = RuntimeError
+        with pytest.raises(expected):
+            run.go()
+
+    assert entry.read_bytes() == original
+    assert published_orders(folder, 3) == old
+    for file, data in previous.items():
+        assert file.read_bytes() == data
+    assert "possible" in {item.status for item in prior_exposure(tmp_path, scope())}
+
+    faults.clear()
+    run.go()
+    current = published_orders(folder, 1)
+    assert "Held-out preview" not in current.read_text(encoding="utf-8")
+    assert not list(folder.rglob("preview.csv"))
+    assert not old.exists()
+    assert "possible" in {item.status for item in prior_exposure(tmp_path, scope())}
+
+
+@pytest.mark.parametrize("missing_history", [False, True])
+def test_publication_distinguishes_training_only_from_lost_exposure_history(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing_history: bool) -> None:
+    run, folder = publication_run(tmp_path, monkeypatch, "describe", Calls(), [], [])
+    edit_run_file(folder, lambda content: content["analysis"].update(describe="training"))
+    if missing_history:
+        (folder / "overview.html").write_text("Earlier results", encoding="utf-8")
+        assert [item.status for item in prior_exposure(tmp_path, scope())] == ["unknown"]
+    run.go()
+    published_orders(folder, 1)
+    statuses = [item.status for item in prior_exposure(tmp_path, scope())]
+    assert statuses == (["unknown"] if missing_history else [])
 
 def test_rejecting_optional_explore_work_preserves_checkpoints(tmp_path: Path) -> None:
     content = run_file.starting_run_file("explore")

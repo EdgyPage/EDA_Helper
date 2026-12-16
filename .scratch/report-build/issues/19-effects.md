@@ -1,7 +1,7 @@
 # Publish Effects with assumptions beside scenarios
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 10, 15
 
 ## What to build

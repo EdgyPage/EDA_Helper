@@ -1,7 +1,7 @@
 # Preserve snapshots and explicitly rebuild older runs
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 15
 
 ## What to build

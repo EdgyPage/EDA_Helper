@@ -1,7 +1,7 @@
 # Publish the four Prepare Topics
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 05, 10, 15
 
 ## What to build
