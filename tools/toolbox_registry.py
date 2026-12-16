@@ -66,7 +66,7 @@ FILES: tuple[str, ...] = (
     "leads.py",                                         # 36 Leads
     "run.py",                                           # 37 the runner
     "report_topics.py", "report_evidence.py", "report_pages.py",
-    "report_build.py", "report_gallery.py", "report_library.py",
+    "report_build.py", "report_gallery.py", "report_library.py", "report_overview.py",
     "report.py",                                        # 38 the Report's shell
     "report_exposure.py",
     "steps_prepare.py", "steps_explore.py",             # 40, 41 the Workflows' steps
@@ -162,7 +162,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "segments_detectable", "segments_best_level", "segments_survival")),
     ("L3 pages and graphs", (
         "page", "notes", "charts_distributions", "charts_findings", "report",
-        "report_evidence", "report_pages", "report_build", "report_gallery", "graph_menu",
+        "report_evidence", "report_pages", "report_build", "report_gallery",
+        "report_overview", "graph_menu",
         "comparing", "charts_winner", "charts_models", "charts_quality", "charts_time",
         "charts_place", "charts_experiment")),
     ("L4 steps", (

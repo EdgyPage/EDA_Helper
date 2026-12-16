@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [12 Summarize findings and navigate by Topic](issues/12-overview.md)
+  lists each shared result once with its qualifications and routes from all relevant Targets.
+
 - [11 Assemble the Evidence library and Model cards](issues/11-library.md)
   indexes ledger rows, Model cards, methods, Lineage, inputs and the Run summary on their final pages.
 

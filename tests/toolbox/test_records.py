@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Each record's fields, in order, from v1-13 Q49, v1-14 Q96 and Q98, v1-16 Q102 to Q105, v1-31
 # Q129 and gap G2, as build ticket 01 lists them.
 FIELDS = {
+    "Exposure": ["run", "dataset", "target", "status"],
     "Proposal": ["id", "step", "columns", "change", "evidence", "artifact_ids", "refuse",
                  "warn", "no_longer_made"],
     "Decision": ["proposal_id", "answer", "reason", "date", "new_value", "made_in_bulk",

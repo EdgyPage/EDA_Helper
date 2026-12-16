@@ -10,7 +10,7 @@ import pandas as pd
 from .clean_dataset import eligible_part_rows
 from .lineage import raw_columns_of
 from .paths import next_version_name
-from .records import LineageEntry
+from .records import Exposure, LineageEntry
 from .run import REPORT_FILE, runs_of
 
 _WORKING_BYTES = 8 * 1024 * 1024
@@ -25,16 +25,6 @@ class ExposureScope:
     row_ids: list[str | None] | pd.Series | None
     columns: dict[str, pd.Series]
     lineage: list[LineageEntry] | None
-
-
-@dataclass(frozen=True, kw_only=True)
-class Exposure:
-    """An earlier run and the evidence for overlap with the current held-out rows."""
-
-    run: str
-    dataset: str | None = None
-    target: str | None = None
-    status: str = "unknown"
 
 
 @dataclass(frozen=True, kw_only=True)

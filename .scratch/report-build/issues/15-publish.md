@@ -1,7 +1,7 @@
 # Verify and publish a complete generation
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 09, 11, 12, 13, 14
 
 ## What to build

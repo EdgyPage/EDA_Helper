@@ -24,6 +24,16 @@ import pandas as pd
 
 from .text import number_text
 
+
+@dataclass(frozen=True, kw_only=True)
+class Exposure:
+    """An earlier run and the evidence for overlap with the current held-out rows."""
+
+    run: str
+    dataset: str | None = None
+    target: str | None = None
+    status: str = "unknown"
+
 # A Source line's `made_by` for a graph a person asked for, not one a step drew.
 GRAPH_REQUEST = "Graph request"
 
