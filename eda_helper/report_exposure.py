@@ -57,7 +57,7 @@ def _evidence_of(scope: ExposureScope, working_bytes: int) -> _Evidence:
     identities = _identity_hashes(scope.row_ids, held_out_rows, working_bytes)
     return _Evidence(variables=variables, positions=np.packbits(held_out_rows),
                      identities=identities,
-                     complete=identities.size == np.count_nonzero(held_out_rows))
+                     complete=bool(identities.size == np.count_nonzero(held_out_rows)))
 
 
 def _evidence_path(path: Path, index: int, kind: str) -> Path:
