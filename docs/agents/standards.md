@@ -72,6 +72,8 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Reading and writing the Run file | `run_file.read_run_file`, `run_file.write_run_file` (05) |
 | A Run file's hash | `run_file.hash_of` (05) |
 | A step's fingerprint | `checkpoints.fingerprint_of` (07) |
+| Checking the saved arrays of a Checkpoint against their digest | `checkpoints._arrays_intact` |
+| Decided Proposals that a step no longer makes | `run_file.retained_proposals` |
 | Streaming Raw data in chunks | `read.raw_chunks` (02) |
 | Streaming Raw data through its Cleaning scripts | `cleaning.cleaned_raw_chunks` (33) |
 | A Cleaning script's hash | `lineage.script_hash_of` (06) |

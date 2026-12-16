@@ -111,6 +111,7 @@ from .checkpoints import (
     fingerprint_of,
     piece_lines,
     piece_results,
+    retained_evidence,
     saved_result,
     steps_to_run,
     write_checkpoint,
@@ -156,6 +157,7 @@ from .run_file import (
     eda_only,
     graph_model_parts,
     replace_step_proposals,
+    retained_proposals,
     models_fitted_by,
     read_edit,
     read_run_file,
@@ -530,6 +532,14 @@ def _take_piece_result(run_folder: Path, step: Step, fingerprint: str, inputs: S
         _check_accepted(step, record, content)
     if name == "models" and step.function is not explore_models:
         _write_step_models(run_folder, result, _model_folders_of(inputs.run_file))
+    # Models runs in one piece. Recover only the dedicated feature checks before
+    # its piece Checkpoint replaces the finished one. Shared tables describe this pass.
+    if name == "models" and step.decision:
+        targets = {target_name(item["target"]) for item in content["objective"]["targets"]}
+        kept = [item for item in retained_proposals(content, name, result.proposals)
+                if item.id.startswith("feature:") and item.id.split(":", 2)[1] in targets]
+        if kept:
+            result.artifacts.extend(retained_evidence(run_folder, name, kept, result.artifacts))
     for artifact in result.artifacts:
         write_artifact(artifact, run_folder / PACKET_FOLDER)
     return result, seconds, peak

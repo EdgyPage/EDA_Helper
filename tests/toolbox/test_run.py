@@ -389,6 +389,45 @@ def test_a_proposal_whose_change_differs_marks_its_decision_stale_and_go_stops_a
     assert calls.steps_called() == ["types", "types"]
 
 
+@pytest.mark.parametrize("step_name", ["models", "collinearity_and_pruning"])
+def test_a_retained_feature_proposal_keeps_its_original_table_across_rebuilds(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step_name: str) -> None:
+    check = ArtifactData(id="table:feature-check-revenue-quantile_bins-staff", kind="table",
+                         title="Bins", caption="Original comparison", n=3,
+                         data=pd.DataFrame({"score": [0.3, 0.2]}))
+    key = "feature:revenue:quantile_bins:staff"
+    if step_name != "models":
+        key = "prune:revenue:staff"
+        check = dataclasses.replace(check, id="table:collinearity-revenue")
+    choice = dataclasses.replace(proposal(key, step_name), artifact_ids=[check.id])
+    calls = Calls()
+
+    def propose(inputs: StepInputs) -> StepResult:
+        if inputs.run_file["columns"]["notes"]:
+            return StepResult()
+        return StepResult(proposals=[choice], artifacts=[check])
+
+    put_in_place(monkeypatch, [
+        Step(function=stub_step(step_name, calls, propose), title="Check Predictors",
+             reads=("objective", "columns"), decision=True),
+    ])
+    run, folder = started_run(tmp_path)
+    run.go()
+    original = folder / "packet/table" / (check.id.removeprefix("table:") + ".csv")
+    expected = original.read_bytes()
+    run.decide(choice.id, "accept")
+    edit_run_file(folder, lambda content: content["columns"].update(notes="repeat"))
+    for _ in range(2):
+        run.go()
+        assert read_content(folder)["proposals"][0]["no_longer_made"]
+        table = report_checks.publication_folder(folder) / "packet/table"
+        if step_name == "models":
+            assert (table / original.name).read_bytes() == expected
+        else:
+            assert not (table / original.name).exists()
+    assert calls.steps_called() == [step_name, step_name]
+
+
 # --- decide and accept_all --------------------------------------------------------------------
 
 

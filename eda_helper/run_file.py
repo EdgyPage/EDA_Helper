@@ -790,14 +790,20 @@ def replace_step_proposals(run_file: dict[str, object], step: str,
                 _json_round_trip(proposal.change)
                 != _json_round_trip(before[proposal.id]["change"])):
             decisions[proposal.id]["stale"] = True
-    made_ids = {proposal.id for proposal in made}
-    kept = [Proposal(**{**entry, "no_longer_made": True})
-            for entry in run_file["proposals"]
-            if _kept_though_not_made(entry, step, made_ids, decisions)]
+    kept = retained_proposals(run_file, step, made)
     others = [entry for entry in run_file["proposals"] if entry["step"] != step]
     standing = [*made, *kept]
     run_file["proposals"] = others + [dataclasses.asdict(proposal) for proposal in standing]
     return standing
+
+
+def retained_proposals(run_file: dict[str, object], step: str,
+                       made: list[Proposal]) -> list[Proposal]:
+    """Decided Proposals that keep their original evidence when the step runs again."""
+    made_ids = {proposal.id for proposal in made}
+    return [Proposal(**{**entry, "no_longer_made": True})
+            for entry in run_file["proposals"]
+            if _kept_though_not_made(entry, step, made_ids, run_file["decisions"])]
 
 
 def _kept_though_not_made(entry: dict[str, object], step: str, made_ids: set[str],

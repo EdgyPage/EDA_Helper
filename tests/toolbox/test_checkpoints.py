@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from pathlib import Path
+from statistics import median
 
 import numpy as np
 import pandas as pd
@@ -682,6 +683,46 @@ def a_finished_run_of_rows(rows: int, run_folder: Path) -> dict[str, str]:
     checkpoints.write_piece_checkpoint(run_folder, "models", fingerprints["models"],
                                        ("revenue",), a_result_of_rows(rows), line=a_line())
     return fingerprints
+
+
+@pytest.mark.scaling
+@pytest.mark.parametrize("dimension", ["proposals", "artifacts", "rows"])
+def test_retained_evidence_growth(tmp_path: Path, dimension: str) -> None:
+    def job_at(size: int):
+        folder = tmp_path / str(size)
+        count = size if dimension == "proposals" else 1
+        tables = size if dimension == "artifacts" else 1
+        rows = size if dimension == "rows" else 1
+        check = ArtifactData(id="table:feature-check-cost", kind="table", title="Check",
+                             caption="Score", n=1, data=pd.DataFrame({"score": [0.2]}))
+        choices = [Proposal(id=f"feature:cost:{i}", step="models", columns=["price"],
+                            change={}, evidence="Score", artifact_ids=[check.id])
+                   for i in range(count)]
+        other = ArtifactData(id="table:unused", kind="table", title="Other", caption="Other",
+                             n=rows, data=pd.DataFrame({"value": np.arange(rows)}))
+        artifacts = [dataclasses.replace(other, id=f"table:unused-{i}") for i in range(tables)]
+        result = StepResult(proposals=choices, artifacts=[check, *artifacts])
+        checkpoints.write_checkpoint(folder, "models", "first", result)
+        kept = [dataclasses.replace(item, no_longer_made=True) for item in choices]
+
+        def recover() -> None:
+            found, = checkpoints.retained_evidence(folder, "models", kept, [])
+            assert found.id == check.id
+
+        return recover
+
+    sizes = (262_144, 524_288) if dimension == "rows" else (512, 1024)
+    jobs = [(size, size, job_at(size)) for size in sizes]
+    cost = scaling.report_cost(jobs, rows=1, repeats=5)
+    small, large = cost.samples
+    print(dimension, sizes, cost.observed_range, median(cost.ratios),
+          small.peak_bytes, large.peak_bytes)
+    assert median(cost.ratios) <= scaling.allowed_growth()
+    if dimension == "rows":
+        # Doubling the unused array adds 2 MiB on disk. It must stay out of memory.
+        assert large.peak_bytes - small.peak_bytes < 256 * 1024
+    else:
+        assert large.peak_bytes <= scaling.allowed_growth() * small.peak_bytes
 
 
 @pytest.mark.scaling

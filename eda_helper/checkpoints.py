@@ -207,6 +207,37 @@ def saved_result(run_folder: Path, step: str, fingerprint: str) -> StepResult | 
         return _result_from(step_file["result"], saved)
 
 
+def retained_evidence(run_folder: Path, step: str, kept: list[Proposal],
+                      current: list[ArtifactData]) -> list[ArtifactData]:
+    """Recover missing feature checks from the decided Proposals' own earlier Checkpoint.
+
+    Only open arrays for the cited Artifacts. No earlier fit or other step result
+    becomes current because its evidence is still needed.
+    """
+    missing = set()
+    for proposal in kept:
+        missing.update(proposal.artifact_ids)
+    missing.difference_update(artifact.id for artifact in current)
+    if not missing:
+        return []
+    previous = _read_step_file(run_folder, step)
+    if previous is None or not previous["finished"]:
+        return []
+    if not _arrays_intact(run_folder / CHECKPOINTS_FOLDER, step, previous):
+        return []
+    saved = previous["result"]
+    by_id = {proposal.id: proposal for proposal in kept}
+    cited = set()
+    for entry in saved["proposals"]:
+        kept_proposal = by_id.get(entry["id"])
+        if kept_proposal is not None and dataclasses.asdict(kept_proposal) == {
+                **entry, "no_longer_made": True}:
+            cited.update(kept_proposal.artifact_ids)
+    with _open_saved_arrays(run_folder, step) as arrays:
+        return [_artifact_from(fields, arrays) for fields in saved["artifacts"]
+                if fields["id"] in missing and fields["id"] in cited]
+
+
 def piece_results(run_folder: Path, step: str,
                   fingerprint: str) -> dict[tuple[str, ...], StepResult]:
     """The result of each piece a step saved under `fingerprint` before it stopped, by piece,
@@ -358,9 +389,12 @@ def _is_current(folder: Path, name: str, step_file: dict[str, object],
     """Whether `step_file`, one step's Checkpoint JSON, was saved under `fingerprint` with the
     arrays its .npz holds now. Not one written before its arrays moved to a .npz, which has no
     "arrays"."""
-    npz = folder / f"{name}.npz"
-    return (step_file["fingerprint"] == fingerprint and "arrays" in step_file
-            and step_file["arrays"] == _sha256_of_file(npz))
+    return step_file["fingerprint"] == fingerprint and _arrays_intact(folder, name, step_file)
+
+
+def _arrays_intact(folder: Path, name: str, step_file: dict[str, object]) -> bool:
+    digest = step_file.get("arrays")
+    return digest is not None and digest == _sha256_of_file(folder / f"{name}.npz")
 
 
 def _sha256_of_file(path: Path) -> str | None:
