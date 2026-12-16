@@ -1,0 +1,41 @@
+# Dead code and small tidying
+
+Type: task
+Status: open
+Blocked by: 05, 07
+
+## What to build
+
+- Remove `run_file.analytical_inputs` (`run_file.py:645`), used only by tests.
+- `runtime_growth.py:17`'s re-export of `compare_components`: tests import it from
+  `run_summary`. `compare_components`' `proposed_workload` is always `workload` in production:
+  drop it and the branch.
+- `run_summary`'s `Interval = tuple[float, float]` alias (standards' "Type hints" bans aliases).
+- `run_summary.py:366`'s always-true `workflow in ("describe","explore")` clause.
+- `steps_describe`'s `top_terms_of` call passes an empty Confirmation and drops the column it
+  computed: remove the Confirmation arm. `add_unusual_row_findings` gets a real mask, not
+  `np.ones`.
+- `dataset_sizes_of(..., dimensions_only)`: split out `dataset_dimensions_of`.
+- `run_plan.py:1070` hides a sentence in `table.attrs["comparison"]`, read at `:866`: return it.
+- `run_file.RUN_PLAN_ID` imported as `PROPOSAL_ID` in `run_plan.py:125`: one name.
+- `report_library.library_fragments`' literal keys (`"tests-"`, `"lineage"`, `"methods"`) shared
+  with `library_pages` as named constants.
+- `report_topics.topic_registry`, called once at import for its checks: a test, or inline.
+- Tests: `tests/repo/test_review_output.py:17,66` import `tools.review_output` at the top;
+  `test_public_names.py:106,111` named after what they hold, not a count. Check the two renamed
+  principles, `test_a_step_with_no_earlier_rate_prevents_a_total` and
+  `..._in_its_target_s_features`, still hold what their old names held; say so in the Answer.
+
+## Files
+
+- `eda_helper/run_file.py`, `runtime_growth.py`, `run_summary.py`, `steps_describe.py`,
+  `steps_explore.py`, `run_plan.py`, `report_library.py`, `report_topics.py`
+- their tests; `tests/repo/test_review_output.py`, `tests/toolbox/test_public_names.py`
+
+## Done when
+
+- Each item done or answered in the Answer; `standard` passes.
+
+## Answer
+
+## Comments
