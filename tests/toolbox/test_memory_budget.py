@@ -76,6 +76,7 @@ import pytest
 
 import eda_helper as eh
 import end_to_end
+import report_checks
 from explore_walks import (decide_the_dates, edit_run_file, estimate_staffing, fewer_resamples,
                            go_to_the_end, name_described_orders, name_the_orders,
                            name_the_staffing, new_run, search_the_orders, staffing_graph)
@@ -199,7 +200,7 @@ class FreshRun:
 
     @property
     def text(self) -> str:
-        return (self.folder / "report.html").read_text(encoding="utf-8")
+        return report_checks.published_text(self.folder)
 
     @property
     def step_times(self) -> list[dict[str, object]]:

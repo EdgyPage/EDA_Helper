@@ -15,7 +15,7 @@ name and is never changed once written: a change writes the next version.
       clean-<dataset>-<n>/         a Clean dataset
       causal-graph-<n>.json        a Causal graph
       <kind>-<name>-<n>/           a Derived set, beside its Clean dataset
-      run-<workflow>-<name>-<n>/   a run: run.json, report.html, packet/, and its own
+      run-<workflow>-<name>-<n>/   a run: run.json, overview.html, packet/, and its own
                                    Dashboard, dashboard-run-<workflow>-<name>-<n>.html
       dashboard.html               the Dashboard, copied from the Toolbox
       overview.html                every run, its Objective, and which run fed which

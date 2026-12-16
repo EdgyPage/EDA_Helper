@@ -31,7 +31,6 @@ import eda_helper as eh
 import local_paths
 import report_checks
 from eda_helper import forecasting, intervals, notebooks, run_file, wording
-from eda_helper.paths import OVERVIEW
 from eda_helper.refusals import Refused
 from eda_helper.study import Study
 from eda_helper.workflows import WORKFLOWS
@@ -507,23 +506,26 @@ def walked(tmp_path_factory: pytest.TempPathFactory) -> Walked:
 
 
 def check_report(folder: Path, printed: list[str]) -> None:
-    """The file named at completion opens with findings or a single-page Summary."""
+    """The overview named at completion presents findings before links to Topics."""
     entry = report_checks.report_path(folder)
     assert any(notebooks.RUN_IS_DONE in output and entry.name in output for output in printed)
     written = entry.read_text(encoding="utf-8")
-    if entry.name == OVERVIEW:
-        assert '<section id="findings">' in written
-        assert '<section id="topics">' in written
+    opening, topics = written.split('<section id="topics">')
+    if folder.name == run_name_of("prepare"):
+        assert "exported the Clean dataset" in opening
+    elif folder.name == run_name_of("experiment"):
+        assert "result for " in opening
     else:
-        assert '<section id="summary">' in written
-        if folder.name == run_name_of("explore"):
-            assert "explore's Report" in html.unescape(written)
+        assert '<section id="findings">' in opening
+    assert '<a href="' in topics.split("</section>")[0]
 
 
 def test_prepare_s_notebook_applies_the_edit_and_runs_to_its_report(walked: Walked) -> None:
     assert "Applied." in walked.printed[0]
     check_report(walked.prepare_folder, walked.printed)
-    assert "report.html" not in all_text(notebook_of("prepare"))
+    text = all_text(notebook_of("prepare"))
+    assert "open the `overview.html`" in text
+    assert "report.html" not in text.replace("historical `report.html`", "")
     (clean_folder,) = walked.study_folder.glob("clean-*")
     assert (walked.prepare_folder / f"{clean_folder.name}.csv").is_file()
 
@@ -558,10 +560,7 @@ def test_the_self_check_holds_on_a_run_that_leaves_a_proposal_open(walked: Walke
     content = run_file.read_run_file(walked.explore_folder / "run.json")
     left_open = [proposal["id"] for proposal in content["proposals"]
                  if proposal["id"] not in content["decisions"]]
-    entry = report_checks.report_path(walked.explore_folder)
     written = html.unescape(report_checks.published_text(walked.explore_folder))
-    if entry.name != OVERVIEW:
-        written = written.split('<section id="summary">')[1].split("</section>")[0]
     for proposal_id in left_open:
         assert proposal_id in written, proposal_id
     for workflow in WORKFLOWS:

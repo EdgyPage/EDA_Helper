@@ -3,6 +3,69 @@
 # Ticket 49 wrote T0101, ticket 50 through T0107, Report history from T0108.
 
 [[task]]
+id = "T0112"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+In a fresh notebook open run queues in Study studies/intake. I already set the
+Topics to share in the Run file. Export them from the published Report to a
+new folder called reviewers and print where to start reading.
+"""
+expect_calls = ["open_study", "open_run", "export_topics"]
+expect_strings = ["studies/intake", "queues", "reviewers"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("studies/intake")
+run = study.open_run("queues")
+print(run.export_topics("reviewers"))
+```
+"""
+
+[[task]]
+id = "T0113"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+From a new notebook open run orders in Study shop. Share the published Topics
+selected in my Run file in a new folder called team. Print the overview path.
+"""
+expect_calls = ["open_study", "open_run", "export_topics"]
+expect_strings = ["shop", "orders", "team"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("shop")
+run = study.open_run("orders")
+print(run.export_topics("team"))
+```
+"""
+
+[[task]]
+id = "T0114"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+I selected Topics in the Dashboard and moved run.edit.json into
+shop/run-explore-orders-1. From my own notebook beside shop, apply that
+selection and export the published Topics to team. Print the overview path.
+"""
+expect_calls = ["open_study", "open_run", "apply_edit", "export_topics"]
+expect_strings = ["shop", "shop/run-explore-orders-1/run.edit.json", "team"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("shop")
+run = study.open_run("orders")
+run.apply_edit("shop/run-explore-orders-1/run.edit.json")
+print(run.export_topics("team"))
+```
+"""
+
+[[task]]
 id = "T0108"
 split = "held_out"
 kind = "notebook_code"

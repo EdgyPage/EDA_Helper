@@ -190,8 +190,10 @@ def comparable_text_of(done: Ran) -> str:
     """The Report's text with what differs from run to run taken out: the run's own name and
     folder, its Run summary, whose times differ every run, and the Run plan's time estimate
     and the Search plan's allowance, which differ with the runs the Study held before it.
-    Prior exposure also changes with each publication and is checked separately."""
-    text = done.text.replace(done.folder.name, "<run>")
+    Prior exposure and HTML size change with publication and are checked separately."""
+    folder = report_checks.publication_folder(done.folder)
+    text = report_checks.checked_html_total(done.text, folder)
+    text = text.replace(done.folder.name, "<run>")
     if done.workflow in WORKFLOWS_WITH_EXPOSURE:
         text = text.replace('<li><a href="#exposure">Prior exposure</a></li>', "")
         text = re.sub(r'<section id="exposure">.*?</section>\n', "", text, flags=re.DOTALL)

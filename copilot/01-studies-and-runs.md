@@ -12,8 +12,9 @@ Write notebook cells. Load this file alone in a new chat.
 - **Raw data**: the data as it left the database, in the Study's `raw/` folder.
 - **Workflow**: ordered steps toward one goal (R3). Each **run** has its own folder.
 - **Run file**: `run.json` in a run's folder, which says what the run reads and does.
-- **Workflow notebook**: the Jupyter notebook in a run's folder that the run is run from.
+- **Workflow notebook**: the Jupyter notebook that the run is run from.
 - **Report**: a run's findings and evidence.
+- **Topic**: the part of a Report answering one question with evidence.
 - **Dashboard**: a page, opened in a browser, that edits a Run file.
 - **Proposal**: a change the Toolbox offers, with its evidence; a **Decision** answers it.
 - **Clean dataset**: the typed data a prepare run writes.
@@ -21,15 +22,18 @@ Write notebook cells. Load this file alone in a new chat.
 ## Public names and their arguments
 
 - `eh.new_study(folder)`: makes a Study in a new or empty folder.
-- `eh.open_study(folder)`: opens a Study made before.
-- `eh.example_study(folder)`: makes a Study of made-up data to practise on.
-- `study.new_run(workflow, name)`: starts a new run, with its Run file and Workflow notebook.
-- `study.open_run(name)`: opens a run started before, and prints how far it got.
-- `run.apply_edit(path)`: applies an edit the Dashboard saved, `run.edit.json`.
-- `run.go()`: runs the Workflow until a Proposal needs a Decision or the run is done.
-- `run.snapshot_report(name)` keeps the published Report, notes and evidence under a new name.
-- `run.rebuild_report()` needs compatible saved results. It writes a separate Report
-  with current notes and preserves the original.
+- `eh.open_study(folder)`: opens an existing Study.
+- `eh.example_study(folder)`: makes a practice Study with made-up data.
+- `study.new_run(workflow, name)`: creates a run, Run file and Workflow notebook.
+- `study.open_run(name)`: reopens a run and prints its progress.
+- `run.apply_edit(path)`: applies the Dashboard edit `run.edit.json`.
+- `run.go()`: runs until a Decision is needed or the run ends.
+- `run.snapshot_report(name)`: saves the published Report, notes and evidence.
+- `run.export_topics(destination)`: copies published Topics. Check the Run file's
+  `report.export_topics` list of keys (e.g. `["eda"]`). Use `null` only for all.
+  Review notes and evidence before sharing the whole folder.
+- `run.rebuild_report()`: writes a separate Report from compatible saved results and
+  current notes. Keeps the original.
 - `run.decide(proposal_id, answer, *, reason="")`: gives one Decision.
 - `run.accept_all()`: accepts each open Proposal that carries no warning.
 - `run.model(target, model, predictors="full")`: loads a model the run fitted (file
@@ -62,21 +66,21 @@ Write notebook cells. Load this file alone in a new chat.
 | P9 | "on another computer" | the take-away Dashboard | R11 |
 | P10 | "keep this Report" | snapshot a run's overview.html | W3 |
 | P11 | "rebuild this Report" | rebuild only on request, including older report.html | W3 |
+| P12 | "share Topics" | export selected Topics | W3 |
 
 ## Rules
 
-- **R1** The person's own notebook sits in the folder that holds `eda_helper/`, with each
-  Study beside it. Its first cell starts `import eda_helper as eh`, before numpy or pandas.
-  If Python says there is no module named `eda_helper`, move the notebook into that folder.
-- **R2** Write each folder as a path from the notebook's folder, with forward slashes:
-  `"q3-review"`, or `"studies/q3-review"` for a Study in a subfolder (R6).
+- **R1** Keep the person's notebook beside `eda_helper/` and the Studies. Start with
+  `import eda_helper as eh` before numpy or pandas. If Python cannot find `eda_helper`,
+  move the notebook there.
+- **R2** Use forward slashes from the notebook's folder, as in `"q3-review"` or
+  `"studies/q3-review"` (R6).
 - **R3** `workflow` is exactly `"prepare"`, `"explore"`, `"effects"`, `"periods"`,
   `"describe"`, `"experiment"` or `"forecast"`. `name` is the person's own: lowercase
   letters, digits and hyphens, ending in a letter, or in digits after letters (`"first-look"`, `"2025-review"`; `"review-2025"` is refused).
-- **R4** `study.new_run` always starts a new run: a second `new_run("explore", "first-look")`
-  makes `run-explore-first-look-2/`. To come back, `study.open_run("first-look")` opens the
-  latest of that name. If runs of two Workflows share the name, or for an earlier run, give
-  the folder's name: `study.open_run("run-explore-first-look-1")`.
+- **R4** Repeating `study.new_run("explore", "first-look")` makes `run-explore-first-look-2/`.
+  `study.open_run("first-look")` opens the latest. For an earlier run or a name shared
+  across Workflows, use `study.open_run("run-explore-first-look-1")`.
 - **R5** The order: a prepare run first, which reads the Raw data and writes a Clean dataset.
   An explore, effects or periods run then reads one, named in its Run file. Writing a Run
   file: `02-writing-a-run-file.md`; its models and search: `08-choosing-models.md`.
@@ -86,15 +90,13 @@ Write notebook cells. Load this file alone in a new chat.
 - **R7** `run.go()` stops at `the run waits here for your Decision` (answering Proposals:
   file `04-answering-proposals.md`), `The run is done`, `The Run plan was rejected`, or a
   `Refused` message (file `07-fixing-a-refusal.md`).
-- **R8** `run.apply_edit(path)`: the browser saves `run.edit.json` in its downloads folder,
-  and the person moves it into the run's folder. `path` is from the notebook's folder: in the
-  Workflow notebook `"run.edit.json"`; in their own notebook, through the run's folder.
-- **R9** A Clean dataset written out as a CSV file, `eh.to_csv`: file
-  `21-a-clean-dataset-as-a-csv-file.md`, loaded beside this one.
+- **R8** Move the downloaded `run.edit.json` into the run's folder. For `run.apply_edit(path)`,
+  use `"run.edit.json"` in the Workflow notebook. Include the path to the run's folder
+  in the person's notebook.
+- **R9** For `eh.to_csv`, also load `21-a-clean-dataset-as-a-csv-file.md`.
 - **R10** Ask for the names of folders, runs and Raw data files; never for rows of data.
-- **R11** The take-away Dashboard is the run's own Dashboard, with its Run file and no data.
-  To edit the run on a computer whose browser runs scripts, the person copies it there, saves
-  `run.edit.json` from it, brings that back and applies it (W3).
+- **R11** Copy the take-away Dashboard (Run file, no data) to a computer whose browser
+  runs scripts. Edit there, save `run.edit.json`, bring it back and apply it (W3).
 
 ## Always
 
@@ -138,12 +140,12 @@ run.apply_edit("q3-review/run-explore-by-depot-1/run.edit.json")
 run.go()
 ```
 
-With no edit to apply, leave out the `run.apply_edit` line.
-
-P10/P11 replace both lines after `open_run`. Open the printed path in a browser.
+Keep `run.apply_edit` only for pending edits, including a P12 selection.
+For P10/P11/P12 replace `run.go()` as below. Open the printed path in a browser.
 
 - P10 uses `print(run.snapshot_report("baseline"))` with the person's new name.
 - P11 uses `print(run.rebuild_report())`.
+- P12 uses `print(run.export_topics("team"))` with a new folder.
 
 ### W4: the example Study
 

@@ -74,7 +74,7 @@ from test_suite_models import many_predictor_rows, million_row_columns
 from explore_walks import (ACCEPTED, decide_warned, edit_run_file, Explored, explored_example,
                            fewer_resamples, go_to_the_end, GREATER, HYPOTHESES, HYPOTHESIS,
                            NARROWED, narrowed_run_file, new_explore_run, opened_run, OTHER_WAY,
-                           packet_files, prepared_study, printed_by, read_content, STUB_REPORT,
+                           packet_files, prepared_study, printed_by, read_content,
                            stub_report_in_place, TARGETS, TWO_SIDED_ONLY)
 
 
@@ -181,7 +181,8 @@ def test_go_stops_at_the_run_plan_then_at_pruning_then_at_the_models_then_runs_t
     assert "Step 8 of 9" not in explored.printed[2]
     assert "The run is done" in explored.printed[3]
     entry = report_checks.report_path(explored.run_folder)
-    assert entry.read_text(encoding="utf-8") == STUB_REPORT
+    assert entry.name == "overview.html"
+    assert report_checks.STUB_REPORT in entry.read_text(encoding="utf-8")
 
 
 def test_nothing_of_the_suite_runs_before_the_run_plan_s_decision(tmp_path: Path) -> None:

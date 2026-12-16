@@ -1,7 +1,7 @@
 # Align analyst instructions with the new Report
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 28
 
 ## What to build

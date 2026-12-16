@@ -50,10 +50,9 @@ writes what it returns; no step writes anything itself.
   earlier run, the Report is given a loader of the paired difference too, under
   `PAIRED_SECTION` (`predictions.paired_targets_of`): the two runs' saved models predicting
   the same Validation rows.
-  When a Workflow returns a Report plan, open `overview.html` in the run's folder
+  Open `overview.html` in the run's folder
   to browse its Topics. The overview and its links keep opening the preceding Report
-  until the new pages and their own Data packet pass verification. A Workflow
-  returning a single page writes `report.html`.
+  until the new pages and their own Data packet pass verification.
   Every time, it writes the run's Lineage, `lineage.json` in the run's folder, the
   Study's overview, which lists what each run wrote and read, and the run's take-away
   Dashboard.
@@ -95,7 +94,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import page, report_history, report_publish, run_plan
+from . import page, report_history, report_publish, report_share, run_plan
 from .report_exposure import REPORT_FILE
 from .report import (
     MODEL_CURVE_SECTION,
@@ -104,10 +103,8 @@ from .report import (
     PAIRED_SECTION,
     RUN_FOLDER_SECTION,
     RUN_RECORD,
-    ReportPlan,
-    section_ids_of,
 )
-from .notes import NOTES_FILE, add_note_headings, read_notes
+from .notes import NOTES_FILE, read_notes
 from .artifacts import artifact_of, packet_files_of, write_artifact
 from .cache import is_column_folder, read_column_index, write_column_cache
 from .checkpoints import (
@@ -245,6 +242,19 @@ class Run:
                        "under Inputs, in Causal graphs (inputs.causal_graphs in run.json).")
         write_take_away(self._folder)
         print(applied)
+
+    def export_topics(self, destination: str | Path) -> Path:
+        """Copy published Topics, notes and supporting evidence to a new folder.
+
+        Apply any pending Dashboard selection with run.apply_edit first. Check
+        report.export_topics in run.json for a list of Topic keys such as ["eda"].
+        Use null only to share every published Topic. This reads the original
+        publication even after a rebuild. No step runs. Open the returned overview and
+        review the notes and evidence before sharing the whole folder.
+        """
+        content = read_run_file(self._folder / RUN_FILE)
+        return report_share.export_topics(self._folder, Path(destination),
+                                          content["report"]["export_topics"])
 
     def snapshot_report(self, name: str) -> Path:
         """Save the latest published Report, including its notes and evidence.
@@ -407,8 +417,8 @@ def _go(run_folder: Path) -> None:
     run_path = run_folder / RUN_FILE
     content = read_run_file(run_path)
     workflow = workflow_of(content)
-    report_path = run_folder / (OVERVIEW if workflow.publishes_overview else REPORT_FILE)
-    if workflow.publishes_overview and (run_folder / REPORT_FILE).is_file():
+    report_path = run_folder / OVERVIEW
+    if (run_folder / REPORT_FILE).is_file():
         refuse("This run has a historical report.html. Use run.rebuild_report() for a "
                "separate Report or start a new run to repeat the analysis.")
     retired = _retire_model_proposals(content)
@@ -1127,21 +1137,9 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     inputs = StepInputs(columns=dict(columns), run_file=sections,
                         earlier={**results, RUN_RECORD: run_record},
                         study_folder=run_folder.parent)
-    written = workflow.report(inputs)
-    if isinstance(written, ReportPlan):
-        report_path = report_publish.publish(run_folder, inputs, written, workflow.topics,
-                                             content, rebuilt=rebuilt, output=output)
-    elif output is not None:
-        refuse("This Workflow cannot yet rebuild a Report with an overview. "
-               "Open the original report.html in the run folder.")
-    else:
-        for chart in written.charts:
-            write_artifact(chart.artifact, run_folder / PACKET_FOLDER, graph_css=chart.css)
-        report_path = run_folder / REPORT_FILE
-        report_path.write_text(written.text, encoding="utf-8", newline="\n")
-        add_note_headings(notes_path, section_ids_of(written.text))
-        if notes_path.is_file():
-            shutil.copyfile(notes_path, run_folder / PACKET_FOLDER / NOTES_FILE)
+    plan = workflow.report(inputs)
+    report_path = report_publish.publish(run_folder, inputs, plan, workflow.topics,
+                                         content, rebuilt=rebuilt, output=output)
     if rebuilt:
         print("Report rebuilt; no step ran.")
     print(f"The run is done. Its Report is {report_path}: open it in a browser.")

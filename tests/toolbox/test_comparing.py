@@ -4,7 +4,7 @@ and the "Compared with <run>" section the Report's shell adds when a Run file's
 
 The fast tests run a made-up explore Workflow through the real runner, as `test_run.py` does:
 its steps return each Target's model scores, set by the test, and its Report is the shell's
-`report_page` with no section of its own, so the section is the shell's. The Run files name a
+`ReportPlan` with no section of its own, so the section is the shell's. The Run files name a
 Clean dataset the Study doesn't hold, so the section is read from the two runs' folders alone:
 their Run files and Data packets. The slow test runs the example Study twice, the second run
 at another confidence level, and writes the newer Report again with the Clean dataset removed.
@@ -101,12 +101,10 @@ def models_step(scores: dict[str, tuple[float, float, float]]
     return models
 
 
-def shell_report(inputs: StepInputs) -> report.ReportPage:
+def shell_report(inputs: StepInputs) -> report.ReportPlan:
     """The made-up Workflow's Report: the shell's page, with no section of its own."""
     links = report.links_of(inputs, [])
-    return report.report_page(title="explore: revenue", inputs=inputs, links=links,
-                              sections=[], lineage=[], method_entries={}, rows_dropped=[],
-                              data_names=[], css=[])
+    return report.ReportPlan(context="", links=links, lineage=[])
 
 
 def put_in_place(patch: pytest.MonkeyPatch,

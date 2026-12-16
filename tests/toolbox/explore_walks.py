@@ -76,7 +76,6 @@ from test_run_plan import prepare_run_file
 RESAMPLES = 20
 
 
-STUB_REPORT = "<!DOCTYPE html><title>explore's stub Report</title>"
 
 
 TARGETS = {
@@ -144,21 +143,19 @@ def stub_report_in_place(results: list[dict[str, StepResult]], *,
     """The prepare and explore Workflows with a stub Report, which keeps the results it is
     given in `results`. When requested, it registers just the winner graphs in the packet."""
 
-    def stub_report(inputs: StepInputs) -> report.ReportPage:
+    def stub_report(inputs: StepInputs) -> report.ReportPlan:
         results.append(inputs.earlier)
-        charts = []
+        links = None
         if winner_charts and "confirmation" in inputs.earlier:
             links = report.links_of(inputs, [])
             for profile in report_explore._profiles_of(inputs):
                 report_explore_models._add_winner_graphs(profile, links)
-            charts = list(links.drawn.values())
-        return report.ReportPage(text=STUB_REPORT, charts=charts)
+        return report_checks.stub_report(inputs, links=links)
 
     with pytest.MonkeyPatch.context() as patch:
         for name, workflow in (("prepare", workflows.PREPARE), ("explore", workflows.EXPLORE)):
             patch.setitem(workflows.WORKFLOWS, name,
-                          dataclasses.replace(workflow, report=stub_report,
-                                              publishes_overview=False))
+                          dataclasses.replace(workflow, report=stub_report, topics=()))
         yield
 
 
@@ -1104,7 +1101,7 @@ def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
     """explore's Workflow with its real Report, each StepInputs it is given kept in `kept`,
     for as long as the block runs."""
 
-    def kept_and_written(inputs: StepInputs) -> report.ReportPage:
+    def kept_and_written(inputs: StepInputs) -> report.ReportPlan:
         kept.append(inputs)
         return report_explore.explore_report(inputs)
 
@@ -1121,17 +1118,9 @@ def written_example(factory: pytest.TempPathFactory, into: Path, *,
     return report_written(walked_example(factory, into, small=small))
 
 
-def remove_stub_report(run_folder: Path) -> None:
-    """Remove only the copied walk's placeholder before a real Report is published."""
-    stub = run_folder / runner.REPORT_FILE
-    if stub.is_file() and stub.read_bytes() == STUB_REPORT.encode("utf-8"):
-        stub.unlink()
-
-
 def report_written(run_folder: Path) -> Written:
     """The explore run in `run_folder`, done before, and the Report the runner writes again
     from its Checkpoints."""
-    remove_stub_report(run_folder)
     kept: list[StepInputs] = []
     with inputs_kept(kept):
         report_rebuilt(run_folder)
@@ -1156,7 +1145,6 @@ def small_walk_rerun(factory: pytest.TempPathFactory, name: str,
 
     def walk(tree: Path) -> None:
         run_folder = walked_example(factory, tree, small=True)
-        remove_stub_report(run_folder)
         edit_run_file(run_folder, change)
         run = opened_run(run_folder.parent, run_folder.name)
         # The rerun reaches the Confirmation part again, which warns that it was opened twice.

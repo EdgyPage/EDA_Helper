@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [28 Switch the runner and retire the single-page path](issues/28-cutover.md)
+  switches all seven Workflows to the overview and adds selective sharing to Run.
+
 - [23 Export selected Topics with verifiable evidence](issues/23-sharing.md)
   verifies shared evidence and carries Workflow limitations into selected copies.
 

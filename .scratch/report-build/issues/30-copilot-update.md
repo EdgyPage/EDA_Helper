@@ -1,7 +1,7 @@
 # Update Copilot routing, instructions and scoring cases
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 28
 
 ## What to build

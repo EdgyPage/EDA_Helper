@@ -11,7 +11,7 @@ import report_checks
 from scaling import allowed_growth, report_cost
 from test_report import METHOD_ENTRIES, _ledger, calibration_table, graph_request
 from test_report_gallery import DRAWN_FOR
-from test_run import Calls, publication_run, write_note
+from test_run import Calls, edit_run_file, publication_run, write_note
 
 from eda_helper import report, run_summary, workflows
 from eda_helper.graph_menu import graph_chart, request_of
@@ -19,6 +19,7 @@ from eda_helper.records import StepInputs
 from eda_helper.refusals import Refused
 from eda_helper.report_overview import Finding
 from eda_helper.report_publish import published_generation
+from eda_helper.text import number_text
 
 
 @pytest.fixture
@@ -27,17 +28,21 @@ def orders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Calls
 
 
 def _publish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *,
-             graph: bool = False, mixed: bool = False, names: int = 0) -> tuple[Path, Calls]:
+             graph: bool = False, mixed: bool = False, names: int = 0,
+             detail: str = "") -> tuple[Path, Calls]:
     calls = Calls()
     study = tmp_path / "study"
     study.mkdir()
     run, folder = publication_run(study, monkeypatch, "explore", calls, [], [])
     workflow = workflows.WORKFLOWS["explore"]
+    if detail:
+        edit_run_file(folder, lambda content: content["report"].update(
+            preferred_page_mib=1, warning_page_mib=1))
 
     def plan(inputs: StepInputs) -> report.ReportPlan:
         original = workflow.report(inputs)
         finding, = original.findings
-        rows = [replace(_ledger()[1], columns=["wait"]), _ledger()[2]]
+        rows = [replace(_ledger()[1], columns=["wait"], note=detail), _ledger()[2]]
         inputs.earlier["measure"] = replace(inputs.earlier["measure"], ledger_entries=rows)
         links = report.links_of(inputs, [])
         counts = links.artifacts["table:counts"]
@@ -54,10 +59,11 @@ def _publish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *,
             Finding(topic="data_quality", text="Private source finding",
                     evidence="table:model"),
         )
-        return replace(original, links=links, graphs=((request, chart),) if graph else (),
+        return replace(original, links=links, opening=original.opening + detail,
+                       graphs=((request, chart),) if graph else (),
                        extra_topics={request.artifact_id: ("eda",)},
                        data_names=["width", *(f"column-{i}" for i in range(names))],
-                       qualifications=("Validation < 20 orders.",),
+                       qualifications=("Validation < 20 orders." + detail,),
                        artifact_topics={source: ("eda", "data_quality")} if mixed else {},
                        method_entries=METHOD_ENTRIES, findings=findings)
 
@@ -67,6 +73,29 @@ def _publish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *,
     write_note(folder, "data_quality.source_checks", "Private source note")
     run.go()
     return folder, calls
+
+
+@pytest.mark.parametrize("large", [False, True])
+def test_page_warnings_and_combined_size_follow_the_copy(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, large: bool) -> None:
+    from eda_helper.report_share import export_topics
+
+    folder, _ = _publish(tmp_path, monkeypatch, detail="Orders " * 160_000 if large else "")
+    shared = export_topics(folder, tmp_path / "share", ["eda"])
+    for entry in (folder / "overview.html", shared):
+        generation, = entry.parent.glob("report-*")
+        pages = [entry, *generation.glob("*.html")]
+        total = sum(path.stat().st_size for path in pages)
+        assert f"HTML pages total {number_text(total / 2**20)} MiB" in entry.read_text(
+            encoding="utf-8")
+        assert (entry.stat().st_size > 2**20) == large
+        assert any(p.stat().st_size > 2**20 for p in generation.glob("library*.html")) == large
+        for path in pages:
+            html = path.read_text(encoding="utf-8")
+            if path.stat().st_size > 2**20:
+                assert "exceeds 1 MiB and may open slowly" in html
+            else:
+                assert "may open slowly" not in html
 
 
 def test_selected_topic_travels_with_only_its_evidence(

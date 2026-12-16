@@ -22,12 +22,12 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
+import report_checks
 from eda_helper import forecasting, report, report_forecast, steps_forecast, workflows
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.records import ArtifactData, StepInputs, StepResult
 from explore_walks import edit_run_file, go_to_the_end, prepared_example, printed_by
 
-STUB_REPORT = "<!DOCTYPE html><title>forecast's stub Report</title>"
 # The example's measures forecast, each with how a week totals it.
 EXAMPLE_MEASURES = [{"measure": "order_value", "how": "sum"},
                     {"measure": "items", "how": "mean"}]
@@ -56,32 +56,29 @@ class Forecasted:
     inputs: StepInputs
 
 
-ReportCallback = Callable[[StepInputs], report.ReportPage | report.ReportPlan]
-
-
 @contextlib.contextmanager
 def forecast_report_kept(kept: list[StepInputs],
-                         report_of: ReportCallback | None = None
+                         report_of: Callable[[StepInputs], report.ReportPlan] | None = None
                          ) -> Iterator[None]:
     """The forecast Workflow with its Report `report_of` (a stub Report when None), each
     StepInputs it is given kept in `kept`, for as long as the block runs."""
 
-    def kept_and_written(inputs: StepInputs) -> report.ReportPage | report.ReportPlan:
+    def kept_and_written(inputs: StepInputs) -> report.ReportPlan:
         kept.append(inputs)
         if report_of is None:
-            return report.ReportPage(text=STUB_REPORT, charts=[])
+            return report_checks.stub_report(inputs)
         return report_of(inputs)
 
     with pytest.MonkeyPatch.context() as patch:
-        overview = report_of is not None and workflows.FORECAST.publishes_overview
+        topics = workflows.FORECAST.topics if report_of else ()
         patch.setitem(workflows.WORKFLOWS, "forecast",
                       dataclasses.replace(workflows.FORECAST, report=kept_and_written,
-                                          publishes_overview=overview))
+                                          topics=topics))
         yield
 
 
 def forecast_run(folder: Path, slug: str, section: dict[str, object],
-                 report_of: ReportCallback | None = None
+                 report_of: Callable[[StepInputs], report.ReportPlan] | None = None
                  ) -> Forecasted:
     """A forecast run `slug` of the prepared Study in `folder`, its Run file's forecast
     section `section` (the keys it leaves out at their defaults), run to the end."""

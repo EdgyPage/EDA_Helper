@@ -26,7 +26,7 @@ from .report_exposure import has_report, prior_exposure, record_exposure
 from .report_gallery import GraphGallery, graph_gallery
 from .report_library import library_pages
 from .report_overview import render_overview
-from .report_pages import PageAssets, TopicPage, render_topic
+from .report_pages import PageAssets, TopicPage, page_warning, render_topic
 from .report_topics import TOPICS, Contribution, PlannedTopic, Topic, planned_topics
 from .text import number_text
 
@@ -94,9 +94,9 @@ def published_generation(run_folder: Path) -> Path:
     """Locate the generation linked from the overview, ignoring unfinished candidates."""
     folder, _ = _read_previous(run_folder / OVERVIEW)
     if folder == run_folder:
-        refuse("A snapshot needs overview.html and the report-… folder it links to. "
-               "Restore both in the run folder. For a single-page report.html, "
-               "use run.rebuild_report() to create a separate Report.")
+        refuse("Restore overview.html and the report-… folder it links to in the run "
+               "folder. If this run only has report.html, start a new run to publish "
+               "a Report you can save or share. A rebuild leaves the original unchanged.")
     return folder
 
 
@@ -250,7 +250,6 @@ class _Topics:
             "headings": [h for h in self.headings if h.startswith(f"{key}.")],
             "drawings": [asdict(d) for d in drawings],
             "drawing_hashes": hashes,
-            "pages": [asdict(page) for page in self.pages[key]],
         }
 
 
@@ -330,12 +329,16 @@ def _write_library(topics: _Topics, pages: list[TopicPage],
             return f'href="{destinations[anchor]}"'
         return match.group()
 
-    for page in pages:
-        path = topics.folder / page.filename
-        html = path.read_text(encoding="utf-8")
-        linked = _LIBRARY_LINK.sub(resolve, html)
-        if linked != html:
-            path.write_text(linked, encoding="utf-8", newline="\n")
+    for group in topics.pages.values():
+        for position, page in enumerate(group):
+            path = topics.folder / page.filename
+            html = path.read_text(encoding="utf-8")
+            linked = _LIBRARY_LINK.sub(resolve, html)
+            if linked != html:
+                linked, warning = page_warning(linked, topics.sizes["warning_page_mib"],
+                                               previously_warned=page.warning)
+                group[position] = replace(page, warning=warning)
+                path.write_text(linked, encoding="utf-8", newline="\n")
     for page in library:
         pages.append(_write_page(topics.folder, page))
     return entries, _LIBRARY_LINK.sub(resolve, plan.opening)
@@ -361,6 +364,20 @@ def _finding_sections(topics: _Topics, entries: list[Evidence]) -> list[Evidence
     return sections
 
 
+def finish_overview(folder: Path, html: str, warning_page_mib: int) -> str:
+    """Include the overview itself in the HTML total, even when it needs a warning."""
+    html = re.sub(r'href="(?!#)', f'href="{folder.name}/', html)
+    other = sum(path.stat().st_size for path in folder.glob("*.html"))
+    # Reserve a fixed number of bytes so filling in the total cannot change it.
+    slot = "#" * 32
+    notice = (f'<p class="notice">HTML pages total {slot} MiB. '
+              'Check the file size limit before sharing the Report.</p>')
+    html = html.replace("</h1>", f"</h1>{notice}", 1)
+    html, _ = page_warning(html, warning_page_mib)
+    total = number_text((other + len(html.encode())) / 2**20)
+    return html.replace(notice, notice.replace(slot, total).ljust(len(notice)), 1)
+
+
 def _build_overview(topics: _Topics, plans: tuple[PlannedTopic, ...], excluded: set[str],
                     pages: list[TopicPage], index: EvidenceIndex, opening: str) -> str:
     navigation = '<p><a href="library.html">Evidence library</a></p>'
@@ -376,6 +393,7 @@ def _build_overview(topics: _Topics, plans: tuple[PlannedTopic, ...], excluded: 
         exposures.extend(prior_exposure(topics.inputs.study_folder, scope))
     exposures = list(dict.fromkeys(exposures))
     topics.overview.update(
+        warning_page_mib=topics.sizes["warning_page_mib"],
         qualifications=topics.plan.qualifications,
         questions={item.key: item.question for item in plans},
         excluded=sorted(excluded), failed=topics.plan.failed,
@@ -389,7 +407,7 @@ def _build_overview(topics: _Topics, plans: tuple[PlannedTopic, ...], excluded: 
                            exposures=exposures,
                            comparisons=report._compared_with_sections(topics.inputs))
     html = html.replace("</h1>", f"</h1>{navigation}", 1)
-    return re.sub(r'href="(?!#)', f'href="{topics.folder.name}/', html)
+    return finish_overview(topics.folder, html, topics.sizes["warning_page_mib"])
 
 
 def _selection(inputs: StepInputs, plan: report.ReportPlan,
@@ -585,6 +603,7 @@ def _save_index(topics: _Topics, saved: dict[str, dict[str, object]],
                 if owner and owner != f"{key}.html":
                     references.add(owner)
         saved[key]["references"] = sorted(references)
+        saved[key]["pages"] = [asdict(page) for page in pages]
         links = topics.declared[key] + tuple(sorted(references))
         saved[key]["fingerprint"] = _fingerprint_of(replace(topics.jobs[key], links=links))
         saved[key]["hashes"] = {p.filename: _sha256_of_file(folder / p.filename) for p in pages}

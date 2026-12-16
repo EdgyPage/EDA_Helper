@@ -26,6 +26,7 @@ import pytest
 from scipy import stats
 
 import eda_helper as eh
+import report_checks
 from eda_helper import (
     associations, cache, clean_dataset, intervals, report, run_file, steps_describe, workflows,
 )
@@ -45,7 +46,6 @@ from explore_walks import (edit_run_file, fewer_resamples, prepared_example, pri
 COLUMNS_DESCRIBED_AS_0 = re.compile(r"(?<![A-Za-z_])p(_m)? = 0(?![\d.,])")
 # The run's confidence level: not the default, so an interval at 0.95 shows.
 LEVEL = 0.9
-STUB_REPORT = "<!DOCTYPE html><title>describe's stub Report</title>"
 # The example's columns describe must describe, by what they hold.
 MEASURES = ["items", "distance_km", "travel_minutes", "fuel_cost", "order_value"]
 CATEGORIES = ["site", "channel", "priority", "supplier", "late"]
@@ -100,14 +100,13 @@ def stub_describe_report(results: list[dict[str, StepResult]]) -> Iterator[None]
     """The describe Workflow with a stub Report, which keeps the results it is given in
     `results`, for as long as the block runs."""
 
-    def stub_report(inputs: StepInputs) -> report.ReportPage:
+    def stub_report(inputs: StepInputs) -> report.ReportPlan:
         results.append(inputs.earlier)
-        return report.ReportPage(text=STUB_REPORT, charts=[])
+        return report_checks.stub_report(inputs)
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setitem(workflows.WORKFLOWS, "describe",
-                      dataclasses.replace(workflows.DESCRIBE, report=stub_report,
-                                          publishes_overview=False))
+                      dataclasses.replace(workflows.DESCRIBE, report=stub_report, topics=()))
         yield
 
 

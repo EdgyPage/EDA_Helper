@@ -35,6 +35,7 @@ from test_chart_contract import report_contract_problems_in
 from test_report import assert_claim_ledger_row, claim_blocks_of, graph_request
 import test_steps_effects as effects_study
 from eda_helper import report, report_effects, run_file, steps_effects, wording, workflows
+from eda_helper.report_gallery import graph_gallery
 from eda_helper.report_publish import publish
 from eda_helper.page import number_text
 from eda_helper.effects_models import EVERY_UNIT, YES_NO_UNITS, NodeEffect
@@ -510,7 +511,8 @@ def test_the_estimates_link_their_entries_in_the_text(finished: Finished) -> Non
 
 
 def test_every_effects_entry_is_linked_and_in_the_methods_appendix(finished: Finished) -> None:
-    methods = finished.text.split(f'<section id="{report.METHODS[0]}">')[1]
+    methods = finished.text.split(f'<section id="{report_checks.METHODS_ID}">', 1)[1]
+    methods = methods.split("</article>", 1)[0]
     for entry in [*EFFECT_ENTRIES, "graph-check", "pc-stable-search", "ols-hc3", "logit"]:
         assert f'<section id="guide-{entry}">' in methods, entry
 
@@ -662,9 +664,11 @@ def test_opening_and_requested_effects_name_the_tests_they_draw(finished: Finish
     request = graph_request("effects", "estimate", "node", table=table_id)
     inputs = dataclasses.replace(finished.inputs,
                                  run_file={**finished.inputs.run_file, "graphs": [request]})
-    requested = report._requested_graphs(inputs, report.links_of(inputs, []))
-    assert requested is not None and requested.figures
-    elements = report_checks.elements_of(report_checks.tree_of(requested.figures[0]))
+    pairs, notices, _ = report.requested_graphs(inputs, report.links_of(inputs, []))
+    assert not notices
+    gallery = graph_gallery(list(pairs), packet_folder="packet", notes={})
+    section, = gallery.sections["effect_estimation"]
+    elements = report_checks.elements_of(report_checks.tree_of(section.body))
     (source,) = [one for one in elements if "figure-source" in one.classes()]
     (description,) = [one for one in elements if one.tag == "desc"]
     written = report_checks.text_of(source)

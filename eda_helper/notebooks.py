@@ -110,6 +110,7 @@ WORDS = {
     "Report": "the findings the run writes once every step is done. Each claim cites "
               "the Artifact behind it.",
     "Data packet": "the folder that holds every Artifact the Report cites.",
+    "Topic": "a part of the Report that answers one question and includes its evidence.",
 }
 # The other names a word's definition explains: the word is listed wherever one is used.
 ALSO_NAMED = {"Split": ("Training part", "Validation part", "Confirmation part")}
@@ -448,7 +449,10 @@ def _go_text(workflow: str) -> str:
              f"- If it prints `{RUN_IS_DONE}`, go to step 6.",
              f"- If it prints `{RUN_WAITS}`, read each Proposal it "
              "lists, with its evidence, and go to step 4.",
-             "- If the cell stops with `Refused` and a message, the message says what to "
+             "- If `Refused` mentions a historical `report.html`, stop here. Open that "
+             "file or use `print(run.rebuild_report())` for a separate copy. Start a new "
+             "run to repeat the analysis.",
+             "- For any other `Refused` message, follow its instructions on what to "
              "change. If it names the Run file, change it there (step 1) and run step 2; "
              "if it names a Decision, decide it again (step 5). Then run this step again."]
     if workflow != "prepare":
@@ -532,9 +536,9 @@ def _report_text(workflow: str, report_step: int) -> str:
     """The last step: read the Report, and what may come after it."""
     lines = [f"## Step {report_step}. Read the Report", "",
              "Goal: you know what the run found, and what each finding rests on.", "",
-             "Action: in a browser, open the Report file that `run.go()` named in step 3. "
-             "It is in this run's folder. Each claim "
-             "cites its Artifact: open one to see the table or graph behind it.", "",
+             "Action: in a browser, open the `overview.html` that `run.go()` named in step 3. "
+             "It is in this run's folder. Choose a Topic and follow a claim's Artifact link "
+             "to see the table or graph behind it.", "",
              "Done when you have read each part; go to the self-check.", "",
              f"After it: {AFTER_THE_REPORT[workflow]}"]
     return "\n".join(lines)

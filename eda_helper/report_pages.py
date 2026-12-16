@@ -8,6 +8,7 @@ from .page import CITATION_SCRIPT, article, artifact_previews, escaped_text, ext
 from .records import ArtifactData
 from .report_topics import Topic
 from .rules import RULES
+from .text import number_text
 
 
 _DEFAULTS = RULES["run_file"]["later_keys"]["section_keys"]["report"]
@@ -124,6 +125,22 @@ def _check_section_keys(topic: Topic, sections: list[Section]) -> None:
         seen.add(section.key)
 
 
+def page_warning(html: str, warning_page_mib: int, *, size: int | None = None,
+                 previously_warned: bool = False
+                 ) -> tuple[str, bool]:
+    """Check the finished page, including any changes made for sharing."""
+    if previously_warned:
+        html = re.sub(r'<p class="notice size-warning">[^<]*</p>', "", html, count=1)
+        size = None
+    if size is None:
+        size = len(html.encode())
+    if size <= warning_page_mib * 2**20:
+        return html, False
+    notice = (f'<p class="notice size-warning">This page exceeds '
+              f'{number_text(warning_page_mib)} MiB and may open slowly.</p>')
+    return html.replace("</h1>", f"</h1>{notice}", 1), True
+
+
 def render_topic(topic: Topic, *, context: str, sections: list[Section],
                  assets: PageAssets = PageAssets(),
                  preferred_page_mib: int = _DEFAULTS["preferred_page_mib"],
@@ -131,7 +148,6 @@ def render_topic(topic: Topic, *, context: str, sections: list[Section],
     """Repeat the question and context HTML on every page of the Topic."""
     _check_section_keys(topic, sections)
     preferred = preferred_page_mib * 2**20
-    warning = warning_page_mib * 2**20
     opening = f"<h1>{escaped_text(topic.question)}</h1>{context}"
     pages = []
 
@@ -140,11 +156,12 @@ def render_topic(topic: Topic, *, context: str, sections: list[Section],
         body = f"{opening}{_navigation(topic, number, more)}{article(group)}"
         html = assets.render(topic.question, body)
         size = len(html.encode())
+        html, warning = page_warning(html, warning_page_mib, size=size)
         keys = tuple(key for key, _, _ in group)
         pages.append(TopicPage(filename=_filename(topic, number), html=html,
                                section_keys=keys,
                                oversized_sections=keys if size > preferred else (),
-                               warning=size > warning))
+                               warning=warning))
     return pages
 
 

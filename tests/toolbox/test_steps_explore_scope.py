@@ -53,9 +53,10 @@ def study(tmp_path: Path) -> Path:
     return folder
 
 
-@pytest.mark.parametrize("analysis", [{"explore": "eda"}, {"describe": "training"}])
-def test_requested_graphs_respect_training_scope(study: Path, analysis: dict[str, str]) -> None:
-    folder = study / "explore-orders-1"
+@pytest.mark.parametrize(("workflow", "scope"), [("explore", "eda"), ("describe", "training")])
+def test_requested_graphs_respect_training_scope(
+        study: Path, workflow: str, scope: str) -> None:
+    folder = study / f"{workflow}-orders-1"
     folder.mkdir()
     inputs = graphs_inputs(folder, [
         graph_request("histogram", "value", parts=["training"]),
@@ -64,7 +65,8 @@ def test_requested_graphs_respect_training_scope(study: Path, analysis: dict[str
     inputs.run_file[report.MODEL_CURVE_SECTION] = lambda request: pytest.fail(
         "Training-only graphs opened a saved model")
     inputs.run_file["inputs"]["clean_datasets"] = [CLEAN]
-    inputs.run_file["analysis"] = analysis
+    inputs.run_file["workflow"] = workflow
+    inputs.run_file["analysis"] = {workflow: scope}
     charts = charts_by_id(graphs_page_of(inputs))
     assert "graph:histogram-value-validation" not in charts
     assert "drawn from 120 rows" in charts["graph:histogram-value-training"].source_line

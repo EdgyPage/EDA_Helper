@@ -31,6 +31,7 @@ import pytest
 from scipy import stats
 
 import eda_helper as eh
+import report_checks
 from eda_helper import (
     clean_dataset,
     column_types,
@@ -47,7 +48,6 @@ from eda_helper.cache import read_cache_statistics
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.column_types import column_profiles
 from eda_helper.lineage import lineage_of, raw_columns_of, read_lineage
-from eda_helper.report import ReportPage
 from eda_helper.records import (
     ChangeRecord,
     DerivedSetToWrite,
@@ -65,7 +65,6 @@ import test_registry
 from test_run_summary import recorded_lines, stated_work_not_counted
 from test_steps_effects import finished as effects_finished  # noqa: F401 (a fixture)
 
-STUB_REPORT = "<!DOCTYPE html><title>prepare's stub Report</title>"
 # The example's Raw data columns, as orders.zip holds them.
 ORDERS_COLUMNS = ["order_id", "order_date", "billing_date", "site", "channel", "priority",
                   "supplier", "items", "distance_km", "travel_minutes", "fuel_cost",
@@ -82,18 +81,13 @@ STOPS = ["Step 3 of 8: Propose each column's type: the run waits here",
          "Step 7 of 8: Propose the Split"]
 
 
-def stub_report(inputs: StepInputs) -> ReportPage:
-    """prepare's Report until ticket 44 writes it: fixed text, and no graph."""
-    return ReportPage(text=STUB_REPORT, charts=[])
-
-
 @contextlib.contextmanager
 def stub_report_in_place() -> Iterator[None]:
     """prepare's Workflow with the stub Report, for as long as the block runs."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setitem(workflows.WORKFLOWS, "prepare",
-                      dataclasses.replace(workflows.PREPARE, report=stub_report,
-                                          publishes_overview=False))
+                      dataclasses.replace(workflows.PREPARE,
+                                          report=report_checks.stub_report, topics=()))
         yield
 
 
@@ -221,7 +215,8 @@ def test_go_stops_at_each_decision_in_order_then_exports(finished: Finished) -> 
     last = finished.printed[-1]
     assert "Wrote the Clean dataset clean-orders-1" in last
     assert "The run is done" in last
-    assert (finished.run_folder / "report.html").read_text(encoding="utf-8") == STUB_REPORT
+    entry = finished.run_folder / "overview.html"
+    assert report_checks.STUB_REPORT in entry.read_text(encoding="utf-8")
 
 
 def test_the_first_stop_asks_about_every_column_s_type_and_its_missing_marker(
@@ -763,7 +758,7 @@ def test_the_runner_writes_a_derived_set_a_step_hands_it(finished: Finished,
                   decision=True),
              Step(function=write_the_week_column, title="Write it", reads=("decisions",)))
     workflow = Workflow(name="periods", start_materials=("a Clean dataset",),
-                        end_goal="a stub Report", steps=steps, report=stub_report,
+                        end_goal="a stub Report", steps=steps, report=report_checks.stub_report,
                         report_reads=())
     with pytest.MonkeyPatch.context() as patch:
         patch.setitem(workflows.WORKFLOWS, "periods", workflow)

@@ -1,10 +1,11 @@
-"""The Toolbox's public names: exactly the sixteen the tracker decided, each with its
+"""The Toolbox's public names: exactly the seventeen the tracker decided, each with its
 signature.
 
 v1-16 Q101 decided nine, v1-29 the tenth (`guide`) and v1-30 Q124 the eleventh
 (`example_study`); gap G3 made `to_csv` a top-level function and G4 gave `example_study` its
 folder. 0.2's D18 Q8 added three: a Run's `model`, and the `predict` and `card` of the fitted
 model it returns. Report 24 added snapshot_report and rebuild_report.
+Report 28 added export_topics.
 A new public name needs a ticket ("No new public name without a ticket"), so
 a name added, dropped or reshaped fails here until this table is changed with that ticket.
 
@@ -77,6 +78,7 @@ RUN_METHODS = {
     "apply_edit": "(self, path: 'str | Path') -> 'None'",
     "go": "(self) -> 'None'",
     "snapshot_report": "(self, name: 'str') -> 'Path'",
+    "export_topics": "(self, destination: 'str | Path') -> 'Path'",
     "rebuild_report": "(self) -> 'Path'",
     "decide": ("(self, proposal_id: 'str', answer: 'object', *, reason: 'str' = '') "
                "-> 'None'"),
@@ -101,9 +103,9 @@ def public_names_of(value: object) -> set[str]:
             and not isinstance(getattr(value, name), types.ModuleType)}
 
 
-def test_there_are_sixteen_public_names() -> None:
+def test_there_are_seventeen_public_names() -> None:
     assert len(TOP_LEVEL) + len(STUDY_METHODS) + len(RUN_METHODS) + len(
-        FITTED_MODEL_METHODS) + len(FITTED_MODEL_PROPERTIES) == 16
+        FITTED_MODEL_METHODS) + len(FITTED_MODEL_PROPERTIES) == 17
 
 
 def test_the_toolbox_s_module_level_public_names_are_exactly_the_five() -> None:

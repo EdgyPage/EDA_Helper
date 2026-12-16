@@ -18,7 +18,7 @@ from .refusals import refuse
 from .report_evidence import Evidence, EvidenceIndex
 from .report_library import selected_body
 from .report_overview import Finding, render_overview
-from .report_pages import CITED, PageAssets, TopicPage
+from .report_pages import CITED, _DEFAULTS, PageAssets, TopicPage, page_warning
 from .report_topics import TOPICS
 
 
@@ -114,7 +114,8 @@ def _library_index(entries: list[Evidence], required: dict[str, Evidence], index
 
 
 def _write_library(source: Path, folder: Path, entries: list[Evidence],
-                   required: dict[str, Evidence], index: EvidenceIndex) -> list[TopicPage]:
+                   required: dict[str, Evidence], index: EvidenceIndex,
+                   warning_page_mib: int) -> list[TopicPage]:
     """Retain published anchors and previews, even when only part of a page travels."""
     groups, links = _library_index(entries, required, index)
     pages = []
@@ -139,9 +140,10 @@ def _write_library(source: Path, folder: Path, entries: list[Evidence],
         content += "".join(match.group() for match in templates if match[1] in cited)
         scripts = [page.CITATION_SCRIPT] if cited else []
         html = page.page("Evidence library", content, [], scripts)
+        html, warning = page_warning(html, warning_page_mib)
         (folder / filename).write_text(html, encoding="utf-8", newline="\n")
         pages.append(TopicPage(filename=filename, section_keys=tuple(s[0] for s in sections),
-                               oversized_sections=(), warning=False, html=""))
+                               oversized_sections=(), warning=warning, html=""))
     return pages
 
 
@@ -158,12 +160,13 @@ def _write_overview(folder: Path, overview: dict[str, object],
                            withheld=set(overview["withheld"]),
                            inapplicable=overview["inapplicable"], exposures=exposures,
                            opening=opening, assets=PageAssets(names=names))
-    html = re.sub(r'href="(?!#)', f'href="{folder.name}/', html)
+    html = report_publish.finish_overview(folder, html, overview["warning_page_mib"])
     (folder / OVERVIEW).write_text(html, encoding="utf-8", newline="\n")
     return html
 
 
-def _copy_topics(source: Path, folder: Path, topics: dict[str, dict[str, object]]
+def _copy_topics(source: Path, folder: Path, topics: dict[str, dict[str, object]],
+                 warning_page_mib: int
                  ) -> tuple[dict[str, list[TopicPage]], str]:
     """Remove the run-wide inventory of names from each selected page."""
     payload = page.json_in_script({"data_names": [], "predictors": []})
@@ -173,13 +176,17 @@ def _copy_topics(source: Path, folder: Path, topics: dict[str, dict[str, object]
         if not report_publish._check_pages(source, key, data):
             raise ValueError(f"Incomplete or changed pages for {key}")
         pages[key] = [TopicPage(**item) for item in data["pages"]]
-        for saved in pages[key]:
+        for position, saved in enumerate(pages[key]):
             path = source / saved.filename
             html = path.read_text(encoding="utf-8")
             cleaned, count = _NAMES.subn(names, html)
             if path.is_symlink() or count != 1:
                 raise ValueError(f"Invalid Topic page {path.name}")
             target = folder / path.name
+            cleaned, warning = page_warning(cleaned, warning_page_mib,
+                                            previously_warned=saved.warning)
+            pages[key][position] = replace(saved, warning=warning)
+            data["pages"][position]["warning"] = warning
             target.write_text(cleaned, encoding="utf-8", newline="\n")
             data["hashes"][path.name] = _sha256_of_file(target)
     return pages, names
@@ -196,12 +203,16 @@ def _verify_sources(source: Path, manifest: dict[str, object], files: list[str])
             raise ValueError(f"Missing or changed evidence in {name}")
 
 
-def _export(source: Path, candidate: Path, selected: list[str]) -> None:
-    manifest = run_summary.publication_of(source)
+def _select_topics(manifest: dict[str, object], selected: list[str] | None
+                   ) -> dict[str, dict[str, object]]:
+    """Restrict the overview and the pages to the same completed Topics."""
     if "hashes" not in manifest or "artifact_topics" not in manifest:
-        raise ValueError("This Report lacks sharing records. Use run.rebuild_report() "
-                         "to create a new Report and share from that copy.")
+        refuse("This Report lacks sharing records. Start a new run and export Topics "
+               "from its published Report. Even after a rebuild, export_topics reads "
+               "the original Report.")
     saved = manifest["topics"]
+    if selected is None:
+        selected = list(saved)
     if not selected or isinstance(selected, str):
         raise ValueError("Choose a list of completed Topics.")
     for key in selected:
@@ -212,10 +223,18 @@ def _export(source: Path, candidate: Path, selected: list[str]) -> None:
     overview["withheld"] = sorted(set(overview.get("withheld", ())) | (saved.keys() - topics))
     overview["questions"] = {key: overview["questions"][key] for key in topics}
     overview["findings"] = [item for item in overview["findings"] if item["topic"] in topics]
+    return topics
+
+
+def _export(source: Path, candidate: Path, selected: list[str] | None) -> None:
+    manifest = run_summary.publication_of(source)
+    topics = _select_topics(manifest, selected)
+    overview = manifest["overview"]
     findings = [Finding(**item) for item in overview["findings"]]
     folder = candidate / source.name
     (folder / PACKET_FOLDER).mkdir(parents=True)
-    pages, names = _copy_topics(source, folder, topics)
+    warning = overview.setdefault("warning_page_mib", _DEFAULTS["warning_page_mib"])
+    pages, names = _copy_topics(source, folder, topics, warning)
 
     entries = [Evidence(**item) for item in manifest["evidence"]]
     index = EvidenceIndex(entries)
@@ -235,7 +254,7 @@ def _export(source: Path, candidate: Path, selected: list[str]) -> None:
     _copy_packet(source, folder, entries, required, files)
     if manifest["notes"]:
         _write_notes(source, folder, pages)
-    library = _write_library(source, folder, entries, required, index)
+    library = _write_library(source, folder, entries, required, index, warning)
     html = _write_overview(folder, overview, pages, index, findings, names)
     output = {"generation": folder.name, "run": candidate.name, "topics": topics,
               "overview": overview, "notes": manifest["notes"],
@@ -248,10 +267,11 @@ def _export(source: Path, candidate: Path, selected: list[str]) -> None:
     (folder / OVERVIEW).rename(candidate / OVERVIEW)
 
 
-def export_topics(run_folder: Path, destination: Path, topics: list[str]) -> Path:
+def export_topics(run_folder: Path, destination: Path, topics: list[str] | None) -> Path:
     """Save completed Topics, their Analyst notes and supporting files in a new folder.
 
     For example, export_topics(run_folder, destination, ["eda"]) saves EDA.
+    Pass None for every published Topic.
     Review the notes and evidence before sending the whole destination folder.
     The returned path opens its overview.
     """

@@ -38,7 +38,7 @@ from eda_helper import charts_distributions, graph, notes, report, run_file, wor
 from eda_helper import (charts_models, clean_dataset, lineage, model_cards, steps_explore,
                         steps_explore_dataset, steps_explore_model_rows, steps_explore_models)
 from eda_helper import suite_models, understanding
-from eda_helper.report import ReportPage
+from eda_helper.report import ReportPlan
 from eda_helper.report_exposure import prior_exposure
 from eda_helper.report_overview import Finding
 from eda_helper.report_pages import Section
@@ -60,7 +60,7 @@ from eda_helper.workflows import RUN_PLAN_TITLE, Step, Workflow
 
 TARGETS = [{"target": "revenue", "predictors": ["staff"], "notes": ""},
            {"target": "late", "predictors": ["staff"], "notes": ""}]
-REPORT_TEXT = "<!DOCTYPE html><title>The stub Report</title>"
+REPORT_TEXT = "<p>The stub Report</p>"
 # The folder pytest makes its temporary folders in is named for the user: pytest-of-<user>.
 PYTEST_FOLDER = "pytest-of-"
 MEBIBYTE = 2**20
@@ -99,9 +99,9 @@ def stub_step(name: str, calls: Calls,
     return step
 
 
-def stub_report(inputs: StepInputs) -> ReportPage:
+def stub_report(inputs: StepInputs) -> ReportPlan:
     """The stub Workflow's Report: fixed text, and no graph."""
-    return ReportPage(text=REPORT_TEXT, charts=[])
+    return ReportPlan(context="", opening=REPORT_TEXT)
 
 
 def proposal(proposal_id: str, step: str, *, change: dict[str, object] | None = None,
@@ -118,8 +118,7 @@ def put_in_place(monkeypatch: pytest.MonkeyPatch, steps: list[Step]) -> None:
     """Put a Workflow of `steps` in place of explore's for this test."""
     workflow = Workflow(name="explore", start_materials=("synthetic data",),
                         end_goal="a stub Report", steps=tuple(steps), report=stub_report,
-                        report_reads=("objective", "decisions"),
-                        topics=workflows.EXPLORE.topics)
+                        report_reads=("objective", "decisions"))
     monkeypatch.setitem(workflows.WORKFLOWS, "explore", workflow)
 
 
@@ -164,13 +163,14 @@ def test_go_runs_every_step_in_order_each_target_on_its_own_then_writes_the_repo
     run.go()
     assert calls.made == [("read_data", []), ("per_target", ["revenue"]),
                           ("per_target", ["late"])]
-    assert (run_folder / "report.html").read_text(encoding="utf-8") == REPORT_TEXT
+    assert REPORT_TEXT in (run_folder / "overview.html").read_text(encoding="utf-8")
+    assert not (run_folder / "report.html").exists()
     printed = capsys.readouterr().out
     assert "Step 1 of 2: Read the data" in printed
     assert "Step 2 of 2: Look at each Target" in printed
     assert "revenue: done in" in printed
     assert "late: done in" in printed
-    assert "report.html" in printed
+    assert "overview.html" in printed
 
 
 def test_go_prints_each_run_file_warning_before_the_steps_and_runs_on(
@@ -200,10 +200,10 @@ def test_a_second_go_skips_every_step_done_and_writes_the_report_again(
     ])
     run, run_folder = started_run(tmp_path)
     run.go()
-    (run_folder / "report.html").unlink()
+    (run_folder / "overview.html").unlink()
     run.go()
     assert calls.steps_called() == ["per_target", "per_target"]
-    assert (run_folder / "report.html").is_file()
+    assert (run_folder / "overview.html").is_file()
 
 
 def test_a_decision_step_sees_every_target_at_once(
@@ -310,7 +310,7 @@ def test_go_stops_at_a_decision_and_says_how_to_answer(
     run.go()
     assert calls.steps_called() == ["types"]
     assert [entry["id"] for entry in read_content(run_folder)["proposals"]] == ["type:staff"]
-    assert not (run_folder / "report.html").exists()
+    assert not (run_folder / "overview.html").exists()
     printed = capsys.readouterr().out
     assert "type:staff" in printed
     assert "99.8% of the values read as numbers." in printed
@@ -338,7 +338,7 @@ def test_go_resumes_after_decide_at_the_step_after_the_decision(
     run.decide("type:staff", "accept")
     run.go()
     assert calls.steps_called() == ["types", "after"]
-    assert (run_folder / "report.html").is_file()
+    assert (run_folder / "overview.html").is_file()
 
 
 def test_a_crash_inside_a_step_resumes_at_the_target_it_stopped_on(
@@ -363,7 +363,7 @@ def test_a_crash_inside_a_step_resumes_at_the_target_it_stopped_on(
     run.go()
     assert calls.made == [("models", ["revenue"]), ("models", ["late"]),
                           ("models", ["late"])]
-    assert (run_folder / "report.html").is_file()
+    assert (run_folder / "overview.html").is_file()
 
 
 def test_a_proposal_whose_change_differs_marks_its_decision_stale_and_go_stops_again(
@@ -747,9 +747,9 @@ def test_the_report_is_given_the_run_times_and_every_earlier_result(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     given: list[StepInputs] = []
 
-    def given_report(inputs: StepInputs) -> ReportPage:
+    def given_report(inputs: StepInputs) -> ReportPlan:
         given.append(inputs)
-        return ReportPage(text=REPORT_TEXT, charts=[])
+        return ReportPlan(context="", opening=REPORT_TEXT)
 
     put_in_place(monkeypatch, [
         Step(function=stub_step("tests", Calls()), title="Test", reads=("objective",)),
@@ -1033,7 +1033,7 @@ def test_go_writes_the_take_away_dashboard_when_it_stops_at_a_decision_and_when_
     assert [entry["id"] for entry in stopped["proposals"]] == ["type:staff"]
     run.decide("type:staff", "accept")
     run.go()
-    assert (run_folder / "report.html").is_file()
+    assert (run_folder / "overview.html").is_file()
     finished = take_away_run_file(run_folder)
     assert finished == read_content(run_folder)
     assert list(finished["decisions"]) == ["type:staff"]
@@ -1235,9 +1235,9 @@ def test_a_decided_run_plan_s_warnings_reach_the_report_s_test_ledger(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     given: list[StepInputs] = []
 
-    def report(inputs: StepInputs) -> ReportPage:
+    def report(inputs: StepInputs) -> ReportPlan:
         given.append(inputs)
-        return ReportPage(text=REPORT_TEXT, charts=[])
+        return ReportPlan(context="", opening=REPORT_TEXT)
 
     plan = proposal("run-plan", "run_plan_proposal", warn=["site east has 40 rows."])
     run_plan_workflow(monkeypatch, Calls(), plan)
@@ -1398,15 +1398,22 @@ def test_saving_the_models_holds_memory_flat_as_the_models_double(
 # --- Graph requests: the Report rebuilt with no step run --------------------------------------
 
 BOX_ID = "graph:box-minutes-by-site"
+SUMMARY_NOTE = "eda.summary"
 
 
-def shell_report(inputs: StepInputs) -> ReportPage:
-    """A Report built in the shell with no section of its own, so the page holds only what the
-    shell adds, the graphs the Run file asks for among them."""
+def shell_report(inputs: StepInputs) -> ReportPlan:
+    """Exercise requested graphs with real publication and small synthetic Topics."""
     links = report.links_of(inputs, [])
-    return report.report_page(title="explore: look", inputs=inputs, links=links, sections=[],
-                              lineage=[], method_entries={}, rows_dropped=[], data_names=[],
-                              css=charts_distributions.CSS)
+    graphs, notices, seconds = report.requested_graphs(inputs, links)
+    return ReportPlan(context="", links=links, graphs=graphs, graph_seconds=seconds,
+                      opening=notices, lineage=[], css=charts_distributions.CSS)
+
+
+def graph_sections(inputs: StepInputs) -> list[Section]:
+    sections = [Section(key="summary", heading="Summary", body="<p>Orders</p>")]
+    if inputs.run_file.get("graphs"):
+        sections.append(Section(key="requests", heading="Requests", body="<p>Orders</p>"))
+    return sections
 
 
 def graphs_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, calls: Calls
@@ -1418,6 +1425,7 @@ def graphs_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, calls: Calls
                         steps=(Step(function=stub_step("per_target", calls),
                                     title="Look at each Target", reads=("objective",)),),
                         report=shell_report,
+                        topics=(Contribution(key="eda", required=(), renderer=graph_sections),),
                         report_reads=("objective", "inputs", "graphs", "decisions"))
     monkeypatch.setitem(workflows.WORKFLOWS, "explore", workflow)
     run, run_folder = started_run(tmp_path)
@@ -1431,7 +1439,7 @@ def set_graphs(run_folder: Path, graphs: list[dict[str, object]]) -> None:
 
 
 def report_html(run_folder: Path) -> str:
-    return (run_folder / "report.html").read_text(encoding="utf-8")
+    return report_checks.published_text(run_folder)
 
 
 def test_adding_a_request_to_a_finished_run_reruns_no_step_and_the_report_shows_it(
@@ -1540,7 +1548,10 @@ def finished_model_curve_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ca
     step = Step(function=stub_step("models", calls, fit_and_draw),
                 title="Fit the models", reads=("objective",))
     monkeypatch.setitem(workflows.WORKFLOWS, "explore",
-                        dataclasses.replace(workflow, steps=(profile, step)))
+                        dataclasses.replace(
+                            workflow, steps=(profile, step),
+                            topics=(Contribution(key="model_evaluation", required=("models",),
+                                                 renderer=graph_sections),)))
     run.go()
     return run, folder
 
@@ -1568,7 +1579,7 @@ def test_model_curve_replays_validation_with_missing_graph_parents(
     (requested,) = graphs.glob("model_curve-*.csv")
     assert float(default.splitlines()[-1].split(",")[0]) < 9
     assert requested.read_text(encoding="utf-8") == default
-    assert report_checks.problems_in_report(folder / "report.html", is_effects=False) == []
+    assert report_checks.problems_in_report(folder / "overview.html", is_effects=False) == []
 
 
 def test_a_requested_curve_for_a_yes_no_target_labels_the_probability(
@@ -1581,7 +1592,7 @@ def test_a_requested_curve_for_a_yes_no_target_labels_the_probability(
 
     (svg,) = (folder / "packet" / "graph").glob("model_curve-*.svg")
     assert "Predicted chance of late being yes" in svg.read_text(encoding="utf-8")
-    assert report_checks.problems_in_report(folder / "report.html", is_effects=False) == []
+    assert report_checks.problems_in_report(folder / "overview.html", is_effects=False) == []
 
 
 @pytest.mark.parametrize(("model", "set_name"), [("ols", "full"), ("ols (pruned)", "pruned")])
@@ -1603,7 +1614,7 @@ def test_a_model_curve_request_draws_the_saved_models_curve_without_running_a_st
     assert calls.steps_called() == called
     assert "Report rebuilt; no step ran." in capsys.readouterr().out
     (requested,) = graph_files.glob("model_curve-*.svg")
-    rebuilt = report_html(folder)
+    rebuilt = report_checks.topic_path(folder, "model_evaluation").read_text(encoding="utf-8")
     assert requested.stem in rebuilt
     assert f"ols-{set_name}" in requested.stem
     assert rebuilt.count(".model-chart .curve{") == 1
@@ -1651,7 +1662,7 @@ def test_go_refuses_a_request_the_data_can_t_draw_before_any_step_runs(
     with pytest.raises(Refused, match="delivery_minutes"):
         run.go()
     assert calls.steps_called() == []
-    assert not (run_folder / "report.html").exists()
+    assert not (run_folder / "overview.html").exists()
 
 
 def test_go_refuses_every_bad_request_at_once(tmp_path: Path,
@@ -1735,10 +1746,9 @@ def write_note(run_folder: Path, section_id: str, note: str) -> None:
 
 
 def report_section_ids(run_folder: Path) -> list[str]:
-    """The id of each section report.html's contents rail links, in order."""
-    rail = re.search(r'<nav class="contents".*?</nav>', report_html(run_folder), re.DOTALL)
-    assert rail is not None
-    return re.findall(r'href="#([^"]+)"', rail.group())
+    """Section identities as published on the EDA page."""
+    page = report_checks.topic_path(run_folder, "eda").read_text(encoding="utf-8")
+    return [f"eda.{key}" for key in re.findall(r'<section id="([^"]+)"', page)]
 
 
 def test_go_writes_notes_md_the_first_time_with_a_heading_per_report_section(
@@ -1746,7 +1756,7 @@ def test_go_writes_notes_md_the_first_time_with_a_heading_per_report_section(
     run, run_folder = graphs_run(tmp_path, monkeypatch, Calls())
     run.go()
     ids = report_section_ids(run_folder)
-    assert report.SUMMARY[0] in ids
+    assert SUMMARY_NOTE in ids
     assert note_headings(notes_text(run_folder)) == ids
     assert notes.read_notes(run_folder / notes.NOTES_FILE) == {}
 
@@ -1758,12 +1768,12 @@ def test_a_note_shows_under_its_section_after_go_with_no_step_run(
     run, run_folder = graphs_run(tmp_path, monkeypatch, calls)
     run.go()
     called = calls.steps_called()
-    write_note(run_folder, report.SUMMARY[0], NOTE)
+    write_note(run_folder, SUMMARY_NOTE, NOTE)
     capsys.readouterr()
     run.go()
     assert calls.steps_called() == called
     assert "Report rebuilt; no step ran." in capsys.readouterr().out
-    summary = re.search(rf'<section id="{report.SUMMARY[0]}">.*?</section>',
+    summary = re.search(r'<section id="summary">.*?</section>',
                         report_html(run_folder), re.DOTALL)
     assert summary is not None
     assert 'class="analyst-note"' in summary.group() and NOTE in summary.group()
@@ -1773,17 +1783,17 @@ def test_a_later_run_that_adds_a_section_adds_its_heading_and_keeps_the_note(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run, run_folder = graphs_run(tmp_path, monkeypatch, Calls())
     run.go()
-    write_note(run_folder, report.SUMMARY[0], NOTE)
+    write_note(run_folder, SUMMARY_NOTE, NOTE)
     written = notes_text(run_folder)
-    assert report.REQUESTED[0] not in note_headings(written)
+    assert "eda.requests" not in note_headings(written)
     set_graphs(run_folder, [graph_request("box", "minutes", "site")])
     run.go()
     text = notes_text(run_folder)
-    assert report.REQUESTED[0] in report_section_ids(run_folder)
-    assert note_headings(text).count(report.REQUESTED[0]) == 1
-    assert f"## {report.SUMMARY[0]}\n{NOTE}\n" in text
+    assert "eda.requests" in report_section_ids(run_folder)
+    assert note_headings(text).count("eda.requests") == 1
+    assert f"## {SUMMARY_NOTE}\n{NOTE}\n" in text
     assert set(note_headings(written)) <= set(note_headings(text))
-    assert notes.read_notes(run_folder / notes.NOTES_FILE) == {report.SUMMARY[0]: NOTE}
+    assert notes.read_notes(run_folder / notes.NOTES_FILE) == {SUMMARY_NOTE: NOTE}
     assert NOTE in report_html(run_folder)
 
 
@@ -1805,18 +1815,18 @@ def test_the_notes_travel_in_the_data_packet(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run, run_folder = graphs_run(tmp_path, monkeypatch, Calls())
     run.go()
-    write_note(run_folder, report.SUMMARY[0], NOTE)
+    write_note(run_folder, SUMMARY_NOTE, NOTE)
     run.go()
-    carried = run_folder / "packet" / notes.NOTES_FILE
+    carried = report_checks.publication_folder(run_folder) / "packet" / notes.NOTES_FILE
     assert carried.is_file()
-    assert notes.read_notes(carried) == {report.SUMMARY[0]: NOTE}
+    assert notes.read_notes(carried) == {SUMMARY_NOTE: NOTE}
 
 
 def test_the_report_is_handed_the_notes_whatever_sections_its_workflow_reads(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     handed: list[dict[str, object]] = []
 
-    def noting_report(inputs: StepInputs) -> ReportPage:
+    def noting_report(inputs: StepInputs) -> ReportPlan:
         handed.append(dict(inputs.run_file))
         return shell_report(inputs)
 
@@ -1824,9 +1834,9 @@ def test_the_report_is_handed_the_notes_whatever_sections_its_workflow_reads(
     workflow = dataclasses.replace(workflows.WORKFLOWS["explore"], report=noting_report)
     monkeypatch.setitem(workflows.WORKFLOWS, "explore", workflow)
     run.go()
-    write_note(run_folder, report.SUMMARY[0], NOTE)
+    write_note(run_folder, SUMMARY_NOTE, NOTE)
     run.go()
-    assert handed[-1][report.NOTES_SECTION] == {report.SUMMARY[0]: NOTE}
+    assert handed[-1][report.NOTES_SECTION] == {SUMMARY_NOTE: NOTE}
 
 
 
@@ -1882,7 +1892,7 @@ def publication_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, workflow: s
               Contribution(key="data_quality", required=("measure",), renderer=checks))
     definition = Workflow(name=workflow, start_materials=("Orders",), end_goal="Counts",
                           steps=(step,), report=plan, report_reads=("objective", "inputs"),
-                          topics=topics, publishes_overview=True)
+                          topics=topics)
     monkeypatch.setitem(workflows.WORKFLOWS, workflow, definition)
     study = eh.new_study(tmp_path)
     run = study.new_run(workflow, "orders")
@@ -1903,6 +1913,43 @@ def published_orders(folder: Path, count: int) -> Path:
     assert counts.read_text(encoding="utf-8").splitlines() == ["orders", str(count)]
     assert (topic.parent / "data_quality.html").is_file()
     return topic
+
+
+@pytest.mark.parametrize("selection", [None, ["eda"], []])
+def test_export_topics_uses_the_run_file_selection_without_rerunning_steps(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selection: list[str] | None) -> None:
+    calls = Calls()
+    run, folder = publication_run(tmp_path, monkeypatch, "explore", calls, [], [])
+    run.go()
+    published_orders(folder, 3)
+    edit_run_file(folder, lambda content: content["report"].update(export_topics=selection))
+    destination = tmp_path / "share"
+    if selection == []:
+        with pytest.raises(Refused, match="(?i)topic"):
+            run.export_topics(destination)
+        assert not destination.exists()
+    else:
+        entry = run.export_topics(destination)
+        assert entry == destination / "overview.html"
+        overview = entry.read_text(encoding="utf-8")
+        assert "/eda.html" in overview
+        assert ("/data_quality.html" in overview) == (selection is None)
+        assert bool(list(destination.rglob("data_quality.html"))) == (selection is None)
+    assert calls.steps_called() == ["measure"]
+    published_orders(folder, 3)
+
+
+def test_go_protects_historical_reports_even_for_a_new_workflow(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    run, folder = graphs_run(tmp_path, monkeypatch, calls)
+    historical = folder / "report.html"
+    historical.write_bytes(b"Earlier findings")
+    with pytest.raises(Refused, match="rebuild_report"):
+        run.go()
+    assert historical.read_bytes() == b"Earlier findings"
+    assert not (folder / "overview.html").exists()
+    assert not calls.steps_called()
 
 
 def test_publication_retries_with_changed_evidence_under_the_same_settings(

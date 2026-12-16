@@ -1,74 +1,12 @@
-"""The Report's shell: the article layout every Workflow's Report is built in, from
-the steps' results and their Artifacts only. It computes nothing beyond counting what the
-results hold; the one script is the Citation chips' preview.
+"""Shared Report content built from the run's saved results and Artifacts.
 
-A Workflow's Report function (`report_prepare.py` and the other three) builds its own
-sections from these parts and hands them to `report_page`, which writes the whole page:
-
-- **The header** names the Raw data or Clean datasets the run read, and warns when the page
-  is over 10 MB.
-- **Summary**, first: the Objective's question and every claim, each with its badge
-  (primary, exploratory, or "Checked on Confirmation" for an exploratory claim checked on the
-  Confirmation part), its n, its effect in business units then standardized, each assumption
-  checked and whether it held, its Citation chips and its Statistics guide links
-  (`claim_html`). A claim where no test's assumptions hold is shown greyed with its reason,
-  never dropped. Open Proposals are counted. A one-sided interval, a declared hypothesis's,
-  is written as its one bound and the direction its open end shows (`one_sided_text`), never
-  with an endless end.
-- **The Workflow's own sections**, in its order: one per topic, and one per Target with an
-  index (`target_sections`). Each claim is repeated in the section whose evidence it rests
-  on; each Proposal shows inline, read-only, with its evidence, id and Decision, an open one
-  flagged (`proposal_html`); "How this was computed" is collapsed (`how_computed`); a graph is
-  a figure (`add_figure`) and a table an Artifact table (`artifact_table_html`); a model on
-  a mix of transformed and untransformed Predictors says which is which and why
-  (`model_predictors_html`); a calendar effect the data can't explain is named plainly
-  (`calendar_effect_sentence`).
-- **Graphs you asked for**, where the Run file's `graphs` asks for any: each Graph request's
-  graph, in the order written, drawn from the columns it names of the first Clean dataset
-  the Run file names and the Derived sets the run read, on the Training or Validation rows
-  it names (never the Confirmation part's), or from the run table it names, each a figure
-  whose Source line names the request (`graph_menu`). A request asking for the same graph as
-  an earlier one is drawn once; past the first `run_file.MOST_GRAPHS` the rest are listed by
-  id, not drawn. The Workflow's own graphs are always shown; the requested ones are shown
-  until the page would pass `REQUESTS_PAGE_BYTES`, and each after that is its title, Source
-  line and a link to its SVG in the Data packet, which holds every requested graph. A request
-  that can't be drawn, such as one from a run table no step wrote, is listed under
-  `NOT_DRAWN_HEADING` with why, and the rest of the page stands, so fixing it in the Run file
-  rebuilds the Report with no step run (`go()` checks each request against the data before
-  any step runs, so few reach here).
-- **Compared with <run>**, where the Run file's `compare_with` names an earlier finished run
-  of the same Workflow: what differs in the two Run files, each shared Target's model scores
-  side by side and each step's seconds, read from the two runs' folders
-  (`comparing.compared_with_html`, which refuses any other `compare_with`).
-- **Each Predictor's Lineage**, collapsed, which every Predictor link opens.
-- **What the run read, dropped and decided**, always shown: the inputs, rows dropped at each
-  step and why, every Decision (and how many were accepted in bulk), every sample with its
-  size and seed, and how many times the Confirmation part was opened.
-- **Run summary**: each piece of each step, as the runner measured it (its sitting, its start
-  and end in UTC, its seconds, memory peak, rows by columns, stated cost and count of work),
-  every line in a collapsed table, and the Toolbox's, Python's and each library's version.
-- **The appendices**: the Test ledger, every test the run made, shown or not, a one-sided
-  test's row naming its direction, with each Run plan warning's reason; and the Methods
-  appendix, collapsed, the Statistics guide's entry for every method and idea the page links,
-  copied from the guide so it matches the version that ran.
-
-**Analyst notes**, the person's own words from the run's `notes.md` (`notes.py`), which the
-runner hands the page under `NOTES_SECTION`: each shows under its section, or under the
-requested graph whose id its heading names, styled and labelled as the person's, never a claim
-or a Citation; a note under an id that is not on the page is left out. Each section, and each
-requested graph, with no note shows a muted placeholder where its note would go, naming its id
-and `notes.md`; printing leaves the placeholders out, not the notes. `section_ids_of` reads a
-page's section ids back, for the runner to give `notes.md` a heading for each.
-
-Every text from the person's data or Run file is escaped (`page.escaped_text`). The page lists
-its data names and Predictors in a JSON block, `report-names`, for the honesty checks a test
-runs on it (`tests/toolbox/report_checks.py`), which this module's HTML is written for: see
-that module for the classes each check reads.
+Each Workflow returns a ReportPlan. The publisher uses it to assemble the overview,
+Topics and Evidence library. These helpers render claims, Proposals, figures,
+requested graphs and evidence, escaping names from the data and Run file.
 """
 
 from __future__ import annotations
 
-import html
 import json
 import re
 from collections import Counter
@@ -91,20 +29,18 @@ from .graph_menu import (
     columns_of,
     datasets_requests_read,
     graph_chart,
-    guide_entry_of,
     request_of,
 )
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
 from .intervals import confidence_of
 from .lineage import decision_in, lineage_of, read_lineage
-from .notes import NOTES_FILE as NOTES_FILE
-from .notes import note_html
 from .paths import PACKET_FOLDER
 from .records import GRAPH_REQUEST, ArtifactData, Claim, Decision, GraphRequest, LedgerEntry
 from .records import LineageEntry, Proposal, StepInputs, StepResult
 from .records import ExposureScope
 from .report_overview import Finding
-from .report_pages import CITED, PageAssets
+from .report_pages import CITED as CITED
+from .report_pages import PageAssets
 from .refusals import Refused, refuse
 from .run_file import (LATER_KEYS, MODEL_GRAPH_KIND, MOST_GRAPHS, eda_only, target_name,
                        target_units_of)
@@ -126,12 +62,6 @@ OPENINGS_ID = "table:confirmation-openings"
 # Decision is on one says its column was transformed (an entry the export step made, of the
 # new column), or left as it was (the transform step's own, of the column offered one).
 TRANSFORM_PROPOSAL_PREFIX = "transform:"
-# A Report over this many bytes warns in its own header.
-WARN_BYTES = 10 * 1024 * 1024
-MEBIBYTE = 1024 * 1024
-# The most bytes a page reaches with its requested graphs shown: past it, each later one shows
-# as its title, Source line and a link to its SVG in the Data packet.
-REQUESTS_PAGE_BYTES = 5 * MEBIBYTE
 # The seed of whatever a requested graph samples, such as a hexbin's dots, so a Report built
 # again draws the same.
 REQUEST_SEED = 0
@@ -141,7 +71,6 @@ NOT_DRAWN_HEADING = "Not drawn, and why"
 NAMES_ID = "report-names"
 # The Test ledger's methods that record a data Decision, not a test: no guide entry.
 DATA_CHECKS = (CHECK_METHOD,)
-# The guide entry of each family's adjustment of its p-values.
 # Each kind of input a Run file names, and how the Report names it.
 INPUT_WORDS = {"clean_datasets": "Clean datasets", "raw_data_sources": "Raw data",
                "batch_folders": "Batch folders", "derived_sets": "Derived sets",
@@ -159,28 +88,11 @@ MODEL_CURVE_SECTION = "load_model_curve"
 # The runner supplies each shared Target's paired difference, where `compare_with` names an
 # earlier run (`comparing.PairedLoader`).
 PAIRED_SECTION = "load_paired_targets"
-# The id of the element holding every section, for a link to the notes: report.html#notes.
-NOTES_ANCHOR = "notes"
-# Each section's id, as the contents rail `page.article` writes links it.
-CONTENTS_RAIL = re.compile(r'<nav class="contents".*?</nav>', re.DOTALL)
+# Local links resolved by the Evidence library.
 RAIL_LINK = re.compile(r'href="#([^"]+)"')
-# Each section the shell writes, by its anchor and heading.
-SUMMARY = ("summary", "Summary")
-LINEAGE = ("lineage", "Each Predictor's Lineage")
-# The section of the graphs the Run file's Graph requests ask for, by its anchor and heading.
-REQUESTED = ("graphs-you-asked-for", "Graphs you asked for")
-# What stands in the requested graphs' section until the rest of the page is measured, so the
-# section shows as many graphs as fit under REQUESTS_PAGE_BYTES.
-REQUESTED_PLACEHOLDER = "<!--graphs you asked for-->"
 # The anchor of the section comparing this run with the earlier run its Run file names.
 COMPARED_WITH = "compared-with"
-WHAT_IT_READ = ("what-it-read", "What the run read, dropped and decided")
-# The Run summary's section keeps its anchor from before it was named so: links and tests
-# that read the section by it still find it.
-RUN_SUMMARY = ("run-times-and-versions", "Run summary")
-TEST_LEDGER = ("test-ledger", "Test ledger")
 TEST_TITLES = {row.name: row.title for row in [*TESTS, *STANDARD_TESTS]}
-METHODS = ("methods", "Methods: the Statistics guide's entries")
 HOW_COMPUTED = "How this was computed"
 # A guide entry's heading on the guide's page, after its anchor.
 GUIDE_HEADING = re.compile(rf'<section id="{ANCHOR_PREFIX}([^"]+)"><h2>(.*?)</h2>')
@@ -249,8 +161,7 @@ class ReportLinks:
     ledger_anchors: dict[str, str] = field(default_factory=dict)
     ledger_row_ids: list[str] = field(default_factory=list)
     adjustment_counts: dict[str, int] = field(default_factory=dict)
-    # Each graph the Report's parts drew, by its id, kept as `add_figure` shows it, for
-    # `report_page` to hand the runner, which writes each into the Data packet.
+    # The publisher writes each drawing to the Data packet once, by its id.
     drawn: dict[str, Chart] = field(default_factory=dict)
 
 
@@ -281,16 +192,6 @@ class ReportPlan:
     lineage: list[LineageEntry] | None = None
     qualifications: tuple[str, ...] = ()
     artifact_topics: dict[str, tuple[str, ...]] = field(default_factory=dict)
-
-
-@dataclass(frozen=True, kw_only=True)
-class ReportPage:
-    """What a Workflow's Report function returns: the page's HTML, `text`, and each graph
-    it drew from the steps' Artifacts, `charts`, which the runner writes into the Data packet
-    beside it (`artifacts.write_artifact`), so every file a figure links is there."""
-
-    text: str
-    charts: list[Chart]
 
 
 # The confidence level of a Report not handed the Objective (a prepare run's), whose page
@@ -945,108 +846,11 @@ def target_sections(bodies: list[tuple[str, str]]) -> list[tuple[str, str, str]]
 # --- The page -------------------------------------------------------------------------------
 
 
-def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
-                sections: list[tuple[str, str, str]], lineage: list[LineageEntry],
-                method_entries: dict[str, str], rows_dropped: list[tuple[str, int, int, str]],
-                data_names: list[str], css: list[str], opening: str = "",
-                lineage_of_what: str = "Predictor",
-                summary_claims: list[Claim] | None = None,
-                ledger_context: dict[str, tuple[str, str]] | None = None) -> ReportPage:
-    """A Report's whole page, from the Workflow's `sections` (each its anchor, heading and
-    body's HTML, in order) and the run's `inputs`.
-
-    `lineage` holds the entries the Predictors' Lineage is read from; `method_entries` the
-    Statistics guide entry of each Test ledger method, by method name, where its name isn't
-    an entry's own; `rows_dropped` each drop the results don't record, as (step, rows in,
-    rows out, why), beside each Cleaning script's; `data_names` the names from the person's
-    data the page shows beyond its columns, such as levels, Segments and Nodes; `css` the
-    CSS pieces its graphs need, each written once however often given; `opening` HTML placed
-    at the top of the Summary, before its claims, such as a timeline or a Causal graph;
-    `summary_claims`, where supplied, are the Claims the Summary prints before the sections.
-    `ledger_context` gives a short name and common note for methods with many similar rows;
-    `lineage_of_what` the word for the columns the Lineage section lists, such as "Clean
-    dataset column" in prepare's Report, whose `part` is no Predictor. A page over
-    WARN_BYTES warns in its header. The graphs the sections drew (`links.drawn`) are returned
-    beside the page, for the runner to write into the Data packet."""
-    requested = _requested_graphs(inputs, links)
-    requested_sections = []
-    if requested is not None:
-        requested_sections = [(*REQUESTED, REQUESTED_PLACEHOLDER)]
-        data_names = [*data_names, *requested.names]
-    claims = claims_of(inputs) if summary_claims is None else summary_claims
-    body_sections = [(*SUMMARY, _summary_html(inputs, links, opening, claims)), *sections,
-                     *requested_sections, *_compared_with_sections(inputs),
-                     (LINEAGE[0], f"Each {lineage_of_what}'s Lineage",
-                      _lineage_html(links, lineage, lineage_of_what)),
-                     (*WHAT_IT_READ, _what_it_read_html(inputs, links, rows_dropped)),
-                     (*RUN_SUMMARY, _run_summary_html(links)),
-                     (*TEST_LEDGER, _ledger_html(ledger_entries_of(inputs), links,
-                                                 method_entries, ledger_context or {}))]
-    linked = "".join(body for _, _, body in body_sections)
-    if requested is not None:
-        linked = linked.replace(REQUESTED_PLACEHOLDER, "".join(requested.guide_links))
-    body_sections.append((*METHODS, _methods_html(GUIDE_LINK.findall(linked), links)))
-    notes = _notes_of(inputs)
-    body_sections = [(anchor, heading, f"{body}{note_html(anchor, notes.get(anchor))}")
-                     for anchor, heading, body in body_sections]
-    # The one element report.html#notes links to, holding every section and its note.
-    article = f'<div id="{NOTES_ANCHOR}">{page.article(body_sections)}</div>'
-    cited_ids = dict.fromkeys(CITED.findall(article))
-    cited = [links.artifacts[artifact_id] for artifact_id in cited_ids
-             if artifact_id in links.artifacts]
-    names = _names_json(inputs, links, lineage, data_names)
-    main = (f"<main>{article}</main>\n{page.artifact_previews(cited)}\n"
-            f'<script type="application/json" id="{NAMES_ID}">{names}</script>')
-    return _finish_report_page(title, inputs, links, main, css, requested)
-
-
 def page_assets(css: list[str], links: ReportLinks, names: str = "") -> PageAssets:
     """Include shared and chart styles once, even when drawings share a frame."""
     chart_css = chain.from_iterable(chart.css for chart in links.drawn.values())
     pieces = list(dict.fromkeys([*css, *chart_css, page.CAUSAL_GRAPH_CSS, REPORT_CSS]))
     return PageAssets(css=pieces, artifacts=links.artifacts, names=names)
-
-
-def _finish_report_page(title: str, inputs: StepInputs, links: ReportLinks, main: str,
-                        css: list[str], requested: RequestedGraphs | None) -> ReportPage:
-    """Apply the page size limits and include the styles of every graph it drew."""
-    # Each piece once: the graphs' modules share some, such as their frame's.
-    charts = list(links.drawn.values())
-    css_pieces = page_assets(css, links).css
-    text = page.page(title, f"{_header_html(title, inputs, '')}{main}", css_pieces,
-                     [page.CITATION_SCRIPT])
-    if requested is not None:
-        placeholder_bytes = len(REQUESTED_PLACEHOLDER.encode("utf-8"))
-        body = _requested_html(requested, len(text.encode("utf-8")) - placeholder_bytes)
-        main = main.replace(REQUESTED_PLACEHOLDER, body)
-        text = text.replace(REQUESTED_PLACEHOLDER, body)
-    size = len(text.encode("utf-8"))
-    if size <= WARN_BYTES:
-        return ReportPage(text=text, charts=charts)
-    # The first build only measured the page: the second carries the warning in its header.
-    mebibytes = number_text(round(size / MEBIBYTE, 1))
-    warning = (f'<p class="notice size-warning">This Report is {mebibytes} MiB, '
-               f"so it may open slowly. Each graph and table it cites is also a file in its "
-               f"Data packet folder, {PACKET_FOLDER}/.</p>")
-    text = page.page(title, f"{_header_html(title, inputs, warning)}{main}", css_pieces,
-                     [page.CITATION_SCRIPT])
-    return ReportPage(text=text, charts=charts)
-
-
-@dataclass(frozen=True, kw_only=True)
-class RequestedGraphs:
-    """The graphs the Run file's Graph requests ask for, as the page may show them: each
-    request drawn, in the order written, a duplicate left out, as its figure, `figures`, and
-    as the link that stands for it past the size limit, `link_items`; notices about requests
-    past the limit and requests that couldn't be drawn; and the names from the person's
-    data they show, `names`, for the honesty checks. `guide_links` supplies their Statistics
-    guide entries to the Methods appendix while the request section is still a placeholder."""
-
-    figures: list[str]
-    link_items: list[str]
-    notices: str
-    names: list[str]
-    guide_links: list[str]
 
 
 def requested_graphs(inputs: StepInputs, links: ReportLinks
@@ -1076,36 +880,6 @@ def requested_graphs(inputs: StepInputs, links: ReportLinks
         pairs.append((request, chart))
     past = _past_limit_html(ordered[MOST_GRAPHS:])
     return tuple(pairs), f"{past}{_not_drawn_html(not_drawn)}", perf_counter() - started
-
-
-def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs | None:
-    """Build a single-page Report's graph captions and links."""
-    pairs, notices, _ = requested_graphs(inputs, links)
-    if not pairs and not notices:
-        return None
-    notes = _notes_of(inputs)
-    figures = []
-    link_items = []
-    guides = {}
-    names = []
-    for request, chart in pairs:
-        if request.table:
-            names.append(request.table)
-        names += columns_of(request)
-        note = note_html(request.artifact_id, notes.get(request.artifact_id), noun="graph")
-        entry = guide_entry_of(request)
-        guide = ""
-        if entry in links.guide_titles:
-            guide = f"<p>Read {guide_link(entry, links)} in the Statistics guide.</p>"
-            guides[entry] = guide
-        caption = ""
-        if request.kind == MODEL_GRAPH_KIND:
-            caption = f"{chart.artifact.caption} The plotted rows come from Validation."
-        figures.append(add_figure(chart, links, caption=caption) + guide + note)
-        link_items.append(_graph_link_html(chart) + guide + note)
-    return RequestedGraphs(figures=figures, link_items=link_items,
-                           notices=notices, names=names,
-                           guide_links=list(guides.values()))
 
 
 def _requested_chart(request: GraphRequest, inputs: StepInputs, links: ReportLinks,
@@ -1198,22 +972,6 @@ def _graph_link_html(chart: Chart) -> str:
             f'<span class="figure-source">{page.escaped_text(chart.source_line)}</span></p>')
 
 
-def _requested_html(requested: RequestedGraphs, rest_bytes: int) -> str:
-    """The requested graphs' section body, on a page whose other parts are `rest_bytes`: its
-    graphs shown in order while the page stays under REQUESTS_PAGE_BYTES, each after that as
-    its link, with a line after the opening sentence saying how many are links; then the
-    requests past the most drawn, listed; then each request that couldn't be drawn, with why
-    and what to do."""
-    opening = ("<p>The graphs this run's Graph requests ask for, in the order they are written "
-               "in the Run file. Each says under it what it was drawn from.</p>")
-    fixed_bytes = rest_bytes + len(f"{opening}{requested.notices}".encode("utf-8"))
-    shown = _figures_shown(requested, fixed_bytes)
-    total = len(requested.figures)
-    return (f"{opening}{_links_notice(total - shown, total)}"
-            f"{''.join(requested.figures[:shown])}{''.join(requested.link_items[shown:])}"
-            f"{requested.notices}")
-
-
 def _past_limit_html(excess: list[GraphRequest]) -> str:
     """List requests beyond the Report's drawing limit."""
     if not excess:
@@ -1239,49 +997,6 @@ def _not_drawn_html(not_drawn: list[tuple[str, str]]) -> str:
             f"step run.</p><ul>{listed}</ul>")
 
 
-def _figures_shown(requested: RequestedGraphs, fixed_bytes: int) -> int:
-    """How many of `requested`'s figures, the first in order, a page of `fixed_bytes` besides
-    them shows while it stays under REQUESTS_PAGE_BYTES, each after them a link and the notice
-    before the figures saying how many are."""
-    figure_bytes = [len(figure.encode("utf-8")) for figure in requested.figures]
-    link_bytes = [len(link.encode("utf-8")) for link in requested.link_items]
-    total = len(figure_bytes)
-    shown = 0
-    while shown < total:
-        notice_bytes = len(_links_notice(total - shown - 1, total).encode("utf-8"))
-        page_bytes = (fixed_bytes + notice_bytes + sum(figure_bytes[:shown + 1])
-                      + sum(link_bytes[shown + 1:]))
-        if page_bytes > REQUESTS_PAGE_BYTES:
-            break
-        shown += 1
-    return shown
-
-
-def _links_notice(linked: int, total: int) -> str:
-    """The line after the requested graphs' section's opening sentence when `linked` of its
-    `total` graphs show as links; none when none does."""
-    if linked == 0:
-        return ""
-    mebibytes = number_text(round(REQUESTS_PAGE_BYTES / MEBIBYTE, 1))
-    return (f'<p class="notice">{linked} of {total} graphs are shown as links, to keep this '
-            f"page under {mebibytes} MiB. Each is drawn in full in its file in the Data packet "
-            f"folder, {PACKET_FOLDER}/.</p>")
-
-
-def _notes_of(inputs: StepInputs) -> dict[str, str]:
-    """The Analyst notes the runner handed the page, by id; none for a page handed none."""
-    return inputs.run_file.get(NOTES_SECTION, {})
-
-
-def section_ids_of(text: str) -> list[str]:
-    """The id of each section of the Report page `text`, in order, as its contents rail links
-    them; none for a page without a rail."""
-    rail = CONTENTS_RAIL.search(text)
-    if rail is None:
-        return []
-    return [html.unescape(anchor) for anchor in RAIL_LINK.findall(rail.group())]
-
-
 def _compared_with_sections(inputs: StepInputs) -> list[tuple[str, str, str]]:
     """The "Compared with <run>" section, where the Run file's `compare_with` names an earlier
     run, refused unless it is a finished run of the same Workflow in the Study, with the
@@ -1292,13 +1007,6 @@ def _compared_with_sections(inputs: StepInputs) -> list[tuple[str, str, str]]:
     body = compared_with_html(inputs.study_folder, run_name_of(inputs), str(earlier),
                               paired_loader=inputs.run_file.get(PAIRED_SECTION))
     return [(COMPARED_WITH, f"Compared with {earlier}", body)]
-
-
-def _header_html(title: str, inputs: StepInputs, warning: str) -> str:
-    """The page's header: its title, what the run read, and `warning`, if any."""
-    return (f"<header><h1>{page.escaped_text(title)}</h1>"
-            f'<p class="muted">{_read_text(inputs)} Every Decision it rests on is listed under '
-            f'<a href="#{WHAT_IT_READ[0]}">{WHAT_IT_READ[1]}</a>.</p>{warning}</header>\n')
 
 
 def _read_text(inputs: StepInputs) -> str:
@@ -1348,38 +1056,11 @@ def _listed(name: str | None) -> list[str]:
     return [name]
 
 
-def _summary_html(inputs: StepInputs, links: ReportLinks, opening: str,
-                  claims: list[Claim]) -> str:
-    """The Summary: the Objective's question, what the badges mean where there is a claim,
-    the run's confidence level where the Objective is handed over, beside `opening`, which
-    Proposals are still open, whether the Confirmation part was opened more
-    than once, and the Summary's Claims."""
-    shown = _objective_html(inputs)
-    if claims:
-        shown += ('<p class="muted">A <span class="badge primary">Primary</span> claim is '
-                  "about a hypothesis declared in the Objective before the run saw its "
-                  "results, or is the Confirmation part's check of one. An "
-                  '<span class="badge exploratory">Exploratory</span> claim is anything else '
-                  "the run found: something to confirm on the Confirmation part or in a later "
-                  "run's Objective. A greyed claim is one whose tests' "
-                  "assumptions don't hold here: it is kept, and says why beside it.</p>")
-    if any(claim.checked_on_confirmation for claim in claims):
-        shown += ('<p class="muted">A <span class="badge checked">Checked on '
-                  "Confirmation</span> claim is a chosen model's score on the Confirmation "
-                  "part: a fair score, since no choosing saw those rows, but exploratory, "
-                  "since the run chose that model itself on the Validation part.</p>")
-    rendered = ""
-    if claims or not claims_of(inputs):
-        rendered = claims_html(claims, links)
-    return (f"{shown}{_confidence_html(inputs, links)}{opening}{_open_proposals_notice(inputs)}"
-            f"{_reopened_notice(links)}{rendered}")
-
-
 def topic_notices(inputs: StepInputs, links: ReportLinks) -> str:
     """Overview context and warnings that must survive any Topic selection."""
     return (f"{_objective_html(inputs)}{_confidence_html(inputs, links)}"
-            f"{_open_proposals_notice(inputs, library=True)}"
-            f"{_reopened_notice(links, library=True)}")
+            f"{_open_proposals_notice(inputs)}"
+            f"{_reopened_notice(links)}")
 
 
 def _objective_html(inputs: StepInputs) -> str:
@@ -1396,29 +1077,24 @@ def _confidence_html(inputs: StepInputs, links: ReportLinks) -> str:
 
 
 def _level_sentence(level: float) -> str:
-    """The Summary's interval level and corresponding hypothesis test cutoff."""
+    """The overview's interval level and corresponding hypothesis test cutoff."""
     return (f"Every interval here is a {level_words(level, 'interval')}. Hypothesis tests are "
             f"{level_words(level, 'judged')}.")
 
 
-def _open_proposals_notice(inputs: StepInputs, *, library: bool = False) -> str:
-    """A notice naming each Proposal still open, each linking where it shows; empty when
-    none is."""
+def _open_proposals_notice(inputs: StepInputs) -> str:
+    """Name open Proposals and link to the Decisions in the Evidence library."""
     open_ids = [proposal.id for proposal in proposals_of(inputs)
                 if _is_open(decision_of(proposal.id, inputs))]
     if not open_ids:
         return ""
-    if library:
-        named = ", ".join(page.escaped_text(key) for key in open_ids)
-        named = f'{named}. See <a href="library.html#inputs">Decisions so far</a>'
-    else:
-        named = ", ".join(f'<a href="#{proposal_anchor_of(proposal_id)}">'
-                          f"{page.escaped_text(proposal_id)}</a>" for proposal_id in open_ids)
+    named = ", ".join(page.escaped_text(key) for key in open_ids)
+    named = f'{named}. See <a href="library.html#inputs">Decisions so far</a>'
     return (f'<p class="notice">{count_of(len(open_ids), "Proposal")} still open, each '
             f"waiting for a Decision: {named}.</p>")
 
 
-def _reopened_notice(links: ReportLinks, *, library: bool = False) -> str:
+def _reopened_notice(links: ReportLinks) -> str:
     """A notice when the Confirmation part was opened more than once for any piece, pointing
     to where that is told; empty otherwise."""
     if OPENINGS_ID not in links.artifacts:
@@ -1426,10 +1102,9 @@ def _reopened_notice(links: ReportLinks, *, library: bool = False) -> str:
     counts = links.artifacts[OPENINGS_ID].data["piece"].value_counts()
     if not (counts > 1).any():
         return ""
-    href = "library.html#inputs" if library else f"#{WHAT_IT_READ[0]}"
     return ('<p class="notice">The Confirmation part was opened more than once, so a score '
-            f'read from it may not be a fair check: see <a href="{href}">'
-            f"{WHAT_IT_READ[1]}</a>.</p>")
+            'read from it may not be a fair check: see <a href="library.html#inputs">'
+            'What the run read, dropped and decided</a>.</p>')
 
 
 def _is_open(decision: Decision | None) -> bool:

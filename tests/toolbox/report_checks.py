@@ -56,6 +56,15 @@ from eda_helper.records import StepInputs
 from eda_helper.text import number_text
 from eda_helper.wording import banned_phrases_in
 
+STUB_REPORT = "<p>Stub Report</p>"
+
+
+def stub_report(inputs: StepInputs, *, links: report.ReportLinks | None = None
+                ) -> report.ReportPlan:
+    """A minimal Report for testing Workflow steps, optionally with Explore charts."""
+    return report.ReportPlan(context="", opening=STUB_REPORT, links=links)
+
+
 # The id of the JSON block listing the Report's data names and Predictors.
 NAMES_ID = "report-names"
 # The Data packet's folder beside a Report, as its links name it (`report.PACKET_FOLDER`).
@@ -91,9 +100,21 @@ LIE_FACTOR_HIGH = 1.05
 
 
 def report_path(run_folder: Path) -> Path:
-    """The published entry point while Workflows migrate to Topics."""
-    entry = run_folder / OVERVIEW
-    return entry if entry.is_file() else run_folder / run.REPORT_FILE
+    """The overview for this run."""
+    return run_folder / OVERVIEW
+
+
+def checked_html_total(text: str, folder: Path) -> str:
+    """Check the published HTML size before comparing Reports with different histories."""
+    overview = folder.parent / OVERVIEW
+    total = number_text(sum(page.stat().st_size for page in _pages(overview, folder)) / 2**20)
+    measured = f'<p class="notice">HTML pages total {total} MiB.'
+    assert measured in overview.read_text(encoding="utf-8")
+    # The publisher pads the notice to keep the overview byte count stable.
+    before, marker, rest = text.partition(measured)
+    notice, end, after = rest.partition("</p>")
+    assert marker and end
+    return before + marker.replace(total, "size") + notice + end + after.lstrip(" ")
 
 
 def checked_generation_metrics(html: str, folder: Path) -> str:
@@ -127,12 +148,7 @@ def checked_generation_metrics(html: str, folder: Path) -> str:
 
 def publication_folder(run_folder: Path) -> Path:
     """The directory containing the packet linked by the current Report."""
-    entry = report_path(run_folder)
-    if entry.name != OVERVIEW:
-        return run_folder
-    folder, _ = report_publish._read_previous(entry)
-    assert run_summary.publication_of(folder), entry
-    return folder
+    return report_publish.published_generation(run_folder)
 
 
 def topic_path(run_folder: Path, key: str) -> Path:
@@ -142,8 +158,6 @@ def topic_path(run_folder: Path, key: str) -> Path:
 
 
 def _pages(entry: Path, folder: Path) -> list[Path]:
-    if entry.name != OVERVIEW:
-        return [entry]
     return [entry, *sorted(folder.glob("*.html"))]
 
 
@@ -152,8 +166,6 @@ def published_text(run_folder: Path) -> str:
     entry = report_path(run_folder)
     folder = publication_folder(run_folder)
     text = entry.read_text(encoding="utf-8")
-    if entry.name != OVERVIEW:
-        return text
     overview = text.replace(f'href="{folder.name}/', 'href="')
     return "\n".join([overview, *(path.read_text(encoding="utf-8")
                                  for path in _pages(entry, folder)[1:])])
@@ -187,18 +199,13 @@ def problems_in_report(report_file: Path, *, is_effects: bool) -> list[str]:
     here, then the page rules (`page.problems_in_page`) and the offline rule
     (`offline_policy.external_references`). `is_effects` says it is an effects run's Report,
     where causal words are allowed inside "If the drawn graph is right"."""
-    folder = report_file.parent
-    if report_file.name == OVERVIEW:
-        folder = publication_folder(folder)
+    assert report_file.name == OVERVIEW
+    folder = publication_folder(report_file.parent)
     paths = _pages(report_file, folder)
-    problems = []
-    if report_file.name == OVERVIEW:
-        problems.extend(_broken_links(paths, folder))
-        text = published_text(report_file.parent)
-        if NAMES_ID not in ids_of(tree_of(report_file.read_text(encoding="utf-8"))):
-            problems.append("The overview omits its data names and Predictors.")
-    else:
-        text = report_file.read_text(encoding="utf-8")
+    problems = _broken_links(paths, folder)
+    text = published_text(report_file.parent)
+    if NAMES_ID not in ids_of(tree_of(report_file.read_text(encoding="utf-8"))):
+        problems.append("The overview omits its data names and Predictors.")
     for path in paths:
         html = path.read_text(encoding="utf-8")
         problems.extend(page.problems_in_page(html))
@@ -384,7 +391,8 @@ def saved_report_inventory(saved: run.Run) -> ReportInventory:
                 graphs.add(key)
     text = published_text(folder)
     problems = unresolved_citations_in(text, published)
-    return replace(facts, rendered=rendered_inventory(text), artifacts=frozenset(artifacts),
+    rendered = rendered_inventory(checked_html_total(text, published))
+    return replace(facts, rendered=rendered, artifacts=frozenset(artifacts),
                    graphs=frozenset(graphs),
                    dangling_citations=(*facts.dangling_citations, *problems))
 

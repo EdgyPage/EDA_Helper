@@ -192,9 +192,10 @@ PUBLIC_CALLS: dict[str, Callable[..., object]] = {
     "open_run": Study.open_run, "apply_edit": Run.apply_edit, "go": Run.go,
     "decide": Run.decide, "accept_all": Run.accept_all, "model": Run.model,
     "snapshot_report": Run.snapshot_report, "rebuild_report": Run.rebuild_report,
+    "export_topics": Run.export_topics,
 }
 PUBLIC_METHODS = ("new_run", "open_run", "apply_edit", "go", "decide", "accept_all", "model",
-                  "snapshot_report", "rebuild_report")
+                  "snapshot_report", "rebuild_report", "export_topics")
 # Methods called on the object returned by run.model, not on the Toolbox module.
 FITTED_MODEL_METHODS = {"predict": FittedModel.predict}
 # The other calls notebook code may make, and the modules it may import besides eda_helper.

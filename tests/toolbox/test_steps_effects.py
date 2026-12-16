@@ -31,6 +31,7 @@ import pytest
 
 import eda_helper as eh
 import scaling
+import report_checks
 from eda_helper import (
     cache,
     clean_dataset,
@@ -46,13 +47,11 @@ from eda_helper import (
 from eda_helper.checkpoints import saved_result
 from eda_helper.effects_models import EVERY_UNIT
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
-from eda_helper.report import ReportPage
 from eda_helper.records import ArtifactData, Proposal, StepInputs, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run import step_fingerprints_of
 
 
-STUB_REPORT = "<!DOCTYPE html><title>effects' stub Report</title>"
 SEED = 43
 FIRST_DAY = "2024-01-01"
 DAYS = 200
@@ -81,18 +80,13 @@ MEMORY_BUDGET_MIB = 200
 # --- The synthetic Study ---------------------------------------------------------------------
 
 
-def stub_report(inputs: StepInputs) -> ReportPage:
-    """effects' Report until ticket 47 writes it: fixed text, and no graph."""
-    return ReportPage(text=STUB_REPORT, charts=[])
-
-
 @contextlib.contextmanager
 def stub_report_in_place() -> Iterator[None]:
     """effects' Workflow with the stub Report, for as long as the block runs."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setitem(workflows.WORKFLOWS, "effects",
-                      dataclasses.replace(workflows.EFFECTS, report=stub_report,
-                                          publishes_overview=False))
+                      dataclasses.replace(workflows.EFFECTS,
+                                          report=report_checks.stub_report, topics=()))
         yield
 
 

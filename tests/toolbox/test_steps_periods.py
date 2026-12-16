@@ -43,7 +43,6 @@ from eda_helper import (steps_explore, steps_explore_confirmation,
 from eda_helper import steps_prepare, wording, workflows
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.lineage import lineage_of, read_lineage
-from eda_helper.report import ReportPage
 from eda_helper.records import StepInputs
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
@@ -51,7 +50,6 @@ from eda_helper.run import Run
 import scaling
 from test_run_summary import stated_work_not_counted
 
-STUB_REPORT = "<!DOCTYPE html><title>periods' stub Report</title>"
 CLEAN = "clean-shifts-1"
 # A Monday, the first day of ISO year 2024; 104 weeks run to 2025-12-28, two full ISO years.
 FIRST_MONDAY = "2024-01-01"
@@ -73,21 +71,16 @@ TYPES = {
 }
 
 
-def stub_report(inputs: StepInputs) -> ReportPage:
-    """periods' Report until ticket 46 writes it: fixed text, and no graph."""
-    return ReportPage(text=STUB_REPORT, charts=[])
-
-
 @contextlib.contextmanager
 def stub_report_in_place() -> Iterator[None]:
     """periods' Workflow (and prepare's, for the example) with a stub Report."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setitem(workflows.WORKFLOWS, "periods",
-                      dataclasses.replace(workflows.PERIODS, report=stub_report,
-                                          publishes_overview=False))
+                      dataclasses.replace(workflows.PERIODS,
+                                          report=report_checks.stub_report, topics=()))
         patch.setitem(workflows.WORKFLOWS, "prepare",
-                      dataclasses.replace(workflows.PREPARE, report=stub_report,
-                                          publishes_overview=False))
+                      dataclasses.replace(workflows.PREPARE,
+                                          report=report_checks.stub_report, topics=()))
         yield
 
 
@@ -146,8 +139,8 @@ def go_to_the_end(run: Run) -> list[str]:
 def packet_json(run: Run, artifact_id: str) -> dict[str, object]:
     """A test result Artifact the run wrote, as JSON."""
     prefix, name = artifact_id.split(":", 1)
-    folder = report_checks.publication_folder(run._folder)
-    return json.loads((folder / "packet" / prefix / f"{name}.json").read_text(
+    # The recurring test is available at the Proposal stop, before publication.
+    return json.loads((run._folder / "packet" / prefix / f"{name}.json").read_text(
         encoding="utf-8"))
 
 

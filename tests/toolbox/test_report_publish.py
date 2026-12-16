@@ -18,7 +18,7 @@ from eda_helper.report_topics import TOPICS, Contribution
 from eda_helper.run_file import starting_run_file
 
 
-def publication(folder: Path, count: int) -> Callable[[], Path]:
+def publication(folder: Path, count: int, *, body: str = "") -> Callable[[], Path]:
     folder.mkdir()
     content = starting_run_file("explore")
     content["report"].update(preferred_page_mib=1, warning_page_mib=2, memory_share=0.25)
@@ -29,7 +29,7 @@ def publication(folder: Path, count: int) -> Callable[[], Path]:
     contributions = []
     for topic in topics:
         section = Section(key=topic.sections[0], heading=topic.question,
-                          body="<p>" + "Orders " * 100_000 + "</p>")
+                          body=body or "<p>" + "Orders " * 100_000 + "</p>")
         contributions.append(Contribution(key=topic.key, required=(),
                                           renderer=lambda inputs, item=section: [item]))
 
@@ -37,6 +37,18 @@ def publication(folder: Path, count: int) -> Callable[[], Path]:
         return publish(folder, inputs, plan, tuple(contributions), content, rebuilt=False)
 
     return run
+
+
+def test_warning_includes_the_bytes_of_resolved_library_links(tmp_path: Path) -> None:
+    def topic_with_padding(folder: Path, padding: int) -> Path:
+        body = 'x' * padding + '<a href="#guide-spearman-rho">Method</a>'
+        publication(folder, 1, body=body)()
+        return report_checks.topic_path(folder, next(iter(TOPICS)))
+
+    sample = topic_with_padding(tmp_path / "sample", 0)
+    assert 'href="library.html#guide-spearman-rho"' in sample.read_text(encoding="utf-8")
+    topic = topic_with_padding(tmp_path / "orders", 2 * 2**20 + 1 - sample.stat().st_size)
+    assert "exceeds 2 MiB and may open slowly" in topic.read_text(encoding="utf-8")
 
 
 def drawing_job(folder: Path, count: int, renders: list[int], *,
@@ -125,6 +137,11 @@ def test_publication_keeps_pages_identical_across_budgets(
         overview = entry.read_text(encoding="utf-8")
         result[entry.name] = overview.replace(generation.name, "current")
         metrics = run_summary.report_metrics(folder)
+        sizes = [path.stat().st_size for path in [entry, *generation.glob("*.html")]]
+        assert metrics["html_bytes"] == sum(sizes)
+        assert metrics["largest_page_bytes"] == max(sizes)
+        assert "may open slowly" not in overview
+        assert "Check the file size limit" in overview
         assert metrics["generated_topics"] == 4
         assert metrics["pages"] == len(result)
         result["library.html"] = report_checks.checked_generation_metrics(

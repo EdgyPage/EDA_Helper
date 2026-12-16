@@ -68,7 +68,7 @@ from . import (
 )
 from .records import StepInputs, StepResult
 from .refusals import refuse
-from .report import ReportPage, ReportPlan
+from .report import ReportPlan
 from .report_topics import Contribution
 from .run_file import RUN_FOLDER_PATTERN as RUN_FOLDER_PATTERN
 from .run_file import RunFolder as RunFolder
@@ -96,19 +96,16 @@ class Step:
 @dataclass(frozen=True, kw_only=True)
 class Workflow:
     """A Workflow: its name, what it starts from, its end goal, its steps in order, and the
-    function that writes its Report after the last step (its page and the graphs it drew,
-    which the runner writes into the Data packet), with the Run file sections the Report
-    reads."""
+    function that plans its Report after the last step, the Run file sections the Report
+    reads and the Topics it contributes."""
 
     name: str
     start_materials: tuple[str, ...]
     end_goal: str
     steps: tuple[Step, ...]
-    report: Callable[[StepInputs], ReportPage | ReportPlan]
+    report: Callable[[StepInputs], ReportPlan]
     report_reads: tuple[str, ...]
     topics: tuple[Contribution, ...] = ()
-    # Set when the Workflow switches to ReportPlan. Remove after the last migration.
-    publishes_overview: bool = False
 
 
 # The title of every Workflow's last step, the one that writes its Report.
@@ -149,7 +146,6 @@ def _has_declared_hypotheses(run_file: dict[str, object]) -> bool:
 
 
 PREPARE = Workflow(
-    publishes_overview=True,
     name="prepare",
     start_materials=("Raw data: CSV files, or zips of them, every value a string",
                      "a Cleaning script for each Raw data source that needs one"),
@@ -206,7 +202,6 @@ PREPARE = Workflow(
 )
 
 EXPLORE = Workflow(
-    publishes_overview=True,
     name="explore",
     start_materials=("a Clean dataset",
                      "an Objective: its question, its Targets each with the Predictors offered "
@@ -292,7 +287,6 @@ EXPLORE = Workflow(
 )
 
 EFFECTS = Workflow(
-    publishes_overview=True,
     name="effects",
     start_materials=("one or more Causal graphs, each named by its version",
                      "the Clean dataset attached to each Node it measures",
@@ -367,7 +361,6 @@ EFFECTS = Workflow(
 )
 
 PERIODS = Workflow(
-    publishes_overview=True,
     name="periods",
     start_materials=("a dated Clean dataset",
                      "an Objective: its Targets each with the Predictors offered for it"),
@@ -421,7 +414,6 @@ PERIODS = Workflow(
 )
 
 DESCRIBE = Workflow(
-    publishes_overview=True,
     name="describe",
     start_materials=("a Clean dataset, with no Target needed",),
     end_goal="each column's shape and how the columns relate to each other, in a Report",
@@ -484,7 +476,6 @@ def _refuse_not_built(inputs: StepInputs) -> NoReturn:
 
 
 EXPERIMENT = Workflow(
-    publishes_overview=True,
     name="experiment",
     start_materials=("a Clean dataset of a planned experiment",
                      "the experiment's Factors and its design, in the Run file's experiment "
@@ -531,7 +522,6 @@ EXPERIMENT = Workflow(
 )
 
 FORECAST = Workflow(
-    publishes_overview=True,
     name="forecast",
     start_materials=("a dated Clean dataset",
                      "the measures to forecast, in the Run file's forecast section"),

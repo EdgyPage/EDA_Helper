@@ -18,7 +18,6 @@ import re
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
-from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -29,7 +28,7 @@ import report_checks
 import scaling
 from scaling import check_peak_flat
 from eda_helper import charts_distributions as charts
-from eda_helper import (cache, clean_dataset, lineage, page, paths, report, run,
+from eda_helper import (cache, clean_dataset, lineage, page, paths, report, report_publish,
                         run_summary, search, steps_prepare, suite_transforms, wording)
 from eda_helper.artifacts import CHECK_METHOD, packet_path_of, write_artifact
 from eda_helper.guide import entries_of
@@ -37,6 +36,11 @@ from eda_helper.records import (ArtifactData, Claim, CleaningScriptRecord, Decis
                                 LedgerEntry, LineageEntry, Proposal, RunSummaryRow, Sample,
                                 StepInputs, StepResult)
 from eda_helper.refusals import Refused
+from eda_helper.notes import NOTES_FILE
+from eda_helper.report_pages import Section, render_topic
+from eda_helper.report_gallery import graph_gallery
+from eda_helper.report_topics import Contribution, TOPICS
+from eda_helper.run_file import starting_run_file
 from eda_helper.text import p_value_text
 from test_graph_menu import calibration_table
 
@@ -224,6 +228,9 @@ def _inputs(run_folder: Path, *, confidence: float = 0.95,
         report.RUN_RECORD: record,
     }
     run_file = {
+        **starting_run_file("explore"),
+        report.RUN_FOLDER_SECTION: run_folder.name,
+        report.NOTES_SECTION: {},
         "objective": {"question": "Which sites take longer to deliver?",
                       "targets": [{"target": "minutes", "predictors": PREDICTORS,
                                    "notes": ""}],
@@ -248,10 +255,9 @@ def _report_text(run_folder: Path, *, title: str = "explore: delivery minutes",
         inputs.run_file[report.NOTES_SECTION] = notes
     links = report.links_of(inputs, PREDICTORS)
     claims = report.claims_of(inputs)
-    minutes_chart, sites_chart = _charts()
     target_body = (
         "".join(report.claim_html(claim, links) for claim in claims)
-        + report.add_figure(minutes_chart, links) + report.add_figure(sites_chart, links)
+        + _fixed_figures()
         + report.artifact_table_html(links.artifacts["table:minutes-by-site"])
         + report.model_predictors_html(["log_distance_km", AVERAGE_WAIT, "site"], _lineage(),
                                        links)
@@ -262,23 +268,46 @@ def _report_text(run_folder: Path, *, title: str = "explore: delivery minutes",
             "the weeks of 23 and 30 December 2024",
             "minutes ran 40% above the rest of the year")) + "</p>"
         + extra_body)
-    sections = report.target_sections([("minutes", target_body)])
-    written = report.report_page(
-        title=title, inputs=inputs, links=links, sections=sections, lineage=_lineage(),
-        method_entries=METHOD_ENTRIES,
-        rows_dropped=[("Split buffers", 1_200, 1_100, "days beside a held-out week")],
-        data_names=["north", "south", "east"], css=charts.CSS, opening=opening)
-    # The graphs the page drew, written into its Data packet as the runner writes them.
-    for chart in written.charts:
-        write_artifact(chart.artifact, run_folder / paths.PACKET_FOLDER, graph_css=chart.css)
-    return written.text
+    return _publish(inputs, links, body=target_body, title=title, opening=opening,
+                    data_names=["north", "south", "east"],
+                    rows_dropped=[("Split buffers", 1_200, 1_100,
+                                   "days beside a held-out week")])
 
 
-def _written_report(tmp_path: Path, text: str) -> Path:
-    """`text` written as the run folder's report.html; the folder holds its Data packet."""
-    report_file = tmp_path / "study" / "explore-1" / run.REPORT_FILE
-    report_file.write_text(text, encoding="utf-8", newline="\n")
-    return report_file
+def _fixed_figures() -> str:
+    return "".join(report.figure_preview(
+        chart, chart.method, packet_path_of(chart.artifact, paths.PACKET_FOLDER))
+        for chart in _charts())
+
+
+def _publish(inputs: StepInputs, links: report.ReportLinks, *, body: str = "",
+             title: str = "Orders", opening: str = "", css: list[str] = charts.CSS,
+             method_entries: dict[str, str] = METHOD_ENTRIES,
+             data_names: list[str] | None = None,
+             rows_dropped: list[tuple[str, int, int, str]] | None = None) -> str:
+    folder = inputs.study_folder / inputs.run_file[report.RUN_FOLDER_SECTION]
+    notes = inputs.run_file[report.NOTES_SECTION]
+    (folder / NOTES_FILE).write_text(
+        "".join(f"## {key}\n{value}\n" for key, value in notes.items()), encoding="utf-8")
+    pairs, notices, seconds = report.requested_graphs(inputs, links)
+    plan = report.ReportPlan(
+        context=page.escaped_text(title), opening=opening + report.topic_notices(inputs, links)
+        + notices, links=links, graphs=pairs, graph_seconds=seconds, lineage=_lineage(),
+        method_entries=method_entries, css=css, data_names=data_names or [],
+        rows_dropped=rows_dropped or [])
+    sections = [
+        Section(key="distributions", heading="Minutes", body=body),
+        Section(key="relationships", heading="Claims",
+                body=report.claims_html(report.claims_of(inputs), links))]
+    contributions = [Contribution(key="eda", required=(), renderer=lambda inputs: sections)]
+    if any(request.kind == "calibration" for request, _ in pairs):
+        calibration = Section(key="calibration", heading="Calibration", body="<p>Orders</p>")
+        contributions.append(Contribution(key="model_evaluation", required=(),
+                                          renderer=lambda inputs: [calibration]))
+    content = starting_run_file("explore")
+    content["report"] = inputs.run_file["report"]
+    report_publish.publish(folder, inputs, plan, tuple(contributions), content, rebuilt=False)
+    return report_checks.published_text(folder)
 
 
 @pytest.fixture
@@ -343,35 +372,38 @@ def _section_of(text: str, anchor: str) -> str:
 
 def test_every_check_passes_on_a_report_the_shell_builds(tmp_path: Path,
                                                          report_text: str) -> None:
-    report_file = _written_report(tmp_path, report_text)
+    report_file = report_checks.report_path(tmp_path / "study" / "explore-1")
     assert report_checks.problems_in_report(report_file, is_effects=False) == []
 
 
 def test_a_report_page_is_frozen_once_made() -> None:
-    made = report.ReportPage(text="<p>A Report.</p>", charts=[])
+    made, = render_topic(TOPICS["eda"], context="Orders", sections=[
+        Section(key="distributions", heading="Minutes", body="<p>Times</p>")])
     with pytest.raises(dataclasses.FrozenInstanceError):
-        made.text = "another"
+        made.html = "another"
 
 
 def test_the_page_keeps_the_page_rules_and_loads_nothing(report_text: str) -> None:
-    assert page.problems_in_page(report_text) == []
-    assert offline_policy.external_references(report_text) == []
+    for document in report_text.split("<!DOCTYPE html>"):
+        if document.strip():
+            assert offline_policy.external_references(document) == []
 
 
 # --- Each check fails on its planted breach --------------------------------------------------
 
 
 def test_an_unresolved_citation_is_found(tmp_path: Path, report_text: str) -> None:
-    report_file = _written_report(tmp_path, report_text)
-    (report_file.parent / "packet" / "table" / "minutes-by-site.csv").unlink()
-    found = report_checks.unresolved_citations_in(report_text, report_file.parent)
+    report_file = report_checks.report_path(tmp_path / "study" / "explore-1")
+    folder = report_checks.publication_folder(report_file.parent)
+    (folder / "packet" / "table" / "minutes-by-site.csv").unlink()
+    found = report_checks.unresolved_citations_in(report_text, folder)
     assert found and all("minutes-by-site" in problem for problem in found)
 
 
 def test_every_graph_the_page_drew_is_written_beside_it(tmp_path: Path,
                                                         report_text: str) -> None:
-    report_file = _written_report(tmp_path, report_text)
-    graphs = report_file.parent / "packet" / "graph"
+    report_file = report_checks.report_path(tmp_path / "study" / "explore-1")
+    graphs = report_checks.publication_folder(report_file.parent) / "packet" / "graph"
     for name in ("minutes", "site"):
         assert (graphs / f"{name}.svg").is_file()
         assert f'href="packet/graph/{name}.svg"' in report_text
@@ -379,9 +411,10 @@ def test_every_graph_the_page_drew_is_written_beside_it(tmp_path: Path,
 
 def test_a_figure_file_missing_from_the_data_packet_is_found(tmp_path: Path,
                                                              report_text: str) -> None:
-    report_file = _written_report(tmp_path, report_text)
-    (report_file.parent / "packet" / "graph" / "minutes.svg").unlink()
-    found = report_checks.unresolved_citations_in(report_text, report_file.parent)
+    report_file = report_checks.report_path(tmp_path / "study" / "explore-1")
+    folder = report_checks.publication_folder(report_file.parent)
+    (folder / "packet" / "graph" / "minutes.svg").unlink()
+    found = report_checks.unresolved_citations_in(report_text, folder)
     assert "A link names no file in the Data packet: packet/graph/minutes.svg" in found
     assert all(problem.endswith("packet/graph/minutes.svg") for problem in found)
 
@@ -466,8 +499,9 @@ def test_an_area_off_zero_is_found() -> None:
 
 def test_a_missing_guide_link_is_found(report_text: str) -> None:
     assert report_checks.methods_without_guide_links_in(report_text) == []
-    unlinked = report_text.replace('<td class="method"><a href="#guide-spearman-rho">',
-                                   '<td class="method"><a href="#guide-no-such-entry">', 1)
+    unlinked = report_text.replace(
+        '<td class="method"><a href="library.html#guide-spearman-rho">',
+        '<td class="method"><a href="#guide-no-such-entry">', 1)
     assert unlinked != report_text
     assert report_checks.methods_without_guide_links_in(unlinked) != []
 
@@ -486,10 +520,13 @@ def test_a_predictor_with_no_lineage_link_is_found(report_text: str) -> None:
     assert report_checks.predictors_without_lineage_links_in(planted) != []
 
 
-def test_problems_in_report_runs_every_check(tmp_path: Path, report_text: str) -> None:
-    planted = report_text.replace("Deliveries at the south site take longer",
-                                  "Deliveries at the south site take significantly longer")
-    report_file = _written_report(tmp_path, planted)
+def test_problems_in_report_runs_every_check(run_folder: Path, report_text: str) -> None:
+    report_file = report_checks.report_path(run_folder)
+    topic = report_checks.topic_path(run_folder, "eda")
+    planted = topic.read_text(encoding="utf-8").replace(
+        "Deliveries at the south site take longer",
+        "Deliveries at the south site take significantly longer")
+    topic.write_text(planted, encoding="utf-8")
     assert report_checks.problems_in_report(report_file, is_effects=False) != []
 
 
@@ -498,14 +535,12 @@ def test_problems_in_report_runs_every_check(tmp_path: Path, report_text: str) -
 
 def test_the_claims_open_the_page_each_with_its_badge_n_chips_and_guide_links(
         report_text: str) -> None:
-    sections = re.findall(r'<section id="([^"]+)"><h2>', report_text)
-    assert sections[0] == "summary"
-    summary = _section_of(report_text, "summary")
+    summary = _section_of(report_text, "relationships")
     assert summary.count('class="claim ') == 3
     assert "Primary" in summary and "Exploratory" in summary
     assert '<span class="n">n = 820</span>' in summary
-    assert 'class="cite"' in summary and 'href="#guide-hedges-g"' in summary
-    assert "Which sites take longer to deliver?" in summary
+    assert 'class="cite"' in summary and 'href="library.html#guide-hedges-g"' in summary
+    assert "Which sites take longer to deliver?" in report_text
 
 
 def test_a_claim_gives_its_effect_in_units_first_then_standardized(run_folder: Path) -> None:
@@ -520,14 +555,14 @@ def test_a_claim_gives_its_effect_in_units_first_then_standardized(run_folder: P
 
 def test_a_claim_whose_assumptions_failed_is_shown_greyed_with_its_reason(
         report_text: str) -> None:
-    summary = _section_of(report_text, "summary")
+    summary = _section_of(report_text, "relationships")
     greyed = re.search(r'<div class="claim greyed[^"]*".*?</div>', summary, re.DOTALL)
     assert greyed is not None
     assert "don&#x27;t overlap enough for the rank test to be read" in greyed.group()
 
 
 def test_each_claim_is_repeated_in_its_targets_section(report_text: str) -> None:
-    target = _section_of(report_text, report.target_anchor_of("minutes"))
+    target = _section_of(report_text, "distributions")
     assert target.count('class="claim ') == 3
 
 
@@ -616,26 +651,26 @@ def test_an_open_proposal_is_flagged_and_read_only(report_text: str) -> None:
 
 
 def test_the_summary_counts_the_open_proposals(report_text: str) -> None:
-    summary = _section_of(report_text, "summary")
+    summary = report_text.split("</html>")[0]
     assert wording.count_of(1, "Proposal") + " still open" in summary
-    assert f'href="#{report.proposal_anchor_of("drop:site_code")}"' in summary
+    assert 'href="library.html#inputs"' in summary
 
 
 def test_the_summary_flags_a_confirmation_part_opened_more_than_once(report_text: str
                                                                      ) -> None:
-    summary = _section_of(report_text, "summary")
-    assert "opened more than once" in summary and 'href="#what-it-read"' in summary
+    summary = report_text.split("</html>")[0]
+    assert "opened more than once" in summary and 'href="library.html#inputs"' in summary
 
 
 def test_the_opening_shows_atop_the_summary_before_its_claims(run_folder: Path) -> None:
     text = _report_text(run_folder, opening='<p id="a-timeline">The timeline.</p>')
-    summary = _section_of(text, "summary")
+    summary = text
     assert summary.index('id="a-timeline"') < summary.index('class="claim ')
 
 
 def test_always_shown_rows_dropped_decisions_samples_openings_and_versions(
         report_text: str) -> None:
-    shown = _section_of(report_text, "what-it-read")
+    shown = _section_of(report_text, "inputs")
     assert "clean-orders-3" in shown
     assert "orders-1.py" in shown and "1,250" in shown and "1,200" in shown
     assert "Split buffers" in shown and "days beside a held-out week" in shown
@@ -644,7 +679,7 @@ def test_always_shown_rows_dropped_decisions_samples_openings_and_versions(
     assert "1 Decision was accepted in bulk" in shown
     assert wording.sample_size_text(_inputs_sample()) in shown
     assert "opened 2 times" in shown and 'class="notice"' in shown
-    versions = _section_of(report_text, "run-times-and-versions")
+    versions = _section_of(report_text, "run-summary")
     for library in ("Python", "numpy", "pandas", "scipy", "statsmodels", "scikit-learn"):
         assert library in versions
     assert paths.toolbox_version() in versions
@@ -652,7 +687,7 @@ def test_always_shown_rows_dropped_decisions_samples_openings_and_versions(
 
 
 def test_the_run_summary_shows_every_line_collapsed_never_trimmed(report_text: str) -> None:
-    summary = _section_of(report_text, "run-times-and-versions")
+    summary = _section_of(report_text, "run-summary")
     assert "<h2>Run summary</h2>" in summary
     opened = re.search(r'<details class="collapsed"><summary>Open the 2 lines of the Run '
                        r"summary</summary>(.*?)</details>", summary, re.DOTALL)
@@ -692,7 +727,7 @@ def test_the_run_summary_shows_what_the_search_cost_beside_what_it_bought(
         run_folder: Path) -> None:
     cost = _search_cost(10)
     text = _report_text(run_folder, record_artifacts=(cost,))
-    summary = _section_of(text, "run-times-and-versions")
+    summary = _section_of(text, "run-summary")
     assert page.escaped_text(cost.caption) in summary
     for piece in cost.data["piece"]:
         assert page.escaped_text(piece) in summary, piece
@@ -702,7 +737,7 @@ def test_the_run_summary_shows_what_the_search_cost_beside_what_it_bought(
 def test_a_search_past_its_budget_warns_in_the_run_summary(run_folder: Path) -> None:
     cost = _search_cost(2)
     text = _report_text(run_folder, record_artifacts=(cost,))
-    summary = _section_of(text, "run-times-and-versions")
+    summary = _section_of(text, "run-summary")
     warning = search.past_budget_warning(2, 241.0)
     assert warning is not None
     notice = re.search(r'<p class="notice[^"]*">(.*?)</p>', summary, re.DOTALL)
@@ -711,7 +746,7 @@ def test_a_search_past_its_budget_warns_in_the_run_summary(run_folder: Path) -> 
 
 
 def test_a_run_with_no_search_shows_no_search_cost(report_text: str) -> None:
-    summary = _section_of(report_text, "run-times-and-versions")
+    summary = _section_of(report_text, "run-summary")
     assert run_summary.SEARCH_COST_ID not in summary
 
 
@@ -722,10 +757,11 @@ def _inputs_sample() -> Sample:
 
 def test_the_test_ledger_lists_every_test_shown_or_not_with_warn_reasons(
         report_text: str) -> None:
-    ledger = _section_of(report_text, "test-ledger")
+    ledger = _section_of(report_text, "tests-1")
     assert ledger.count('class="ledger-row') == 3
     assert "the levels are real sites" in ledger
-    assert 'href="#guide-holm"' in ledger and 'href="#guide-benjamini-hochberg"' in ledger
+    for entry in ("holm", "benjamini-hochberg"):
+        assert f'href="library.html#guide-{entry}"' in ledger
     assert "Not shown" in ledger and "not left out for its p-value" in ledger
 
 
@@ -766,9 +802,7 @@ def test_a_quoted_mention_in_a_guide_entry_passes_the_banned_check(tmp_path: Pat
     entries = {**METHOD_ENTRIES, "Welch's t-test": "why-no-significant"}
     inputs = _inputs(run_folder)
     links = report.links_of(inputs, PREDICTORS)
-    text = report.report_page(title="t", inputs=inputs, links=links, sections=[],
-                              lineage=_lineage(), method_entries=entries, rows_dropped=[],
-                              data_names=[], css=charts.CSS).text
+    text = _publish(inputs, links, method_entries=entries)
     assert entries_of(["why-no-significant"])[0] in text
     assert report_checks.banned_wording_in(text, is_effects=False) == []
 
@@ -812,10 +846,9 @@ def test_a_numpy_number_in_a_table_is_written_as_a_number() -> None:
 
 def test_the_methods_appendix_is_collapsed_and_holds_each_entry_used(report_text: str
                                                                    ) -> None:
-    methods = report_text[report_text.index('<section id="methods">'):
-                          report_text.index("</article>")]
+    methods = report_text.split('<section id="methods">', 1)[1].split("</article>", 1)[0]
     assert '<details class="collapsed">' in methods
-    used = set(re.findall(r'href="#guide-([a-z0-9-]+)"', report_text))
+    used = set(re.findall(r'href="(?:library.html)?#guide-([a-z0-9-]+)"', report_text))
     held = set(re.findall(r'<section id="guide-([a-z0-9-]+)">', methods))
     assert used == held
     assert entries_of(["holm"])[0] in methods
@@ -830,32 +863,28 @@ def test_a_calendar_effect_is_named_plainly() -> None:
                                      inside_conditional=False) == []
 
 
-def test_the_header_names_what_the_run_read(report_text: str) -> None:
-    header = re.search(r"<header>.*?</header>", report_text, re.DOTALL).group()
-    assert "clean-orders-3" in header
+def test_overview_links_to_the_run_inputs(report_text: str) -> None:
+    assert 'href="library.html#inputs"' in report_text.split("</html>")[0]
+    assert "clean-orders-3" in _section_of(report_text, "inputs")
 
 
 def test_each_css_piece_is_written_once(run_folder: Path) -> None:
     inputs = _inputs(run_folder)
-    text = report.report_page(title="t", inputs=inputs,
-                              links=report.links_of(inputs, PREDICTORS), sections=[],
-                              lineage=_lineage(), method_entries=METHOD_ENTRIES,
-                              rows_dropped=[], data_names=[],
-                              css=[*charts.CSS, *charts.CSS, page.CAUSAL_GRAPH_CSS]).text
+    _publish(inputs, report.links_of(inputs, PREDICTORS),
+             css=[*charts.CSS, *charts.CSS, page.CAUSAL_GRAPH_CSS])
+    text = report_checks.topic_path(run_folder, "eda").read_text(encoding="utf-8")
     for piece in [*charts.CSS, page.CAUSAL_GRAPH_CSS]:
         assert text.count(piece) == 1
 
 
-def test_a_report_over_the_size_budget_warns_in_its_header(run_folder: Path,
-                                                           monkeypatch: pytest.MonkeyPatch
-                                                           ) -> None:
-    assert "size-warning" not in _report_text(run_folder)
-    monkeypatch.setattr(report, "WARN_BYTES", 1_000)
-    text = _report_text(run_folder)
-    header = re.search(r"<header>.*?</header>", text, re.DOTALL).group()
-    assert 'class="notice size-warning"' in header
-    assert any("may open slowly" in warning
-               for warning in report_checks.rendered_inventory(text).warnings)
+def test_a_topic_over_the_warning_size_keeps_its_evidence(run_folder: Path) -> None:
+    inputs = _inputs(run_folder)
+    inputs.run_file["report"].update(preferred_page_mib=1, warning_page_mib=2)
+    body = "<p>" + "Orders " * 310_000 + "Final order</p>"
+    _publish(inputs, report.links_of(inputs, PREDICTORS), body=body)
+    topic = report_checks.topic_path(run_folder, "eda").read_text(encoding="utf-8")
+    assert "Final order" in topic and "exceeds 2 MiB and may open slowly" in topic
+    assert "may open slowly" not in (run_folder / "overview.html").read_text(encoding="utf-8")
 
 
 def test_hostile_text_is_escaped_everywhere(run_folder: Path) -> None:
@@ -863,6 +892,7 @@ def test_hostile_text_is_escaped_everywhere(run_folder: Path) -> None:
                         extra_body=page.escaped_text(HOSTILE))
     assert HOSTILE not in text
     assert page.escaped_text(HOSTILE) in text
+    text = report_checks.topic_path(run_folder, "eda").read_text(encoding="utf-8")
     assert len(re.findall(r"<script\b", text)) == 2
     assert page.problems_in_page(text) == []
 
@@ -882,10 +912,8 @@ def test_a_run_with_no_claim_says_so_once_without_the_badges_paragraph(
     inputs = _inputs(run_folder)
     inputs.earlier["models"] = dataclasses.replace(inputs.earlier["models"], claims=[])
     links = report.links_of(inputs, PREDICTORS)
-    text = report.report_page(title="prepare", inputs=inputs, links=links, sections=[],
-                              lineage=_lineage(), method_entries=METHOD_ENTRIES,
-                              rows_dropped=[], data_names=[], css=[]).text
-    summary = _section_of(text, "summary")
+    text = _publish(inputs, links)
+    summary = _section_of(text, "relationships")
     assert summary.count("makes no claim") == 1
     assert "badge primary" not in summary
 
@@ -895,20 +923,17 @@ def test_a_claim_checked_on_confirmation_has_its_own_badge_never_primary(
     inputs = _inputs(run_folder)
     links = report.links_of(inputs, PREDICTORS)
     checked = Claim(text="On the Confirmation part, ols predicts minutes.", n=40,
-                    primary=False, checked_on_confirmation=True, citations=[])
+                    primary=False, checked_on_confirmation=True,
+                    citations=["table:minutes-by-site"])
     shown = report.claim_html(checked, links)
     assert '<span class="badge checked">Checked on Confirmation</span>' in shown
     assert "badge primary" not in shown and "badge exploratory" not in shown
-    summary = _section_of(_report_text(run_folder), "summary")
+    summary = _section_of(_report_text(run_folder), "relationships")
     assert "Checked on Confirmation" not in summary
     inputs.earlier["models"].claims.append(checked)
-    text = report.report_page(title="prepare", inputs=inputs, links=links, sections=[],
-                              lineage=_lineage(), method_entries=METHOD_ENTRIES,
-                              rows_dropped=[], data_names=[], css=[]).text
-    summary = _section_of(text, "summary")
-    assert ('A <span class="badge checked">Checked on Confirmation</span> claim is a chosen '
-            "model's score on the Confirmation part") in summary
-    assert "but exploratory, since the run chose that model itself" in summary
+    text = _publish(inputs, links)
+    summary = _section_of(text, "relationships")
+    assert 'class="badge checked"' in summary and checked.text in summary
 
 
 def test_a_proposal_no_longer_made_shows_its_evidence_and_says_why_beside_its_decision(
@@ -943,19 +968,10 @@ def test_a_reason_ending_in_a_period_ends_in_one(run_folder: Path) -> None:
 def test_the_lineage_section_is_headed_by_what_it_lists(run_folder: Path) -> None:
     inputs = _inputs(run_folder)
     links = report.links_of(inputs, PREDICTORS)
-    text = report.report_page(title="prepare", inputs=inputs, links=links, sections=[],
-                              lineage=_lineage(), method_entries=METHOD_ENTRIES,
-                              rows_dropped=[], data_names=[], css=[],
-                              lineage_of_what="Clean dataset column").text
+    text = _publish(inputs, links)
     lineage = _section_of(text, "lineage")
-    assert "<h2>Each Clean dataset column&#x27;s Lineage</h2>" in lineage
-    assert "<p>Each Clean dataset column's steps" in lineage
-    assert "Predictor" not in lineage
-    shown_before = _section_of(_report_text(run_folder), "lineage")
-    assert "<h2>Each Predictor&#x27;s Lineage</h2>" in shown_before
-
-
-# --- The run's confidence level -------------------------------------------------------------
+    assert "Where each column came from" in lineage
+    assert "log_distance_km" in lineage
 
 
 @pytest.mark.parametrize(("confidence", "sentence"), [
@@ -967,7 +983,7 @@ def test_the_summary_states_the_run_s_level_once(run_folder: Path, confidence: f
     text = _report_text(run_folder, confidence=confidence)
     plain = html.unescape(re.sub(r"<[^>]+>", "", text))
     assert plain.count(sentence) == 1
-    summary = html.unescape(re.sub(r"<[^>]+>", "", _section_of(text, "summary")))
+    summary = html.unescape(re.sub(r"<[^>]+>", "", text.split("</html>")[0]))
     assert sentence in summary
 
 
@@ -1005,12 +1021,9 @@ def test_the_test_ledger_names_a_one_sided_test_s_direction(
                             target="minutes", columns=["site"], n=820, estimate=1.8,
                             interval=interval, p_value=0.0002, adjusted_p_value=0.0004)
     inputs.earlier["models"] = StepResult(claims=_claims(), ledger_entries=[one_sided])
-    text = report.report_page(title="t", inputs=inputs,
-                              links=report.links_of(inputs, PREDICTORS), sections=[],
-                              lineage=_lineage(), method_entries=METHOD_ENTRIES,
-                              rows_dropped=[], data_names=[], css=charts.CSS).text
+    text = _publish(inputs, report.links_of(inputs, PREDICTORS))
     row = re.search(r'<tr id="ledger-1" class="ledger-row numbers">(.*?)</tr>',
-                    _section_of(text, "test-ledger"), re.DOTALL).group(1)
+                    _section_of(text, "tests-1"), re.DOTALL).group(1)
     assert "one-sided" in row and direction in row, row
     for end in ("inf", "endless"):
         assert not re.search(rf"\b{end}\b", row), (end, row)
@@ -1026,9 +1039,7 @@ def _page_comparing_with(run_folder: Path, compare_with: str | None) -> str:
     inputs.run_file["compare_with"] = compare_with
     inputs.run_file[report.RUN_FOLDER_SECTION] = run_folder.name
     links = report.links_of(inputs, PREDICTORS)
-    return report.report_page(title="explore: delivery minutes", inputs=inputs, links=links,
-                              sections=[], lineage=_lineage(), method_entries=METHOD_ENTRIES,
-                              rows_dropped=[], data_names=[], css=charts.CSS).text
+    return _publish(inputs, links)
 
 
 def test_a_run_file_comparing_with_none_adds_no_compared_with_section(run_folder: Path
@@ -1045,7 +1056,6 @@ def test_a_run_file_comparing_with_a_run_the_study_lacks_is_refused(run_folder: 
 
 # --- Graphs you asked for --------------------------------------------------------------------
 
-GRAPHS_ANCHOR = "graphs-you-asked-for"
 # The Clean dataset the example run read, written into its Study for the requests to read.
 CLEAN = "clean-orders-3"
 # Each row's part of the Split, in a repeating pattern: half Training, a quarter each of
@@ -1115,25 +1125,21 @@ def graphs_inputs(run_folder: Path, graphs: list[dict[str, object]], *,
     return inputs
 
 
-def graphs_page_of(inputs: StepInputs) -> report.ReportPage:
-    """The shell's page for `inputs`, with one section of the Workflow's own holding its two
-    fixed graphs, and no Predictor of its own to link a Lineage."""
+@dataclasses.dataclass(frozen=True)
+class PublishedGraphs:
+    text: str
+    charts: list[charts.Chart]
+
+
+def graphs_page_of(inputs: StepInputs) -> PublishedGraphs:
     links = report.links_of(inputs, [])
-    minutes_chart, sites_chart = _charts()
-    fixed = report.add_figure(minutes_chart, links) + report.add_figure(sites_chart, links)
-    return _render_graphs_page(inputs, links, fixed)
-
-
-def _render_graphs_page(inputs: StepInputs, links: report.ReportLinks,
-                        fixed: str) -> report.ReportPage:
-    return report.report_page(title="explore: delivery minutes", inputs=inputs, links=links,
-                              sections=[("fixed", "Fixed graphs", fixed)],
-                              lineage=_lineage(), method_entries=METHOD_ENTRIES,
-                              rows_dropped=[], data_names=[], css=charts.CSS)
+    fixed = _fixed_figures()
+    text = _publish(inputs, links, body=fixed)
+    return PublishedGraphs(text=text, charts=list(links.drawn.values()))
 
 
 def graphs_page(run_folder: Path, graphs: list[dict[str, object]], *, rows: int = 800,
-                measures: int = 0, **given: object) -> report.ReportPage:
+                measures: int = 0, **given: object) -> PublishedGraphs:
     """The shell's page for a run whose Run file asks for `graphs`, over a synthetic Clean
     dataset of `rows` orders in its Study."""
     if not (run_folder.parent / CLEAN).is_dir():
@@ -1147,49 +1153,38 @@ def measure_report_costs(workloads: list[StepInputs], *, rows: int,
     graphs = []
     rendering = []
     verification = []
-    prepared = {}
-
-    def reuse_graphs(given: StepInputs, links: report.ReportLinks) -> report.RequestedGraphs:
-        return prepared[id(given)]
-
-    for inputs in workloads:
+    for position, inputs in enumerate(workloads, start=1):
+        run = inputs.study_folder / f"explore-cost-{position}"
+        run.mkdir()
+        inputs = dataclasses.replace(inputs, run_file={
+            **inputs.run_file, report.RUN_FOLDER_SECTION: run.name})
         requests = len(inputs.run_file["graphs"])
         links = report.links_of(inputs, [])
-        minutes, sites = _charts()
-        fixed = report.add_figure(minutes, links) + report.add_figure(sites, links)
-        draw = partial(_draw_requests, inputs, links)
-        requested = report._requested_graphs(inputs, links)
-        assert requested is not None
-        prepared[id(inputs)] = requested
-        graphs.append((requests, len(requested.figures), draw))
-        render = partial(_render_graphs_page, inputs, links, fixed)
-        rendering.append((requests, 1, render))
-        with patch.object(report, "_requested_graphs", reuse_graphs):
-            written = render()
-        folder = inputs.study_folder / report.run_name_of(inputs)
-        for chart in written.charts:
-            write_artifact(chart.artifact, folder / paths.PACKET_FOLDER, graph_css=chart.css)
+        draw = partial(report.requested_graphs, inputs, links)
+        pairs, _, _ = draw()
+        graphs.append((requests, len(pairs), draw))
+        gallery = graph_gallery(list(pairs), packet_folder=paths.PACKET_FOLDER,
+                                notes={}, extra_topics={})
+        render = partial(render_topic, TOPICS["eda"], context="Orders",
+                         sections=gallery.sections["eda"])
+        pages = render()
+        rendering.append((requests, len(pages), render))
+        written = graphs_page_of(inputs)
+        folder = report_checks.publication_folder(run)
         verify = partial(report_checks.unresolved_citations_in, written.text, folder)
-        assert not verify()
         elements = report_checks.elements_of(report_checks.tree_of(written.text))
         links_checked = sum(element.attributes.get("href", "").startswith(
             f"{paths.PACKET_FOLDER}/") for element in elements if element.tag == "a")
         verification.append((requests, links_checked, verify))
-    with patch.object(report, "_requested_graphs", reuse_graphs):
-        assembly = scaling.report_cost(rendering, rows, repeats)
+    for _, _, check in verification:
+        assert not check()
+    assembly = scaling.report_cost(rendering, rows, repeats)
     costs = {"graphs": scaling.report_cost(graphs, rows, repeats),
              "rendering": assembly,
              "verification": scaling.report_cost(verification, rows, repeats)}
     for component, cost in costs.items():
         print(component, cost, cost.observed_range)
     return costs
-
-
-def _draw_requests(inputs: StepInputs, links: report.ReportLinks) -> report.RequestedGraphs:
-    """Use a fresh drawing registry on each repetition."""
-    requested = report._requested_graphs(inputs, dataclasses.replace(links, drawn={}))
-    assert requested is not None
-    return requested
 
 
 def test_report_costs_isolate_graphs_rendering_and_verification(run_folder: Path) -> None:
@@ -1207,7 +1202,7 @@ def test_report_costs_isolate_graphs_rendering_and_verification(run_folder: Path
     assert [sample.operations for sample in costs["graphs"].samples] == [2, 4]
 
 
-def charts_by_id(written: report.ReportPage) -> dict[str, charts.Chart]:
+def charts_by_id(written: PublishedGraphs) -> dict[str, charts.Chart]:
     return {chart.artifact.id: chart for chart in written.charts}
 
 
@@ -1215,8 +1210,8 @@ def test_each_request_is_drawn_in_its_own_section_with_its_source_line(
         run_folder: Path) -> None:
     written = graphs_page(run_folder, [graph_request("box", "minutes", "site"),
                                        graph_request("histogram", "distance_km")])
-    section = _section_of(written.text, GRAPHS_ANCHOR)
-    assert "<h2>Graphs you asked for</h2>" in section
+    section = written.text
+    assert 'href="gallery.html"' in section
     drawn = charts_by_id(written)
     for artifact_id in ("graph:box-minutes-by-site", "graph:histogram-distance_km"):
         chart = drawn[artifact_id]
@@ -1228,10 +1223,10 @@ def test_each_request_is_drawn_in_its_own_section_with_its_source_line(
 
 def test_the_requests_are_drawn_in_the_order_written(run_folder: Path) -> None:
     ids = ["graph:histogram-distance_km", "graph:box-minutes-by-site"]
-    section = _section_of(graphs_page(run_folder, [
+    section = graphs_page(run_folder, [
         graph_request("histogram", "distance_km"),
-        graph_request("box", "minutes", "site")]).text, GRAPHS_ANCHOR)
-    assert section.index(f"<b>{ids[0]}</b>") < section.index(f"<b>{ids[1]}</b>")
+        graph_request("box", "minutes", "site")]).text
+    assert section.index(f'id="eda-{ids[0]}"') < section.index(f'id="eda-{ids[1]}"')
 
 
 @pytest.mark.parametrize(("parts", "artifact_id", "rows_drawn"), [
@@ -1272,7 +1267,7 @@ def test_a_request_draws_a_derived_set_s_column_beside_the_clean_dataset_s(
     written = graphs_page(run_folder, [graph_request("box", "minutes", "period")],
                           derived_sets=["periods-weekly-1"])
     chart = charts_by_id(written)["graph:box-minutes-by-period"]
-    assert chart.artifact.svg in _section_of(written.text, GRAPHS_ANCHOR)
+    assert chart.artifact.svg in written.text
 
 
 def test_a_request_draws_from_a_data_packet_table_the_run_wrote(run_folder: Path) -> None:
@@ -1283,15 +1278,14 @@ def test_a_request_draws_from_a_data_packet_table_the_run_wrote(run_folder: Path
         "calibration", "actual_share", "predicted_share", table="table:calibration-late-ols")],
         earlier={"models_scored": StepResult(artifacts=[table])})
     artifact_id = "graph:calibration-calibration-late-ols-actual_share-by-predicted_share"
-    assert charts_by_id(written)[artifact_id].artifact.svg in _section_of(written.text,
-                                                                         GRAPHS_ANCHOR)
+    assert charts_by_id(written)[artifact_id].artifact.svg in written.text
 
 
 def test_a_request_that_can_t_be_drawn_is_skipped_with_its_reason_and_the_rest_are_drawn(
         run_folder: Path) -> None:
     written = graphs_page(run_folder, [graph_request("histogram", "minutes", "site"),
                                        graph_request("box", "minutes", "site")])
-    section = _section_of(written.text, GRAPHS_ANCHOR)
+    section = written.text
     assert charts_by_id(written)["graph:box-minutes-by-site"].artifact.svg in section
     assert "graph:histogram-minutes-by-site" not in charts_by_id(written)
     skipped = section.split(report.NOT_DRAWN_HEADING, 1)[1]
@@ -1303,7 +1297,7 @@ def test_a_request_from_a_run_table_no_step_wrote_is_skipped_naming_the_run_s_ta
         run_folder: Path) -> None:
     written = graphs_page(run_folder, [graph_request(
         "calibration", "actual_share", "predicted_share", table="table:calibration-late-ols")])
-    skipped = _section_of(written.text, GRAPHS_ANCHOR).split(report.NOT_DRAWN_HEADING, 1)[1]
+    skipped = written.text.split(report.NOT_DRAWN_HEADING, 1)[1]
     assert "table:calibration-late-ols" in skipped
     assert written.charts == [] or all(not chart.artifact.id.startswith("graph:calibration")
                                        for chart in written.charts)
@@ -1318,16 +1312,16 @@ def test_a_duplicate_request_is_drawn_once(run_folder: Path) -> None:
     written = graphs_page(run_folder, [
         graph_request("box", "minutes", "site"),
         graph_request("box", "minutes", "site", parts=["validation", "training"])])
-    section = _section_of(written.text, GRAPHS_ANCHOR)
+    section = written.text
     assert [chart.artifact.id for chart in written.charts].count(
         "graph:box-minutes-by-site") == 1
-    assert section.count("<b>graph:box-minutes-by-site</b>") == 1
+    assert section.count('id="eda-graph:box-minutes-by-site"') == 1
 
 
 def test_past_50_requests_the_first_50_are_drawn_and_the_rest_listed(run_folder: Path
                                                                       ) -> None:
     written = graphs_page(run_folder, histograms(52), rows=200, measures=52)
-    section = _section_of(written.text, GRAPHS_ANCHOR)
+    section = written.text
     drawn = charts_by_id(written)
     for number in range(50):
         assert drawn[f"graph:histogram-m{number:02d}"].artifact.svg in section
@@ -1337,55 +1331,29 @@ def test_past_50_requests_the_first_50_are_drawn_and_the_rest_listed(run_folder:
         assert artifact_id in section
 
 
-def test_the_fallback_keeps_the_page_under_5_mib() -> None:
-    assert report.REQUESTS_PAGE_BYTES == 5 * report.MEBIBYTE
-
-
-def test_past_the_size_limit_each_later_request_shows_as_a_link_to_its_svg(
-        run_folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    write_orders_clean_dataset(run_folder.parent, 2_000, measures=20)
-    requested = histogram_ids(20)
-    without = len(graphs_page_of(graphs_inputs(run_folder, [])).text.encode("utf-8"))
-    every = len(graphs_page_of(graphs_inputs(run_folder, histograms(20))).text.encode("utf-8"))
-    limit = (without + every) // 2
-    monkeypatch.setattr(report, "REQUESTS_PAGE_BYTES", limit)
-    written = graphs_page_of(graphs_inputs(run_folder, histograms(20)))
-
-    assert len(written.text.encode("utf-8")) <= limit
-    section = _section_of(written.text, GRAPHS_ANCHOR)
-    drawn = charts_by_id(written)
-    # Every requested graph is drawn into the Data packet, shown or linked.
-    assert set(requested) <= set(drawn)
-    shown = [artifact_id for artifact_id in requested
-             if drawn[artifact_id].artifact.svg in section]
-    assert 0 < len(shown) < 20
-    assert shown == requested[:len(shown)]
-    linked = len(requested) - len(shown)
-    assert (f"{linked} of 20 graphs are shown as links, to keep this page under"
-            in html.unescape(section))
-    for artifact_id in requested[len(shown):]:
-        chart = drawn[artifact_id]
-        svg_file = packet_path_of(chart.artifact, paths.PACKET_FOLDER)[0]
-        assert f'href="{page.packet_link(svg_file)}"' in section
-        assert page.escaped_text(chart.artifact.title) in section
-        assert page.escaped_text(chart.source_line) in section
-    # The fixed graphs are always drawn.
-    for chart in _charts():
-        assert chart.artifact.svg in written.text
+def test_graph_gallery_links_to_requests_across_page_breaks(run_folder: Path) -> None:
+    write_orders_clean_dataset(run_folder.parent, 800, measures=20)
+    inputs = graphs_inputs(run_folder, histograms(20))
+    inputs.run_file["report"]["preferred_page_mib"] = 1
+    _publish(inputs, report.links_of(inputs, []), body="<p>" + "Orders " * 149_000 + "</p>")
+    gallery = report_checks.topic_path(run_folder, "gallery").read_text(encoding="utf-8")
+    assert "eda-2.html#" in gallery
+    for key in histogram_ids(20):
+        assert f"#eda-{key}" in gallery
+    assert report_checks.problems_in_report(report_checks.report_path(run_folder),
+                                            is_effects=False) == []
 
 
 def test_a_report_that_reads_no_requests_has_no_section_for_them(report_text: str) -> None:
-    assert f'id="{GRAPHS_ANCHOR}"' not in report_text
+    assert 'href="gallery.html"' not in report_text
 
 
 def test_every_check_passes_on_a_report_with_requested_graphs(tmp_path: Path,
                                                              run_folder: Path) -> None:
     written = graphs_page(run_folder, [graph_request("box", "minutes", "site"),
                                        graph_request("histogram", "distance_km")])
-    assert "graph:box-minutes-by-site" in _section_of(written.text, GRAPHS_ANCHOR)
-    for chart in written.charts:
-        write_artifact(chart.artifact, run_folder / paths.PACKET_FOLDER, graph_css=chart.css)
-    assert report_checks.problems_in_report(_written_report(tmp_path, written.text),
+    assert "graph:box-minutes-by-site" in written.text
+    assert report_checks.problems_in_report(report_checks.report_path(run_folder),
                                             is_effects=False) == []
 
 
@@ -1421,13 +1389,6 @@ def elements_of_class(text: str, css_class: str) -> list[report_checks.Element]:
             if css_class in element.attributes.get("class", "").split()]
 
 
-def section_ids_of(text: str) -> list[str]:
-    """The id of each section the page's contents rail links, in order."""
-    rail = re.search(r'<nav class="contents".*?</nav>', text, re.DOTALL)
-    assert rail is not None
-    return re.findall(r'href="#([^"]+)"', rail.group())
-
-
 def css_rules_of(text: str) -> list[tuple[str, str]]:
     """Each rule of the page's <style>, as (its selector, its declarations), spaces left out."""
     style = re.search(r"<style>(.*?)</style>", text, re.DOTALL)
@@ -1438,8 +1399,8 @@ def css_rules_of(text: str) -> list[tuple[str, str]]:
 
 def test_a_note_shows_under_its_section_styled_and_labelled_as_the_person_s(
         run_folder: Path) -> None:
-    text = _report_text(run_folder, notes={report.target_anchor_of("minutes"): NOTE})
-    section = _section_of(text, report.target_anchor_of("minutes"))
+    text = _report_text(run_folder, notes={"eda.distributions": NOTE})
+    section = _section_of(text, "distributions")
     shown = elements_of_class(section, "analyst-note")
     assert len(shown) == 1
     assert NOTE in report_checks.text_of(shown[0])
@@ -1448,13 +1409,13 @@ def test_a_note_shows_under_its_section_styled_and_labelled_as_the_person_s(
     assert len(labels) == 1 and report_checks.text_of(labels[0]).strip() != ""
     # Under its own section only.
     assert len(elements_of_class(text, "analyst-note")) == 1
-    assert NOTE not in _section_of(text, report.SUMMARY[0])
+    assert NOTE not in _section_of(text, "relationships")
 
 
 def test_a_note_is_escaped_and_never_cited_as_evidence(run_folder: Path) -> None:
-    text = _report_text(run_folder, notes={report.SUMMARY[0]: HOSTILE})
+    text = _report_text(run_folder, notes={"eda.relationships": HOSTILE})
     assert HOSTILE not in text
-    shown = elements_of_class(_section_of(text, report.SUMMARY[0]), "analyst-note")
+    shown = elements_of_class(_section_of(text, "relationships"), "analyst-note")
     assert len(shown) == 1
     assert HOSTILE in report_checks.text_of(shown[0])
     for element in report_checks.elements_of(shown[0]):
@@ -1464,16 +1425,16 @@ def test_a_note_is_escaped_and_never_cited_as_evidence(run_folder: Path) -> None
 
 
 def test_a_note_is_never_a_claim_or_in_the_summary_s_claims(run_folder: Path) -> None:
-    text = _report_text(run_folder, notes={report.target_anchor_of("minutes"): NOTE})
+    text = _report_text(run_folder, notes={"eda.distributions": NOTE})
     for claim in elements_of_class(text, "claim"):
         assert NOTE not in report_checks.text_of(claim)
 
 
 def test_every_check_passes_on_a_report_with_notes(tmp_path: Path, run_folder: Path) -> None:
-    text = _report_text(run_folder, notes={report.SUMMARY[0]: NOTE,
-                                           report.target_anchor_of("minutes"): NOTE})
+    text = _report_text(run_folder, notes={"eda.relationships": NOTE,
+                                           "eda.distributions": NOTE})
     assert NOTE in text
-    assert report_checks.problems_in_report(_written_report(tmp_path, text),
+    assert report_checks.problems_in_report(report_checks.report_path(run_folder),
                                             is_effects=False) == []
 
 
@@ -1495,27 +1456,26 @@ def assert_a_placeholder_for(placeholder: report_checks.Element, note_id: str) -
     placeholder_text = report_checks.text_of(placeholder)
     assert "placeholder" in placeholder_text.lower(), placeholder_text
     assert "Analyst note" in placeholder_text, placeholder_text
-    assert report.NOTES_FILE in placeholder_text, placeholder_text
+    assert NOTES_FILE in placeholder_text, placeholder_text
     assert note_id in placeholder_text, placeholder_text
 
 
 def test_each_section_with_no_note_shows_a_placeholder_naming_its_id_and_notes_md(
         run_folder: Path) -> None:
-    text = _report_text(run_folder, notes={report.SUMMARY[0]: NOTE})
-    ids = section_ids_of(text)
-    assert report.SUMMARY[0] in ids and report.METHODS[0] in ids
+    text = _report_text(run_folder, notes={"eda.relationships": NOTE})
+    ids = ["distributions", "relationships"]
     sections = {element.attributes["id"]: element
                 for element in report_checks.elements_of(report_checks.tree_of(text))
                 if element.tag == "section" and "id" in element.attributes}
     for section_id in ids:
         placeholders = [element for element in report_checks.elements_of(sections[section_id])
                         if "note-slot" in element.attributes.get("class", "").split()]
-        if section_id == report.SUMMARY[0]:
+        if section_id == "relationships":
             # A section with a note shows the note, and no placeholder.
             assert placeholders == [], section_id
             continue
         assert len(placeholders) == 1, section_id
-        assert_a_placeholder_for(placeholders[0], section_id)
+        assert_a_placeholder_for(placeholders[0], f"eda.{section_id}")
         # A placeholder is never taken for a note or a finding.
         assert "analyst-note" not in placeholders[0].attributes.get("class", "").split()
     assert len(elements_of_class(text, "analyst-note")) == 1
@@ -1556,10 +1516,7 @@ def test_placeholders_show_on_screen_and_printing_leaves_them_out_not_the_notes(
                 if ".analyst-note" in selector and "display:none" in body]
 
 
-def test_placeholders_need_no_target_rule_and_report_html_notes_still_links(
-        report_text: str) -> None:
-    # report.html#notes keeps working as a link: the page holds one element of that id.
-    assert len(re.findall(r'\sid="notes"', report_text)) == 1
+def test_placeholders_need_no_target_rule_or_script(report_text: str) -> None:
     style = re.search(r"<style>(.*?)</style>", report_text, re.DOTALL)
     assert style is not None
     assert ":target" not in style.group(1), "one way to show the placeholders, not two"
@@ -1583,10 +1540,10 @@ def test_a_note_under_a_graph_request_s_id_shows_under_that_graph(run_folder: Pa
     text = notes_graphs_page(run_folder, [graph_request("box", "minutes", "site"),
                                           graph_request("histogram", "distance_km")],
                              {box: NOTE})
-    section = _section_of(text, GRAPHS_ANCHOR)
+    section = text
     assert len(elements_of_class(section, "analyst-note")) == 1
     note_at = section.index(page.escaped_text(NOTE))
-    assert section.index(f"<b>{box}</b>") < note_at < section.index(f"<b>{histogram}</b>")
+    assert section.index(f'id="eda-{box}"') < note_at < section.index(f'id="eda-{histogram}"')
 
 
 def test_a_requested_graph_with_no_note_shows_a_placeholder_naming_its_id(
@@ -1596,7 +1553,7 @@ def test_a_requested_graph_with_no_note_shows_a_placeholder_naming_its_id(
     text = notes_graphs_page(run_folder, [graph_request("box", "minutes", "site"),
                                           graph_request("histogram", "distance_km")],
                              {box: NOTE})
-    section = _section_of(text, GRAPHS_ANCHOR)
+    section = text
     placeholders = [report_checks.text_of(element)
                     for element in note_placeholders_in(section)]
     for_histogram = [placeholder for placeholder in placeholders if histogram in placeholder]
@@ -1606,7 +1563,7 @@ def test_a_requested_graph_with_no_note_shows_a_placeholder_naming_its_id(
                              if histogram in report_checks.text_of(element))
     assert_a_placeholder_for(graph_placeholder, histogram)
     # Under the graph it is for: after the histogram's figure.
-    assert section.index(f"<b>{histogram}</b>") < section.index('class="note-slot"')
+    assert section.index(f'id="eda-{histogram}"') < section.rindex('class="note-slot"')
 
 
 def test_a_note_under_an_id_no_longer_requested_doesn_t_show(run_folder: Path) -> None:

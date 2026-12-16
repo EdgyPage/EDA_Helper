@@ -481,7 +481,8 @@ def test_a_number_s_histogram_links_the_guide_entry_on_its_bins(example: Written
     # Ticket 60's hand-on: prepare's histograms take Freedman-Diaconis bins.
     card = card_of(example.text, "distance_km")
     assert re.search(r'href="library[^"]*#guide-freedman-diaconis-bins"', card)
-    methods = example.text.split(f'<section id="{report.METHODS[0]}">')[1]
+    methods = example.text.split(f'<section id="{report_checks.METHODS_ID}">', 1)[1]
+    methods = methods.split("</article>", 1)[0]
     assert '<section id="guide-freedman-diaconis-bins">' in methods
 
 

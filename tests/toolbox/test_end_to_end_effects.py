@@ -122,12 +122,15 @@ def test_a_run_stopped_inside_a_step_carries_on_and_writes_the_same_report(
     edit_run_file(run._folder, lambda content: content.update(decisions=answered))
     with stopped_at("effects", "node_effects", "order_value"), pytest.raises(Stopped):
         printed_by(run.go)
-    assert not (run._folder / "report.html").is_file()
+    assert not (run._folder / "overview.html").is_file()
     printed = go_to_the_end(run, decide_the_dates)
     assert "late: done before, kept from its Checkpoint." in printed[0]
     resumed = Ran(run, "effects")
     assert_prior_exposure(resumed, small_estimated)
-    assert comparable_text_of(resumed) == comparable_text_of(small_estimated)
+    rates = f"The latest run used for rates was {small_estimated.folder.name}. "
+    text = comparable_text_of(resumed)
+    assert rates in text
+    assert text.replace(rates, "", 1) == comparable_text_of(small_estimated)
 
 
 # --- A Dashboard edit -------------------------------------------------------------------------
