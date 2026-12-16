@@ -13,8 +13,16 @@ from eda_helper.model_cards import card_id_of
 from eda_helper.records import ArtifactData, StepInputs
 from eda_helper.report_evidence import EvidenceIndex, artifact_evidence
 from eda_helper.report_library import library_pages
+from eda_helper.report_pages import TopicPage
 from scaling import allowed_growth, report_cost
-from test_report import METHOD_ENTRIES, PREDICTORS, graphs_inputs
+from test_report import (
+    METHOD_ENTRIES,
+    PREDICTORS,
+    graphs_inputs,
+    histogram_ids,
+    histograms,
+    write_orders_clean_dataset,
+)
 
 
 def _library(folder: Path, inputs: StepInputs) -> tuple[EvidenceIndex, dict[str, str]]:
@@ -110,15 +118,75 @@ def test_ledger_growth(tmp_path: Path) -> None:
     assert large.peak_bytes <= 3 * small.peak_bytes
 
 
-def _card(target: str) -> ArtifactData:
+@pytest.mark.scaling
+@pytest.mark.parametrize("graphs, tests", [(8, 512), (4, 1024), (8, 1024)])
+def test_graphs_and_ledger_growth(tmp_path: Path, graphs: int, tests: int) -> None:
+    """Building the index, drawing histograms and listing tests should cost their sum."""
+    folder = tmp_path / "explore-1"
+    folder.mkdir()
+    write_orders_clean_dataset(tmp_path, 800, measures=8)
+
+    def render(inputs: StepInputs) -> tuple[list[str], list[TopicPage]]:
+        links = report.links_of(inputs, PREDICTORS)
+        pairs, _, _ = report.requested_graphs(inputs, links)
+        pages, _ = library_pages(inputs, links, method_entries=METHOD_ENTRIES,
+                                 preferred_page_mib=1)
+        return [chart.artifact.id for _, chart in pairs], pages
+
+    jobs = []
+    for graph_count, ledger_rows in ((4, 512), (graphs, tests)):
+        inputs = graphs_inputs(folder, histograms(graph_count))
+        rows = inputs.earlier["models"].ledger_entries
+        rows[:] = [replace(rows[1], note=f"result-{i:04d}") for i in range(ledger_rows)]
+        draw = partial(render, inputs)
+        ids, pages = draw()
+        rendered = sum(page.html.count('class="ledger-row') for page in pages)
+        assert ids == histogram_ids(graph_count)
+        assert rendered == ledger_rows
+        jobs.append((graph_count, len(ids) + rendered, draw))
+    cost = report_cost(jobs, rows=800, repeats=5)
+    small, large = cost.samples
+    print(graphs, tests, cost)
+    assert median(cost.ratios) <= allowed_growth()
+    assert large.peak_bytes <= allowed_growth() * small.peak_bytes
+
+
+def _card(target: str, model: str = "baseline") -> ArtifactData:
     return ArtifactData(
-        id=card_id_of(target, "baseline (full)"), kind="test result", n=100,
-        title=f"The Model card of baseline (full), for {target}", caption="Training median.",
-        data={"target": target, "model": "baseline", "predictor_set": "full",
+        id=card_id_of(target, f"{model} (full)"), kind="test result", n=100,
+        title=f"The Model card of {model} (full), for {target}", caption="Training fit.",
+        data={"target": target, "model": model, "predictor_set": "full",
               "design": {"target_type": "numeric"}, "settings": [], "predictors": [],
               "chosen_by_only": False, "sample": None, "level": 0.95, "seed": 17,
               "importances": {"table": [], "sample": None, "measure": "median_error",
                               "sentences": []}})
+
+
+@pytest.mark.scaling
+@pytest.mark.parametrize("targets, models", [(64, 2), (32, 4), (64, 4)])
+def test_targets_and_models_growth(tmp_path: Path, targets: int, models: int) -> None:
+    """Doubling both dimensions quadruples the number of distinct Model cards."""
+    names = ("baseline", "ols", "elastic_net", "random_forest")
+    jobs = []
+    for target_count, model_count in ((32, 2), (targets, models)):
+        inputs = graphs_inputs(tmp_path, [])
+        cards = [_card(f"duration_{i:02d}", name)
+                 for i in range(target_count) for name in names[:model_count]]
+        inputs.earlier["models"].artifacts.extend(cards)
+        links = report.links_of(inputs, PREDICTORS)
+        render = partial(library_pages, inputs, links, method_entries=METHOD_ENTRIES,
+                         preferred_page_mib=1)
+        _, entries = render()
+        keys = [entry.key for entry in entries if entry.key.startswith("card:")]
+        assert len(keys) == target_count * model_count
+        assert set(keys) == {f"card:{card.id}" for card in cards}
+        jobs.append((target_count, len(keys), render))
+    cost = report_cost(jobs, rows=0, repeats=5)
+    small, large = cost.samples
+    print(targets, models, cost)
+    limit = allowed_growth() * large.operations / (2 * small.operations)
+    assert median(cost.ratios) <= limit
+    assert large.peak_bytes <= limit * small.peak_bytes
 
 
 def test_two_topics_share_one_card_per_target_and_require_its_json(tmp_path: Path) -> None:

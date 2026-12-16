@@ -345,7 +345,6 @@ def test_compared_with_html_refuses_as_the_report_does(study_folder: Path) -> No
 @pytest.mark.slow
 def test_two_runs_of_the_example_give_the_section_read_from_their_data_packets(
         tmp_path: Path) -> None:
-    from explore_walks import (inputs_kept)
     from explore_walks import (UNITS, decide_warned, fewer_resamples, go_to_the_end,
                                new_explore_run, prepared_study)
 
@@ -361,8 +360,7 @@ def test_two_runs_of_the_example_give_the_section_read_from_their_data_packets(
         content["compare_with"] = first._folder.name
 
     edit_run_file(second._folder, changed)
-    kept: list[StepInputs] = []
-    with inputs_kept(kept), fewer_resamples():
+    with fewer_resamples():
         go_to_the_end(second, decide_warned)
     report_file = report_checks.report_path(second._folder)
     text = report_file.read_text(encoding="utf-8")
@@ -377,13 +375,14 @@ def test_two_runs_of_the_example_give_the_section_read_from_their_data_packets(
         words = words.replace(step.title, "")
     assert RANKING_WORDS.findall(words) == []
     assert report_checks.problems_in_report(report_file, is_effects=False) == []
-    # The Clean dataset and its column caches removed, the section is written the same: it
-    # reads only the two runs' Run files and Data packets. Only the paired difference, which
-    # the run's loader gives from both runs' saved models, isn't among them.
+    # Copy just the runs so comparison has no Clean dataset or column caches.
+    # Only the paired difference needs the run's loader.
     body = comparing.compared_with_html(folder, second._folder.name, first._folder.name)
-    for item in [*folder.glob("clean-*"), *folder.glob("typed-columns-*")]:
-        shutil.rmtree(item)
-    assert comparing.compared_with_html(folder, second._folder.name, first._folder.name) == body
+    runs_only = tmp_path / "runs-only"
+    for run in (first, second):
+        shutil.copytree(run._folder, runs_only / run._folder.name)
+    copied = comparing.compared_with_html(runs_only, second._folder.name, first._folder.name)
+    assert copied == body
     assert "<h3>The paired difference</h3>" in section
     unpaired = re.sub(r"<h3>The paired difference</h3>.*?(?=<h3>)", "", section,
                       flags=re.DOTALL)
