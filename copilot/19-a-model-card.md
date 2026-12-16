@@ -4,12 +4,14 @@
 pasted Model card, in its words and values.
 
 Objective: explain a fitted model's Model card, as `print(fitted)`, `fitted.card` or the
-Report's Model card section shows it after the run. Load this file in a new chat. A cell
+Report's Evidence library shows it after the run. Load this file in a new chat. A cell
 that reopens the fit, predicts with it or shows the card's fields is file
 `10-a-run-s-models-afterwards.md`'s.
 
 ## Terms
 
+- **Topic**: one question the Report answers.
+- **Evidence library**: the Report's collection of supporting files, including Model cards.
 - **Model card**: the written record of one fit, so it can be rebuilt and used on new data
   after the run; the Report cites it by a `model-card:` Artifact id.
 - **Target**: the column a model predicts; a **Predictor**, a column offered to explain it.
@@ -29,7 +31,9 @@ that reopens the fit, predicts with it or shows the card's fields is file
 
 ## Rules
 
-- **R1** Start with `target`, `model` and `predictor_set`, and cite the card's `model-card:`
+- **R1** Follow the model's link to its card from the Topic reached through
+  `overview.html`. Keep its exact Artifact id across pages. Start with `target`,
+  `model` and `predictor_set`, and cite the card's `model-card:`
   Artifact id in brackets, as written in the pasted text, such as
   (model-card:late-logit-pruned). Read `predictors` in order by `name`, `lineage`,
   `transform`, `pooled` levels combined with others and `fill` for missing values, with its

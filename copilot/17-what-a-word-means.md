@@ -28,7 +28,7 @@ alone, in a new chat.
 - **Cleaning script**: a short Python file you write to fix your Raw data before prepare
   reads its types.
 - **Proposal**: a change the Toolbox offers, with its evidence; your **Decision** answers it.
-- **Report**: the page a run writes once it is done; each claim cites an **Artifact**, a file
+- **Report**: a run's overview and linked pages; each claim cites an **Artifact**, a file
   with an id such as `table:types-form`.
 - **Run summary**: the part of a Report saying how long each step took, the memory it used
   and a rough count of its operations.

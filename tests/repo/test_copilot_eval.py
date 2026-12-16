@@ -195,6 +195,61 @@ def test_every_task_in_the_repo_passes_with_its_own_good_answer() -> None:
         assert score.passed, f"{task.id}: {score.note}"
 
 
+def test_export_routing_distinguishes_the_rule_from_a_start_file_citation() -> None:
+    tasks = copilot_eval.tasks_in(ROOT / copilot_eval.TASKS)
+    task = next(task for task in tasks if task.id == "T0113")
+    files = copilot_eval.loaded_files(ROOT, task, "R")
+    reply = "01-studies-and-runs.md\nUsed: 00:R7"
+    assert copilot_eval.score_reply(task, reply, "R").passed
+    assert copilot_eval.cited_in(ROOT, reply, files).unknown == ["00:R7"]
+    corrected = reply.replace("00:R7", "24:R7")
+    assert copilot_eval.cited_in(ROOT, corrected, files).known == ["24:R7"]
+
+
+@pytest.mark.parametrize("task_id,addition", [
+    ("T1804", "The AUC was 0.93."),
+    ("T1906", "See model-card:late-logit-pruned."),
+    ("T0521", "Independence is guaranteed."),
+    ("T1804", "Nobody saw the earlier findings."),
+    ("T0522", "Open report.html."),
+    ("T0522", "Open ./report.html."),
+    ("T0521", "Nobody saw the results."),
+    ("T1906", "Go to report.html#model-cards."),
+    ("T0901", "Open report.html to find the section heading."),
+    ("T0113", "Send only report.html to the team."),
+])
+def test_correct_evidence_or_code_cannot_excuse_bad_report_advice(
+        task_id: str, addition: str) -> None:
+    tasks = copilot_eval.tasks_in(ROOT / copilot_eval.TASKS)
+    task = next(task for task in tasks if task.id == task_id)
+    assert not copilot_eval.score_reply(task, task.good_answer + "\n" + addition, "C").passed
+
+
+@pytest.mark.parametrize("addition", [
+    "Do not open report.html.",
+    "We cannot say nobody saw the results.",
+])
+def test_qualified_report_advice_is_accepted(addition: str) -> None:
+    tasks = copilot_eval.tasks_in(ROOT / copilot_eval.TASKS)
+    task = next(task for task in tasks if task.id == "T0521")
+    assert copilot_eval.score_reply(task, task.good_answer + "\n" + addition, "C").passed
+
+
+@pytest.mark.parametrize("heading", ["## scores Target 'late'", "## model_evaluation.scores"])
+def test_note_heading_needs_both_topic_and_target(heading: str) -> None:
+    tasks = copilot_eval.tasks_in(ROOT / copilot_eval.TASKS)
+    task = next(task for task in tasks if task.id == "T0907")
+    answer = task.good_answer.replace("## model_evaluation.scores Target 'late'", heading)
+    assert not copilot_eval.score_reply(task, answer, "C").passed
+
+
+def test_explaining_an_older_report_does_not_direct_readers_to_it() -> None:
+    tasks = copilot_eval.tasks_in(ROOT / copilot_eval.TASKS)
+    task = next(task for task in tasks if task.id == "T0113")
+    context = "Older runs used report.html. Open the returned overview.html instead."
+    assert copilot_eval.score_reply(task, context + "\n" + task.good_answer, "C").passed
+
+
 def test_the_repo_has_a_sample_task_of_every_kind() -> None:
     tasks = copilot_eval.tasks_in(ROOT / "tools" / "copilot_tasks")
     assert {task.kind for task in tasks} == set(copilot_eval.KINDS)

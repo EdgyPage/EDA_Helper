@@ -188,3 +188,18 @@ At harbour the weeks show no sign of a pattern to carry forward beyond their lev
 so the Report keeps seasonal naive, the same week a year before: a method is kept only where
 it beats seasonal naive on weeks with a pattern (table:forecast-methods-orders-harbour).
 """
+
+[[task]]
+id = "T1308"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Explain the uncertainty in my forecast Report's revenue Topic.
+"""
+report = """
+Forecast revenue 430 pounds, prediction interval 360 to 520 pounds. [table:forecast-ahead-revenue-all-rows]
+"""
+must_cite = ["table:forecast-ahead-revenue-all-rows"]
+good_answer = """
+The forecast is 430 pounds. The prediction interval runs from 360 to 520 pounds (table:forecast-ahead-revenue-all-rows).
+"""

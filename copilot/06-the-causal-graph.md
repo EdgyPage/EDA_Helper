@@ -21,7 +21,7 @@ and explain an effects run's Report (R7). Load this file alone, in a new chat.
   time: the Dashboard's "Columns to estimate the influence of". Its "Columns recorded before
   those" come before them, held fixed.
 - **effects run**: a run of the effects Workflow. It reads each Causal graph its Run file,
-  `run.json`, names in `inputs.causal_graphs`, and writes a **Report**, `report.html`.
+  `run.json`, names in `inputs.causal_graphs`, and writes a **Report** (`overview.html`).
 - **Artifact**: a file the run wrote, named by an id such as `table:node-effects-late`.
 
 ## Patterns: when the person says X, do Y

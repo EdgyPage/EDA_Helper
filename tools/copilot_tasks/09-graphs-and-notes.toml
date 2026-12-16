@@ -218,3 +218,21 @@ good_answer = """
 "graphs.1.kind" = "heatmap"
 "graphs.1.y" = "depot"
 "graphs.1.x" = "carrier"
+
+[[task]]
+id = "T0907"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Where do I write an Analyst note for late? Quote the exact existing heading in notes.md
+and cite the score table so I know which finding the note belongs to.
+"""
+report = """
+Validation scores for late [table:scores-late]. The notes.md heading is:
+## model_evaluation.scores Target 'late'
+"""
+must_cite = ["table:scores-late"]
+good_answer = """
+Write under the existing heading `## model_evaluation.scores Target 'late'` in notes.md
+for the Validation scores (table:scores-late).
+"""

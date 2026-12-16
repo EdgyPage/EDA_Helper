@@ -15,6 +15,17 @@ I have already written cleaning/fix-prices.py. How do I make my prepare run use 
 routes_to = ["02"]
 good_answer = "02-writing-a-run-file.md"
 
+[[task]]
+id = "T2404"
+split = "dev"
+kind = "routing"
+loads_with = ["00"]
+prompt = """
+I already chose export_topics. Give me a notebook cell to share those published Topics.
+"""
+routes_to = ["01"]
+good_answer = "01-studies-and-runs.md"
+
 # Two lines fit, P2 (`effects.what_if`) and P6 (an effects run's Report): R14 sends reading
 # a what if in the Report to 06.
 [[task]]
@@ -28,3 +39,14 @@ returns?
 """
 routes_to = ["06"]
 good_answer = "06-the-causal-graph.md"
+
+[[task]]
+id = "T2403"
+split = "held_out"
+kind = "routing"
+loads_with = ["00"]
+prompt = """
+My full Explore run should keep fitting models. Edit the Run file to publish only EDA.
+"""
+routes_to = ["02"]
+good_answer = "02-writing-a-run-file.md"

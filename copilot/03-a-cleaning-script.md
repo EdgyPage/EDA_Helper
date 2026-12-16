@@ -15,7 +15,7 @@ file alone, in a new chat.
   It reads the Raw data, proposes each column's type, and writes the Clean dataset, the
   typed data later runs read.
 - **Run file**: `run.json` in a run's folder, which says what the run reads and does.
-- **Report**: the page a run writes once it is done.
+- **Report**: a run's findings and evidence.
 - **Proposal**: a change prepare offers, such as a column's type, for the person to accept.
 - **Cleaning script**: a short Python file in the Study's `cleaning/` folder that prepare
   runs on its Raw data source before it proposes any type.

@@ -7,8 +7,9 @@ reopen a fit, predict on new data or read a Model card.
 
 - **Study** is the folder for one business problem. A **run** is one execution of a
   Workflow, the steps it takes.
-- **Report** is `report.html`, the page a run writes. Its **Data packet** (`packet/`) holds
+- **Report** opens at `overview.html`. Its **Data packet** (`packet/`) holds
   the Artifacts, or result files, it cites.
+- **Evidence library**: the Report's collection of supporting files.
 - **Target** is the column a model predicts; a **Predictor**, a column offered to explain it.
   The **Predictor set** is `"full"`, all offered, or `"pruned"`, those kept after pruning.
   The **Leaderboard** ranks one Target's models on Validation, the rows used to compare fits.
@@ -44,7 +45,7 @@ reopen a fit, predict on new data or read a Model card.
   the original data, settings and seed, and prints which it did. If the file or hash is
   missing or mismatched, restore a trusted copy or fit in a new explore run.
 - **R4** For a short card summary, show `print(fitted)`. For the full record or named
-  fields, use the `fitted.card` dict, or the card's Report section or its JSON under
+  fields, use the `fitted.card` dict, or the Evidence library's Model card or its JSON under
   `packet/model-card/`. The card has no data rows. Print each field asked for by its own
   key, one line each, such as `fitted.card["formula"]`, `fitted.card["link"]` and
   `fitted.card["smearing"]`: `link`, `smearing` and `first_levels` are keys of their own,
@@ -72,6 +73,8 @@ reopen a fit, predict on new data or read a Model card.
 - **R12** For a number Target, `prediction_interval_low` and `prediction_interval_high` bound
   a prediction interval: across many rows it aims to include the share of outcomes in
   `card["conformal"]["coverage"]`. It bounds one row's outcome, not a coefficient.
+  When explaining these limits, cite the supplied Model card's exact Artifact id,
+  including its `model-card:` prefix.
 - **R13** For a class Target, `prediction_set` lists the classes, joined by "; ", that aim to
   include the coverage share of outcomes. One row's set can miss; it is empty when no class
   made the set or the prediction is blank.

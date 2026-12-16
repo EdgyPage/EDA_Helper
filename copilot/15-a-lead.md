@@ -4,7 +4,7 @@
 pasted Report, in its words and numbers.
 
 Objective: explain a Lead or a Segment in an explore or periods run's Report
-(`report.html`). Load this file in a new chat; for the rest of the Report, load
+(`overview.html`). Load this file in a new chat; for the rest of the Report, load
 `05-reading-a-report.md` beside it.
 
 ## Terms

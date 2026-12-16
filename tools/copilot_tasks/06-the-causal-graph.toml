@@ -206,3 +206,21 @@ at least 2.10 with both second_driver and delivery_hours, beyond route_length, t
 estimate away, its E-value (table:robustness). The estimate rests on the drawn graph being
 right; the run did not test that.
 """
+
+[[task]]
+id = "T0609"
+split = "dev"
+kind = "report_explanation"
+is_effects = true
+prompt = """
+Does the Topic in my effects Report prove that staffing reduced queues?
+"""
+report = """
+If the drawn graph is right, the estimated change in queue time is −2 minutes
+for another staff member. [table:node-effects-queue]
+"""
+must_cite = ["table:node-effects-queue"]
+good_answer = """
+If the drawn graph is right, another staff member changes estimated queue time by
+−2 minutes. The estimate depends on the graph (table:node-effects-queue).
+"""

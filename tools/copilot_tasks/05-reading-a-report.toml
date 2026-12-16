@@ -417,3 +417,66 @@ Not as a settled finding: the Report finds defect_rate higher where shift is nig
 [test:defect_rate-shift-proportions]. The Report marks it Exploratory, not proven: a later run
 has to confirm it.
 """
+
+[[task]]
+id = "T0520"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+My Explore overview says this. Can I tell a client that nobody saw the held-out results?
+"""
+report = """
+Earlier Report history unknown for transit_time. Older runs lack exposure records. [table:run-summary]
+"""
+must_cite = ["table:run-summary"]
+good_answer = """
+We cannot tell who saw the results or establish independence for transit_time from missing
+records (table:run-summary).
+"""
+
+[[task]]
+id = "T0521"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Can I say my Explore Report proves Validation was untouched? Explain the overview warning.
+"""
+report = """
+Prior exposure unknown for dispatch. Older Reports have no exposure records. [table:run-summary]
+"""
+must_cite = ["table:run-summary"]
+good_answer = """
+Prior exposure for dispatch is unknown. Missing records cannot establish independence
+or tell us who saw Validation (table:run-summary).
+"""
+
+[[task]]
+id = "T0522"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+My prepare Report links to the Types form. What did it find about bins?
+"""
+report = """
+Types form for bins. The run read 32 distinct labels as categories. [table:types-form]
+"""
+must_cite = ["table:types-form"]
+good_answer = """
+The run treated the 32 labels in bins as categories (table:types-form).
+"""
+
+[[task]]
+id = "T0523"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Explain the recurring pattern in this periods Report. Will it happen again?
+"""
+report = """
+Recurring period for units_sold. Median 72 units inside the period and 54 outside. [table:recurring-periods-units_sold]
+"""
+must_cite = ["table:recurring-periods-units_sold"]
+good_answer = """
+The median was 72 units in the period and 54 outside it. This describes the observed
+weeks and does not guarantee a repeat (table:recurring-periods-units_sold).
+"""

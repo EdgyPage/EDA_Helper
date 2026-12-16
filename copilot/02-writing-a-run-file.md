@@ -79,7 +79,7 @@ Load it alone in a new chat.
 - **R17** `columns.features`, explore, only those asked for: `"date_pairs"`, days between
   two dates; `"holidays"`, a CSV of dates in `holidays/`; `"lags"`, earlier values per
   Unit; `"terms"`, how many per text column; `"word_pairs"` and `"tfidf"`, text columns;
-  `"radius_km"`, `sites.csv`'s sites within it; `"location_clusters"`, clusters per `name`.
+  `"radius_km"`, `sites.csv`'s sites within it; `"location_clusters": {"store": 6}` by name.
 - **R18** A time-to-event Target's `"target"`: `{"start", "end"}`, two date columns, an
   empty end censored at `"censor_date"` (`"2026-06-30"`), else the latest date; or
   `{"duration", "event"}`, days and 1/0.
@@ -90,7 +90,7 @@ Load it alone in a new chat.
   `analysis.describe`: `"training"` unless explicitly asked for `"whole_population"`.
   `analysis.compare_preparation`: `true` to compare Raw and Clean data.
 - **R21** Set `report.topics` (generate), `report.export_topics` (export) and analysis
-  independently. Use unique keys from `eda_helper/report_topics.py` like `["eda"]`,
+  independently. Use unique keys in `eda_helper/report_topics.py` like `["eda"]`,
   `null` for all applicable or `[]` for none.
   Whole MiB, 1 <= `report.preferred_page_mib` <= `report.warning_page_mib`.
   0 < `report.memory_share` <= 1.

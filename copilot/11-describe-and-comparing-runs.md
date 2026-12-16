@@ -20,13 +20,14 @@ earlier one, and read their Reports. Load this file alone, in a new chat.
 - **explore run**: a run of the `"explore"` Workflow, which explains each Target.
 - **Target**: a column a run explains. **Predictor**: a column offered to explain it.
 - **Declared hypothesis**: a claim about a Target written before the run sees its results.
-- **Questions worth asking**: the describe Report's last section: strong pairs as declared
+- **Questions worth asking**: a describe Report's suggestions: strong pairs as declared
   hypotheses and overlapping clusters as suggested Targets, each a JSON block with a
   `targets` list and maybe a `hypotheses` list. `23-questions-worth-asking.md` carries them
   into an explore run.
 - **Split**: how a run cuts its rows into Training, Validation (where models are compared)
   and Confirmation parts.
-- **Report**: `report.html` in the run's folder, the page the run writes.
+- **Report**: open `overview.html` in the run folder and follow its Topic links.
+- **Topic**: one question the Report answers.
 
 ## Patterns: when the person says X, write Y
 
@@ -65,10 +66,11 @@ earlier one, and read their Reports. Load this file alone, in a new chat.
 
 - **R14** describe adds `table:gaussian-graphical-model`, each pair of number columns'
   partial correlation with the other number columns held fixed; `table:unusual-rows`,
-  the Training rows least like the rest, by isolation forest or robust Mahalanobis
-  distance; and drift, `table:psi-between-parts` and `table:psi-between-years`, each
-  column's population stability index between parts or years. Cite each id; say what it
-  shows, not why.
+  rows least like the rest by isolation forest or robust Mahalanobis distance. Use
+  Training rows for Training-only analysis or all eligible rows for whole-population
+  describe. For drift, cite only available tables: `table:psi-between-parts` or
+  `table:psi-between-years` gives each column's population stability index between
+  parts or years. Give each finding's id and describe only the observed pattern.
 - **R15** When both runs read the same Clean dataset and Split settings, "Compared with"
   adds the paired difference: both runs' models predict the same Validation rows, each
   difference is the newer run's score less the earlier's, with its interval. Give its

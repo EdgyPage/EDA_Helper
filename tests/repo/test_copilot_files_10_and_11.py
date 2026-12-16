@@ -70,8 +70,9 @@ def tasks_of(stem: str) -> list[copilot_eval.Task]:
 
 
 def tasks_added(stem: str) -> list[copilot_eval.Task]:
-    """The tasks after the ones 0.2 left, by the number ending each id."""
-    return [task for task in tasks_of(stem) if int(task.id[-2:]) > TASKS_BEFORE_0_3[stem]]
+    """The additions after 0.2 through the release check that added T1110."""
+    return [task for task in tasks_of(stem)
+            if TASKS_BEFORE_0_3[stem] < int(task.id[-2:]) <= 10]
 
 
 def shown_text(task: copilot_eval.Task) -> str:

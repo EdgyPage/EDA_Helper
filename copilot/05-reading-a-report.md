@@ -3,7 +3,7 @@
 **Follow the steps below in order, as written, and add nothing to them.** Explain only the
 pasted Report, in its words and numbers.
 
-Objective: explain a prepare, explore, describe or periods run's Report (`report.html`),
+Objective: explain a prepare, explore, describe or periods run's Report (`overview.html`),
 quoting its numbers and Artifact ids. Load this file alone in a new chat.
 
 ## Terms
@@ -11,7 +11,7 @@ quoting its numbers and Artifact ids. Load this file alone in a new chat.
 - **Artifact**: a file in `packet/`, with an id such as `table:types-form`; most add a
   Target or dataset name, left off below. A claim's **Citation chips** show its ids in
   brackets when pasted.
-- **Claim**: a finding in the Summary. **Primary**: about a hypothesis declared before the
+- **Claim**: a reported finding. **Primary**: about a hypothesis declared before the
   run saw its results, or the Confirmation part's check of one. **Exploratory**: a finding
   for a later run to confirm. **Checked on Confirmation**: an exploratory check of a result
   the run chose on earlier rows. **Greyed**: kept with the reason its assumptions failed.
@@ -20,19 +20,15 @@ quoting its numbers and Artifact ids. Load this file alone in a new chat.
   **Lead**: a Segment every model misses by more than overall (file 15).
 - **Period**: a span of time whose Predictors differ from those beside it.
 - **Split**: the Training part (models fitted), the Validation part (models judged) and the
-  Confirmation part (opened once, to confirm).
+  Confirmation part (for final assessment).
 - **Test ledger**: every test the run made. **Lineage**: each column's path to the Raw data.
 
-## A Report's sections
+## Reading the overview
 
-- Every Report: Summary (badge, n, interval, Citation chips, and any Test ledger link and
-  p-values), its Workflow's sections, Lineage, inputs, exclusions, Decisions, Run summary,
-  Test ledger, Methods appendix and any Compared with <run>.
-- prepare: The Raw data, Each column, The Types form, Data quality, The transforms, The Split.
-- explore: the Run plan, then per Target: what explore read, Distributions, ranked
-  Predictors, Associations, Collinearity and pruning, Models, Model cards, Segments, Leads
-  and the Confirmation part.
-- periods: the timeline, then per Target its Periods, their effects and Leads.
+Open the run's `overview.html` for findings, warnings and links. Each Topic answers one
+question and can span pages. Follow its links to evidence and Model cards in the Evidence
+library. For a missing Topic, ask for the original overview and the Run file's
+`report.topics` and `report.export_topics` to check what was generated and shared.
 
 ## Words
 
@@ -74,7 +70,9 @@ and that the Report doesn't say why.
   shown; never compute one.
 - **R2** Put its exact Artifact id beside each number, using only ids in the pasted text.
 - **R3** Keep each claim's badge (Primary, Exploratory, Checked on Confirmation), n and
-  interval.
+  interval, scope and warnings. Generating held-out findings makes prior exposure
+  possible. Missing records mean exposure is unknown. Neither establishes who saw
+  the findings or that a check was independent.
 - **R4** Asked for a number the text doesn't hold, say the Report doesn't give it, and
   quote the numbers it does give.
 - **R5** For certainty, quote the estimate, n, interval and badge. Answer "yes or no" with

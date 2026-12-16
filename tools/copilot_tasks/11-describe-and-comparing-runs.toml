@@ -225,3 +225,18 @@ Their scores sit side by side only: R² 0.42 here and 0.39 in run-explore-weekly
 Two runs that read the same Clean dataset with the same Split settings get a paired
 difference.
 """
+
+[[task]]
+id = "T1111"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Does this Describe run's unusual row count apply to the whole population?
+"""
+report = """
+EDA used Training only. There were 14 unusual rows among 500 Training rows. [table:unusual-rows]
+"""
+must_cite = ["table:unusual-rows"]
+good_answer = """
+Only Training was checked. It had 14 unusual rows among 500 (table:unusual-rows).
+"""

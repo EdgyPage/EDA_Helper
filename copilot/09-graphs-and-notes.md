@@ -8,7 +8,8 @@ Objective: write the `graphs` section and show where a Report note goes. Load th
 ## Terms
 
 - **Run file**: `run.json` in a run's folder, such as `run-explore-by-depot-1`.
-- **Report**: `report.html` in the run's folder.
+- **Report**: open `overview.html`.
+- **Topic**: one Report question.
 - **Graph request**: a `graphs` item with `kind`, `y`, `x`, `group`, `parts`, and `table`.
   Use `null` for unused fields. A `model_curve` also takes `model`;
   file `05-reading-a-report.md` explains the curve.
@@ -81,9 +82,9 @@ A column's type is the one its Clean dataset's `columns.json` gives: number, cat
 
 - **R12** A note goes in the run folder's `notes.md`, on the lines under the heading of the
   section or graph it is about, as plain text: markdown such as `**bold**` shows as typed.
-- **R13** A section's heading is already in `notes.md`. To see each section's id, open
-  `report.html` in a browser: each section with no note shows a placeholder naming its id.
-- **R14** For a graph, the person adds the heading `## graph:<id>`, the graph's id as its
+- **R13** Use the existing heading, e.g. `## eda.distributions`. Keep any Target suffix.
+  The note shows once across pages.
+- **R14** For a graph, use or add `## graph:<id>`, the graph's id as its
   Source line ends, or as R15 builds it.
 - **R15** For `model_curve`, copy its id from the Source line. Other ids join the kind, table id
   without `table:`, `y`, `by` and `x`, `by` and `group`, and the part if only one, omitting nulls.
@@ -171,5 +172,5 @@ Person: "the calibration curve of table:calibration-late-logit on Validation."
 - **C2** Each `kind` is in the Graph menu, and its `y` and `x` have the types its row names.
 - **C3** Each `parts` holds only `"training"`, `"validation"` or both.
 - **C4** Every request already in the person's `graphs` is still there, in its order.
-- **C5** Each note's heading is `## <section id>` or `## graph:<graph id>`.
+- **C5** Each note's heading is `## <Topic>.<section id>` or `## graph:<graph id>`.
 - **C6** The reply's last fenced block is the ```json block.

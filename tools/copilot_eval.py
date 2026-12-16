@@ -986,7 +986,27 @@ def score_reply(task: Task, reply: str, arm: str) -> Score:
         problems = notebook_code_problems(task, text)
     else:
         problems = report_explanation_problems(task, text)
+    if arm != "R" and task.kind != "routing":
+        problems.extend(report_advice_problems(task, text))
     return Score(task.id, not problems, "; ".join(problems))
+
+
+def report_advice_problems(task: Task, text: str) -> list[str]:
+    """Check advice around code as well as prose. Historical filenames can be explained."""
+    problems = []
+    if re.search(r"(?<!not )(?<!n't )\b(?:open|use|visit|send|share|copy|go to|click|follow)\b"
+                 r"[^.!?\n]*(?:\.\.?/)*\breport\.html\b", text, re.IGNORECASE) is not None:
+        problems.append("directs the reader to the retired Report page")
+    exposure = re.search(r"\b(?:exposure|influence|exposed)\b", task.report, re.IGNORECASE)
+    if exposure is not None and re.search(
+            r"(?<!cannot say )(?<!can't say )(?<!cannot claim )(?<!can't claim )"
+            r"\b(?:independence (?:is |was )?(?:guaranteed|proven|confirmed)|"
+            r"(?:guarantees|proves|ensures) independence|"
+            r"(?:nobody|no one) (?:saw|read|viewed|opened)|"
+            r"(?:validation|confirmation) (?:was|is) untouched)\b",
+            text, re.IGNORECASE) is not None:
+        problems.append("claims certainty despite possible prior exposure")
+    return problems
 
 
 def code_blocks(text: str, languages: tuple[str, ...]) -> list[str]:
@@ -1377,6 +1397,9 @@ def report_explanation_problems(task: Task, text: str) -> list[str]:
     report_ids = artifact_ids_in(task.report)
     cited_ids = artifact_ids_in(text)
     problems = []
+    for heading in re.findall(r"^## [\w-]+\.[\w-]+(?: Target .+)?$", task.report, re.MULTILINE):
+        if heading not in text:
+            problems.append(f"missing the note heading {heading}")
     if not cited_ids:
         problems.append("cites no Artifact id")
     problems += [f"cites {artifact}, which the Report doesn't hold" for artifact in cited_ids

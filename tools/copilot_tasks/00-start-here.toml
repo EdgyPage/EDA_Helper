@@ -159,6 +159,17 @@ routes_to = ["09"]
 good_answer = "09-graphs-and-notes.md"
 
 [[task]]
+id = "T0032"
+split = "dev"
+kind = "routing"
+loads_with = ["24"]
+prompt = """
+Where in notes.md does my Analyst note for the EDA Topic go when it spans several pages?
+"""
+routes_to = ["09"]
+good_answer = "09-graphs-and-notes.md"
+
+[[task]]
 id = "T0013"
 split = "held_out"
 kind = "routing"
@@ -398,3 +409,14 @@ Warning: suite.only and suite.add both name "knn", and it is fitted once; name i
 """
 routes_to = ["16"]
 good_answer = "16-a-model-warning.md"
+
+[[task]]
+id = "T0031"
+split = "held_out"
+kind = "routing"
+loads_with = ["24"]
+prompt = """
+My Report spans several pages. Where do I put an Analyst note on a section of the EDA Topic?
+"""
+routes_to = ["09"]
+good_answer = "09-graphs-and-notes.md"

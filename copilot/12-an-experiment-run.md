@@ -9,8 +9,8 @@ Report, its checks before its effects. Load this file alone, in a new chat.
 ## Terms
 
 - **experiment run**: a run of the `"experiment"` Workflow, started by
-  `run = study.new_run("experiment", "<name>")`. It reads every row of one Clean dataset, with
-  no Split: each declared hypothesis is tested once, on all the rows.
+  `run = study.new_run("experiment", "<name>")`. It tests each declared hypothesis once on
+  all rows of one Clean dataset, without a Split.
 - **Factor**: a column the person set at random, such as which oven each batch went to.
   Only a claim about a Factor may say it changed a Target.
 - **Target**: a column the run measures, a number or yes/no column, such as `cycle_time`.
@@ -18,8 +18,8 @@ Report, its checks before its effects. Load this file alone, in a new chat.
 - **Declared hypothesis**: a claim written before the run. Every other term the design
   tests is exploratory: a lead for a later experiment.
 - **Run file**: `run.json`; its `experiment` section holds the Factors and the checks' columns.
-- **Report**: `report.html`, the page the run writes; each claim cites an Artifact id in
-  brackets, such as `[table:sample-ratio]`.
+- **Report**: open `overview.html`. Claims cite Artifact ids like `[table:sample-ratio]`.
+- **Topic**: one Report question.
 
 ## Patterns: when the person says X, write Y
 

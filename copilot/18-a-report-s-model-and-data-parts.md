@@ -17,7 +17,7 @@ for the rest of the Report, load `05-reading-a-report.md` beside it.
 - **Target**: a column a run explains. **Predictor**: a column offered to explain it.
   **Unit**: one thing followed, such as an order.
 - **Split**: the Training part (models fitted), the Validation part (models judged) and the
-  Confirmation part (opened once, to confirm).
+  Confirmation part (for final assessment).
 - **Plain fit**: a model fitted with the run's own settings, its settings unsearched.
 - **Spec limits**: the lower (LSL) and upper (USL) limits a value should sit between; a
   **one-sided spec** gives only one of them.
@@ -66,7 +66,9 @@ not shown to differ), signif-icant, pro-ves, cau-se, dri-ves, imp-act, eff-ect o
 
 ## Rules
 
-- **R1** A model's scores: quote first its median and 90th-percentile miss, AUC (of pairs
+- **R1** Follow the run's `overview.html` links to model results. Keep the Split part,
+  warnings and limits. Earlier findings may have influenced choices. Unknown exposure
+  cannot establish independence or who saw them. For scores, quote first its median and 90th-percentile miss, AUC (of pairs
   of a yes row and a no row, the share where the yes row gets the higher chance), then any
   measure asked for, such as R² or recall, with its interval; a confusion matrix by its
   counts and row shares. Say if it is the plain fit or the search's. Give only the numbers

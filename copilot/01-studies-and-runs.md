@@ -31,9 +31,9 @@ Write notebook cells. Load this file alone in a new chat.
 - `run.snapshot_report(name)`: saves the published Report, notes and evidence.
 - `run.export_topics(destination)`: copies published Topics. Check the Run file's
   `report.export_topics` list of keys (e.g. `["eda"]`). Use `null` only for all.
-  Review notes and evidence before sharing the whole folder.
+  Open the returned `overview.html`. Review notes and evidence before sharing the whole folder.
 - `run.rebuild_report()`: writes a separate Report from compatible saved results and
-  current notes. Keeps the original.
+  current notes. `run.export_topics()` always uses the original publication.
 - `run.decide(proposal_id, answer, *, reason="")`: gives one Decision.
 - `run.accept_all()`: accepts each open Proposal that carries no warning.
 - `run.model(target, model, predictors="full")`: loads a model the run fitted (file
@@ -64,7 +64,7 @@ Write notebook cells. Load this file alone in a new chat.
 | P7 | "where is the Statistics guide" | `eh.guide()` | W5 |
 | P8 | "what next?", "which Workflow?" | the order in R5 | R5 |
 | P9 | "on another computer" | the take-away Dashboard | R11 |
-| P10 | "keep this Report" | snapshot a run's overview.html | W3 |
+| P10 | "keep this Report" | snapshot the published Report | W3 |
 | P11 | "rebuild this Report" | rebuild only on request, including older report.html | W3 |
 | P12 | "share Topics" | export selected Topics | W3 |
 

@@ -136,6 +136,22 @@ def plain_signature(name: str) -> str:
     return f"{name}({', '.join(parts)})"
 
 
+@pytest.mark.parametrize("path", FILES)
+def test_current_report_directions_use_the_overview(path: Path) -> None:
+    text = text_of(path)
+    for line in text.splitlines():
+        if REPORT_FILE in line:
+            assert path.name.startswith("01-") and re.search(r"older|historical|legacy", line)
+    if path.name[:2] in {"01", "05", "06", "09", "10", "11", "12", "13", "15"}:
+        assert paths.OVERVIEW in text
+
+
+def test_notes_show_a_topic_qualified_heading_and_keep_graph_ids() -> None:
+    text = text_of(COPILOT / "09-graphs-and-notes.md")
+    assert re.search(r"## eda\.[a-z-]+", text)
+    assert "## graph:" in text
+
+
 def test_the_folder_holds_files_00_to_03() -> None:
     # Any later file is a Copilot file too: test_copilot_content_complete.py holds the folder's
     # names and counts its files.
@@ -243,12 +259,12 @@ def test_writing_a_run_file_names_each_scope_setting() -> None:
 
 
 def test_only_the_report_definition_can_name_the_file_as_a_filename() -> None:
-    text = f"- **Report**: `{REPORT_FILE}`, set `report.html` and `report.unknown`."
+    text = f"- **Report**: `{paths.OVERVIEW}`, set `report.html` and `report.unknown`."
     assert run_file_names(text) == [("report", "html"), ("report", "unknown")]
 
 
 def run_file_names(text: str) -> list[tuple[str, str]]:
-    definition = f"- **Report**: `{REPORT_FILE}`"
+    definition = f"- **Report**: `{paths.OVERVIEW}`"
     return DOTTED_NAME.findall(text.replace(definition, "", 1))
 
 

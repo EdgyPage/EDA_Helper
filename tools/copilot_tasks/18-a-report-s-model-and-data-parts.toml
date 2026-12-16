@@ -45,3 +45,39 @@ good_answer = """
 limit: Ppk is 1.02 (0.97 to 1.07) and Cpk 1.10 (1.04 to 1.16)
 (table:capability-fill_time).
 """
+
+[[task]]
+id = "T1803"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["05"]
+prompt = """
+Read this model score in the Explore Report. Can we call this an independent check?
+"""
+report = """
+Confirmation AUC for churn was 0.76. Earlier whole-population Describe findings for churn
+were available before model selection. Influence unknown. [table:model-scores-churn]
+"""
+must_cite = ["table:model-scores-churn"]
+good_answer = """
+Confirmation AUC was 0.76. Earlier findings were available, so independence is uncertain.
+We cannot tell if anyone used them (table:model-scores-churn).
+"""
+
+[[task]]
+id = "T1804"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["05"]
+prompt = """
+Can I describe this model score in the Explore Report as independently checked?
+"""
+report = """
+Confirmation AUC for late was 0.82. A whole-population Describe run made findings about
+late available earlier. Their influence is unknown. [table:model-scores-late]
+"""
+must_cite = ["table:model-scores-late"]
+good_answer = """
+The Confirmation AUC was 0.82. Independence is uncertain because earlier findings were
+available. We cannot tell who saw them (table:model-scores-late).
+"""

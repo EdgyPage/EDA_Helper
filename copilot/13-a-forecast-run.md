@@ -24,7 +24,8 @@ explain its Report. Load this file alone, in a new chat.
   STL. Each is scored on held-out weeks by MAE (the mean miss) and MASE (MAE divided by
   seasonal naive's mean miss over the weeks before Confirmation; compare a method's MASE with
   seasonal naive's, not with 1).
-- **Report**: `report.html` in the run's folder, the page the run writes.
+- **Report**: open `overview.html` in the run folder and follow its Topic links.
+- **Topic**: one question the Report answers.
 - **Artifact id**: the id the Report gives each table or figure, such as
   `table:forecast-ahead-revenue-all-rows`.
 

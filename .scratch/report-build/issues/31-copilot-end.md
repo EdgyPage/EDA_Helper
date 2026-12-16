@@ -1,7 +1,7 @@
 # Verify the final Copilot answers and routing
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 29, 30
 
 ## What to build

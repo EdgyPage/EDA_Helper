@@ -18,7 +18,7 @@ run's Run file, so the explore run asks them. Load this file alone, in a new cha
 - **explore run**: a run of the `"explore"` Workflow, which explains each Target.
 - **Target**: a column a run explains. **Predictor**: a column offered to explain it.
 - **Declared hypothesis**: a claim about a Target written before the run sees its results.
-- **Questions worth asking**: the describe Report's last section: strong pairs as declared
+- **Questions worth asking**: a describe Report's suggestions: strong pairs as declared
   hypotheses and overlapping clusters as suggested Targets, each a JSON block with a
   `targets` list and maybe a `hypotheses` list.
 

@@ -26,22 +26,31 @@ choose the file to load.
 - **R3** Writing a Cleaning script's code: 03. Only naming it in a Run file's
   `cleaning_scripts`: 02.
 - **R4** A new column by arithmetic on number columns (a ratio, difference, sum or
-  product), or the Split: 14, not 02. Every feature the Run file asks for by name is 02,
+  product), or changing the Split: 14. Comparing spread by group,
+  direction and smallest worthwhile change belong to 02 alone. Every feature the Run file asks for by name is 02,
   not 14: the days between two dates, a holiday flag from a CSV of dates, a location from
   lat and lon, counts within a distance, location clusters, text terms or word pairs. The
   time from one date to another as a time-to-event Target: 02. A request holding both
-  kinds names both files (R8).
+  kinds names both files (R8). For example, tagging a column and deriving
+  a sum together needs 02 and 14.
 - **R5** Drawing or saving a Causal graph: 06. Naming a saved graph in a Run file: 02.
 - **R6** Whether X makes Y happen, and how sure that is, goes by what X is:
   - a Node, a Causal graph or an effects run's Report, such as staffing, a promotion or a
     second crew member: 06;
   - a treatment given to some units, such as a coupon, a layout or an oven, which an
     experiment sets at random: 12 alone (R17);
-  - a site, shift, depot or other group a Report says ran worse: 05 with 15, a Lead; 15
-    alone for "why is X worse" with no other part of the Report;
+  - a Report's Lead for qualitative research: 15 alone for possible explanations
+    or blame. Add 05 when the person also asks what the Report says;
   - the Predictor a model relies on most ("is it why"): 05 with 18 (R18).
-  Explaining an effects run's Report: 06. A Lead: 15. Any other Report: 05.
-- **R7** Starting or opening a run, or `run.go()`: 01, a periods run too; an experiment or
+  Use 05 alone for the strength of a reported difference, a detectable change,
+  an unusual week or a summary of supplied numbers. A group name alone does
+  not establish a Lead. Use 11 for a named describe run's tables.
+- **R7** Snapshot, rebuild or export published Topics in a notebook: 01 alone,
+  even with an existing `export_topics` selection. Editing analysis or report scope,
+  including `export_topics`, in a Run file: 02. Reading an overview or prior exposure
+  warning: 05 unless a Workflow rule applies. Starting or opening a run, or
+  `run.go()`: 01. For periods, use 01 to create the run alone and 22 when
+  the person supplies settings such as the date and grain. For an experiment or
   forecast run: R17 alone. Answering what `run.go()` stopped to ask, and carrying on with
   `run.go()` after it: 04 alone. Reopening a run only to use its model or show its Model
   card: 10 alone (R12), not 01.

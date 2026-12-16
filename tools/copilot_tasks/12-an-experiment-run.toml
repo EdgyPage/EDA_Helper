@@ -224,3 +224,20 @@ coupon was assigned at random, moving coupon from no to yes changed basket_value
 95% interval 0.9 to 4.3, n = 1,800 rows, the declared hypothesis, to be read in the light of
 that warning [table:experiment-effects-basket_value].
 """
+
+[[task]]
+id = "T1208"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+What does my experiment Report's overview warning about allocation mean?
+"""
+report = """
+Sample ratio check. The planned share was 50% and the observed share was 38%.
+Check assignment before interpreting the comparison. [table:sample-ratio]
+"""
+must_cite = ["table:sample-ratio"]
+good_answer = """
+The observed share was 38% against a planned 50%. Check assignment before interpreting
+the comparison (table:sample-ratio).
+"""

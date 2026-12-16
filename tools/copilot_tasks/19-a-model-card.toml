@@ -86,3 +86,33 @@ Online is the comparison level for channel: its coefficients compare each other 
 online, in log-odds, as the link is logit. A blank distance_km gets the saved fill, the
 Training mean of 8.3 km (model-card:late-logit-full).
 """
+
+[[task]]
+id = "T1905"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+My Report links this Model card. Does the fill come from all the rows?
+"""
+report = """
+Model card for returns, logit, full. Weight fill uses the Training mean of 5.8 kg. [model-card:returns-logit-full]
+"""
+must_cite = ["model-card:returns-logit-full"]
+good_answer = """
+The fit uses 5.8 kg for a missing weight. That mean comes from Training alone (model-card:returns-logit-full).
+"""
+
+[[task]]
+id = "T1906"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+The Report links this Model card. Explain its fill for missing distance.
+"""
+report = """
+Model card for late, logit, full. Missing distance uses the Training mean of 17 km. [model-card:late-logit-full]
+"""
+must_cite = ["model-card:late-logit-full"]
+good_answer = """
+Missing distance gets the Training mean of 17 km (model-card:late-logit-full).
+"""
