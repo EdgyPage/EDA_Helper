@@ -61,3 +61,7 @@ and other modules reach into its private names.
 - Declined (Spec: per-module `_rows_dropped`/`_data_names`): each one reads its own Workflow's Artifacts (Describe's VIF and row groups, Effects' Nodes, Forecast's weekly read, and so on), and no two share a body. Their shared parts did fold: Decision reasons into `reasons_of`, and the steps' results into `results_of`. Only the `_lineage_of`s were copies, and those folded.
 - Declined (Spec: `plan_of` for Describe and Experiment): Describe's context isn't its qualification, which is empty unless held-out rows were read, and it puts `_drift_read_html` into the opening. Experiment's context adds its checks, aliases and fit warnings, and its opening uses the declared results in place of `topic_notices`. Fitting either into `plan_of` would need separate context, qualifications and opening parameters, which is `ReportPlan` itself.
 - Answered (Spec: `results_of` dict, newly public names, overview `failed` entry): `results_of` became a dict because every caller looked steps up by name. The public names are what the no-private-reach test requires. The overview's `failed` entry read only `ReportPlan.failed`, so removing that field removed the entry.
+
+- Maintainer, 2026-12-16: `plan_of`'s `**fields` stays. Explicit parameters would write
+  `ReportPlan`'s field list a second time. The dead `failed` parameter, `Part.of` and the
+  `clean_folder_of` copy go to 03 and 08.

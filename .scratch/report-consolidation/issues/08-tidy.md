@@ -39,3 +39,6 @@ Blocked by: 05, 07
 ## Answer
 
 ## Comments
+
+- From 02's build (maintainer, 2026-12-16): `clean_folder_of` is written twice, in `steps_forecast`
+  and `steps_experiment`. Make it one helper, which `report.folder_lineage` then uses too.

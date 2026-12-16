@@ -44,3 +44,7 @@ Blocked by: 02
 ## Answer
 
 ## Comments
+
+- From 02's build (maintainer, 2026-12-16): remove `report_overview.render_overview`'s `failed`
+  parameter, dead since 02 removed `ReportPlan.failed`. Add `Part.of(section)` in
+  `report_shared_topics.py`, so Describe, Effects and Explore stop copying a `Section` into a `Part`.
