@@ -174,8 +174,8 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The smearing factor for log-OLS | `suite_models.log_ols_smearing_of` (38) |
 | Reading Analyst notes from notes.md | `notes.read_notes` (39) |
 | Adding a run's missing Analyst note headings | `notes.add_note_headings` (39) |
-| Showing an Analyst note in a Report | `report._note_html` (39) |
-| A page's section ids as its contents rail links them | `report.section_ids_of` (39) |
+| Showing an Analyst note in a Report | `notes.note_html` |
+| A Topic's section ids and contents links | `report_pages.Section.content` supplies the key that `page.article` uses for both the section id and the link. |
 | A graph's Source line, from what it is drawn for | `charts_distributions.source_line_of` (03, 10) |
 | A column's axis title, with a Target's units | `charts_distributions.axis_title_of` (10) |
 | Any axis title in a column's units ("mean, in minutes") | `charts_distributions.in_units_of` (10) |
@@ -609,15 +609,17 @@ The page rows of the one-way table, marked as the Python part's are.
 
 ### Reports are honest
 
-Every Report is built in the Report's shell, `eda_helper/report.py`, from its steps' results and
-Artifacts, and computes nothing more than it shows (v1-13, v1-18). What a test can hold,
+Every Workflow publishes its Report through `report_publish.publish`. Use
+`report_overview.render_overview` for the overview, `report_pages.render_topic` for Topic
+pages and `report.py` for shared content. Build from the steps' results and Artifacts
+and compute only what the Report shows (v1-13, v1-18). What a test can hold,
 `tests/toolbox/report_checks.py` holds on each Workflow's Report: every Citation opens a Data
 packet file; every claim, figure, Artifact table and Test ledger row says its n; no banned
 wording (`wording.banned_phrases_in`), the user's data names left out; bars and areas start on
 their zero line; bars keep their values' proportions (a lie factor within 0.95 to 1.05); every
 method links its Statistics guide entry; every Predictor the Report uses has its Lineage on the
-page and is linked to it wherever the Report lists it. A Report a writer builds outside the
-shell's parts escapes those checks, which is a finding.
+page and is linked to it wherever the Report lists it. Flag any Report that bypasses
+the shared publisher and its checks.
 
 What only a reader can judge, the reviewer judges, reading a rendered Report as the Green Belt
 reader would:
