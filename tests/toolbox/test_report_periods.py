@@ -34,7 +34,10 @@ from test_chart_contract import report_contract_problems_in
 from test_report import assert_claim_ledger_row, claim_blocks_of
 import test_steps_periods as periods_study
 from eda_helper import checkpoints, leads, period_search, period_tests, report_periods
+from eda_helper import report, run, workflows
+from eda_helper.records import StepInputs
 from eda_helper.run import Run
+from test_report_explore import topic_text
 
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
 # The planted run's two full ISO years, then a week cut short after its fifth day, so left out
@@ -49,7 +52,6 @@ THREE_YEARS_PLANTED_WEEKS = [45, 40, 45, 27]
 # The flat run's unusual week: every row's volume this much higher.
 UNUSUAL_WEEK = "2024-04-15"
 UNUSUAL_SHIFT = 8.0
-SECTION = re.compile(r'<section id="([^"]+)"><h2>.*?</h2>\n(.*?)\n</section>', re.DOTALL)
 PACKET_LINK = re.compile(r'href="(packet/[^"]+)"')
 
 
@@ -61,10 +63,12 @@ class Written:
     report_file: Path
     text: str
 
-    def section(self, anchor: str) -> str:
-        """The HTML of the Report's own section `anchor`."""
-        sections = dict(SECTION.findall(self.text))
-        return sections[anchor]
+    def topic(self, key: str) -> str:
+        """All pages of a Topic reached from the overview."""
+        first = report_checks.topic_path(self.run._folder, key)
+        overview = self.report_file.read_text(encoding="utf-8")
+        assert f"{first.parent.name}/{first.name}" in overview
+        return topic_text(first)
 
     def packet_rows(self, artifact_id: str) -> list[dict[str, str]]:
         """A table Artifact the run wrote, one dict of text per row."""
@@ -74,9 +78,9 @@ class Written:
 def written_to_the_end(run: Run) -> Written:
     """Run `run` to its end, every Proposal accepted, and read the Report it wrote."""
     periods_study.go_to_the_end(run)
-    report_file = run._folder / "report.html"
+    report_file = report_checks.report_path(run._folder)
     return Written(run=run, report_file=report_file,
-                   text=report_file.read_text(encoding="utf-8"))
+                   text=report_checks.published_text(run._folder))
 
 
 @pytest.fixture(scope="module")
@@ -201,15 +205,49 @@ def test_every_data_packet_link_opens_a_file(planted: Written) -> None:
     links = set(PACKET_LINK.findall(planted.text))
     assert len(links) > 20
     for link in links:
-        assert (planted.report_file.parent / html.unescape(link)).is_file(), link
+        folder = report_checks.publication_folder(planted.run._folder)
+        assert (folder / html.unescape(link)).is_file(), link
+
+
+def test_periods_publish_five_topics_without_opening_confirmation(planted: Written) -> None:
+    folder = planted.run._folder
+    content = run.read_run_file(folder / run.RUN_FILE)
+    earlier = {}
+    for key, fingerprint in run.step_fingerprints_of(folder.parent, content).items():
+        saved = checkpoints.saved_result(folder, key, fingerprint)
+        assert saved is not None, key
+        earlier[key] = saved
+    inputs = StepInputs(run_file=content, earlier=earlier, study_folder=folder.parent)
+    plan = workflows.PERIODS.report(inputs)
+    assert isinstance(plan, report.ReportPlan)
+    assert {(scope.dataset, scope.target) for scope in plan.previews} == {
+        (dataset, "staffing") for dataset in content["inputs"]["clean_datasets"]}
+    assert not (folder / "report.html").exists()
+    for key in ("temporal_structure", "change_detection", "period_comparisons",
+                "recurrence_and_validation", "segments_and_leads"):
+        assert planted.topic(key)
+    assert not report_checks.saved_report_inventory(planted.run).dangling_citations
+    missing = "table:targets-by-period-period_staffing_site_north"
+    assert plan.links is not None
+    del plan.links.artifacts[missing]
+    sections = report_periods.period_comparisons(inputs, plan.links)
+    assert any("period_staffing_site_north" in section.body and
+               "comparison table is missing" in section.body for section in sections)
+
+
+@pytest.mark.slow
+def test_later_year_effects_are_labelled_in_recurrence(recurring: Written) -> None:
+    validation = shown_text(recurring.topic("recurrence_and_validation"))
+    assert period_tests.HELD_OUT in validation
+    assert "Confirmation" in validation
 
 
 # --- The timeline strip comes first -----------------------------------------------------------
 
 
 def test_the_summary_opens_on_the_timeline_strip(planted: Written) -> None:
-    summary = planted.section("summary")
-    first_figure = figures_in(planted.text)[0]
+    summary = planted.topic("change_detection")
+    first_figure = figures_in(summary)[0]
     assert first_figure in summary
     assert 'class="chart period-timeline"' in first_figure
     assert summary.index(first_figure) < summary.index('<div class="claim')
@@ -217,7 +255,7 @@ def test_the_summary_opens_on_the_timeline_strip(planted: Written) -> None:
 
 
 def test_the_strip_shows_the_periods_kept_and_the_week_left_out(planted: Written) -> None:
-    strips = [figure for figure in figures_in(planted.section("summary"))
+    strips = [figure for figure in figures_in(planted.topic("change_detection"))
               if "period-timeline" in figure and "site = north" in shown_text(figure)]
     (strip,) = strips
     shown = shown_text(strip)
@@ -229,8 +267,8 @@ def test_the_strip_shows_the_periods_kept_and_the_week_left_out(planted: Written
 
 
 def test_a_search_taken_as_one_period_says_so_and_draws_no_strip(flat: Written) -> None:
-    summary = flat.section("summary")
-    assert "period-timeline" not in summary
+    summary = flat.topic("change_detection")
+    assert 'class="chart period-timeline"' not in summary
     assert "one Period" in shown_text(summary)
 
 
@@ -249,7 +287,7 @@ def test_the_heatmap_shows_the_runner_up(planted: Written) -> None:
 
 def test_in_sample_effects_are_labelled_optimistic_and_count_rows_and_weeks(
         planted: Written) -> None:
-    target = shown_text(planted.section("target-staffing"))
+    target = shown_text(planted.topic("change_detection"))
     assert "optimistic" in target
     assert period_tests.IN_SAMPLE in target
     assert "rows" in target and "weeks_or_days" in target
@@ -257,7 +295,7 @@ def test_in_sample_effects_are_labelled_optimistic_and_count_rows_and_weeks(
 
 def test_each_predictor_s_bands_are_shown_with_the_period_of_each_week(
         planted: Written) -> None:
-    target = planted.section("target-staffing")
+    target = planted.topic("change_detection")
     assert "<th>Period</th>" in target
     assert "Period 4 (2025-07-28" in shown_text(target)
 
@@ -273,7 +311,7 @@ def test_a_group_s_bands_are_cited_from_their_data_packet_file_not_laid_out_on_t
         planted: Written) -> None:
     # Ticket 64: a bands table for each group of the Grouping column, a column for each
     # Predictor's percentile and each level's share, took a 40-column Report past 5 MB.
-    target = planted.section("target-staffing")
+    target = planted.topic("change_detection")
     assert target.count("Each Predictor&#x27;s bands, ") == 1
     group_bands = "table:bands-clean-shifts-1-shift_date-staffing-site-north"
     assert f'data-artifact="{group_bands}"' in target
@@ -286,7 +324,7 @@ def test_bands_are_glossed_once_where_the_report_first_says_the_word(
     # The bands table keeps each measured Predictor's 5th, 25th, 50th, 75th and 95th
     # percentiles of each step, and each category's share of each level.
     written: Written = request.getfixturevalue(name)
-    article = shown_text(written.text.split("<article>", 1)[1])
+    article = shown_text(written.topic("change_detection"))
     gloss = "A Predictor's bands are "
     assert article.count(gloss) == 1
     start = article.index(gloss)
@@ -304,7 +342,7 @@ def test_every_later_search_s_bands_link_back_to_the_gloss(
     # link to the one sentence that says what they are. planted's bands: every row, then each
     # site of its Grouping column, so the gloss and two links.
     written: Written = request.getfixturevalue(name)
-    article = written.text.split("<article>", 1)[1]
+    article = written.topic("change_detection")
     anchor = report_periods.BANDS_ANCHOR
     assert article.count(f'id="{anchor}"') == 1
     gloss_at = article.index(f'id="{anchor}"')
@@ -319,7 +357,7 @@ def test_every_later_search_s_bands_link_back_to_the_gloss(
 
 def test_a_two_year_recurring_period_is_seen_in_both_years_and_never_primary(
         planted: Written) -> None:
-    recurring = [claim for claim in claims_in(planted.text)
+    recurring = [claim for claim in claims_in(planted.topic("recurrence_and_validation"))
                  if period_search.SEEN_IN_BOTH_YEARS in shown_text(claim)]
     assert len(recurring) >= 2
     for claim in recurring:
@@ -329,7 +367,7 @@ def test_a_two_year_recurring_period_is_seen_in_both_years_and_never_primary(
 
 
 def test_each_target_is_shown_per_period_once_its_column_is_accepted(planted: Written) -> None:
-    target = planted.section("target-staffing")
+    target = planted.topic("period_comparisons")
     artifact = "table:targets-by-period-period_staffing_site_north"
     assert artifact in target
     assert "<th>5.0%</th>" in target
@@ -338,7 +376,7 @@ def test_each_target_is_shown_per_period_once_its_column_is_accepted(planted: Wr
 
 
 def test_day_of_week_groups_are_shown_with_their_labels(flat: Written) -> None:
-    target = shown_text(flat.section("target-staffing"))
+    target = shown_text(flat.topic("temporal_structure"))
     assert "Mon, Tue, Wed, Thu, Fri" in target and "Sat, Sun" in target
     assert "period_column:day_group_staffing" in target
 
@@ -351,7 +389,7 @@ def test_the_grid_shows_each_group_s_size_and_its_lead(planted: Written) -> None
     rows_of = {"north": 0, "south": 0}
     for row in grid:
         rows_of[row["group"]] += int(row["rows"])
-    shown = shown_text(planted.section("grid"))
+    shown = shown_text(planted.topic("segments_and_leads"))
     for count in rows_of.values():
         assert f"{count:,}" in shown
     assert "Partial Lead for qualitative research" in shown
@@ -362,12 +400,12 @@ def test_the_grid_shows_each_group_s_size_and_its_lead(planted: Written) -> None
 def test_with_three_years_no_lead_is_raised_and_the_report_says_why(
         three_years: Written) -> None:
     assert report_checks.problems_in_report(three_years.report_file, is_effects=False) == []
-    grid = shown_text(three_years.section("grid"))
+    grid = shown_text(three_years.topic("segments_and_leads"))
     assert "a periods run never opens" in grid
     # The Leads guide entry in the Methods appendix quotes a Lead's wording; no Lead is raised.
-    for anchor in ("summary", "grid"):
-        assert "Lead for qualitative research" not in shown_text(three_years.section(anchor))
-    target = shown_text(three_years.section("target-staffing"))
+    for anchor in ("change_detection", "segments_and_leads"):
+        assert "Lead for qualitative research" not in shown_text(three_years.topic(anchor))
+    target = shown_text(three_years.topic("recurrence_and_validation"))
     assert "No recurring Period is proposed" in target
 
 
@@ -375,7 +413,7 @@ def test_with_three_years_no_lead_is_raised_and_the_report_says_why(
 
 
 def test_an_unusual_week_is_named_as_a_calendar_effect(flat: Written) -> None:
-    named = shown_text(flat.section(report_periods.CALENDAR[0]))
+    named = shown_text(flat.topic("temporal_structure"))
     assert f"Not explained by the data: the week of {UNUSUAL_WEEK}" in named
 
 

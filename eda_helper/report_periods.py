@@ -1,36 +1,6 @@
-"""periods' Report, built in the Report's shell (`report.py`) from the results of periods' steps
-(`steps_periods.py`) and their Artifacts.
+"""Periods Topics from saved searches, temporal checks and accepted Period columns.
 
-The page, in order:
-
-- **The Summary opens on the timeline strip**: for each search, its Periods kept, drawn on a
-  timeline (`charts_findings.period_timeline_chart`), the week starting Monday stated since the
-  calendar is unknown; or the sentence saying its data are one Period, which is the default.
-  Then the shell's claims.
-- **What periods searched**: the Run plan, each Clean dataset's date column read, and every
-  search with what its test said and the Period columns proposed from it.
-- **One section per Target**, each search from its Predictors (never the Target): the
-  week-by-week distance heatmap with the runner-up count's boundaries
-  (`charts_findings.distance_heatmap_chart`) and every count the search tried; the block
-  permutation test that keeps the Periods or takes the data as one Period; each Predictor's
-  change from Period to Period, in-sample and labelled optimistic, its interval resting on
-  the weeks counted; each Predictor's quantile bands, week by week, with the
-  Period of each week; recurring Periods (with two years, "seen in both years, not tested on
-  a held-out year", never primary) and day-of-week groups, with their labels; each
-  Period column's Proposal and, once accepted, the Target in each Period.
-- **The Grouping column week by week, and its Leads**: each group's size, the best model's
-  misses in each group (`charts_findings.segment_gaps_chart`) and its Leads, each
-  with the share of its gap the Predictors close. With three years of history or more no
-  Lead is raised, since a periods run never opens the Confirmation part, and the page says
-  so.
-- **Each Predictor week by week**: its control chart (`charts_findings.control_chart`).
-- **Weeks the data can't explain**: a run of one or two weeks beyond a control chart's
-  limits, too short to be a Period, named plainly (`report.calendar_effect_sentence`).
-
-The shell adds the rest. Each graph is drawn from the Artifact of the Data packet that holds
-its data, and its caption links that file. Two things the step's Artifacts hold only in a
-caption, a boundary the cross-check moves and a week cut short by the first or last date,
-are read from that caption (`FRAGILE_WORDS`, `DROPPED_WORDS`), so the strip marks them.
+The timeline reads uncertain boundaries and incomplete weeks from Artifact captions.
 """
 
 from __future__ import annotations
@@ -51,12 +21,13 @@ from .charts_findings import (
     period_timeline_chart,
     segment_gaps_chart,
 )
-from .lineage import read_lineage, run_lineage_of
+from .lineage import read_lineage, run_lineage_of, stands
 from .paths import LINEAGE_FILE
 from .period_search import SHORTEST_WEEKS, PeriodSearch, TimelinePeriods, TimeTable
 from .period_search import id_name_of_parts, percentile_column_of, searches_of
 from .period_tests import HELD_OUT, IN_SAMPLE, TARGET_QUANTILES
 from .records import ArtifactData, Claim, LineageEntry, StepInputs
+from .report_pages import Section
 from .run_plan import PROPOSAL_ID as RUN_PLAN_ID
 from .run_plan import STEP as RUN_PLAN_STEP
 from .segments import SEGMENT_TEST_METHOD
@@ -66,12 +37,6 @@ from .suite_control_charts import CHARTS, ChartPanel, ControlChart
 from .text import number_text, percent_text
 from .wording import count_of
 
-TITLE = "periods' Report"
-# Each section this module writes, by its anchor and heading.
-SEARCHED = ("searched", "What periods searched")
-GRID = ("grid", "Each group week by week, and its Leads")
-WEEK_BY_WEEK = ("week-by-week", "Each Predictor week by week")
-CALENDAR = ("not-explained", "Weeks the data can't explain")
 # The Statistics guide entries the sections link.
 PERIODS_ENTRY = "periods"
 SEARCH_ENTRY = "dynamic-programming-periods"
@@ -123,45 +88,120 @@ BANDS_GLOSS = ("A Predictor's bands are the 5th, 25th, 50th (the median), 75th a
 BANDS_ANCHOR = "what-bands-are"
 
 
-def periods_report(inputs: StepInputs) -> report.ReportPage:
-    """periods' Report, as its HTML page and the graphs it drew, from the earlier steps'
-    results in `inputs`; the runner writes it."""
+def periods_report(inputs: StepInputs) -> report.ReportPlan:
+    """Record possible exposure to held-out results without opening Confirmation."""
     searches = searches_of(inputs.earlier)
     links = report.links_of(inputs, _predictors_of(inputs))
-    targets = [str(target["target"]) for target in inputs.run_file["objective"]["targets"]]
-    bands_said_by = _first_with_bands(links, searches, targets)
-    bodies = [(target, _target_html(inputs, links, _searches_for(searches, target),
-                                    bands_said_by))
-              for target in targets]
-    sections = [(*SEARCHED, _searched_html(inputs, links)),
-                *report.target_sections(bodies),
-                (*GRID, _grid_html(inputs, links, searches, targets)),
-                (*WEEK_BY_WEEK, _week_by_week_html(links, searches)),
-                (*CALENDAR, _calendar_html(links, searches))]
-    return report.report_page(
-        title=TITLE, inputs=inputs, links=links, sections=sections,
+    graphs, notices, seconds = report.requested_graphs(inputs, links)
+    context = ("<p>Periods searches dated rows using Predictors alone. "
+               "It checks model errors on Validation rows. For a later-year check, "
+               "the search fixes the boundaries before checking whether they recur "
+               "in the year set aside. A periods run never opens Confirmation.</p>")
+    datasets: dict[str, list[str | None]] = {}
+    for search in searches:
+        if search.segment is None:
+            datasets.setdefault(search.clean_dataset, []).append(search.target)
+    findings = tuple(report.Finding(
+        topic="change_detection", evidence=PERIOD_COLUMNS_ID,
+        text=f"{_where_long(search)}. {_summary_sentence(links, search)}")
+        for search in searches if search.segment is None)
+    return report.ReportPlan(
+        graph_seconds=seconds,
+        context=context, links=links, findings=findings, graphs=graphs,
+        opening=f"{context}{report.topic_notices(inputs, links)}{notices}",
+        previews=report.exposure_scopes(inputs, datasets),
         lineage=_run_lineage_of(inputs), method_entries=METHOD_ENTRIES,
         rows_dropped=_rows_dropped(links), data_names=_data_names(inputs, links, searches),
-        css=list(CHART_CSS), opening=_opening_html(links, searches))
+        css=list(CHART_CSS))
+
+
+def temporal_structure(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    searches = searches_of(inputs.earlier)
+    sections = []
+    for search in searches:
+        days = _day_groups_html(links, search)
+        if days:
+            cited = [artifact_id_of("test:day-groups", search.key)]
+            body = (f"{days}{_claims_html(inputs, links, cited)}"
+                    f"{_period_columns_html(inputs, links, cited)}")
+            sections.append(Section(key=f"days-{search.key}", heading=_where_long(search),
+                                    body=body))
+    sections.extend([
+        Section(key="week-by-week", heading="Each Predictor week by week",
+                body=_week_by_week_html(links, searches)),
+        Section(key="not-explained", heading="Weeks the data can't explain",
+                body=_calendar_html(links, searches))])
+    return sections
+
+
+def change_detection(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    searches = searches_of(inputs.earlier)
+    sections = [Section(key="timeline", heading="Periods along the timeline",
+                        body=_opening_html(links, searches)),
+                Section(key="searched", heading="What periods searched",
+                        body=_searched_html(inputs, links))]
+    says_bands = True
+    for search in searches:
+        body = _search_html(inputs, links, search, says_bands)
+        if _timeline_test(links, search) is not None:
+            says_bands = False
+        sections.append(Section(key=f"change-{search.key}", heading=_where_long(search),
+                                body=body))
+    return sections
+
+
+def period_comparisons(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    sections = []
+    for proposal in inputs.earlier[PROPOSAL_STEP].proposals:
+        if not stands(report.decision_of(proposal.id, inputs), ("accept",)):
+            continue
+        column = str(proposal.change["column"])
+        table_id = artifact_id_of("table:targets-by-period", column)
+        targets = _artifact(links, table_id)
+        if targets is None:
+            sections.append(Section(
+                key=table_id, heading="Missing comparison",
+                body=f"<p>You accepted {report.predictor_link(column)}, but its "
+                     "comparison table is missing.</p>"))
+            continue
+        headings = _shown_percentile_columns(("",), TARGET_QUANTILES)
+        shown = replace(targets, data=targets.data.rename(columns=headings))
+        body = (f"<p>Accepted Period column {report.predictor_link(column)}. "
+                "The search used Predictors alone. These differences describe outcomes "
+                "in the observed rows. They cannot tell us why the outcomes differ.</p>"
+                f"{report.artifact_table_html(shown)}")
+        sections.append(Section(key=targets.id, heading=targets.title, body=body))
+    if not sections:
+        sections.append(Section(key="no-comparisons", heading="Period columns",
+                                body="<p>No accepted Period column to compare.</p>"))
+    return sections
+
+
+def recurrence_and_validation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    sections = []
+    for search in searches_of(inputs.earlier):
+        if _timeline_test(links, search) is not None:
+            cited = [artifact_id_of("test:recurring-test", search.key),
+                     artifact_id_of("table:held-out-effects", search.key)]
+            body = (f"{_recurring_html(links, search)}{_claims_html(inputs, links, cited)}"
+                    f"{_period_columns_html(inputs, links, cited)}")
+            sections.append(Section(key=f"recurrence-{search.key}",
+                                    heading=_where_long(search), body=body))
+    if not sections:
+        sections.append(Section(
+            key="no-recurrence", heading="Recurring Periods",
+            body="<p>Too few weeks or days had rows to search for changes, so there "
+                 "were no Period boundaries to test for recurrence.</p>"))
+    return sections
+
+
+def segments_and_leads(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    targets = [str(target["target"]) for target in inputs.run_file["objective"]["targets"]]
+    return [Section(key="grid", heading="Each group week by week, and its Leads",
+                    body=_grid_html(inputs, links, searches_of(inputs.earlier), targets))]
 
 
 # --- What the results hold --------------------------------------------------------------------
-
-
-def _searches_for(searches: list[PeriodSearch], target: str) -> list[PeriodSearch]:
-    """The searches made from `target`'s Predictors."""
-    return [search for search in searches if search.target == target]
-
-
-def _first_with_bands(links: report.ReportLinks, searches: list[PeriodSearch],
-                      targets: list[str]) -> str | None:
-    """The key of the search whose bands the page shows first, which says what bands are;
-    None where no search shows any."""
-    for target in targets:
-        for search in _searches_for(searches, target):
-            if _timeline_test(links, search) is not None:
-                return search.key
-    return None
 
 
 def _predictors_of(inputs: StepInputs) -> list[str]:
@@ -295,9 +335,10 @@ def _opening_html(links: report.ReportLinks, searches: list[PeriodSearch]) -> st
     shown = [f"<p>periods looks for Periods: spans of weeks whose Predictors are distributed "
              "differently from the weeks beside them. It finds them from each Target's "
              "Predictors alone, never the Target, so a Target's values never shape where a "
-             "Period begins. By default a dataset is one Period: Periods are kept only where "
-             "a test that shuffles the weeks in blocks and searches again finds the Periods "
-             "would rarely come about by chance (p at most 0.05). Weeks start on Monday, "
+             "Period begins. By default a dataset is one Period. The test shuffles weeks "
+             "in blocks and repeats the search. It keeps Periods only when at most 5% "
+             "of shuffled searches find a result at least as strong (p at most 0.05). "
+             "Weeks start on Monday, "
              "since the calendar the business keeps isn't known. "
              f"{_guides([PERIODS_ENTRY, TIMELINE_TEST_ENTRY], links)}.</p>"]
     for search in searches:
@@ -358,19 +399,11 @@ def _searched_html(inputs: StepInputs, links: report.ReportLinks) -> str:
 # --- Each Target's searches -------------------------------------------------------------------
 
 
-def _target_html(inputs: StepInputs, links: report.ReportLinks, searches: list[PeriodSearch],
-                 bands_said_by: str | None) -> str:
-    """Each search from one Target's Predictors: on every row, then in each named Segment;
-    the search keyed `bands_said_by` says what bands are."""
-    return "\n".join(_search_html(inputs, links, search, search.key == bands_said_by)
-                     for search in searches)
 
 
 def _search_html(inputs: StepInputs, links: report.ReportLinks, search: PeriodSearch,
                  says_bands: bool) -> str:
-    """One search: its claims, then its distances and the counts it tried, its Periods'
-    changes and bands (saying what bands are where `says_bands`), recurring Periods,
-    day-of-week groups, and its Period columns' Proposals."""
+    """One search's timeline test, distances, in-sample changes and bands."""
     predictors = ", ".join(report.predictor_link(name) for name in search.predictors)
     shown = [f"<h3>{page.escaped_text(_where(search))}</h3>",
              f"<p>Searched along <code>{page.escaped_text(search.date_column)}</code> in "
@@ -380,16 +413,12 @@ def _search_html(inputs: StepInputs, links: report.ReportLinks, search: PeriodSe
     if test is None:
         shown.append(f"<p>{page.escaped_text(_summary_sentence(links, search))}</p>")
         return "\n".join(shown)
-    cited = [test.id, artifact_id_of("test:recurring-test", search.key),
-             artifact_id_of("test:day-groups", search.key),
-             artifact_id_of("table:held-out-effects", search.key)]
-    shown += [report.claim_html(claim, links) for claim in _claims_citing(inputs, cited)]
+    cited = [test.id]
+    shown.append(_claims_html(inputs, links, cited))
     shown.append(_distances_html(links, search, test))
     shown.append(_effects_html(links, artifact_id_of("table:in-sample-effects", search.key),
                                IN_SAMPLE))
     shown.append(_bands_html(links, search, test, says_bands))
-    shown.append(_recurring_html(links, search))
-    shown.append(_day_groups_html(links, search))
     shown.append(_period_columns_html(inputs, links, cited))
     return "\n".join(part for part in shown if part)
 
@@ -406,8 +435,8 @@ def _distances_html(links: report.ReportLinks, search: PeriodSearch, test: Artif
     found = links.artifacts[artifact_id_of("table:period-search", search.key)]
     caption = f"{_where_long(search)}. {chart.artifact.caption}"
     if not test.data["kept"]:
-        caption += (f" The test kept none of these {count_of(periods.count, 'Period')}, so "
-                    f"these rows are {ONE_PERIOD}.")
+        caption = (f"{caption} The test kept none of these "
+                   f"{count_of(periods.count, 'Period')}, so these rows are {ONE_PERIOD}.")
     return (f"<p>How far apart each two {table.grain}s are, and where the search put its "
             f"boundaries. {_guides([DISTANCE_ENTRY, SEARCH_ENTRY], links)}.</p>"
             f"{report.add_figure(chart, links, sources=[distances], caption=caption)}"
@@ -515,24 +544,19 @@ def _day_groups_html(links: report.ReportLinks, search: PeriodSearch) -> str:
             f"{report.citation_chips([found.id, tested.id], links)}</p>")
 
 
+def _claims_html(inputs: StepInputs, links: report.ReportLinks, cited: list[str]) -> str:
+    return "".join(report.claim_html(claim, links) for claim in _claims_citing(inputs, cited))
+
+
 def _period_columns_html(inputs: StepInputs, links: report.ReportLinks,
                          cited: list[str]) -> str:
-    """Each Period column proposed from the search's tests, its Proposal and Decision, and,
-    once accepted, its Lineage and the Target in each of its Periods."""
+    """Show the Proposal and Decision beside the test that suggested the column."""
     shown = []
     for proposal in inputs.earlier[PROPOSAL_STEP].proposals:
         if proposal.artifact_ids[0] not in cited:
             continue
         shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
                                           links))
-        column = str(proposal.change["column"])
-        targets = _artifact(links, artifact_id_of("table:targets-by-period", column))
-        if targets is not None:
-            headings = _shown_percentile_columns(("",), TARGET_QUANTILES)
-            data = targets.data.rename(columns=headings)
-            shown_targets = replace(targets, data=data)
-            shown.append(f"<p>Accepted: its Lineage, {report.predictor_link(column)}.</p>"
-                         f"{report.artifact_table_html(shown_targets)}")
     return "\n".join(shown)
 
 
@@ -687,8 +711,8 @@ def _beyond_html(data: pd.DataFrame) -> str:
     said = (f"{number_text(beyond)} of its {count_of(len(first), 'week')} lie beyond the "
             f"limits of its {page.escaped_text(str(first['panel'].iloc[0]))} panel.")
     if beyond * MANY_BEYOND > len(first):
-        said += (" That many weeks beyond the limits means the weeks differ by more than their "
-                 "own week-to-week spread, as Periods would make them.")
+        said = (f"{said} That many weeks beyond the limits means the weeks differ by more "
+                "than their own week-to-week spread, as Periods would make them.")
     return said
 
 

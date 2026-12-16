@@ -172,7 +172,7 @@ SEARCH_ALLOWANCE = re.compile(
     r"it allows about [^<]*? model fits\.")
 
 
-WORKFLOWS_WITH_EXPOSURE = {"explore", "effects", "forecast"}
+WORKFLOWS_WITH_EXPOSURE = {"explore", "effects", "forecast", "periods"}
 
 
 def assert_prior_exposure(done: Ran, earlier: Ran) -> None:

@@ -25,6 +25,7 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
+import report_checks
 from eda_helper import cache, clean_dataset, leads, period_search, run_file, run_plan
 from eda_helper import period_tests, report_effects, report_periods
 from eda_helper import report_prepare, steps_effects, steps_periods
@@ -145,15 +146,17 @@ def go_to_the_end(run: Run) -> list[str]:
 def packet_json(run: Run, artifact_id: str) -> dict[str, object]:
     """A test result Artifact the run wrote, as JSON."""
     prefix, name = artifact_id.split(":", 1)
-    return json.loads((run._folder / "packet" / prefix / f"{name}.json").read_text(
+    folder = report_checks.publication_folder(run._folder)
+    return json.loads((folder / "packet" / prefix / f"{name}.json").read_text(
         encoding="utf-8"))
 
 
 def packet_rows(run: Run, artifact_id: str) -> list[dict[str, str]]:
     """A table Artifact the run wrote, one dict of text per row."""
     prefix, name = artifact_id.split(":", 1)
-    with (run._folder / "packet" / prefix / f"{name}.csv").open(encoding="utf-8",
-                                                               newline="") as opened:
+    folder = report_checks.publication_folder(run._folder)
+    with (folder / "packet" / prefix / f"{name}.csv").open(
+            encoding="utf-8", newline="") as opened:
         return list(csv.DictReader(opened))
 
 

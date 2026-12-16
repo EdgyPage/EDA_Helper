@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [20 Publish Periods without overstating recurrence](issues/20-periods.md)
+  keeps Periods discovery, held-out checks and recurrence distinct.
+
 - [22 Publish Forecast by measure and group](issues/22-forecast.md)
   links Forecast findings to paginated series evidence by measure and group.
 
