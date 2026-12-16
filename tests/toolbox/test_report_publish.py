@@ -31,7 +31,7 @@ def publication(folder: Path, count: int, *, body: str = "") -> Callable[[], Pat
         section = Section(key=topic.sections[0], heading=topic.question,
                           body=body or "<p>" + "Orders " * 100_000 + "</p>")
         contributions.append(Contribution(key=topic.key, required=(),
-                                          renderer=lambda inputs, item=section: [item]))
+                                          renderer=lambda inputs, links, item=section: [item]))
 
     def run() -> Path:
         return publish(folder, inputs, plan, tuple(contributions), content, rebuilt=False)
@@ -74,7 +74,7 @@ def drawing_job(folder: Path, count: int, renders: list[int], *,
             report.register_drawing(chart, links.drawn)
         return [Section(key=topic.sections[0], heading="Orders", body="<p>Daily</p>")]
 
-    item = Contribution(key=topic.key, required=(), renderer=render, uses_links=True)
+    item = Contribution(key=topic.key, required=(), renderer=render)
     return lambda: publish(folder, inputs, plan, (item,), content, rebuilt=rebuilt)
 
 

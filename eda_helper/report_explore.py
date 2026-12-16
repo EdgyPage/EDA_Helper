@@ -6,8 +6,9 @@ from dataclasses import replace
 
 import pandas as pd
 
-from . import report, report_prepare
+from . import report, report_prepare, report_shared_topics
 from .report_pages import Section
+from .report_shared_topics import Part
 from .report_explore_control_charts import _control_charts_html
 from .artifacts import artifact_id_of
 from .charts_distributions import CSS as DISTRIBUTION_CSS
@@ -18,7 +19,7 @@ from .records import Claim, LineageEntry, StepInputs
 from .report_explore_cards import _cards_html
 from .report_explore_confirmation import _confirmation_html
 from .report_explore_distributions import _distributions_html
-from .report_explore_drift import _unusual_and_drift_sections
+from .report_explore_drift import _unusual_and_drift_parts
 from .report_explore_features import _locations_html, _text_html
 from .report_explore_grid import (
     _associations_html, _blanket_html, _ranked_html, _time_to_event_html,
@@ -160,14 +161,19 @@ def _findings(inputs: StepInputs, profiles: list[dict[str, object]], links: repo
     return findings
 
 
-def _section(target: str, key: str, heading: str, body: str) -> Section:
-    return Section(key=f"{report.target_anchor_of(target)}-{key}",
-                   heading=f"{target} — {heading}", body=body)
+def _part(name: str, key: str, heading: str, body: str) -> Part:
+    """A section about one Target or dataset, keyed and headed by its name."""
+    return Part(key=f"{report.target_anchor_of(name)}-{key}", heading=f"{name} — {heading}",
+                body=body)
+
+
+def _section(name: str, key: str, heading: str, body: str) -> Section:
+    return _part(name, key, heading, body).section()
 
 
 def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     """Cite Prepare once per dataset alongside the Run plan's leakage audit."""
-    sections = []
+    parts = []
     for dataset in dict.fromkeys(str(p["dataset"]) for p in _profiles_of(inputs)):
         key = report_prepare.preparation_id(dataset)
         body = "<p>This Clean dataset has no saved Data quality findings from Prepare.</p>"
@@ -177,15 +183,15 @@ def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]
                     f"found {count_of(quality['duplicate_rows'], 'duplicate row')} and "
                     f"left out {count_of(quality['rows_left_out'], 'row')}. "
                     f"{report.citation_chips([key], links)}</p>")
-        sections.append(_section(dataset, "quality", "Data quality at preparation", body))
-    sections.append(Section(key="run-plan", heading="The Run plan",
-                            body=_run_plan_html(inputs, links)))
-    return sections
+        parts.append(_part(dataset, "quality", "Data quality at preparation", body))
+    parts.append(Part(key="run-plan", heading="The Run plan",
+                      body=_run_plan_html(inputs, links)))
+    return report_shared_topics.data_quality(parts)
 
 
 def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     """Share Training summaries only for the same dataset, source and coding."""
-    sections = []
+    parts = []
     seen = set()
     compared = set()
     for profile in _profiles_of(inputs):
@@ -197,22 +203,22 @@ def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
             evidence = report_prepare.preparation_id(dataset)
             if evidence not in links.artifacts:
                 evidence = None
-            sections.append(_section(dataset, "impact", "Raw and Clean comparison",
-                                     report_prepare.impact_html(links, evidence)))
-        sections.append(_section(target, "read", "What explore read",
-                                 _read_html(links, profile)))
-        sections.append(_section(target, "distributions", "Distributions",
-                                 _distributions_html(inputs, links, profile, seen)))
-        sections.append(_section(target, "ranked", "Predictors ranked by effect size",
-                                 _ranked_html(inputs, links, profile)))
-        sections.append(_section(target, "associations", "Associations",
-                                 _associations_html(links, target, dataset)))
-        sections.append(_section(target, "collinearity", "Collinearity",
-                                 _overlap_html(links, target)))
+            parts.append(_part(dataset, "impact", "Raw and Clean comparison",
+                               report_prepare.impact_html(links, evidence)))
+        parts.append(_part(target, "read", "What explore read",
+                           _read_html(links, profile)))
+        parts.append(_part(target, "distributions", "Distributions",
+                           _distributions_html(inputs, links, profile, seen)))
+        parts.append(_part(target, "ranked", "Predictors ranked by effect size",
+                           _ranked_html(inputs, links, profile)))
+        parts.append(_part(target, "associations", "Associations",
+                           _associations_html(links, target, dataset)))
+        parts.append(_part(target, "collinearity", "Collinearity",
+                           _overlap_html(links, target)))
         if profile["time_to_event"] is not None:
-            sections.append(_section(target, "time_to_event", "Time to event",
-                                     _time_to_event_html(links, profile)))
-    return sections
+            parts.append(_part(target, "time_to_event", "Time to event",
+                               _time_to_event_html(links, profile)))
+    return report_shared_topics.eda(parts)
 
 
 def hypothesis_testing(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -229,19 +235,19 @@ def hypothesis_testing(inputs: StepInputs, links: report.ReportLinks) -> list[Se
 
 
 def data_stability(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    return [Section(key=key, heading=heading, body=body)
-            for key, heading, body in _unusual_and_drift_sections(_profiles_of(inputs), links)]
+    return report_shared_topics.data_stability(
+        _unusual_and_drift_parts(_profiles_of(inputs), links))
 
 
 def process_performance(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    sections = []
+    parts = []
     for profile in _profiles_of(inputs):
         charts = _control_charts_html(inputs, links, profile)
         if charts:
-            sections.append(_section(str(profile["target"]), "control",
-                                     "Training control charts and capability",
-                                     "\n".join(charts)))
-    return sections
+            parts.append(_part(str(profile["target"]), "control",
+                               "Training control charts and capability",
+                               "\n".join(charts)))
+    return report_shared_topics.process_performance(parts)
 
 
 def feature_engineering(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -259,16 +265,16 @@ def feature_engineering(inputs: StepInputs, links: report.ReportLinks) -> list[S
 def model_selection(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     profiles = _profiles_of(inputs)
     lineage = _lineage_of(inputs, profiles)
-    sections = []
+    parts = []
     for profile in profiles:
         target = str(profile["target"])
         body = _models_html(inputs, links, lineage, profile, _views_of(links, profile))
-        sections.append(_section(target, "models", "Candidate comparison",
-                                 body + _cards_html(inputs, links, profile)))
+        parts.append(_part(target, "models", "Candidate comparison",
+                           body + _cards_html(inputs, links, profile)))
         search = _search_path_html(links, target)
         if search:
-            sections.append(_section(target, "search", "The search's path", search))
-    return sections
+            parts.append(_part(target, "search", "The search's path", search))
+    return report_shared_topics.model_selection(parts)
 
 
 def model_evaluation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -290,24 +296,25 @@ def diagnostics(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
 
 def segments_and_leads(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     claims = _claims_by_table(inputs.earlier[SEGMENTS].claims)
-    sections = []
+    parts = []
     for profile in _profiles_of(inputs):
         target = str(profile["target"])
         views = _views_of(links, profile)
-        sections.append(_section(target, "segments", "Segments",
-                                 _segments_html(links, profile, views, claims)))
+        parts.append(_part(target, "segments", "Segments",
+                           _segments_html(links, profile, views, claims)))
         leads = (TIME_TO_EVENT_LEADS if profile["time_to_event"] is not None
                  else _leads_html(links, profile, views))
-        sections.append(_section(target, "leads", "Leads", leads))
-    return sections
+        parts.append(_part(target, "leads", "Leads", leads))
+    return report_shared_topics.segments_and_leads(parts)
 
 
 def confirmation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     inputs = _with_openings_said(inputs, links)
     claims = _claims_by_table(inputs.earlier[CONFIRMATION].claims)
-    return [_section(str(p["target"]), "confirmation", "The Confirmation part",
-                     _confirmation_html(inputs, links, p, _views_of(links, p), claims))
-            for p in _profiles_of(inputs)]
+    return report_shared_topics.confirmation(
+        _part(str(p["target"]), "confirmation", "The Confirmation part",
+              _confirmation_html(inputs, links, p, _views_of(links, p), claims))
+        for p in _profiles_of(inputs))
 
 
 def _method_entries(links: report.ReportLinks) -> dict[str, str]:

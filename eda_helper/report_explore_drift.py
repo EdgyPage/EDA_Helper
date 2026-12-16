@@ -14,6 +14,7 @@ from . import page, report
 from .artifacts import artifact_id_of
 from .drift import ADVERSARIAL_AUC, ADVERSARIAL_PREDICTORS, STABILITY_INDEX_BOUNDS
 from .records import ArtifactData
+from .report_shared_topics import Part
 from .report_explore_shared import _available_guide_links, _evidence
 from .steps_explore import (
     ADVERSARIAL_ID, PSI_PARTS_ID, PSI_YEARS_ID, UNUSUAL_DIFFERENCES_ID, UNUSUAL_ROWS_ID,
@@ -127,8 +128,8 @@ def _adversarial_html(compared: ArtifactData, links: report.ReportLinks) -> str:
             f"{_bounded_findings_table(preview, links)}")
 
 
-def _unusual_and_drift_sections(profiles: list[dict[str, object]], links: report.ReportLinks
-                                ) -> list[tuple[str, str, str]]:
+def _unusual_and_drift_parts(profiles: list[dict[str, object]], links: report.ReportLinks
+                             ) -> list[Part]:
     """Show the shared drift and unusual-row evidence once per Clean dataset."""
     shown = []
     for dataset in dict.fromkeys(profile["dataset"] for profile in profiles):
@@ -140,4 +141,5 @@ def _unusual_and_drift_sections(profiles: list[dict[str, object]], links: report
         return []
     shown.append("<p>Use a periods run to look for shifts inside a year and see when "
                  "they happened.</p>")
-    return [("unusual-rows-and-drift", "Unusual rows and drift", "\n".join(shown))]
+    return [Part(key="unusual-rows-and-drift", heading="Unusual rows and drift",
+                 body="\n".join(shown))]

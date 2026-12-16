@@ -141,14 +141,10 @@ class _Topics:
     overview: dict[str, object] = field(default_factory=dict)
 
     def render(self, topic: PlannedTopic) -> str:
-        assets = self.assets
-        if topic.uses_links:
-            links = replace(self.links, drawn={})
-            sections = topic.renderer(self.inputs, links)
-            assets = report.page_assets(self.assets.css, links, self.assets.names)
-            self.drawings[topic.key] = _write_drawings(self.folder / PACKET_FOLDER, links)
-        else:
-            sections = topic.renderer(self.inputs)
+        links = replace(self.links, drawn={})
+        sections = topic.renderer(self.inputs, links)
+        assets = report.page_assets(self.assets.css, links, self.assets.names)
+        self.drawings[topic.key] = _write_drawings(self.folder / PACKET_FOLDER, links)
         if not sections:
             raise ValueError(f"Missing required page for Topic {topic.key}")
         identities = [NoteSection(topic=topic.key, section=s.key) for s in sections]
