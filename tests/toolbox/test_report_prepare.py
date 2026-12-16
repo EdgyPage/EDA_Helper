@@ -21,6 +21,7 @@ import dataclasses
 import functools
 import html
 import io
+import json
 import re
 import zipfile
 from collections.abc import Callable, Iterator
@@ -36,8 +37,10 @@ import report_checks
 import test_registry
 from test_chart_contract import report_contract_problems_in
 from test_report_describe import example as describe_example  # noqa: F401 (a fixture)
-from eda_helper import column_types, lineage, report, report_prepare, run_file, workflows
+from eda_helper import (clean_dataset, column_types, lineage, report, report_prepare, run_file,
+                        report_publish, workflows)
 from eda_helper.records import StepInputs
+from eda_helper.refusals import Refused
 from eda_helper.text import number_text
 from eda_helper.run import Run
 
@@ -71,7 +74,7 @@ def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
     """prepare's Workflow with its real Report, each StepInputs it is given kept in `kept`,
     for as long as the block runs."""
 
-    def kept_and_written(inputs: StepInputs) -> report.ReportPage:
+    def kept_and_written(inputs: StepInputs) -> report.ReportPlan:
         kept.append(inputs)
         return report_prepare.prepare_report(inputs)
 
@@ -117,9 +120,10 @@ def written_to_the_end(run: Run, decide: Callable[[Run], None] | None = None, *,
     with inputs_kept(kept):
         for _ in range(8):
             if "The run is done" in printed_by(run.go):
-                report_file = run._folder / "report.html"
+                report_file = run._folder / "overview.html"
+                assert report_file.is_file()
                 return Written(report_file=report_file,
-                               text=report_file.read_text(encoding="utf-8"),
+                               text=report_checks.published_text(run._folder),
                                inputs=kept[-1])
             if decide_first is not None:
                 printed_by(functools.partial(decide_first, run))
@@ -291,23 +295,57 @@ def test_every_graph_of_each_workflow_s_example_report_keeps_the_chart_contract(
     assert report_contract_problems_in(example.text) == []
 
 
-def test_its_sections_come_in_the_article_s_order(example: Written) -> None:
-    contents = found(r'<nav class="contents".*?</nav>', example.text)
-    anchors = re.findall(r'<a href="#([^"]+)">', contents)
-    assert anchors == ["summary", "raw-data", "columns", "types-form", "data-quality",
-                       "transforms", "split", "lineage", "what-it-read",
-                       "run-times-and-versions", "test-ledger", "methods"]
+def topic(written: Written, key: str) -> str:
+    path = report_checks.topic_path(written.report_file.parent, key)
+    return path.read_text(encoding="utf-8")
+
+
+def test_overview_links_the_four_prepare_topics_in_order(example: Written) -> None:
+    overview = example.report_file.read_text(encoding="utf-8")
+    keys = ("data_quality", "data_preparation", "population_and_sampling", "preparation_impact")
+    positions = [overview.index(f'/{key}.html"') for key in keys]
+    assert positions == sorted(positions)
+    assert "profile:data-quality" in topic(example, "data_quality")
+    assert "type:billing_date" in topic(example, "data_preparation")
+    assert "table:split-coverage" in topic(example, "population_and_sampling")
+    assert "Training" in topic(example, "preparation_impact")
+    assert not (example.report_file.parent / "report.html").exists()
+
+
+def topic_sections(inputs: StepInputs, key: str) -> str:
+    contribution = next(item for item in workflows.PREPARE.topics if item.key == key)
+    return "".join(section.body for section in contribution.renderer(inputs))
 
 
 def test_the_summary_says_what_the_run_made(example: Written) -> None:
-    summary = section_of(example.text, "summary")
+    summary = example.report_file.read_text(encoding="utf-8")
     assert "clean-orders-1" in summary
     assert "50,183 rows" in summary
     assert "14 columns" in summary
-    assert "This run makes no claim." in summary
+    assert "This run makes no claim about a wider population." in summary
     # Build 44's stop: no claim, so no paragraph on the claims' badges, and said once.
     assert summary.count("makes no claim") == 1
     assert "badge primary" not in summary
+
+
+def test_prepare_places_requested_graphs_and_explains_refusals(
+        example: Written, tmp_path: Path) -> None:
+    request = {"kind": "histogram", "y": "items", "x": None, "group": None,
+               "parts": ["training"], "table": None}
+    content = example.inputs.run_file
+    sources = {**content["inputs"], "clean_datasets": ["clean-orders-1"]}
+    graphs = [request, {**request, "y": "absent_column"}]
+    inputs = dataclasses.replace(example.inputs, run_file={**content, "inputs": sources,
+                                                           "graphs": graphs})
+    plan = report_prepare.prepare_report(inputs)
+    (drawn, _), = plan.graphs
+    assert plan.extra_topics[drawn.artifact_id] == ("data_preparation",)
+    assert "absent_column" in plan.opening
+    settings = run_file.read_run_file(example.report_file.parent / "run.json")
+    settings.update(inputs=sources, graphs=graphs)
+    with pytest.raises(Refused, match="graphs: .*prepare"):
+        report_publish.publish(tmp_path, inputs, plan, workflows.PREPARE.topics, settings,
+                               rebuilt=False)
 
 
 def test_the_raw_data_section_lists_each_source_with_its_rows(example: Written) -> None:
@@ -337,13 +375,14 @@ def test_a_column_with_an_open_proposal_comes_first_and_is_flagged(example: Writ
     decisions = dict(run_file["decisions"])
     del decisions["type:site"]
     inputs = dataclasses.replace(example.inputs, run_file={**run_file, "decisions": decisions})
-    text = report_prepare.prepare_report(inputs).text
+    text = topic_sections(inputs, "data_preparation")
     first, second = cards_of(text)[:2]
     assert '<code>site</code>' in first
     assert "waits for your Decision" in first
     assert "Open: waiting for its Decision" in first
     assert '<code>billing_date</code>' in second
     assert '<a href="#proposal-type_3a_site">type:site</a>' in text
+    assert 'id="proposal-type_3a_site"' in first
 
 
 def test_a_column_whose_decision_went_stale_waits_again(example: Written) -> None:
@@ -351,7 +390,7 @@ def test_a_column_whose_decision_went_stale_waits_again(example: Written) -> Non
     decisions = dict(run_file["decisions"])
     decisions["type:priority"] = {**decisions["type:priority"], "stale": True}
     inputs = dataclasses.replace(example.inputs, run_file={**run_file, "decisions": decisions})
-    first = cards_of(report_prepare.prepare_report(inputs).text)[0]
+    first = cards_of(topic_sections(inputs, "data_preparation"))[0]
     assert '<code>priority</code>' in first
     assert "waits for your Decision" in first
 
@@ -408,7 +447,7 @@ def test_each_proposal_shows_inline_in_its_column_s_card(example: Written) -> No
 
 def test_a_card_links_its_column_s_lineage(example: Written) -> None:
     card = card_of(example.text, "late")
-    assert '<a class="predictor" href="#lineage-late">late</a>' in card
+    assert re.search(r'<a class="predictor" href="library[^"]*#lineage-late">late</a>', card)
     assert 'id="lineage-late"' in example.text
 
 
@@ -440,7 +479,7 @@ def test_a_number_s_and_a_date_s_cards_draw_their_histograms_from_their_bins(
 def test_a_number_s_histogram_links_the_guide_entry_on_its_bins(example: Written) -> None:
     # Ticket 60's hand-on: prepare's histograms take Freedman-Diaconis bins.
     card = card_of(example.text, "distance_km")
-    assert 'href="#guide-freedman-diaconis-bins"' in card
+    assert re.search(r'href="library[^"]*#guide-freedman-diaconis-bins"', card)
     methods = example.text.split(f'<section id="{report.METHODS[0]}">')[1]
     assert '<section id="guide-freedman-diaconis-bins">' in methods
 
@@ -536,7 +575,7 @@ def test_the_transforms_show_each_proposal_with_its_table_and_guide_links(
         assert f"<code>{proposal_id}</code>" in section
     for entry in ("box-cox", "skew-and-qq-correlation", "day-of-week",
                   "days-since-first-date", "combination-predictors"):
-        assert f'href="#guide-{entry}"' in section
+        assert re.search(rf'href="library[^"]*#guide-{entry}"', section)
 
 
 def test_the_split_says_what_its_confirmation_score_means(example: Written) -> None:
@@ -559,7 +598,7 @@ def test_the_split_says_what_its_confirmation_score_means(example: Written) -> N
     assert "No stratum was merged into the Split's" in html.unescape(section)
     for entry in ("the-split", "standardized-mean-difference", "ks-statistic",
                   "stratum-weights"):
-        assert f'href="#guide-{entry}"' in section
+        assert re.search(rf'href="library[^"]*#guide-{entry}"', section)
 
 
 def test_a_split_with_no_date_says_its_own_shape(tmp_path: Path) -> None:
@@ -575,7 +614,7 @@ def test_a_split_with_no_date_says_its_own_shape(tmp_path: Path) -> None:
 
 
 def test_rows_dropped_says_prepare_drops_none_and_why(example: Written) -> None:
-    section = section_of(example.text, "what-it-read")
+    section = section_of(example.text, "inputs")
     assert "Export the Clean dataset" in section
     assert "never dropped" in section
 
@@ -592,7 +631,7 @@ def test_the_lineage_section_names_its_columns_clean_dataset_columns(
         example: Written) -> None:
     """`part` and `split_left_out` are no Predictors (build 44's stop)."""
     section = section_of(example.text, "lineage")
-    assert "<h2>Each Clean dataset column&#x27;s Lineage</h2>" in section
+    assert "Where each column came from" in section
     assert "Each Predictor" not in section
 
 
@@ -605,7 +644,9 @@ def test_the_split_s_sentence_is_shown_once(example: Written) -> None:
 def test_the_report_s_lineage_is_the_one_the_clean_dataset_holds(example: Written) -> None:
     clean_folder = example.inputs.study_folder / "clean-orders-1"
     entries, _ = lineage.read_lineage(clean_folder)
-    assert report_prepare._run_lineage_of(example.inputs) == entries
+    plan = report_prepare.prepare_report(example.inputs)
+    assert isinstance(plan, report.ReportPlan)
+    assert plan.lineage == entries
 
 
 # --- One way per recurring choice -------------------------------------------------------------
@@ -696,7 +737,7 @@ def test_the_data_quality_section_shows_the_duplicates_found_and_their_proposal(
 
 
 def test_rows_dropped_names_the_rows_the_data_quality_step_left_out(planted: Written) -> None:
-    section = section_of(planted.text, "what-it-read")
+    section = section_of(planted.text, "inputs")
     read = 50_183 + 2
     assert number_text(read) in section
     assert number_text(read - 2) in section
@@ -743,3 +784,98 @@ def test_duplicates_kept_in_the_clean_dataset_are_counted_and_warned_at_the_spli
 
 def test_duplicates_left_out_need_no_warning_at_the_split(planted: Written) -> None:
     assert "duplicate" not in text_of(section_of(planted.text, "split"))
+
+
+def test_exclusions_and_uneven_split_are_traceable_to_saved_evidence(planted: Written) -> None:
+    folder = planted.inputs.study_folder / "clean-orders-1"
+    saved = clean_dataset.read_preparation_evidence(folder)
+    quality = saved["quality"]
+    assert quality["rows"] == 50_185 and quality["rows_left_out"] == 2
+    assert saved["clean_rows"] == 50_183
+    overview = planted.report_file.read_text(encoding="utf-8")
+    assert "travel_minutes &gt; 0" in overview
+    assert "1 row failed" in overview
+    assert number_text(saved["split_left_out"]) in overview
+    assert "table:quality-rules" in overview
+    assert "profile:preparation-clean-orders-1" in overview
+    assert "profile:preparation-clean-orders-1" in topic(planted, "preparation_impact")
+    impact = text_of(topic(planted, "preparation_impact"))
+    assert "50,185" in impact and "50,183" in impact
+    assert saved["training"]["raw"] is None
+    assert saved["training"]["reason"] in impact
+    preparation = text_of(topic(planted, "data_preparation"))
+    assert "duplicate" in preparation and "travel_minutes > 0" in preparation
+    population = text_of(topic(planted, "population_and_sampling"))
+    assert SPLIT_REASON in population
+    assert saved["split_left_out"] > 0
+    assert number_text(saved["split_left_out"]) in population
+
+
+def test_overview_keeps_warnings_when_quality_and_split_are_excluded(
+        planted: Written, tmp_path: Path) -> None:
+    settings = run_file.read_run_file(planted.report_file.parent / "run.json")
+    settings["report"]["topics"] = ["preparation_impact"]
+    plan = report_prepare.prepare_report(planted.inputs)
+    entry = report_publish.publish(tmp_path, planted.inputs, plan, workflows.PREPARE.topics,
+                                   settings, rebuilt=False)
+    overview = entry.read_text(encoding="utf-8")
+    assert "1 row failed travel_minutes &gt; 0" in overview
+    assert "balance rule" in overview and "table:split-coverage" in overview
+    assert "9,161" in overview
+    assert not report_checks.topic_path(tmp_path, "data_quality").exists()
+    assert not report_checks.topic_path(tmp_path, "population_and_sampling").exists()
+
+
+def test_older_profile_explains_missing_history_without_raw_files(
+        example: Written, tmp_path: Path) -> None:
+    folder = tmp_path / "clean-orders-1"
+    folder.mkdir()
+    source = example.inputs.study_folder / folder.name / "profile.json"
+    profile = json.loads(source.read_text(encoding="utf-8"))
+    del profile["preparation"]
+    (folder / "profile.json").write_text(json.dumps(profile, ensure_ascii=False, indent=1),
+                                         encoding="utf-8", newline="\n")
+    inputs = dataclasses.replace(example.inputs, study_folder=tmp_path)
+    impact = text_of(topic_sections(inputs, "preparation_impact")).lower()
+    assert "training" in impact
+    assert re.search(r"unavailable|not saved|did not save|no saved|not recorded", impact)
+
+
+def test_impact_explains_partial_raw_training_coverage(
+        tmp_path: Path, example: Written) -> None:
+    raw = {"rows": 10, "columns": {}, "incomplete": {
+        "region": {"covered_rows": 7, "reason": "A source omitted <region>."}}}
+    clean = {"rows": 9, "columns": {"region": {"missing": 2, "present": 7}}}
+    evidence = {"sources": [{"rows": 12}], "quality": {"rows": 12}, "clean_rows": 11,
+                "split_left_out": 0, "training": {"raw": raw, "clean": clean}}
+    profile = json.dumps({"preparation": evidence}, ensure_ascii=False, indent=1)
+    (tmp_path / "profile.json").write_text(profile, encoding="utf-8", newline="\n")
+    links = report.links_of(example.inputs, [])
+    key = report_prepare.register_preparation(tmp_path, links)
+    impact = report_prepare.impact_html(links, key)
+    assert "7 of 10" in impact
+    assert "A source omitted &lt;region&gt;." in impact
+    assert "Clean" in impact and "region" in impact
+    assert "Cleaning scripts" in impact and "not saved" in impact
+
+
+def test_impact_traces_saved_changes_to_the_packet(tmp_path: Path, example: Written) -> None:
+    evidence = {
+        "sources": [{"rows": 25}], "quality": {"rows": 22}, "clean_rows": 19,
+        "split_left_out": 0, "types": {"<city>": {"type": "categorical"}},
+        "quality_rules": [{"rule": "amount < 100", "excluded": 3}],
+        "decisions": {"drop:<city>": {"answer": "reject", "reason": "Keep <city>"}},
+        "scripts": [{"file_name": "fix<city>.py", "raw_source": "orders.csv",
+                     "rows_in": 25, "rows_out": 22, "columns_changed": ["<city>"]}],
+    }
+    profile = json.dumps({"preparation": evidence}, ensure_ascii=False, indent=1)
+    (tmp_path / "profile.json").write_text(profile, encoding="utf-8", newline="\n")
+    links = report.links_of(example.inputs, [])
+    key = report_prepare.register_preparation(tmp_path, links)
+    impact = report_prepare.impact_html(links, key)
+    assert key in impact and "<city>" not in impact
+    assert "Column types" in impact and "categorical" in impact
+    assert "Quality rules" in impact and "amount &lt; 100" in impact and ">3<" in impact
+    assert "Preparation decisions" in impact and "Keep &lt;city&gt;" in impact
+    assert "Cleaning scripts" in impact and "fix&lt;city&gt;.py" in impact
+    assert "orders.csv" in impact and "columns changed" in impact

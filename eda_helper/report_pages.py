@@ -1,13 +1,43 @@
 """Standalone Report pages, with each finding and its evidence kept together."""
 
-from dataclasses import dataclass
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 
-from .page import article, escaped_text, extra_styles, page
+from .page import CITATION_SCRIPT, article, artifact_previews, escaped_text, extra_styles, page
+from .records import ArtifactData
 from .report_topics import Topic
 from .rules import RULES
 
 
 _DEFAULTS = RULES["run_file"]["later_keys"]["section_keys"]["report"]
+CITED = re.compile(r'data-artifact="([^"]+)"')
+
+
+@dataclass(frozen=True, kw_only=True)
+class PageAssets:
+    """Only embed previews for the Citations on this page."""
+
+    css: list[str] = field(default_factory=list)
+    artifacts: dict[str, ArtifactData] = field(default_factory=dict)
+    names: str = ""
+
+    def citations(self, body: str) -> dict[str, ArtifactData]:
+        return {key: self.artifacts[key] for key in CITED.findall(body)
+                if key in self.artifacts}
+
+    def render(self, title: str, body: str) -> str:
+        previews = artifact_previews(list(self.citations(body).values()))
+        if previews:
+            body = f"{body}\n{previews}"
+        return page(title, f"{body}{self.names}", self.css,
+                    [CITATION_SCRIPT] if self.artifacts else [])
+
+
+def _preview_bytes(cited: dict[str, ArtifactData], seen: set[str]) -> int:
+    """Each template follows one newline, including the first."""
+    return sum(1 + len(artifact_previews([item]).encode())
+               for key, item in cited.items() if key not in seen)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -63,7 +93,8 @@ def _style_bytes(styles: list[str]) -> int:
     return sum(len(style.encode()) + 1 for style in styles)
 
 
-def _detail_fits(sections: list[Section], remaining: int, styles: list[str]) -> bool:
+def _detail_fits(sections: list[Section], remaining: int, styles: list[str],
+                 assets: PageAssets, seen: set[str]) -> bool:
     """Check optional detail before materializing a potentially large page."""
     for section in sections:
         if not section.detail_href or not section.detail:
@@ -71,6 +102,9 @@ def _detail_fits(sections: list[Section], remaining: int, styles: list[str]) -> 
         if len(section.detail) > remaining:
             return False
         remaining -= len(section.detail.encode())
+        cited = assets.citations(section.detail)
+        remaining -= _preview_bytes(cited, seen)
+        seen.update(cited)
         if not styles:
             styles = extra_styles(section.detail)
             remaining -= _style_bytes(styles)
@@ -91,6 +125,7 @@ def _check_section_keys(topic: Topic, sections: list[Section]) -> None:
 
 
 def render_topic(topic: Topic, *, context: str, sections: list[Section],
+                 assets: PageAssets = PageAssets(),
                  preferred_page_mib: int = _DEFAULTS["preferred_page_mib"],
                  warning_page_mib: int = _DEFAULTS["warning_page_mib"]) -> list[TopicPage]:
     """Repeat the question and context HTML on every page of the Topic."""
@@ -100,21 +135,29 @@ def render_topic(topic: Topic, *, context: str, sections: list[Section],
     opening = f"<h1>{escaped_text(topic.question)}</h1>{context}"
     pages = []
 
-    def finish(group: list[tuple[str, str, str]], more: bool) -> None:
-        number = len(pages) + 1
+    groups = _page_groups(topic, opening, sections, assets, preferred)
+    for number, (group, more) in enumerate(groups, start=1):
         body = f"{opening}{_navigation(topic, number, more)}{article(group)}"
-        html = page(topic.question, body, [], [])
+        html = assets.render(topic.question, body)
         size = len(html.encode())
         keys = tuple(key for key, _, _ in group)
         pages.append(TopicPage(filename=_filename(topic, number), html=html,
                                section_keys=keys,
                                oversized_sections=keys if size > preferred else (),
                                warning=size > warning))
+    return pages
 
+
+def _page_groups(topic: Topic, opening: str, sections: list[Section], assets: PageAssets,
+                 preferred: int) -> Iterator[tuple[list[tuple[str, str, str]], bool]]:
+    """Yield each page's sections and whether another page follows."""
+    number = 1
     # Count each contribution once, including its contents link. The shared layout
     # separates adjacent sections with one newline and adds numeric table CSS once.
     empty_size = len(article([]).encode())
-    fixed = len(page(topic.question, f"{opening}{article([])}", [], []).encode())
+    fixed = len(assets.render(topic.question, f"{opening}{article([])}").encode())
+    initial = set(assets.citations(opening))
+    seen = initial.copy()
     context_styles = extra_styles(opening)
     group = []
     size = fixed
@@ -126,21 +169,26 @@ def render_topic(topic: Topic, *, context: str, sections: list[Section],
         item_styles = extra_styles(fragment)
         style_size = _style_bytes(item_styles)
         more = index + 1 < len(sections)
-        navigation = _navigation(topic, len(pages) + 1, more)
+        navigation = _navigation(topic, number, more)
         candidate = size + contribution + (1 if group else 0)
+        cited = assets.citations(fragment)
+        candidate += _preview_bytes(cited, seen)
         if not styles:
             candidate += style_size
         if group and candidate + len(navigation.encode()) > preferred:
-            finish(group, True)
+            yield group, True
+            number += 1
             group = []
             styles = context_styles
             candidate = fixed + contribution + (0 if styles else style_size)
+            seen = initial.copy()
+            candidate += _preview_bytes(cited, seen)
+        seen.update(cited)
         group.append(item)
         size = candidate
         if not styles:
             styles = item_styles
 
-    if not pages and _detail_fits(sections, preferred - size, styles):
+    if number == 1 and _detail_fits(sections, preferred - size, styles, assets, seen):
         group = [section.content(compact=False) for section in sections]
-    finish(group, False)
-    return pages
+    yield group, False

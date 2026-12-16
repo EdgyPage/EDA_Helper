@@ -3,11 +3,11 @@
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 
-from .page import article, escaped_text, page
+from .page import article, escaped_text
 from .paths import OVERVIEW
 from .records import Exposure
 from .report_evidence import EvidenceIndex
-from .report_pages import TopicPage
+from .report_pages import PageAssets, TopicPage
 from .report_topics import TOPICS, PlannedTopic
 from .text import number_text
 
@@ -103,6 +103,7 @@ def _unpublished(excluded: Set[str], inapplicable: Mapping[str, str] | None,
 
 def render_overview(plans: Sequence[PlannedTopic], *, pages: Mapping[str, Sequence[TopicPage]],
                     index: EvidenceIndex, findings: Sequence[Finding],
+                    opening: str = "", assets: PageAssets = PageAssets(),
                     excluded: Set[str] = frozenset(),
                     inapplicable: Mapping[str, str] | None = None,
                     failed: Mapping[str, str] | None = None,
@@ -145,5 +146,5 @@ def render_overview(plans: Sequence[PlannedTopic], *, pages: Mapping[str, Sequen
     if exposures:
         sections.append(("exposure", "Prior exposure", _exposure_history(exposures)))
     sections.append(("topics", "Topic index", f'<ul>{"".join(topics)}</ul>'))
-    body = f"<h1>Report overview</h1>{article(sections)}"
-    return page("Report overview", body, [], [])
+    body = f"<h1>Report overview</h1>{opening}{article(sections)}"
+    return assets.render("Report overview", body)

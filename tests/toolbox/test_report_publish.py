@@ -4,11 +4,13 @@ from collections.abc import Callable
 from pathlib import Path
 from statistics import median
 
+import pandas as pd
 import pytest
-from scaling import FLAT_PEAK_GROWTH, allowed_growth, report_cost
+from scaling import FLAT_PEAK_GROWTH, allowed_growth, check_time_scales, report_cost
 
 from eda_helper import read, report
-from eda_helper.records import StepInputs
+from eda_helper.charts_distributions import Chart
+from eda_helper.records import ArtifactData, StepInputs
 from eda_helper.report_pages import Section
 from eda_helper.report_publish import publish
 from eda_helper.report_topics import TOPICS, Contribution
@@ -34,6 +36,80 @@ def publication(folder: Path, count: int) -> Callable[[], Path]:
         return publish(folder, inputs, plan, tuple(contributions), content, rebuilt=False)
 
     return run
+
+
+def drawing_job(folder: Path, count: int, renders: list[int], *,
+                rebuilt: bool) -> Callable[[], Path]:
+    folder.mkdir()
+    content = starting_run_file("explore")
+    inputs = StepInputs(run_file={**content, report.NOTES_SECTION: {}},
+                        study_folder=folder.parent)
+    plan = report.ReportPlan(context="<p>Orders</p>", links=report.links_of(inputs, []))
+    topic = next(iter(TOPICS.values()))
+    charts = []
+    for i in range(count):
+        graph = ArtifactData(id=f"graph:orders-{i}", kind="graph", title="Orders",
+                             caption="Daily orders", n=1, data=pd.DataFrame({"orders": [i]}),
+                             svg=f"<svg><title>Orders {i}</title><desc>Daily</desc></svg>")
+        charts.append(Chart(artifact=graph, method="Count", data_table="", css=[],
+                            x_title="Day", y_title="Orders", series=["Orders"],
+                            legend=[], source_line="Daily"))
+
+    def render(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+        renders.append(len(charts))
+        for chart in charts:
+            report.register_drawing(chart, links.drawn)
+        return [Section(key=topic.sections[0], heading="Orders", body="<p>Daily</p>")]
+
+    item = Contribution(key=topic.key, required=(), renderer=render, uses_links=True)
+    return lambda: publish(folder, inputs, plan, (item,), content, rebuilt=rebuilt)
+
+
+@pytest.mark.parametrize("suffix", ["svg", "csv"])
+def test_rebuild_reuses_only_intact_drawings(tmp_path: Path, suffix: str) -> None:
+    renders = []
+    folder = tmp_path / "orders"
+    run = drawing_job(folder, 2, renders, rebuilt=True)
+
+    def files() -> dict[str, bytes]:
+        generation, = folder.glob("report-*")
+        return {path.name: path.read_bytes() for path in generation.rglob("*")
+                if path.suffix in (".csv", ".svg")}
+
+    run()
+    original = files()
+    assert len(original) == 4
+    run()
+    assert renders == [2]
+    assert files() == original
+    next(folder.glob(f"report-*/**/*.{suffix}")).write_bytes(b"damaged")
+    run()
+    assert renders == [2, 2]
+    assert files() == original
+
+
+@pytest.mark.scaling
+@pytest.mark.parametrize("rebuilt", [False, True])
+def test_drawing_persistence_scales_with_graph_count(tmp_path: Path, rebuilt: bool) -> None:
+    def job_at(count: int) -> Callable[[], Path]:
+        renders = []
+        folder = tmp_path / str(count)
+        run = drawing_job(folder, count, renders, rebuilt=rebuilt)
+        run()
+        assert renders == [count]
+        generation, = folder.glob("report-*")
+        for suffix in ("svg", "csv"):
+            assert len(list(generation.rglob(f"*.{suffix}"))) == count
+
+        def measured() -> Path:
+            renders.clear()
+            result = run()
+            assert renders == ([] if rebuilt else [count])
+            return result
+
+        return measured
+
+    check_time_scales(job_at, (16, 32))
 
 
 def test_publication_keeps_pages_identical_across_budgets(

@@ -29,7 +29,9 @@ import pytest
 import copilot_eval
 import eda_helper as eh
 import local_paths
-from eda_helper import forecasting, intervals, notebooks, report_explore, run_file, wording
+import report_checks
+from eda_helper import forecasting, intervals, notebooks, run_file, wording
+from eda_helper.paths import OVERVIEW
 from eda_helper.refusals import Refused
 from eda_helper.study import Study
 from eda_helper.workflows import WORKFLOWS
@@ -504,18 +506,31 @@ def walked(tmp_path_factory: pytest.TempPathFactory) -> Walked:
                   explore_folder=explore_folder, printed=printed)
 
 
+def check_report(folder: Path, printed: list[str]) -> None:
+    """The file named at completion opens with findings or a single-page Summary."""
+    entry = report_checks.report_path(folder)
+    assert any(notebooks.RUN_IS_DONE in output and entry.name in output for output in printed)
+    written = entry.read_text(encoding="utf-8")
+    if entry.name == OVERVIEW:
+        assert '<section id="findings">' in written
+        assert '<section id="topics">' in written
+    else:
+        assert '<section id="summary">' in written
+        if folder.name == run_name_of("explore"):
+            assert "explore's Report" in html.unescape(written)
+
+
 def test_prepare_s_notebook_applies_the_edit_and_runs_to_its_report(walked: Walked) -> None:
     assert "Applied." in walked.printed[0]
-    assert (walked.prepare_folder / "report.html").is_file()
+    check_report(walked.prepare_folder, walked.printed)
+    assert "report.html" not in all_text(notebook_of("prepare"))
     (clean_folder,) = walked.study_folder.glob("clean-*")
     assert (walked.prepare_folder / f"{clean_folder.name}.csv").is_file()
 
 
 def test_explore_s_notebook_runs_on_prepare_s_clean_dataset_to_its_report(
         walked: Walked) -> None:
-    written = (walked.explore_folder / "report.html").read_text(encoding="utf-8")
-    assert '<section id="summary">' in written
-    assert html.escape(report_explore.TITLE) in written
+    check_report(walked.explore_folder, walked.printed)
 
 
 def test_what_the_text_quotes_is_what_the_toolbox_printed(walked: Walked) -> None:
@@ -538,20 +553,22 @@ def test_what_the_text_quotes_and_no_walk_prints_is_in_the_toolbox_s_text() -> N
 
 def test_the_self_check_holds_on_a_run_that_leaves_a_proposal_open(walked: Walked) -> None:
     # A step not marked ◆ may leave a Proposal open: the run goes on without it, and the
-    # Report's Summary lists it as still open. (Explore leaves none open once its models
+    # Report lists it as still open. (Explore leaves none open once its models
     # step is marked ◆, ticket 59's Q8; the walk then holds the self-check trivially.)
     content = run_file.read_run_file(walked.explore_folder / "run.json")
     left_open = [proposal["id"] for proposal in content["proposals"]
                  if proposal["id"] not in content["decisions"]]
-    written = html.unescape((walked.explore_folder / "report.html").read_text(encoding="utf-8"))
-    summary = written.split('<section id="summary">')[1].split("</section>")[0]
+    entry = report_checks.report_path(walked.explore_folder)
+    written = html.unescape(report_checks.published_text(walked.explore_folder))
+    if entry.name != OVERVIEW:
+        written = written.split('<section id="summary">')[1].split("</section>")[0]
     for proposal_id in left_open:
-        assert proposal_id in summary, proposal_id
+        assert proposal_id in written, proposal_id
     for workflow in WORKFLOWS:
         self_check = cell_texts(notebook_of(workflow), "markdown")[-1]
         (decisions_line,) = [line for line in self_check.splitlines() if "`decisions`" in line]
         assert "still open" in decisions_line, workflow
-        assert "Summary" in decisions_line, workflow
+        assert "step not marked ◆" in decisions_line, workflow
 
 
 def test_the_written_notebooks_hold_no_local_path(walked: Walked) -> None:
@@ -614,11 +631,8 @@ def walked_new_workflows(walked: Walked) -> dict[str, list[str]]:
 @pytest.mark.parametrize("workflow", list(RUN_FILES_WRITTEN))
 def test_each_new_workflow_s_notebook_runs_top_to_bottom_on_the_example_study(
         walked: Walked, walked_new_workflows: dict[str, list[str]], workflow: str) -> None:
-    printed = "\n".join(walked_new_workflows[workflow])
-    assert notebooks.RUN_IS_DONE in printed
     run_folder = walked.study_folder / run_name_of(workflow)
-    written = (run_folder / "report.html").read_text(encoding="utf-8")
-    assert '<section id="summary">' in written
+    check_report(run_folder, walked_new_workflows[workflow])
     text = (run_folder / f"{run_folder.name}.ipynb").read_text(encoding="utf-8")
     assert local_paths.findings_in(text, "notebook.ipynb") == []
     # Every key the person wrote is one the notebook's step names.

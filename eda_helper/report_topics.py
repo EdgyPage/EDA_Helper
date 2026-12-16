@@ -134,6 +134,7 @@ class Contribution:
     optional: tuple[str, ...] = ()
     depends_on: tuple[str, ...] = ()
     question: str = ""
+    uses_links: bool = False
     applies: Callable[[dict[str, object]], bool] | None = None
 
 
@@ -144,6 +145,7 @@ class PlannedTopic:
     sections: tuple[str, ...]
     renderer: Callable[..., object]
     missing_evidence: tuple[str, ...]
+    uses_links: bool = False
 
 
 def planned_topics(contributions: tuple[Contribution, ...], evidence: Mapping[str, object],
@@ -180,5 +182,6 @@ def planned_topics(contributions: tuple[Contribution, ...], evidence: Mapping[st
             question = item.question
         planned[key] = PlannedTopic(
             key=key, question=question, sections=topic.sections, renderer=item.renderer,
+            uses_links=item.uses_links,
             missing_evidence=tuple(dict.fromkeys(missing_evidence)))
     return tuple(planned[key] for key in by_key)

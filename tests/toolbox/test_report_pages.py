@@ -8,8 +8,8 @@ import pytest
 import scaling
 
 from eda_helper.page import data_table
-from eda_helper.report_pages import Section, TopicPage, render_topic
-
+from eda_helper.records import ArtifactData
+from eda_helper.report_pages import PageAssets, Section, TopicPage, render_topic
 from eda_helper.report_topics import TOPICS
 
 
@@ -137,6 +137,28 @@ def test_preferred_size_includes_the_contents_and_multibyte_labels() -> None:
     above, = comparison(padding=padding + 1)
     assert tuple(above.oversized_sections) == ("candidate-0",)
     assert not above.warning
+
+
+@pytest.mark.scaling
+def test_preview_bytes_scale_with_graph_size() -> None:
+    body = '<span data-artifact="graph:error">Error</span>'
+    sections = [Section(key=f"candidate-{i}", heading="Model", body=body) for i in range(20)]
+
+    def job_at(kib: int) -> Callable[[], list[TopicPage]]:
+        svg = f"<svg><title>{'é' * (kib * 512)}</title></svg>"
+        graph = ArtifactData(id="graph:error", kind="graph", title="Error", caption="",
+                             n=1, data={"error": 1}, svg=svg)
+        assets = PageAssets(artifacts={graph.id: graph})
+        return lambda: render_topic(COMPARISON, context=CONTEXT, sections=sections,
+                                    assets=assets, preferred_page_mib=1)
+
+    sizes = (400, 800)
+    scaling.check_time_scales(job_at, sizes)
+    for size in sizes:
+        page, = job_at(size)()
+        assert page.html.count("<template ") == 1
+        assert page.html.count("é") >= size * 512
+        assert len(page.section_keys) == 20
 
 
 @pytest.mark.scaling

@@ -49,8 +49,9 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import offline_policy
-from eda_helper import page, report, run
+from eda_helper import page, report, report_publish, run
 from eda_helper.model_cards import CARD_PREFIX
+from eda_helper.paths import OVERVIEW
 from eda_helper.records import StepInputs
 from eda_helper.wording import banned_phrases_in
 
@@ -88,22 +89,98 @@ LIE_FACTOR_LOW = 0.95
 LIE_FACTOR_HIGH = 1.05
 
 
+def report_path(run_folder: Path) -> Path:
+    """The published entry point while Workflows migrate to Topics."""
+    entry = run_folder / OVERVIEW
+    return entry if entry.is_file() else run_folder / run.REPORT_FILE
+
+
+def publication_folder(run_folder: Path) -> Path:
+    """The directory containing the packet linked by the current Report."""
+    entry = report_path(run_folder)
+    if entry.name != OVERVIEW:
+        return run_folder
+    folder, _ = report_publish._read_previous(entry)
+    assert report_publish._read_manifest(folder), entry
+    return folder
+
+
+def topic_path(run_folder: Path, key: str) -> Path:
+    """The first published page of the named Topic."""
+    folder = publication_folder(run_folder)
+    return folder / f"{key}.html"
+
+
+def _pages(entry: Path, folder: Path) -> list[Path]:
+    if entry.name != OVERVIEW:
+        return [entry]
+    return [entry, *sorted(folder.glob("*.html"))]
+
+
+def published_text(run_folder: Path) -> str:
+    """All pages in stable order with overview links relative to the published packet."""
+    entry = report_path(run_folder)
+    folder = publication_folder(run_folder)
+    text = entry.read_text(encoding="utf-8")
+    if entry.name != OVERVIEW:
+        return text
+    overview = text.replace(f'href="{folder.name}/', 'href="')
+    return "\n".join([overview, *(path.read_text(encoding="utf-8")
+                                 for path in _pages(entry, folder)[1:])])
+
+
+def _broken_links(paths: list[Path], folder: Path) -> list[str]:
+    """Check each fragment on its actual page, even if another page has the same id."""
+    ids = {}
+    links = {}
+    problems = []
+    for path in paths:
+        root = tree_of(path.read_text(encoding="utf-8"))
+        ids[path] = ids_of(root)
+        links[path] = {element.attributes[attr] for element in elements_of(root)
+                       for attr in ("href", "src") if attr in element.attributes}
+    for path, destinations in links.items():
+        for link in sorted(destinations):
+            name, _, anchor = link.partition("#")
+            target = path.parent / name if name else path
+            if target in ids:
+                if anchor and anchor not in ids[target]:
+                    problems.append(f"{path.name} links to a missing anchor: {link}")
+            elif (".." in target.parts or not target.is_relative_to(folder / PACKET_FOLDER)
+                  or not target.is_file()):
+                problems.append(f"{path.name} links outside the published files: {link}")
+    return problems
+
+
 def problems_in_report(report_file: Path, *, is_effects: bool) -> list[str]:
     """Every problem in the Report at `report_file`, its Data packet beside it: each check
     here, then the page rules (`page.problems_in_page`) and the offline rule
     (`offline_policy.external_references`). `is_effects` says it is an effects run's Report,
     where causal words are allowed inside "If the drawn graph is right"."""
-    text = report_file.read_text(encoding="utf-8")
-    return [*unresolved_citations_in(text, report_file.parent),
+    folder = report_file.parent
+    if report_file.name == OVERVIEW:
+        folder = publication_folder(folder)
+    paths = _pages(report_file, folder)
+    problems = []
+    if report_file.name == OVERVIEW:
+        problems.extend(_broken_links(paths, folder))
+        text = published_text(report_file.parent)
+        if NAMES_ID not in ids_of(tree_of(report_file.read_text(encoding="utf-8"))):
+            problems.append("The overview omits its data names and Predictors.")
+    else:
+        text = report_file.read_text(encoding="utf-8")
+    for path in paths:
+        html = path.read_text(encoding="utf-8")
+        problems.extend(page.problems_in_page(html))
+        problems.extend(f"Loads from outside its file: {found}"
+                        for found in offline_policy.external_references(html))
+    return [*problems, *unresolved_citations_in(text, folder),
             *numbers_without_n_in(text),
             *banned_wording_in(text, is_effects=is_effects),
             *bars_off_zero_in(text),
             *stretched_bars_in(text),
             *methods_without_guide_links_in(text),
-            *predictors_without_lineage_links_in(text),
-            *page.problems_in_page(text),
-            *[f"Loads from outside its file: {found}"
-              for found in offline_policy.external_references(text)]]
+            *predictors_without_lineage_links_in(text)]
 
 
 # --- The page as a tree -----------------------------------------------------------------------
@@ -265,7 +342,8 @@ def saved_report_inventory(saved: run.Run) -> ReportInventory:
     sections = {**content, report.NOTES_SECTION: run.read_notes(folder / run.NOTES_FILE)}
     facts = report_inventory(StepInputs(run_file=sections, earlier=earlier,
                                        study_folder=folder.parent))
-    packet = folder / run.PACKET_FOLDER
+    published = publication_folder(folder)
+    packet = published / run.PACKET_FOLDER
     artifacts = set()
     graphs = set()
     for path in packet.glob("*/*"):
@@ -274,8 +352,8 @@ def saved_report_inventory(saved: run.Run) -> ReportInventory:
             artifacts.add(key)
             if path.suffix == ".svg":
                 graphs.add(key)
-    text = (folder / run.REPORT_FILE).read_text(encoding="utf-8")
-    problems = unresolved_citations_in(text, folder)
+    text = published_text(folder)
+    problems = unresolved_citations_in(text, published)
     return replace(facts, rendered=rendered_inventory(text), artifacts=frozenset(artifacts),
                    graphs=frozenset(graphs),
                    dangling_citations=(*facts.dangling_citations, *problems))
@@ -292,7 +370,8 @@ def unresolved_citations_in(text: str, report_folder: Path) -> list[str]:
         if "cite-missing" in element.classes():
             problems.append(f"A Citation names no Artifact the run made: {text_of(element)}")
         elif element.tag == "a" and "cite" in element.classes():
-            if not link or not (report_folder / link).is_file():
+            if (not link.startswith(f"{PACKET_FOLDER}/") or ".." in Path(link).parts
+                    or not (report_folder / link).is_file()):
                 problems.append(f"A Citation opens no file in the Data packet: {link}")
         elif (element.tag == "a" and link.startswith(f"{PACKET_FOLDER}/")
               and not (report_folder / link).is_file()):
@@ -615,7 +694,7 @@ def methods_without_guide_links_in(text: str) -> list[str]:
             links = [link for link in elements_of(element) if _is_guide_link(link)]
             if not links:
                 problems.append(f"A method with no guide link: {_short(text_of(element))}")
-        if _is_guide_link(element) and element.attributes["href"][1:] not in ids:
+        if _is_guide_link(element) and element.attributes["href"].partition("#")[2] not in ids:
             problems.append(f"A guide link the page holds no entry for: "
                             f"{element.attributes['href']}")
     return problems
@@ -623,7 +702,8 @@ def methods_without_guide_links_in(text: str) -> list[str]:
 
 def _is_guide_link(element: Element) -> bool:
     """Whether `element` is a link to a Statistics guide entry."""
-    return element.tag == "a" and element.attributes.get("href", "").startswith("#guide-")
+    return (element.tag == "a"
+            and element.attributes.get("href", "").partition("#")[2].startswith("guide-"))
 
 
 def predictors_without_lineage_links_in(text: str) -> list[str]:
@@ -635,8 +715,8 @@ def predictors_without_lineage_links_in(text: str) -> list[str]:
     problems = []
     for element in elements_of(root):
         if element.tag == "a" and "predictor" in element.classes():
-            target = element.attributes.get("href", "")[1:]
-            if target not in ids:
+            target = element.attributes.get("href", "").partition("#")[2]
+            if not target.startswith("lineage-") or target not in ids:
                 problems.append(f"A Predictor link opens no Lineage: {text_of(element)}")
             else:
                 linked.add(text_of(element))

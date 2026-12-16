@@ -95,7 +95,7 @@ from .graph_menu import (
 )
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
 from .intervals import confidence_of
-from .lineage import decision_in, lineage_of
+from .lineage import decision_in, lineage_of, read_lineage
 from .notes import NOTES_FILE as NOTES_FILE
 from .notes import note_html
 from .paths import PACKET_FOLDER
@@ -103,6 +103,7 @@ from .records import GRAPH_REQUEST, ArtifactData, Claim, Decision, GraphRequest,
 from .records import LineageEntry, Proposal, StepInputs, StepResult
 from .records import ExposureScope
 from .report_overview import Finding
+from .report_pages import CITED, PageAssets
 from .refusals import Refused, refuse
 from .run_file import (LATER_KEYS, MODEL_GRAPH_KIND, MOST_GRAPHS, eda_only, target_name,
                        target_units_of)
@@ -183,7 +184,6 @@ HOW_COMPUTED = "How this was computed"
 # A guide entry's heading on the guide's page, after its anchor.
 GUIDE_HEADING = re.compile(rf'<section id="{ANCHOR_PREFIX}([^"]+)"><h2>(.*?)</h2>')
 GUIDE_LINK = re.compile(rf'href="#{ANCHOR_PREFIX}([^"]+)"')
-CITED = re.compile(r'data-artifact="([^"]+)"')
 # A character an anchor can't hold as it is: anything but a letter, a digit or "-".
 NOT_IN_AN_ANCHOR = re.compile(r"[^A-Za-z0-9-]")
 
@@ -262,6 +262,9 @@ class ReportPlan:
     """
 
     context: str
+    opening: str = ""
+    css: list[str] = field(default_factory=list)
+    data_names: list[str] = field(default_factory=list)
     findings: tuple[Finding, ...] = ()
     previews: tuple[ExposureScope, ...] = ()
     inapplicable: dict[str, str] = field(default_factory=dict)
@@ -287,6 +290,23 @@ class ReportPage:
 # The confidence level of a Report not handed the Objective (a prepare run's), whose page
 # names no interval of its own: the Run file's default.
 DEFAULT_LEVEL = LATER_KEYS["section_keys"]["objective"]["confidence"]
+
+
+def exposure_scopes(inputs: StepInputs, datasets: dict[str, list[str | None]]
+                    ) -> tuple[ExposureScope, ...]:
+    """Share each Split across its Targets. A Unit can span rows, so it cannot
+    establish row identity across versions of a Clean dataset."""
+    if inputs.study_folder is None:
+        return ()
+    scopes = []
+    for dataset, targets in datasets.items():
+        folder = inputs.study_folder / dataset
+        split = open_clean_dataset(folder, [PART_COLUMN, LEFT_OUT_COLUMN])
+        lineage, _ = read_lineage(folder, allow_empty=True)
+        for target in dict.fromkeys(targets):
+            scopes.append(ExposureScope(dataset=dataset, target=target, columns=split,
+                                        lineage=lineage, row_ids=None))
+    return tuple(scopes)
 
 
 def links_of(inputs: StepInputs, predictors: list[str]) -> ReportLinks:
@@ -974,13 +994,19 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
     return _finish_report_page(title, inputs, links, main, css, requested)
 
 
+def page_assets(css: list[str], links: ReportLinks, names: str = "") -> PageAssets:
+    """Include shared and chart styles once, even when drawings share a frame."""
+    chart_css = chain.from_iterable(chart.css for chart in links.drawn.values())
+    pieces = list(dict.fromkeys([*css, *chart_css, page.CAUSAL_GRAPH_CSS, REPORT_CSS]))
+    return PageAssets(css=pieces, artifacts=links.artifacts, names=names)
+
+
 def _finish_report_page(title: str, inputs: StepInputs, links: ReportLinks, main: str,
                         css: list[str], requested: RequestedGraphs | None) -> ReportPage:
     """Apply the page size limits and include the styles of every graph it drew."""
     # Each piece once: the graphs' modules share some, such as their frame's.
     charts = list(links.drawn.values())
-    chart_css = chain.from_iterable(chart.css for chart in charts)
-    css_pieces = list(dict.fromkeys([*css, *chart_css, page.CAUSAL_GRAPH_CSS, REPORT_CSS]))
+    css_pieces = page_assets(css, links).css
     text = page.page(title, f"{_header_html(title, inputs, '')}{main}", css_pieces,
                      [page.CITATION_SCRIPT])
     if requested is not None:
@@ -1005,25 +1031,21 @@ def _finish_report_page(title: str, inputs: StepInputs, links: ReportLinks, main
 class RequestedGraphs:
     """The graphs the Run file's Graph requests ask for, as the page may show them: each
     request drawn, in the order written, a duplicate left out, as its figure, `figures`, and
-    as the link that stands for it past the size limit, `link_items`; the requests past the
-    first MOST_GRAPHS, `past_most`, listed and not drawn; each request that couldn't be drawn,
-    `not_drawn`, its id (or its place in the list) with why; and the names from the person's
+    as the link that stands for it past the size limit, `link_items`; notices about requests
+    past the limit and requests that couldn't be drawn; and the names from the person's
     data they show, `names`, for the honesty checks. `guide_links` supplies their Statistics
     guide entries to the Methods appendix while the request section is still a placeholder."""
 
     figures: list[str]
     link_items: list[str]
-    past_most: list[GraphRequest]
-    not_drawn: list[tuple[str, str]]
+    notices: str
     names: list[str]
     guide_links: list[str]
 
 
-def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs | None:
-    """Each graph the Run file's `graphs` asks for, drawn into `links.drawn` one at a time, so
-    only one graph's columns are held at once; None where it asks for none. A request that
-    can't be read or drawn is set aside with the refusal that says why, and the others are
-    drawn."""
+def requested_graphs(inputs: StepInputs, links: ReportLinks
+                     ) -> tuple[tuple[tuple[GraphRequest, Chart], ...], str]:
+    """Draw unique requests and explain each refusal or request past the limit."""
     requests: dict[str, GraphRequest] = {}
     not_drawn: list[tuple[str, str]] = []
     for number, item in enumerate(inputs.run_file.get("graphs", []), start=1):
@@ -1034,22 +1056,32 @@ def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs
             not_drawn.append((label, str(refused)))
             continue
         requests.setdefault(request.artifact_id, request)
-    if not requests and not not_drawn:
-        return None
     drawn_for = DrawnFor(run=links.run, datasets=links.datasets, made_by=GRAPH_REQUEST,
                          units=links.units, level=links.level)
     ordered = list(requests.values())
-    notes = _notes_of(inputs)
-    figures = []
-    link_items = []
-    guides = {}
-    names = []
+    pairs = []
     for request in ordered[:MOST_GRAPHS]:
         try:
             chart = _requested_chart(request, inputs, links, drawn_for)
         except Refused as refused:
             not_drawn.append((request.artifact_id, str(refused)))
             continue
+        pairs.append((request, chart))
+    past = _past_limit_html(ordered[MOST_GRAPHS:])
+    return tuple(pairs), f"{past}{_not_drawn_html(not_drawn)}"
+
+
+def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs | None:
+    """Build a single-page Report's graph captions and links."""
+    pairs, notices = requested_graphs(inputs, links)
+    if not pairs and not notices:
+        return None
+    notes = _notes_of(inputs)
+    figures = []
+    link_items = []
+    guides = {}
+    names = []
+    for request, chart in pairs:
         if request.table:
             names.append(request.table)
         names += columns_of(request)
@@ -1065,7 +1097,7 @@ def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs
         figures.append(add_figure(chart, links, caption=caption) + guide + note)
         link_items.append(_graph_link_html(chart) + guide + note)
     return RequestedGraphs(figures=figures, link_items=link_items,
-                           past_most=ordered[MOST_GRAPHS:], not_drawn=not_drawn, names=names,
+                           notices=notices, names=names,
                            guide_links=list(guides.values()))
 
 
@@ -1167,20 +1199,23 @@ def _requested_html(requested: RequestedGraphs, rest_bytes: int) -> str:
     and what to do."""
     opening = ("<p>The graphs this run's Graph requests ask for, in the order they are written "
                "in the Run file. Each says under it what it was drawn from.</p>")
-    past = ""
-    if requested.past_most:
-        listed = "".join(f"<li><b>{page.escaped_text(request.artifact_id)}</b></li>"
-                         for request in requested.past_most)
-        past = (f"<p>A Report draws only the first {MOST_GRAPHS} Graph requests. Not drawn: "
-                f"the {count_of(len(requested.past_most), 'request')} after them, listed "
-                f"here.</p><ul>{listed}</ul>")
-    not_drawn = _not_drawn_html(requested.not_drawn)
-    fixed_bytes = rest_bytes + sum(len(part.encode("utf-8")) for part in (opening, past,
-                                                                          not_drawn))
+    fixed_bytes = rest_bytes + len(f"{opening}{requested.notices}".encode("utf-8"))
     shown = _figures_shown(requested, fixed_bytes)
     total = len(requested.figures)
-    return (opening + _links_notice(total - shown, total) + "".join(requested.figures[:shown])
-            + "".join(requested.link_items[shown:]) + past + not_drawn)
+    return (f"{opening}{_links_notice(total - shown, total)}"
+            f"{''.join(requested.figures[:shown])}{''.join(requested.link_items[shown:])}"
+            f"{requested.notices}")
+
+
+def _past_limit_html(excess: list[GraphRequest]) -> str:
+    """List requests beyond the Report's drawing limit."""
+    if not excess:
+        return ""
+    listed = "".join(f"<li><b>{page.escaped_text(request.artifact_id)}</b></li>"
+                     for request in excess)
+    return (f"<p>A Report draws only the first {number_text(MOST_GRAPHS)} Graph requests. "
+            f"Not drawn: the {count_of(len(excess), 'request')} after them, listed "
+            f"here.</p><ul>{listed}</ul>")
 
 
 def _not_drawn_html(not_drawn: list[tuple[str, str]]) -> str:
@@ -1312,10 +1347,7 @@ def _summary_html(inputs: StepInputs, links: ReportLinks, opening: str,
     the run's confidence level where the Objective is handed over, beside `opening`, which
     Proposals are still open, whether the Confirmation part was opened more
     than once, and the Summary's Claims."""
-    question = inputs.run_file.get("objective", {}).get("question", "")
-    shown = ""
-    if question:
-        shown = f"<p><b>The Objective:</b> {page.escaped_text(question)}</p>"
+    shown = _objective_html(inputs)
     if claims:
         shown += ('<p class="muted">A <span class="badge primary">Primary</span> claim is '
                   "about a hypothesis declared in the Objective before the run saw its "
@@ -1329,12 +1361,31 @@ def _summary_html(inputs: StepInputs, links: ReportLinks, opening: str,
                   "Confirmation</span> claim is a chosen model's score on the Confirmation "
                   "part: a fair score, since no choosing saw those rows, but exploratory, "
                   "since the run chose that model itself on the Validation part.</p>")
-    if "objective" in inputs.run_file:
-        shown += f"<p>{page.escaped_text(_level_sentence(links.level))}</p>"
     rendered = ""
     if claims or not claims_of(inputs):
         rendered = claims_html(claims, links)
-    return shown + opening + _open_proposals_notice(inputs) + _reopened_notice(links) + rendered
+    return (f"{shown}{_confidence_html(inputs, links)}{opening}{_open_proposals_notice(inputs)}"
+            f"{_reopened_notice(links)}{rendered}")
+
+
+def topic_notices(inputs: StepInputs, links: ReportLinks) -> str:
+    """Overview context and warnings that must survive any Topic selection."""
+    return (f"{_objective_html(inputs)}{_confidence_html(inputs, links)}"
+            f"{_open_proposals_notice(inputs, library=True)}"
+            f"{_reopened_notice(links, library=True)}")
+
+
+def _objective_html(inputs: StepInputs) -> str:
+    question = inputs.run_file.get("objective", {}).get("question", "")
+    if not question:
+        return ""
+    return f"<p><b>The Objective:</b> {page.escaped_text(question)}</p>"
+
+
+def _confidence_html(inputs: StepInputs, links: ReportLinks) -> str:
+    if "objective" not in inputs.run_file:
+        return ""
+    return f"<p>{page.escaped_text(_level_sentence(links.level))}</p>"
 
 
 def _level_sentence(level: float) -> str:
@@ -1343,20 +1394,24 @@ def _level_sentence(level: float) -> str:
             f"{level_words(level, 'judged')}.")
 
 
-def _open_proposals_notice(inputs: StepInputs) -> str:
+def _open_proposals_notice(inputs: StepInputs, *, library: bool = False) -> str:
     """A notice naming each Proposal still open, each linking where it shows; empty when
     none is."""
     open_ids = [proposal.id for proposal in proposals_of(inputs)
                 if _is_open(decision_of(proposal.id, inputs))]
     if not open_ids:
         return ""
-    named = ", ".join(f'<a href="#{proposal_anchor_of(proposal_id)}">'
-                      f"{page.escaped_text(proposal_id)}</a>" for proposal_id in open_ids)
+    if library:
+        named = ", ".join(page.escaped_text(key) for key in open_ids)
+        named = f'{named}. See <a href="library.html#inputs">Decisions so far</a>'
+    else:
+        named = ", ".join(f'<a href="#{proposal_anchor_of(proposal_id)}">'
+                          f"{page.escaped_text(proposal_id)}</a>" for proposal_id in open_ids)
     return (f'<p class="notice">{count_of(len(open_ids), "Proposal")} still open, each '
             f"waiting for a Decision: {named}.</p>")
 
 
-def _reopened_notice(links: ReportLinks) -> str:
+def _reopened_notice(links: ReportLinks, *, library: bool = False) -> str:
     """A notice when the Confirmation part was opened more than once for any piece, pointing
     to where that is told; empty otherwise."""
     if OPENINGS_ID not in links.artifacts:
@@ -1364,8 +1419,9 @@ def _reopened_notice(links: ReportLinks) -> str:
     counts = links.artifacts[OPENINGS_ID].data["piece"].value_counts()
     if not (counts > 1).any():
         return ""
+    href = "library.html#inputs" if library else f"#{WHAT_IT_READ[0]}"
     return ('<p class="notice">The Confirmation part was opened more than once, so a score '
-            f'read from it may not be a fair check: see <a href="#{WHAT_IT_READ[0]}">'
+            f'read from it may not be a fair check: see <a href="{href}">'
             f"{WHAT_IT_READ[1]}</a>.</p>")
 
 

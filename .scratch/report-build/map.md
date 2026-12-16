@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [16 Publish the four Prepare Topics](issues/16-prepare.md)
+  publishes four Prepare Topics with cited preparation history, exclusions and comparisons.
+
 - [15 Verify and publish a complete generation](issues/15-publish.md)
   verifies a generation before switching the overview and preserves prior evidence on failure.
 

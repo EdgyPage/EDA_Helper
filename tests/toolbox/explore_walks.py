@@ -54,6 +54,7 @@ import statsmodels
 
 import eda_helper as eh
 import eda_helper.run as runner
+import report_checks
 from eda_helper import cache as column_cache
 from eda_helper import (clean_dataset, intervals, report, report_explore, report_explore_models,
                         run_file, steps_explore, steps_explore_confirmation,
@@ -497,7 +498,7 @@ def go_after_report_interruption(run: Run) -> list[str]:
         patch.setattr(runner, "_write_report", stop_before_report)
         with pytest.raises(Stopped, match="before the Report"):
             go_to_the_end(run, decide_the_dates)
-    assert not (run._folder / "report.html").exists()
+    assert not report_checks.report_path(run._folder).exists()
     record = run._folder / RECORD_FILE
     saved = record.read_bytes()
     resumed = go_to_the_end(run, decide_the_dates)
@@ -1126,8 +1127,8 @@ def report_written(run_folder: Path) -> Written:
     kept: list[StepInputs] = []
     with inputs_kept(kept):
         report_rebuilt(run_folder)
-    report_file = run_folder / "report.html"
-    return Written(report_file=report_file, text=report_file.read_text(encoding="utf-8"),
+    return Written(report_file=report_checks.report_path(run_folder),
+                   text=report_checks.published_text(run_folder),
                    inputs=kept[-1])
 
 

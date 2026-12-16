@@ -70,6 +70,7 @@ def _dependencies(section: Section, links: report.ReportLinks) -> tuple[str, ...
 
 
 def _indexed_pages(topic: Topic, sections: list[Section], links: report.ReportLinks,
+                   assets: report_pages.PageAssets,
                    preferred_page_mib: int, warning_page_mib: int
                    ) -> tuple[list[TopicPage], list[Evidence]]:
     """Reflow with resolved links until their destination filenames stop changing."""
@@ -87,7 +88,7 @@ def _indexed_pages(topic: Topic, sections: list[Section], links: report.ReportLi
     while True:
         linked = [replace(item, body=report.RAIL_LINK.sub(resolve, item.body))
                   for item in sections]
-        pages = render_topic(topic, context="", sections=linked,
+        pages = render_topic(topic, context="", sections=linked, assets=assets,
                              preferred_page_mib=preferred_page_mib,
                              warning_page_mib=warning_page_mib)
         filenames = {}
@@ -116,6 +117,7 @@ def _indexed_pages(topic: Topic, sections: list[Section], links: report.ReportLi
 
 def library_pages(inputs: StepInputs, links: report.ReportLinks, *,
                   method_entries: dict[str, str], preferred_page_mib: int,
+                  assets: report_pages.PageAssets = report_pages.PageAssets(),
                   warning_page_mib: int = report_pages._DEFAULTS["warning_page_mib"],
                   lineage: list[LineageEntry] | None = None,
                   rows_dropped: list[tuple[str, int, int, str]] | None = None,
@@ -142,4 +144,4 @@ def library_pages(inputs: StepInputs, links: report.ReportLinks, *,
                             body=report._methods_html(linked, links)))
     topic = Topic(key="library", question="Evidence library",
                   sections=tuple(section.key for section in sections))
-    return _indexed_pages(topic, sections, links, preferred_page_mib, warning_page_mib)
+    return _indexed_pages(topic, sections, links, assets, preferred_page_mib, warning_page_mib)

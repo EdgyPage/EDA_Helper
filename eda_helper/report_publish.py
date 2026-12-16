@@ -23,7 +23,7 @@ from .report_exposure import has_report, prior_exposure, record_exposure
 from .report_gallery import GraphGallery, graph_gallery
 from .report_library import library_pages
 from .report_overview import render_overview
-from .report_pages import TopicPage, render_topic
+from .report_pages import PageAssets, TopicPage, render_topic
 from .report_topics import TOPICS, Contribution, PlannedTopic, Topic, planned_topics
 
 
@@ -112,14 +112,24 @@ class _Topics:
     inputs: StepInputs
     plan: report.ReportPlan
     gallery: GraphGallery
+    links: report.ReportLinks
+    assets: PageAssets
     sizes: dict[str, int]
+    drawings: dict[str, list[Evidence]] = field(default_factory=dict)
     pages: dict[str, list[TopicPage]] = field(default_factory=dict)
     headings: list[str] = field(default_factory=list)
     jobs: dict[str, PageJob] = field(default_factory=dict)
     declared: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def render(self, topic: PlannedTopic) -> str:
-        sections = topic.renderer(self.inputs)
+        assets = self.assets
+        if topic.uses_links:
+            links = replace(self.links, drawn={})
+            sections = topic.renderer(self.inputs, links)
+            assets = report.page_assets(self.assets.css, links, self.assets.names)
+            self.drawings[topic.key] = _write_drawings(self.folder / PACKET_FOLDER, links)
+        else:
+            sections = topic.renderer(self.inputs)
         if not sections:
             raise ValueError(f"Missing required page for Topic {topic.key}")
         identities = [NoteSection(topic=topic.key, section=s.key) for s in sections]
@@ -131,7 +141,7 @@ class _Topics:
         annotated.extend(self.gallery.sections.get(topic.key, []))
         definition = replace(TOPICS[topic.key], question=topic.question)
         pages = render_topic(definition, context=self.plan.context, sections=annotated,
-                             **self.sizes)
+                             assets=assets, **self.sizes)
         self.pages[topic.key] = [replace(pages[0], html="")]
         for page in pages[1:]:
             self.pages[topic.key].append(_write_page(self.folder, page))
@@ -144,11 +154,18 @@ class _Topics:
             shutil.copyfile(old / page.filename, self.folder / page.filename)
             self.pages[key].append(page)
         self.headings.extend(metadata["headings"])
+        self.drawings[key] = [Evidence(**item) for item in metadata.get("drawings", [])]
+        for name in _drawing_files(self.drawings[key]):
+            target = self.folder / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(old / name, target)
 
     def _hash_inputs(self, content: dict[str, object]) -> str:
         # Selection changes which pages exist, not the findings on a retained page.
         sections = dict(content, report=self.sizes)
         digest = hashlib.sha256(run_file.hash_of(sections).encode())
+        digest.update(self.assets.names.encode())
+        digest.update(json.dumps(self.assets.css).encode())
         for path in sorted((self.folder / PACKET_FOLDER).rglob("*")):
             if path.is_file() and path.name != NOTES_FILE:
                 digest.update(path.relative_to(self.folder).as_posix().encode())
@@ -201,11 +218,27 @@ class _Topics:
                 else:
                     (self.folder / item.filename).write_text(item.html, encoding="utf-8",
                                                             newline="\n")
-                ids = [h for h in self.headings if h.startswith(f"{key}.")]
-                result[key] = {"headings": ids,
-                               "pages": [asdict(page) for page in self.pages[key]]}
+                result[key] = self._metadata(key)
             del item, batch
         return result
+
+    def _metadata(self, key: str) -> dict[str, object]:
+        drawings = self.drawings.get(key, [])
+        hashes = {name: _sha256_of_file(self.folder / name)
+                  for name in _drawing_files(drawings)}
+        return {
+            "headings": [h for h in self.headings if h.startswith(f"{key}.")],
+            "drawings": [asdict(d) for d in drawings],
+            "drawing_hashes": hashes,
+            "pages": [asdict(page) for page in self.pages[key]],
+        }
+
+
+def _drawing_files(drawings: list[Evidence]) -> list[str]:
+    files = EvidenceIndex(drawings).files([entry.key for entry in drawings])
+    if any(not name.startswith(f"{PACKET_FOLDER}/") for name in files):
+        raise ValueError("A saved drawing is outside the Data packet.")
+    return sorted(files)
 
 
 def _check_pages(folder: Path, key: str, metadata: dict[str, object]) -> bool:
@@ -215,6 +248,11 @@ def _check_pages(folder: Path, key: str, metadata: dict[str, object]) -> bool:
         if saved["filename"] != name or not (folder / name).is_file():
             return False
         if metadata["hashes"].get(name) != _sha256_of_file(folder / name):
+            return False
+    drawings = [Evidence(**item) for item in metadata.get("drawings", [])]
+    for name in _drawing_files(drawings):
+        if not (folder / name).is_file() or (
+                metadata["drawing_hashes"].get(name) != _sha256_of_file(folder / name)):
             return False
     return bool(metadata["pages"])
 
@@ -229,6 +267,11 @@ def _write_packet(folder: Path, links: report.ReportLinks,
     for artifact in links.artifacts.values():
         write_artifact(artifact, packet)
         entries.append(artifact_evidence(artifact, PACKET_FOLDER))
+    return entries + _write_drawings(packet, links)
+
+
+def _write_drawings(packet: Path, links: report.ReportLinks) -> list[Evidence]:
+    entries = []
     for chart in links.drawn.values():
         write_artifact(chart.artifact, packet, graph_css=chart.css)
         entries.append(artifact_evidence(chart.artifact, PACKET_FOLDER))
@@ -241,9 +284,10 @@ def _write_page(folder: Path, page: TopicPage) -> TopicPage:
 
 
 def _write_library(topics: _Topics, pages: list[TopicPage],
-                   links: report.ReportLinks) -> list[Evidence]:
+                   links: report.ReportLinks) -> tuple[list[Evidence], str]:
     """Resolve guide and ledger links only once the library has its final page breaks."""
-    guides = {}
+    guides = dict.fromkeys(anchor for anchor in _LIBRARY_LINK.findall(topics.plan.opening)
+                           if anchor.startswith(report.ANCHOR_PREFIX))
     for page in pages:
         html = (topics.folder / page.filename).read_text(encoding="utf-8")
         for anchor in _LIBRARY_LINK.findall(html):
@@ -252,7 +296,8 @@ def _write_library(topics: _Topics, pages: list[TopicPage],
     plan = topics.plan
     library, entries = library_pages(topics.inputs, links, method_entries=plan.method_entries,
                                      rows_dropped=plan.rows_dropped, lineage=plan.lineage,
-                                     guide_keys=tuple(guides), **topics.sizes)
+                                     guide_keys=tuple(guides), assets=topics.assets,
+                                     **topics.sizes)
     destinations = {entry.key: entry.destination for entry in entries}
 
     def resolve(match: re.Match[str]) -> str:
@@ -269,22 +314,24 @@ def _write_library(topics: _Topics, pages: list[TopicPage],
             path.write_text(linked, encoding="utf-8", newline="\n")
     for page in library:
         pages.append(_write_page(topics.folder, page))
-    return entries
+    return entries, _LIBRARY_LINK.sub(resolve, plan.opening)
 
 
 def _build_overview(topics: _Topics, plans: tuple[PlannedTopic, ...], excluded: set[str],
-                    pages: list[TopicPage], index: EvidenceIndex) -> str:
+                    pages: list[TopicPage], index: EvidenceIndex, opening: str) -> str:
     navigation = '<p><a href="library.html">Evidence library</a></p>'
     if topics.gallery.evidence:
         section = topics.gallery.index(pages)
         gallery = Topic(key="gallery", question=section.heading, sections=(section.key,))
-        for page in render_topic(gallery, context="", sections=[section], **topics.sizes):
+        for page in render_topic(gallery, context="", sections=[section],
+                                 assets=topics.assets, **topics.sizes):
             pages.append(_write_page(topics.folder, page))
         navigation += '<p><a href="gallery.html">Graph gallery</a></p>'
     exposures = []
     for scope in topics.plan.previews:
         exposures.extend(prior_exposure(topics.folder.parent.parent, scope))
     html = render_overview(plans, pages=topics.pages, index=index, excluded=excluded,
+                           opening=opening, assets=topics.assets,
                            inapplicable=topics.plan.inapplicable, failed=topics.plan.failed,
                            findings=topics.plan.findings, exposures=exposures)
     html = html.replace("</h1>", f"</h1>{navigation}", 1)
@@ -316,7 +363,7 @@ def _selection(inputs: StepInputs, plan: report.ReportPlan,
                             notes=inputs.run_file[report.NOTES_SECTION],
                             extra_topics=plan.extra_topics)
     for placements in gallery.placements.values():
-        for key in omitted:
+        for key in omitted.union(set(placements) - applicable_keys):
             placements.pop(key, None)
     gallery.evidence[:] = [g for g in gallery.evidence if gallery.placements[g.key]]
     visible = tuple(pair for pair in plan.graphs if gallery.placements[pair[0].artifact_id])
@@ -329,22 +376,28 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     settings = content["report"]
     sizes = {name: settings[name] for name in ("preferred_page_mib", "warning_page_mib")}
     plan, plans, excluded, gallery = _selection(inputs, plan, contributions, content)
-    topics = _Topics(folder=folder, inputs=inputs, plan=plan, gallery=gallery, sizes=sizes)
+    links = plan.links if plan.links is not None else report.links_of(inputs, [])
     dependencies = {item.key: item.depends_on for item in contributions}
     (folder / PACKET_FOLDER).mkdir()
     notes = folder.parent / NOTES_FILE
     if notes.is_file():
         shutil.copyfile(notes, folder / PACKET_FOLDER / NOTES_FILE)
-    links = plan.links if plan.links is not None else report.links_of(inputs, [])
     entries = _write_packet(folder, links, plan)
+    lineage = plan.lineage if plan.lineage is not None else []
+    names = report._names_json(inputs, links, lineage, plan.data_names)
+    block = f'<script type="application/json" id="{report.NAMES_ID}">{names}</script>'
+    topics = _Topics(folder=folder, inputs=inputs, plan=plan, gallery=gallery, sizes=sizes,
+                     links=links, assets=report.page_assets(plan.css, links, block))
     saved = topics.build(plans, dependencies, content, rebuilt=rebuilt)
     pages = []
     for item in plans:
         pages.extend(topics.pages[item.key])
-    entries.extend(_write_library(topics, pages, links))
+        entries.extend(topics.drawings.get(item.key, []))
+    library, opening = _write_library(topics, pages, links)
+    entries.extend(library)
     index = EvidenceIndex(entries)
     index.verify(folder, [item.key for item in entries])
-    overview = _build_overview(topics, plans, excluded, pages, index)
+    overview = _build_overview(topics, plans, excluded, pages, index, opening)
     (folder / OVERVIEW).write_text(overview, encoding="utf-8", newline="\n")
     _verify(folder, pages, overview)
     add_note_headings(notes, topics.headings)

@@ -1,7 +1,6 @@
-"""prepare's Report, built in the Report's shell (`report.py`) from the results of prepare's
-steps and their Artifacts.
+"""Prepare Topics built from step results and the Clean dataset's saved Training summaries.
 
-Its own sections, between the shell's Summary and its Lineage:
+Evidence for the four Topics:
 
 - **The Raw data**: each source as read, with its rows and columns, and each Cleaning script
   that ran on it (`profile:raw-data` and `table:cleaning-scripts`, each with `-<folder>` per
@@ -24,7 +23,9 @@ Its own sections, between the shell's Summary and its Lineage:
   parts' sizes and the rows its buffers cost, each part's rows and Units by stratum, its match
   checks and its merged strata (`table:split-coverage`, `-checks`, `-merges`).
 
-The shell adds the rest: rows dropped at each step and why, every Decision, every sample, run
+- **Preparation impact**: population counts and comparable Training distributions.
+
+The library adds rows dropped at each step and why, every Decision, every sample, run
 times, and each Clean dataset column's Lineage. The Report computes nothing beyond what it
 shows; each graph is drawn from an Artifact of the Data packet, and its caption links that
 file.
@@ -44,11 +45,12 @@ from .artifacts import artifact_id_of
 from .cache import Histogram
 from .charts_distributions import CSS as CHART_CSS
 from .charts_distributions import MOST_LEVELS, histogram_chart_of, level_counts_chart_of_counts
-from .clean_dataset import PART_COLUMN
+from .clean_dataset import PART_COLUMN, read_preparation_evidence
 from .column_types import sample_sentence, sampled_columns_sentence
 from .lineage import GOING_AHEAD, run_lineage_of, stands
-from .paths import RUN_FILE
+from .paths import RAW_FOLDER, RUN_FILE
 from .records import ArtifactData, LineageEntry, Proposal, StepInputs, StepResult
+from .report_pages import Section
 from .run_file import read_run_file
 from .steps_prepare import (
     CLEANING_SCRIPTS_ID,
@@ -73,10 +75,9 @@ from .steps_prepare import (
     TYPES_FORM_ID,
 )
 from .suite_transforms import transform_row
-from .text import number_text
+from .text import number_text, percent_text
 from .wording import count_of, joined_as_list
 
-TITLE = "prepare's Report"
 # The steps whose Proposals are about one column, shown in its card.
 COLUMN_STEPS = ("type_proposals", "column_proposals")
 # The decided types whose levels a card draws from the column's profile.
@@ -93,15 +94,10 @@ FREEDMAN_DIACONIS = "Freedman–Diaconis"
 LONG_TABLE_ROWS = 30
 # The flag on a card of a column that needed the person's own Decision.
 OPEN_FLAG = "This column waits for your Decision: a Proposal on it is still open."
+PREPARE_CONTEXT = ("<p>Prepare proposes changes and you decide. The checks describe the rows "
+                   "in this run. This run makes no claim about a wider population.</p>")
 WARNED_FLAG = ("This column needed your own Decision: a Proposal on it carried a warning, "
                "which run.accept_all() doesn't answer.")
-# Each section this module writes, by its anchor and heading.
-RAW_DATA = ("raw-data", "The Raw data")
-COLUMNS = ("columns", "Each column")
-TYPES_FORM = ("types-form", "The Types form")
-DATA_QUALITY = ("data-quality", "Data quality")
-TRANSFORMS = ("transforms", "The transforms")
-SPLIT = ("split", "The Split")
 
 # The cards' CSS, after the shell's.
 PREPARE_CSS = """\
@@ -112,24 +108,203 @@ border-radius:8px}
 .confirmation-sentence{font-weight:600}"""
 
 
-def prepare_report(inputs: StepInputs) -> report.ReportPage:
-    """prepare's Report, as its HTML page and the graphs it drew, from the earlier steps'
-    results in `inputs`; the runner writes it."""
+def prepare_report(inputs: StepInputs) -> report.ReportPlan:
+    """Plan the overview and library. Draw cards only when Data preparation is selected."""
     columns = _clean_dataset_columns(inputs)
     links = report.links_of(inputs, columns)
-    lineage = _run_lineage_of(inputs)
-    sections = [(*RAW_DATA, _raw_data_html(inputs, links)),
-                (*COLUMNS, _columns_html(inputs, links)),
-                (*TYPES_FORM, _types_form_html(links)),
-                (*DATA_QUALITY, _data_quality_html(inputs, links)),
-                (*TRANSFORMS, _transforms_html(inputs, links)),
-                (*SPLIT, _split_html(inputs, links))]
-    return report.report_page(
-        title=TITLE, inputs=inputs, links=links, sections=sections, lineage=lineage,
-        method_entries={}, rows_dropped=_rows_dropped(inputs, links),
+    graphs, notices = report.requested_graphs(inputs, links)
+    evidence = register_preparation(_clean_folder(inputs), links)
+    opening = _opening_html(inputs, links, columns, evidence)
+    return report.ReportPlan(
+        graphs=graphs,
+        extra_topics={request.artifact_id: ("data_preparation",) for request, _ in graphs},
+        context=PREPARE_CONTEXT,
+        links=links, lineage=_run_lineage_of(inputs), rows_dropped=_rows_dropped(inputs, links),
         data_names=_data_names(inputs, links), css=[*CHART_CSS, PREPARE_CSS],
-        opening=_opening_html(inputs, links, columns),
-        lineage_of_what="Clean dataset column")
+        opening=f"{opening}{report.topic_notices(inputs, links)}{notices}")
+
+
+def data_quality(inputs: StepInputs) -> list[Section]:
+    """Show source checks alongside the rows and rules they cover."""
+    links = report.links_of(inputs, _clean_dataset_columns(inputs))
+    return [Section(key="raw-data", heading="The Raw data", body=_raw_data_html(inputs, links)),
+            Section(key="data-quality", heading="Data quality",
+                    body=_data_quality_html(inputs, links))]
+
+
+def data_preparation(inputs: StepInputs,
+                     links: report.ReportLinks | None = None) -> list[Section]:
+    """Trace changes to their rules, Proposals and Decisions."""
+    columns = _clean_dataset_columns(inputs)
+    if links is None:
+        links = report.links_of(inputs, columns)
+    quality = links.artifacts[DATA_QUALITY_ID].data
+    exclusions = (f"<p>Of {number_text(quality['rows'])} rows checked, "
+                  f"{number_text(quality['rows_left_out'])} were left out and "
+                  f"{number_text(quality['rows_kept'])} kept. "
+                  f"{report.citation_chips([DATA_QUALITY_ID], links)}</p>")
+    rules = links.artifacts[QUALITY_RULES_ID]
+    if len(rules.data):
+        exclusions = f"{exclusions}{report.artifact_table_html(rules)}"
+    exclusions = f"{exclusions}{_quality_decisions(inputs, links)}"
+    lineage = ", ".join(report.predictor_link(column) for column in columns)
+    return [Section(key="exclusions", heading="Rows left out", body=exclusions),
+            Section(key="columns", heading="Each column", body=_columns_html(inputs, links)),
+            Section(key="types-form", heading="The Types form", body=_types_form_html(links)),
+            Section(key="transforms", heading="The transforms",
+                    body=_transforms_html(inputs, links)),
+            Section(key="changes", heading="How each Clean dataset column was made",
+                    body=("<p>Select a column to see its Lineage in the library. It shows "
+                          "what changed and why, with the evidence and your Decisions. "
+                          f"{lineage}.</p>"))]
+
+
+def population_and_sampling(inputs: StepInputs) -> list[Section]:
+    """Describe the represented rows and the Split Decision."""
+    links = report.links_of(inputs, _clean_dataset_columns(inputs))
+    return [Section(key="split", heading="The Split", body=_split_html(inputs, links))]
+
+
+def _clean_folder(inputs: StepInputs) -> Path | None:
+    name = _clean_dataset_name(inputs)
+    if inputs.study_folder is None or name is None:
+        return None
+    return inputs.study_folder / name
+
+
+def preparation_id(name: str) -> str:
+    """The packet id of a Clean dataset's saved preparation history."""
+    return artifact_id_of("profile:preparation", name)
+
+
+def register_preparation(folder: Path | None, links: report.ReportLinks) -> str | None:
+    """Freeze this dataset's preparation history in the packet before page reuse checks."""
+    if folder is None or not (folder / "profile.json").is_file():
+        return None
+    saved = read_preparation_evidence(folder)
+    if saved is None:
+        return None
+    key = preparation_id(folder.name)
+    links.artifacts[key] = ArtifactData(
+        id=key, kind="test result", title=f"Preparation history for {folder.name}",
+        caption="Source counts, missing values, types, Cleaning scripts, quality rules, "
+                "Decisions, the Split and Training summaries saved with the Clean dataset.",
+        n=saved["clean_rows"], data=saved)
+    links.made_by[key] = "clean_dataset_export"
+    return key
+
+
+def preparation_impact(inputs: StepInputs,
+                       links: report.ReportLinks | None = None) -> list[Section]:
+    """Compare Training distributions only where the saved history allows it."""
+    if links is None:
+        links = report.links_of(inputs, [])
+        register_preparation(_clean_folder(inputs), links)
+    name = _clean_dataset_name(inputs)
+    key = preparation_id(name) if name is not None else None
+    if key not in links.artifacts:
+        key = None
+    return [Section(key="distribution_shifts", heading="Before and after preparation",
+                    body=impact_html(links, key))]
+
+
+_HISTORY_ROWS = 20
+_HISTORY_CHARACTERS = 200
+
+
+def _history_cell(value: object) -> object:
+    """Keep long reasons and lists readable. The cited profile holds the whole value."""
+    if isinstance(value, (dict, list)):
+        value = json.dumps(value, ensure_ascii=False, indent=1)
+    if isinstance(value, str) and len(value) > _HISTORY_CHARACTERS:
+        return f"{value[:_HISTORY_CHARACTERS]}…"
+    return value
+
+
+def _history_html(saved: dict[str, object], citation: str) -> str:
+    """Preview the saved choices and actions, even when Training cannot be compared."""
+    shown = []
+    for key, heading, label in (("types", "Column types", "column"),
+                                ("quality_rules", "Quality rules", None),
+                                ("decisions", "Preparation decisions", "Proposal"),
+                                ("scripts", "Cleaning scripts", None)):
+        shown.append(f"<h3>{heading}</h3>")
+        history = saved.get(key)
+        if history is None:
+            shown.append("<p>This history was not saved.</p>")
+            continue
+        if not history:
+            shown.append("<p>The profile records no entries.</p>")
+            continue
+        if key == "quality_rules":
+            shown.append("<p>A row can fail several rules. Adding the exclusions can "
+                         "count the same row more than once.</p>")
+        if label is None:
+            records = history[:_HISTORY_ROWS]
+        else:
+            records = []
+            for name, fields in history.items():
+                records.append({label: name, **fields})
+                if len(records) == _HISTORY_ROWS:
+                    break
+        rows = []
+        for record in records:
+            rows.append({field.replace("_", " "): _history_cell(value)
+                         for field, value in record.items()})
+        shown.append(f"<p>Showing {number_text(len(rows))} of "
+                     f"{number_text(len(history))} entries. "
+                     f"See the full profile for values shortened with … {citation}</p>")
+        shown.append(f'<div class="table-scroll">{page.data_table(pd.DataFrame(rows))}</div>')
+    return "\n".join(shown)
+
+
+def impact_html(links: report.ReportLinks, artifact_id: str | None) -> str:
+    """Cite the packet snapshot behind population counts and Training distributions."""
+    if artifact_id is None:
+        return ("<p>Training comparisons are unavailable. There is no saved preparation "
+                "history for this Clean dataset.</p>")
+    saved = links.artifacts[artifact_id].data
+    raw_rows = sum(source["rows"] for source in saved["sources"])
+    quality = saved["quality"]
+    training = saved.get("training")
+    if training is None:
+        training = {}
+    citation = report.citation_chips([artifact_id], links)
+    shown = [f"<p>The Clean dataset profile records {number_text(raw_rows)} Raw rows, "
+             f"{number_text(quality['rows'])} checked after cleaning and "
+             f"{number_text(saved['clean_rows'])} kept after quality checks. "
+             f"The Split left {number_text(saved['split_left_out'])} of the retained rows "
+             f"out of fitting and scoring. {citation}</p>",
+             _history_html(saved, citation), "<h3>Training distributions</h3>"]
+    rows = []
+    for key, label in ((RAW_FOLDER, "Raw"), ("clean", "Clean")):
+        population = training.get(key)
+        if population is None:
+            reason = training.get("reason") if key == RAW_FOLDER else None
+            if not reason:
+                reason = "No summary was saved."
+            shown.append(f"<p>{label} Training comparison unavailable. "
+                         f"{page.escaped_text(reason)}</p>")
+            continue
+        for column, detail in population.get("incomplete", {}).items():
+            shown.append(f"<p>{label} Training comparison unavailable for "
+                         f"{page.escaped_text(column)}. The column covered "
+                         f"{number_text(detail['covered_rows'])} of "
+                         f"{number_text(population['rows'])} rows. "
+                         f"{page.escaped_text(detail['reason'])}</p>")
+        for column, values in population["columns"].items():
+            shares = [f"{level} ({percent_text(share)})"
+                      for level, share in values.get("shares", {}).items()]
+            rows.append({"column": column, "Training": label, "rows": population["rows"],
+                         "missing": values["missing"], "present": values["present"],
+                         "mean": number_text(values["mean"]) if "mean" in values else "–",
+                         "range": number_text(values["range"]) if "range" in values else "–",
+                         "level shares": ", ".join(shares) if shares else "–"})
+    if rows:
+        shown.append("<p>The table uses Training rows only. Means and level shares use present "
+                     "values. A dash means the profile has no summary for that measure.</p>")
+        shown.append(f'<div class="table-scroll">{page.data_table(pd.DataFrame(rows))}</div>')
+    return "\n".join(shown)
 
 
 # --- What the results hold --------------------------------------------------------------------
@@ -232,9 +407,9 @@ def _is_made_by(copied_run_file: Path, inputs: StepInputs) -> bool:
 # --- The Summary's opening and the Raw data ---------------------------------------------------
 
 
-def _opening_html(inputs: StepInputs, links: report.ReportLinks, columns: list[str]) -> str:
-    """What the run read and made, in a sentence, and that prepare proposes and you
-    decide; the shell's Summary then says the run makes no claim."""
+def _opening_html(inputs: StepInputs, links: report.ReportLinks, columns: list[str],
+                  evidence: str | None) -> str:
+    """Show what the run read and made and the scope of its checks."""
     sources = _sources_of(inputs)
     rows = sum(source["rows"] for source in sources)
     read_columns = len(_profiles(links))
@@ -247,15 +422,32 @@ def _opening_html(inputs: StepInputs, links: report.ReportLinks, columns: list[s
     if quality["rows_left_out"] > 0:
         kept = (f"{number_text(quality['rows_kept'])} rows, the data quality step having left "
                 f"out {number_text(quality['rows_left_out'])}")
+    citations = [a.id for a in _artifacts_of(inputs, "raw_data_profile", RAW_PROFILE_ID)]
+    citations.extend([PROFILE_ID, DATA_QUALITY_ID])
+    warnings = [_kept_duplicates_html(inputs, links)]
+    for rule in links.artifacts[QUALITY_RULES_ID].data.to_dict("records"):
+        if rule["failing rows"] > 0:
+            warnings.append(f'<p class="notice">{count_of(rule["failing rows"], "row")} '
+                            f'failed {page.escaped_text(rule["rule"])}. '
+                            f"{report.citation_chips([QUALITY_RULES_ID], links)}</p>")
+    if evidence is not None:
+        citations.append(evidence)
+        left = links.artifacts[evidence].data["split_left_out"]
+        if left > 0:
+            warnings.append(f'<p class="notice">The Split left {count_of(left, "row")} '
+                            f"out of fitting and scoring. "
+                            f"{report.citation_chips([evidence], links)}</p>")
+    for proposal in _result(inputs, "split_proposal").proposals:
+        for warning in proposal.warn:
+            warnings.append(f'<p class="notice">{page.escaped_text(warning)} '
+                            f"{report.citation_chips(proposal.artifact_ids, links)}</p>")
     return (f"<p>This prepare run read {number_text(rows)} rows from "
             f"{count_of(len(sources), 'Raw data source')}, with "
             f"{count_of(read_columns, 'column')} once any Cleaning script had run, and "
             f"exported {page.escaped_text(made)}: {kept}, in "
             f"{count_of(len(columns), 'column')}, among them {PART_COLUMN}, which names each "
-            "row's part of the Split. Prepare proposes and you decide.</p>"
-            "<p>The Clean dataset's columns, each linking its Lineage, the steps that made it "
-            f"from its Raw data columns: "
-            f"{', '.join(report.predictor_link(column) for column in columns)}.</p>")
+            f"row's part of the Split. {report.citation_chips(citations, links)}</p>"
+            f"{PREPARE_CONTEXT}{''.join(warnings)}")
 
 
 def _raw_data_html(inputs: StepInputs, links: report.ReportLinks) -> str:
@@ -292,11 +484,14 @@ def _columns_html(inputs: StepInputs, links: report.ReportLinks) -> str:
     Proposal with a warning or a refusal, which `run.accept_all()` doesn't answer; the rest
     in the data's order."""
     open_cards = []
+    open_links = []
     warned_cards = []
     decided_cards = []
     for position, profile in enumerate(_profiles(links)):
         proposals = _column_proposals(inputs, str(profile["column"]))
-        if _has_open_proposal(proposals, inputs):
+        pending = _open_proposal_links(proposals, inputs)
+        if pending:
+            open_links.extend(pending)
             open_cards.append(_card_html(inputs, links, profile, proposals, position,
                                          OPEN_FLAG))
         elif _has_warning(proposals):
@@ -312,6 +507,8 @@ def _columns_html(inputs: StepInputs, links: report.ReportLinks) -> str:
                "category's rows at each level; a number's or a date's histogram, with a "
                "number's skew or a date's first and last day; and each Proposal on the "
                "column, with its evidence and Decision.</p>")
+    if open_links:
+        opening += f'<p class="notice">Waiting for a Decision on {", ".join(open_links)}.</p>'
     return "\n".join([opening, _patterns_html(links), *open_cards, *warned_cards,
                       *decided_cards])
 
@@ -341,13 +538,15 @@ def _column_proposals(inputs: StepInputs, column: str) -> list[Proposal]:
     return proposals
 
 
-def _has_open_proposal(proposals: list[Proposal], inputs: StepInputs) -> bool:
-    """Whether any of `proposals` waits for a Decision: it has none, or a stale one."""
+def _open_proposal_links(proposals: list[Proposal], inputs: StepInputs) -> list[str]:
+    """Link to the inline Proposals with missing or stale Decisions."""
+    pending = []
     for proposal in proposals:
         decision = report.decision_of(proposal.id, inputs)
         if decision is None or decision.stale:
-            return True
-    return False
+            pending.append(f'<a href="#{report.proposal_anchor_of(proposal.id)}">'
+                           f'{page.escaped_text(proposal.id)}</a>')
+    return pending
 
 
 def _has_warning(proposals: list[Proposal]) -> bool:
@@ -666,10 +865,14 @@ def _data_quality_html(inputs: StepInputs, links: report.ReportLinks) -> str:
                  f"{number_text(quality['rows_left_out'])} were left out of the Clean dataset "
                  f"and {number_text(quality['rows_kept'])} kept. Evidence: "
                  f"{report.citation_chips([DATA_QUALITY_ID], links)}</p>")
-    for proposal in _result(inputs, "data_quality").proposals:
-        shown.append(report.proposal_html(
-            proposal, report.decision_of(proposal.id, inputs), links))
+    shown.append(_quality_decisions(inputs, links))
     return "\n".join(shown)
+
+
+def _quality_decisions(inputs: StepInputs, links: report.ReportLinks) -> str:
+    """Keep the same Decision and evidence beside checks and exclusions."""
+    return "".join(report.proposal_html(item, report.decision_of(item.id, inputs), links)
+                   for item in _result(inputs, "data_quality").proposals)
 
 
 def _transforms_html(inputs: StepInputs, links: report.ReportLinks) -> str:

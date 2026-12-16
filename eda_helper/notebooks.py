@@ -107,10 +107,9 @@ WORDS = {
                   "carries on after the last step it finished.",
     "Artifact": "a file the run writes that holds one result: a table, a graph or a test's "
                 "result.",
-    "Report": "`report.html` in this run's folder: the page the run writes once every step "
-              "is done, in which every claim cites the Artifact behind it.",
-    "Data packet": "`packet/` in this run's folder, which holds every Artifact the Report "
-                   "cites.",
+    "Report": "the findings the run writes once every step is done. Each claim cites "
+              "the Artifact behind it.",
+    "Data packet": "the folder that holds every Artifact the Report cites.",
 }
 # The other names a word's definition explains: the word is listed wherever one is used.
 ALSO_NAMED = {"Split": ("Training part", "Validation part", "Confirmation part")}
@@ -345,8 +344,7 @@ def _workflow_text(workflow: Workflow) -> str:
     lines += [f"Its end goal: {workflow.end_goal}.", "", "## What the run writes", "",
               "- `run.json`, the Run file: each Proposal, and your Decision on it with its "
               "date.",
-              "- `report.html`, the Report, once every step is done, and `packet/`, the Data "
-              "packet.",
+              "- The Report and its Data packet once every step is done.",
               "- A Checkpoint of each step, so a run that stops carries on where it stopped.",
               "- `history/`: the Run file as it was before each change, so none is lost.",
               *WRITES_TOO[workflow.name]]
@@ -534,7 +532,8 @@ def _report_text(workflow: str, report_step: int) -> str:
     """The last step: read the Report, and what may come after it."""
     lines = [f"## Step {report_step}. Read the Report", "",
              "Goal: you know what the run found, and what each finding rests on.", "",
-             "Action: open `report.html`, in this run's folder, in a browser. Each claim "
+             "Action: in a browser, open the Report file that `run.go()` named in step 3. "
+             "It is in this run's folder. Each claim "
              "cites its Artifact: open one to see the table or graph behind it.", "",
              "Done when you have read each part; go to the self-check.", "",
              f"After it: {AFTER_THE_REPORT[workflow]}"]
@@ -546,10 +545,10 @@ def _self_check_text(workflow: Workflow) -> str:
     lines = ["## Self-check", "",
              f"- Step 3's last run printed `{RUN_IS_DONE}` and the Report's path.",
              "- In `run.json`, each Proposal in `proposals` has a Decision in `decisions`, "
-             "or is one the Report's Summary lists as still open: a step not marked ◆ "
+             "or is still open. A step not marked ◆ "
              "doesn't wait for its Proposals, so the run went on without them.",
              "- Each Decision on a Proposal that carries a warning holds your reason.",
-             "- `report.html` opens in a browser from this run's folder.",
+             "- The Report opens in a browser at the path printed in step 3.",
              "- Step 2's cell has the `# ` back at the start of its last line."]
     if workflow.name == "prepare":
         lines.append("- The Study holds the Clean dataset step 3 named after `Wrote the Clean "

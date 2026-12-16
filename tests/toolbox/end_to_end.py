@@ -83,11 +83,11 @@ class Ran:
 
     @property
     def report_file(self) -> Path:
-        return self.folder / "report.html"
+        return report_checks.report_path(self.folder)
 
     @property
     def text(self) -> str:
-        return self.report_file.read_text(encoding="utf-8")
+        return report_checks.published_text(self.folder)
 
     @property
     def step_times(self) -> list[dict[str, object]]:
@@ -120,7 +120,8 @@ def small_example_study(factory: pytest.TempPathFactory) -> Study:
 
 def packet_rows(done: Ran, path: str) -> list[dict[str, str]]:
     """A table Artifact in the run's Data packet, one dict of text per row."""
-    with (done.folder / "packet" / path).open(encoding="utf-8", newline="") as file:
+    published = report_checks.publication_folder(done.folder)
+    with (published / "packet" / path).open(encoding="utf-8", newline="") as file:
         return list(csv.DictReader(file))
 
 
@@ -179,8 +180,8 @@ def comparable_text_of(done: Ran) -> str:
     text = ESTIMATE_SENTENCE.sub("<estimate>", text)
     text = SEARCH_ALLOWANCE.sub("<allowance>", text)
     text = ESTIMATE_TABLE.sub("<estimate table>", text)
-    return re.sub(r'<section id="run-times-and-versions">.*?</section>', "", text,
-                  flags=re.DOTALL)
+    summary = r'<section id="(?:run-times-and-versions|run-summary)">.*?</section>'
+    return re.sub(summary, "", text, flags=re.DOTALL)
 
 
 # --- Every Report: the tests each file imports, run on its RUNS -------------------------------
@@ -205,13 +206,15 @@ def test_each_report_passes_every_report_check(named_run: Ran) -> None:
 def test_every_citation_and_packet_link_opens_its_file(named_run: Ran) -> None:
     links = re.findall(r'href="(packet/[^"]+)"', named_run.text)
     assert links
-    assert report_checks.unresolved_citations_in(named_run.text, named_run.folder) == []
-    assert all((named_run.folder / link).is_file() for link in links)
+    published = report_checks.publication_folder(named_run.folder)
+    assert report_checks.unresolved_citations_in(named_run.text, published) == []
+    assert all((published / link).is_file() for link in links)
 
 
 def test_each_report_lists_every_step_s_run_time_and_memory_peak(named_run: Ran) -> None:
     steps = [step.function.__name__ for step in workflows.WORKFLOWS[named_run.workflow].steps]
-    with (named_run.folder / STEP_TIMES_FILE).open(encoding="utf-8", newline="") as file:
+    published = report_checks.publication_folder(named_run.folder)
+    with (published / STEP_TIMES_FILE).open(encoding="utf-8", newline="") as file:
         listed = list(csv.DictReader(file))
     assert {row["step"] for row in listed} == set(steps)
     assert all(float(row["seconds"]) >= 0 and float(row["memory_peak_mib"]) >= 0
