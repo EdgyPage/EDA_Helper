@@ -39,7 +39,7 @@ def _roots(entries: list[Evidence], folder: Path, pages: dict[str, list[TopicPag
         for saved in group:
             html = (folder / saved.filename).read_text(encoding="utf-8")
             roots.extend(CITED.findall(html))
-            for href in report_publish._links(html, saved.filename):
+            for href in report_publish.links_in(html, saved.filename):
                 if href.startswith("#"):
                     continue
                 keys = destinations.get(href, [])
@@ -156,7 +156,7 @@ def _write_overview(folder: Path, overview: dict[str, object],
     opening += "".join(f"<p>{page.escaped_text(text)}</p>"
                        for text in overview["qualifications"])
     html = render_overview(plans, pages=pages, index=index, findings=findings,
-                           excluded=set(overview["excluded"]), failed=overview["failed"],
+                           excluded=set(overview["excluded"]),
                            withheld=set(overview["withheld"]),
                            inapplicable=overview["inapplicable"], exposures=exposures,
                            opening=opening, assets=PageAssets(names=names))
@@ -173,7 +173,7 @@ def _copy_topics(source: Path, folder: Path, topics: dict[str, dict[str, object]
     names = f'<script type="application/json" id="{report.NAMES_ID}">{payload}</script>'
     pages = {}
     for key, data in topics.items():
-        if not report_publish._check_pages(source, key, data):
+        if not report_publish.check_pages(source, key, data):
             raise ValueError(f"Incomplete or changed pages for {key}")
         pages[key] = [TopicPage(**item) for item in data["pages"]]
         for position, saved in enumerate(pages[key]):
@@ -263,7 +263,7 @@ def _export(source: Path, candidate: Path, selected: list[str] | None) -> None:
     (folder / run_summary.PUBLICATION).write_text(json.dumps(output), encoding="utf-8")
     EvidenceIndex(list(required.values())).verify(folder, list(required))
     all_pages = list(chain.from_iterable(pages.values()))
-    report_publish._verify(folder, all_pages + library, html)
+    report_publish.verify_pages(folder, all_pages + library, html)
     (folder / OVERVIEW).rename(candidate / OVERVIEW)
 
 

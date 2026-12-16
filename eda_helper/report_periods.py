@@ -21,7 +21,7 @@ from .charts_findings import (
     period_timeline_chart,
     segment_gaps_chart,
 )
-from .lineage import read_lineage, run_lineage_of, stands
+from .lineage import stands
 from .paths import LINEAGE_FILE
 from .period_search import SHORTEST_WEEKS, PeriodSearch, TimelinePeriods, TimeTable
 from .period_search import id_name_of_parts, percentile_column_of, searches_of
@@ -98,7 +98,6 @@ def periods_report(inputs: StepInputs) -> report.ReportPlan:
              "It checks model errors on Validation rows. For a later-year check, "
              "the search fixes the boundaries before checking whether they recur "
              "in the year set aside. A periods run never opens Confirmation.")
-    context = f"<p>{scope}</p>"
     datasets: dict[str, list[str | None]] = {}
     for search in searches:
         if search.segment is None:
@@ -107,12 +106,10 @@ def periods_report(inputs: StepInputs) -> report.ReportPlan:
         topic="change_detection", evidence=PERIOD_COLUMNS_ID,
         text=f"{_where_long(search)}. {_summary_sentence(links, search)}")
         for search in searches if search.segment is None)
-    return report.ReportPlan(
-        graph_seconds=seconds, qualifications=(scope,),
-        context=context, links=links, findings=findings, graphs=graphs,
-        opening=f"{context}{report.topic_notices(inputs, links)}{notices}",
-        previews=report.exposure_scopes(inputs, datasets),
-        lineage=_run_lineage_of(inputs), method_entries=METHOD_ENTRIES,
+    return report.plan_of(
+        inputs, links, scope, notices, graph_seconds=seconds, findings=findings,
+        graphs=graphs, previews=report.exposure_scopes(inputs, datasets),
+        lineage=_read_and_decided_lineage(inputs), method_entries=METHOD_ENTRIES,
         rows_dropped=_rows_dropped(links), data_names=_data_names(inputs, links, searches),
         css=list(CHART_CSS))
 
@@ -216,22 +213,17 @@ def _predictors_of(inputs: StepInputs) -> list[str]:
     return list(dict.fromkeys(predictors))
 
 
-def _run_lineage_of(inputs: StepInputs) -> list[LineageEntry]:
+def _read_and_decided_lineage(inputs: StepInputs) -> list[LineageEntry]:
     """The Lineage the page shows: each Clean dataset's and Derived set's the run read, as
-    its folder holds it, then the run's own, as the runner builds it
-    (`lineage.run_lineage_of`): an entry for each Period column accepted, and a "left as it
-    was" entry for each column a rejected Proposal (but the Run plan's) would have changed."""
-    lineage: list[LineageEntry] = []
+    its folder holds it, then the run's own (`report.decided_lineage`): an entry for each
+    Period column accepted, and a "left as it was" entry for each column a rejected Proposal
+    (but the Run plan's) would have changed."""
     named = inputs.run_file["inputs"]
-    for folder_name in [*named["clean_datasets"], *named["derived_sets"]]:
-        folder = inputs.study_folder / folder_name
-        if (folder / LINEAGE_FILE).is_file():
-            lineage += read_lineage(folder)[0]
-    results = {step: result for step, result in inputs.earlier.items()
-               if step != report.RUN_RECORD}
-    run_lineage, _ = run_lineage_of(results, inputs.run_file.get("decisions", {}),
-                                    changing_no_column=(RUN_PLAN_ID,))
-    return lineage + run_lineage
+    folders = [inputs.study_folder / name for name in [*named["clean_datasets"],
+                                                       *named["derived_sets"]]]
+    read = report.folder_lineage(folder for folder in folders
+                                 if (folder / LINEAGE_FILE).is_file())
+    return read + report.decided_lineage(inputs, changing_no_column=(RUN_PLAN_ID,))
 
 
 def _artifact(links: report.ReportLinks, artifact_id: str) -> ArtifactData | None:
@@ -827,6 +819,5 @@ def _data_names(inputs: StepInputs, links: report.ReportLinks, searches: list[Pe
         for column in GROUP_COLUMNS:
             if column in artifact.data.columns:
                 names += artifact.data[column].dropna().astype(str).tolist()
-    for decision in inputs.run_file["decisions"].values():
-        names.append(str(decision["reason"]))
+    names += report.reasons_of(inputs)
     return [name for name in dict.fromkeys(names) if name]

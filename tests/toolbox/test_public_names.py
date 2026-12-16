@@ -9,7 +9,8 @@ Report 28 added export_topics.
 A new public name needs a ticket ("No new public name without a ticket"), so
 a name added, dropped or reshaped fails here until this table is changed with that ticket.
 
-It also holds that every Python file the registry lists imports and says its one job.
+It also holds that every Python file the registry lists imports and says its one job, and
+that the Report modules keep their private names to themselves and write each shared job once.
 """
 
 from __future__ import annotations
@@ -163,3 +164,67 @@ def test_every_python_file_of_the_toolbox_is_imported_above() -> None:
 def test_each_python_file_of_the_toolbox_says_its_one_job(file_name: str) -> None:
     path = ROOT / toolbox_registry.FOLDER / file_name
     assert ast.get_docstring(ast.parse(path.read_text(encoding="utf-8")))
+
+
+# The Report modules whose private names no other module may reach: report.py, the Evidence
+# library, the publisher and its sharing and build modules, the Explore cards, and the seven
+# Workflows' Report modules (report-consolidation 02).
+REPORT_MODULES = ("report", "report_library", "report_publish", "report_share", "report_build",
+                  "report_explore_cards", "report_describe", "report_effects",
+                  "report_experiment", "report_explore", "report_forecast", "report_periods",
+                  "report_prepare")
+
+
+def _report_trees() -> dict[str, ast.Module]:
+    folder = ROOT / toolbox_registry.FOLDER
+    return {path.stem: ast.parse(path.read_text(encoding="utf-8"))
+            for path in sorted(folder.glob("report*.py"))}
+
+
+def _private_reaches(name: str, tree: ast.Module, modules: set[str]) -> list[str]:
+    """Each `_`-name the module `name` takes from another of `modules`, as `module._name`,
+    whether imported by name or read off the imported module."""
+    bound: dict[str, str] = {}
+    reaches = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom) or node.level != 1:
+            continue
+        if node.module is None:
+            bound |= {alias.asname or alias.name: alias.name for alias in node.names
+                      if alias.name in modules}
+        elif node.module in modules and node.module != name:
+            reaches += [f"{node.module}.{alias.name}" for alias in node.names
+                        if alias.name.startswith("_")]
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                and node.value.id in bound and node.attr.startswith("_")
+                and bound[node.value.id] != name):
+            reaches.append(f"{bound[node.value.id]}.{node.attr}")
+    return sorted(set(reaches))
+
+
+def test_no_report_module_reaches_into_another_s_private_names() -> None:
+    trees = _report_trees()
+    reaches = {name: _private_reaches(name, tree, set(REPORT_MODULES))
+               for name, tree in trees.items()}
+    assert {name: found for name, found in reaches.items() if found} == {}
+
+
+def _body_of(function: ast.FunctionDef) -> str:
+    """A function's arguments and code without its name or docstring, to compare with
+    another's."""
+    body = [statement for statement in function.body
+            if not (isinstance(statement, ast.Expr)
+                    and isinstance(statement.value, ast.Constant))]
+    return ast.dump(function.args) + ast.dump(ast.Module(body=body, type_ignores=[]))
+
+
+def test_no_two_report_modules_write_the_same_function() -> None:
+    written: dict[str, list[str]] = {}
+    for name, tree in _report_trees().items():
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef):
+                written.setdefault(_body_of(node), []).append(f"{name}.{node.name}")
+    copies = [places for places in written.values()
+              if len({place.split(".")[0] for place in places}) > 1]
+    assert copies == []

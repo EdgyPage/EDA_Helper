@@ -8,8 +8,7 @@ import pandas as pd
 
 from . import page, report, report_shared_topics
 from .artifacts import artifact_id_of
-from .lineage import read_lineage
-from .records import ArtifactData, LineageEntry, StepInputs
+from .records import ArtifactData, StepInputs
 from .report_explore_shared import _available_guide_links, _evidence, _table_html
 from .report_pages import Section
 from .report_shared_topics import Part
@@ -48,7 +47,6 @@ def forecast_report(inputs: StepInputs) -> report.ReportPlan:
              "It compared methods on Validation weeks and checked the selected method on "
              "later Confirmation weeks. Future values are estimates that assume the weekly "
              "pattern continues.")
-    context = f"<p>{scope}</p>"
     findings = []
     for score in scores:
         series = str(score["series"])
@@ -58,13 +56,12 @@ def forecast_report(inputs: StepInputs) -> report.ReportPlan:
             text=f"{_series_label(score)} — {score['ahead_line']}",
             warnings=tuple(score["warnings"]),
             evidence=f"forecast_results#{_series_key(score)}"))
-    return report.ReportPlan(
-        graph_seconds=seconds, qualifications=(scope,),
-        context=context, opening=f"{context}{report.topic_notices(inputs, links)}{notices}",
-        links=links, graphs=graphs, findings=tuple(findings),
+    return report.plan_of(
+        inputs, links, scope, notices, graph_seconds=seconds, graphs=graphs,
+        findings=tuple(findings),
         previews=report.exposure_scopes(inputs, {dataset: list(read["measure"])}),
-        lineage=_lineage_of(inputs), rows_dropped=_rows_dropped(links),
-        data_names=_data_names(links, scores))
+        lineage=report.folder_lineage([clean_folder_of(inputs)]),
+        rows_dropped=_rows_dropped(links), data_names=_data_names(links, scores))
 
 
 # --- What the results hold --------------------------------------------------------------------
@@ -73,12 +70,6 @@ def forecast_report(inputs: StepInputs) -> report.ReportPlan:
 def _read_table(links: report.ReportLinks) -> pd.DataFrame:
     """The table of what the first step read, a row per measure."""
     return links.artifacts[READ_ID].data
-
-
-def _lineage_of(inputs: StepInputs) -> list[LineageEntry]:
-    """The Lineage of the Clean dataset forecast read, as its folder holds it: a forecast run
-    changes no column, so it adds none."""
-    return read_lineage(clean_folder_of(inputs))[0]
 
 
 def _rows_dropped(links: report.ReportLinks) -> list[tuple[str, int, int, str]]:

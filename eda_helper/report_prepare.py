@@ -47,9 +47,9 @@ from .charts_distributions import CSS as CHART_CSS
 from .charts_distributions import MOST_LEVELS, histogram_chart_of, level_counts_chart_of_counts
 from .clean_dataset import PART_COLUMN, read_preparation_evidence
 from .column_types import sample_sentence, sampled_columns_sentence
-from .lineage import GOING_AHEAD, run_lineage_of, stands
+from .lineage import GOING_AHEAD, stands
 from .paths import RAW_FOLDER, RUN_FILE
-from .records import ArtifactData, LineageEntry, Proposal, StepInputs, StepResult
+from .records import ArtifactData, Proposal, StepInputs, StepResult
 from .report_pages import Section
 from .report_shared_topics import Part
 from .run_file import read_run_file
@@ -122,7 +122,8 @@ def prepare_report(inputs: StepInputs) -> report.ReportPlan:
         graphs=graphs,
         extra_topics={request.artifact_id: ("data_preparation",) for request, _ in graphs},
         context=PREPARE_CONTEXT, qualifications=(PREPARE_SCOPE,),
-        links=links, lineage=_run_lineage_of(inputs), rows_dropped=_rows_dropped(inputs, links),
+        links=links, lineage=report.decided_lineage(inputs),
+        rows_dropped=_rows_dropped(inputs, links),
         data_names=_data_names(inputs, links), css=[*CHART_CSS, PREPARE_CSS],
         opening=f"{opening}{report.topic_notices(inputs, links)}{notices}")
 
@@ -356,15 +357,6 @@ def _clean_dataset_columns(inputs: StepInputs) -> list[str]:
             if not _is_dropped(entry["column"], inputs)]
     made = [record.column for record in _result(inputs, "clean_dataset_export").change_records]
     return [*kept, *made, PART_COLUMN]
-
-
-def _run_lineage_of(inputs: StepInputs) -> list[LineageEntry]:
-    """The run's Lineage, as the runner writes it into the Clean dataset and the run's
-    `lineage.json`, from the steps' results and the Run file's Decisions."""
-    results = {step: result for step, result in inputs.earlier.items()
-               if step != report.RUN_RECORD}
-    lineage, _ = run_lineage_of(results, inputs.run_file.get("decisions", {}))
-    return lineage
 
 
 def _clean_dataset_name(inputs: StepInputs) -> str | None:
@@ -1006,6 +998,5 @@ def _data_names(inputs: StepInputs, links: report.ReportLinks) -> list[str]:
     clean_name = _clean_dataset_name(inputs)
     if clean_name is not None:
         names.append(clean_name)
-    for decision in inputs.run_file["decisions"].values():
-        names.append(str(decision["reason"]))
+    names += report.reasons_of(inputs)
     return [name for name in dict.fromkeys(names) if name]

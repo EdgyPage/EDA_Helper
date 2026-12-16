@@ -9,15 +9,15 @@ import numpy as np
 import pandas as pd
 
 from . import page, report, report_shared_topics
-from .artifacts import artifact_id_of, artifact_of
+from .artifacts import artifact_id_of, artifact_of, packet_path_of
 from .charts_distributions import CSS as DISTRIBUTION_CSS
+from .charts_distributions import Chart
 from .charts_findings import BEYOND_THE_LIMITS, control_chart, undirected_graph_chart
 from .charts_findings import CSS as FINDINGS_CSS
 from .charts_quality import capability_chart, pareto_chart
 from .graphical_models import VISIBLE_PARTIAL_CORRELATION
 from .intervals import level_text
-from .lineage import read_lineage
-from .records import ArtifactData, LineageEntry, StepInputs, UndirectedEdge
+from .records import ArtifactData, StepInputs, UndirectedEdge
 from .report_explore_control_charts import (
     CONTROL_CHART_ENTRIES, _control_chart_of, _unusual_weeks_html,
 )
@@ -25,6 +25,7 @@ from .report_explore_drift import drift_html, unusual_rows_html
 from .report_explore_shared import (
     _available_guide_links, _evidence, _figure_drawn_from, _guide_links, _table_html,
 )
+from .paths import PACKET_FOLDER
 from .report_pages import Section
 from .report_shared_topics import Part
 from .report_prepare import impact_html, preparation_id, register_preparation
@@ -124,7 +125,8 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
         findings=tuple(findings), qualifications=qualifications,
         opening=(f"{context}{report.topic_notices(inputs, links)}"
                  f"{_drift_read_html(links)}{notices}"),
-        inapplicable=unavailable, lineage=_lineage_of(inputs, links),
+        inapplicable=unavailable,
+        lineage=report.folder_lineage([inputs.study_folder / _clean_dataset_of(links)]),
         rows_dropped=_rows_dropped(links), data_names=_data_names(links),
         css=[*DISTRIBUTION_CSS, *FINDINGS_CSS])
 
@@ -132,10 +134,6 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
 def _part(section: tuple[str, str], body: str) -> Part:
     key, heading = section
     return Part(key=key, heading=heading, body=body)
-
-
-def _section(section: tuple[str, str], body: str) -> Section:
-    return _part(section, body).section()
 
 
 def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -170,12 +168,12 @@ def process_performance(inputs: StepInputs, links: report.ReportLinks) -> list[S
 
 
 def population_structure(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    return [_section(ROW_GROUPS, _row_groups_html(inputs, links)),
-            _section(UNUSUAL_ROWS, unusual_rows_html(links))]
+    return [report.section(*ROW_GROUPS, _row_groups_html(inputs, links)),
+            report.section(*UNUSUAL_ROWS, unusual_rows_html(links))]
 
 
 def research_opportunities(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    return [_section(QUESTIONS, _questions_html(links))]
+    return [report.section(*QUESTIONS, _questions_html(links))]
 
 
 # --- What the results hold --------------------------------------------------------------------
@@ -193,10 +191,15 @@ def _clean_dataset_of(links: report.ReportLinks) -> str:
     return str(links.artifacts[PROFILE].data["clean_dataset"])
 
 
-def _lineage_of(inputs: StepInputs, links: report.ReportLinks) -> list[LineageEntry]:
-    """The Lineage of the Clean dataset describe read, as its folder holds it: a describe run
-    changes no column, so it adds none."""
-    return read_lineage(inputs.study_folder / _clean_dataset_of(links))[0]
+def _graph_link_html(chart: Chart) -> str:
+    """A requested graph as it shows past the size limit: its id, title and Source line, and a
+    link to its SVG in the Data packet."""
+    svg_file = packet_path_of(chart.artifact, PACKET_FOLDER)[0]
+    return (f'<p class="graph-link"><b>{page.escaped_text(chart.artifact.id)}</b> '
+            f"{page.escaped_text(chart.artifact.title)}. Open the graph: "
+            f'<a href="{page.packet_link(svg_file)}">'
+            f"{page.escaped_text(svg_file.rsplit('/', 1)[-1])}</a>"
+            f'<span class="figure-source">{page.escaped_text(chart.source_line)}</span></p>')
 
 
 def _artifacts_from(inputs: StepInputs, step: str, prefix: str) -> list[ArtifactData]:
@@ -457,7 +460,7 @@ def _adjusted_graph_html(links: report.ReportLinks) -> str:
             chart.artifact, caption=caption))
         report.add_packet_figure(chart, links)
         return (f"{intro}<p>{page.escaped_text(caption)} The full graph is in the "
-                f"Data packet.</p>{report._graph_link_html(chart)}{evidence}")
+                f"Data packet.</p>{_graph_link_html(chart)}{evidence}")
     return f"{intro}{report.add_figure(chart, links, caption=caption)}{evidence}"
 
 

@@ -185,6 +185,12 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A graph's legend, one mark and its words a line | `charts_distributions.legend_marks` (10) |
 | What a graph drawn from a step's Artifact is drawn for | `report.drawn_from` (10) |
 | The run's name a Source line gives | `report.run_name_of` (10) |
+| A Workflow's ReportPlan opened by one paragraph of scope, which is also its one qualification | `report.plan_of` (report-consolidation 02) |
+| A section of a Workflow's Topic, or of one Target or dataset, keyed by its anchor | `report.section` (report-consolidation 02) |
+| An index of the Targets, then each Target's section | `report.target_sections` (report-consolidation 02) |
+| The steps' results without the runner's record | `report.results_of` (report-consolidation 02) |
+| The Lineage a Report shows: its folders', its steps', or the run's as the runner writes it | `report.folder_lineage`, `report.steps_lineage`, `report.decided_lineage` (report-consolidation 02) |
+| Each Decision's reason, among the names a page shows | `report.reasons_of` (report-consolidation 02) |
 | A table cell given as HTML, with its class | `page.HtmlCell` (07, 10) |
 | The run's confidence level, from its Run file | `intervals.confidence_of` (13) |
 | An interval's two end shares at a level | `intervals.interval_ends_of` (13) |

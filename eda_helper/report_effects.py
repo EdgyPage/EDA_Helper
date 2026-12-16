@@ -111,7 +111,7 @@ GRAPH_PROPOSAL_NOTE = ("No step of this run waits on this Proposal: to take it, 
 
 def effects_report(inputs: StepInputs) -> ReportPlan:
     """Plan the Effects Topics and record the held-out evidence made available."""
-    lineage = _lineage_of(inputs)
+    lineage = report.steps_lineage(inputs)
     links = links_of(inputs, _predictors_of(inputs, lineage))
     read = _read_of(inputs, links)
     graphs, notices, seconds = report.requested_graphs(inputs, links)
@@ -119,61 +119,46 @@ def effects_report(inputs: StepInputs) -> ReportPlan:
         inputs, dict.fromkeys(read.record["clean_datasets"], read.targets))
     scope = ("Effects compares estimates under the drawn graphs. Passing the checks "
              "leaves open whether the graph is right and complete.")
-    context = f"<p>{scope}</p>"
     reasons = {}
     if not inputs.run_file["effects"]["what_if"]:
         reasons["what_if_analysis"] = "No what-if scenarios were requested."
-    return ReportPlan(
-        graph_seconds=seconds, qualifications=(scope,),
-        context=context, opening=f"{context}{report.topic_notices(inputs, links)}{notices}",
-        links=links, graphs=graphs, previews=previews, inapplicable=reasons, lineage=lineage,
-        method_entries=_method_entries_of(inputs), rows_dropped=_rows_dropped_of(read, links),
-        data_names=_data_names_of(read), css=list(CHART_CSS))
-
-
-def _part(section: tuple[str, str], body: str) -> Part:
-    key, heading = section
-    return Part(key=key, heading=heading, body=body)
-
-
-def _section(section: tuple[str, str], body: str) -> Section:
-    return _part(section, body).section()
+    return report.plan_of(
+        inputs, links, scope, notices, graph_seconds=seconds, graphs=graphs, previews=previews,
+        inapplicable=reasons, lineage=lineage, method_entries=_method_entries_of(inputs),
+        rows_dropped=_rows_dropped_of(read, links), data_names=_data_names_of(read),
+        css=list(CHART_CSS))
 
 
 def _target_parts(bodies: list[tuple[str, str]]) -> list[Part]:
-    return [Part(key=key, heading=heading, body=body)
-            for key, heading, body in target_sections(bodies)]
-
-
-def _target_sections(bodies: list[tuple[str, str]]) -> list[Section]:
-    return [part.section() for part in _target_parts(bodies)]
+    return [Part(key=section.key, heading=section.heading, body=section.body)
+            for section in target_sections(bodies)]
 
 
 def causal_structure(inputs: StepInputs, links: ReportLinks) -> list[Section]:
     read = _read_of(inputs, links)
-    return [_section(("drawn-graphs", "The drawn graphs"), _opening_html(read, links)),
-            _section(RUN_PLAN, _run_plan_html(inputs, links)),
-            _section(UNITS, _units_html(read, links)),
-            _section(SEARCH, _search_html(read, inputs, links))]
+    return [report.section("drawn-graphs", "The drawn graphs", _opening_html(read, links)),
+            report.section(*RUN_PLAN, _run_plan_html(inputs, links)),
+            report.section(*UNITS, _units_html(read, links)),
+            report.section(*SEARCH, _search_html(read, inputs, links))]
 
 
 def graph_evaluation(inputs: StepInputs, links: ReportLinks) -> list[Section]:
     read = _read_of(inputs, links)
-    return [_section(CHECKS, _checks_html(read, inputs, links)),
-            *_target_sections([(target, _evaluation_html(read, target, links))
+    return [report.section(*CHECKS, _checks_html(read, inputs, links)),
+            *target_sections([(target, _evaluation_html(read, target, links))
                                for target in read.targets])]
 
 
 def effect_estimation(inputs: StepInputs, links: ReportLinks) -> list[Section]:
     read = _read_of(inputs, links)
     return report_shared_topics.effect_estimation([
-        _part(ESTIMATES, _estimates_html(read, links)),
+        Part(key=ESTIMATES[0], heading=ESTIMATES[1], body=_estimates_html(read, links)),
         *_target_parts([(target, _target_html(read, target, links))
                         for target in read.targets])])
 
 
 def robustness_and_sensitivity(inputs: StepInputs, links: ReportLinks) -> list[Section]:
-    return [_section(ROBUSTNESS, _robustness_html(links))]
+    return [report.section(*ROBUSTNESS, _robustness_html(links))]
 
 
 def what_if_analysis(inputs: StepInputs, links: ReportLinks) -> list[Section]:
@@ -195,7 +180,7 @@ def what_if_analysis(inputs: StepInputs, links: ReportLinks) -> list[Section]:
                     "and call run.go() again. Any previous Report remains available.")
             shown += _what_if_html(questions, target, links)
         bodies.append((target, "".join(shown)))
-    return _target_sections(bodies)
+    return target_sections(bodies)
 
 
 def confirmation(inputs: StepInputs, links: ReportLinks) -> list[Section]:
@@ -259,14 +244,6 @@ def _tables_of(artifacts: dict[str, ArtifactData], prefix: str) -> pd.DataFrame:
     if not tables:
         return effects_table_of([]).assign(artifact_id="", claim="", sentences="")
     return pd.concat(tables, ignore_index=True)
-
-
-def _lineage_of(inputs: StepInputs) -> list[LineageEntry]:
-    """Every Lineage entry the steps returned, in step order."""
-    entries = []
-    for result in inputs.earlier.values():
-        entries += result.lineage_entries
-    return entries
 
 
 def _predictors_of(inputs: StepInputs, lineage: list[LineageEntry]) -> list[str]:
