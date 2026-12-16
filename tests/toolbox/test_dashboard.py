@@ -301,14 +301,17 @@ def test_the_page_s_words_pass_the_banned_wording_check() -> None:
         assert found == [], text
 
 
-def test_each_workflow_shows_the_sections_its_steps_and_report_read() -> None:
+def test_each_workflow_shows_report_controls_and_the_sections_it_reads() -> None:
     shown = page_data()["sections_of_workflows"]
     for workflow in workflows.WORKFLOWS.values():
         reads = {read.partition(".")[0] for read in workflow.report_reads}
+        panels = shown[workflow.name]
+        assert "report" in panels
         for step in workflow.steps:
             reads |= {read.partition(".")[0] for read in step.reads}
-        assert shown[workflow.name] == [section for section in run_file.SECTIONS
-                                        if section in reads and section not in NOT_EDITED]
+        assert [panel for panel in panels if panel != "report"] == [
+            section for section in run_file.SECTIONS
+            if section in reads and section not in (*NOT_EDITED, "report")]
     assert list(shown) == list(run_file.WORKFLOWS)
 
 
@@ -359,6 +362,37 @@ def test_the_page_hashes_a_run_file_as_the_toolbox_does() -> None:
 
 def test_the_page_saves_the_same_run_file_text_the_toolbox_writes() -> None:
     assert run_file.hash_of(edited_run_file()) == NODE_PROPOSED_HASH
+
+
+def test_describe_explains_exposure_before_the_researcher_chooses_more_rows() -> None:
+    describe = fields_by_key(panels_by_section()["analysis"])["describe"]
+    help_text = describe["help"].lower()
+    assert "training" in help_text
+    assert "whole_population" in help_text and "held-out" in help_text
+    assert "independent" in help_text
+    assert "warn" in help_text and "later" in help_text
+
+
+def test_describe_reopens_the_dashboard_edit_even_with_no_topics(tmp_path: Path) -> None:
+    # Node 22 saved a new Describe Run file, then a whole-population edit.
+    base_hash = "fae4e9f40995215b4754555ae7e0f4b749595f11f8b770d8abab7cfd3e1b8153"
+    run_path = tmp_path / "run.json"
+    run_file.write_run_file(run_file.starting_run_file("describe"), run_path)
+    chosen = run_file.read_run_file(run_path)
+    assert run_file.hash_of(chosen) == base_hash
+    chosen["analysis"].update(describe="whole_population", compare_preparation=True)
+    inputs = run_file.analytical_inputs(chosen)
+    chosen["report"] = {"topics": [], "export_topics": ["eda"], "preferred_page_mib": 2,
+                        "warning_page_mib": 7, "memory_share": 0.5}
+    edit_path = tmp_path / "run.edit.json"
+    edit_path.write_text(json.dumps({"base_hash": base_hash, "run_file": chosen}),
+                         encoding="utf-8")
+    run_file.write_run_file(run_file.read_edit(edit_path, run_path), run_path)
+    reopened = run_file.read_run_file(run_path)
+    assert reopened == chosen
+    assert run_file.analytical_inputs(reopened) == inputs
+    assert run_file.hash_of(reopened) == (
+        "1f2da9ab7af02231bec9404e4be06d11daa32ac5501f6aa59df5cb3472a16c20")
 
 
 def test_the_page_hashes_explicit_analysis_and_report_choices_as_the_toolbox_does() -> None:
@@ -1879,4 +1913,4 @@ def test_the_forecast_panel_says_what_a_grouping_column_makes() -> None:
 @pytest.mark.parametrize("workflow", ["experiment", "forecast"])
 def test_each_new_workflow_s_run_shows_the_panels_its_steps_read(workflow: str) -> None:
     shown = page_data()["sections_of_workflows"][workflow]
-    assert shown == ["objective", "inputs", workflow, "compare_with", "decisions"]
+    assert shown == ["objective", "inputs", workflow, "compare_with", "report", "decisions"]

@@ -577,24 +577,31 @@ ANALYSIS_FIELD = field("analysis", "Analysis", "object", fields=[
     field("explore", "Explore scope", "one_of",
           "EDA uses only Training rows in both modes. Choose eda to stop before "
           "feature engineering and predictive modeling.",
-          allowed="explore"),
+          allowed="explore", workflows=run_file.READ_IN["analysis.explore"]),
     field("describe", "Rows to describe", "one_of",
-          "Choosing whole_population includes held-out rows.", allowed="describe"),
+          "Keep training to describe only Training rows. Choosing whole_population includes "
+          "held-out rows. If those findings guide your choices, a later check on the same "
+          "rows may no longer be independent. Later runs warn about possible exposure even "
+          "if you never opened the Report.", allowed="describe",
+          workflows=run_file.READ_IN["analysis.describe"]),
     field("compare_preparation", "Compare Raw and Clean data", "flag",
           "Check whether Preparation saved Raw and Clean summaries for this dataset. "
           "Detailed comparisons need comparable Training rows in both summaries."),
 ])
 
 REPORT_FIELD = field("report", "Report", "object", fields=[
-    *[field(key, label, "names_or_null", "An empty list selects no Topics.",
+    *[field(key, label, "names_or_null",
+            "Untick to enter Topic keys. Leave the list empty to select no Topics.",
             toggle_label="Select all applicable Topics", names_label="Topic keys",
             names_help=f"Enter one key per line. Choose from {', '.join(run_file.TOPICS)}.")
       for key, label in (("topics", "Topics to generate"),
                          ("export_topics", "Topics to export"))],
     field("preferred_page_mib", "Preferred page size in MiB", "whole",
-          f"At least {run_file.REPORT_BOUNDS['least_page_mib']} MiB."),
+          f"At least {run_file.REPORT_BOUNDS['least_page_mib']} MiB. The Report starts "
+          "a new page between sections to stay within this size. A single larger "
+          "section stays together."),
     field("warning_page_mib", "Page size warning in MiB", "whole",
-          "At least the preferred page size."),
+          "At least the preferred page size. The Report warns when a page exceeds this size."),
     field("memory_share", "Share of available working memory", "number",
           f"Enter a fraction above {run_file.REPORT_BOUNDS['memory_share_above']} and up to "
           f"{run_file.REPORT_BOUNDS['most_memory_share']}. Use 0.25 for a quarter."),
@@ -658,7 +665,8 @@ PANELS: list[dict[str, object]] = [
      "intro": "Choose the scope of the analysis and whether to compare Raw and Clean data.",
      "field": ANALYSIS_FIELD},
     {"section": "report", "title": "Report",
-     "intro": "Choose Topics and size limits without changing the analysis.",
+     "intro": "Choose Topics and size limits without changing the analysis. You can share "
+              "only Topics you generate. Selecting a Topic for export does not generate it.",
      "field": REPORT_FIELD},
     {"section": "decisions", "title": "Proposals and Decisions",
      "intro": "Each change the Toolbox proposes, with its evidence. Nothing changes until a "
@@ -6576,12 +6584,12 @@ if (document.getElementById('run-file-picker') !== null) {
 
 
 def sections_of_workflows() -> dict[str, list[str]]:
-    """The Run file sections each Workflow's steps and Report read, whole or by one of their
-    keys, by Workflow, in the Run file's order, less those the Dashboard never edits: the
-    panels a run of it shows."""
+    """Panels in Run file order for each Workflow, including the Report settings
+    shared by all Workflows and the editable sections its steps and Report read."""
     shown = {}
     for workflow in workflows.WORKFLOWS.values():
         reads = {read.partition(".")[0] for read in workflow.report_reads}
+        reads.add("report")
         for step in workflow.steps:
             reads |= {read.partition(".")[0] for read in step.reads}
         shown[workflow.name] = [section for section in run_file.SECTIONS

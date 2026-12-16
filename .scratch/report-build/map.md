@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [26 Expose research and reporting choices in the Dashboard](issues/26-controls.md)
+  makes Report settings editable and explains scope choices in the offline Dashboard.
+
 - [21 Publish Experiment and declared tests](issues/21-experiment.md)
   shares one design read across Experiment Topics and carries alias warnings beside estimates.
 
