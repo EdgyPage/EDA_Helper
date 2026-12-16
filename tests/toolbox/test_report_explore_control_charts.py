@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from eda_helper import report, report_explore, report_explore_distributions
+from eda_helper import report, report_explore
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import StepInputs, StepResult
 
@@ -31,19 +31,19 @@ def shown(text: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", "", text))
 
 
-def distributions_part(folder: Path, content: dict[str, object],
+def performance_part(folder: Path, content: dict[str, object],
                        results: dict[str, StepResult]) -> str:
-    """The Target's distributions part of explore's Report, as the Report draws it from
+    """The Target's process performance section of explore's Report, as the Report draws it from
     `results`."""
     inputs = StepInputs(run_file=content, earlier=results, study_folder=folder)
     links = report.links_of(inputs, [])
-    (profile,) = report_explore._profiles_of(inputs)
-    return report_explore_distributions._distributions_html(inputs, links, profile)
+    section, = report_explore.process_performance(inputs, links)
+    return section.body
 
 
 @pytest.fixture(scope="module")
 def part(explored: Explored) -> str:
-    return distributions_part(*explored)
+    return performance_part(*explored)
 
 
 def capability_title(column: str) -> str:
@@ -82,7 +82,7 @@ def test_with_no_date_the_section_shows_pp_and_ppk_and_says_why(
     folder = tmp_path / "study"
     write_fills(folder, dated=False)
     content = fills_run_file([TARGET_CAPABILITY])
-    text = shown(distributions_part(folder, content, explore_steps_of(folder, content)))
+    text = shown(performance_part(folder, content, explore_steps_of(folder, content)))
     assert "Ppk" in text
     assert "these values have no date, so Cp and Cpk don't show" in text
     assert SHIFT_WARNING not in text

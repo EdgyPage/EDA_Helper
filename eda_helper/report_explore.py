@@ -1,68 +1,4 @@
-"""explore's Report, built in the Report's shell (`report.py`) from the results of explore's
-steps and their Artifacts.
-
-Its own sections, between the shell's Summary and its Lineage:
-
-- **The Run plan**: its Proposals, its own and each leave-out citing the leakage audit's
-  findings (`table:run-plan-leakage`), with any warning and the reason its Decision gave,
-  and its tables (`table:run-plan`, `table:run-plan-groups`).
-- **One section per Target**, after an index of them, each in this order:
-  - *What explore read*: the Clean dataset, the Target's type, its Predictors (each linking
-    its Lineage), the Unit key, the date and its years of history, the transforms prepare
-    made, and the Target in the eligible Training parts (`profile:explore-<t>`,
-    `table:target-by-part-<t>`).
-  - *Distributions*, shown whole rather than as one average: each measure's
-    quantiles, each category's rows at each level (drawn), each measure's distribution fits
-    as read and after its transform, the box plots' five numbers per level, and the weekly
-    control charts (drawn), with a sentence for each week outside its limits, and each
-    `capability:` measure's capability beside its chart (`table:capability-...`).
-  - *Predictors ranked by effect size*: the effect sizes (drawn), the ranking tables, and each
-    Predictor opening to its claim: its tests, the assumptions checked and its interval; then
-    the tests the Run file names.
-  - *Associations*: the association matrix, the Target's Validation measurements for its
-    Training blanket, and the shared number graph once per Clean dataset.
-  - *Collinearity and pruning*, with each pruning Proposal.
-  - *Models*: the Predictors each list reads, each model's misses on the Validation part
-    against the baseline, full and pruned, drawn as dots by their spread (never one mean
-    score), the scores, each model's confusion matrix (a Target of classes) or its error
-    distribution (a number Target: the percentiles, and a histogram for each model chosen on
-    the Validation part), the checks with their reasons and Proposals, and each fit's
-    details.
-  - *Model cards*: each fitted model's card in plain words (`model-card:<t>-<model>`), linking
-    its JSON copy in the Data packet: its Predictors, each linking its Lineage, with their
-    transforms, pooled levels and fills; its settings beside their defaults; its seed and
-    sample; and its formula with every coefficient's interval, its rules (the shallow tree),
-    or its permutation importances on a stated Validation sample.
-  - *The search's path*, where the search ran: a table per stage of each option's Validation
-    score for each stand-in model, its choice marked "(frozen)"; how many candidates entered
-    each halving round and went on; the best Validation score so far by fits spent (drawn);
-    the sentence on choosing the best of the candidates tried; and the past-budget warning.
-  - *Segments*: for each view (the Target, or each class against the rest) the best overall
-    model's misses in each Segment, drawn as dots with intervals; the best model per Segment;
-    the Segments under the floors named as using the overall model.
-  - *Leads*, in their fixed wording, each with the share of its gap the columns
-    close and its data problems.
-  - *The Confirmation part*: how many times it was opened, the chosen models' scores there
-    (drawn), their confusion matrices or error distributions, their claims (each marked
-    "Checked on Confirmation", never primary), and the found Segments scored again.
-
-The shell adds the rest: the Summary with every claim, each Predictor's (and Target's) Lineage
-from its Raw data columns, rows dropped and why, every Decision and sample, run times, the Test
-ledger with each Run plan warning's reason, and the Methods appendix. The Report computes
-nothing beyond what it shows: each graph is drawn from a step's Artifacts in the Data packet,
-and its caption (`report.add_figure`) links the graph's own files, which the runner writes
-beside the Report, then those Artifacts' files. What the Artifacts hold as numbers rather than
-rows (the box plots' five numbers, the fits' measures, the calibration bands) is shown as
-tables. A score on the Confirmation part says how many times the run opened that part, from
-the runner's record, which no step can read.
-
-This module assembles the Report: the Target index, each Target's section in order, and what
-the shell is given. Each part is written by a module of its own, `report_explore_<group>`:
-`opening` (the Summary's opening and the Run plan), `read`, `distributions` (with
-`control_charts`), `grid` (the ranking and the associations), `pruning`, `models` (with
-`features`), `cards`, `segments` (with the Leads), `confirmation` and `drift`; what several
-share is in `report_explore_shared`.
-"""
+"""Explore Topics built from saved results and their shared Evidence library."""
 
 from __future__ import annotations
 
@@ -70,7 +6,9 @@ from dataclasses import replace
 
 import pandas as pd
 
-from . import page, report
+from . import report, report_prepare
+from .report_pages import Section
+from .report_explore_control_charts import _control_charts_html
 from .artifacts import artifact_id_of
 from .charts_distributions import CSS as DISTRIBUTION_CSS
 from .charts_findings import CSS as FINDINGS_CSS
@@ -82,45 +20,35 @@ from .report_explore_confirmation import _confirmation_html
 from .report_explore_distributions import _distributions_html
 from .report_explore_drift import _unusual_and_drift_sections
 from .report_explore_features import _locations_html, _text_html
-from .report_explore_grid import _associations_html, _ranked_html, _time_to_event_html
-from .report_explore_models import _interaction_guide, _models_html, _search_path_html
-from .report_explore_opening import _opening_html, _run_plan_html, _summary_claims_of
-from .report_explore_pruning import _collinearity_html
+from .report_explore_grid import (
+    _associations_html, _blanket_html, _ranked_html, _time_to_event_html,
+)
+from .report_explore_models import (
+    _checks_html, _design_html, _evaluation_html, _interaction_guide, _models_html,
+    _search_path_html, _winner_warnings_of,
+)
+from .report_explore_opening import _opening_html, _run_plan_html
+from .report_explore_pruning import _collinearity_html, _overlap_html
 from .report_explore_read import _read_html
 from .report_explore_segments import _leads_html, _segments_html
 from .report_explore_shared import (
-    CLASS_TYPES, CONFIRMATION, MODELS, RUN_PLAN_STEP, YES_NO_TYPES, _View,
+    CLASS_TYPES, CONFIRMATION, MODELS, RUN_PLAN_STEP, TESTED, YES_NO_TYPES, _View,
     _openings_count_of, _openings_sentence, _partners_of,
 )
 from .run_plan import BLANKET_SOURCE
-from .segments import FIXED_SHARE, SEGMENT_TEST_METHOD
-from .run_file import target_name
+from .segments import SEGMENT_TEST_METHOD
+from .run_file import eda_only, target_name
 from .steps_explore import MODELS_PROFILE, _target_columns_of
 from .steps_explore_grid import MISSINGNESS, MISSINGNESS_ENTRY
 from .suite_tests import STANDARD_TESTS, TESTS
+from .wording import count_of
 
 
-TITLE = "explore's Report"
 # explore's steps, by their functions' names, whose results the Report reads.
 STEP_TWO = "clean_dataset_and_objective"
 SEGMENTS = "segments_and_leads"
 # The two-way ANOVA has no row of the tests table; its guide entry, for the Test ledger.
 TWO_WAY_ANOVA = ("two_way_anova", "two-way-anova")
-# Each part of a Target's section, by its anchor's end and its heading, in order.
-PARTS = (("read", "What explore read"), ("distributions", "Distributions"),
-         ("ranked", "Predictors ranked by effect size"), ("associations", "Associations"),
-         ("collinearity", "Collinearity and pruning"), ("models", "Models"),
-         ("cards", "Model cards"), ("segments", "Segments"), ("leads", "Leads"),
-         ("confirmation", "The Confirmation part"))
-# The parts a Target's section shows only where its body holds something, each after the
-# part it follows. The search's path follows the model cards, where the search ran, the text
-# part's top terms follow the models, where a text column was read, and the time-to-event
-# part follows the associations, for a time-to-event Target. Locations, after the models,
-# have no body yet, so they aren't drawn. Process capability
-# is drawn inside the distributions, beside each control chart.
-LATER_PARTS = {"associations": (("time_to_event", "Time to event"),),
-               "models": (("text", "Text"), ("locations", "Locations")),
-               "cards": (("search", "The search's path"),)}
 # What a time-to-event Target's Leads part says: its models give a risk, not a miss.
 TIME_TO_EVENT_LEADS = ("<p>A Lead is a Segment where every model misses by more than overall. "
                        "A time-to-event Target's models rank how soon each Unit has the event "
@@ -128,48 +56,241 @@ TIME_TO_EVENT_LEADS = ("<p>A Lead is a Segment where every model misses by more 
                        "its Segments say how long until the event happens in each.</p>")
 # The Report's own CSS, after the shell's and the graphs'.
 EXPLORE_CSS = """\
-.part-index{font-size:14px} .part-index li{display:inline;margin-right:12px}
 .lead{margin:10px 0;padding:8px 12px;background:var(--surface);\
 border-left:4px solid var(--open-edge)}
 .lead p{margin:4px 0}"""
 
 
-def explore_report(inputs: StepInputs) -> report.ReportPage:
-    """explore's Report, from the earlier steps' results in `inputs`: its HTML page and the
-    graphs it drew, which the runner writes."""
+def explore_report(inputs: StepInputs) -> report.ReportPlan:
+    """Plan the overview and evidence shared across Explore Topics."""
+    profiles = _profiles_of(inputs)
+    links = report.links_of(inputs, _linked_columns_of(inputs, profiles))
+    full = not eda_only(inputs.run_file)
+    datasets = {}
+    for profile in profiles:
+        datasets.setdefault(profile["dataset"], []).append(profile["target"])
+    inapplicable = {}
+    if not full:
+        for key in ("data_stability", "feature_engineering", "model_selection",
+                    "model_evaluation", "diagnostics", "segments_and_leads", "confirmation"):
+            inapplicable[key] = "EDA only uses Training rows and stops before fitting models."
+    if not any(key.startswith(("table:control-chart-", "table:capability-"))
+               for key in links.artifacts):
+        inapplicable["process_performance"] = "No weekly charts or capability measurements."
+    if full and not any(key.startswith("table:model-checks-") for key in links.artifacts):
+        inapplicable["diagnostics"] = "No model checks were recorded for these Target types."
+    for dataset in datasets:
+        folder = inputs.study_folder / dataset if inputs.study_folder else None
+        key = report_prepare.register_preparation(folder, links)
+        if key and not inputs.run_file.get("analysis", {}).get("compare_preparation"):
+            saved = links.artifacts[key]
+            links.artifacts[key] = replace(
+                saved, data={"quality": saved.data["quality"]},
+                caption="Data quality findings saved by Prepare before the Split.")
+    graphs, notices = report.requested_graphs(inputs, links)
+    opening = "<p>EDA only. Findings use eligible Training rows.</p>"
+    context = opening
+    if full:
+        context = ("<p>EDA uses eligible Training rows. Validation compares models. "
+                   "Confirmation checks selected results and cannot make them primary.</p>")
+        opening = _opening_html(inputs, links, profiles)
+        for profile in profiles:
+            opening += "".join(_winner_warnings_of(str(profile["target"]), links,
+                                                   inputs.run_file["suite"]))
+    opening += report.topic_notices(inputs, links) + notices
+    findings = _findings(inputs, profiles, links, full)
+    return report.ReportPlan(
+        context=context,
+        findings=tuple(findings), opening=opening, links=links, graphs=graphs,
+        previews=report.exposure_scopes(inputs, datasets) if full else (),
+        inapplicable=inapplicable, lineage=_lineage_of(inputs, profiles),
+        rows_dropped=_rows_dropped(links, profiles), method_entries=_method_entries(links),
+        data_names=_data_names(inputs, links, profiles),
+        css=[*DISTRIBUTION_CSS, *FINDINGS_CSS, *MODEL_CSS, EXPLORE_CSS])
+
+
+def _findings(inputs: StepInputs, profiles: list[dict[str, object]], links: report.ReportLinks,
+              full: bool) -> list[report.Finding]:
+    """Link the overview to declared tests, eligible populations and Validation winners."""
+    findings = []
+    for claim in inputs.earlier[TESTED].claims:
+        if claim.primary and claim.citations:
+            findings.append(report.Finding(
+                topic="hypothesis_testing", text=claim.text, evidence=claim.citations[0],
+                targets=(str(claim.target),), limitations=("Eligible Training rows only.",)))
+    for profile in profiles:
+        target = str(profile["target"])
+        eligible = profile.get("eligible_training")
+        if eligible is None:
+            summary = ("This run did not record how many Training rows were eligible "
+                       f"for {target}.")
+        else:
+            summary = f"EDA for {target} used {count_of(eligible, 'eligible Training row')}."
+        findings.append(report.Finding(
+            topic="eda", evidence=artifact_id_of("profile:explore", target),
+            text=summary, targets=(target,)))
+        if full:
+            for view in _views_of(links, profile):
+                board = links.artifacts.get(artifact_id_of("table:leaderboard", target,
+                                                          view.label))
+                if board is None or board.data.empty:
+                    continue
+                winner = board.data.iloc[0]["model"]
+                findings.append(report.Finding(
+                    topic="model_selection", evidence=board.id, targets=(target,),
+                    text=f"{winner} ranked first for {view.whose} on Validation.",
+                    limitations=("Selection can make this score optimistic.",)))
+    return findings
+
+
+def _section(target: str, key: str, heading: str, body: str) -> Section:
+    return Section(key=f"{report.target_anchor_of(target)}-{key}",
+                   heading=f"{target} — {heading}", body=body)
+
+
+def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    """Cite Prepare once per dataset alongside the Run plan's leakage audit."""
+    sections = []
+    for dataset in dict.fromkeys(str(p["dataset"]) for p in _profiles_of(inputs)):
+        key = report_prepare.preparation_id(dataset)
+        body = "<p>This Clean dataset has no saved Data quality findings from Prepare.</p>"
+        if key in links.artifacts:
+            quality = links.artifacts[key].data["quality"]
+            body = (f"<p>Before the Split, Prepare checked {count_of(quality['rows'], 'row')}, "
+                    f"found {count_of(quality['duplicate_rows'], 'duplicate row')} and "
+                    f"left out {count_of(quality['rows_left_out'], 'row')}. "
+                    f"{report.citation_chips([key], links)}</p>")
+        sections.append(_section(dataset, "quality", "Data quality at preparation", body))
+    sections.append(Section(key="run-plan", heading="The Run plan",
+                            body=_run_plan_html(inputs, links)))
+    return sections
+
+
+def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    """Share Training summaries only for the same dataset, source and coding."""
+    sections = []
+    seen = set()
+    compared = set()
+    for profile in _profiles_of(inputs):
+        target = str(profile["target"])
+        dataset = profile["dataset"]
+        if (inputs.run_file.get("analysis", {}).get("compare_preparation")
+                and dataset not in compared):
+            compared.add(dataset)
+            evidence = report_prepare.preparation_id(dataset)
+            if evidence not in links.artifacts:
+                evidence = None
+            sections.append(_section(dataset, "impact", "Raw and Clean comparison",
+                                     report_prepare.impact_html(links, evidence)))
+        sections.append(_section(target, "read", "What explore read",
+                                 _read_html(links, profile)))
+        sections.append(_section(target, "distributions", "Distributions",
+                                 _distributions_html(inputs, links, profile, seen)))
+        sections.append(_section(target, "ranked", "Predictors ranked by effect size",
+                                 _ranked_html(inputs, links, profile)))
+        sections.append(_section(target, "associations", "Associations",
+                                 _associations_html(links, target, dataset)))
+        sections.append(_section(target, "collinearity", "Collinearity",
+                                 _overlap_html(links, target)))
+        if profile["time_to_event"] is not None:
+            sections.append(_section(target, "time_to_event", "Time to event",
+                                     _time_to_event_html(links, profile)))
+    return sections
+
+
+def hypothesis_testing(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    """Identify declared tests separately from exploratory rankings."""
+    claims = [claim for claim in inputs.earlier[TESTED].claims if claim.primary]
+    body = (f"<p>These tests use eligible Training rows. {report.guide_link('holm', links)} "
+            "limits false alarms across the declared tests for each Target separately.</p>")
+    if claims:
+        body += report.claims_html(claims, links)
+    else:
+        body += ("<p>The run recorded no result for the declared hypotheses. "
+                 "Check the Test ledger for skipped tests.</p>")
+    return [Section(key="declared", heading="Declared hypotheses", body=body)]
+
+
+def data_stability(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    return [Section(key=key, heading=heading, body=body)
+            for key, heading, body in _unusual_and_drift_sections(_profiles_of(inputs), links)]
+
+
+def process_performance(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    sections = []
+    for profile in _profiles_of(inputs):
+        charts = _control_charts_html(inputs, links, profile)
+        if charts:
+            sections.append(_section(str(profile["target"]), "control",
+                                     "Training control charts and capability",
+                                     "\n".join(charts)))
+    return sections
+
+
+def feature_engineering(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    sections = []
+    for profile in _profiles_of(inputs):
+        target = str(profile["target"])
+        shown = [_collinearity_html(inputs, links, target)]
+        if MODELS in inputs.earlier and profile["time_to_event"] is None:
+            shown += _design_html(inputs, links, target)
+            shown += [_text_html(links, target), _locations_html(links, target)]
+        sections.append(_section(target, "features", "Features and pruning", "\n".join(shown)))
+    return sections
+
+
+def model_selection(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     profiles = _profiles_of(inputs)
     lineage = _lineage_of(inputs, profiles)
-    links = report.links_of(inputs, _linked_columns_of(inputs, profiles))
-    if MODELS not in inputs.earlier:
-        bodies = [
-            (str(profile["target"]), _target_html(inputs, links, lineage, profile, {}, {}))
-            for profile in profiles]
-        return report.report_page(
-            title=TITLE, inputs=inputs, links=links, lineage=lineage,
-            sections=[("run-plan", "The Run plan", _run_plan_html(inputs, links)),
-                      *report.target_sections(bodies)],
-            method_entries=_method_entries(links), rows_dropped=[],
-            data_names=_data_names(inputs, links, profiles),
-            css=[*DISTRIBUTION_CSS, *FINDINGS_CSS, EXPLORE_CSS],
-            opening="<p>EDA only. Findings use eligible Training rows.</p>")
+    sections = []
+    for profile in profiles:
+        target = str(profile["target"])
+        body = _models_html(inputs, links, lineage, profile, _views_of(links, profile))
+        sections.append(_section(target, "models", "Candidate comparison",
+                                 body + _cards_html(inputs, links, profile)))
+        search = _search_path_html(links, target)
+        if search:
+            sections.append(_section(target, "search", "The search's path", search))
+    return sections
+
+
+def model_evaluation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    return [_section(str(p["target"]), "evaluation", "Validation performance",
+                     _evaluation_html(inputs, links, p, _views_of(links, p))
+                     + _blanket_html(links, str(p["target"]))
+                     + _cards_html(inputs, links, p)) for p in _profiles_of(inputs)]
+
+
+def diagnostics(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    sections = []
+    for profile in _profiles_of(inputs):
+        checks = _checks_html(inputs, links, profile)
+        if checks:
+            sections.append(_section(str(profile["target"]), "checks", "Model checks",
+                                     "\n".join(checks)))
+    return sections
+
+
+def segments_and_leads(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    claims = _claims_by_table(inputs.earlier[SEGMENTS].claims)
+    sections = []
+    for profile in _profiles_of(inputs):
+        target = str(profile["target"])
+        views = _views_of(links, profile)
+        sections.append(_section(target, "segments", "Segments",
+                                 _segments_html(links, profile, views, claims)))
+        leads = (TIME_TO_EVENT_LEADS if profile["time_to_event"] is not None
+                 else _leads_html(links, profile, views))
+        sections.append(_section(target, "leads", "Leads", leads))
+    return sections
+
+
+def confirmation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     inputs = _with_openings_said(inputs, links)
-    segment_claims = _claims_by_table(inputs.earlier[SEGMENTS].claims)
-    confirmation_claims = _claims_by_table(inputs.earlier[CONFIRMATION].claims)
-    bodies = [(str(profile["target"]), _target_html(inputs, links, lineage, profile,
-                                                   segment_claims, confirmation_claims))
-              for profile in profiles]
-    sections = [("run-plan", "The Run plan", _run_plan_html(inputs, links)),
-                *_unusual_and_drift_sections(profiles, links),
-                *report.target_sections(bodies)]
-    summary_claims, segment_links = _summary_claims_of(inputs, links)
-    return report.report_page(
-        title=TITLE, inputs=inputs, links=links, sections=sections, lineage=lineage,
-        method_entries=_method_entries(links), rows_dropped=_rows_dropped(links, profiles),
-        data_names=_data_names(inputs, links, profiles),
-        css=[*DISTRIBUTION_CSS, *FINDINGS_CSS, *MODEL_CSS, EXPLORE_CSS],
-        opening=_opening_html(inputs, links, profiles) + segment_links,
-        summary_claims=summary_claims,
-        ledger_context={SEGMENT_TEST_METHOD: ("Segment misses", FIXED_SHARE)})
+    claims = _claims_by_table(inputs.earlier[CONFIRMATION].claims)
+    return [_section(str(p["target"]), "confirmation", "The Confirmation part",
+                     _confirmation_html(inputs, links, p, _views_of(links, p), claims))
+            for p in _profiles_of(inputs)]
 
 
 def _method_entries(links: report.ReportLinks) -> dict[str, str]:
@@ -260,56 +381,6 @@ def _lineage_of(inputs: StepInputs, profiles: list[dict[str, object]]) -> list[L
             for entry in result.lineage_entries:
                 add_lineage_entry(lineage, entry)
     return lineage
-
-
-def _part_heading(target: str, key: str, heading: str) -> str:
-    """The heading of one part of a Target's section, at its own anchor."""
-    return f'<h3 id="{report.target_anchor_of(target)}-{key}">{page.escaped_text(heading)}</h3>'
-
-
-# --- A Target's section -----------------------------------------------------------------------
-
-
-def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[LineageEntry],
-                 profile: dict[str, object], segment_claims: dict[str, list[Claim]],
-                 confirmation_claims: dict[str, list[Claim]]) -> str:
-    """One Target's section: an index of its parts, then each part in PARTS' order."""
-    target = str(profile["target"])
-    bodies = {"read": _read_html(links, profile),
-              "distributions": _distributions_html(inputs, links, profile),
-              "ranked": _ranked_html(inputs, links, profile),
-              "associations": _associations_html(links, target, profile["dataset"]),
-              "time_to_event": _time_to_event_html(links, profile),
-              "collinearity": _collinearity_html(inputs, links, target)}
-    if MODELS in inputs.earlier:
-        views = _views_of(links, profile)
-        bodies.update({"models": _models_html(inputs, links, lineage, profile, views),
-              "cards": _cards_html(inputs, links, profile),
-              "search": _search_path_html(links, target),
-              "text": _text_html(links, target),
-              "locations": _locations_html(links, target),
-              "segments": _segments_html(links, profile, views, segment_claims),
-              "leads": _leads_html(links, profile, views),
-              "confirmation": _confirmation_html(inputs, links, profile, views,
-                                                   confirmation_claims)})
-        if profile["time_to_event"] is not None:
-            bodies["leads"] = TIME_TO_EVENT_LEADS
-    parts = []
-    for key, heading in PARTS:
-        if key not in bodies:
-            continue
-        if key == "collinearity" and MODELS not in inputs.earlier:
-            heading = "Collinearity"
-        parts.append((key, heading))
-        for later_key, later_heading in LATER_PARTS.get(key, ()):
-            if bodies.get(later_key):
-                parts.append((later_key, later_heading))
-    index = "".join(f'<li><a href="#{report.target_anchor_of(target)}-{key}">'
-                    f"{page.escaped_text(heading)}</a></li>" for key, heading in parts)
-    shown = [f'<ul class="part-index">{index}</ul>']
-    for key, heading in parts:
-        shown += [_part_heading(target, key, heading), bodies[key]]
-    return "\n".join(shown)
 
 
 def _claims_by_table(claims: list[Claim]) -> dict[str, list[Claim]]:

@@ -49,11 +49,11 @@ def test_explore_warns_and_offers_to_leave_out_a_found_child_without_refusing(
     evidence = " ".join([proposal["evidence"], *proposal["warn"]]).lower()
     assert "refund" in evidence and "delay" in evidence
     assert "child" in evidence and "possible" in evidence
-    assert (planted_blanket._folder / "report.html").exists()
+    assert report_checks.report_path(planted_blanket._folder).exists()
 
 
 def _blanket_table_in(text: str, target: str) -> report_checks.Element:
-    anchor = report.target_anchor_of(target)
+    anchor = f"{report.target_anchor_of(target)}-evaluation"
     section = re.search(rf'<section id="{re.escape(anchor)}">(.*?)</section>', text, re.DOTALL)
     assert section is not None
     root = report_checks.tree_of(section.group(1))
@@ -81,7 +81,7 @@ def _blanket_cells_of(table: report_checks.Element) -> dict[str, list[str]]:
 
 def test_explore_shows_each_targets_training_blanket_measured_on_validation(
         planted_blanket: Run) -> None:
-    text = (planted_blanket._folder / "report.html").read_text(encoding="utf-8")
+    text = report_checks.published_text(planted_blanket._folder)
     delay = _blanket_table_in(text, "delay")
     duration = _blanket_table_in(text, "duration")
     delay_cells = _blanket_cells_of(delay)
@@ -97,7 +97,7 @@ def test_explore_shows_each_targets_training_blanket_measured_on_validation(
 
 def test_explore_graphs_a_planted_numeric_relationship_once_for_shared_targets(
         planted_blanket: Run) -> None:
-    text = (planted_blanket._folder / "report.html").read_text(encoding="utf-8")
+    text = report_checks.published_text(planted_blanket._folder)
     marks = report_checks.elements_of(report_checks.tree_of(text))
     graphs = [mark for mark in marks
               if mark.tag == "svg" and "undirected-graph" in mark.classes()]
@@ -194,7 +194,7 @@ def test_explore_keeps_blanket_evidence_after_a_decision_moves_the_target(
     assert fits == [
         {"delay", "staff", "order_size", "validation_only"}, {"duration", "traffic"},
     ]
-    text = (run._folder / "report.html").read_text(encoding="utf-8")
+    text = report_checks.published_text(run._folder)
     words = " ".join(report_checks.text_of(report_checks.tree_of(text)).split())
     assert "Source data for the blanket is clean-orders-2." in words
     assert "validation_only from features-review-1" in words
@@ -205,15 +205,16 @@ def test_explore_keeps_blanket_evidence_after_a_decision_moves_the_target(
     delay = _blanket_cells_of(table)
     assert "2,198" in delay["refund"] or "2198" in delay["refund"]
     assert "550" in delay["refund"]
-    refund = f"#{report.lineage_anchor_of('refund')}"
+    refund = f"library.html#{report.lineage_anchor_of('refund')}"
     assert any(item.attributes.get("href") == refund
                for item in report_checks.elements_of(table))
     source_file = "packet/record/markov-blanket-source-delay.json"
     assert f'href="{source_file}"' in text
-    source = json.loads((run._folder / source_file).read_text(encoding="utf-8"))
+    published = report_checks.publication_folder(run._folder)
+    source = json.loads((published / source_file).read_text(encoding="utf-8"))
     assert source["clean_dataset"] == source["column_sources"]["refund"] == "clean-orders-2"
     assert "The blanket read this column from clean-orders-2" in words
-    fitted = f"#{report.lineage_anchor_of('validation_only')}"
+    fitted = f"library.html#{report.lineage_anchor_of('validation_only')}"
     assert f'href="{fitted}">validation_only</a> from features-review-1' in text
     assert "The number graph read this column from features-review-1" in words
 

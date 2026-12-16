@@ -274,7 +274,7 @@ def _float_of(value: object) -> float:
 
 
 def _associations_html(links: report.ReportLinks, target: str, dataset: str) -> str:
-    """Show the association matrix, the Target's blanket and any shared number graph."""
+    """Show the association matrix and any shared Training number graph."""
     matrix = links.artifacts.get(artifact_id_of("table:associations", target))
     shown = []
     if matrix is None:
@@ -287,17 +287,17 @@ def _associations_html(links: report.ReportLinks, target: str, dataset: str) -> 
         guide = _guide_links(entries, links)
         shown.append(f"<p>{page.escaped_text(matrix.caption)} {guide}</p>")
         shown.append(_figure_drawn_from(chart, matrix, links))
-    blanket = links.artifacts.get(artifact_id_of(BLANKET_TABLE, target))
-    if blanket is not None:
-        shown.append(_blanket_html(blanket, links, target))
     graph = links.artifacts.get(artifact_id_of(NUMBER_GRAPH_FIT, dataset))
     if graph is not None and graph.data["first_target"] == target:
         shown.append(_number_graph_html(graph, links))
     return "\n".join(shown)
 
 
-def _blanket_html(blanket: ArtifactData, links: report.ReportLinks, target: str) -> str:
+def _blanket_html(links: report.ReportLinks, target: str) -> str:
     """Show the Training-selected blanket with its measurements on Validation."""
+    blanket = links.artifacts.get(artifact_id_of(BLANKET_TABLE, target))
+    if blanket is None:
+        return ""
     guide = report.guide_link("markov-blanket", links, fallback="Markov blanket")
     selected = ("The blanket uses Predictors offered before the Run plan Decisions. "
                 "Explore searches on Training and measures the selected columns on Validation. "

@@ -14,7 +14,7 @@ import re
 import pytest
 
 import report_checks
-from eda_helper import (report, run_file, wording)
+from eda_helper import (report, run_file, text, wording)
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import (Decision)
 from eda_helper.run_plan import warning_ledger_entries
@@ -22,11 +22,11 @@ from explore_walks import (read_content, TUTORIAL_HYPOTHESES, TUTORIAL_TARGETS, 
                            written_example)
 from test_report_explore import (artifact_of, assert_each_table_marks_the_changed_model,
                                  assert_path_graph, assert_rung_rows,
-                                 assert_sections_in_the_article_s_order,
+                                 assert_topic_order,
                                  assert_the_models_part_opens_with_each_changed_setting,
                                  DEPTH_LINE,
                                  assert_stage_tables, part_of, path_part,
-                                 section_of, shown, WINNERS_CURSE, written_again)
+                                 ledger_of, section_of, shown, WINNERS_CURSE, written_again)
 from test_steps_explore_search import RUNGS_TABLE, SEARCH_PROFILE, STAGES_TABLE
 
 
@@ -40,8 +40,8 @@ def example_full(tmp_path_factory: pytest.TempPathFactory) -> Written:
 # --- The checks every Report passes -----------------------------------------------------------
 
 
-def test_its_sections_come_in_the_article_s_order(example_full: Written) -> None:
-    assert_sections_in_the_article_s_order(example_full, TUTORIAL_TARGETS)
+def test_topics_keep_the_targets_in_order(example_full: Written) -> None:
+    assert_topic_order(example_full, TUTORIAL_TARGETS)
 
 
 # --- What explore read, and the Run plan ------------------------------------------------------
@@ -63,7 +63,7 @@ def test_a_run_plan_warning_s_reason_shows_with_its_proposal_and_in_the_ledger(
                                     *warning_ledger_entries(proposal, decision)])
     written = written_again(example_full, inputs, "warned.html")
     assert "site has one level over 95% of the rows." in section_of(written.text, "run-plan")
-    assert html.escape(reason, quote=True) in section_of(written.text, "test-ledger")
+    assert html.escape(reason, quote=True) in ledger_of(written.text)
     assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
 
 
@@ -96,7 +96,14 @@ def test_the_predictors_are_ranked_by_effect_size_each_opening_to_its_claim(
         ranking["rank"], ranking["predictor"], strict=True)]
     assert "Assumptions checked" in ranked
     late = part_of(example_full.text, "late", "ranked")
-    first = r"<summary>1\. priority: [^<]* 13\.\d+ percentage points \(95% CI"
+    # The top Predictor can change with the eligible Training population.
+    ranked_late = artifact_of(example_full.inputs, "table:tests-ranked-late").data
+    assert set(ranked_late["ranked by"]) == {"the Target's units"}
+    assert ranked_late["estimate"].abs().is_monotonic_decreasing
+    top = ranked_late.iloc[0]
+    predictor = re.escape(top["predictor"])
+    points = re.escape(text.number_text(100 * top["estimate"]))
+    first = rf"<summary>1\. {predictor}: [^<]* {points} percentage points \(95% CI"
     assert re.search(first, late), "a yes/no Target's share is written in percentage points"
 
 

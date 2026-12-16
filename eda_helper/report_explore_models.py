@@ -77,11 +77,7 @@ CONFIRMATION_SCORES = "table:confirmation-scores-"
 
 def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[LineageEntry],
                  profile: dict[str, object], views: list[_View]) -> str:
-    """The models: the Predictors each list reads, the rows read, each model's misses on the
-    Validation part against the baseline (drawn, full and pruned), the scores, each model's
-    confusion matrix or error distribution, the levels pooled, the fills with their
-    Proposal, the checks with their Proposals, the warnings, and each fit's details; for a
-    time-to-event Target, `_time_to_event_models_html`."""
+    """Compare candidate scores and fit settings on Validation."""
     target = str(profile["target"])
     if profile["time_to_event"] is not None:
         return _time_to_event_models_html(inputs, links, target)
@@ -104,12 +100,15 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
         linked = _with_setting_links(scores.data, marks)
         shown.append(_table_html(replace(scores, data=linked)))
         shown += _leaderboards_html(inputs, links, target, views, marks)
-        models = [str(model) for model in scores.data["model"].unique()]
-        shown += _score_details_html(links, target, VALIDATION_PART, models,
-                                     _chosen_models_of(links, target, views))
-        shown += _cost_decision_html(inputs, links, MODELS,
-                                     artifact_id_of(COST_DECISION, target))
-        shown += _cost_curve_html(inputs, links, target)
+    _add_winner_graphs(profile, links)
+    shown += _winner_warnings_of(target, links, inputs.run_file.get("suite", {}))
+    shown += _fit_details_html(inputs, target)
+    return "\n".join(shown)
+
+
+def _design_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> list[str]:
+    """Predictor changes used by the models."""
+    shown = []
     for model in ("", BAYESIAN_NETWORK_ROW):
         pooled = links.artifacts.get(_pooled_levels_id(target, model))
         if pooled is not None:
@@ -117,9 +116,28 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     shown += _fills_html(inputs, links, target)
     shown += _features_html(inputs, links, target)
     shown += _interactions_html(inputs, links, target)
-    shown += _checks_html(inputs, links, profile)
-    shown += _winner_warnings_of(profile, links, inputs.run_file.get("suite", {}))
-    shown += _fit_details_html(inputs, target)
+    return shown
+
+
+def _evaluation_html(inputs: StepInputs, links: report.ReportLinks,
+                     profile: dict[str, object], views: list[_View]) -> str:
+    """Validation errors and calibration, with selection left to the comparison."""
+    target = str(profile["target"])
+    if profile["time_to_event"] is not None:
+        calibration = links.artifacts[artifact_id_of(HORIZON_CALIBRATION, target)]
+        board = links.artifacts[artifact_id_of("table:leaderboard", target)]
+        winner = board.data.iloc[0]
+        horizons = _horizons_sentence(calibration.data, winner["model"], links.level)
+        return f"<p>{page.escaped_text(horizons)}</p>{_table_html(calibration)}"
+    shown = [_models_opening_html(profile, links)]
+    scores = links.artifacts.get(artifact_id_of("table:model-scores", target))
+    if scores is not None:
+        models = [str(model) for model in scores.data["model"].unique()]
+        shown += _score_details_html(links, target, VALIDATION_PART, models,
+                                     _chosen_models_of(links, target, views))
+        shown += _cost_decision_html(inputs, links, MODELS,
+                                     artifact_id_of(COST_DECISION, target))
+        shown += _cost_curve_html(inputs, links, target)
     shown += _model_curves_html(inputs, links, target,
                                 yes_no=profile["target_type"] == "boolean")
     shown += _learning_curves_html(inputs, links, target)
@@ -142,21 +160,17 @@ TIME_TO_EVENT_OPENING = (
 def _time_to_event_models_html(inputs: StepInputs, links: report.ReportLinks,
                                target: str) -> str:
     """A time-to-event Target's models: what they are and how Harrell's C scores them, the
-    scores, the leaderboard with the winner read against the baseline, the winner's
-    calibration at each horizon in words and every model's in a table, and any warnings."""
+    scores, the leaderboard with the winner read against the baseline and any warnings."""
     level = intervals.confidence_of(inputs.run_file)
-    scores, board, calibration = (
+    scores, board = (
         links.artifacts[artifact_id_of(prefix, target)]
-        for prefix in ("table:model-scores", "table:leaderboard", HORIZON_CALIBRATION))
+        for prefix in ("table:model-scores", "table:leaderboard"))
     winner = board.data.iloc[0]
-    horizons = _horizons_sentence(calibration.data, winner["model"], level)
     shown = [f"<p>{page.escaped_text(TIME_TO_EVENT_OPENING)} "
              f"{_guide_links(TIME_TO_EVENT_ENTRIES, links)}</p>",
              _table_html(scores),
              f"<p>{page.escaped_text(_harrell_c_sentence(winner, level))}</p>",
-             _table_html(board),
-             f"<p>{page.escaped_text(horizons)}</p>",
-             _table_html(calibration)]
+             _table_html(board)]
     warned = links.artifacts.get(artifact_id_of("table:model-warnings", target))
     if warned is not None:
         shown.append(_table_html(warned))
@@ -468,22 +482,27 @@ def _search_path_figure(links: report.ReportLinks, target: str) -> str:
     return _figure_drawn_from(chart, source, links)
 
 
-def _winner_warnings_of(profile: dict[str, object], links: report.ReportLinks,
-                        suite: dict[str, object]) -> list[str]:
-    """Put the winner's graphs in the packet and its warning sentences in the Report."""
+def _add_winner_graphs(profile: dict[str, object], links: report.ReportLinks) -> None:
+    """Put the winner's graphs in the packet when publishing the comparison."""
     target = str(profile["target"])
     lead = links.artifacts.get(artifact_id_of("table:winner-lead", target))
     if lead is None:
-        return []
+        return
     stability = links.artifacts[artifact_id_of("table:winner-stability", target)]
     prediction = links.artifacts[artifact_id_of("table:winner-predictions", target)]
     for chart in charts_from_tables(lead.data, stability.data, prediction.data, target,
                                     target_type=profile["target_type"], rows=lead.n,
                                     drawn_for=report.drawn_from(links, lead.id)):
         report.add_packet_figure(chart, links)
+
+
+def _winner_warnings_of(target: str, links: report.ReportLinks,
+                        suite: dict[str, object]) -> list[str]:
+    """Keep selection warnings visible even if the comparison page is omitted."""
     observed = links.artifacts.get(artifact_id_of("test:winner-check-facts", target))
     if observed is None:
         return []
+    lead = links.artifacts[artifact_id_of("table:winner-lead", target)]
     facts = WarningFacts(**observed.data)
     sentences = [page.escaped_text(sentence)
                  for sentence in warnings_of(facts, lead.data, suite)]

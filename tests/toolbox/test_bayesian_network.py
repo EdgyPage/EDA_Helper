@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+import report_checks
 import scaling
 
 from eda_helper import (bayesian_network, costs, run_summary, steps_explore_confirmation,
@@ -351,7 +352,7 @@ def test_explore_finishes_and_reports_why_each_named_out_model_was_skipped(
     edit_run_file(run._folder, name_the_models)
     with fewer_resamples():
         printed = go_to_the_end(run, decide_warned)
-    report = html.unescape((run._folder / "report.html").read_text(encoding="utf-8"))
+    report = html.unescape(report_checks.published_text(run._folder))
     assert "The run is done" in printed[-1]
     for name in OUT_GRAPHICAL_MODELS:
         row = suite_models.model_row(name)

@@ -7,7 +7,6 @@ from __future__ import annotations
 from . import report
 from .artifacts import artifact_id_of
 from .records import StepInputs
-from .run_file import eda_only
 from .report_explore_shared import _guide_links, _table_html
 
 
@@ -25,16 +24,21 @@ def _collinearity_html(inputs: StepInputs, links: report.ReportLinks, target: st
              "prunes a group that overlaps, dropping the highest in turn; the models are "
              "fitted on every Predictor (full) and on those the Decision keeps (pruned), and "
              f"both are shown. {_guide_links(COLLINEARITY_ENTRIES, links)}</p>"]
-    eda = eda_only(inputs.run_file)
-    if eda:
-        shown = [f"<p>Predictor overlap on Training rows. "
-                 f"{_guide_links(COLLINEARITY_ENTRIES, links)}</p>"]
+    return "\n".join(shown + _pruning_html(inputs, links, target))
+
+
+def _overlap_html(links: report.ReportLinks, target: str) -> str:
+    shown = [f"<p>Predictor overlap on Training rows. "
+             f"{_guide_links(COLLINEARITY_ENTRIES, links)}</p>"]
     for prefix in ("table:collinearity", "table:condition-indices"):
         artifact = links.artifacts.get(artifact_id_of(prefix, target))
         if artifact is not None:
             shown.append(_table_html(artifact))
-    if eda:
-        return "\n".join(shown)
+    return "\n".join(shown)
+
+
+def _pruning_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> list[str]:
+    shown = []
     pruning = [proposal for proposal in inputs.earlier[PRUNING].proposals
                if proposal.id.startswith(f"prune:{target}:")]
     if not pruning:
@@ -42,4 +46,4 @@ def _collinearity_html(inputs: StepInputs, links: report.ReportLinks, target: st
     for proposal in pruning:
         shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
                                           links))
-    return "\n".join(shown)
+    return shown

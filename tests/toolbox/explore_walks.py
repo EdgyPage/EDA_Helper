@@ -150,8 +150,7 @@ def stub_report_in_place(results: list[dict[str, StepResult]], *,
         if winner_charts and "confirmation" in inputs.earlier:
             links = report.links_of(inputs, [])
             for profile in report_explore._profiles_of(inputs):
-                report_explore_models._winner_warnings_of(profile, links,
-                                                          inputs.run_file["suite"])
+                report_explore_models._add_winner_graphs(profile, links)
             charts = list(links.drawn.values())
         return report.ReportPage(text=STUB_REPORT, charts=charts)
 

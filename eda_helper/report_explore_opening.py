@@ -7,13 +7,12 @@ from __future__ import annotations
 
 from . import page, report
 from .artifacts import artifact_id_of
-from .records import Claim, StepInputs
+from .records import StepInputs
 from .report_explore_shared import (
     CONFIRMATION, RUN_PLAN_STEP, TESTED, TYPE_WORDS, _openings_count_of, _table_html,
 )
 from .run_file import out_model_warnings
 from .run_plan import models_offered_for
-from .segments import SEGMENT_TEST_METHOD
 from .steps_explore import MODELS_PROFILE
 from .wording import count_of, joined_as_list
 
@@ -25,42 +24,12 @@ RUN_PLAN_TABLES = ("table:run-plan", "table:run-plan-groups")
 # --- The Summary's opening and the Run plan ---------------------------------------------------
 
 
-def _summary_claims_of(inputs: StepInputs,
-                       links: report.ReportLinks) -> tuple[list[Claim], str]:
-    """Link to tested Segment comparisons in each Target's Validation and Confirmation parts."""
-    claims = []
-    segment_parts = {}
-    comparisons = 0
-    for claim in report.claims_of(inputs):
-        entry = links.ledger.get(claim.ledger_id)
-        if entry is not None and entry.method == "Interaction features":
-            continue
-        if entry is None or entry.method != SEGMENT_TEST_METHOD:
-            claims.append(claim)
-            continue
-        target = str(claim.target)
-        part, name = "segments", "Validation"
-        if entry.artifact_id and entry.artifact_id.startswith("table:segments-confirmation-"):
-            part, name = "confirmation", "Confirmation"
-        anchor = f"{report.target_anchor_of(target)}-{part}"
-        segment_parts[anchor] = f"{target} on {name}"
-        comparisons += 1
-    if not comparisons:
-        return claims, ""
-    destinations = [f'<a href="#{anchor}">{page.escaped_text(label)}</a>'
-                    for anchor, label in segment_parts.items()]
-    shown = (f"<p>Open “Tests of found Segments” under {joined_as_list(destinations)} "
-             f"to see {count_of(comparisons, 'tested Segment comparison')}.</p>")
-    return claims, shown
-
-
 def _opening_html(inputs: StepInputs, links: report.ReportLinks,
                   profiles: list[dict[str, object]]) -> str:
     """What the run read and made, in two sentences, and how its claims divide."""
     datasets = list(dict.fromkeys(str(profile["dataset"]) for profile in profiles))
     targets = ", ".join(
-        f'<a href="#{report.target_anchor_of(str(profile["target"]))}">'
-        f'{page.escaped_text(str(profile["target"]))}</a> '
+        f'{page.escaped_text(str(profile["target"]))} '
         f"({TYPE_WORDS.get(str(profile['target_type']), str(profile['target_type']))})"
         for profile in profiles)
     claims = report.claims_of(inputs)

@@ -6,13 +6,14 @@ five numbers per level; the control charts are in `report_explore_control_charts
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 
 from . import report
 from .artifacts import artifact_id_of
 from .charts_distributions import level_counts_chart
 from .records import ArtifactData, StepInputs
-from .report_explore_control_charts import _control_charts_html
 from .report_explore_shared import (
     DISTRIBUTIONS, _artifacts_from, _figure_drawn_from, _guide_links, _partners_of,
     _table_html,
@@ -28,24 +29,43 @@ DISTRIBUTION_ENTRIES = ("why-no-mean-for-skewed-data", "skew-and-qq-correlation"
 
 
 def _distributions_html(inputs: StepInputs, links: report.ReportLinks,
-                        profile: dict[str, object]) -> str:
+                        profile: dict[str, object], seen: set[tuple]) -> str:
     """Each column's whole distribution: the measures' quantiles, each category's rows at
     each level, each measure's fits as read and after its transform, the box plots' five
-    numbers, and the weekly control charts."""
+    numbers and fits."""
     target = str(profile["target"])
     shown = ["<p>Each column's whole distribution, from the eligible Training rows. A "
              "measure is read by its median and quantiles, never its mean alone, since most "
              "business measures are skewed; a category by its rows at each level. "
              f"{_guide_links(DISTRIBUTION_ENTRIES, links)}</p>"]
+    repeated = set()
+    population = profile.get("eligible_training")
+    if population is None:
+        population = target
+    for name in dict.fromkeys([target, *profile["predictors"], *_partners_of(profile)]):
+        key = (profile["dataset"], population, name,
+               profile["types"][name],
+               profile.get("column_sources", {}).get(name),
+               tuple(profile["top_levels"].get(name, [])))
+        if key in seen:
+            repeated.add(name)
+        seen.add(key)
+    if repeated:
+        shown.append("<p>Distributions for shared columns on the same Training rows "
+                     "appear with the first Target that uses them.</p>")
     quantiles = links.artifacts.get(artifact_id_of("table:quantiles", target))
     if quantiles is not None:
-        shown.append(report.artifact_table_html(quantiles))
+        rows = quantiles.data
+        rows = rows.loc[~rows["column"].isin(repeated)]
+        if not rows.empty:
+            shown.append(report.artifact_table_html(replace(quantiles, data=rows)))
     levels = links.artifacts.get(artifact_id_of("table:levels", target))
     if levels is not None:
-        shown += _level_figures(levels, profile, links)
-    shown += _fits_html(links, profile)
+        rows = levels.data
+        unique = rows.loc[~rows["column"].isin(repeated)]
+        shown += _level_figures(replace(levels, data=unique), profile, links)
+    shown += _fits_html(links, profile, repeated)
     shown += _boxes_html(inputs, links, target)
-    shown += _control_charts_html(inputs, links, profile)
     return "\n".join(shown)
 
 
@@ -71,17 +91,18 @@ def _level_figures(levels: ArtifactData, profile: dict[str, object],
     return figures
 
 
-def _fits_html(links: report.ReportLinks, profile: dict[str, object]) -> list[str]:
+def _fits_html(links: report.ReportLinks, profile: dict[str, object],
+               repeated: set[str]) -> list[str]:
     """Each measure's distribution fits, a column and its transform partner side by side:
     the one as read, then the one transformed, each fitted on the same rows."""
     target = str(profile["target"])
     shown = []
-    done = set()
+    done = set(repeated)
     for column in [target, *profile["predictors"], *_partners_of(profile)]:
         if column in done:
             continue
         pair = [column]
-        if column in profile["transforms"]:
+        if column in profile["transforms"] and profile["transforms"][column] not in done:
             pair.append(profile["transforms"][column])
         done.update(pair)
         tables = [links.artifacts.get(artifact_id_of("table:fits", target, str(name)))

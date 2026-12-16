@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [18 Publish the eight core Explore Topics](issues/18-explore.md)
+  separates discovery, features, model comparisons and Confirmation and preserves cross-run comparisons.
+
 - [17 Publish Describe for discovery and population research](issues/17-describe.md)
   publishes Describe with its population, scope warnings and six Topics including research opportunities.
 

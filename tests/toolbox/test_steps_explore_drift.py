@@ -76,12 +76,13 @@ def test_explore_scores_unusual_rows_without_opening_confirmation_for_drift(
     summary = packet_table(packet / "run-summary.csv")
     predictor_reads = summary["confirmation_predictors_read_by_adversarial_validation"]
     assert summary.loc[predictor_reads, "step"].tolist() == ["unusual_rows_and_drift"]
-    text = (run._folder / "report.html").read_text(encoding="utf-8")
+    text = report_checks.published_text(run._folder)
     assert "read Confirmation Predictor values" in text
     assert "does not count as an opening" in text
     assert "shifts inside a year" in text
     assert "unusual rows" in text
-    assert report_checks.problems_in_report(run._folder / "report.html", is_effects=False) == []
+    entry = report_checks.report_path(run._folder)
+    assert report_checks.problems_in_report(entry, is_effects=False) == []
 
 
 def test_explore_drift_leaves_out_targets_offered_to_another_target(tmp_path: Path) -> None:

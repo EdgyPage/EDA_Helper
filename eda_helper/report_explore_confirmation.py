@@ -60,8 +60,8 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
         shown.append(_search_gain_html(gain, links))
     claims = claims_by_table.get(scores.id, ()) if scores is not None else ()
     if claims:
-        shown.append("<p>Each chosen model's score on the Confirmation part: a fair score, "
-                     "since no choosing saw these rows, but an exploratory claim, because the "
+        shown.append("<p>Each chosen model's score on the Confirmation part is exploratory "
+                     "because the "
                      "run chose these models itself on the Validation part and only a "
                      "hypothesis the Objective declared before the run can be primary.</p>")
         shown.append(report.claims_html(claims, links))

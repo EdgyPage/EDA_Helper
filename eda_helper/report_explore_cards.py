@@ -58,7 +58,8 @@ def _cards_html(inputs: StepInputs, links: report.ReportLinks,
                      "score. When the interval includes zero, the evidence leaves it unclear "
                      "whether shuffling helps or hurts the score. The table shows tiny "
                      "changes as above −0.001 or below 0.001.</p>")
-    parts += [_card_html(card, links, str(profile["target_type"])) for card in cards]
+    parts += [f'<p><a href="#card:{page.escaped_text(card.id)}">'
+              f'{page.escaped_text(card.title)}</a></p>' for card in cards]
     shows_importances = any("importances" in card.data for card in cards)
     if shows_importances and IMPORTANCE_ENTRY in links.guide_titles:
         parts.append(f"<p>{_guide_links((IMPORTANCE_ENTRY,), links)}</p>")

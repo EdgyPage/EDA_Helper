@@ -18,7 +18,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import report
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import ArtifactData, StepResult
 from eda_helper.run_file import target_name
@@ -27,6 +26,7 @@ from explore_walks import (
     Written, edit_run_file, fewer_resamples, go_to_the_end, decide_warned, new_explore_run,
     opened_run, prepared_study, report_written,
 )
+from test_report_explore import part_of
 
 CUSTOMERS = 3_000
 TARGET = {"start": "signup_date", "end": "churn_date"}
@@ -90,11 +90,8 @@ def _grid(written: Written) -> StepResult:
 
 
 def _part(written: Written, key: str) -> str:
-    """The HTML of the Target's part `key`, from its heading to the next part's heading."""
-    anchor = f'id="{report.target_anchor_of(NAME)}-{key}"'
-    assert anchor in written.text, f"the Report has no {key} part for {NAME}"
-    after = written.text.split(anchor, 1)[1]
-    return re.split(r'<h3 id="target-', after, maxsplit=1)[0]
+    """The time-to-event Target's section on its published page."""
+    return part_of(written.text, NAME, key)
 
 
 # --- The grid's rows --------------------------------------------------------------------------
@@ -138,7 +135,7 @@ def test_each_grid_row_says_its_restricted_mean_difference_and_hazard_ratio(
 def test_the_ranked_part_links_the_guide_entries_of_its_methods(churned: Written) -> None:
     ranked = _part(churned, "ranked")
     for entry in ("log-rank", "cox", "rmst"):
-        assert f'href="#guide-{entry}"' in ranked, entry
+        assert f'href="library.html#guide-{entry}"' in ranked, entry
 
 
 # --- The Report's time-to-event part ----------------------------------------------------------
@@ -149,7 +146,7 @@ def test_the_run_reads_end_to_end_and_its_report_has_a_time_to_event_part(
     assert "is a time-to-event Target, which explore" not in churned.text
     part = _part(churned, "time_to_event")
     assert 'class="kaplan-meier' in part or "kaplan-meier" in part
-    assert 'href="#guide-kaplan-meier"' in part
+    assert 'href="library.html#guide-kaplan-meier"' in part
 
 
 def test_the_report_states_the_censoring_in_counts(churned: Written) -> None:
@@ -250,9 +247,10 @@ def test_the_report_s_models_part_reads_cox_against_kaplan_meier_by_harrell_s_c(
     assert "Harrell" in models
     assert "Kaplan-Meier" in models
     for entry in ("cox", "concordance", "baseline-model"):
-        assert f'href="#guide-{entry}"' in models, entry
+        assert f'href="library.html#guide-{entry}"' in models, entry
+    evaluation = _part(churned, "evaluation")
     for day in HORIZONS:
-        assert f"{day} days" in models, day
+        assert f"{day} days" in evaluation, day
 
 
 def test_the_report_s_model_cards_part_shows_cox_s_card_and_not_no_model(

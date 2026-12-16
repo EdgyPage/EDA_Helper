@@ -18,6 +18,10 @@ def _read_html(links: report.ReportLinks, profile: dict[str, object]) -> str:
     rows."""
     target = str(profile["target"])
     parts = profile["rows_by_part"]
+    eligible = profile.get("eligible_training")
+    eligibility = "This run did not record how many of these rows were eligible for EDA."
+    if eligible is not None:
+        eligibility = f"Of these, {number_text(eligible)} are eligible for EDA."
     unit = "It has no Unit key, so each row is its own Unit in every interval."
     if profile["unit_key"] is not None:
         unit = (f"Its Unit key is <code>{page.escaped_text(str(profile['unit_key']))}</code>: "
@@ -28,13 +32,18 @@ def _read_html(links: report.ReportLinks, profile: dict[str, object]) -> str:
                  f"over {duration_text(float(profile['years_of_history']), 'year')} of "
                  "history.")
     predictors = ", ".join(report.predictor_link(str(name)) for name in profile["predictors"])
-    shown = [f"<p>{report.predictor_link(target)}, "
+    event = profile["time_to_event"]
+    if event is None:
+        linked = report.predictor_link(target)
+    else:
+        linked = joined_as_list([f"{role} {report.predictor_link(column)}"
+                                 for role, column in event.items()])
+    shown = [f"<p>{linked}, "
              f"{TYPE_WORDS.get(str(profile['target_type']), str(profile['target_type']))} "
              f"Target, read from the Clean dataset "
              f"{page.escaped_text(str(profile['dataset']))}: its Training part "
              f"({number_text(parts['training'])} rows). "
-             f"Of these, {number_text(profile['eligible_training'])} are eligible for EDA. "
-             f"{unit} {dated}</p>",
+             f"{eligibility} {unit} {dated}</p>",
              f"<p>Its Predictors, each linking its Lineage: {predictors}.</p>",
              _transforms_html(profile)]
     if profile.get("derived_sets"):

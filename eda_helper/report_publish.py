@@ -333,7 +333,8 @@ def _build_overview(topics: _Topics, plans: tuple[PlannedTopic, ...], excluded: 
     html = render_overview(plans, pages=topics.pages, index=index, excluded=excluded,
                            opening=opening, assets=topics.assets,
                            inapplicable=topics.plan.inapplicable, failed=topics.plan.failed,
-                           findings=topics.plan.findings, exposures=exposures)
+                           findings=topics.plan.findings, exposures=exposures,
+                           comparisons=report._compared_with_sections(topics.inputs))
     html = html.replace("</h1>", f"</h1>{navigation}", 1)
     return re.sub(r'href="(?!#)', f'href="{topics.folder.name}/', html)
 

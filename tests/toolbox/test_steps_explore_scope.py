@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+import report_checks
 
 import eda_helper as eh
 from eda_helper import report
@@ -183,7 +184,7 @@ def test_eda_finishes_with_overlap_and_selected_derived_set_without_fitting(
     with fewer_resamples():
         go_to_the_end(run, decide_warned)
     assert (run._folder / "packet/table/collinearity-value.csv").is_file()
-    assert derived in (run._folder / "report.html").read_text(encoding="utf-8")
+    assert derived in report_checks.published_text(run._folder)
     assert not any(p["id"].startswith("prune:") for p in read_content(run._folder)["proposals"])
     assert not list((run._folder / "packet/table").glob("confirmation-scores*"))
 

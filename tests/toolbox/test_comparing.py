@@ -184,7 +184,8 @@ def two_runs(study_folder: Path, monkeypatch: pytest.MonkeyPatch) -> TwoRuns:
                                 compare_with=EARLIER)
     quietly(newer.go)
     assert newer._folder.name == NEWER
-    return TwoRuns(study_folder=study_folder, newer_report=newer._folder / "report.html")
+    return TwoRuns(study_folder=study_folder,
+                   newer_report=report_checks.report_path(newer._folder))
 
 
 def section_of(text: str, anchor: str = ANCHOR) -> str:
@@ -222,7 +223,8 @@ def test_the_newer_report_gains_a_compared_with_section_naming_the_earlier_run(
         two_runs: TwoRuns) -> None:
     text = two_runs.newer_report.read_text(encoding="utf-8")
     assert f'<section id="{ANCHOR}"><h2>Compared with {EARLIER}</h2>' in text
-    earlier_text = (two_runs.study_folder / EARLIER / "report.html").read_text(encoding="utf-8")
+    earlier_report = report_checks.report_path(two_runs.study_folder / EARLIER)
+    earlier_text = earlier_report.read_text(encoding="utf-8")
     assert f'id="{ANCHOR}"' not in earlier_text
 
 
@@ -295,7 +297,7 @@ def test_a_run_compared_with_nothing_gains_no_section(
     put_in_place(monkeypatch, SCORES_THERE)
     run = started_explore_run(study_folder, [REVENUE])
     quietly(run.go)
-    text = (run._folder / "report.html").read_text(encoding="utf-8")
+    text = report_checks.report_path(run._folder).read_text(encoding="utf-8")
     assert f'id="{ANCHOR}"' not in text
     assert "Compared with" not in text
 
@@ -318,7 +320,7 @@ def test_comparing_with_another_workflow_s_run_is_refused_with_the_reason(
     put_in_place(monkeypatch, SCORES_HERE)
     prepare = quietly(lambda: eh.open_study(study_folder).new_run("prepare", "look"))
     quietly(prepare.go)
-    assert (prepare._folder / "report.html").is_file()
+    assert report_checks.report_path(prepare._folder).is_file()
     newer = started_explore_run(study_folder, [REVENUE], compare_with=prepare._folder.name)
     with pytest.raises(Refused, match=re.escape(prepare._folder.name)) as refused:
         quietly(newer.go)
@@ -364,7 +366,7 @@ def test_two_runs_of_the_example_give_the_section_read_from_their_data_packets(
     kept: list[StepInputs] = []
     with inputs_kept(kept), fewer_resamples():
         go_to_the_end(second, decide_warned)
-    report_file = second._folder / "report.html"
+    report_file = report_checks.report_path(second._folder)
     text = report_file.read_text(encoding="utf-8")
     section = section_of(text)
     assert f"<h2>Compared with {first._folder.name}</h2>" in text
@@ -562,7 +564,7 @@ def test_two_runs_on_different_clean_dataset_versions_show_side_by_side_and_the_
     newer = started_explore_run(study_folder, [REVENUE], compare_with=EARLIER,
                                 clean_dataset="clean-orders-4")
     quietly(newer.go)
-    section = section_of((newer._folder / "report.html").read_text(encoding="utf-8"))
+    section = section_of(report_checks.published_text(newer._folder))
     assert lines_holding(section, "can't be compared row by row",
                          "the runs read clean-orders-3 and clean-orders-4")
     assert lines_holding(section, "ols, r2:", number_text(0.8125), number_text(0.7768))
@@ -578,7 +580,7 @@ def test_shared_targets_the_runs_can_t_pair_each_say_why_in_a_plain_sentence(
     quietly(started_explore_run(study_folder, [REVENUE, DAYS_OPEN]).go)
     newer = started_explore_run(study_folder, [REVENUE, DAYS_OPEN], compare_with=EARLIER)
     quietly(newer.go)
-    section = section_of((newer._folder / "report.html").read_text(encoding="utf-8"))
+    section = section_of(report_checks.published_text(newer._folder))
     assert lines_holding(section, "days_open until churned isn't compared row by row",
                          "a time-to-event Target's models predict shares without the event")
     assert lines_holding(section, "revenue isn't compared row by row",
@@ -594,7 +596,7 @@ def test_two_runs_split_with_different_settings_show_side_by_side_and_the_reason
     newer = started_explore_run(study_folder, [REVENUE], compare_with=EARLIER)
     edit_run_file(newer._folder, lambda content: content["split"].update(seed=5))
     quietly(newer.go)
-    section = section_of((newer._folder / "report.html").read_text(encoding="utf-8"))
+    section = section_of(report_checks.published_text(newer._folder))
     assert lines_holding(section, "can't be compared row by row",
                          "the runs split their rows with different settings")
 

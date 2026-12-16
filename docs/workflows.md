@@ -126,7 +126,7 @@ flowchart TD
 | 7 | Fit the models on every Predictor offered and on those kept after pruning, scored on the Validation part, and propose models beyond those always run (such as the Gamma model or log-OLS) where the model checks find a reason | `steps_explore_models.models` | objective, columns.fills, columns.features, columns.locations, columns.grouping_columns, columns.period_columns, effects.outcome_time_column, suite.add, suite.only, suite.settings, suite.leaderboard, suite.search, suite.pin, suite.budget, suite.fit_weights, suite.interactions, suite.interaction_models, suite.coverage, combinations, decisions | ◆ |
 | 8 | Find the Segments, groups of Units the models predict worse than the rest, and the Leads: Segments where every model does, pointing to something the data doesn't measure | `steps_explore_segments.segments_and_leads` | objective, columns |  |
 | 9 | Score the best models, chosen on the Validation part, once on the Confirmation part | `steps_explore_confirmation.confirmation` | objective |  |
-| 10 | Write the Report | `report_explore.explore_report` | objective, inputs, suite, graphs, compare_with, decisions |  |
+| 10 | Write the Report | `report_explore.explore_report` | objective, inputs, suite, graphs, compare_with, decisions, analysis.compare_preparation |  |
 
 ## effects
 

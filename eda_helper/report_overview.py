@@ -107,7 +107,8 @@ def render_overview(plans: Sequence[PlannedTopic], *, pages: Mapping[str, Sequen
                     excluded: Set[str] = frozenset(),
                     inapplicable: Mapping[str, str] | None = None,
                     failed: Mapping[str, str] | None = None,
-                    exposures: Sequence[Exposure] = ()) -> str:
+                    exposures: Sequence[Exposure] = (),
+                    comparisons: Sequence[tuple[str, str, str]] = ()) -> str:
     """Build the overview alongside the Topic pages, resolving only published claims."""
     questions = {plan.key: plan.question for plan in plans}
     statuses = _unpublished(excluded, inapplicable, failed)
@@ -146,5 +147,6 @@ def render_overview(plans: Sequence[PlannedTopic], *, pages: Mapping[str, Sequen
     if exposures:
         sections.append(("exposure", "Prior exposure", _exposure_history(exposures)))
     sections.append(("topics", "Topic index", f'<ul>{"".join(topics)}</ul>'))
+    sections.extend(comparisons)
     body = f"<h1>Report overview</h1>{opening}{article(sections)}"
     return assets.render("Report overview", body)

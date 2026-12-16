@@ -180,7 +180,8 @@ def test_go_stops_at_the_run_plan_then_at_pruning_then_at_the_models_then_runs_t
     assert "Step 7 of 9" not in explored.printed[1]
     assert "Step 8 of 9" not in explored.printed[2]
     assert "The run is done" in explored.printed[3]
-    assert (explored.run_folder / "report.html").read_text(encoding="utf-8") == STUB_REPORT
+    entry = report_checks.report_path(explored.run_folder)
+    assert entry.read_text(encoding="utf-8") == STUB_REPORT
 
 
 def test_nothing_of_the_suite_runs_before_the_run_plan_s_decision(tmp_path: Path) -> None:
@@ -993,9 +994,10 @@ def test_a_planted_segment_under_its_coverage_gets_the_warning_and_drift_sentenc
     assert ols.at["site = north", "upper"] < 0.8
     south = ols.at["site = south", "warning"]
     assert pd.isna(south) or south == ""
-    text = (run_folder / "report.html").read_text(encoding="utf-8")
+    text = report_checks.published_text(run_folder)
     assert "Coverage fell below the promised share" in text
-    assert report_checks.problems_in_report(run_folder / "report.html", is_effects=False) == []
+    entry = report_checks.report_path(run_folder)
+    assert report_checks.problems_in_report(entry, is_effects=False) == []
 
 
 def test_a_skewed_target_s_intervals_use_its_fitted_quantile_ends(tmp_path: Path) -> None:

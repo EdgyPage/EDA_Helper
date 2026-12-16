@@ -11,7 +11,8 @@ import pytest
 
 from eda_helper import run_file, run_plan
 from eda_helper.study import Study
-from end_to_end import comparable_text_of, Ran, tutorial_unwritten, walk_folder
+from end_to_end import (assert_prior_exposure, comparable_text_of, Ran, tutorial_unwritten,
+                        walk_folder)
 from explore_walks import (decide_the_dates, edit_run_file, explored_study, fewer_resamples,
                            go_to_the_end, new_run, opened_run, opened_study,
                            prepared_small_example, run_folder_in)
@@ -108,11 +109,12 @@ def test_explore_stopped_mid_search_carries_on_and_writes_the_same_report(
         with (stage_fits_counted(stop_after=STAGE_FITS_BEFORE_THE_STOP),
               pytest.raises(StoppedSearch, match="mid-search")):
             go_to_the_end(run, decide_the_dates)
-        assert not (run._folder / "report.html").is_file()
+        assert not (run._folder / "overview.html").is_file()
         with stage_fits_counted() as after:
             printed = go_to_the_end(run, decide_the_dates)
         resumed = Ran(run, "explore")
     assert "done before, kept from its Checkpoint." in printed[0]
     assert after.made == whole.made - STAGE_FITS_BEFORE_THE_STOP, (
         "the stage fits made before the stop, kept from their Checkpoints")
+    assert_prior_exposure(resumed, unstopped)
     assert decided_on_any_day(resumed) == decided_on_any_day(unstopped)

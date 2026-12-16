@@ -214,7 +214,7 @@ def test_accept_all_saves_and_replays_a_fitted_interaction(tmp_path: Path) -> No
         assert entry.artifact_id == "table:interaction-candidates-value"
         assert entry.decision_id == saved["parameters"]["decision_id"]
         assert entry.accepted_in_bulk
-    before = (run._folder / "report.html").read_text(encoding="utf-8")
+    before = report_checks.published_text(run._folder)
     assert saved["name"] in before
     assert "OLS" in before and "Validation" in before
     board = packet_table(run._folder / "packet" / "table" / "leaderboard-value.csv")
@@ -287,8 +287,8 @@ def test_two_targets_accept_the_same_interaction_with_a_median_fill(tmp_path: Pa
 
 def test_explore_points_a_segment_lead_to_the_kept_interaction(tmp_path: Path) -> None:
     run = _fitted_interaction_run(tmp_path / "study", localized=True)
-    report_file = run._folder / "report.html"
-    text = report_file.read_text(encoding="utf-8")
+    report_file = report_checks.report_path(run._folder)
+    text = report_checks.published_text(run._folder)
     assert "Lead for site = north." in text
     assert "This Segment's larger misses mostly go away" in text
     assert "when the model includes the interaction features for staff and site." in text

@@ -8,16 +8,14 @@ from __future__ import annotations
 import copy
 import dataclasses
 import re
-import shutil
 
 import pytest
 
 import report_checks
-from eda_helper import (report, report_explore, report_explore_models, text, wording)
-from eda_helper.artifacts import artifact_id_of, write_artifact
-from eda_helper.paths import PACKET_FOLDER
+from eda_helper import (report, report_explore_models, text, wording)
+from eda_helper.artifacts import artifact_id_of
 from explore_walks import (report_fills_models, Written, written_example)
-from test_report_explore import (artifact_of, part_of, section_of, shown)
+from test_report_explore import (artifact_of, part_of, publish_example, section_of, shown)
 
 
 # --- Fills ------------------------------------------------------------------------------------
@@ -43,16 +41,7 @@ def with_fills(example_small: Written, tmp_path_factory: pytest.TempPathFactory)
     model Artifacts and the graphs this Report drew."""
     planted = copy.deepcopy(example_small.inputs)
     planted.earlier["models"] = report_fills_models(tmp_path_factory, example_small)
-    report_file = example_small.report_file.parent / "fills" / "with-fills.html"
-    packet = report_file.parent / PACKET_FOLDER
-    shutil.copytree(example_small.report_file.parent / PACKET_FOLDER, packet)
-    for item in planted.earlier["models"].artifacts:
-        write_artifact(item, packet)
-    written = report_explore.explore_report(planted)
-    for chart in written.charts:
-        write_artifact(chart.artifact, packet, graph_css=chart.css)
-    report_file.write_text(written.text, encoding="utf-8")
-    return Written(report_file=report_file, text=written.text, inputs=planted)
+    return publish_example(example_small, planted, tmp_path_factory.mktemp("fills"))
 
 
 def test_a_report_with_fills_passes_every_honesty_check(with_fills: Written) -> None:
@@ -72,8 +61,8 @@ def test_a_filled_predictor_s_lineage_says_its_fill_and_its_indicator(
     assert re.search(FILL_SENTENCE, shown(section_of(with_fills.text, "lineage")))
 
 
-def test_a_fill_proposal_shows_in_its_target_s_models_part(with_fills: Written) -> None:
-    models = part_of(with_fills.text, "late", "models")
+def test_a_fill_proposal_shows_in_its_target_s_features(with_fills: Written) -> None:
+    models = part_of(with_fills.text, "late", "features")
     assert "<code>fill:late</code>" in models
     read = shown(models)
     assert "distance_km_log" in read

@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import report_checks
 from eda_helper import locations, paths
 from eda_helper.records import StepInputs
 from explore_walks import (decide_warned, edit_run_file, fewer_resamples, go_to_the_end,
@@ -70,14 +71,14 @@ def text_run(tmp_path_factory: pytest.TempPathFactory) -> TextRun:
     kept: list[StepInputs] = []
     with inputs_kept(kept), fewer_resamples():
         go_to_the_end(run, decide_warned)
-    text = (run._folder / "report.html").read_text(encoding="utf-8")
+    text = report_checks.published_text(run._folder)
     return TextRun(run_folder=run._folder, study_folder=folder, text=text,
                    raw=list(raw["comment"]))
 
 
 def test_a_yes_no_target_s_text_part_shows_the_terms_that_set_its_levels_apart(
         text_run: TextRun) -> None:
-    shown = part_of(text_run.text, "late", "text")
+    shown = part_of(text_run.text, "late", "features")
     assert "damaged" in shown
     assert RARE_WORD not in text_run.text
 
@@ -87,7 +88,7 @@ def test_no_raw_text_value_appears_in_the_report_the_packet_or_the_dashboard(
     files = [path for path in text_run.run_folder.rglob("*")
              if path.suffix in (".html", ".json", ".csv", ".txt", ".md")]
     files += list(text_run.study_folder.glob("dashboard-run-explore-text-*.html"))
-    assert any(path.name == "report.html" for path in files)
+    assert any(path.name == paths.OVERVIEW for path in files)
     for path in files:
         written = path.read_text(encoding="utf-8", errors="replace")
         assert RARE_WORD not in written, path
@@ -179,7 +180,7 @@ def place_run(tmp_path_factory: pytest.TempPathFactory) -> PlaceRun:
     edit_run_file(run._folder, pair_and_name)
     with fewer_resamples():
         go_to_the_end(run, decide_warned)
-    text = (run._folder / "report.html").read_text(encoding="utf-8")
+    text = report_checks.published_text(run._folder)
     return PlaceRun(run_folder=run._folder, study_folder=folder, text=text, raw=raw)
 
 
@@ -201,7 +202,7 @@ def test_paired_coordinates_are_read_only_through_their_location_features(
 
 def test_the_locations_part_draws_both_views_and_the_one_km_warning(
         place_run: PlaceRun) -> None:
-    shown = part_of(place_run.text, "wait_days", "locations")
+    shown = part_of(place_run.text, "wait_days", "features")
     assert "store_lat by store_lon, coloured by rows" in shown
     assert "store_lat by store_lon, coloured by mean wait_days" in shown
     assert "Mean wait_days by distance to the nearest site" in shown
@@ -215,7 +216,7 @@ def test_no_raw_coordinate_appears_in_the_report_the_packet_or_the_dashboard(
     files = [path for path in place_run.run_folder.rglob("*")
              if path.suffix in (".html", ".json", ".csv", ".txt", ".md")]
     files += list(place_run.study_folder.glob("dashboard-run-explore-places-*.html"))
-    assert any(path.name == "report.html" for path in files)
+    assert any(path.name == paths.OVERVIEW for path in files)
     raw = {f"{abs(value):.6f}" for column in COORDINATES for value in place_run.raw[column]}
     home = [f"{abs(value):.4f}" for value in HOME]
     for path in files:

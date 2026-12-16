@@ -741,8 +741,9 @@ def claim_blocks_of(root: report_checks.Element, text: str) -> list[report_check
 def assert_claim_ledger_row(root: report_checks.Element, block: report_checks.Element,
                             entry: LedgerEntry) -> None:
     """A claim's link opens its own Test ledger row, and both show that row's p-values."""
-    links = {element.attributes["href"][1:] for element in report_checks.elements_of(block)
-             if element.tag == "a" and element.attributes.get("href", "").startswith("#")}
+    links = {element.attributes["href"].partition("#")[2]
+             for element in report_checks.elements_of(block)
+             if element.tag == "a" and "#" in element.attributes.get("href", "")}
     (row,) = [element for element in report_checks.elements_of(root)
               if "ledger-row" in element.classes() and element.attributes.get("id") in links]
     cells = [report_checks.text_of(cell) for cell in report_checks.elements_of(row)

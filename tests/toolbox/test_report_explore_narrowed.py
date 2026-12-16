@@ -12,7 +12,7 @@ import pytest
 import report_checks
 from eda_helper import (suite_models, wording)
 from explore_walks import (NARROWED, narrowed_written, TARGETS, Written)
-from test_report_explore import (artifact_of, part_of, section_of, shown)
+from test_report_explore import (artifact_of, overview, part_of, shown)
 
 
 # --- A run narrowed by the Run file's suite.only ----------------------------------------------
@@ -46,7 +46,7 @@ def test_a_narrowed_report_passes_every_honesty_check(narrowed: Written) -> None
 
 def test_a_narrowed_report_opens_saying_how_many_models_it_fit_and_which(
         narrowed: Written) -> None:
-    summary = shown(section_of(narrowed.text, "summary"))
+    summary = shown(overview(narrowed.text))
     match = re.search(r"This run fit (\d+) of (\d+) models: ([^.]*)", summary)
     assert match is not None, summary[:600]
     fitted = fitted_in(narrowed)
