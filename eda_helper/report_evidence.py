@@ -77,6 +77,13 @@ class EvidenceIndex:
             raise ValueError(f"Missing required evidence {key!r}")
         return self._entries[key]
 
+    def label(self, key: str) -> str:
+        """The saved Evidence label, falling back to its key for unnamed entries."""
+        label = self._entry(key).label
+        if not label:
+            return key
+        return label
+
     def href(self, page: str, key: str) -> str:
         """The link from a page to this Citation's current destination."""
         _check_path(page)
