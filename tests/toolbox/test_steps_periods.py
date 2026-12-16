@@ -82,9 +82,11 @@ def stub_report_in_place() -> Iterator[None]:
     """periods' Workflow (and prepare's, for the example) with a stub Report."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setitem(workflows.WORKFLOWS, "periods",
-                      dataclasses.replace(workflows.PERIODS, report=stub_report))
+                      dataclasses.replace(workflows.PERIODS, report=stub_report,
+                                          publishes_overview=False))
         patch.setitem(workflows.WORKFLOWS, "prepare",
-                      dataclasses.replace(workflows.PREPARE, report=stub_report))
+                      dataclasses.replace(workflows.PREPARE, report=stub_report,
+                                          publishes_overview=False))
         yield
 
 

@@ -122,8 +122,10 @@ def experiment_report_kept(kept: list[StepInputs],
         return report_of(inputs)
 
     with pytest.MonkeyPatch.context() as patch:
+        overview = report_of is not None and workflows.EXPERIMENT.publishes_overview
         patch.setitem(workflows.WORKFLOWS, "experiment",
-                      dataclasses.replace(workflows.EXPERIMENT, report=kept_and_written))
+                      dataclasses.replace(workflows.EXPERIMENT, report=kept_and_written,
+                                          publishes_overview=overview))
         yield
 
 

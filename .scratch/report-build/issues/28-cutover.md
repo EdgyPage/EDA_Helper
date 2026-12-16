@@ -32,3 +32,6 @@ changed-input dev checks. Record the affected files for 30 to include in its ful
 Every Workflow opens the correct overview offline. Test pause, resume, missing evidence, changed notes and stale runs. No new run needs report.html or legacy redirects. Preserve unrelated Dashboard and workflow overview paths. Existing artifacts remain readable where compatible.
 
 ## Comments
+
+- 24 uses Workflow.publishes_overview to protect historical Reports while
+  adapters migrate. Remove this flag and make the guard unconditional.

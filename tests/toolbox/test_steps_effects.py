@@ -91,7 +91,8 @@ def stub_report_in_place() -> Iterator[None]:
     """effects' Workflow with the stub Report, for as long as the block runs."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setitem(workflows.WORKFLOWS, "effects",
-                      dataclasses.replace(workflows.EFFECTS, report=stub_report))
+                      dataclasses.replace(workflows.EFFECTS, report=stub_report,
+                                          publishes_overview=False))
         yield
 
 

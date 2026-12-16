@@ -19,6 +19,7 @@ from .checkpoints import _sha256_of_file
 from .notes import NOTES_FILE, NoteSection, add_note_headings, attach_page_notes, read_notes
 from .paths import OVERVIEW, PACKET_FOLDER, toolbox_version
 from .records import StepInputs
+from .refusals import refuse
 from .report_build import PageJob, _fingerprint_of, build_batches
 from .report_evidence import Evidence, EvidenceIndex, artifact_evidence
 from .report_exposure import has_report, prior_exposure, record_exposure
@@ -83,7 +84,41 @@ def _verify(folder: Path, pages: list[TopicPage], overview: str) -> None:
 
 def _read_previous(entry: Path) -> tuple[Path, dict[str, dict[str, object]]]:
     folder = run_summary.published_folder(entry)
-    return folder, run_summary.publication_of(folder).get("topics", {})
+    manifest = run_summary.publication_of(folder)
+    if not manifest:
+        return entry.parent, {}
+    return folder, manifest.get("topics", {})
+
+
+def published_generation(run_folder: Path) -> Path:
+    """Locate the generation linked from the overview, ignoring unfinished candidates."""
+    folder, _ = _read_previous(run_folder / OVERVIEW)
+    if folder == run_folder:
+        refuse("A snapshot needs overview.html and the report-… folder it links to. "
+               "Restore both in the run folder. For a single-page report.html, "
+               "use run.rebuild_report() to create a separate Report.")
+    return folder
+
+
+def verify_snapshot(folder: Path, run: str) -> None:
+    """Check the staged copy against the original publication before naming it."""
+    manifest = run_summary.publication_of(folder, run)
+    overview = (folder.parent / OVERVIEW).read_text(encoding="utf-8")
+    if f'href="{folder.name}/' not in overview:
+        raise ValueError("The Report changed during the copy.")
+    pages = []
+    for key, metadata in manifest["topics"].items():
+        if not _check_pages(folder, key, metadata):
+            raise ValueError(f"Incomplete Topic {key}")
+        pages.extend(TopicPage(**page) for page in metadata["pages"])
+    entries = [Evidence(**entry) for entry in manifest["evidence"]]
+    EvidenceIndex(entries).verify(folder, [item.key for item in entries])
+    if manifest.get("notes", True) and not (folder / PACKET_FOLDER / NOTES_FILE).is_file():
+        raise ValueError("Missing Analyst notes.")
+    # Publication checks overview anchors before moving the entry up one level.
+    shutil.copyfile(folder.parent / OVERVIEW, folder / OVERVIEW)
+    _verify(folder, pages, overview)
+    (folder / OVERVIEW).unlink()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -314,7 +349,7 @@ def _build_overview(topics: _Topics, plans: tuple[PlannedTopic, ...], excluded: 
         navigation += '<p><a href="gallery.html">Graph gallery</a></p>'
     exposures = []
     for scope in topics.plan.previews:
-        exposures.extend(prior_exposure(topics.folder.parent.parent, scope))
+        exposures.extend(prior_exposure(topics.inputs.study_folder, scope))
     html = render_overview(plans, pages=topics.pages, index=index, excluded=excluded,
                            opening=opening, assets=topics.assets,
                            inapplicable=topics.plan.inapplicable, failed=topics.plan.failed,
@@ -513,6 +548,7 @@ def _save_index(topics: _Topics, saved: dict[str, dict[str, object]],
         saved[key]["fingerprint"] = _fingerprint_of(replace(topics.jobs[key], links=links))
         saved[key]["hashes"] = {p.filename: _sha256_of_file(folder / p.filename) for p in pages}
     manifest = {"generation": folder.name, "run": folder.parent.name, "topics": saved,
+                "notes": (folder / PACKET_FOLDER / NOTES_FILE).is_file(),
                 "evidence": [asdict(entry) for entry in entries], "metrics": metrics}
     (folder / run_summary.PUBLICATION).write_text(
         json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
@@ -542,10 +578,11 @@ def _refresh_packet(folder: Path) -> None:
 
 def publish(run_folder: Path, inputs: StepInputs, plan: report.ReportPlan,
             contributions: tuple[Contribution, ...], content: dict[str, object],
-            *, rebuilt: bool) -> Path:
+            *, rebuilt: bool, output: Path | None = None) -> Path:
     """The only switch is the overview. Record exposure first to cover interruption."""
-    entry = run_folder / OVERVIEW
-    folder = Path(tempfile.mkdtemp(prefix="report-", dir=run_folder))
+    destination = run_folder if output is None else output
+    entry = destination / OVERVIEW
+    folder = Path(tempfile.mkdtemp(prefix="report-", dir=destination))
     try:
         _prepare(folder, inputs, plan, contributions, content, rebuilt=rebuilt)
         record_exposure(run_folder, list(plan.previews), replacing=has_report(run_folder))

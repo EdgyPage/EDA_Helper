@@ -118,7 +118,8 @@ def put_in_place(monkeypatch: pytest.MonkeyPatch, steps: list[Step]) -> None:
     """Put a Workflow of `steps` in place of explore's for this test."""
     workflow = Workflow(name="explore", start_materials=("synthetic data",),
                         end_goal="a stub Report", steps=tuple(steps), report=stub_report,
-                        report_reads=("objective", "decisions"))
+                        report_reads=("objective", "decisions"),
+                        topics=workflows.EXPLORE.topics)
     monkeypatch.setitem(workflows.WORKFLOWS, "explore", workflow)
 
 
@@ -1881,7 +1882,7 @@ def publication_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, workflow: s
               Contribution(key="data_quality", required=("measure",), renderer=checks))
     definition = Workflow(name=workflow, start_materials=("Orders",), end_goal="Counts",
                           steps=(step,), report=plan, report_reads=("objective", "inputs"),
-                          topics=topics)
+                          topics=topics, publishes_overview=True)
     monkeypatch.setitem(workflows.WORKFLOWS, workflow, definition)
     study = eh.new_study(tmp_path)
     run = study.new_run(workflow, "orders")

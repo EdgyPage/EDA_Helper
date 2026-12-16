@@ -157,7 +157,8 @@ def stub_report_in_place(results: list[dict[str, StepResult]], *,
     with pytest.MonkeyPatch.context() as patch:
         for name, workflow in (("prepare", workflows.PREPARE), ("explore", workflows.EXPLORE)):
             patch.setitem(workflows.WORKFLOWS, name,
-                          dataclasses.replace(workflow, report=stub_report))
+                          dataclasses.replace(workflow, report=stub_report,
+                                              publishes_overview=False))
         yield
 
 

@@ -1,6 +1,86 @@
 # The Copilot evaluation's tasks for copilot/01-studies-and-runs.md.
 # The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
-# Ticket 49 wrote T0101; ticket 50 wrote the rest, the held-out ones before tuning the file.
+# Ticket 49 wrote T0101, ticket 50 through T0107, Report history from T0108.
+
+[[task]]
+id = "T0108"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+In a fresh notebook open the run checks in Study studies/packing. Keep a copy of the
+published Report called handover before I edit my notes. Show the path to open.
+"""
+expect_calls = ["open_study", "open_run", "snapshot_report"]
+expect_strings = ["studies/packing", "checks", "handover"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("studies/packing")
+run = study.open_run("checks")
+print(run.snapshot_report("handover"))
+```
+"""
+
+[[task]]
+id = "T0109"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+From a new notebook rebuild the old Report for run delays in Study studies/post
+using the saved results only. Preserve the original and print where to read the new one.
+"""
+expect_calls = ["open_study", "open_run", "rebuild_report"]
+expect_strings = ["studies/post", "delays"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("studies/post")
+run = study.open_run("delays")
+print(run.rebuild_report())
+```
+"""
+
+[[task]]
+id = "T0110"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+In a new notebook save a snapshot named winter of the Report for run staffing in the
+Study shifts. I want the notes and evidence as published. Print the path.
+"""
+expect_calls = ["open_study", "open_run", "snapshot_report"]
+expect_strings = ["shifts", "staffing", "winter"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("shifts")
+run = study.open_run("staffing")
+print(run.snapshot_report("winter"))
+```
+"""
+
+[[task]]
+id = "T0111"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+In a fresh notebook open run returns in Study shops. Rebuild a separate Report with my
+current notes without repeating the analysis. Print the new overview path.
+"""
+expect_calls = ["open_study", "open_run", "rebuild_report"]
+expect_strings = ["shops", "returns"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("shops")
+run = study.open_run("returns")
+print(run.rebuild_report())
+```
+"""
 
 [[task]]
 id = "T0101"

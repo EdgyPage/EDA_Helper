@@ -107,6 +107,8 @@ class Workflow:
     report: Callable[[StepInputs], ReportPage | ReportPlan]
     report_reads: tuple[str, ...]
     topics: tuple[Contribution, ...] = ()
+    # Set when the Workflow switches to ReportPlan. Remove after the last migration.
+    publishes_overview: bool = False
 
 
 # The title of every Workflow's last step, the one that writes its Report.
@@ -147,6 +149,7 @@ def _has_declared_hypotheses(run_file: dict[str, object]) -> bool:
 
 
 PREPARE = Workflow(
+    publishes_overview=True,
     name="prepare",
     start_materials=("Raw data: CSV files, or zips of them, every value a string",
                      "a Cleaning script for each Raw data source that needs one"),
@@ -203,6 +206,7 @@ PREPARE = Workflow(
 )
 
 EXPLORE = Workflow(
+    publishes_overview=True,
     name="explore",
     start_materials=("a Clean dataset",
                      "an Objective: its question, its Targets each with the Predictors offered "
@@ -402,6 +406,7 @@ PERIODS = Workflow(
 )
 
 DESCRIBE = Workflow(
+    publishes_overview=True,
     name="describe",
     start_materials=("a Clean dataset, with no Target needed",),
     end_goal="each column's shape and how the columns relate to each other, in a Report",

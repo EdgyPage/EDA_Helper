@@ -95,7 +95,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import page, report_publish, run_plan
+from . import page, report_history, report_publish, run_plan
 from .report_exposure import REPORT_FILE
 from .report import (
     MODEL_CURVE_SECTION,
@@ -246,6 +246,27 @@ class Run:
         write_take_away(self._folder)
         print(applied)
 
+    def snapshot_report(self, name: str) -> Path:
+        """Save the latest published Report, including its notes and evidence.
+
+        Use a new name such as "baseline". Open the returned overview in a browser.
+        Changes since publication appear only after you publish again with go().
+        """
+        return report_history.snapshot(self._folder, name)
+
+    def rebuild_report(self) -> Path:
+        """Make a separate Report from this run's saved results and current notes.
+
+        Open the returned overview in a browser. The original Report stays in place.
+        If a step's results are missing or incompatible, this stops without running it.
+        """
+        content = read_run_file(self._folder / RUN_FILE)
+        fingerprints = step_fingerprints_of(self._folder.parent, content)
+        results = report_history.saved_results(self._folder, fingerprints)
+        with report_history.rebuild_folder(self._folder) as output:
+            return _write_report(self._folder, workflow_of(content), content, results, {},
+                                 rebuilt=True, output=output)
+
     def go(self) -> None:
         """Run the Workflow's steps in order, until a Proposal needs your Decision or the
         run is done and its Report written.
@@ -385,6 +406,11 @@ def _go(run_folder: Path) -> None:
     """Run the Workflow of the run in `run_folder`, as `Run.go` says."""
     run_path = run_folder / RUN_FILE
     content = read_run_file(run_path)
+    workflow = workflow_of(content)
+    report_path = run_folder / (OVERVIEW if workflow.publishes_overview else REPORT_FILE)
+    if workflow.publishes_overview and (run_folder / REPORT_FILE).is_file():
+        refuse("This run has a historical report.html. Use run.rebuild_report() for a "
+               "separate Report or start a new run to repeat the analysis.")
     retired = _retire_model_proposals(content)
     if _sync_interaction_combinations(content) or retired:
         write_run_file(content, run_path)
@@ -392,7 +418,6 @@ def _go(run_folder: Path) -> None:
     for warning in warnings_in_run_file(content):
         print(f"Warning: {warning}")
     _check_graph_requests(run_folder.parent, content)
-    workflow = workflow_of(content)
     fingerprints = step_fingerprints_of(run_folder.parent, content)
     anything_to_run = len(steps_to_run(run_folder, list(fingerprints), fingerprints)) > 0
     sitting = _sitting_of(_read_record(run_folder / RECORD_FILE))
@@ -421,9 +446,6 @@ def _go(run_folder: Path) -> None:
             stopped = True
             break
     _write_run_lineage(run_folder, workflow, results, content)
-    report_path = run_folder / OVERVIEW
-    if not report_path.is_file():
-        report_path = run_folder / REPORT_FILE
     if not stopped:
         _write_report(run_folder, workflow, content, results, columns, rebuilt=not ran_a_step)
     elif report_path.is_file():
@@ -1065,7 +1087,7 @@ def _load_model_curve(run_folder: Path, content: dict[str, object],
 
 def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, object],
                   results: dict[str, StepResult], columns: dict[str, pd.Series], *,
-                  rebuilt: bool) -> None:
+                  rebuilt: bool, output: Path | None = None) -> Path:
     """Write the run's Report from the Workflow's Report function, given
     the sections it reads, every step's result, and the runner's own record under RUN_RECORD:
     its Artifacts (the Run summary, each opening of the Confirmation part) and a Test ledger
@@ -1090,11 +1112,12 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
                              "meant to be opened once.",
                      n=len(openings), data=openings),
     ])
+    destination = run_folder if output is None else output
     for artifact in run_record.artifacts:
-        write_artifact(artifact, run_folder / PACKET_FOLDER)
+        write_artifact(artifact, destination / PACKET_FOLDER)
     # The run's folder name goes with the sections, as each graph's Source line names it, and
     # the Analyst notes, whatever sections the Workflow's Report reads.
-    notes_path = run_folder / NOTES_FILE
+    notes_path = destination / NOTES_FILE
     sections = {**run_file_sections(workflow.report_reads, content),
                 RUN_FOLDER_SECTION: run_folder.name, NOTES_SECTION: read_notes(notes_path)}
     if any(item["kind"] == MODEL_GRAPH_KIND for item in sections.get("graphs", [])):
@@ -1107,7 +1130,10 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     written = workflow.report(inputs)
     if isinstance(written, ReportPlan):
         report_path = report_publish.publish(run_folder, inputs, written, workflow.topics,
-                                             content, rebuilt=rebuilt)
+                                             content, rebuilt=rebuilt, output=output)
+    elif output is not None:
+        refuse("This Workflow cannot yet rebuild a Report with an overview. "
+               "Open the original report.html in the run folder.")
     else:
         for chart in written.charts:
             write_artifact(chart.artifact, run_folder / PACKET_FOLDER, graph_css=chart.css)
@@ -1119,6 +1145,7 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     if rebuilt:
         print("Report rebuilt; no step ran.")
     print(f"The run is done. Its Report is {report_path}: open it in a browser.")
+    return report_path
 
 
 def _estimate_of(results: dict[str, StepResult]) -> pd.DataFrame | None:

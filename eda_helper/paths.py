@@ -34,6 +34,8 @@ RUN_PREFIX = "run"
 RUN_FILE = "run.json"
 LINEAGE_FILE = "lineage.json"
 PACKET_FOLDER = "packet"
+SNAPSHOTS_FOLDER = "snapshots"
+REBUILD_STEM = "rebuilt"
 SPLIT_UNITS_FILE = ".split-units.npy"
 
 

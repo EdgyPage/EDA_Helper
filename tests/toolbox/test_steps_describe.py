@@ -106,7 +106,8 @@ def stub_describe_report(results: list[dict[str, StepResult]]) -> Iterator[None]
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setitem(workflows.WORKFLOWS, "describe",
-                      dataclasses.replace(workflows.DESCRIBE, report=stub_report))
+                      dataclasses.replace(workflows.DESCRIBE, report=stub_report,
+                                          publishes_overview=False))
         yield
 
 

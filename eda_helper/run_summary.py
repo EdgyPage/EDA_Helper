@@ -630,7 +630,7 @@ PUBLICATION = "publication.json"
 GENERATION = r"report-[a-z0-9_]{8}"
 
 
-def publication_of(folder: Path) -> dict[str, object]:
+def publication_of(folder: Path, run: str | None = None) -> dict[str, object]:
     """A name alone never makes a directory safe to remove."""
     if not re.fullmatch(GENERATION, folder.name):
         return {}
@@ -642,7 +642,7 @@ def publication_of(folder: Path) -> dict[str, object]:
         return {}
     if not isinstance(data, dict) or data.get("generation") != folder.name:
         return {}
-    if data.get("run") != folder.parent.name:
+    if data.get("run") != (run or folder.parent.name):
         return {}
     return data
 

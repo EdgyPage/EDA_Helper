@@ -3,24 +3,22 @@
 **Follow the steps in order, as written, and add nothing to them.** Find the request in
 Patterns, copy the worked pattern it names, change only the names, then check the Self-check.
 
-Objective: write the notebook cells that make or open a Study, and start, open or carry on a
-run. Load this file alone, in a new chat.
+Write notebook cells. Load this file alone in a new chat.
 
 ## Terms
 
 - **Toolbox**: the folder `eda_helper/`, imported as `import eda_helper as eh`.
 - **Study**: one business problem's folder: its data and every run.
 - **Raw data**: the data as it left the database, in the Study's `raw/` folder.
-- **Workflow**: an ordered list of steps to one end goal: `"prepare"`, `"explore"`,
-  `"effects"`, `"periods"` or `"describe"`. A **run** is one run of a Workflow, in a folder
-  of its own.
+- **Workflow**: ordered steps toward one goal (R3). Each **run** has its own folder.
 - **Run file**: `run.json` in a run's folder, which says what the run reads and does.
 - **Workflow notebook**: the Jupyter notebook in a run's folder that the run is run from.
+- **Report**: a run's findings and evidence.
 - **Dashboard**: a page, opened in a browser, that edits a Run file.
 - **Proposal**: a change the Toolbox offers, with its evidence; a **Decision** answers it.
 - **Clean dataset**: the typed data a prepare run writes.
 
-## The twelve public names, with their arguments
+## Public names and their arguments
 
 - `eh.new_study(folder)`: makes a Study in a new or empty folder.
 - `eh.open_study(folder)`: opens a Study made before.
@@ -29,6 +27,9 @@ run. Load this file alone, in a new chat.
 - `study.open_run(name)`: opens a run started before, and prints how far it got.
 - `run.apply_edit(path)`: applies an edit the Dashboard saved, `run.edit.json`.
 - `run.go()`: runs the Workflow until a Proposal needs a Decision or the run is done.
+- `run.snapshot_report(name)` keeps the published Report, notes and evidence under a new name.
+- `run.rebuild_report()` needs compatible saved results. It writes a separate Report
+  with current notes and preserves the original.
 - `run.decide(proposal_id, answer, *, reason="")`: gives one Decision.
 - `run.accept_all()`: accepts each open Proposal that carries no warning.
 - `run.model(target, model, predictors="full")`: loads a model the run fitted (file
@@ -43,7 +44,7 @@ run. Load this file alone, in a new chat.
 - `dashboard.html`: the Dashboard. `overview.html`: every run and what it read.
 - `run-<workflow>-<name>-<n>/`: one run, such as `run-explore-first-look-1/`, holding
   `run.json`, its Workflow notebook `<run folder>.ipynb`, its take-away Dashboard
-  `dashboard-<run folder>.html` (R11), and once done `report.html`.
+  `dashboard-<run folder>.html` (R11) and Report `overview.html` (older runs: `report.html`).
 - `clean-<name>-<n>/`: a Clean dataset, such as `clean-orders-1/` from `orders.zip`.
 
 ## Patterns: when the person says X, do Y
@@ -59,6 +60,8 @@ run. Load this file alone, in a new chat.
 | P7 | "where is the Statistics guide" | `eh.guide()` | W5 |
 | P8 | "what next?", "which Workflow?" | the order in R5 | R5 |
 | P9 | "on another computer" | the take-away Dashboard | R11 |
+| P10 | "keep this Report" | snapshot a run's overview.html | W3 |
+| P11 | "rebuild this Report" | rebuild only on request, including older report.html | W3 |
 
 ## Rules
 
@@ -95,7 +98,7 @@ run. Load this file alone, in a new chat.
 
 ## Always
 
-- **A1** Write only notebook cells that call the twelve public names. Never write Toolbox
+- **A1** Use only the listed public names for Toolbox calls. Never write Toolbox
   code, never import pandas or numpy, and never read the Raw data: prepare reads it.
 - **A2** Never compute or invent a number. Write only the names and values the person gave.
 
@@ -137,6 +140,11 @@ run.go()
 
 With no edit to apply, leave out the `run.apply_edit` line.
 
+P10/P11 replace both lines after `open_run`. Open the printed path in a browser.
+
+- P10 uses `print(run.snapshot_report("baseline"))` with the person's new name.
+- P11 uses `print(run.rebuild_report())`.
+
 ### W4: the example Study
 
 ```python
@@ -156,14 +164,11 @@ eh.guide()
 
 ## Steps
 
-1. **Find.** Goal: the pattern for each part of the request. Action: match each part to a
-   Patterns row. Done when each part has a row; go to step 2.
-2. **Copy.** Goal: the cells. Action: copy the worked pattern the row names, with the
-   person's folder, Workflow and run names, in the order asked. Done when each part has its
-   cell; go to step 3.
-3. **Check.** Goal: cells that run. Action: check each Self-check line, and fix any that
-   fails. Done when all hold; go to step 4.
-4. **Reply.** Goal: the answer sent. Action: reply as Output says. Done when sent.
+1. **Find the patterns.** Match each request to a row. Once all match, go to step 2.
+2. **Write the cells.** Copy each pattern in order using the person's names. When each
+   request has a cell, go to step 3.
+3. **Check the cells.** Fix any failed Self-check. When all pass, go to step 4.
+4. **Reply.** Follow Output. Stop after sending.
 
 ## Output
 
@@ -173,10 +178,9 @@ eh.guide()
 
 ## Self-check
 
-- **C1** Every Toolbox call is one of the twelve names, with the arguments listed above.
+- **C1** Every Toolbox call uses a public name and its arguments as listed above.
 - **C2** The first cell starts `import eda_helper as eh`.
-- **C3** Each `workflow` is one of the five; each run name is lowercase, with hyphens, and
-  doesn't end in a hyphen and a number.
+- **C3** Each `workflow` and run name follows R3.
 - **C4** Each folder is a path from the notebook's folder, with forward slashes.
 - **C5** No number appears that the person didn't give.
 - **C6** Every fenced block is a ```python block, and none holds a `sys.path` line.

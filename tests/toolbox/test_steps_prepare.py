@@ -92,7 +92,8 @@ def stub_report_in_place() -> Iterator[None]:
     """prepare's Workflow with the stub Report, for as long as the block runs."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setitem(workflows.WORKFLOWS, "prepare",
-                      dataclasses.replace(workflows.PREPARE, report=stub_report))
+                      dataclasses.replace(workflows.PREPARE, report=stub_report,
+                                          publishes_overview=False))
         yield
 
 

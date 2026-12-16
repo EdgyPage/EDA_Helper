@@ -1,10 +1,11 @@
-"""The Toolbox's public names: exactly the fourteen the tracker decided, each with its
+"""The Toolbox's public names: exactly the sixteen the tracker decided, each with its
 signature.
 
 v1-16 Q101 decided nine, v1-29 the tenth (`guide`) and v1-30 Q124 the eleventh
 (`example_study`); gap G3 made `to_csv` a top-level function and G4 gave `example_study` its
 folder. 0.2's D18 Q8 added three: a Run's `model`, and the `predict` and `card` of the fitted
-model it returns. A new public name needs a ticket ("No new public name without a ticket"), so
+model it returns. Report 24 added snapshot_report and rebuild_report.
+A new public name needs a ticket ("No new public name without a ticket"), so
 a name added, dropped or reshaped fails here until this table is changed with that ticket.
 
 It also holds that every Python file the registry lists imports and says its one job.
@@ -41,8 +42,8 @@ from eda_helper import (  # noqa: F401 - imported to show each one imports
     report_explore_drift, report_explore_features, report_explore_grid, report_explore_models,
     report_explore_opening, report_explore_pruning, report_explore_read,
     report_explore_segments, report_explore_shared, report_exposure, report_forecast,
-    report_gallery, report_library, report_overview, report_pages, report_periods,
-    report_publish, report_shared_topics,
+    report_gallery, report_history, report_library, report_overview, report_pages,
+    report_periods, report_publish, report_shared_topics,
     report_prepare, rules, run, run_file, run_plan, run_summary, runtime_growth, search,
     segments, segments_best_level, segments_detectable, segments_survival, split,
     steps_describe, steps_effects, steps_experiment, steps_explore, steps_explore_confirmation,
@@ -75,6 +76,8 @@ STUDY_METHODS = {
 RUN_METHODS = {
     "apply_edit": "(self, path: 'str | Path') -> 'None'",
     "go": "(self) -> 'None'",
+    "snapshot_report": "(self, name: 'str') -> 'Path'",
+    "rebuild_report": "(self) -> 'Path'",
     "decide": ("(self, proposal_id: 'str', answer: 'object', *, reason: 'str' = '') "
                "-> 'None'"),
     "accept_all": "(self) -> 'None'",
@@ -98,9 +101,9 @@ def public_names_of(value: object) -> set[str]:
             and not isinstance(getattr(value, name), types.ModuleType)}
 
 
-def test_there_are_fourteen_public_names() -> None:
+def test_there_are_sixteen_public_names() -> None:
     assert len(TOP_LEVEL) + len(STUDY_METHODS) + len(RUN_METHODS) + len(
-        FITTED_MODEL_METHODS) + len(FITTED_MODEL_PROPERTIES) == 14
+        FITTED_MODEL_METHODS) + len(FITTED_MODEL_PROPERTIES) == 16
 
 
 def test_the_toolbox_s_module_level_public_names_are_exactly_the_five() -> None:
