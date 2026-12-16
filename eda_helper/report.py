@@ -400,14 +400,11 @@ def _ledger_links_of(inputs: StepInputs
                     ledger_id = shared_id
                 elif artifact_counts[artifact_id] == 1:
                     ledger_id = artifact_id
+            row_ids.append(f"ledger-{len(row_ids) + 1}")
             if ledger_id and ledger_id not in ledger:
                 ledger[ledger_id] = entry
                 adjustment_counts[ledger_id] = family_counts[_adjustment_group(entry)]
-                anchor = f"ledger-{len(row_ids) + 1}"
-                anchors[ledger_id] = anchor
-                row_ids.append(anchor)
-            else:
-                row_ids.append("")
+                anchors[ledger_id] = row_ids[-1]
     return ledger, anchors, row_ids, adjustment_counts
 
 
@@ -939,7 +936,7 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
     linked = "".join(body for _, _, body in body_sections)
     if requested is not None:
         linked = linked.replace(REQUESTED_PLACEHOLDER, "".join(requested.guide_links))
-    body_sections.append((*METHODS, _methods_html(linked, links)))
+    body_sections.append((*METHODS, _methods_html(GUIDE_LINK.findall(linked), links)))
     notes = _notes_of(inputs)
     body_sections = [(anchor, heading, f"{body}{note_html(anchor, notes.get(anchor))}")
                      for anchor, heading, body in body_sections]
@@ -1657,12 +1654,9 @@ def _p_text(p_value: float | None) -> str:
     return page.escaped_text(p_value_text(p_value, label=False))
 
 
-def _methods_html(linked: str, links: ReportLinks) -> str:
-    """The Methods appendix, collapsed: the Statistics guide's entry for each one `linked`,
-    the page's HTML before it, links, in the order first linked, copied from the guide so it
-    matches the version that ran."""
-    names = [name for name in dict.fromkeys(GUIDE_LINK.findall(linked))
-             if name in links.guide_titles]
+def _methods_html(linked: list[str], links: ReportLinks) -> str:
+    """Copy the linked Statistics guide entries in first-use order from the version that ran."""
+    names = [name for name in dict.fromkeys(linked) if name in links.guide_titles]
     if not names:
         return "<p>This Report links no Statistics guide entry.</p>"
     entries = "\n".join(entries_of(names))

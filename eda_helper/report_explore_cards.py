@@ -65,7 +65,16 @@ def _cards_html(inputs: StepInputs, links: report.ReportLinks,
     return "\n".join(parts)
 
 
-def _card_html(card: ArtifactData, links: report.ReportLinks, target_type: str) -> str:
+def _baseline_prediction(target_type: str | None) -> str:
+    """Describe only what the saved Target type supports."""
+    if target_type is None:
+        return "the same result for every row (the saved Target type is unavailable)"
+    if target_type in NUMBER_TYPES:
+        return "the Training part's median, the same for every row"
+    return "each class's share of the Training rows, the same for every row"
+
+
+def _card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | None) -> str:
     """One Model card: its model, its JSON copy's link, whether `suite.only` chose it (or, for
     the baseline, what it predicts), its Predictors, settings, seed and sample, the decision
     from your stated costs where it uses this model, then its formula or rules and its
@@ -85,9 +94,7 @@ def _card_html(card: ArtifactData, links: report.ReportLinks, target_type: str) 
                      'For this model, "full" means the columns of the Nodes with arrows '
                      "into the Target's Node.</p>")
     if data["model"] == BASELINE_ROW:
-        predicts = "each class's share of the Training rows, the same for every row"
-        if target_type in NUMBER_TYPES:
-            predicts = "the Training part's median, the same for every row"
+        predicts = _baseline_prediction(target_type)
         parts.append(f"<p>It predicts {predicts}, and is fitted in every run as the yardstick "
                      f"the other models are scored against. "
                      f"{_guide_links(('baseline-model',), links)}</p>")

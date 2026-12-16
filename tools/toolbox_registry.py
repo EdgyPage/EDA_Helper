@@ -66,7 +66,7 @@ FILES: tuple[str, ...] = (
     "leads.py",                                         # 36 Leads
     "run.py",                                           # 37 the runner
     "report_topics.py", "report_evidence.py", "report_pages.py",
-    "report_build.py", "report_gallery.py",
+    "report_build.py", "report_gallery.py", "report_library.py",
     "report.py",                                        # 38 the Report's shell
     "report_exposure.py",
     "steps_prepare.py", "steps_explore.py",             # 40, 41 the Workflows' steps
@@ -180,7 +180,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "report_explore_drift", "report_explore_features", "report_explore_grid",
         "report_explore_models", "report_explore_opening", "report_explore_pruning",
         "report_explore_read", "report_explore_segments", "report_explore_shared",
-        "report_experiment", "report_forecast")),
+        "report_experiment", "report_forecast", "report_library")),
     ("L6 running and the Study", (
         "report_exposure",
         "workflows", "run", "notebooks", "study", "dashboard", "example", "predictions",

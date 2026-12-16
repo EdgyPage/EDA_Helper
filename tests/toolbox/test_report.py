@@ -1008,7 +1008,7 @@ def test_the_test_ledger_names_a_one_sided_test_s_direction(
                               links=report.links_of(inputs, PREDICTORS), sections=[],
                               lineage=_lineage(), method_entries=METHOD_ENTRIES,
                               rows_dropped=[], data_names=[], css=charts.CSS).text
-    row = re.search(r'<tr class="ledger-row numbers">(.*?)</tr>',
+    row = re.search(r'<tr id="ledger-1" class="ledger-row numbers">(.*?)</tr>',
                     _section_of(text, "test-ledger"), re.DOTALL).group(1)
     assert "one-sided" in row and direction in row, row
     for end in ("inf", "endless"):
