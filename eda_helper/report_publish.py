@@ -16,11 +16,12 @@ from . import page as html_page
 from . import read, report, run_file, run_summary
 from .artifacts import write_artifact
 from .checkpoints import _sha256_of_file
+from .comparing import compared_with_html
 from .notes import NOTES_FILE, NoteSection, add_note_headings, attach_page_notes, read_notes
 from .paths import OVERVIEW, PACKET_FOLDER, toolbox_version
-from .records import StepInputs
+from .records import LineageEntry, StepInputs
 from .refusals import refuse
-from .report_build import PageJob, _fingerprint_of, build_batches
+from .report_build import PageJob, fingerprint_of, build_batches
 from .report_evidence import Evidence, EvidenceIndex, artifact_evidence
 from .report_exposure import has_report, prior_exposure, record_exposure
 from .report_gallery import GraphGallery, graph_gallery
@@ -55,17 +56,17 @@ class _Links(HTMLParser):
                     "maintainer. Any previous Report remains available.")
 
 
-def _links(html: str, filename: str) -> set[str]:
+def links_in(html: str, filename: str) -> set[str]:
     parser = _Links(filename)
     parser.feed(html)
     parser.close()
     return parser.links
 
 
-def _verify(folder: Path, pages: list[TopicPage], overview: str) -> None:
+def verify_pages(folder: Path, pages: list[TopicPage], overview: str) -> None:
     """Check even hand-built links that name no registered Citation."""
     paths = set()
-    for href in _links(overview, OVERVIEW):
+    for href in links_in(overview, OVERVIEW):
         if not href.startswith("#"):
             if not href.startswith(f"{folder.name}/"):
                 raise ValueError(f"Link outside this Report {href!r}")
@@ -74,7 +75,7 @@ def _verify(folder: Path, pages: list[TopicPage], overview: str) -> None:
             paths.add(f"{OVERVIEW}{href}")
     for page in pages:
         html = (folder / page.filename).read_text(encoding="utf-8")
-        for href in _links(html, page.filename):
+        for href in links_in(html, page.filename):
             if href.partition("#")[0] == OVERVIEW:
                 raise ValueError("The overview is outside the Topic folder.")
             paths.add(f"{page.filename}{href}" if href.startswith("#") else href)
@@ -108,7 +109,7 @@ def verify_snapshot(folder: Path, run: str) -> None:
         raise ValueError("The Report changed during the copy.")
     pages = []
     for key, metadata in manifest["topics"].items():
-        if not _check_pages(folder, key, metadata):
+        if not check_pages(folder, key, metadata):
             raise ValueError(f"Incomplete Topic {key}")
         pages.extend(TopicPage(**page) for page in metadata["pages"])
     entries = [Evidence(**entry) for entry in manifest["evidence"]]
@@ -117,7 +118,7 @@ def verify_snapshot(folder: Path, run: str) -> None:
         raise ValueError("Missing Analyst notes.")
     # Publication checks overview anchors before moving the entry up one level.
     shutil.copyfile(folder.parent / OVERVIEW, folder / OVERVIEW)
-    _verify(folder, pages, overview)
+    verify_pages(folder, pages, overview)
     (folder / OVERVIEW).unlink()
 
 
@@ -198,7 +199,7 @@ class _Topics:
             key = topic.key
             filename = f"{key}.html"
             metadata = saved.get(key, {})
-            if metadata and _check_pages(old, key, metadata):
+            if metadata and check_pages(old, key, metadata):
                 previous[filename] = metadata["fingerprint"]
             links = tuple(f"{other}.html" for other in dependencies[key])
             self.declared[key] = links
@@ -256,7 +257,7 @@ def _drawing_files(drawings: list[Evidence]) -> list[str]:
     return sorted(files)
 
 
-def _check_pages(folder: Path, key: str, metadata: dict[str, object]) -> bool:
+def check_pages(folder: Path, key: str, metadata: dict[str, object]) -> bool:
     for number, saved in enumerate(metadata["pages"], start=1):
         suffix = "" if number == 1 else f"-{number}"
         name = f"{key}{suffix}.html"
@@ -352,7 +353,7 @@ def _finding_sections(topics: _Topics, entries: list[Evidence]) -> list[Evidence
             if not selected:
                 continue
             html = (topics.folder / page.filename).read_text(encoding="utf-8")
-            requires = tuple(sorted(destinations[href] for href in _links(html, page.filename)
+            requires = tuple(sorted(destinations[href] for href in links_in(html, page.filename)
                                     if href in destinations))
             sections.extend(Evidence(key=f"{key}#{section}", requires=requires,
                                      destination=f"{page.filename}#{section}")
@@ -392,16 +393,16 @@ def _build_overview(topics: _Topics, plans: tuple[PlannedTopic, ...], excluded: 
         warning_page_mib=topics.sizes["warning_page_mib"],
         qualifications=topics.plan.qualifications,
         questions={item.key: item.question for item in plans},
-        excluded=sorted(excluded), failed=topics.plan.failed,
+        excluded=sorted(excluded),
         inapplicable=topics.plan.inapplicable,
         exposures=[asdict(record) for record in exposures],
         findings=[asdict(item) for item in topics.plan.findings if item.topic in topics.pages])
     html = render_overview(plans, pages=topics.pages, index=index, excluded=excluded,
                            opening=opening, assets=topics.assets,
-                           inapplicable=topics.plan.inapplicable, failed=topics.plan.failed,
+                           inapplicable=topics.plan.inapplicable,
                            findings=topics.plan.findings,
                            exposures=exposures,
-                           comparisons=report._compared_with_sections(topics.inputs))
+                           comparisons=_compared_with_sections(topics.inputs))
     html = html.replace("</h1>", f"</h1>{navigation}", 1)
     return finish_overview(topics.folder, html, topics.sizes["warning_page_mib"])
 
@@ -419,7 +420,7 @@ def _selection(inputs: StepInputs, plan: report.ReportPlan,
         if contribution.key not in applicable_keys:
             reasons.setdefault(contribution.key, "Does not apply to these Run file settings.")
     plan = replace(plan, inapplicable=reasons)
-    omitted = excluded.union(reasons, plan.failed)
+    omitted = excluded.union(reasons)
     plans = tuple(item for item in applicable if item.key not in omitted)
     for item in plans:
         if item.missing_evidence:
@@ -456,7 +457,7 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
         shutil.copyfile(notes, folder / PACKET_FOLDER / NOTES_FILE)
     entries = _write_packet(folder, links, plan)
     lineage = plan.lineage if plan.lineage is not None else []
-    names = report._names_json(inputs, links, lineage, plan.data_names)
+    names = _names_json(inputs, links, lineage, plan.data_names)
     block = f'<script type="application/json" id="{report.NAMES_ID}">{names}</script>'
     topics = _Topics(folder=folder, inputs=inputs, plan=plan, gallery=gallery, sizes=sizes,
                      links=links, assets=report.page_assets(plan.css, links, block))
@@ -476,7 +477,7 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     overview = _build_overview(topics, plans, excluded, pages, index, opening)
     (folder / OVERVIEW).write_text(overview, encoding="utf-8", newline="\n")
     checking = perf_counter()
-    _verify(folder, pages, overview)
+    verify_pages(folder, pages, overview)
     verification += perf_counter() - checking
     add_note_headings(notes, topics.headings)
     if notes.is_file():
@@ -594,14 +595,14 @@ def _save_index(topics: _Topics, saved: dict[str, dict[str, object]],
         references = set()
         for page in pages:
             html = (folder / page.filename).read_text(encoding="utf-8")
-            for href in _links(html, page.filename):
+            for href in links_in(html, page.filename):
                 owner = owners.get(href.partition("#")[0])
                 if owner and owner != f"{key}.html":
                     references.add(owner)
         saved[key]["references"] = sorted(references)
         saved[key]["pages"] = [asdict(page) for page in pages]
         links = topics.declared[key] + tuple(sorted(references))
-        saved[key]["fingerprint"] = _fingerprint_of(replace(topics.jobs[key], links=links))
+        saved[key]["fingerprint"] = fingerprint_of(replace(topics.jobs[key], links=links))
         saved[key]["hashes"] = {p.filename: _sha256_of_file(folder / p.filename) for p in pages}
     manifest = {"generation": folder.name, "run": folder.parent.name, "topics": saved,
                 "overview": topics.overview,
@@ -657,3 +658,46 @@ def publish(run_folder: Path, inputs: StepInputs, plan: report.ReportPlan,
         warnings.warn(f"Report published. Call run.go() again to finish cleanup. {error}",
                       stacklevel=2)
     return entry
+
+
+def _compared_with_sections(inputs: StepInputs) -> list[tuple[str, str, str]]:
+    """The "Compared with <run>" section, where the Run file's `compare_with` names an earlier
+    run, refused unless it is a finished run of the same Workflow in the Study, with the
+    paired difference the runner's loader gives (`report.PAIRED_SECTION`); none where it names
+    none."""
+    earlier = inputs.run_file.get("compare_with")
+    if earlier is None or inputs.study_folder is None:
+        return []
+    body = compared_with_html(inputs.study_folder, report.run_name_of(inputs), str(earlier),
+                              paired_loader=inputs.run_file.get(report.PAIRED_SECTION))
+    return [(report.COMPARED_WITH, f"Compared with {earlier}", body)]
+
+
+def _names_json(inputs: StepInputs, links: report.ReportLinks, lineage: list[LineageEntry],
+                data_names: list[str]) -> str:
+    """The JSON of the page's data names (every name from the person's data or Run file it
+    may show) and its Predictors, for the honesty checks."""
+    names = [*data_names, *links.predictors, *inputs.columns]
+    objective = inputs.run_file.get("objective", {})
+    for target in objective.get("targets", []):
+        names += [run_file.target_name(target["target"]), *target["predictors"]]
+    for values in inputs.run_file.get("inputs", {}).values():
+        if isinstance(values, list):
+            names += values
+    for proposal in report.proposals_of(inputs):
+        names += proposal.columns
+    for entry in lineage:
+        names += [entry.column, *entry.raw_columns]
+    for ledger_entry in report.ledger_entries_of(inputs):
+        names += [*ledger_entry.columns, *_listed(ledger_entry.target)]
+    for claim in report.claims_of(inputs):
+        names += _listed(claim.target)
+    return html_page.json_in_script({"data_names": sorted(set(names)),
+                                     "predictors": links.predictors})
+
+
+def _listed(name: str | None) -> list[str]:
+    """`name` as a list of one, or an empty list for None."""
+    if name is None:
+        return []
+    return [name]

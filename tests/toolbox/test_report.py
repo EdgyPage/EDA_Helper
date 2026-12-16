@@ -569,11 +569,65 @@ def test_each_claim_is_repeated_in_its_targets_section(report_text: str) -> None
 
 def test_the_targets_have_an_index(run_folder: Path) -> None:
     sections = report.target_sections([("minutes", "<p>a</p>"), ("cost", "<p>b</p>")])
-    anchors = [anchor for anchor, _, _ in sections]
-    assert anchors == ["targets", report.target_anchor_of("minutes"),
-                       report.target_anchor_of("cost")]
-    index_body = sections[0][2]
-    assert f'href="#{report.target_anchor_of("cost")}"' in index_body
+    assert all(isinstance(section, Section) for section in sections)
+    assert [section.key for section in sections] == [
+        "targets", report.target_anchor_of("minutes"), report.target_anchor_of("cost")]
+    assert [section.heading for section in sections[1:]] == ["Target: minutes", "Target: cost"]
+    assert f'href="#{report.target_anchor_of("cost")}"' in sections[0].body
+    assert sections[2].body == "<p>b</p>"
+
+
+def test_one_plan_opens_every_workflow_s_report_with_its_scope(run_folder: Path) -> None:
+    inputs = _inputs(run_folder)
+    links = report.links_of(inputs, PREDICTORS)
+    scope = "Explore reads the Training rows alone."
+    notices = "<p>Two graphs were not drawn.</p>"
+    plan = report.plan_of(inputs, links, scope, notices, method_entries=METHOD_ENTRIES,
+                          data_names=["north"])
+    assert isinstance(plan, report.ReportPlan)
+    assert plan.context == f"<p>{scope}</p>"
+    assert plan.qualifications == (scope,)
+    assert plan.opening == f"<p>{scope}</p>{report.topic_notices(inputs, links)}{notices}"
+    assert plan.links is links
+    assert plan.method_entries == METHOD_ENTRIES
+    assert plan.data_names == ["north"]
+
+
+def test_a_report_plan_holds_no_failed_topics_no_workflow_sets() -> None:
+    assert "failed" not in {field.name for field in dataclasses.fields(report.ReportPlan)}
+
+
+def test_the_evidence_library_s_html_is_written_beside_the_library_not_in_report() -> None:
+    for name in ("_ledger_html", "_lineage_html", "_methods_html", "_run_summary_html",
+                 "_what_it_read_html"):
+        assert not hasattr(report, name), name
+
+
+WORKFLOW_REPORTS = ("report_describe", "report_effects", "report_experiment", "report_explore",
+                    "report_forecast", "report_periods", "report_prepare")
+
+
+# The helpers a Workflow's Report module wrote for itself before report-consolidation 02
+# folded each into one in `report`: the section, and the run's Lineage in its forms.
+FOLDED_INTO_REPORT = {
+    "report_describe": ("_section", "_lineage_of"), "report_effects": ("_section",),
+    "report_explore": ("_section", "_lineage_of"), "report_forecast": ("_lineage_of",),
+    "report_periods": ("_run_lineage_of",), "report_prepare": ("_run_lineage_of",)}
+
+
+def _workflow_source(name: str) -> str:
+    return (Path(report.__file__).parent / f"{name}.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", WORKFLOW_REPORTS)
+def test_a_workflow_s_report_takes_its_shared_jobs_from_report(name: str) -> None:
+    """A section, the run's Lineage, the earlier results without the runner's record and the
+    names the Decisions' reasons give are each written once, in `report`."""
+    source = _workflow_source(name)
+    defined = set(re.findall(r"^def (\w+)\(", source, flags=re.MULTILINE))
+    assert defined.isdisjoint(FOLDED_INTO_REPORT.get(name, ())), name
+    assert "RUN_RECORD" not in source, name
+    assert 'decision["reason"]' not in source, name
 
 
 def test_how_this_was_computed_and_each_lineage_are_collapsed(report_text: str) -> None:

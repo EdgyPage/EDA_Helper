@@ -20,7 +20,6 @@ from .charts_experiment import (
 )
 from .designs import BALANCE_LIMIT, SRM_P_VALUE, Design
 from .intervals import confidence_of
-from .lineage import read_lineage
 from .records import Claim, StepInputs
 from .report_pages import Section
 from .report_shared_topics import Part
@@ -106,7 +105,7 @@ def experiment_report(inputs: StepInputs) -> report.ReportPlan:
         context=context, opening=f"{context}{_declared_results(inputs, links)}{notices}",
         links=links, graphs=graphs, graph_seconds=seconds,
         qualifications=tuple(dict.fromkeys(qualifications)),
-        lineage=read_lineage(clean_folder_of(inputs))[0], method_entries=TEST_ENTRIES,
+        lineage=report.folder_lineage([clean_folder_of(inputs)]), method_entries=TEST_ENTRIES,
         rows_dropped=_rows_dropped(targets, links), data_names=_data_names(read, links),
         inapplicable=inapplicable, css=CSS)
 

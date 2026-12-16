@@ -36,7 +36,7 @@ LINK_SENTENCES = {
     "log": "The formula gives a log; the prediction is e to the power of it."}
 
 
-def _cards_html(inputs: StepInputs, links: report.ReportLinks,
+def cards_html(inputs: StepInputs, links: report.ReportLinks,
                 profile: dict[str, object]) -> str:
     """Each fitted model's Model card, in plain words, then a link to the Statistics guide's
     entry on permutation importance where a card shows it and the guide page holds it. A
@@ -75,7 +75,7 @@ def _baseline_prediction(target_type: str | None) -> str:
     return "each class's share of the Training rows, the same for every row"
 
 
-def _card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | None) -> str:
+def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | None) -> str:
     """One Model card: its model, its JSON copy's link, whether `suite.only` chose it (or, for
     the baseline, what it predicts), its Predictors, settings, seed and sample, the decision
     from your stated costs where it uses this model, then its formula or rules and its

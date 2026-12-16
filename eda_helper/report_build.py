@@ -31,7 +31,7 @@ class BuiltPage:
     html: str | None
 
 
-def _fingerprint_of(job: PageJob) -> str:
+def fingerprint_of(job: PageJob) -> str:
     # Frame each string separately so large inputs need no joined copy.
     digest = hashlib.sha256()
     for fields in (job.inputs, job.links):
@@ -77,7 +77,7 @@ def build_batches(jobs: list[PageJob], *, previous: dict[str, str], available_by
     if not 0 < memory_share <= 1 or available_bytes < 0:
         raise ValueError("Invalid Report memory budget")
     budget = int(available_bytes * memory_share)
-    fingerprints = {job.filename: _fingerprint_of(job) for job in jobs}
+    fingerprints = {job.filename: fingerprint_of(job) for job in jobs}
     if len(fingerprints) != len(jobs):
         raise ValueError("Duplicate Report filename")
     affected = _affected_pages(jobs, fingerprints, previous)

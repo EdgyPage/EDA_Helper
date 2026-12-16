@@ -14,9 +14,9 @@ from .artifacts import artifact_id_of
 from .charts_distributions import CSS as DISTRIBUTION_CSS
 from .charts_findings import CSS as FINDINGS_CSS
 from .charts_models import CSS as MODEL_CSS
-from .lineage import add_lineage_entry, read_lineage
+from .lineage import add_lineage_entry
 from .records import Claim, LineageEntry, StepInputs
-from .report_explore_cards import _cards_html
+from .report_explore_cards import cards_html
 from .report_explore_confirmation import _confirmation_html
 from .report_explore_distributions import _distributions_html
 from .report_explore_drift import _unusual_and_drift_parts
@@ -102,7 +102,7 @@ def explore_report(inputs: StepInputs) -> report.ReportPlan:
         context=context,
         findings=tuple(findings), opening=opening, links=links, graphs=graphs,
         previews=report.exposure_scopes(inputs, datasets) if full else (),
-        inapplicable=inapplicable, lineage=_lineage_of(inputs, profiles),
+        inapplicable=inapplicable, lineage=_read_and_steps_lineage(inputs, profiles),
         rows_dropped=_rows_dropped(links, profiles), method_entries=_method_entries(links),
         data_names=_data_names(inputs, links, profiles),
         css=[*DISTRIBUTION_CSS, *FINDINGS_CSS, *MODEL_CSS, EXPLORE_CSS])
@@ -162,13 +162,9 @@ def _findings(inputs: StepInputs, profiles: list[dict[str, object]], links: repo
 
 
 def _part(name: str, key: str, heading: str, body: str) -> Part:
-    """A section about one Target or dataset, keyed and headed by its name."""
-    return Part(key=f"{report.target_anchor_of(name)}-{key}", heading=f"{name} — {heading}",
-                body=body)
-
-
-def _section(name: str, key: str, heading: str, body: str) -> Section:
-    return _part(name, key, heading, body).section()
+    """A shared Topic's part about one Target or dataset, keyed and headed by its name."""
+    section = report.section(key, heading, body, of=name)
+    return Part(key=section.key, heading=section.heading, body=section.body)
 
 
 def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -258,19 +254,20 @@ def feature_engineering(inputs: StepInputs, links: report.ReportLinks) -> list[S
         if MODELS in inputs.earlier and profile["time_to_event"] is None:
             shown += _design_html(inputs, links, target)
             shown += [_text_html(links, target), _locations_html(links, target)]
-        sections.append(_section(target, "features", "Features and pruning", "\n".join(shown)))
+        sections.append(report.section("features", "Features and pruning", "\n".join(shown),
+                                       of=target))
     return sections
 
 
 def model_selection(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     profiles = _profiles_of(inputs)
-    lineage = _lineage_of(inputs, profiles)
+    lineage = _read_and_steps_lineage(inputs, profiles)
     parts = []
     for profile in profiles:
         target = str(profile["target"])
         body = _models_html(inputs, links, lineage, profile, _views_of(links, profile))
         parts.append(_part(target, "models", "Candidate comparison",
-                           body + _cards_html(inputs, links, profile)))
+                           body + cards_html(inputs, links, profile)))
         search = _search_path_html(links, target)
         if search:
             parts.append(_part(target, "search", "The search's path", search))
@@ -278,10 +275,11 @@ def model_selection(inputs: StepInputs, links: report.ReportLinks) -> list[Secti
 
 
 def model_evaluation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    return [_section(str(p["target"]), "evaluation", "Validation performance",
-                     _evaluation_html(inputs, links, p, _views_of(links, p))
-                     + _blanket_html(links, str(p["target"]))
-                     + _cards_html(inputs, links, p)) for p in _profiles_of(inputs)]
+    return [report.section("evaluation", "Validation performance",
+                           _evaluation_html(inputs, links, p, _views_of(links, p))
+                           + _blanket_html(links, str(p["target"]))
+                           + cards_html(inputs, links, p), of=str(p["target"]))
+            for p in _profiles_of(inputs)]
 
 
 def diagnostics(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -289,8 +287,8 @@ def diagnostics(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     for profile in _profiles_of(inputs):
         checks = _checks_html(inputs, links, profile)
         if checks:
-            sections.append(_section(str(profile["target"]), "checks", "Model checks",
-                                     "\n".join(checks)))
+            sections.append(report.section("checks", "Model checks", "\n".join(checks),
+                                           of=str(profile["target"])))
     return sections
 
 
@@ -391,19 +389,18 @@ def _linked_columns_of(inputs: StepInputs, profiles: list[dict[str, object]]) ->
     return [str(column) for column in dict.fromkeys(columns)]
 
 
-def _lineage_of(inputs: StepInputs, profiles: list[dict[str, object]]) -> list[LineageEntry]:
+def _read_and_steps_lineage(inputs: StepInputs, profiles: list[dict[str, object]]
+                            ) -> list[LineageEntry]:
     """The Lineage the page reads: each Clean dataset's own, as prepare wrote it (casts,
     Cleaning scripts, transforms and combinations), then this run's entries (top levels kept,
-    pruning, levels pooled), in step order."""
-    lineage: list[LineageEntry] = []
+    pruning, levels pooled), in step order, each entry once."""
+    folders = []
     if inputs.study_folder is not None:
-        for dataset in dict.fromkeys(str(profile["dataset"]) for profile in profiles):
-            for entry in read_lineage(inputs.study_folder / dataset)[0]:
-                add_lineage_entry(lineage, entry)
-    for step, result in inputs.earlier.items():
-        if step != report.RUN_RECORD:
-            for entry in result.lineage_entries:
-                add_lineage_entry(lineage, entry)
+        datasets = dict.fromkeys(str(profile["dataset"]) for profile in profiles)
+        folders = [inputs.study_folder / dataset for dataset in datasets]
+    lineage: list[LineageEntry] = []
+    for entry in [*report.folder_lineage(folders), *report.steps_lineage(inputs)]:
+        add_lineage_entry(lineage, entry)
     return lineage
 
 
@@ -454,6 +451,5 @@ def _data_names(inputs: StepInputs, links: report.ReportLinks,
             for column in ("level", "class", "group"):
                 if column in artifact.data.columns:
                     names += artifact.data[column].dropna().astype(str).tolist()
-    for decision in inputs.run_file["decisions"].values():
-        names.append(str(decision["reason"]))
+    names += report.reasons_of(inputs)
     return [name for name in dict.fromkeys(names) if name]
