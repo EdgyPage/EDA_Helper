@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [21 Publish Experiment and declared tests](issues/21-experiment.md)
+  shares one design read across Experiment Topics and carries alias warnings beside estimates.
+
 - [20 Publish Periods without overstating recurrence](issues/20-periods.md)
   keeps Periods discovery, held-out checks and recurrence distinct.
 

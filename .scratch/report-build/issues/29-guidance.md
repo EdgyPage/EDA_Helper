@@ -25,6 +25,9 @@ A beginner can follow each changed path on synthetic examples. Verify generated 
 
 ## Comments
 
+- The Experiment reader flagged the sample ratio wording in the guide.
+  Unequal group counts warrant investigation and do not establish an error.
+
 - The [Describe reader](../reports/17-beginner-reader.md) found that
   `docs/guide/the-split.md` promises Confirmation is opened only at the last step.
   Explain whole-population Describe and its effect on later confirmation.

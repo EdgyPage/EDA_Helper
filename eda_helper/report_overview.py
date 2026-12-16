@@ -140,10 +140,10 @@ def render_overview(plans: Sequence[PlannedTopic], *, pages: Mapping[str, Sequen
         routes = _routes(published.get(key, []))
         topics.append(f"<li>{link} — Completed{routes}</li>")
 
-    summary = "<p>No principal findings to show.</p>"
+    sections = []
     if claims:
         summary = f'<ol>{"".join(claims)}</ol>'
-    sections = [("findings", "Principal findings", summary)]
+        sections.append(("findings", "Principal findings", summary))
     if exposures:
         sections.append(("exposure", "Prior exposure", _exposure_history(exposures)))
     sections.append(("topics", "Topic index", f'<ul>{"".join(topics)}</ul>'))

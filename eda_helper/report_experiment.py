@@ -1,32 +1,11 @@
-"""The Report of the `experiment` Workflow, built in the Report's shell (`report.py`) from the
-results of experiment's steps and their Artifacts.
-
-The Summary opens with the experiment's checks, before any claim: the sample ratio against the
-plan and each Factor's groups' balance before treatment, each a warning where it fails, never a
-stop. Its claims follow: each declared hypothesis's primary claim, each other Factor's
-exploratory one and each Factor's best level, every claim about a Factor inside "Since <factor>
-was assigned at random", which says where it is of being assigned (intent to treat). Its own
-sections, between the Summary and the Lineage:
-
-- **The design**: the Clean dataset, every row of it, the design's kind, each Factor's levels,
-  the rows in each combination and the terms it can't tell apart.
-- **The checks**: each group's rows against its planned share, and each balance column's
-  standardized mean difference between each Factor's groups.
-- **The declared hypotheses**: each answered once, adjusted by Holm's method; every other term
-  exploratory, adjusted by Benjamini-Hochberg.
-- **Each Target's effects**: its warnings, what its claims say, each term's effect with its
-  interval, the ANOVA of a number Target, and the graphs: the main effects and interaction
-  plots and, for a number Target, the residuals'.
-- **Each Factor's levels against the best**, for each Target.
-
-The graphs are drawn from the Clean dataset and the design's fit, both read again here, as the
-steps read them; the Report computes nothing it doesn't show.
-"""
+"""Experiment Topics and the assignment checks that travel with each result."""
 
 from __future__ import annotations
 
 import itertools
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from functools import cache
 
 import pandas as pd
 
@@ -39,16 +18,18 @@ from .charts_experiment import (
     residuals_fitted_chart,
     residuals_qq_chart,
 )
-from .designs import BALANCE_LIMIT, SRM_P_VALUE, Design, DesignEffects
+from .designs import BALANCE_LIMIT, SRM_P_VALUE, Design
 from .intervals import confidence_of
 from .lineage import read_lineage
 from .records import Claim, StepInputs
+from .report_pages import Section
 from .steps_experiment import (
     ANOVA_PREFIX,
     BALANCE_ID,
     BEST_PREFIX,
     CELLS_ID,
     CHECKS_ID,
+    DECLARED,
     EFFECTS_PREFIX,
     FIT_PREFIX,
     READ_ID,
@@ -63,11 +44,6 @@ from .steps_experiment import (
 from .text import number_text, p_value_text
 from .wording import joined_as_list
 
-TITLE = "experiment's Report"
-DESIGN = ("experiment-design", "The experiment's design")
-CHECKS = ("experiment-checks", "The experiment's checks")
-HYPOTHESES = ("declared-hypotheses", "The declared hypotheses")
-BEST = ("best-levels", "Each Factor's levels against the best")
 # The prefixes of each Target's graphs, each followed by the Target's name (and an interaction
 # plot's by its two Factors').
 MAIN_EFFECTS_PREFIX = "graph:main-effects"
@@ -79,8 +55,8 @@ MOST_LINES = 8
 # The main effects plot's caption, as this Report words it; the Target fills its slot.
 MAIN_EFFECTS_CAPTION = (
     "Each dot is the mean of {target} at one level of a Factor, its line the interval for that "
-    "mean; each Factor has its own panel, on one scale. A steep panel is a Factor whose levels "
-    "move the mean; a flat one barely does. Each panel's means pool the other Factors' "
+    "mean. Each Factor has its own panel, on one scale. A steep line shows a larger "
+    "difference between means. Each panel's means pool the other Factors' "
     "levels.")
 # The Q-Q plot's caption, as this Report words it.
 QQ_CAPTION = ("Each dot is a residual of the fit against where it would fall on the normal "
@@ -89,28 +65,149 @@ QQ_CAPTION = ("Each dot is a residual of the fit against where it would fall on 
               "the intervals rest less firmly on the shape they assume.")
 
 
-def experiment_report(inputs: StepInputs) -> report.ReportPage:
-    """experiment's Report, from the earlier steps' results in `inputs`: its HTML page and the
-    graphs it drew, which the runner writes."""
+@dataclass(frozen=True, kw_only=True)
+class _ExperimentLinks(report.ReportLinks):
+    """Topic copies share the same lazy read for this publication alone."""
+
+    read_design: Callable[[], tuple[Design, dict[str, pd.Series]]]
+
+
+def experiment_report(inputs: StepInputs) -> report.ReportPlan:
+    """Keep assignment and fit limitations with every reading of the experiment."""
     section = inputs.run_file["experiment"]
-    objective = inputs.run_file["objective"]
-    targets = targets_of(objective)
-    links = report.links_of(inputs, _columns_of(section, targets))
-    design, columns = design_and_columns_of(inputs)
-    level = confidence_of(inputs.run_file)
-    claims = report.claims_of(inputs)
-    target_sections = [
-        _target_section(fitted_effects(columns, design, section, target, level),
-                        with_target_read(columns, target), design, claims, links)
-        for target in targets]
-    sections = [(*DESIGN, _design_html(section, links)), (*CHECKS, _checks_html(links)),
-                (*HYPOTHESES, _hypotheses_html(objective, links)), *target_sections,
-                (*BEST, _best_html(targets, design, claims, links))]
-    return report.report_page(
-        title=TITLE, inputs=inputs, links=links, sections=sections,
+    targets = targets_of(inputs.run_file["objective"])
+
+    @cache
+    def read_design() -> tuple[Design, dict[str, pd.Series]]:
+        return design_and_columns_of(inputs)
+
+    shared = report.links_of(inputs, _columns_of(section, targets))
+    links = _ExperimentLinks(**vars(shared), read_design=read_design)
+    graphs, notices, seconds = report.requested_graphs(inputs, links)
+    read = links.artifacts[READ_ID].data
+    inapplicable = {}
+    if len(read["factors"]) == 1:
+        inapplicable["interactions"] = "The design has only one Factor."
+    if not inputs.run_file["objective"]["hypotheses"]:
+        inapplicable["hypothesis_testing"] = "The Objective declares no hypothesis."
+    context = ("<p>Experiment used all eligible rows. Random assignment is taken as stated "
+               "in the Run file. The rows cannot establish it.</p>"
+               f"{_opening_html(links)}{_aliases_html(links)}")
+    for target in targets:
+        fit = links.artifacts[artifact_id_of(FIT_PREFIX, target)].data
+        for warning in fit["warnings"]:
+            context += (f'<p class="notice">Warning for {page.escaped_text(target)}: '
+                        f'{page.escaped_text(warning)}.</p>')
+    return report.ReportPlan(
+        context=context, opening=f"{context}{_declared_results(inputs, links)}{notices}",
+        links=links, graphs=graphs, graph_seconds=seconds,
         lineage=read_lineage(clean_folder_of(inputs))[0], method_entries=TEST_ENTRIES,
-        rows_dropped=_rows_dropped(targets, links), data_names=_data_names(design, links),
-        css=CSS, lineage_of_what="column", opening=_opening_html(links))
+        rows_dropped=_rows_dropped(targets, links), data_names=_data_names(read, links),
+        inapplicable=inapplicable, css=CSS)
+
+
+def experimental_design(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    return [Section(key="experiment-design", heading="The experiment's design",
+                    body=_design_html(inputs.run_file["experiment"], links))]
+
+
+def design_integrity(inputs: StepInputs, links: _ExperimentLinks) -> list[Section]:
+    compliance = inputs.run_file["experiment"]["compliance"]
+    body = _checks_html(links)
+    if compliance:
+        _, columns = links.read_design()
+        missing = number_text(int(columns[compliance].isna().sum()))
+        body += (f"<p>{report.column_html(compliance, links)} records whether each row "
+                 f"received its assignment. Missing records across the Clean dataset "
+                 f"(n = {missing}) count as compliance.</p>")
+    else:
+        body += "<p>The Run file names no column to check compliance.</p>"
+    return [Section(key="experiment-checks", heading="Assignment and compliance", body=body)]
+
+
+def hypothesis_testing(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    body = _hypotheses_html(inputs.run_file["objective"], links)
+    body += _declared_results(inputs, links)
+    return [Section(key="declared-hypotheses", heading="The declared hypotheses", body=body)]
+
+
+def _declared_results(inputs: StepInputs, links: report.ReportLinks) -> str:
+    effects = inputs.earlier["experiment_effects"]
+    body = "".join(_result_html(claim, links) for claim in effects.claims if claim.primary)
+    body += _interaction_tests(inputs, links, declared_only=True)
+    return body
+
+
+def effect_estimation(inputs: StepInputs, links: _ExperimentLinks) -> list[Section]:
+    design, columns = links.read_design()
+    targets = targets_of(inputs.run_file["objective"])
+    claims = report.claims_of(inputs)
+    sections = [_target_section(target, columns, design, claims, links)
+                for target in targets]
+    if "best_levels" in inputs.earlier:
+        sections.append(Section(key="best-levels", heading="Exploratory best levels",
+                                body=_best_html(targets, design, claims, links)))
+    return sections
+
+
+def _interaction_tests(inputs: StepInputs, links: report.ReportLinks, *,
+                       declared_only: bool) -> str:
+    parts = []
+    entries = report.ledger_entries_of(inputs)
+    for entry, anchor in zip(entries, links.ledger_row_ids, strict=True):
+        if links.made_by.get(entry.artifact_id) != "experiment_effects":
+            continue
+        if len(entry.columns) < 2 or (declared_only and entry.family != DECLARED):
+            continue
+        method = "holm" if entry.family == DECLARED else "benjamini-hochberg"
+        adjusted = "unavailable"
+        if entry.adjusted_p_value is not None:
+            adjusted = p_value_text(entry.adjusted_p_value)
+        parts.append(f"<p>{page.escaped_text(str(entry.target))}, "
+                     f"{page.escaped_text(entry.note)} "
+                     f"({entry.family}). Adjusted {page.escaped_text(adjusted)} "
+                     f"({report.guide_link(method, links)}, n = {number_text(entry.n)}). "
+                     f'<a href="#{anchor}">Test ledger row</a>.</p>')
+    return "".join(parts)
+
+
+def interactions(inputs: StepInputs, links: _ExperimentLinks) -> list[Section]:
+    design, columns = links.read_design()
+    parts = [_interaction_tests(inputs, links, declared_only=False)]
+    for target in targets_of(inputs.run_file["objective"]):
+        drawn_for = report.drawn_from(links, artifact_id_of(EFFECTS_PREFIX, target))
+        values = with_target_read(columns, target)
+        for first, second in itertools.combinations(design.factors, 2):
+            if len(design.levels[second]) <= MOST_LINES:
+                parts.append(report.add_figure(interaction_chart(
+                    values, design, target, first, second,
+                    artifact_id_of(INTERACTION_PREFIX, target, first, second),
+                    drawn_for=drawn_for), links))
+    body = "".join(parts)
+    if not body:
+        body = "<p>No interaction test or plot is available for these Factors.</p>"
+    return [Section(key="factor-pairs", heading="Factors considered together", body=body)]
+
+
+def diagnostics(inputs: StepInputs, links: _ExperimentLinks) -> list[Section]:
+    section = inputs.run_file["experiment"]
+    sections = []
+    for target in targets_of(inputs.run_file["objective"]):
+        fit = links.artifacts[artifact_id_of(FIT_PREFIX, target)].data
+        body = "<p>This yes/no Target uses Logit. Normal residual plots do not apply.</p>"
+        if not fit["yes_no"]:
+            design, columns = links.read_design()
+            level = confidence_of(inputs.run_file)
+            result = fitted_effects(columns, design, section, target, level)
+            drawn_for = report.drawn_from(links, artifact_id_of(EFFECTS_PREFIX, target))
+            body = report.add_figure(residuals_qq_chart(
+                result, artifact_id_of(QQ_PREFIX, target), drawn_for=drawn_for), links,
+                caption=QQ_CAPTION)
+            body += report.add_figure(residuals_fitted_chart(
+                result, artifact_id_of(FITTED_PREFIX, target), drawn_for=drawn_for), links)
+        sections.append(Section(key=f"fit-{id_name_of(target)}", heading=f"Fit for {target}",
+                                body=body))
+    return sections
 
 
 # --- What the results hold --------------------------------------------------------------------
@@ -134,11 +231,11 @@ def _rows_dropped(targets: list[str], links: report.ReportLinks
             for target in targets]
 
 
-def _data_names(design: Design, links: report.ReportLinks) -> list[str]:
+def _data_names(read: Mapping[str, object], links: report.ReportLinks) -> list[str]:
     """The names from the person's data the page shows beyond its columns: the Clean
     dataset's, each Factor's levels and each group of the sample ratio check."""
     names = [str(links.artifacts[READ_ID].data["clean_dataset"])]
-    for levels in design.levels.values():
+    for levels in read["levels"].values():
         names += [str(level) for level in levels]
     names += [str(group) for group in links.artifacts[SAMPLE_RATIO_ID].data["group"]]
     return list(dict.fromkeys(names))
@@ -198,21 +295,23 @@ def _design_html(section: Mapping[str, object], links: report.ReportLinks) -> st
         others = (" It also read "
                   f"{joined_as_list([report.column_html(str(name), links) for name in named])}"
                   ", for the checks and the fit.")
-    aliases = "".join(f'<p class="notice">Aliased: {page.escaped_text(line)}.</p>'
-                      for line in read["alias_lines"])
     guide = report.guide_link("factorial-designs", links)
     if read["alias_lines"]:
         guide += f", {report.guide_link('aliasing', links)}"
     return (f"<p>experiment read every row of the Clean dataset "
             f"<code>{page.escaped_text(str(read['clean_dataset']))}</code>: no Split is cut, "
-            "since each Factor was assigned at random and every row answers the hypotheses. "
+            "since the fit uses all eligible rows for each Target. "
             "That random assignment is taken as stated in the Run file: the rows can't show "
             "it. "
             f"Its design is {page.escaped_text(_with_article(str(read['kind'])))} design, "
             f"{replicated}, of the {'Factor' if one else 'Factors'} {factors}.{others}</p>"
-            f"{aliases}"
             f"{report.artifact_table_html(links.artifacts[CELLS_ID])}"
             f'<p class="method">Method: {guide}.</p>')
+
+
+def _aliases_html(links: report.ReportLinks) -> str:
+    return "".join(f'<p class="notice">Aliased: {page.escaped_text(line)}.</p>'
+                   for line in links.artifacts[READ_ID].data["alias_lines"])
 
 
 def _with_article(kind: str) -> str:
@@ -224,7 +323,7 @@ def _checks_html(links: report.ReportLinks) -> str:
     mean difference, with the lines they are judged by."""
     parts = [f"<p>The sample ratio check compares each group's rows with its planned share by "
              f"a chi-square test; a p-value below {number_text(SRM_P_VALUE)} warns that the "
-             "rows weren't assigned as planned.</p>",
+             "group sizes need investigation.</p>",
              report.artifact_table_html(links.artifacts[SAMPLE_RATIO_ID])]
     if BALANCE_ID in links.artifacts:
         parts += [f"<p>The balance check compares each column measured before treatment "
@@ -240,24 +339,20 @@ def _checks_html(links: report.ReportLinks) -> str:
 
 
 def _hypotheses_html(objective: Mapping[str, object], links: report.ReportLinks) -> str:
-    """Each declared hypothesis, answered once on every row and adjusted by Holm's method,
+    """Each declared hypothesis, answered once and adjusted by Holm's method,
     and what was found besides, marked exploratory."""
     hypotheses = objective["hypotheses"]
     holm = report.guide_link("holm", links)
     bh = report.guide_link("benjamini-hochberg", links)
-    if not hypotheses:
-        return (f"<p>The Objective declares no hypothesis, so every claim is exploratory, its "
-                f"p-value adjusted with the rest of its Target's tests ({bh}).</p>")
     items = "".join(_hypothesis_html(hypothesis, links) for hypothesis in hypotheses)
-    declared = ("1 hypothesis, answered once on every row; its p-value is left as it is, "
+    declared = ("1 hypothesis, answered once. Its p-value is left as it is, "
                 f"since an adjustment over one hypothesis changes nothing ({holm})")
     if len(hypotheses) > 1:
-        declared = (f"{number_text(len(hypotheses))} hypotheses, each answered once on every "
-                    f"row, their p-values adjusted together ({holm})")
+        declared = (f"{number_text(len(hypotheses))} hypotheses, each answered once "
+                    f"with their p-values adjusted together ({holm})")
     return (f"<p>The Objective declares {declared}:</p><ul>{items}</ul><p>Every other term "
-            "the design tests is exploratory, its p-value adjusted with the rest of its "
-            f"Target's tests ({bh}): something to test in a later experiment, not an answer "
-            "of this one. The Test ledger holds each.</p>")
+            "the design tests is exploratory. Its p-value is adjusted with the other "
+            f"exploratory tests for this Target ({bh}). The Test ledger holds each.</p>")
 
 
 def _hypothesis_html(hypothesis: Mapping[str, object], links: report.ReportLinks) -> str:
@@ -271,56 +366,32 @@ def _hypothesis_html(hypothesis: Mapping[str, object], links: report.ReportLinks
 # --- Each Target's effects --------------------------------------------------------------------
 
 
-def _target_section(result: DesignEffects, columns: Mapping[str, pd.Series], design: Design,
-                    claims: list[Claim], links: report.ReportLinks) -> tuple[str, str, str]:
-    """One Target's section, its anchor, heading and body: its warnings, what its claims say,
-    its effects, its ANOVA and its graphs."""
-    target = result.target
+def _target_section(target: str, columns: Mapping[str, pd.Series], design: Design,
+                    claims: list[Claim], links: report.ReportLinks) -> Section:
+    fit = links.artifacts[artifact_id_of(FIT_PREFIX, target)].data
     effects = links.artifacts[artifact_id_of(EFFECTS_PREFIX, target)]
-    parts = [f"<p>What the design found for {report.column_html(target, links)}, read on "
-             "every row.</p>"]
-    parts += [f'<p class="notice">Warning: {page.escaped_text(warning)}.</p>'
-              for warning in result.warnings]
+    parts = [f"<p>The fit for {report.column_html(target, links)} used "
+             f"{number_text(fit['n'])} rows with this Target and all Factors recorded.</p>"]
     in_points = (" A yes/no Target's effects are in percentage points: the chance at one "
-                 "setting less the chance at the other." if result.yes_no else "")
-    parts += _sentences_html(claims, effects.id)
+                 "setting less the chance at the other." if fit["yes_no"] else "")
+    parts.append(_claims_html(claims, effects.id, links))
     parts.append(f"<p>Each term's effect with its interval.{in_points}</p>"
                  f"{report.artifact_table_html(effects)}")
     anova_id = artifact_id_of(ANOVA_PREFIX, target)
     if anova_id in links.artifacts:
         parts.append(report.artifact_table_html(links.artifacts[anova_id]))
-    parts += _graphs_html(result, columns, design, links)
-    entries = ["factorial-designs", "logit" if result.yes_no else "two-way-anova"]
-    if result.lenth is not None:
+    parts.append(report.add_figure(main_effects_chart(
+        with_target_read(columns, target), design, target,
+        artifact_id_of(MAIN_EFFECTS_PREFIX, target),
+        drawn_for=report.drawn_from(links, effects.id)), links,
+        caption=MAIN_EFFECTS_CAPTION.format(target=target)))
+    entries = ["factorial-designs", "logit" if fit["yes_no"] else "two-way-anova"]
+    if fit["lenth_pse"] is not None:
         entries.append("lenth-pse")
     guide = ", ".join(report.guide_link(entry, links) for entry in entries)
     parts.append(f'<p class="method">Method: {guide}.</p>')
-    return (f"experiment-{id_name_of(target)}", f"{target}: each term's effect", "".join(parts))
-
-
-def _graphs_html(result: DesignEffects, columns: Mapping[str, pd.Series], design: Design,
-                 links: report.ReportLinks) -> list[str]:
-    """A Target's graphs, each as a figure: the main effects plot, an interaction plot for
-    each pair of Factors (its second of at most `MOST_LINES` levels) and, for a number Target,
-    the residuals' Q-Q plot and the residuals against fitted values."""
-    target = result.target
-    drawn_for = report.drawn_from(links, artifact_id_of(EFFECTS_PREFIX, target))
-    figures = [report.add_figure(main_effects_chart(
-        columns, design, target, artifact_id_of(MAIN_EFFECTS_PREFIX, target),
-        drawn_for=drawn_for), links, caption=MAIN_EFFECTS_CAPTION.format(target=target))]
-    for first, second in itertools.combinations(design.factors, 2):
-        if len(design.levels[second]) <= MOST_LINES:
-            figures.append(report.add_figure(interaction_chart(
-                columns, design, target, first, second,
-                artifact_id_of(INTERACTION_PREFIX, target, first, second),
-                drawn_for=drawn_for), links))
-    if not result.yes_no:
-        figures.append(report.add_figure(residuals_qq_chart(
-            result, artifact_id_of(QQ_PREFIX, target), drawn_for=drawn_for), links,
-            caption=QQ_CAPTION))
-        figures.append(report.add_figure(residuals_fitted_chart(
-            result, artifact_id_of(FITTED_PREFIX, target), drawn_for=drawn_for), links))
-    return figures
+    return Section(key=f"experiment-{id_name_of(target)}", heading=f"Effects for {target}",
+                   body="".join(parts))
 
 
 # --- The best levels --------------------------------------------------------------------------
@@ -334,10 +405,11 @@ def _best_html(targets: list[str], design: Design, claims: list[Claim],
               for target, factor in itertools.product(targets, design.factors)]
     found, shown = "", ""
     for table in tables:
-        found += "".join(_sentences_html(claims, table.id))
+        found += _claims_html(claims, table.id, links)
         shown += report.artifact_table_html(table)
     return ("<p>Each Factor's levels compared with its best level by Hsu's multiple "
-            "comparisons with the best: a level whose interval reaches zero is tied for best. "
+            "comparisons with the best. A tie means the interval reaches zero. The level "
+            "could still perform worse than the observed best. "
             "Each level's spread is read raw and with the other Factors held fixed (each row "
             "less its combination's mean, plus its level's), so another Factor's pull doesn't "
             f"widen it.</p>{found}{shown}"
@@ -345,8 +417,13 @@ def _best_html(targets: list[str], design: Design, claims: list[Claim],
             ".</p>")
 
 
-def _sentences_html(claims: list[Claim], artifact_id: str) -> list[str]:
-    """What each claim resting on the Artifact `artifact_id` says, a paragraph each, beside its
-    evidence; its numbers and badge are in the Summary."""
-    return [f"<p>{page.escaped_text(claim.text)}</p>" for claim in claims
-            if artifact_id in claim.citations]
+def _claims_html(claims: list[Claim], artifact_id: str, links: report.ReportLinks) -> str:
+    """Keep each estimate's status, test and evidence beside its table."""
+    return "".join(_result_html(claim, links) for claim in claims
+                   if artifact_id in claim.citations)
+
+
+def _result_html(claim: Claim, links: report.ReportLinks) -> str:
+    """Separate the badge and Target from the sentence conditional on assignment."""
+    labeled = replace(claim, text=f" result for {claim.target}. {claim.text}")
+    return report.claim_html(labeled, links)

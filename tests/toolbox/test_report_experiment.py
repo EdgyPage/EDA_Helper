@@ -2,7 +2,7 @@
 at the end of an experiment run, as a person runs one: `go`, which runs every step, then the
 Report.
 
-The tests read two Reports, each made once for the file: the replicated 2 x 2 factorial of
+The tests read a half fraction with aliased interactions, the replicated 2 x 2 factorial of
 `test_steps_experiment.py`, temperature and pressure on cycle_time, its groups as planned and
 alike before treatment; and a troubled A/B test of a new page on a yes/no Target, late, whose
 groups came out 70 to 30 against a 50 to 50 plan, whose new group's machines were older before
@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import html
 import re
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -28,7 +30,8 @@ import pytest
 
 import offline_policy
 import report_checks
-from eda_helper import page, report_experiment, wording
+from eda_helper import page, report, report_experiment, steps_experiment, wording
+from test_designs import LEVELS, fraction
 from test_steps_experiment import (
     BALANCE_COLUMN,
     FACTORIAL_OBJECTIVE,
@@ -37,6 +40,7 @@ from test_steps_experiment import (
     Experimented,
     experiment_run,
     factor_clause,
+    factorial_runs,
     prepared_factorial,
 )
 from explore_walks import prepared_study
@@ -97,8 +101,30 @@ def troubled(tmp_path_factory: pytest.TempPathFactory) -> Experimented:
                           report_experiment.experiment_report)
 
 
+@pytest.fixture(scope="module")
+def aliased(tmp_path_factory: pytest.TempPathFactory) -> Experimented:
+    rows = factorial_runs()
+    half = fraction(len(rows) // 8, np.random.default_rng(12))
+    rows[list(LEVELS)] = half[list(LEVELS)]
+    rows["cycle_time"] = half["yield"]
+    folder = prepared_study(tmp_path_factory.mktemp("aliased") / "study",
+                            {"runs.csv": rows}, date_column="run_date")
+    target = dict(FACTORIAL_OBJECTIVE["targets"][0], predictors=list(LEVELS))
+    interaction = dict(FACTORIAL_OBJECTIVE["hypotheses"][0], predictors=FACTORS,
+                       claim="Temperature and pressure interact.")
+    objective = dict(FACTORIAL_OBJECTIVE, targets=[target],
+                     hypotheses=[*FACTORIAL_OBJECTIVE["hypotheses"], interaction])
+    return experiment_run(folder, "half", objective, {"factors": list(LEVELS)},
+                          report_experiment.experiment_report)
+
+
 def report_text(experimented: Experimented) -> str:
-    return (experimented.run_folder / "report.html").read_text(encoding="utf-8")
+    return report_checks.published_text(experimented.run_folder)
+
+
+def topic(experimented: Experimented, key: str) -> str:
+    path = report_checks.topic_path(experimented.run_folder, key)
+    return shown_text(path.read_text(encoding="utf-8"))
 
 
 def shown_text(text: str) -> str:
@@ -114,14 +140,16 @@ def sentences_of(text: str) -> list[str]:
 def problems_but_wording(report_file: Path) -> list[str]:
     """Every Report check but the banned wording, which an experiment's Report is held to with
     its Factors named (`banned_in`)."""
-    text = report_file.read_text(encoding="utf-8")
-    return [*report_checks.unresolved_citations_in(text, report_file.parent),
+    folder = report_checks.publication_folder(report_file.parent)
+    text = report_checks.published_text(report_file.parent)
+    pages = [path.read_text(encoding="utf-8") for path in [report_file, *folder.glob("*.html")]]
+    return [*report_checks.unresolved_citations_in(text, folder),
             *report_checks.numbers_without_n_in(text),
             *report_checks.bars_off_zero_in(text),
             *report_checks.stretched_bars_in(text),
             *report_checks.methods_without_guide_links_in(text),
             *report_checks.predictors_without_lineage_links_in(text),
-            *page.problems_in_page(text),
+            *(problem for content in pages for problem in page.problems_in_page(content)),
             *offline_policy.external_references(text)]
 
 
@@ -135,13 +163,86 @@ def banned_in(experimented: Experimented, factors: list[str]) -> list[str]:
 # --- Every Report check -----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("which", ["factorial", "troubled"])
+@pytest.mark.parametrize("which", ["factorial", "troubled", "aliased"])
 def test_the_report_passes_every_report_check(which: str,
                                               request: pytest.FixtureRequest) -> None:
     experimented: Experimented = request.getfixturevalue(which)
-    assert problems_but_wording(experimented.run_folder / "report.html") == []
+    assert problems_but_wording(report_checks.report_path(experimented.run_folder)) == []
     assert banned_in(experimented, experimented.section["factors"]) == []
     assert not PLANNING_RECORD.search(shown_text(report_text(experimented)))
+
+
+def test_saved_experiment_publishes_six_topics_without_a_holdout(
+        factorial: Experimented) -> None:
+    plan = report_experiment.experiment_report(factorial.inputs)
+    assert isinstance(plan, report.ReportPlan)
+    assert plan.graph_seconds is not None
+    overview = report_checks.report_path(factorial.run_folder).read_text(encoding="utf-8")
+    for key in ("experimental_design", "design_integrity", "hypothesis_testing",
+                "effect_estimation", "interactions", "diagnostics"):
+        assert f"{key}.html" in overview
+        assert topic(factorial, key)
+    assert "residual" in topic(factorial, "diagnostics").lower()
+    for key in ("split", "confirmation"):
+        assert not report_checks.topic_path(factorial.run_folder, key).exists()
+
+
+def test_aliases_follow_the_interactions_they_limit(aliased: Experimented) -> None:
+    overview = report_checks.report_path(aliased.run_folder).read_text(encoding="utf-8")
+    assert "temperature x pressure is aliased with speed x catalyst" in shown_text(overview)
+    assert factor_clause("temperature") in shown_text(overview)
+    assert "temperature x pressure (declared)" in shown_text(overview)
+    assert "No principal findings" not in shown_text(overview)
+    assert re.search(r'href="[^"]+#ledger-\d+">Test ledger row', overview)
+    for key in ("experimental_design", "interactions", "hypothesis_testing",
+                "effect_estimation"):
+        shown = topic(aliased, key)
+        assert "temperature x pressure is aliased with speed x catalyst" in shown
+        assert "read as one" in shown
+    effects = topic(aliased, "effect_estimation")
+    assert "Holm" in effects
+    assert "Benjamini-Hochberg" in effects
+    assert "Exploratory" in effects[:effects.index(factor_clause("speed"))]
+    assert effects.count("Test ledger row") >= 4
+
+
+def test_one_factor_leaves_no_interactions_page(troubled: Experimented) -> None:
+    overview = report_checks.report_path(troubled.run_folder).read_text(encoding="utf-8")
+    assert "Inapplicable" in overview and "only one Factor" in overview
+    assert not report_checks.topic_path(troubled.run_folder, "interactions").exists()
+
+
+def test_no_declarations_leave_only_exploratory_estimates(tmp_path: Path) -> None:
+    folder = prepared_factorial(tmp_path / "study")
+    objective = dict(FACTORIAL_OBJECTIVE, hypotheses=[])
+    run = experiment_run(folder, "explore", objective, FACTORIAL_SECTION,
+                         report_experiment.experiment_report)
+    overview = report_checks.report_path(run.run_folder).read_text(encoding="utf-8")
+    assert "Inapplicable" in overview and "no hypothesis" in overview
+    assert not report_checks.topic_path(run.run_folder, "hypothesis_testing").exists()
+    assert "Benjamini-Hochberg" in topic(run, "effect_estimation")
+
+
+@pytest.mark.parametrize(("which", "topics", "reads", "fits"), [
+    ("factorial", ["experimental_design", "hypothesis_testing"], 0, 0),
+    ("factorial", ["effect_estimation", "interactions"], 1, 0),
+    ("factorial", ["experimental_design", "design_integrity", "hypothesis_testing",
+                   "effect_estimation", "interactions", "diagnostics"], 1, 1),
+    ("troubled", ["diagnostics"], 0, 0),
+])
+def test_only_selected_plots_read_rows_and_only_numeric_diagnostics_refit(
+        which: str, topics: list[str], reads: int, fits: int,
+        request: pytest.FixtureRequest) -> None:
+    inputs = request.getfixturevalue(which).inputs
+    with (patch.object(steps_experiment, "open_clean_dataset",
+                       wraps=steps_experiment.open_clean_dataset) as opened,
+          patch.object(report_experiment, "fitted_effects",
+                       wraps=report_experiment.fitted_effects) as fitted):
+        plan = report_experiment.experiment_report(inputs)
+        for key in topics:
+            assert getattr(report_experiment, key)(inputs, replace(plan.links, drawn={}))
+        assert opened.call_count == reads
+        assert fitted.call_count == fits
 
 
 # --- Claims inside the Factor clause ----------------------------------------------------------
@@ -190,9 +291,15 @@ def test_each_factor_s_best_level_is_named_inside_its_clause(factorial: Experime
 
 def test_the_declared_hypotheses_are_adjusted_by_holm_and_the_rest_marked_exploratory(
         factorial: Experimented) -> None:
-    shown = shown_text(report_text(factorial))
+    shown = topic(factorial, "hypothesis_testing")
     assert "Holm" in shown
-    assert re.search(r"\bexploratory\b", shown, re.IGNORECASE)
+    assert "best level of" not in shown
+    interactions = topic(factorial, "interactions")
+    assert "a check of the groups' sizes, not adjusted" not in interactions
+    assert "Test ledger row" in interactions
+    assert "temperature" in interactions and "pressure" in interactions
+    assert re.search(r"\bexploratory\b", interactions, re.IGNORECASE)
+    assert re.search("Benjamini.Hochberg", interactions)
     for hypothesis in FACTORIAL_OBJECTIVE["hypotheses"]:
         assert hypothesis["claim"] in shown, hypothesis["claim"]
 
@@ -201,11 +308,13 @@ def test_the_declared_hypotheses_are_adjusted_by_holm_and_the_rest_marked_explor
 
 
 def test_the_checks_come_before_any_effect(factorial: Experimented) -> None:
-    shown = shown_text(report_text(factorial))
-    check = re.search(r"sample ratio", shown, re.IGNORECASE)
-    claims = [shown.find(factor_clause(factor)) for factor in FACTORS]
-    assert check is not None
-    assert all(at > check.start() for at in claims), (check.start(), claims)
+    overview = report_checks.report_path(factorial.run_folder).read_text(encoding="utf-8")
+    checks = overview.index("design_integrity.html")
+    assert checks < overview.index("effect_estimation.html")
+    assert checks < overview.index("hypothesis_testing.html")
+    assert "sample ratio" in topic(factorial, "design_integrity").lower()
+    for factor in FACTORS:
+        assert factor_clause(factor) in topic(factorial, "effect_estimation")
 
 
 def test_a_planned_experiment_s_checks_raise_no_warning(factorial: Experimented) -> None:
@@ -215,10 +324,18 @@ def test_a_planned_experiment_s_checks_raise_no_warning(factorial: Experimented)
 
 
 def test_a_sample_ratio_mismatch_warns_and_the_run_reads_on(troubled: Experimented) -> None:
-    shown = shown_text(report_text(troubled))
+    shown = topic(troubled, "effect_estimation")
     assert SRM_WARNING in shown
     assert "check how rows were assigned before reading any effect" in shown
     assert shown.find(SRM_WARNING) < shown.find(factor_clause("variant"))
+
+
+def test_design_warnings_reach_the_declared_test_and_estimate(troubled: Experimented) -> None:
+    for key in ("design_integrity", "hypothesis_testing", "effect_estimation"):
+        shown = topic(troubled, key)
+        assert SRM_WARNING in shown
+        assert BALANCE_COLUMN in shown
+        assert "intent to treat" in shown
 
 
 def test_groups_unlike_before_treatment_are_warned_of(troubled: Experimented) -> None:

@@ -110,12 +110,12 @@ def factorial_runs(seed: int = 8) -> pd.DataFrame:
 
 @contextlib.contextmanager
 def experiment_report_kept(kept: list[StepInputs],
-                           report_of: Callable[[StepInputs], report.ReportPage] | None = None
+                           report_of: Callable[[StepInputs], report.ReportPlan] | None = None
                            ) -> Iterator[None]:
     """The experiment Workflow with its Report `report_of` (a stub Report when None), each
     StepInputs it is given kept in `kept`, for as long as the block runs."""
 
-    def kept_and_written(inputs: StepInputs) -> report.ReportPage:
+    def kept_and_written(inputs: StepInputs) -> report.ReportPage | report.ReportPlan:
         kept.append(inputs)
         if report_of is None:
             return report.ReportPage(text=STUB_REPORT, charts=[])
@@ -131,7 +131,7 @@ def experiment_report_kept(kept: list[StepInputs],
 
 def experiment_run(folder: Path, slug: str, objective: dict[str, object],
                    section: dict[str, object],
-                   report_of: Callable[[StepInputs], report.ReportPage] | None = None
+                   report_of: Callable[[StepInputs], report.ReportPlan] | None = None
                    ) -> Experimented:
     """An experiment run `slug` of the prepared Study in `folder`, its Objective's Targets and
     hypotheses `objective` and its Run file's experiment section `section` (the keys it leaves

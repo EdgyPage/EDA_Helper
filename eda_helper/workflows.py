@@ -484,6 +484,7 @@ def _refuse_not_built(inputs: StepInputs) -> NoReturn:
 
 
 EXPERIMENT = Workflow(
+    publishes_overview=True,
     name="experiment",
     start_materials=("a Clean dataset of a planned experiment",
                      "the experiment's Factors and its design, in the Run file's experiment "
@@ -512,21 +513,19 @@ EXPERIMENT = Workflow(
     ),
     report=report_experiment.experiment_report,
     topics=(
-        Contribution(key="experimental_design", renderer=report_experiment._design_html,
-                     required=("experiment_design",)),
-        Contribution(key="design_integrity", renderer=report_experiment._checks_html,
-                     required=("experiment_checks",)),
-        Contribution(key="hypothesis_testing", renderer=report_experiment._hypotheses_html,
-                     required=("experiment_effects",),
-                     optional=("experiment_checks",)),
-        Contribution(key="effect_estimation", renderer=report_experiment._target_section,
-                     required=("experiment_effects",),
+        Contribution(key="experimental_design", renderer=report_experiment.experimental_design,
+                     uses_links=True, required=("experiment_design",)),
+        Contribution(key="design_integrity", renderer=report_experiment.design_integrity,
+                     uses_links=True, required=("experiment_design", "experiment_checks")),
+        Contribution(key="hypothesis_testing", renderer=report_experiment.hypothesis_testing,
+                     uses_links=True, required=("experiment_effects",)),
+        Contribution(key="effect_estimation", renderer=report_experiment.effect_estimation,
+                     uses_links=True, required=("experiment_effects",),
                      optional=("best_levels",)),
-        Contribution(key="interactions", renderer=report_experiment._graphs_html,
-                     required=("experiment_effects",)),
-        Contribution(key="diagnostics", renderer=report_experiment._graphs_html,
-                     required=("experiment_effects",),
-                     optional=("experiment_checks",)),
+        Contribution(key="interactions", renderer=report_experiment.interactions,
+                     uses_links=True, required=("experiment_effects",)),
+        Contribution(key="diagnostics", renderer=report_experiment.diagnostics,
+                     uses_links=True, required=("experiment_effects",)),
     ),
     report_reads=("objective", "inputs", "experiment", "compare_with", "decisions"),
 )
