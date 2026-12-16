@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [14 Place requested graphs in context and in the gallery](issues/14-gallery.md)
+  shares requested graphs across the gallery and Topics with links to their final pages.
+
 - [13 Bound rendering work and invalidate affected pages](issues/13-incremental.md)
   renders sequentially within a configurable batch budget and invalidates changed pages and their referrers.
 

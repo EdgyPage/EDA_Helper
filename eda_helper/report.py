@@ -784,12 +784,23 @@ def add_figure(chart: Chart, links: ReportLinks, *, sources: list[ArtifactData] 
     if sources is not None:
         for source in sources:
             files += packet_path_of(source, PACKET_FOLDER)
+    return figure_preview(chart, method, files)
+
+
+def figure_preview(chart: Chart, method: str, files: list[str]) -> str:
+    """Show the inline drawing where supplied, keeping the full graph in the packet."""
+    artifact = chart.artifact
     inline = artifact if chart.inline_svg is None else replace(artifact, svg=chart.inline_svg)
     return page.figure(inline, method, files, chart.data_table, chart.source_line)
 
 
 def add_packet_figure(chart: Chart, links: ReportLinks) -> None:
     """Register a chart for the Data packet, with its Source line, legend and unique drawing."""
+    register_drawing(chart, links.drawn)
+
+
+def register_drawing(chart: Chart, drawn: dict[str, Chart]) -> None:
+    """Check each drawing before recording it under its unique graph id."""
     artifact = chart.artifact
     if chart.source_line.strip() == "":
         raise ValueError(f"The graph {artifact.id} has no Source line: build it with "
@@ -797,11 +808,11 @@ def add_packet_figure(chart: Chart, links: ReportLinks) -> None:
     if len(chart.series) >= 2 and not chart.legend:
         raise ValueError(f"The graph {artifact.id} draws {len(chart.series)} series and "
                          "has no legend to name them.")
-    earlier = links.drawn.get(artifact.id)
+    earlier = drawn.get(artifact.id)
     if earlier is not None and earlier.artifact.svg != artifact.svg:
         raise ValueError(f"The Report drew two different graphs under the id {artifact.id}, "
                          "so one would overwrite the other's files in the Data packet.")
-    links.drawn[artifact.id] = chart
+    drawn[artifact.id] = chart
 
 
 def artifact_table_html(artifact: ArtifactData) -> str:
