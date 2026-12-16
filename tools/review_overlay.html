@@ -1,0 +1,361 @@
+<style>
+body.mk-open{margin-right:min(390px,42vw)}
+.mk-add{font:12px system-ui,sans-serif;margin-left:8px;padding:1px 7px;border:1px solid #8a6d00;
+  border-radius:10px;background:#fff7d6;color:#5c4800;cursor:pointer;vertical-align:middle}
+.mk-add:hover{background:#ffe680}
+.mk-add[data-count]::after{content:" " attr(data-count);font-weight:700}
+.mk-block{float:right;margin:0 0 4px 8px;position:relative;z-index:2}
+.mk-cite{margin-left:2px;padding:0 4px;font-size:10px;opacity:.35}
+.mk-cite:hover,.mk-cite[data-count]{opacity:1}
+.mk-has{outline:2px solid #e0a800;outline-offset:3px;border-radius:3px}
+.mk-flash{animation:mk-flash 1.4s ease-out}
+@keyframes mk-flash{from{background:#ffe680}to{background:transparent}}
+#mk-dialog{max-height:80vh;overflow:auto}
+#mk-panel,#mk-dialog{overflow-wrap:anywhere}
+#mk-panel header{background:#fffdf5;color:#222;position:static}
+#mk-panel{position:fixed;top:0;right:0;bottom:0;width:min(370px,40vw);z-index:50;display:flex;
+  flex-direction:column;background:#fffdf5;border-left:2px solid #e0a800;
+  font:13px system-ui,sans-serif;color:#222;box-shadow:-2px 0 8px rgba(0,0,0,.12)}
+#mk-panel.mk-hidden{display:none}
+#mk-panel header{padding:10px 12px;border-bottom:1px solid #e8dca8}
+#mk-panel header h2{font-size:15px;margin:0 0 6px}
+#mk-panel header button,#mk-dialog button{font:12px system-ui,sans-serif;margin:2px 4px 2px 0;
+  padding:3px 8px;cursor:pointer}
+#mk-status{font-size:11px;color:#666;margin-top:4px}
+#mk-list{overflow:auto;flex:1;padding:6px 12px}
+.mk-group{font-weight:700;margin:10px 0 4px;color:#555}
+.mk-item{border:1px solid #e8dca8;border-radius:6px;padding:6px 8px;margin:0 0 8px;background:#fff}
+.mk-item .mk-target{font-family:ui-monospace,monospace;font-size:11px;color:#444;word-break:break-all}
+.mk-item blockquote{margin:4px 0;padding-left:6px;border-left:3px solid #ddd;color:#555;font-size:12px}
+.mk-item p{margin:4px 0;white-space:pre-wrap}
+.mk-item .mk-ptr{font-family:ui-monospace,monospace;font-size:10.5px;color:#666;word-break:break-all}
+.mk-item button{font-size:11px;margin-right:4px;cursor:pointer}
+.mk-kind{display:inline-block;padding:0 6px;border-radius:8px;color:#fff;font-size:11px;margin-right:4px}
+.mk-kind-wording{background:#2f6fb0}.mk-kind-wrong{background:#c0392b}
+.mk-kind-missing{background:#d35400}.mk-kind-question{background:#7d3c98}
+.mk-kind-praise{background:#1e8449}
+#mk-toggle{position:fixed;right:8px;bottom:8px;z-index:51;font:12px system-ui,sans-serif;
+  padding:4px 10px;background:#fff7d6;border:1px solid #8a6d00;border-radius:12px;cursor:pointer}
+#mk-dialog{position:fixed;left:50%;top:12%;transform:translateX(-50%);width:min(520px,92vw);box-sizing:border-box;z-index:60;
+  background:#fff;border:2px solid #e0a800;border-radius:8px;padding:12px 14px;
+  font:13px system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+#mk-dialog[hidden]{display:none}
+#mk-dialog label{display:block;margin:8px 0 2px;font-weight:600}
+#mk-dialog textarea{width:100%;box-sizing:border-box;font:13px system-ui,sans-serif}
+#mk-dialog .mk-ptr{font-family:ui-monospace,monospace;font-size:11px;color:#555;word-break:break-all}
+</style>
+<div id="mk-panel">
+  <header>
+    <h2>Review comments (<span id="mk-count">0</span>)</h2>
+    <a href="START_LINK">All runs and Data packets</a>
+    <p id="mk-page"></p>
+    <button type="button" id="mk-download">Download comments</button>
+    <button type="button" id="mk-hide">Hide</button>
+    <div id="mk-status">Autosaved in this browser.</div>
+  </header>
+  <div id="mk-list"></div>
+</div>
+<button type="button" id="mk-toggle" hidden>Show comments</button>
+<div id="mk-dialog" hidden>
+  <div id="mk-d-target" class="mk-ptr"></div>
+  <label for="mk-d-quote">Quote (the text it is on)</label>
+  <textarea id="mk-d-quote" rows="2"></textarea>
+  <label for="mk-d-kind">Kind</label>
+  <select id="mk-d-kind"></select>
+  <label for="mk-d-text">Comment</label>
+  <textarea id="mk-d-text" rows="5"></textarea>
+  <div id="mk-d-ptr" class="mk-ptr"></div>
+  <div >
+    <button type="button" id="mk-d-save">Save comment</button>
+    <button type="button" id="mk-d-cancel">Cancel</button>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+  const DATA = JSON.parse(document.getElementById('mk-data').textContent);
+  const STORE = 'eda-report-markup:' + DATA.review + ":" + DATA.report;
+  const KINDS = ['wording', 'wrong', 'missing', 'question', 'praise'];
+  const ARTIFACT = /^(table|graph|test|profile|record|model-card):[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+  const root = document.querySelector('main') || document.body;
+  const byKey = {};
+  const order = [];
+  let canStore = true;
+  let comments = loadStored();
+  let dirty = false;
+  let editing = null;
+  let pending = null;
+
+  ELEMENT_SCRIPT
+
+  function loadStored() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE) || '[]');
+      if (!Array.isArray(saved) || saved.some(c => !c || typeof c.text !== 'string')) {
+        canStore = false;
+        return [];
+      }
+      return saved;
+    }
+    catch (error) { canStore = false; return []; }
+  }
+
+  function cleanText(node) {
+    const copy = node.cloneNode(true);
+    copy.querySelectorAll('.mk-add, svg, script, style').forEach(n => n.remove());
+    // Each text node apart, so list items and paragraphs don't run together.
+    const parts = [];
+    const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) parts.push(walker.currentNode.nodeValue);
+    return parts.join(' ').replace(/\s+/g, ' ').replace(/\s([.,:;)])/g, '$1').trim();
+  }
+
+  function shorten(text, size) {
+    return text.length > size ? text.slice(0, size - 1) + '…' : text;
+  }
+
+  function artifactOf(node) {
+    if (node.dataset.artifact) return node.dataset.artifact;
+    const label = Array.from(node.querySelectorAll('b')).find(b => ARTIFACT.test(b.textContent.trim()));
+    if (label) return label.textContent.trim();
+    const link = node.querySelector('a[href*="packet/model-card/"]');
+    if (link) return 'model-card:' + link.getAttribute('href').split('/').pop().replace(/\.json$/, '');
+    return '';
+  }
+
+  function addButton(node, type, id, section) {
+    const seen = order.filter(t => t.type === type && t.id === id).length;
+    const key = type + ':' + id + ':' + seen;
+    const isCite = node.matches('a.cite');
+    const isBlock = node.matches('figure, div.artifact-table, div.model-card, div.column-card, table');
+    const button = make('button', {type: 'button', className: 'mk-add' +
+      (isCite ? ' mk-cite' : '') + (isBlock ? ' mk-block' : ''),
+      textContent: isCite ? '+' : 'Comment', title: 'Comment on ' + id}, []);
+    button.dataset.mkKey = key;
+    node.dataset.mkKey = key;
+    button.addEventListener('mousedown', () => { pending = selectionIn(node); });
+    button.addEventListener('click', event => {
+      event.preventDefault(); event.stopPropagation(); openDialog(key, null);
+    });
+    if (node.matches('table')) node.before(button);
+    else if (isCite) node.after(button);
+    else if (isBlock) node.prepend(button);
+    else node.append(button);
+    const target = {key, type, id, node, button, section, index: order.length};
+    byKey[key] = target;
+    order.push(target);
+  }
+
+  function selectionIn(node) {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed) return null;
+    const area = node.matches('h1, h2, h3') ? (node.closest('section') || root) : node;
+    const range = selection.getRangeAt(0);
+    const start = range.startContainer;
+    if (!area.contains(start)) return null;
+    const element = start.nodeType === Node.TEXT_NODE ? start.parentElement : start;
+    const row = element.closest('tr[id]');
+    return {quote: shorten(cleanText(range.cloneContents()), 300),
+      row: row ? row.id : ''};
+  }
+
+  function defaultQuote(target) {
+    const node = target.node;
+    if (node.matches('a.cite')) return shorten(node.getAttribute('title') || cleanText(node), 200);
+    if (node.matches('h1, h2, h3')) {
+      // The heading, then the first paragraph under it.
+      let next = node.nextElementSibling;
+      while (next && !next.matches('p, div.claim, ul, ol')) next = next.nextElementSibling;
+      return shorten(cleanText(node) + (next ? ': ' + cleanText(next) : ''), 200);
+    }
+    const caption = node.querySelector('figcaption, .preview-caption');
+    return shorten(cleanText(caption || node), 200);
+  }
+
+  function pointerOf(target) {
+    return DATA.sources[target.id] || DATA.sources[target.section] || '';
+  }
+
+  function packetOf(target) {
+    const node = target.node;
+    const links = node.matches('a') ? [node] : node.querySelectorAll('a[href*="packet/"]');
+    return Array.from(links, a => a.getAttribute('href'));
+  }
+
+  function pointerText({pointer, packet, row}) {
+    const source = pointer ? 'Possible Python source — ' + pointer : 'Python source location unknown';
+    return source + (packet?.length ? ' | packet: ' + packet.join(', ') : '') +
+      (row ? ' | row: #' + row : '');
+  }
+
+  function openDialog(key, comment) {
+    const target = byKey[key];
+    const references = comment || {pointer: pointerOf(target), packet: packetOf(target),
+      row: pending?.row || ''};
+    editing = {key, comment, references};
+    document.getElementById('mk-d-target').textContent = 'Section ' + target.section +
+      (target.type === 'artifact' ? '  |  Artifact ' + target.id : '');
+    document.getElementById('mk-d-quote').value = comment ? comment.quote :
+      (pending?.quote || defaultQuote(target));
+    document.getElementById('mk-d-kind').value = comment ? comment.kind : 'wording';
+    document.getElementById('mk-d-text').value = comment ? comment.text : '';
+    document.getElementById('mk-d-ptr').textContent = pointerText(references);
+    document.getElementById('mk-dialog').hidden = false;
+    document.getElementById('mk-d-text').focus();
+    pending = null;
+  }
+
+  function saveDialog() {
+    const target = byKey[editing.key];
+    const text = document.getElementById('mk-d-text').value.trim();
+    if (!text) { document.getElementById('mk-d-text').focus(); return; }
+    const fields = {
+      quote: document.getElementById('mk-d-quote').value.trim(),
+      kind: document.getElementById('mk-d-kind').value,
+      text: text,
+      time: new Date().toISOString()
+    };
+    if (editing.comment) {
+      Object.assign(editing.comment, fields);
+    } else {
+      const artifact = target.type === 'artifact' ? target.id : '';
+      comments.push(Object.assign({
+        id: 'c' + Date.now().toString(36),
+        key: target.key, section: target.section, artifact: artifact,
+        ...editing.references,
+        order: target.index
+      }, fields));
+    }
+    closeDialog();
+    changed();
+  }
+
+  function closeDialog() {
+    document.getElementById('mk-dialog').hidden = true;
+    editing = null;
+  }
+
+  function exported() {
+    const sections = [];
+    order.forEach(t => { if (t.type === 'section' && !sections.includes(t.id)) sections.push(t.id); });
+    return JSON.stringify({report: DATA.report, saved: new Date().toISOString(),
+      review: DATA.review, sections: sections, comments: comments}, null, 2);
+  }
+
+  function fileName() {
+    return DATA.report.replace(/\.html$/, '').replaceAll('/', '-') + '-comments.json';
+  }
+
+  function download() {
+    const url = URL.createObjectURL(new Blob([exported()], {type: 'application/json'}));
+    const link = make('a', {href: url, download: fileName()}, []);
+    document.body.append(link);
+    link.click();
+    link.remove();
+    dirty = false;
+    status('Check your Downloads folder for the JSON file.');
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  function status(text) { document.getElementById('mk-status').textContent = text; }
+
+  function changed() {
+    render();
+    if (canStore) {
+      try { localStorage.setItem(STORE, JSON.stringify(comments)); }
+      catch (error) { canStore = false; }
+    }
+    dirty = true;
+    status(canStore ? 'Saved in this browser. Download this page’s comments before leaving.'
+      : 'Browser storage unavailable. Download comments before leaving.');
+  }
+
+  function render() {
+    order.forEach(t => { t.node.classList.remove('mk-has'); delete t.button.dataset.count; });
+    const counts = {};
+    comments.forEach(c => { counts[c.key] = (counts[c.key] || 0) + 1; });
+    Object.keys(counts).forEach(key => {
+      const target = byKey[key];
+      if (!target) return;
+      target.node.classList.add('mk-has');
+      target.button.dataset.count = counts[key];
+    });
+    document.getElementById('mk-count').textContent = comments.length;
+    const list = document.getElementById('mk-list');
+    list.replaceChildren();
+    let group = null;
+    comments.slice().sort((a, b) => a.order - b.order).forEach(c => {
+      if (c.section !== group) {
+        group = c.section;
+        list.append(make('div', {className: 'mk-group', textContent: '§ ' + group}, []));
+      }
+      const go = make('button', {type: 'button', textContent: 'Go to'}, []);
+      go.addEventListener('click', () => jump(c.key));
+      const edit = make('button', {type: 'button', textContent: 'Edit'}, []);
+      edit.addEventListener('click', () => { if (byKey[c.key]) openDialog(c.key, c); });
+      const remove = make('button', {type: 'button', textContent: 'Delete'}, []);
+      remove.addEventListener('click', () => {
+        if (confirm('Delete this comment?')) { comments = comments.filter(x => x !== c); changed(); }
+      });
+      list.append(make('div', {className: 'mk-item'}, [
+        make('span', {className: 'mk-kind mk-kind-' + c.kind, textContent: c.kind}, []),
+        make('span', {className: 'mk-target', textContent: c.artifact || 'section ' + c.section}, []),
+        make('blockquote', {textContent: c.quote}, []),
+        make('p', {textContent: c.text}, []),
+        make('div', {className: 'mk-ptr', textContent: pointerText(c)}, []),
+        make('div', {className: 'mk-ptr', textContent: new Date(c.time).toLocaleString()}, []),
+        make('div', {}, [go, edit, remove])
+      ]));
+    });
+  }
+
+  function jump(key) {
+    const target = byKey[key];
+    if (!target) return;
+    target.node.scrollIntoView({behavior: 'smooth', block: 'center'});
+    target.node.classList.remove('mk-flash');
+    void target.node.offsetWidth;
+    target.node.classList.add('mk-flash');
+  }
+
+  let heading = 'page';
+  root.querySelectorAll('h1, h2, h3, figure, div.artifact-table, div.model-card, ' +
+      'div.column-card, a.cite[data-artifact], table').forEach(node => {
+    if (node.closest('#mk-panel, #mk-dialog')) return;
+    if (node.matches('table') && node.closest('figure, .artifact-table')) return;
+    const artifact = node.matches('h1, h2, h3, table, .column-card') ? '' : artifactOf(node);
+    if (node.matches('h1, h2, h3')) heading = node.id || cleanText(node);
+    const section = node.closest('section[id]')?.id || heading;
+    if (artifact) addButton(node, 'artifact', artifact, section);
+    else if (node.matches('table')) addButton(node, 'table', node.id || heading, heading);
+    else addButton(node, 'section', node.id || section, node.id || section);
+  });
+
+  const kind = document.getElementById('mk-d-kind');
+  KINDS.forEach(k => kind.append(make('option', {value: k, textContent: k}, [])));
+  document.getElementById('mk-d-save').addEventListener('click', saveDialog);
+  document.getElementById('mk-d-cancel').addEventListener('click', closeDialog);
+  document.getElementById('mk-download').addEventListener('click', download);
+  document.getElementById('mk-page').textContent = DATA.report;
+  window.addEventListener('beforeunload', event => {
+    if (editing || (dirty && !canStore)) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  });
+  const panel = document.getElementById('mk-panel');
+  const toggle = document.getElementById('mk-toggle');
+  function showPanel(open) {
+    panel.classList.toggle('mk-hidden', !open);
+    document.body.classList.toggle('mk-open', open);
+    toggle.hidden = open;
+  }
+  document.getElementById('mk-hide').addEventListener('click', () => showPanel(false));
+  toggle.addEventListener('click', () => showPanel(true));
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') closeDialog(); });
+  showPanel(true);
+  render();
+  status(canStore ? 'Download comments from each page you review.'
+    : 'Browser storage unavailable. Download comments before leaving.');
+})();
+</script>
