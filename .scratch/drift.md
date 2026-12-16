@@ -65,6 +65,10 @@ any item is open.
 - [x] D49 (5d10a03) | 65e9060 | docstring | 65e9060 fixed `effect_sizes.bound_text`'s "95.0%" example, but two sibling docstrings still show the old form `level_text` no longer writes: `report.one_sided_text` (eda_helper/report.py lines 636-637, "95.0% lower bound 0.9", "95.0% upper bound 2.7") and `effects_models.estimate_text` (eda_helper/effects_models.py line 992, "95.0% CI"). Change them to 95%.
 - [x] D50 (9c933f1) | 72c9de4 | docstring | 1d2f86f saves cox with a Model card and lets `run.model` predict with it, so "a time-to-event Target's models aren't saved" is untrue in three places: `eda_helper/comparing.py` line 360 (the `Unpaired.TIME_TO_EVENT` sentence the Report writes), `docs/guide/comparing-runs-paired.md` line 41 ("its models aren't saved, so neither run can predict its rows again") and `CHANGES.md` line 181 ("since its models aren't saved"). Say instead why it isn't paired (cox's predictions are not paired yet), or pair it.
 
+- [x] D51 (a4daeb7) | 1dcf3ad | standing-docs | docs/agents/standards.md line 177 directs writers to the removed report._note_html. Point to notes.note_html for rendering Analyst notes.
+- [x] D52 (a4daeb7) | 5b58f2d | standing-docs | docs/agents/standards.md line 178 names the removed report.section_ids_of. Describe how report_pages.Section.content supplies the key that page.article uses for the contents link and section id.
+- [x] D53 (a4daeb7) | 5b58f2d | standing-docs | docs/agents/standards.md lines 612–620 still place the Report shell in report.py. Identify report_publish.publish as the shared publisher, report_overview and report_pages as the page builders, and report.py as the shared content module.
+
 ## Reviewed commits
 
 <!-- one line per review: `- <commit>: <items opened>` or `- <commit>: clean` -->
@@ -647,3 +651,34 @@ any item is open.
 - d3b87b3: clean
 - e35df08: clean
 - b318f26: clean
+- f8cdebe: clean
+- 9b5ee85: clean
+- 030a816: clean
+- d5324b8: clean
+- 1e24876: clean
+- 32b9d9c: clean
+- 1dcf3ad: D51
+- c338111: clean
+- 7f96210: clean
+- 8c76ab2: clean
+- 97b9359: clean
+- 4ddd599: clean
+- 2ccc94f: clean
+- 5918a9c: clean
+- 9817b1a: clean
+- 233d5ee: clean
+- 0e2c59d: clean
+- d92d792: clean
+- fe09ba9: clean
+- 0f1c0ad: clean
+- 3fc5083: clean
+- 54daf8b: clean
+- e2c7ee4: clean
+- 4ddbf85: clean
+- 67ba9fc: clean
+- 6b50da6: clean
+- 3a78d49: clean
+- 5b58f2d: D52, D53
+- 299e57e: clean
+- 93004a7: clean
+- a4daeb7: clean
