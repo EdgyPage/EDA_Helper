@@ -172,6 +172,9 @@ SEARCH_ALLOWANCE = re.compile(
     r"it allows about [^<]*? model fits\.")
 
 
+WORKFLOWS_WITH_EXPOSURE = {"explore", "effects", "forecast"}
+
+
 def assert_prior_exposure(done: Ran, earlier: Ran) -> None:
     """The overview names the earlier run that showed results for these same rows."""
     overview = done.report_file.read_text(encoding="utf-8")
@@ -189,7 +192,7 @@ def comparable_text_of(done: Ran) -> str:
     and the Search plan's allowance, which differ with the runs the Study held before it.
     Prior exposure also changes with each publication and is checked separately."""
     text = done.text.replace(done.folder.name, "<run>")
-    if done.workflow in ("explore", "effects"):
+    if done.workflow in WORKFLOWS_WITH_EXPOSURE:
         text = text.replace('<li><a href="#exposure">Prior exposure</a></li>', "")
         text = re.sub(r'<section id="exposure">.*?</section>\n', "", text, flags=re.DOTALL)
     text = ESTIMATE_SENTENCE.sub("<estimate>", text)
@@ -251,7 +254,7 @@ def test_each_report_rebuilds_from_checkpoints(named_run: Ran) -> None:
     previous_record = record.read_bytes()
     assert "Report rebuilt; no step ran." in printed_by(named_run.run.go)
     assert record.read_bytes() == previous_record
-    if named_run.workflow in ("explore", "effects"):
+    if named_run.workflow in WORKFLOWS_WITH_EXPOSURE:
         assert_prior_exposure(named_run, named_run)
     assert comparable_text_of(named_run) == before
     assert report_checks.saved_report_inventory(named_run.run) == inventory

@@ -337,6 +337,26 @@ def _write_library(topics: _Topics, pages: list[TopicPage],
     return entries, _LIBRARY_LINK.sub(resolve, plan.opening)
 
 
+def _finding_sections(topics: _Topics, entries: list[Evidence]) -> list[Evidence]:
+    """Route findings after pagination. A shared page needs all evidence it links."""
+    wanted = {finding.evidence for finding in topics.plan.findings}
+    destinations = {entry.destination: entry.key for entry in entries}
+    sections = []
+    for key, pages in topics.pages.items():
+        for page in pages:
+            selected = [section for section in page.section_keys
+                        if f"{key}#{section}" in wanted]
+            if not selected:
+                continue
+            html = (topics.folder / page.filename).read_text(encoding="utf-8")
+            requires = tuple(sorted(destinations[href] for href in _links(html, page.filename)
+                                    if href in destinations))
+            sections.extend(Evidence(key=f"{key}#{section}", requires=requires,
+                                     destination=f"{page.filename}#{section}")
+                            for section in selected)
+    return sections
+
+
 def _build_overview(topics: _Topics, plans: tuple[PlannedTopic, ...], excluded: set[str],
                     pages: list[TopicPage], index: EvidenceIndex, opening: str) -> str:
     navigation = '<p><a href="library.html">Evidence library</a></p>'
@@ -422,6 +442,7 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     artifacts = {entry.key for entry in entries}
     library, opening = _write_library(topics, pages, links)
     entries.extend(library)
+    entries.extend(_finding_sections(topics, entries))
     index = EvidenceIndex(entries)
     checking = perf_counter()
     index.verify(folder, [item.key for item in entries])

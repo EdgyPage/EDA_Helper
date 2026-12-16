@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [22 Publish Forecast by measure and group](issues/22-forecast.md)
+  links Forecast findings to paginated series evidence by measure and group.
+
 - [19 Publish Effects with assumptions beside scenarios](issues/19-effects.md)
   publishes six Effects Topics with scenario assumptions and checked prior exposure.
 

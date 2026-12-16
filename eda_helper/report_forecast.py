@@ -1,23 +1,4 @@
-"""The Report of the `forecast` Workflow, built in the Report's shell (`report.py`) from the
-results of forecast's steps and their Artifacts.
-
-Its own sections, between the shell's Summary and its Lineage:
-
-- **What forecast read**: the Clean dataset, every row of it, by each measure it forecasts
-  (`table:forecast-read`).
-- **Each measure's forecast**, one section per measure, and in it each series (each level of
-  the Grouping column where the Run file names one): its warnings, such as the seasonal
-  methods left out under two years; the methods compared on the Validation weeks with their
-  MAE and MASE, and which was kept and why, saying when seasonal naive was kept; the kept
-  method's one score on the Confirmation weeks and how many held-out weeks fell inside its
-  80% interval; and the weeks ahead, each expected value with its 80% and 95% intervals and
-  the model's own beside them.
-
-The Summary opens with each series' first week ahead. The shell adds the rest: the Lineage
-of the columns read, rows left out and why, run times and the Methods appendix. A forecast is
-said as what is expected if the weekly pattern continues, never as certain; the Report
-computes nothing beyond what it shows.
-"""
+"""Forecast Topics from saved weekly series, method comparisons and held-out scores."""
 
 from __future__ import annotations
 
@@ -26,40 +7,62 @@ import dataclasses
 import pandas as pd
 
 from . import page, report
-from .artifacts import artifact_id_of, id_name_of
+from .artifacts import artifact_id_of
 from .lineage import read_lineage
 from .records import ArtifactData, LineageEntry, StepInputs
-from .report_explore_shared import _available_guide_links, _table_html
+from .report_explore_shared import _available_guide_links, _evidence, _table_html
+from .report_pages import Section
 from .steps_forecast import (
     FORWARD_PREFIX,
     METHODS_PREFIX,
     READ_ID,
+    SCORES_PREFIX,
+    WEEKS_PREFIX,
     clean_folder_of,
     forecast_columns,
     scores_of,
 )
 from .split import ALL_ROWS
-from .wording import count_of, joined_as_list
+from .wording import joined_as_list
 
-TITLE = "forecast's Report"
-READ = ("read", "What forecast read")
-# The Statistics guide's entries each series links: its methods, then how they are scored.
 GUIDE_ENTRIES = ("seasonal-naive", "ets", "arima", "stl", "mase", "rolling-origin")
 
 
-def forecast_report(inputs: StepInputs) -> report.ReportPage:
-    """forecast's Report, from the earlier steps' results in `inputs`: its HTML page and the
-    graphs it drew, which the runner writes."""
+def forecast_report(inputs: StepInputs) -> report.ReportPlan:
+    """Route each first week ahead to its series and record exposure across dated rows."""
     links = report.links_of(inputs, forecast_columns(inputs.run_file["forecast"]))
     scores = scores_of(inputs)
-    measures = list(dict.fromkeys(str(each["measure"]) for each in scores))
-    sections = [(*READ, _read_html(links)),
-                *[_measure_section(measure, scores, links) for measure in measures]]
-    return report.report_page(
-        title=TITLE, inputs=inputs, links=links, sections=sections,
-        lineage=_lineage_of(inputs), method_entries={}, rows_dropped=_rows_dropped(links),
-        data_names=_data_names(links, scores), css=[], lineage_of_what="column",
-        opening=_opening_html(scores))
+    read = _read_table(links)
+    scored = {(score["measure"], score["series"]) for score in scores}
+    for measure in read["measure"]:
+        weekly = links.artifacts[artifact_id_of(WEEKS_PREFIX, measure)]
+        for series in weekly.data["series"].unique():
+            if (measure, series) not in scored:
+                raise ValueError(f"Missing Forecast scores for {measure}, {series}. "
+                                 "Run Forecast again to restore the missing results.")
+    dataset = str(read["clean_dataset"].iloc[0])
+    graphs, notices, seconds = report.requested_graphs(inputs, links)
+    context = ("<p>Forecast made its own Split by week from all dated rows, including "
+               "rows held out in the Clean dataset. "
+               "It compared methods on Validation weeks and checked the selected method on "
+               "later Confirmation weeks. Future values are estimates that assume the weekly "
+               "pattern continues.</p>")
+    findings = []
+    for score in scores:
+        series = str(score["series"])
+        findings.append(report.Finding(
+            topic="forecast_results", measure=str(score["measure"]),
+            group="" if series == ALL_ROWS else series,
+            text=f"{_series_label(score)} — {score['ahead_line']}",
+            warnings=tuple(score["warnings"]),
+            evidence=f"forecast_results#{_series_key(score)}"))
+    return report.ReportPlan(
+        graph_seconds=seconds,
+        context=context, opening=f"{context}{report.topic_notices(inputs, links)}{notices}",
+        links=links, graphs=graphs, findings=tuple(findings),
+        previews=report.exposure_scopes(inputs, {dataset: list(read["measure"])}),
+        lineage=_lineage_of(inputs), rows_dropped=_rows_dropped(links),
+        data_names=_data_names(links, scores))
 
 
 # --- What the results hold --------------------------------------------------------------------
@@ -95,15 +98,6 @@ def _data_names(links: report.ReportLinks, scores: list[dict[str, object]]) -> l
 # --- The page's parts -------------------------------------------------------------------------
 
 
-def _opening_html(scores: list[dict[str, object]]) -> str:
-    """The Summary's opening: each series' first week ahead, as expected."""
-    items = "".join(f"<li><b>{page.escaped_text(_series_label(each))}</b>: "
-                    f"{page.escaped_text(str(each['ahead_line']))}</li>" for each in scores)
-    made = count_of(len(scores), "weekly forecast")
-    return (f"<p>The forecast Workflow made {made}. Each is expected, not certain: its first "
-            f"week ahead, with its 80% interval:</p><ul>{items}</ul>")
-
-
 def _read_html(links: report.ReportLinks) -> str:
     """What forecast read: the Clean dataset, every row, by each measure, each column
     linking its Lineage."""
@@ -124,34 +118,66 @@ def _read_html(links: report.ReportLinks) -> str:
             f"{_table_html(links.artifacts[READ_ID])}")
 
 
-def _measure_section(measure: str, scores: list[dict[str, object]],
-                     links: report.ReportLinks) -> tuple[str, str, str]:
-    """One measure's section, its anchor, heading and body: each of its series in turn, then
-    the guide's entries."""
-    parts = [_series_html(each, links) for each in scores if each["measure"] == measure]
-    guide = _available_guide_links(GUIDE_ENTRIES, links)
-    if guide:
-        parts.append(f"<p>{guide}</p>")
-    return (f"forecast-{id_name_of(measure)}", f"The forecast of {measure}", "".join(parts))
+def temporal_structure(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    """Show observed weeks and their Split parts before any method comparisons."""
+    sections = [Section(key="read", heading="What Forecast read", body=_read_html(links))]
+    for measure in _read_table(links)["measure"]:
+        weeks = links.artifacts[artifact_id_of(WEEKS_PREFIX, measure)]
+        sections.append(Section(key=weeks.id, heading=weeks.title,
+                                body=_table_html(_with_dated_weeks(weeks))))
+    return sections
 
 
-def _series_html(one: dict[str, object], links: report.ReportLinks) -> str:
-    """One series, from its scores: its warnings, the methods compared, the kept one's score
-    on the Confirmation weeks, and the weeks ahead with their intervals."""
-    measure, series = str(one["measure"]), str(one["series"])
-    choice, confirmation, ahead = (page.escaped_text(str(one[line])) for line in
-                                   ("choice_line", "confirmation_line", "ahead_line"))
+def _series_key(score: dict[str, object]) -> str:
+    return artifact_id_of("series", str(score["measure"]), str(score["series"]))
+
+
+def _series_section(score: dict[str, object], body: str, links: report.ReportLinks) -> Section:
     warnings = "".join(f'<p class="notice">{page.escaped_text(str(warning))}</p>'
-                       for warning in one["warnings"])
-    methods = links.artifacts[artifact_id_of(METHODS_PREFIX, measure, series)]
-    forward = links.artifacts[artifact_id_of(FORWARD_PREFIX, measure, series)]
-    return (f"<h3>{page.escaped_text(_series_label(one))}</h3>{warnings}"
-            f"<p>{choice}</p>{_table_html(methods)}"
-            f"<p>{confirmation}</p>"
-            f"<p>{ahead} The 95% interval is wider; the model's own intervals, which assume "
-            "its errors follow a normal distribution, stand beside the empirical ones, which "
-            "are read from how far the kept method missed on the Validation weeks.</p>"
-            f"{_table_html(_with_dated_weeks(forward))}")
+                       for warning in score["warnings"])
+    scores = artifact_id_of(SCORES_PREFIX, str(score["measure"]), str(score["series"]))
+    return Section(key=_series_key(score), heading=_series_label(score),
+                   body=f"{warnings}{body}{_evidence([scores], links)}")
+
+
+def model_selection(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    """Compare the candidates on the same Validation weeks."""
+    guide = _available_guide_links(GUIDE_ENTRIES, links)
+    sections = []
+    for score in scores_of(inputs):
+        key = artifact_id_of(METHODS_PREFIX, str(score["measure"]), str(score["series"]))
+        choice = page.escaped_text(str(score["choice_line"]))
+        body = f"<p>{choice}</p>{_table_html(links.artifacts[key])}<p>{guide}</p>"
+        sections.append(_series_section(score, body, links))
+    return sections
+
+
+def forecast_results(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    """Keep each week's estimate and available interval types in one row."""
+    sections = []
+    for score in scores_of(inputs):
+        key = artifact_id_of(FORWARD_PREFIX, str(score["measure"]), str(score["series"]))
+        ahead = page.escaped_text(str(score["ahead_line"]))
+        body = (f"<p>{ahead} Empirical intervals use the selected method's errors on "
+                "Validation weeks. Where available, the model's own intervals assume "
+                "that its errors follow a normal distribution.</p>"
+                f"{_table_html(_with_dated_weeks(links.artifacts[key]))}")
+        sections.append(_series_section(score, body, links))
+    return sections
+
+
+def confirmation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    """Show the independent check for the selected method alone."""
+    guide = _available_guide_links(("mase",), links)
+    sections = []
+    for score in scores_of(inputs):
+        line = page.escaped_text(str(score["confirmation_line"]))
+        body = (f"<p>{line} This count checks the empirical interval calibrated using "
+                "errors on Validation weeks.</p><p>MAE is the mean size of the misses "
+                "in the measure's units. MASE divides this MAE by seasonal naive's "
+                f"MAE before Confirmation. {guide}</p>")
+        sections.append(_series_section(score, body, links))
+    return sections
 
 
 def _series_label(one: dict[str, object]) -> str:
@@ -164,7 +190,7 @@ def _series_label(one: dict[str, object]) -> str:
 
 
 def _with_dated_weeks(artifact: ArtifactData) -> ArtifactData:
-    """A forward table as the page shows it: each week's Monday as its date alone."""
+    """A weekly table as the page shows it: each week's Monday as its date alone."""
     shown = artifact.data.copy()
     shown["week"] = pd.to_datetime(shown["week"]).dt.strftime("%Y-%m-%d")
     return dataclasses.replace(artifact, data=shown)

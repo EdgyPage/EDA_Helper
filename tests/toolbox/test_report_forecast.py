@@ -5,7 +5,7 @@ The tests read two Reports, each made once for the file: a forecast run of the e
 (`eh.example_study`), its order values summed and its items averaged week by week, two years
 of weeks; and a run of a small synthetic Study of weekly counts that follow no pattern, at nine
 sites, under two years of weeks, one series for each of the top seven sites and one for the
-other two. Each is held to `forecasting` run on the same Clean dataset's every row.
+other two. Each is held to the scores and tables saved by its steps.
 
 What the Report must do: show each series' forecast with its 80% and 95% intervals and the
 model's own beside them, how many held-out Confirmation weeks fell inside the 80% interval, and
@@ -17,18 +17,25 @@ the Statistics guide's entry for each method it names; and pass every Report che
 from __future__ import annotations
 
 import html
+import json
 import re
+from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
 import report_checks
-from eda_helper import forecasting, report_forecast
+from eda_helper import forecasting, report, report_forecast, steps_forecast, workflows
+from eda_helper.artifacts import artifact_id_of
+from eda_helper.report_evidence import Evidence, EvidenceIndex
+from eda_helper.report_publish import publish
 from eda_helper.text import number_text
 from test_chart_contract import report_contract_problems_in
-from explore_walks import prepared_example, prepared_study
-from test_steps_forecast import EXAMPLE_MEASURES, Forecasted, expected_forecasts, forecast_run
+from explore_walks import prepared_example, prepared_study, read_content
+from test_steps_forecast import EXAMPLE_MEASURES, Forecasted, forecast_run
 
 # The Statistics guide's entries the Report links, one for each method it names.
 GUIDE_ENTRIES = ["seasonal-naive", "ets", "arima", "stl", "mase", "rolling-origin"]
@@ -82,57 +89,140 @@ def noisy(tmp_path_factory: pytest.TempPathFactory) -> Forecasted:
 
 
 def report_text(forecasted: Forecasted) -> str:
-    return (forecasted.run_folder / "report.html").read_text(encoding="utf-8")
+    return report_checks.published_text(forecasted.run_folder)
+
+
+def topic(run: Forecasted, key: str) -> str:
+    return report_checks.topic_path(run.run_folder, key).read_text(encoding="utf-8")
+
+
+def series_tables(run: Forecasted, prefix: str
+                  ) -> Iterator[tuple[dict[str, object], pd.DataFrame]]:
+    """Pair saved scores with their own table, without fitting another model."""
+    tables = {item.id: item.data for step in run.inputs.earlier.values()
+              for item in step.artifacts}
+    for score in steps_forecast.scores_of(run.inputs):
+        yield score, tables[artifact_id_of(prefix, score["measure"], score["series"])]
+
+
+def test_forecast_publishes_topics(example: Forecasted) -> None:
+    assert isinstance(report_forecast.forecast_report(example.inputs), report.ReportPlan)
+    assert report_checks.report_path(example.run_folder).name == "overview.html"
+    history = shown_text(topic(example, "temporal_structure"))
+    assert "order_date" in history
+    for measure in EXAMPLE_MEASURES:
+        assert measure["measure"] in history
+
+
+def test_missing_group_score_refuses_incomplete_routes(noisy: Forecasted) -> None:
+    inputs = noisy.inputs
+    forecasts = inputs.earlier["forecasts"]
+    missing = next(item for item in forecasts.artifacts
+                   if item.id.startswith(steps_forecast.SCORES_PREFIX))
+    partial = replace(forecasts, artifacts=[item for item in forecasts.artifacts
+                                            if item is not missing])
+    with pytest.raises(ValueError, match="Missing Forecast scores"):
+        report_forecast.forecast_report(
+            replace(inputs, earlier={**inputs.earlier, "forecasts": partial}))
+
+
+def test_both_routes_reach_each_series_once(noisy: Forecasted) -> None:
+    overview = report_checks.report_path(noisy.run_folder).read_text(encoding="utf-8")
+    links = [(report_checks.text_of(a), a.attributes["href"])
+             for a in report_checks.elements_of(report_checks.tree_of(overview))
+             if a.tag == "a" and "forecast_results.html#" in a.attributes.get("href", "")]
+    destinations = set()
+    for score in steps_forecast.scores_of(noisy.inputs):
+        measure, group = score["measure"], score["series"]
+        (by_measure,) = [href for label, href in links if label == f"{measure} · {group}"]
+        (by_group,) = [href for label, href in links if label == f"{group} · {measure}"]
+        assert by_measure == by_group
+        destinations.add(by_group)
+    assert len(destinations) == 8
+
+
+def test_second_page_finding_carries_its_linked_evidence(noisy: Forecasted,
+                                                        tmp_path: Path) -> None:
+    inputs = noisy.inputs
+    plan = report_forecast.forecast_report(inputs)
+    first, second, *_ = steps_forecast.scores_of(inputs)
+    first_id = artifact_id_of(steps_forecast.FORWARD_PREFIX, first["measure"], first["series"])
+    tables = plan.links.artifacts
+    tables[first_id] = replace(tables[first_id], caption="Orders " * 150_000)
+    content = read_content(noisy.run_folder)
+    content["report"].update(preferred_page_mib=1, warning_page_mib=2,
+                             topics=["forecast_results"])
+    overview = publish(tmp_path, inputs, plan, workflows.FORECAST.topics,
+                       content, rebuilt=False)
+    folder, = tmp_path.glob("report-*")
+    manifest = json.loads((folder / "publication.json").read_text(encoding="utf-8"))
+    index = EvidenceIndex([Evidence(**item) for item in manifest["evidence"]])
+    finding = plan.findings[1].evidence
+    destination = f"forecast_results-2.html#{finding.split('#')[1]}"
+    # Principal finding, measure route and group route.
+    assert overview.read_text(encoding="utf-8").count(destination) == 3
+    files = index.files([finding])
+    assert "forecast_results-2.html" in files
+    for prefix in (steps_forecast.FORWARD_PREFIX, steps_forecast.SCORES_PREFIX):
+        key = artifact_id_of(prefix, second["measure"], second["series"])
+        assert set(index.files([key])) <= set(files)
+    assert set(index.files([first_id])).isdisjoint(files)
 
 
 # --- Each series' forecast --------------------------------------------------------------------
 
 
 def test_the_example_report_passes_every_report_check(example: Forecasted) -> None:
-    report_file = example.run_folder / "report.html"
+    report_file = report_checks.report_path(example.run_folder)
     assert report_checks.problems_in_report(report_file, is_effects=False) == []
     assert report_contract_problems_in(report_text(example)) == []
 
 
-def test_each_series_shows_its_forecast_with_80_and_95_percent_intervals(
-        example: Forecasted) -> None:
-    shown = shown_text(report_text(example))
-    for forecast in expected_forecasts(example):
-        first = forecast.forward.iloc[0]
-        assert re.search(rf"are expected between {re.escape(number_text(first['lower_80']))} "
-                         rf"and {re.escape(number_text(first['upper_80']))} \(80%\)", shown), (
-            forecast.measure)
-        for column in ("forecast", "lower_95", "upper_95"):
-            assert number_text(first[column]) in shown, (forecast.measure, column)
-        for week in (forecast.forward.index[0], forecast.forward.index[-1]):
-            assert f"{week:%Y-%m-%d}" in shown, (forecast.measure, week)
-
-
-def test_the_models_own_interval_stands_beside_the_empirical_one(example: Forecasted) -> None:
-    shown = shown_text(report_text(example))
-    for forecast in expected_forecasts(example):
-        first = forecast.forward.iloc[0]
-        for column in ("model_lower_80", "model_upper_80"):
-            assert number_text(first[column]) in shown, (forecast.measure, column)
+@pytest.mark.parametrize("fixture", ["example", "noisy"])
+def test_each_week_shows_its_estimate_and_both_sets_of_intervals(
+        fixture: str, request: pytest.FixtureRequest) -> None:
+    run = request.getfixturevalue(fixture)
+    text = topic(run, "forecast_results")
+    shown = shown_text(text)
+    rows = [[report_checks.text_of(cell).strip() for cell in report_checks.elements_of(row)
+             if cell.tag == "td"]
+            for row in report_checks.elements_of(report_checks.tree_of(text))
+            if row.tag == "tr"]
+    for score, table in series_tables(run, steps_forecast.FORWARD_PREFIX):
+        assert score["ahead_line"] in shown
+        assert len(table) == run.section["horizon"]
+        for _, week in table.iterrows():
+            expected = [f"{week['week']:%Y-%m-%d}"]
+            expected.extend(number_text(week[key]) for key in
+                            forecasting.INTERVAL_COLUMNS + forecasting.MODEL_COLUMNS
+                            if pd.notna(week[key]))
+            assert expected in [[value for value in row if value] for row in rows], (
+                score["series"], expected)
 
 
 def test_each_series_says_its_coverage_on_the_held_out_weeks(example: Forecasted) -> None:
-    shown = shown_text(report_text(example))
-    for forecast in expected_forecasts(example):
-        assert (f"{forecast.coverage[80]} of {forecast.held_out_weeks} held-out weeks fell "
-                "inside the 80% interval") in shown, forecast.measure
+    shown = shown_text(topic(example, "confirmation"))
+    assert "empirical interval" in shown
+    assert "Validation" in shown
+    assert '#guide-mase"' in topic(example, "confirmation")
+    for score in steps_forecast.scores_of(example.inputs):
+        assert score["confirmation_line"] in shown
+        assert (f"{score['inside_80']} of {score['held_out_weeks']} held-out weeks fell "
+                "inside the 80% interval") in shown
+        assert score["confirmation_line"] not in shown_text(topic(example, "model_selection"))
 
 
 def test_each_series_shows_the_methods_compared_with_their_scores(example: Forecasted) -> None:
-    shown = shown_text(report_text(example))
-    for forecast in expected_forecasts(example):
-        assert set(forecast.methods.index) <= set(forecasting.METHODS)
-        assert forecasting.SEASONAL_NAIVE in forecast.methods.index
-        for method, scores in forecast.methods.iterrows():
-            assert method in shown
-            assert number_text(scores["mae"]) in shown, (forecast.measure, method)
-            assert number_text(scores["mase"]) in shown, (forecast.measure, method)
-        assert forecast.lines[0] in shown, forecast.measure
+    shown = shown_text(topic(example, "model_selection"))
+    assert "Validation" in shown
+    for score, methods in series_tables(example, steps_forecast.METHODS_PREFIX):
+        assert set(methods["method"]) <= set(forecasting.METHODS)
+        assert forecasting.SEASONAL_NAIVE in set(methods["method"])
+        for _, scores in methods.iterrows():
+            assert scores["method"] in shown
+            assert number_text(scores["mae"]) in shown
+            assert number_text(scores["mase"]) in shown
+        assert score["choice_line"] in shown
 
 
 def test_a_forecast_is_said_as_expected_never_certain(example: Forecasted) -> None:
@@ -144,7 +234,7 @@ def test_a_forecast_is_said_as_expected_never_certain(example: Forecasted) -> No
 def test_the_report_links_the_guide_entry_of_each_method(example: Forecasted) -> None:
     text = report_text(example)
     for entry in GUIDE_ENTRIES:
-        assert f'href="#guide-{entry}"' in text, entry
+        assert f'#guide-{entry}"' in text, entry
 
 
 def test_the_report_names_no_planning_record(example: Forecasted) -> None:
@@ -160,27 +250,27 @@ def test_a_grouping_column_shows_the_top_seven_levels_and_the_rest_as_other(
     for site in list(SITE_SHARES)[:7]:
         assert site in shown
     assert "Other (2 levels)" in shown
-    assert len(expected_forecasts(noisy)) == 8
+    assert len(steps_forecast.scores_of(noisy.inputs)) == 8
 
 
 def test_the_report_says_when_seasonal_naive_was_kept(noisy: Forecasted) -> None:
     shown = shown_text(report_text(noisy))
-    expected = expected_forecasts(noisy)
-    assert any(forecast.kept == forecasting.SEASONAL_NAIVE for forecast in expected)
-    for forecast in expected:
-        assert forecast.lines[0] in shown
-        assert forecast.lines[1] in shown
+    expected = steps_forecast.scores_of(noisy.inputs)
+    assert any(score["kept"] == forecasting.SEASONAL_NAIVE for score in expected)
+    for score in expected:
+        assert score["choice_line"] in shown
+        assert score["confirmation_line"] in shown
 
 
 def test_under_two_years_the_report_says_the_seasonal_methods_were_left_out(
         noisy: Forecasted) -> None:
     shown = shown_text(report_text(noisy))
     assert "STL was left out" in shown
-    assert all(forecasting.STL not in forecast.methods.index
-               for forecast in expected_forecasts(noisy))
+    assert all(forecasting.STL not in set(methods["method"])
+               for _, methods in series_tables(noisy, steps_forecast.METHODS_PREFIX))
 
 
 def test_the_noisy_report_passes_every_report_check(noisy: Forecasted) -> None:
-    report_file = noisy.run_folder / "report.html"
+    report_file = report_checks.report_path(noisy.run_folder)
     assert report_checks.problems_in_report(report_file, is_effects=False) == []
     assert report_contract_problems_in(report_text(noisy)) == []
