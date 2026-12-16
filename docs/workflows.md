@@ -263,7 +263,7 @@ flowchart TD
 | 5 | Find groups of rows alike, each described by how it differs from the rest | `steps_describe.row_groups` | objective.confidence, columns.grouping_columns, inputs |  |
 | 6 | Find unusual rows and measure drift | `steps_describe.unusual_rows_and_drift` | objective.confidence, inputs, suite.add |  |
 | 7 | Chart each column week by week (control charts), when the data has a date | `steps_describe.weekly_charts` | objective.confidence, columns.period_columns, inputs, suite.add |  |
-| 8 | Write the Report | `report_describe.describe_report` | objective, inputs, graphs, compare_with |  |
+| 8 | Write the Report | `report_describe.describe_report` | objective, inputs, graphs, compare_with, analysis.compare_preparation |  |
 
 ## experiment
 

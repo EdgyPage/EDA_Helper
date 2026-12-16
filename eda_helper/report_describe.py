@@ -1,43 +1,4 @@
-"""The Report of the `describe` Workflow, built in the Report's shell (`report.py`) from the
-results of describe's steps and their Artifacts.
-
-Its own sections, between the shell's Summary and its Lineage, in the order the steps find
-them:
-
-- **Each column's distribution**: the columns, each linking its Lineage; each measure's
-  quantiles and the family of distributions that fits it best by AIC, with every fit's table;
-  each category's most common levels, and its levels drawn as a Pareto, the first
-  `CHARTS_DRAWN` categories' (`table:quantiles`, `table:fits-<column>`, `table:levels`).
-- **Missing values**: each column's count, and the columns missing together
-  (`table:missing-by-column`, `table:missing-patterns`).
-- **The strongest pairs of columns**: the pairs ranked by effect size, each an exploratory
-  claim with its interval at the run's level (`table:associations`).
-- **Columns that overlap**: each column's VIF, the condition indices, and each cluster of
-  columns that overlap (`table:collinearity`, `table:condition-indices`,
-  `table:collinear-clusters`).
-- **Gaussian graphical model**: an undirected drawing of adjusted associations among
-  number columns fitted on the selected rows.
-- **Groups of rows alike**: each group's rows and its medians against the other rows'
-  (`table:row-groups`); then the top terms of each free-text column by each Grouping column's
-  levels, found on the selected rows (`table:top-terms-<text>-by-
-  <grouping>`).
-- **Unusual rows**: the highest-scoring 1% of eligible selected rows and how they differ.
-- **Drift**: Predictor distributions across parts and years, and how well a model can
-  distinguish the parts.
-- **Each measure week by week**: each weekly control chart, the first `CHARTS_DRAWN` drawn
-  from their tables, with a sentence for each week outside its limits; with no date, a
-  sentence saying so. Beside a measure's chart, its capability against the spec limits the
-  Run file states, where it states them: the share outside spec first, then the indices, and
-  its graph (`table:capability-<column>`).
-- **Questions worth asking**: each strong pair as a declared hypothesis about a suggested
-  Target, and each cluster of columns that overlap as a suggested Target, each as JSON a person
-  copies into a new explore run's Run file. Nothing runs from them on their own.
-
-The shell adds the rest: the Summary with every claim, each column's Lineage from its Raw data
-columns, rows dropped and why, every Decision and sample, run times, the Test ledger and the
-Methods appendix. Every finding is exploratory and worded as an association, never as one
-column making another happen; the Report computes nothing beyond what it shows.
-"""
+"""Describe's exploratory findings, grouped by the questions each Topic answers."""
 
 from __future__ import annotations
 
@@ -64,6 +25,8 @@ from .report_explore_drift import drift_html, unusual_rows_html
 from .report_explore_shared import (
     _available_guide_links, _evidence, _figure_drawn_from, _guide_links, _table_html,
 )
+from .report_pages import Section
+from .report_prepare import impact_html, preparation_id, register_preparation
 from .run_summary import DRIFT_READ_ID
 from .steps_describe import (
     ASSOCIATIONS_ID,
@@ -80,18 +43,17 @@ from .steps_describe import (
 from .text import number_text
 from .wording import count_of, joined_as_list
 
-TITLE = "describe's Report"
-# describe's own sections, each its anchor and heading, in the order the steps find them.
+# Stable section keys keep notes attached to their findings.
 DISTRIBUTIONS = ("distributions", "Each column's distribution")
-MISSINGNESS = ("missingness", "Missing values")
-PAIRS = ("pairs", "The strongest pairs of columns")
-CLUSTERS = ("collinear-clusters", "Columns that overlap (collinear clusters)")
+MISSINGNESS = ("warnings", "Missing values")
+PAIRS = ("relationships", "The strongest pairs of columns")
+CLUSTERS = ("overlap", "Columns that overlap (collinear clusters)")
 ADJUSTED_GRAPH = ("gaussian-graphical-model", "Gaussian graphical model")
-ROW_GROUPS = ("row-groups", "Groups of rows alike")
-UNUSUAL_ROWS = ("unusual-rows", "Unusual rows")
+ROW_GROUPS = ("similar_rows", "Groups of rows alike")
+UNUSUAL_ROWS = ("unusual_rows", "Unusual rows")
 DRIFT = ("drift", "Drift")
-WEEKLY = ("weekly-charts", "Each measure week by week")
-QUESTIONS = ("questions", "Questions worth asking")
+WEEKLY = ("control_charts", "Weekly control charts and process capability")
+QUESTIONS = ("candidate_targets", "Questions worth asking")
 # The Statistics guide's entries each part links.
 DISTRIBUTION_ENTRIES = ("why-no-mean-for-skewed-data", "skew-and-qq-correlation", "aic",
                         "anderson-darling")
@@ -125,28 +87,82 @@ ADJUSTED_GRAPH_COLUMNS_SHOWN = 40
 ADJUSTED_GRAPH_EDGES_SHOWN = 200
 
 
-def describe_report(inputs: StepInputs) -> report.ReportPage:
-    """describe's Report, from the earlier steps' results in `inputs`: its HTML page and the
-    graphs it drew, which the runner writes."""
+def describe_report(inputs: StepInputs) -> report.ReportPlan:
+    """Record possible exposure across all columns when Describe used held-out rows."""
     links = report.links_of(inputs, _columns_of(inputs))
-    sections = [(*DISTRIBUTIONS, _distributions_html(inputs, links)),
-                (*MISSINGNESS, _missingness_html(links)),
-                (*PAIRS, _pairs_html(inputs, links)),
-                (*CLUSTERS, _clusters_html(links)),
-                (*ADJUSTED_GRAPH, _adjusted_graph_html(links)),
-                (*ROW_GROUPS, _row_groups_html(inputs, links)),
-                (*UNUSUAL_ROWS, unusual_rows_html(links))]
-    if DRIFT_READ_ID in links.artifacts:
-        sections.append((*DRIFT, drift_html(links)))
-    sections.extend([(*WEEKLY, _weekly_html(inputs, links)),
-                     (*QUESTIONS, _questions_html(links))])
     population = links.artifacts[PROFILE].data["population"]
-    return report.report_page(
-        title=TITLE, inputs=inputs, links=links, sections=sections,
-        lineage=_lineage_of(inputs, links), method_entries={},
+    context = f"<p>Describe used the {page.escaped_text(population)}. Findings are exploratory."
+    previews = ()
+    if population == "whole eligible population":
+        previews = report.exposure_scopes(inputs, {_clean_dataset_of(links): [None]})
+        context += (" This whole population analysis includes held-out rows. "
+                    "Use fresh data to check questions it suggested.")
+    context = f"{context}</p>"
+    graphs, notices = report.requested_graphs(inputs, links)
+    if inputs.run_file.get("analysis", {}).get("compare_preparation"):
+        register_preparation(inputs.study_folder / _clean_dataset_of(links), links)
+    findings = []
+    pairs = inputs.earlier["associations"].claims
+    if pairs:
+        findings.append(report.Finding(topic="eda", text=pairs[0].text,
+                                       evidence=ASSOCIATIONS_ID))
+    if ROW_GROUPS_ID in links.artifacts:
+        groups = links.artifacts[ROW_GROUPS_ID].data["group"].nunique()
+        findings.append(report.Finding(
+            topic="population_structure", evidence=ROW_GROUPS_ID,
+            text=f"Describe found {count_of(groups, 'group')} of rows with similar measures."))
+    unavailable = {}
+    if DRIFT_READ_ID not in links.artifacts:
+        unavailable["data_stability"] = "Describe did not compare Split parts for drift."
+    return report.ReportPlan(
+        context=context, links=links, previews=previews, graphs=graphs,
+        findings=tuple(findings),
+        opening=(f"{context}{report.topic_notices(inputs, links)}"
+                 f"{_drift_read_html(links)}{notices}"),
+        inapplicable=unavailable, lineage=_lineage_of(inputs, links),
         rows_dropped=_rows_dropped(links), data_names=_data_names(links),
-        css=[*DISTRIBUTION_CSS, *FINDINGS_CSS], lineage_of_what="column",
-        opening=f"<p>Describe used the {population}.</p>{_drift_read_html(links)}")
+        css=[*DISTRIBUTION_CSS, *FINDINGS_CSS])
+
+
+def _section(part: tuple[str, str], body: str) -> Section:
+    return Section(key=part[0], heading=part[1], body=body)
+
+
+def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    source = ("<p>See Data quality in the Prepare Report for the source checks on "
+              f"<code>{page.escaped_text(_clean_dataset_of(links))}</code>. "
+              "The counts below cover only the rows Describe used.</p>")
+    return [_section(MISSINGNESS, f"{source}{_missingness_html(links)}")]
+
+
+def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    sections = [_section(DISTRIBUTIONS, _distributions_html(inputs, links)),
+                _section(PAIRS, _pairs_html(inputs, links)),
+                _section(CLUSTERS, _clusters_html(links)),
+                _section(ADJUSTED_GRAPH, _adjusted_graph_html(links))]
+    if inputs.run_file.get("analysis", {}).get("compare_preparation"):
+        key = preparation_id(_clean_dataset_of(links))
+        comparison = impact_html(links, key if key in links.artifacts else None)
+        sections.append(Section(key="preparation_comparison", heading="Preparation impact",
+                                body=comparison))
+    return sections
+
+
+def data_stability(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    return [_section(DRIFT, f"{_drift_read_html(links)}{drift_html(links)}")]
+
+
+def process_performance(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    return [_section(WEEKLY, _weekly_html(inputs, links))]
+
+
+def population_structure(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    return [_section(ROW_GROUPS, _row_groups_html(inputs, links)),
+            _section(UNUSUAL_ROWS, unusual_rows_html(links))]
+
+
+def research_opportunities(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
+    return [_section(QUESTIONS, _questions_html(links))]
 
 
 # --- What the results hold --------------------------------------------------------------------
@@ -470,6 +486,11 @@ def _weekly_html(inputs: StepInputs, links: report.ReportLinks) -> str:
                 for artifact in _artifacts_from(inputs, WEEKLY_STEP, f"{CAPABILITY_READ_ID}-")}
     charted = [table.title.removesuffix(" week by week") for table in tables]
     shown = []
+    if requests:
+        shown.append("<p>Capability alone cannot establish process stability. "
+                     "You can report the fraction outside specification for the rows observed. "
+                     "Before using capability to predict future performance, check that the "
+                     "process is stable on a control chart for that measure.</p>")
     if not tables:
         why = ("no column the Run file's period_columns names is a date of the Clean "
                "dataset, so nothing is charted week by week")
@@ -538,7 +559,8 @@ def _questions_html(links: report.ReportLinks) -> str:
     """Each strong pair as a declared hypothesis about a suggested Target, then each cluster of
     columns that overlap as a suggested Target, each as the JSON a person copies into a new
     explore run's Run file; nothing runs from them."""
-    questions = [*_pair_questions(links), *_cluster_questions(links)]
+    pairs = _pair_questions(links)
+    questions = [*pairs, *_cluster_questions(links)]
     shown = ["<p>What this run found, written as questions an explore run can ask. Each "
              "block is JSON: to ask one, start a new explore run and, in its Run file's "
              "<code>objective</code>, copy the items of the block's <code>targets</code> and "
@@ -558,8 +580,10 @@ def _questions_html(links: report.ReportLinks) -> str:
         shown.append("<p>No pair held on one side of 0, and no columns "
                      "overlap in a cluster, so there is no question to suggest.</p>")
     for number, (heading, question) in enumerate(questions, start=1):
+        source = ASSOCIATIONS_ID if number <= len(pairs) else CLUSTERS_ID
         written = json.dumps(question, ensure_ascii=False, indent=1)
         shown.append(f"<h3>Question {number_text(number)}: {page.escaped_text(heading)}</h3>"
+                     f'{_evidence([source], links)}'
                      f'<pre class="question">{page.escaped_text(written)}</pre>')
     return "\n".join(shown)
 

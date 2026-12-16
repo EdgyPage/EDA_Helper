@@ -24,3 +24,8 @@ Update terminology and instructions for the new entry point, scope choices, cita
 A beginner can follow each changed path on synthetic examples. Verify generated parity, anchors, take-away instructions and named Report versus Data packet. No directions to obsolete Report destinations.
 
 ## Comments
+
+- The [Describe reader](../reports/17-beginner-reader.md) found that
+  `docs/guide/the-split.md` promises Confirmation is opened only at the last step.
+  Explain whole-population Describe and its effect on later confirmation.
+  Replace transitional notebook guidance with the final overview entry point.

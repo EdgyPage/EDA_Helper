@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [17 Publish Describe for discovery and population research](issues/17-describe.md)
+  publishes Describe with its population, scope warnings and six Topics including research opportunities.
+
 - [16 Publish the four Prepare Topics](issues/16-prepare.md)
   publishes four Prepare Topics with cited preparation history, exclusions and comparisons.
 

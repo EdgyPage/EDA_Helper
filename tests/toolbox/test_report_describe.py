@@ -14,17 +14,13 @@ capability and top terms entries. The example's Report is written with it in pla
 the same Report wherever it is written: `test_report_prepare.py` holds it, with each
 Workflow's example Report, to the honesty and chart-contract checks.
 
-What the Report must do: show each part the steps find, in order (distributions, missingness,
-the strongest pairs with their intervals, collinear clusters, groups of rows alike, weekly
-charts, with capability beside its measure's), each category's levels drawn as a Pareto,
-each finding exploratory and worded as association, even on the whole eligible population.
-Then end with "Questions worth asking", each strong
-pair or group written as JSON ready to copy into an explore Run file's `objective`; then the
-shell's own parts.
+Read the evidence in each Topic and copy questions from Research opportunities into an
+explore Run file. Findings stay exploratory even on the whole eligible population.
 """
 
 from __future__ import annotations
 
+import csv
 import dataclasses
 import html
 import importlib
@@ -44,6 +40,7 @@ import eda_helper as eh
 from eda_helper import charts_quality, report, report_describe, run_file, workflows
 from eda_helper.artifacts import artifact_id_of, packet_path_of
 from eda_helper.records import ArtifactData, StepInputs, StepResult
+from eda_helper.report_publish import publish
 from eda_helper.run import RECORD_FILE
 from eda_helper.text import number_text
 from explore_walks import edit_run_file, fewer_resamples, prepared_example, printed_by
@@ -57,23 +54,15 @@ LEVEL = 0.9
 LEVEL_TEXT = "90%"
 # The pairs ranked first, shown with intervals on the selected rows.
 TOP_PAIRS = 30
-# describe's own parts, each by what its heading says, in the order the steps find them, then
-# the part that ends them.
-PART_HEADINGS = [
-    ("distributions", re.compile(r"distribution", re.IGNORECASE)),
-    ("missingness", re.compile(r"missing", re.IGNORECASE)),
-    ("pairs", re.compile(r"pair|associat", re.IGNORECASE)),
-    ("clusters", re.compile(r"collinear|cluster", re.IGNORECASE)),
-    ("Gaussian graphical model", re.compile(r"Gaussian graphical model", re.IGNORECASE)),
-    ("row groups", re.compile(r"rows? alike|row groups|groups of rows", re.IGNORECASE)),
-    ("unusual rows", re.compile(r"unusual rows", re.IGNORECASE)),
-    ("drift", re.compile(r"drift", re.IGNORECASE)),
-    ("weekly charts", re.compile(r"week", re.IGNORECASE)),
-]
-QUESTIONS_HEADING = "Questions worth asking"
-# The shell's parts, by anchor: the Summary first, and after describe's own parts these.
-SUMMARY = "summary"
-SHELL_AFTER = ["lineage", "what-it-read", "run-times-and-versions", "test-ledger", "methods"]
+# Describe's sections in reading order within each Topic.
+PARTS = {
+    "data_quality": ["warnings"],
+    "eda": ["distributions", "relationships", "overlap", "gaussian-graphical-model"],
+    "population_structure": ["similar_rows", "unusual_rows"],
+    "data_stability": ["drift"],
+    "process_performance": ["control_charts"],
+    "research_opportunities": ["candidate_targets"],
+}
 # A sentence saying one column makes another happen, where a describe finding is only an
 # association.
 CAUSAL_WORDS = re.compile(r"\b(causes?|caused|because|drives?|driven|leads? to|due to)\b",
@@ -84,8 +73,6 @@ P_VALUE = re.compile(r"\bp[- ]values?\b|\bp = ", re.IGNORECASE)
 PLANNING_RECORD = re.compile(r"\b(?:D\d{2}|v1b-\d+)\b|\bticket\b|work computer", re.IGNORECASE)
 # The keys of a Run file's `objective` a question worth asking is copied into.
 OBJECTIVE_PARTS = {"targets", "hypotheses"}
-CONTENTS = re.compile(r'<nav class="contents"[^>]*>(.*?)</nav>', re.DOTALL)
-CONTENTS_LINK = re.compile(r'<a href="#([^"]+)">(.*?)</a>', re.DOTALL)
 PRE = re.compile(r"<pre[^>]*>(.*?)</pre>", re.DOTALL)
 GUIDE_MODULE = importlib.import_module("eda_helper.guide")
 
@@ -108,7 +95,7 @@ def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
     """The describe Workflow with its real Report, each StepInputs it is given kept in `kept`,
     for as long as the block runs."""
 
-    def kept_and_written(inputs: StepInputs) -> report.ReportPage:
+    def kept_and_written(inputs: StepInputs) -> report.ReportPlan:
         kept.append(inputs)
         return report_describe.describe_report(inputs)
 
@@ -159,61 +146,30 @@ def example(tmp_path_factory: pytest.TempPathFactory) -> Written:
             fewer_resamples():
         printed = printed_by(started[0].go)
     assert "The run is done" in printed, printed
-    report_file = run_folder / "report.html"
-    return Written(report_file=report_file, text=report_file.read_text(encoding="utf-8"),
-                   inputs=kept[-1], study_folder=folder, run_folder=run_folder,
-                   clean_folder=clean_folder)
+    return Written(report_file=report_checks.report_path(run_folder),
+                   text=report_checks.published_text(run_folder), inputs=kept[-1],
+                   study_folder=folder, run_folder=run_folder, clean_folder=clean_folder)
 
 
 def written_again(example: Written, inputs: StepInputs, name: str) -> Written:
-    """The Report written again from `inputs`, beside the example's, so its Citations open
-    the same Data packet."""
-    report_file = example.report_file.with_name(name)
-    text = report_describe.describe_report(inputs).text
-    report_file.write_text(text, encoding="utf-8")
-    return dataclasses.replace(example, report_file=report_file, text=text, inputs=inputs)
+    """Publish altered results separately to leave the example's evidence intact."""
+    run = example.study_folder / name
+    run.mkdir()
+    content = run_file.read_run_file(example.run_folder / "run.json")
+    entry = publish(run, inputs, report_describe.describe_report(inputs),
+                    workflows.workflow_of(content).topics, content, rebuilt=False)
+    return dataclasses.replace(example, report_file=entry, run_folder=run, inputs=inputs,
+                               text=report_checks.published_text(run))
 
 
-def contents_of(text: str) -> list[tuple[str, str]]:
-    """The page's sections, each its anchor and heading, in order, as its contents rail
-    lists them."""
-    rail = CONTENTS.search(text)
-    assert rail is not None
-    return [(anchor, html.unescape(heading)) for anchor, heading
-            in CONTENTS_LINK.findall(rail.group(1))]
-
-
-def section_of(text: str, anchor: str) -> str:
-    """The HTML of the page's top-level section at `anchor`, up to the next one's."""
-    anchors = [found for found, _ in contents_of(text)]
+def part_of(text: str, anchor: str) -> str:
+    """The section at this anchor, without neighbouring sections or the contents rail."""
     start = text.index(f'<section id="{anchor}">')
-    position = anchors.index(anchor)
-    if position + 1 == len(anchors):
-        return text[start:]
-    return text[start:text.index(f'<section id="{anchors[position + 1]}">', start)]
-
-
-def describe_parts_of(text: str) -> list[tuple[str, str]]:
-    """describe's own sections, from the one after the Summary up to the shell's Lineage,
-    each its anchor and heading."""
-    contents = contents_of(text)
-    anchors = [anchor for anchor, _ in contents]
-    return contents[anchors.index(SUMMARY) + 1:anchors.index(SHELL_AFTER[0])]
-
-
-def part_of(text: str, name: str) -> str:
-    """The HTML of describe's part `name` (one of PART_HEADINGS'), found by its heading."""
-    pattern = dict(PART_HEADINGS)[name]
-    found = [anchor for anchor, heading in describe_parts_of(text) if pattern.search(heading)]
-    assert found, (name, describe_parts_of(text))
-    return section_of(text, found[0])
+    return text[start:text.index("</section>", start)]
 
 
 def questions_of(text: str) -> str:
-    """The HTML of the "Questions worth asking" section."""
-    found = [anchor for anchor, heading in contents_of(text) if heading == QUESTIONS_HEADING]
-    assert len(found) == 1, contents_of(text)
-    return section_of(text, found[0])
+    return part_of(text, "candidate_targets")
 
 
 def shown(text: str) -> str:
@@ -266,9 +222,87 @@ def names_pair(question: dict[str, object], first: str, second: str) -> bool:
 # --- The whole page -------------------------------------------------------------------------
 
 
+def test_whole_population_routes_questions_and_groups_to_separate_topics(
+        example: Written) -> None:
+    plan = report_describe.describe_report(example.inputs)
+    assert isinstance(plan, report.ReportPlan)
+    assert any(scope.dataset == example.clean_folder.name and scope.target is None
+               for scope in plan.previews)
+    overview = example.report_file.read_text(encoding="utf-8")
+    assert "whole eligible population" in shown(overview)
+    assert "includes held-out rows" in shown(overview)
+    assert "fresh data" in shown(overview)
+    strongest = example.inputs.earlier["associations"].claims[0]
+    assert strongest.text.replace("−", "-") in shown(overview)
+    assert "See evidence" in shown(overview)
+    generation = report_checks.publication_folder(example.run_folder)
+    population = (generation / "population_structure.html").read_text(encoding="utf-8")
+    research = (generation / "research_opportunities.html").read_text(encoding="utf-8")
+    eda = (generation / "eda.html").read_text(encoding="utf-8")
+    assert "whole population" in shown(eda).lower()
+    assert {"table:row-groups", "table:unusual-rows"} <= cited(population)
+    assert {"table:associations", "table:collinear-clusters"} <= cited(research)
+    assert '<pre class="question">' in research
+    assert '<pre class="question">' not in population + eda
+
+
+def publish_results(folder: Path, name: str, content: dict[str, object],
+                    results: dict[str, StepResult]) -> tuple[Path, report.ReportPlan]:
+    """Publish saved results with just the Run file sections the Report reads."""
+    workflow = workflows.workflow_of(content)
+    run = folder / name
+    run.mkdir()
+    sections = workflows.run_file_sections(workflow.report_reads, content)
+    sections.update({report.NOTES_SECTION: {}, report.RUN_FOLDER_SECTION: run.name})
+    inputs = StepInputs(run_file=sections, earlier=results, study_folder=folder)
+    plan = workflow.report(inputs)
+    assert isinstance(plan, report.ReportPlan)
+    publish(run, inputs, plan, workflow.topics, content, rebuilt=False)
+    return run, plan
+
+
+def test_eda_compares_preparation_only_when_requested(example: Written) -> None:
+    key = artifact_id_of("profile:preparation", example.clean_folder.name)
+    assert key not in cited(example.text)
+    content = run_file.read_run_file(example.run_folder / "run.json")
+    content["analysis"]["compare_preparation"] = True
+    run, plan = publish_results(example.study_folder, "run-describe-comparison-1", content,
+                                example.inputs.earlier)
+    eda = report_checks.topic_path(run, "eda").read_text(encoding="utf-8")
+    assert key in cited(part_of(eda, "preparation_comparison"))
+    path, = packet_path_of(plan.links.artifacts[key], report.PACKET_FOLDER)
+    packet = report_checks.publication_folder(run) / path
+    saved = json.loads(packet.read_text(encoding="utf-8"))
+    profile = json.loads((example.clean_folder / "profile.json").read_text(encoding="utf-8"))
+    for field in ("types", "decisions", "quality_rules", "scripts", "training"):
+        assert saved[field] == profile["preparation"][field]
+
+
+def test_training_without_groups_or_dates_still_publishes_capability(tmp_path: Path) -> None:
+    folder = tmp_path / "study"
+    write_text_and_measure(folder)
+    content = notes_run_file(grouping=[], dates=[], capability=[NOTES_CAPABILITY])
+    results = describe_steps_of(folder, content)
+    results["row_groups"] = StepResult()
+    run, plan = publish_results(folder, "run-describe-training-1", content, results)
+    assert not plan.previews
+    overview = shown(report_checks.report_path(run).read_text(encoding="utf-8"))
+    assert "Training" in overview and "includes held-out rows" not in overview
+    generation = report_checks.publication_folder(run)
+    eda = (generation / "eda.html").read_text(encoding="utf-8")
+    assert "Training" in shown(eda)
+    population = (generation / "population_structure.html").read_text(encoding="utf-8")
+    assert "table:row-groups" not in cited(population)
+    assert "table:unusual-rows" in cited(population)
+    performance = (generation / "process_performance.html").read_text(encoding="utf-8")
+    assert artifact_id_of("table:capability", "fill_time") in cited(performance)
+    text = shown(performance).lower()
+    assert "date" in text and "control chart" in text and "stability" in text
+
+
 def test_example_shows_the_adjusted_graph_or_explains_why_it_could_not_fit(
         example: Written) -> None:
-    part = part_of(example.text, "Gaussian graphical model")
+    part = part_of(example.text, "gaussian-graphical-model")
     if "graph:gaussian-graphical-model" in part:
         assert re.search(r"hold(?:ing|s)? the others fixed|adjust", shown(part), re.IGNORECASE)
         assert "partial correlation" in shown(part).lower()
@@ -278,7 +312,7 @@ def test_example_shows_the_adjusted_graph_or_explains_why_it_could_not_fit(
 
 def test_example_describes_unusual_rows_with_full_row_numbers_in_its_data_packet(
         example: Written) -> None:
-    part = part_of(example.text, "unusual rows")
+    part = part_of(example.text, "unusual_rows")
     assert {"table:unusual-rows", "table:unusual-row-differences"} <= cited(part)
     assert "1%" in shown(part)
     assert re.search(r"\bkeep|left in|remain|not removed|not deleted", shown(part).lower())
@@ -302,9 +336,10 @@ def test_example_records_confirmation_predictor_reads_as_separate_evidence(
         example: Written) -> None:
     read = artifact_of(example.inputs, "profile:drift-parts-read")
     path, = packet_path_of(read, report.PACKET_FOLDER)
-    persisted = json.loads((example.run_folder / path).read_text(encoding="utf-8"))
+    folder = report_checks.publication_folder(example.run_folder)
+    persisted = json.loads((folder / path).read_text(encoding="utf-8"))
     assert set(persisted["parts"]) == {"training", "validation", "confirmation"}
-    assert read.id in cited(section_of(example.text, SUMMARY))
+    assert read.id in cited(example.report_file.read_text(encoding="utf-8"))
     record = json.loads((example.run_folder / RECORD_FILE).read_text(encoding="utf-8"))
     assert record["confirmation_openings"] == []
 
@@ -329,32 +364,27 @@ def test_a_dense_gaussian_graph_keeps_the_complete_drawing_in_the_packet(
         step, artifacts=[replacements.get(item.id, item) for item in step.artifacts],
     )
     inputs = dataclasses.replace(example.inputs, earlier=earlier)
-    rendered = report_describe.describe_report(inputs)
-    section = part_of(rendered.text, "Gaussian graphical model")
-
+    written = written_again(example, inputs, "dense")
+    section = part_of(written.text, "gaussian-graphical-model")
     assert "gaussian-graphical-model.svg" in section
     assert "<figure" not in section
-    graph, = [chart for chart in rendered.charts
-              if chart.artifact.id == "graph:gaussian-graphical-model"]
-    assert len(graph.artifact.data) == len(dense)
+    packet = report_checks.publication_folder(written.run_folder) / report.PACKET_FOLDER
+    with (packet / "graph" / "gaussian-graphical-model.csv").open(encoding="utf-8") as stream:
+        assert len(list(csv.DictReader(stream))) == len(dense)
 
 
-def test_its_parts_come_in_order_and_end_with_the_questions_worth_asking(
-        example: Written) -> None:
-    contents = contents_of(example.text)
-    anchors = [anchor for anchor, _ in contents]
-    assert anchors[0] == SUMMARY
-    assert anchors[-len(SHELL_AFTER):] == SHELL_AFTER
-    headings = [heading for _, heading in describe_parts_of(example.text)]
-    assert headings[-1] == QUESTIONS_HEADING
-    parts = headings[:-1]
-    assert len(parts) == len(PART_HEADINGS), parts
-    for heading, (name, pattern) in zip(parts, PART_HEADINGS, strict=True):
-        assert pattern.search(heading), (name, heading)
+def test_sections_appear_in_order_within_their_topics(example: Written) -> None:
+    for key, anchors in PARTS.items():
+        text = report_checks.topic_path(example.run_folder, key).read_text(encoding="utf-8")
+        assert re.findall(r'<section id="([^"]+)"><h2>', text) == anchors
+    assert "Questions worth asking" in shown(questions_of(example.text))
 
 
 def test_the_shell_s_parts_come_with_the_report(example: Written) -> None:
-    summary = section_of(example.text, "run-times-and-versions")
+    sections = re.findall(r'<section id="([^"]+)"><h2>', example.text)
+    assert {"lineage", "inputs", "run-summary", "methods"} <= set(sections)
+    assert "ledger" in sections or "tests-1" in sections
+    summary = part_of(example.text, "run-summary")
     assert "table:run-summary" in cited(summary) or "Python" in shown(summary)
     assert "<details" in summary
 
@@ -380,13 +410,13 @@ def test_each_measure_s_distribution_shows_its_fitted_family(example: Written) -
 
 def test_the_missingness_part_shows_each_column_s_count_and_the_patterns(
         example: Written) -> None:
-    part = part_of(example.text, "missingness")
+    part = part_of(example.text, "warnings")
     assert {"table:missing-by-column", "table:missing-patterns"} <= cited(part)
 
 
 def test_the_strongest_30_pairs_show_in_rank_order_with_intervals_at_the_run_s_level(
         example: Written) -> None:
-    part = part_of(example.text, "pairs")
+    part = part_of(example.text, "relationships")
     claims = example.inputs.earlier["associations"].claims
     assert len(claims) == TOP_PAIRS
     assert "table:associations" in cited(part)
@@ -401,14 +431,15 @@ def test_the_strongest_30_pairs_show_in_rank_order_with_intervals_at_the_run_s_l
 
 
 def test_the_pairs_are_ranked_by_effect_size_and_never_by_a_p_value(example: Written) -> None:
-    text = shown(part_of(example.text, "pairs"))
+    text = shown(part_of(example.text, "relationships"))
     assert re.search(r"effect size", text, re.IGNORECASE)
     assert P_VALUE.findall(text) == []
 
 
 def test_whole_population_pairs_remain_exploratory_even_with_confirmation_rows(
         example: Written) -> None:
-    assert "whole eligible population" in shown(section_of(example.text, SUMMARY))
+    eda = report_checks.topic_path(example.run_folder, "eda").read_text(encoding="utf-8")
+    assert "whole eligible population" in shown(eda)
     assert "table:associations-confirmation" not in cited(example.text)
     assert '<span class="badge checked">Checked on Confirmation</span>' not in example.text
     for claim in example.inputs.earlier["associations"].claims:
@@ -417,7 +448,7 @@ def test_whole_population_pairs_remain_exploratory_even_with_confirmation_rows(
 
 
 def test_each_collinear_cluster_names_its_columns(example: Written) -> None:
-    part = part_of(example.text, "clusters")
+    part = part_of(example.text, "overlap")
     assert {"table:collinear-clusters", "table:collinearity"} <= cited(part)
     clusters = artifact_of(example.inputs, "table:collinear-clusters").data
     text = shown(part)
@@ -426,7 +457,7 @@ def test_each_collinear_cluster_names_its_columns(example: Written) -> None:
 
 
 def test_each_group_of_rows_says_how_many_rows_it_holds(example: Written) -> None:
-    part = part_of(example.text, "row groups")
+    part = part_of(example.text, "similar_rows")
     assert "table:row-groups" in cited(part)
     groups = artifact_of(example.inputs, "table:row-groups").data
     text = shown(part)
@@ -435,7 +466,7 @@ def test_each_group_of_rows_says_how_many_rows_it_holds(example: Written) -> Non
 
 
 def test_each_weekly_chart_is_drawn_from_its_table(example: Written) -> None:
-    part = part_of(example.text, "weekly charts")
+    part = part_of(example.text, "control_charts")
     charts = artifacts_of(example.inputs, "table:control-chart-")
     assert charts
     assert {chart.id for chart in charts} <= cited(part)
@@ -446,8 +477,8 @@ def test_with_no_date_the_weekly_part_says_so_and_draws_nothing(example: Written
     earlier = dict(example.inputs.earlier)
     earlier["weekly_charts"] = dataclasses.replace(earlier["weekly_charts"], artifacts=[])
     written = written_again(example, dataclasses.replace(example.inputs, earlier=earlier),
-                            "report-no-date.html")
-    part = part_of(written.text, "weekly charts")
+                            "no-date")
+    part = part_of(written.text, "control_charts")
     assert '<figure class="figure">' not in part
     assert re.search(r"\bdate\b", shown(part), re.IGNORECASE)
     assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
@@ -462,8 +493,8 @@ def test_the_weekly_charts_drawn_stay_bounded_as_the_measures_grow(
     earlier = dict(example.inputs.earlier)
     earlier["weekly_charts"] = dataclasses.replace(earlier["weekly_charts"], artifacts=many)
     written = written_again(example, dataclasses.replace(example.inputs, earlier=earlier),
-                            "report-many-charts.html")
-    part = part_of(written.text, "weekly charts")
+                            "many-charts")
+    part = part_of(written.text, "control_charts")
     assert part.count('<figure class="figure">') == report_describe.CHARTS_DRAWN
     assert {chart.id for chart in many} <= cited(part)
     assert f"Of the {number_text(len(many))} weekly charts" in shown(part)
@@ -479,7 +510,7 @@ def test_the_levels_shown_stay_bounded_as_a_category_s_levels_grow(example: Writ
         dataclasses.replace(item, data=pd.concat([levels.data, wide], ignore_index=True))
         if item.id == levels.id else item for item in earlier["distributions"].artifacts])
     written = written_again(example, dataclasses.replace(example.inputs, earlier=earlier),
-                            "report-many-levels.html")
+                            "many-levels")
     text = shown(part_of(written.text, "distributions"))
     shown_levels = set(re.findall(r"lv\d+x", text))
     # The table's levels, and the Pareto's bars before its Other.
@@ -502,7 +533,7 @@ def test_each_category_s_levels_are_drawn_as_a_pareto_not_a_plain_bar_chart(
 
 
 def test_capability_shows_beside_its_measure_s_weekly_chart(example: Written) -> None:
-    part = part_of(example.text, "weekly charts")
+    part = part_of(example.text, "control_charts")
     title = f"<title>Capability of {CAPABILITY_COLUMN} against its spec limits</title>"
     assert title in part
     capability_id = artifact_id_of("table:capability", CAPABILITY_COLUMN)
@@ -512,7 +543,7 @@ def test_capability_shows_beside_its_measure_s_weekly_chart(example: Written) ->
     own_chart = part.index(artifact_id_of("table:control-chart", CAPABILITY_COLUMN))
     later_charts = [position for position in charts if position > own_chart]
     assert own_chart < part.index(title) < min(later_charts, default=len(part))
-    assert 'href="#guide-process-capability"' in part
+    assert '#guide-process-capability"' in part
 
 
 def test_the_top_terms_show_by_each_grouping_column_and_no_raw_text_does(
@@ -522,24 +553,23 @@ def test_the_top_terms_show_by_each_grouping_column_and_no_raw_text_does(
     content = notes_run_file(grouping=["site", "shift"], dates=["order_date"],
                              capability=[NOTES_CAPABILITY])
     results = describe_steps_of(folder, content)
-    text = report_describe.describe_report(StepInputs(
-        run_file=workflows.run_file_sections(workflows.DESCRIBE.report_reads, content),
-        earlier=results, study_folder=folder)).text
+    run, _ = publish_results(folder, "run-describe-terms-1", content, results)
+    text = report_checks.published_text(run)
     top_terms = [made for result in results.values() for made in result.artifacts
                  if made.id.startswith("table:top-terms")]
     assert top_terms
     assert {made.id for made in top_terms} <= cited(text)
-    assert 'href="#guide-top-terms"' in text
+    assert '#guide-top-terms"' in text
     assert set(" ".join(TEXT_BY_SITE.values()).split()) & set(shown(text).split())
     for private in (EMAIL, RARE_TERM, "for order"):
         assert private not in text, private
 
 
 def test_every_finding_is_exploratory_and_worded_as_association(example: Written) -> None:
-    for anchor, heading in describe_parts_of(example.text):
-        text = shown(section_of(example.text, anchor))
-        assert CAUSAL_WORDS.findall(text) == [], heading
-    pairs = shown(part_of(example.text, "pairs"))
+    for anchors in PARTS.values():
+        for anchor in anchors:
+            assert CAUSAL_WORDS.findall(shown(part_of(example.text, anchor))) == [], anchor
+    pairs = shown(part_of(example.text, "relationships"))
     assert re.search(r"exploratory", pairs, re.IGNORECASE)
     assert ASSOCIATION_WORDS.search(pairs)
 
@@ -610,7 +640,7 @@ def test_a_question_s_json_survives_a_column_name_built_to_break_a_page(
     earlier["associations"] = renamed_column(earlier["associations"], strongest["first"],
                                              hostile)
     written = written_again(example, dataclasses.replace(example.inputs, earlier=earlier),
-                            "report-hostile.html")
+                            "hostile")
     assert "<script>alert" not in written.text
     claim = written.inputs.earlier["associations"].claims[0]
     assert hostile in claim.text
