@@ -9,6 +9,11 @@ again. A test holds the page to what `workflows.py` draws.
 .venv/Scripts/python -c "from pathlib import Path; from eda_helper.workflows import overview_text; Path('docs/workflows.md').write_text(overview_text(), encoding='utf-8', newline='\n')"
 ```
 
+- Open the run's `overview.html` for the Report. The Study's `overview.html` lists runs.
+  Read warnings before following a question to its Topic and the Citations to its evidence.
+  Choose the analysis in `analysis`, pages in `report.topics` and published Topics to share
+  in `report.export_topics`. Export with `run.export_topics("review-copy")` and check the
+  notes and linked evidence before sharing the whole folder.
 - Each step is a plain function in its Workflow's `steps_<workflow>.py` (each of explore's in
   its own `steps_explore_<step>.py`), and the last, which writes the Report, is in
   `report_<workflow>.py`. A step takes what it reads (columns, the Run file sections in its
@@ -136,7 +141,7 @@ Starts from:
 - the Clean dataset attached to each Node it measures
 - an Objective naming the Target at the last Node
 
-End goal: how each Node affects the Target under each graph, in a Report that opens on the graph.
+End goal: how each Node affects the Target under each graph, in a Report.
 
 ```mermaid
 flowchart TD
@@ -152,7 +157,7 @@ flowchart TD
     s7["7. Measure how strong something unmeasured would have to be to explain each estimate away (its E-value or robustness value)"]
     s8["8. Re-check each Node's estimate on the Confirmation part"]
     s9["9. Write the Report"]
-    goal(["how each Node affects the Target under each graph, in a Report that opens on the graph"])
+    goal(["how each Node affects the Target under each graph, in a Report"])
     m0 --> s1
     m1 --> s1
     m2 --> s1

@@ -210,7 +210,7 @@ Goal: the Run file names the Raw data the run reads, and its column of dates.
 
 The **Split** is the three parts a Clean dataset is divided into before any model is fitted:
 the Training part, which models are fitted on; the Validation part, which they are judged on;
-and the Confirmation part, opened once, at the end, to confirm. It is never drawn at plain
+and the Confirmation part, reserved for independent checks. It is never drawn at plain
 random: with a date column, it keeps whole weeks together, so a model is never judged on the
 days beside those it was fitted on.
 
@@ -444,36 +444,36 @@ Done when the file is there; go to step 13.
 
 Goal: you know what prepare read, what it changed, and what each change rests on.
 
-Action: open `practice/run-prepare-orders-1/report.html` in a browser. It is the run's
-**Report**: the page a run writes once it is done, in which every claim cites an **Artifact**,
-a file the run wrote that holds one result: a table, a graph or a test's result. A claim's
-**Citation** is its link to that Artifact, a chip with the Artifact's id, such as
-`table:types-form`: point at it to preview the Artifact, and click it to open the file.
+Action: open `practice/run-prepare-orders-1/overview.html` in a browser. The run's
+**Report** presents its findings. Each **Topic** answers one question. The
+**Report overview** lists them in the "Topic index". The Study's `practice/overview.html`
+lists runs instead.
 
-You get: a page in these parts:
+You get: links to completed Topics. Read the warnings first. Follow each claim's
+**Citation**, a link to its **Artifact**, the saved table, graph or test result behind it.
 
-- "Summary": what the run read and decided, and any Proposal still open.
-- "The Raw data": each source's rows, as read.
-- "Each column": one card per column, with its proposed and decided type, its missing values,
+- Open "Can I trust the source data?" for "The Raw data": each source's rows, as read.
+- Open "What changed, what was excluded and why?" for "Each column".
+  Each card shows the column's proposed and decided type, its missing values,
   the values that didn't read, and its Proposals. Cards needing your eye come first.
 - The **Types form** ("The Types form"): a short table with one row per column, its type and
   a few example values, made to paste into Copilot in place of rows of data.
-- "The transforms" and "The Split": each transform proposed, and the Split's parts and checks.
+- Read "The transforms" there. Open the question about which observations are represented
+  for "The Split" and its checks.
 - Each column's **Lineage**: every step that made it from its Raw data column, each with its
   reason, the Artifact that is its evidence, and the Decision that accepted it.
-- What the run read, dropped and decided; its **Run summary** of times and memory; the **Test ledger**
-  ("Test ledger"), the list of every test the run made, shown or not; and, for each method it
-  used, its entry from the Statistics guide.
+- Open the **Evidence library**, the reference pages shared across Topics. Read the
+  **Run summary** of times and memory and the **Test ledger** ("Test ledger"), the
+  list of every test the run made. Under "Methods", find the Statistics guide entries.
 
-Beside `report.html`, `packet/` is the run's **Data packet**: the folder of every Artifact the
-Report cites, and the data behind each graph. An id names its file: `table:types-form` is
-`packet/table/types-form.csv`, which opens in Excel. The Report computes nothing the Data
-packet doesn't hold, so anything it shows can be taken out and used elsewhere.
+Inside the linked `report-…` folder, `packet/` is the run's **Data packet**. It holds
+the Artifacts the Report cites and the data behind graphs. For example, open
+`packet/table/types-form.csv` in Excel for `table:types-form`.
 
 Done when you have read each part; go to step 14.
 
-- If a Citation opens nothing, `report.html` has been moved away from `packet/`: keep the two
-  together in the run's folder.
+- If a Citation opens nothing, check that the run's overview and its linked `report-…`
+  folder are together and that the folder still holds its Data packet.
 - If a card says a Proposal is still open, decide it as step 10 does, then run the notebook's
   step 3 cell.
 
@@ -694,7 +694,7 @@ answered by the notebook's step 4 cell:
   versions a candidate near that cutoff can come out the other way: you may see a Proposal
   more or fewer, such as a ninth Interaction feature for `order_value` and
   `Proposals accepted in bulk: 29`. That is expected, not an error, and the later numbers
-  shift with it: the Report's "Models" part and the other parts step 20 reads, and the
+  shift with it: the Report's "Candidate comparison" and the other parts step 20 reads, and the
   comparisons in step 21. To count the Proposals of each kind, read the list the step 3 cell
   prints at this stop: each Proposal's name starts with its kind, `feature:`, `interaction:`
   or `model:`.
@@ -712,28 +712,29 @@ Done when the notebook's step 3 cell prints `The run is done`; go to step 20.
 Goal: you know what relates to order value and to lateness, how sure each finding is, and
 where the models miss.
 
-Action: open `practice/run-explore-order-value-1/report.html` in a browser, and read it from
-the top.
+Action: open `practice/run-explore-order-value-1/overview.html` in a browser.
+Read any warnings before using the findings. If an earlier Report exposed held-out
+results, check whether they guided your choices. If they did, confirm on fresh data.
+If the history is unknown, independence is uncertain.
 
-You get: a page in these parts:
+You get: a "Topic index" by question. Follow each question for both `order_value` and
+`late`. If a question has no link, read its status. Missing evidence leaves the
+question open.
 
-- "Summary": the Objective, and every claim the run makes. A claim marked Primary is about a
-  Declared hypothesis, or is the Confirmation part's check of one; one marked Exploratory is
-  anything else the run found, to confirm in a later run. One marked **Checked on
-  Confirmation** is a score measured again on the Confirmation part for a model the run picked
-  itself: exploratory, since the run did the picking. A greyed claim is one whose tests' assumptions don't hold here: it is kept,
-  and says why beside it.
-- "The Run plan", as you accepted it.
-- One section for each Target, `order_value` then `late`, its parts listed at its top: what
-  explore read, each Predictor's distribution shown whole, "Predictors ranked by effect size"
-  (each effect in the Target's own units first, percentage points of the late rate for `late`, then
-  standardized, each with its 95% interval and n),
-  associations, "Collinearity and pruning", "Models" (how far each model misses on the
-  Validation part, against a baseline, and the spread of its errors), "Segments" (where the models miss more), then each
-  **Lead** ("Leads"): a Segment where every model misses by more than it does overall, and
-  "The Confirmation part" (the chosen model and the best of each other family on the leaderboard, scored once on the part held back).
-- Each Predictor's Lineage, what the run read, dropped and decided, its Run summary, the
-  "Test ledger", and each method's Statistics guide entry.
+- Open "Can I trust the source data?" for "The Run plan".
+- Open the patterns and relationships question for "Predictors ranked by effect size"
+  and "Collinearity". Read effects in the Target's own units first.
+- Open the question about how Predictors were created for "Features and pruning".
+- Open "Which models were compared and why was one chosen?" for "Candidate comparison".
+  Open the question about performance for "Validation performance".
+- Open "Were the statistical assumptions reasonable?" for "Model checks".
+- A **Lead** is a Segment where every model misses by more than it does overall.
+  Open the question about where every model performs worse for "Segments" and "Leads".
+- Open the question about independent data for "The Confirmation part".
+  **Checked on Confirmation** tells you which rows the Toolbox used to score
+  the model. If the run picked the model after comparing results, treat its
+  score as exploratory. Read the separate test of a Declared hypothesis for
+  a question you specified in advance.
 
 Read "Leads" closely. The Report words each Lead as a pointer to something the data may not
 measure, to follow up outside the Toolbox, never as a broken model, and says which of its
@@ -756,16 +757,16 @@ Done when you have read each part; go to step 21.
 Goal: you know why each additional model and Predictor was proposed, and how each model
 scored beside the straight-line model: OLS for `order_value`, Logit for `late`.
 
-Action: in each Target's "Models" part, find the Proposals from step 19's second stop: its
-new Predictors, Interaction features and models. Read the evidence for each Proposal, then
-find each model's scores beside the straight-line model's on the Validation part.
+Action: find the Proposals from step 19's second stop. Read "Features and pruning"
+for new Predictors and Interaction features and "Model checks" for models.
+Compare scores against the straight-line model in "Validation performance".
 
 You get: each Proposal with its evidence and its Decision, `Accepted in bulk`, and each model
 scored beside OLS or Logit. The Workflow's step 7 waits for these Decisions, so every model
 was chosen before the Confirmation part was opened: it was opened once for each Target, and
 no choice was made after seeing its scores.
 
-In `late`'s "Models" part, the check for `random_forest` reads `not proposed`. At step 19's
+In "Model checks" for `late`, the check for `random_forest` reads `not proposed`. At step 19's
 second stop, gradient boosting's skill against the baseline lay above Logit's, interval
 apart. When step 7 ran again with the new Predictors you accepted, Logit's skill rose, and
 the two intervals overlap, so that check no longer proposes the random forest: the check's
@@ -804,6 +805,38 @@ size, and what it can't tell you, with a worked example.
 Done when the guide is open; go to step 23.
 
 - If you want one entry, open it from a Report: each method a Report uses links its entry.
+
+## Choose what to run, read and share
+
+- For a new run, choose the work in the Run file before step 3 of its notebook.
+  Keep `analysis.explore` at `"full"` for models or choose `"eda"` for Training
+  relationships alone. Keep `analysis.describe` at `"training"` for future testing.
+  Choose `"whole_population"` for a description of all eligible rows only if you
+  accept potential exposure of Validation and Confirmation findings.
+- To limit pages, find the Topic keys in the Dashboard's Report section.
+  Set `report.topics` to the keys you want, such as `["eda"]`. This leaves
+  the analysis unchanged. To limit sharing, set `report.export_topics` separately
+  to published keys. Each defaults to `null` for all available Topics. An empty
+  list selects none. Apply Dashboard edits as in step 16 and check `run.json`.
+- To edit elsewhere, take the **Take-away Dashboard**, the run's own Dashboard
+  with its inputs embedded, such as `dashboard-run-explore-order-value-1.html`.
+  Bring back the saved edit and apply it as in step 16.
+- To annotate a finding, write below its existing heading in the run's `notes.md`.
+  Keep the heading intact. Run `run.go()` to publish the notes and page choices.
+  Check that your words appear beside the finding.
+- To keep the current publication before revising it, save a **Report snapshot**,
+  a named copy with notes and evidence. In the run's notebook, use
+  `run.snapshot_report("baseline")` with a fresh name. Open the returned overview.
+- To share the published selection, use `run.export_topics("review-copy")` with a
+  new destination. Open the returned overview. Check the selected questions,
+  warnings, notes and linked evidence for sensitive details before sending the
+  **whole folder**. The Data packet alone lacks the pages that explain the results.
+- To read an older run in the current layout, use `run.rebuild_report()` and
+  open the returned overview. This uses saved results and current notes. If results
+  are incompatible, keep reading the original. Snapshots and Topic exports need
+  the original published overview and the pages and evidence it points to.
+  If the original Report consists of a single HTML file, neither action is
+  available, even after a rebuild.
 
 ### Step 23. Start a Study of your own
 
@@ -891,7 +924,7 @@ data distributions or a change in model sampling can change the trend.
 - In prepare's `run.json`, each Proposal in `proposals` has a Decision in `decisions`, and the
   Decisions on `type:billing_date` and `split` hold your reasons. In explore's, each has one,
   the six model Proposals among them.
-- Each run's `report.html` opens in a browser, and a Citation in it opens its file in the run's
-  `packet/`.
+- Each run's `overview.html` opens in a browser and a Citation opens the evidence
+  in the linked Data packet.
 - The notebook's step 2 cell of the explore run's Workflow notebook has the `# ` back at the
   start of its last line.

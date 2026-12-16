@@ -18,7 +18,7 @@ The Workflow that explores a Clean dataset with no Target, built from explore's 
 column's distribution, the missing values, how every pair of columns goes together, and groups
 of similar rows, each described by how it differs from the rest. It uses Training by default.
 A researcher can explicitly choose the whole population. Every finding is exploratory,
-and the Report ends with questions worth asking in a later explore run.
+and Research opportunities suggest questions for a later explore run.
 _Avoid_: survey (it reads as survey data), data profiling (profile is prepare's word)
 
 **Exploratory data analysis (EDA)**:
@@ -181,7 +181,8 @@ _Avoid_: fragment
 The three parts a Clean dataset is divided into before any Analysis: the **Training part**
 models are fitted on, the **Validation part** models and Segments are judged on, and the
 **Confirmation part**, reserved for independent checks. A Split is never made at plain random. A run reads the
-Clean dataset through its Split, except in an experiment or forecast run.
+Clean dataset through its Split, except in an experiment, a forecast or an explicit
+whole-population describe run.
 _Avoid_: test set, holdout, train/test (a "test" is a statistical test)
 
 **Data stability**:
@@ -377,8 +378,9 @@ The findings of one run, organized into Topics. Every claim cites an Artifact.
 _Avoid_: notebook output, dashboard (that word means the Dashboard)
 
 **Report overview**:
-The opening summary of the run's principal findings, limitations and warnings, followed
-by an index that distinguishes completed, excluded, inapplicable and failed Topics.
+The run's `overview.html`, with findings, warnings and an index of questions.
+Each question links to a completed Topic or explains its status. The Study's
+`overview.html` lists runs.
 
 **Analytical scope**:
 The work a researcher chooses to run, such as EDA alone or a full explore run.
@@ -392,8 +394,8 @@ The Topics a researcher chooses to share, together with the evidence needed to
 verify their findings.
 
 **Report snapshot**:
-A named copy of a completed Report and its supporting evidence that a researcher
-chooses to keep across later revisions.
+A named copy of the run's latest publication, including notes and supporting evidence,
+kept across revisions. A separate rebuild leaves the publication unchanged.
 
 **Topic**:
 A part of a Report that answers a distinct question a reader can investigate on its own.
@@ -435,9 +437,8 @@ Exposure can carry across versions of a Clean dataset within a Study when observ
 overlap and the findings concern the same Target or related variables.
 
 **Data packet**:
-The folder that travels with a Report, holding every Artifact it cites and the data behind
-each graph, so anything the Report shows can be taken out and used elsewhere. The Report
-computes nothing the Data packet doesn't hold.
+The `packet/` folder of supporting evidence, including the Artifacts a Report cites
+and the data behind graphs. A shared Report also needs its overview and linked pages.
 _Avoid_: artifacts folder, output folder, bundle
 
 **Article**:
@@ -546,7 +547,8 @@ A group of possible classes for one prediction. A 90% prediction set aims to inc
 observed class for about 90 out of 100 comparable new rows.
 
 **Analyst note**:
-Text a person writes beside a part of a Report, shown as theirs and never cited as evidence.
+Text a person writes under a section heading in the run's `notes.md`, shown as theirs
+in the next publication and never cited as evidence.
 It stays with the same analytical section when the heading or page changes.
 _Avoid_: comment, annotation, commentary
 

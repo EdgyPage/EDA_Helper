@@ -13,8 +13,14 @@ serves every Target of every later run:
 - the **Training part**, about 60% of the rows, which models are fitted on;
 - the **Validation part**, about 20%, which models, Segments and every other choice are judged
   on;
-- the **Confirmation part**, about 20%, opened only by a run's last step, to confirm what the
-  other two found. The Report counts each time it was opened, and warns past one.
+- the **Confirmation part**, about 20%, held back for an independent check.
+  The Report records when Confirmation findings became available.
+  It cannot tell whether anyone read them.
+
+Describe uses Training by default. If you choose the whole population, its Report can
+expose findings from Validation and Confirmation. A later warning about potential exposure
+means those findings were available. If they guided your choices, use fresh data to confirm
+them independently.
 
 A model judged on the rows it was fitted on, or chosen on, looks better than it is. Holding
 rows out is the plainest way to keep a score honest, and it also covers the choices made by eye

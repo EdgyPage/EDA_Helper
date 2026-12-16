@@ -8,9 +8,9 @@ Source checked: no
 ## What it is
 
 A check that an experiment's groups came out the sizes it planned. When a test meant to split
-visitors 50/50 holds 50,800 in one group and 49,200 in the other, something in how rows were
-assigned or recorded went wrong, such as a page that failed to log one group's visits. The
-check is a chi-square test of the groups' counts against the planned shares.
+visitors 50/50 holds 50,800 in one group and 49,200 in the other, investigate how visitors were
+assigned and recorded. A page might have failed to log some visitors in one group. The chi-square
+test compares the counts with the planned shares. A mismatch does not establish an error.
 
 ## When the Toolbox runs or proposes it
 
@@ -20,15 +20,15 @@ such as 70% control and 30% treatment.
 ## What it assumes, and how the Toolbox checks
 
 That the planned shares are the ones the assignment used, and that each row is one assigned
-unit. A p-value below 0.001 is a warning: "the groups' sizes differ from the plan more than
-chance allows: check how rows were assigned before reading any effect". The cutoff is strict
+unit. A p-value below 0.001 flags an unusually large
+departure from the plan. Check assignment and logging before reading effects. The cutoff is strict
 because with many rows a tiny, harmless gap would otherwise be flagged.
 
 ## Its effect size, and how to read it
 
 The groups' counts beside their planned shares, and the p-value. "Control 50,800 and treatment
 49,200 against 50% each: p < 0.001, n = 100,000." A gap of 1.6% of the rows is small, but at
-this size chance doesn't explain it.
+this size such a gap is unlikely under the planned split.
 
 ## What it can't tell you
 

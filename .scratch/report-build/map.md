@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [29 Align analyst instructions with the new Report](issues/29-guidance.md)
+  aligns the README, glossary, guide and Workflow instructions with published Topics.
+
 - [28 Switch the runner and retire the single-page path](issues/28-cutover.md)
   switches all seven Workflows to the overview and adds selective sharing to Run.
 

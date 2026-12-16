@@ -32,7 +32,7 @@ import export_main
 import local_paths
 import run_tests
 import test_registry
-from eda_helper import report, run_file, wording
+from eda_helper import report, run_file, run_summary, wording
 from eda_helper import leads as leads_module
 from eda_helper.refusals import Refused
 
@@ -77,11 +77,13 @@ QUOTED_PRINTS = [
 FLOOR_COUNTS = ["Proposals accepted in bulk: 28"]
 # The headings of each Report the README names, by run.
 REPORT_HEADINGS = {
-    "run-prepare-orders-1": ["Summary", "The Raw data", "Each column", "The Types form",
+    "run-prepare-orders-1": ["Topic index", "The Raw data", "Each column", "The Types form",
                              "The transforms", "The Split", "Test ledger"],
-    "run-explore-order-value-1": ["Summary", "The Run plan", "Predictors ranked by effect size",
-                                  "Collinearity and pruning", "Models", "Segments", "Leads",
-                                  "The Confirmation part", "Test ledger"],
+    "run-explore-order-value-1": [
+        "Topic index", "The Run plan", "Predictors ranked by effect size",
+        "Collinearity", "Features and pruning", "Candidate comparison",
+        "Validation performance", "Model checks", "Segments", "Leads", "The Confirmation part",
+    ],
 }
 # What the download holds, beside the README, each named in its list.
 SHIPPED = ["eda_helper/", "eda_helper/guide.html", "copilot/", "copilot/00-start-here.md",
@@ -136,10 +138,26 @@ def test_this_file_reads_the_shared_walks_and_builds_none() -> None:
     assert {"copied_build", "mktemp"} & called == set()
 
 
+def test_the_tutorial_opens_each_runs_own_report_overview() -> None:
+    text = tutorial_text()
+    for run in REPORT_HEADINGS:
+        assert f"`practice/{run}/overview.html`" in text
+    assert "/report.html" not in text
+
+
+def test_the_tutorial_distinguishes_saving_a_report_from_sharing_topics() -> None:
+    text = " ".join(tutorial_text().split())
+    assert "run.snapshot_report" in text
+    assert "run.export_topics" in text
+    assert "Data packet" in text
+    assert "notes" in text
+    assert re.search(r"(whole|entire) folder", text, re.IGNORECASE)
+
+
 def test_the_tutorial_s_blocks_run_in_order_on_the_example_study(walked: Tutorial) -> None:
     study = walked.work / "practice"
     for run in REPORT_HEADINGS:
-        assert (study / run / "report.html").is_file(), run
+        assert (study / run / "overview.html").is_file(), run
     assert (study / "clean-orders-1" / "columns.json").is_file()
     assert (study / "run-prepare-orders-1" / "clean-orders-1.csv").is_file()
     # prepare and explore each end done.
@@ -179,6 +197,13 @@ def test_the_pruning_the_readme_describes_is_the_one_proposed(walked: Tutorial) 
                                  "keep": ["travel_minutes"]}
 
 
+def published_page_text(run: Path, key: str) -> str:
+    """Read the named pages, including continuations, from the current publication."""
+    folder = run_summary.published_folder(run / "overview.html")
+    return "\n".join(html.unescape(path.read_text(encoding="utf-8"))
+                     for path in folder.glob(f"{key}*.html"))
+
+
 def test_the_lead_the_tutorial_points_to_is_in_the_report(walked: Tutorial) -> None:
     leads = (walked.work / "practice" / "run-explore-order-value-1" / "packet" / "table"
              / "leads-order_value.csv").read_text(encoding="utf-8")
@@ -188,7 +213,7 @@ def test_the_lead_the_tutorial_points_to_is_in_the_report(walked: Tutorial) -> N
     explore = walked.work / "practice" / "run-explore-order-value-1"
     late_leads = (explore / "packet" / "table" / "leads-late.csv").read_text(encoding="utf-8")
     assert len(late_leads.strip().splitlines()) == 1
-    assert NO_LATE_LEAD in html.unescape((explore / "report.html").read_text(encoding="utf-8"))
+    assert NO_LATE_LEAD in published_page_text(explore, "segments_and_leads")
     assert f"`{NO_LATE_LEAD}`" in tutorial_text()
 
 
@@ -199,7 +224,7 @@ def test_the_model_late_s_rerun_no_longer_proposes_is_kept_with_its_evidence(
     (kept,) = [proposal for proposal in content["proposals"]
                if proposal["id"] == "model:late:random_forest"]
     assert kept["no_longer_made"] is True
-    page_text = html.unescape((explore / "report.html").read_text(encoding="utf-8"))
+    page_text = published_page_text(explore, "diagnostics")
     assert kept["evidence"] in page_text and report.NO_LONGER_MADE in page_text
     assert f"`{NO_LONGER_FOUND}`" in tutorial_text()
     assert report.NO_LONGER_MADE.startswith(NO_LONGER_FOUND)
@@ -299,10 +324,15 @@ def test_what_the_readme_quotes_the_toolbox_printed(walked: Tutorial) -> None:
 def test_the_report_headings_the_readme_names_are_in_each_report(walked: Tutorial) -> None:
     text = tutorial_text()
     for run, headings in REPORT_HEADINGS.items():
-        page_text = html.unescape((walked.work / "practice" / run / "report.html")
-                                  .read_text(encoding="utf-8"))
+        folder = walked.work / "practice" / run
+        page_text = (folder / "overview.html").read_text(encoding="utf-8")
+        page_text += published_page_text(folder, "")
         for heading in headings:
-            assert f">{heading}<" in page_text, (run, heading)
+            if run.startswith("run-explore") and heading not in ("Topic index", "The Run plan"):
+                for target in TUTORIAL_TARGETS:
+                    assert f">{target} — {heading}<" in page_text, (run, heading)
+            else:
+                assert f">{heading}<" in page_text, (run, heading)
             assert f'"{heading}"' in text, heading
 
 

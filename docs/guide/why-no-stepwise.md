@@ -29,9 +29,9 @@ Everywhere a model's Predictors are chosen. In its place:
 
 ## What it assumes, and how the Toolbox checks
 
-That honest intervals matter more than a short model. The Toolbox holds it by its order of
-steps: the Split is made in prepare before any Analysis, the Confirmation part is opened only
-to confirm, and the Report counts each time it was opened and warns past one.
+That honest intervals matter more than a short model. Prepare makes the Split before
+model fitting. Check the Report for previous openings and potential exposure. If earlier
+findings on Confirmation guided your choices, use fresh data for an independent check.
 
 ## Its effect size, and how to read it
 

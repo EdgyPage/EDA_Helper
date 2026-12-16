@@ -37,9 +37,9 @@ Benjamini-Hochberg over 40 tests)."
 
 ## What it can't tell you
 
-Which of the findings kept are the false alarms. A finding kept by a screen is exploratory:
-confirm it on the Confirmation part (the rows kept back from every model until the last step),
-or declare it in the next Objective.
+Which of the findings kept are the false alarms. A finding kept by a screen is exploratory.
+Declare it in the next Objective and check it on independent observations. If findings
+from Confirmation guided the screen, use fresh data.
 
 ## Going further
 

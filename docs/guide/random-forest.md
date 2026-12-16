@@ -52,7 +52,8 @@ interval at the run's confidence level.
 ## What it can't tell you
 
 How a Predictor moves the Target: it has no coefficients, and its trees can't be read one by one.
-Whether its shape holds on new data: only the Confirmation part, opened once, says that.
+Whether its shape holds on new data. Check on Confirmation if it stayed independent,
+or use fresh observations if earlier findings there guided your choices.
 
 ## Going further
 

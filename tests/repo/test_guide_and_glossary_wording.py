@@ -129,6 +129,27 @@ def test_every_entry_keeps_its_source_checked_line() -> None:
                              path.read_text(encoding="utf-8"), re.MULTILINE), path.name
 
 
+def test_the_shipped_guide_matches_the_sources_and_their_anchors() -> None:
+    shipped = (ROOT / "eda_helper" / "guide.html").read_text(encoding="utf-8")
+    assert shipped == build_guide.guide_page(ROOT)
+
+
+def test_the_split_explains_what_whole_population_describe_exposes() -> None:
+    text = entry_text("the-split")
+    assert "opened only by a run's last step" not in text
+    assert "Describe" in text
+    assert re.search(r"whole.population|all (eligible )?rows", text, re.IGNORECASE)
+    assert re.search(r"expos|already seen|already opened", text, re.IGNORECASE)
+
+
+def test_the_sample_ratio_check_is_a_warning_to_investigate() -> None:
+    text = entry_text("sample-ratio-mismatch")
+    assert "assigned or recorded went wrong" not in text
+    assert "more than chance allows" not in text
+    assert re.search(r"investigate|check how|look into", text, re.IGNORECASE)
+    assert re.search(r"(does not|doesn't|cannot|can't) (prove|show|establish|tell)", text)
+
+
 # --- The glossary -----------------------------------------------------------------------------
 
 

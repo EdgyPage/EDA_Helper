@@ -291,8 +291,7 @@ EFFECTS = Workflow(
     start_materials=("one or more Causal graphs, each named by its version",
                      "the Clean dataset attached to each Node it measures",
                      "an Objective naming the Target at the last Node"),
-    end_goal="how each Node affects the Target under each graph, in a Report that opens on "
-             "the graph",
+    end_goal="how each Node affects the Target under each graph, in a Report",
     steps=(
         Step(function=steps_effects.run_plan_proposal,
              title=RUN_PLAN_TITLE,
@@ -584,6 +583,11 @@ overview_text; Path('docs/workflows.md').write_text(overview_text(), encoding='u
 newline='\\n')"
 ```
 
+- Open the run's `overview.html` for the Report. The Study's `overview.html` lists runs.
+  Read warnings before following a question to its Topic and the Citations to its evidence.
+  Choose the analysis in `analysis`, pages in `report.topics` and published Topics to share
+  in `report.export_topics`. Export with `run.export_topics("review-copy")` and check the
+  notes and linked evidence before sharing the whole folder.
 - Each step is a plain function in its Workflow's `steps_<workflow>.py` (each of explore's in
   its own `steps_explore_<step>.py`), and the last, which writes the Report, is in
   `report_<workflow>.py`. A step takes what it reads (columns, the Run file sections in its
