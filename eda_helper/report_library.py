@@ -3,13 +3,14 @@
 import re
 from dataclasses import replace
 
-from . import report, report_pages
+from . import page, report, report_pages
 from .model_cards import CARD_PREFIX
 from .records import LineageEntry, StepInputs
 from .report_evidence import Evidence
 from .report_explore_cards import _card_html
 from .report_pages import Section, TopicPage, render_topic
 from .report_topics import Topic
+from .steps_effects import NETWORK_CARD_ID
 from .steps_explore import PROFILE
 from .text import number_text
 
@@ -48,10 +49,14 @@ def _card_sections(links: report.ReportLinks) -> list[Section]:
     for card in links.artifacts.values():
         if not card.id.startswith(f"{CARD_PREFIX}:"):
             continue
-        target = card.data["target"]
-        kind = card.data.get("design", {}).get("target_type", types.get(target))
-        sections.append(Section(key=f"card:{card.id}", heading=card.title,
-                                body=_card_html(card, links, kind)))
+        if card.id.startswith(f"{NETWORK_CARD_ID}-"):
+            body = (f"<p>{page.escaped_text(card.caption)} "
+                    f"{report.citation_chips([card.id], links)}</p>")
+        else:
+            target = card.data["target"]
+            kind = card.data.get("design", {}).get("target_type", types.get(target))
+            body = _card_html(card, links, kind)
+        sections.append(Section(key=f"card:{card.id}", heading=card.title, body=body))
     return sections
 
 
@@ -92,8 +97,8 @@ def _indexed_pages(topic: Topic, sections: list[Section], links: report.ReportLi
                              preferred_page_mib=preferred_page_mib,
                              warning_page_mib=warning_page_mib)
         filenames = {}
-        for page in pages:
-            filenames.update(dict.fromkeys(page.section_keys, page.filename))
+        for part in pages:
+            filenames.update(dict.fromkeys(part.section_keys, part.filename))
         resolved = {}
         for key, ids in anchors.items():
             resolved.update(dict.fromkeys(ids, filenames[key]))

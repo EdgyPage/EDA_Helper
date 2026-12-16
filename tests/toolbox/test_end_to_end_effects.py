@@ -15,8 +15,8 @@ import pytest
 from eda_helper import run_file, workflows
 from eda_helper.records import StepInputs, StepResult
 from eda_helper.study import Study
-from end_to_end import (comparable_text_of, packet_rows, Ran, ran, small_example_study,
-                        walk_folder)
+from end_to_end import (assert_prior_exposure, comparable_text_of, packet_rows, Ran, ran,
+                        small_example_study, walk_folder)
 from explore_walks import (apply_dashboard_edit, decide_the_dates, edit_run_file,
                            estimate_staffing, go_to_the_end, new_run, opened_study, ORDERS_RUNS,
                            printed_by, Stopped, walked_study)
@@ -125,7 +125,9 @@ def test_a_run_stopped_inside_a_step_carries_on_and_writes_the_same_report(
     assert not (run._folder / "report.html").is_file()
     printed = go_to_the_end(run, decide_the_dates)
     assert "late: done before, kept from its Checkpoint." in printed[0]
-    assert comparable_text_of(Ran(run, "effects")) == comparable_text_of(small_estimated)
+    resumed = Ran(run, "effects")
+    assert_prior_exposure(resumed, small_estimated)
+    assert comparable_text_of(resumed) == comparable_text_of(small_estimated)
 
 
 # --- A Dashboard edit -------------------------------------------------------------------------

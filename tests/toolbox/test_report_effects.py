@@ -34,7 +34,8 @@ import report_checks
 from test_chart_contract import report_contract_problems_in
 from test_report import assert_claim_ledger_row, claim_blocks_of, graph_request
 import test_steps_effects as effects_study
-from eda_helper import report, report_effects, run, steps_effects, wording, workflows
+from eda_helper import report, report_effects, run_file, steps_effects, wording, workflows
+from eda_helper.report_publish import publish
 from eda_helper.page import number_text
 from eda_helper.effects_models import EVERY_UNIT, YES_NO_UNITS, NodeEffect
 from eda_helper.graph import CausalGraph, Node, write_causal_graph
@@ -92,8 +93,8 @@ def finished(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Finished]:
 
 @pytest.fixture(scope="module")
 def finished_at_99(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Finished]:
-    """The same effects run at the confidence level 0.99."""
-    yield from finished_run(tmp_path_factory.mktemp("effects-report-99"), 0.99)
+    """The effects run at the confidence level 0.99 without requested scenarios."""
+    yield from finished_run(tmp_path_factory.mktemp("effects-report-99"), 0.99, scenarios=False)
 
 
 @pytest.fixture(scope="module")
@@ -103,7 +104,8 @@ def finished_with_sites(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Fi
     yield from finished_run(tmp_path_factory.mktemp("effects-report-sites"), 0.95, sites=True)
 
 
-def finished_run(base: Path, confidence: float, sites: bool = False) -> Iterator[Finished]:
+def finished_run(base: Path, confidence: float, sites: bool = False,
+                 scenarios: bool = True, searched: bool = False) -> Iterator[Finished]:
     """One effects run in `base` over the Study with its three graphs, at the confidence level
     `confidence`: its Report and the inputs the Report was built from. With `sites`, the
     Study's sites carry planted shifts and the run reads the site as an exposure."""
@@ -117,12 +119,14 @@ def finished_run(base: Path, confidence: float, sites: bool = False) -> Iterator
     nodes.insert(1, Node(name="weather", can_be_measured=False))
     edges = [("staffing", "orders"), ("staffing", "deliveries"), ("weather", "orders"),
              ("weather", "deliveries"), ("orders", "deliveries")]
-    write_causal_graph(CausalGraph(version=EXTRA_GRAPH, nodes=nodes, edges=edges), folder)
+    notes = steps_effects.SEARCHED_GRAPH_NOTES if searched else ""
+    write_causal_graph(CausalGraph(version=EXTRA_GRAPH, nodes=nodes, edges=edges,
+                                   notes=notes), folder)
     guide_page = base / "guide.html"
     guide_page.write_text(build_guide.guide_page(build_guide.ROOT), encoding="utf-8")
     given = []
 
-    def report_keeping_its_inputs(inputs: StepInputs) -> report.ReportPage:
+    def report_keeping_its_inputs(inputs: StepInputs) -> report.ReportPlan:
         given.append(inputs)
         return report_effects.effects_report(inputs)
 
@@ -137,12 +141,14 @@ def finished_run(base: Path, confidence: float, sites: bool = False) -> Iterator
 
         def set_the_level(content: dict[str, object]) -> None:
             content["objective"]["confidence"] = confidence
+            if not scenarios:
+                content["effects"]["what_if"] = []
 
         effects_study.edit_run_file(run_folder, set_the_level)
         effects_study.printed_by(effects_run.go)
         effects_run.decide("run-plan", "accept", reason=effects_study.PLAN_REASON)
         effects_study.printed_by(effects_run.go)
-        text = (run_folder / run.REPORT_FILE).read_text(encoding="utf-8")
+        text = report_checks.published_text(run_folder)
         yield Finished(run_folder=run_folder, text=text, inputs=given[-1])
 
 
@@ -168,8 +174,61 @@ def results_with(finished: Finished, step: str, result: StepResult) -> StepInput
 # --- The honesty checks ----------------------------------------------------------------------
 
 
+def topic(finished: Finished, key: str) -> str:
+    return report_checks.topic_path(finished.run_folder, key).read_text(encoding="utf-8")
+
+
+def target_section(finished: Finished, key: str, target: str) -> str:
+    return section_of(topic(finished, key), report.target_anchor_of(target))
+
+
+def test_live_effects_run_publishes_the_six_questions(finished: Finished) -> None:
+    assert isinstance(report_effects.effects_report(finished.inputs), report.ReportPlan)
+    assert report_checks.report_path(finished.run_folder).name == "overview.html"
+    structure = topic(finished, "causal_structure")
+    for version in GRAPHS:
+        assert f'id="caption-graph:{version}"' in structure
+    checks = shown_text(topic(finished, "graph_evaluation"))
+    assert wording.not_contradicted_sentence(effects_study.TRUE_GRAPH, 1) in checks
+    assert f"The data contradict {effects_study.WRONG_GRAPH}" in checks
+    estimates = topic(finished, "effect_estimation")
+    assert "adjustment set" in shown_text(estimates)
+    assert "table:node-effects-delivery_days" in estimates
+    assert "table:robustness" in topic(finished, "robustness_and_sensitivity")
+    assert "table:confirmation-delivery_days" in topic(finished, "confirmation")
+    scenarios = shown_text(topic(finished, "what_if_analysis"))
+    assert "drawn graph and fitted regressions fixed" in scenarios
+    assert f"The data contradict {effects_study.WRONG_GRAPH}" in scenarios
+
+
+def test_no_requested_scenario_is_explained(finished_at_99: Finished) -> None:
+    overview = report_checks.report_path(finished_at_99.run_folder).read_text(encoding="utf-8")
+    assert re.search(r"no (?:what-if )?(?:settings|scenarios|questions) (?:were )?requested",
+                     shown_text(overview), re.IGNORECASE)
+
+
+def test_only_drawn_graphs_have_scenarios_in_a_mixed_run(tmp_path: Path) -> None:
+    for mixed in finished_run(tmp_path, 0.95, searched=True):
+        assert f'id="caption-graph:{EXTRA_GRAPH}"' in topic(mixed, "causal_structure")
+        scenarios = shown_text(target_section(mixed, "what_if_analysis", "delivery_days"))
+        assert f"Under {effects_study.TRUE_GRAPH}" in scenarios
+        assert f"Under {effects_study.WRONG_GRAPH}" in scenarios
+        assert f"Under {EXTRA_GRAPH}" not in scenarios
+
+
+def test_requested_scenarios_need_saved_evidence(finished: Finished, tmp_path: Path) -> None:
+    result = finished.inputs.earlier["node_effects"]
+    kept = [artifact for artifact in result.artifacts
+            if not artifact.id.startswith(steps_effects.WHAT_IF_ID)]
+    inputs = results_with(finished, "node_effects", dataclasses.replace(result, artifacts=kept))
+    content = run_file.read_run_file(finished.run_folder / "run.json")
+    with pytest.raises(ValueError, match="Missing evidence for Topic what_if_analysis"):
+        publish(tmp_path, inputs, report_effects.effects_report(inputs),
+                workflows.workflow_of(content).topics, content, rebuilt=False)
+
+
 def test_every_check_passes_on_the_effects_report(finished: Finished) -> None:
-    report_file = finished.run_folder / run.REPORT_FILE
+    report_file = report_checks.report_path(finished.run_folder)
     assert report_checks.problems_in_report(report_file, is_effects=True) == []
 
 
@@ -197,15 +256,16 @@ def test_causal_words_stand_only_inside_the_conditional(finished: Finished) -> N
 
 
 def test_each_drawn_graph_opens_the_page_before_any_claim(finished: Finished) -> None:
-    summary = section_of(finished.text, report.SUMMARY[0])
+    summary = topic(finished, "causal_structure")
     figures = [summary.index(f'id="caption-graph:{version}"') for version in GRAPHS]
     assert figures == sorted(figures)
-    assert max(figures) < summary.index('class="claim')
-    assert summary.index("<figure") < summary.index('class="claim')
+    before_claims = summary.split('class="claim', 1)[0]
+    assert max(figures) < len(before_claims)
+    assert "<figure" in before_claims
 
 
 def test_the_graphs_sit_beside_the_conditional_and_each_check(finished: Finished) -> None:
-    opening = shown_text(section_of(finished.text, report.SUMMARY[0]).split('class="claim')[0])
+    opening = shown_text(topic(finished, "causal_structure").split('class="claim')[0])
     assert "If the drawn graph is right and complete, each number in a Node's box" in opening
     assert wording.not_contradicted_sentence(effects_study.TRUE_GRAPH, 1) in opening
     assert f"The data contradict {effects_study.WRONG_GRAPH}" in opening
@@ -217,7 +277,7 @@ def test_the_graphs_sit_beside_the_conditional_and_each_check(finished: Finished
 
 
 def test_each_node_s_box_carries_its_estimate_under_that_graph(finished: Finished) -> None:
-    summary = section_of(finished.text, report.SUMMARY[0])
+    summary = topic(finished, "causal_structure")
     table = node_effects(finished)
     staff = table[(table["graph"] == effects_study.TRUE_GRAPH) & (table["exposure"] == "staff")
                   & (table["segment"] == EVERY_UNIT) & (table["target"] == "delivery_days")]
@@ -237,7 +297,7 @@ def node_effects(finished: Finished) -> pd.DataFrame:
 
 
 def test_each_graph_s_effects_sit_side_by_side_for_every_unit(finished: Finished) -> None:
-    section = section_of(finished.text, report.target_anchor_of("delivery_days"))
+    section = target_section(finished, "effect_estimation", "delivery_days")
     figure = section.split('id="caption-graph:effects-delivery_days"')[0]
     svg = figure[figure.rindex("<svg"):]
     for version in GRAPHS:
@@ -249,15 +309,15 @@ def test_each_graph_s_effects_sit_side_by_side_for_every_unit(finished: Finished
 
 def test_each_target_and_reached_the_end_has_its_section(finished: Finished) -> None:
     for target in ["delivery_days", "late", "reached the end"]:
-        section = section_of(finished.text, report.target_anchor_of(target))
+        section = target_section(finished, "effect_estimation", target)
         assert "If the drawn graph is right and complete" in section
-    late = section_of(finished.text, report.target_anchor_of("late"))
+    late = target_section(finished, "effect_estimation", "late")
     assert YES_NO_UNITS in late
 
 
 def test_each_estimate_shows_under_its_graph_with_the_sentences_after_it(
         finished: Finished) -> None:
-    section = shown_text(section_of(finished.text, report.target_anchor_of("delivery_days")))
+    section = shown_text(target_section(finished, "effect_estimation", "delivery_days"))
     for version in GRAPHS:
         assert f"Under {version}" in section
     assert "Benjamini-Hochberg" in section
@@ -266,12 +326,18 @@ def test_each_estimate_shows_under_its_graph_with_the_sentences_after_it(
 
 
 def test_what_if_is_conditional_and_greys_the_unsupported_setting(finished: Finished) -> None:
-    section = section_of(finished.text, report.target_anchor_of("delivery_days"))
+    section = target_section(finished, "what_if_analysis", "delivery_days")
     heading = f"<h3>Under {effects_study.TRUE_GRAPH}</h3>"
     under_graph = section.split(heading, 1)[1].split("<h3", 1)[0]
     wording = shown_text(under_graph)
     assert re.search(r"If the drawn graph is right[^.]*staffing[^.]*\b12\b[^.]*would",
                      wording, re.IGNORECASE)
+    (table,) = [a.data for a in finished.inputs.earlier["node_effects"].artifacts
+                if a.id.startswith("table:what-if") and effects_study.TRUE_GRAPH in a.id
+                and "delivery_days" in a.id]
+    (answer,) = table[table["value"] == 12].itertuples()
+    assert (f"{number_text(answer.mean)} days (95% interval "
+            f"{number_text(answer.low)} to {number_text(answer.high)})") in wording
 
     paragraphs = re.findall(r'<p\b[^>]*>.*?</p>', under_graph, re.DOTALL)
     greyed = [fragment for fragment in paragraphs
@@ -287,7 +353,7 @@ def test_what_if_is_conditional_and_greys_the_unsupported_setting(finished: Fini
 def test_each_target_s_blanket_is_compared_under_each_drawn_graph(finished: Finished) -> None:
     shared_by_graph = {"delivery_days": [2, 1, 2], "late": [1, 0, 1]}
     for target, shared_counts in shared_by_graph.items():
-        section = section_of(finished.text, report.target_anchor_of(target))
+        section = target_section(finished, "graph_evaluation", target)
         for version, shared in zip(GRAPHS, shared_counts, strict=True):
             heading = f"<h3>Under {version}</h3>"
             under_graph = section.split(heading, 1)[1].split("<h3", 1)[0]
@@ -300,7 +366,7 @@ def test_each_target_s_blanket_is_compared_under_each_drawn_graph(finished: Fini
 
 
 def test_the_missing_staff_link_is_listed_with_its_interval(finished: Finished) -> None:
-    section = section_of(finished.text, report.target_anchor_of("delivery_days"))
+    section = target_section(finished, "graph_evaluation", "delivery_days")
     heading = f"<h3>Under {effects_study.WRONG_GRAPH}</h3>"
     under_wrong = shown_text(section.split(heading, 1)[1].split("<h3", 1)[0]).lower()
     assert re.search(r"in both\W+items\b", under_wrong)
@@ -311,7 +377,7 @@ def test_the_missing_staff_link_is_listed_with_its_interval(finished: Finished) 
         r"\(([\d.]+), ([\d.]+) to ([\d.]+)\)", under_wrong)
     assert missing_link is not None
     assert "training" in under_wrong and "validation" in under_wrong
-    assert 'href="#guide-markov-blanket"' in section
+    assert re.search(r'href="library[^"]*#guide-markov-blanket"', section)
     # The blanket table gives the Validation measurement of a shared member as well.
     measured_items = []
     for table_row in re.findall(r"<tr\b[^>]*>.*?</tr>", section, re.DOTALL):
@@ -325,7 +391,7 @@ def test_the_missing_staff_link_is_listed_with_its_interval(finished: Finished) 
 def test_every_graph_links_to_one_validation_table_per_target(finished: Finished) -> None:
     for target in effects_study.TARGETS:
         target_anchor = report.target_anchor_of(target)
-        section = section_of(finished.text, target_anchor)
+        section = section_of(topic(finished, "graph_evaluation"), target_anchor)
         measurement_anchor = f"{target_anchor}-blanket-validation"
         link = f'href="#{measurement_anchor}">Validation measurements</a>'
         assert section.count(f'id="{measurement_anchor}"') == 1
@@ -336,7 +402,7 @@ def test_every_graph_links_to_one_validation_table_per_target(finished: Finished
 
 
 def test_a_contradicted_graph_s_estimates_say_so_under_its_heading(finished: Finished) -> None:
-    section = shown_text(section_of(finished.text, report.target_anchor_of("delivery_days")))
+    section = shown_text(target_section(finished, "effect_estimation", "delivery_days"))
     under_wrong = section.split(f"Under {effects_study.WRONG_GRAPH}")[1]
     assert under_wrong.startswith(f" The data contradict {effects_study.WRONG_GRAPH}")
     under_true = section.split(f"Under {effects_study.TRUE_GRAPH}")[1]
@@ -344,7 +410,7 @@ def test_a_contradicted_graph_s_estimates_say_so_under_its_heading(finished: Fin
 
 
 def test_each_named_segment_has_its_estimate_adjusted_with_the_rest(finished: Finished) -> None:
-    section = section_of(finished.text, report.target_anchor_of("delivery_days"))
+    section = target_section(finished, "effect_estimation", "delivery_days")
     segments = section.split("Within each named Segment")[1]
     for site in effects_study.SITES:
         assert f"among Units in the Segment site = {site}" in segments
@@ -358,8 +424,8 @@ def test_each_named_segment_has_its_estimate_adjusted_with_the_rest(finished: Fi
 
 def test_a_site_exposure_shows_each_site_against_the_best_under_the_conditional(
         finished_with_sites: Finished) -> None:
-    section = shown_text(section_of(finished_with_sites.text,
-                                    report.target_anchor_of("delivery_days")))
+    section = shown_text(target_section(
+        finished_with_sites, "effect_estimation", "delivery_days"))
 
     assert "site east, the best site" in section
     for site in ("north", "south"):
@@ -369,19 +435,19 @@ def test_a_site_exposure_shows_each_site_against_the_best_under_the_conditional(
 
 def test_the_site_exposure_s_words_pass_the_report_s_checks(
         finished_with_sites: Finished) -> None:
-    report_file = finished_with_sites.run_folder / run.REPORT_FILE
+    report_file = report_checks.report_path(finished_with_sites.run_folder)
     assert report_checks.problems_in_report(report_file, is_effects=True) == []
 
 
 def test_effects_that_could_not_be_estimated_say_why(finished: Finished) -> None:
-    section = shown_text(section_of(finished.text, report.target_anchor_of("delivery_days")))
+    section = shown_text(target_section(finished, "effect_estimation", "delivery_days"))
     assert ("No estimate for items at orders (every Unit): How items (Node \"orders\") "
             "affects the Target can't be estimated from causal-graph-3") in section
 
 
 def test_the_confirmation_part_s_estimates_sit_beside_the_earlier_ones(
         finished: Finished) -> None:
-    section = shown_text(section_of(finished.text, report.target_anchor_of("delivery_days")))
+    section = shown_text(target_section(finished, "confirmation", "delivery_days"))
     assert "Estimated again on the Confirmation part" in section
     assert "table:confirmation-delivery_days" in section
 
@@ -427,7 +493,8 @@ def test_e_values_and_robustness_values_are_shown_with_their_entries(
         finished: Finished) -> None:
     section = section_of(finished.text, report_effects.ROBUSTNESS[0])
     assert "table:robustness" in section
-    assert 'href="#guide-e-value"' in section and 'href="#guide-robustness-value"' in section
+    for entry in ["e-value", "robustness-value"]:
+        assert re.search(rf'href="library[^"]*#guide-{entry}"', section)
 
 
 def test_the_terms_of_the_models_are_glossed(finished: Finished) -> None:
@@ -439,7 +506,7 @@ def test_the_terms_of_the_models_are_glossed(finished: Finished) -> None:
 def test_the_estimates_link_their_entries_in_the_text(finished: Finished) -> None:
     section = section_of(finished.text, report_effects.ESTIMATES[0])
     for entry in ["total-effect-model", "adjustment-sets", "percentile-contrast"]:
-        assert f'href="#guide-{entry}"' in section, entry
+        assert re.search(rf'href="library[^"]*#guide-{entry}"', section), entry
 
 
 def test_every_effects_entry_is_linked_and_in_the_methods_appendix(finished: Finished) -> None:
@@ -469,11 +536,16 @@ def test_a_reason_with_causal_words_outside_the_conditional_points_to_its_table(
         data.loc[data["note"] != "", "note"] = planted
         artifacts.append(dataclasses.replace(artifact, data=data))
     planted_result = dataclasses.replace(result, artifacts=artifacts)
-    text = report_effects.effects_report(
-        results_with(finished, "node_effects", planted_result)).text
+    inputs = results_with(finished, "node_effects", planted_result)
+    content = run_file.read_run_file(finished.run_folder / "run.json")
+    publish(tmp_path, inputs, report_effects.effects_report(inputs),
+            workflows.workflow_of(content).topics, content, rebuilt=False)
+    text = report_checks.published_text(tmp_path)
     assert planted not in text
     assert report_checks.banned_wording_in(text, is_effects=True) == []
-    section = shown_text(section_of(text, report.target_anchor_of("delivery_days")))
+    path = report_checks.topic_path(tmp_path, "effect_estimation")
+    estimates = path.read_text(encoding="utf-8")
+    section = shown_text(section_of(estimates, report.target_anchor_of("delivery_days")))
     assert "its reason is in table:node-effects-delivery_days" in section
 
 
@@ -483,7 +555,7 @@ def test_a_reason_with_causal_words_outside_the_conditional_points_to_its_table(
 def test_a_node_with_no_drawn_path_is_marked_as_a_check_in_its_box(finished: Finished) -> None:
     # causal-graph-2 draws no edge from staffing to deliveries, so staff's estimate under it
     # is a check of the graph, not an effect.
-    summary = section_of(finished.text, report.SUMMARY[0])
+    summary = topic(finished, "causal_structure")
     opening = shown_text(summary.split('class="claim')[0])
     assert "a number marked (a check) is under a graph that draws no path" in opening
     wrong_svg = html.unescape(
@@ -499,7 +571,7 @@ def test_a_node_with_no_drawn_path_is_marked_as_a_check_in_its_box(finished: Fin
 
 
 def test_a_check_s_dot_in_the_effects_graph_says_it_is_a_check(finished: Finished) -> None:
-    section = section_of(finished.text, report.target_anchor_of("delivery_days"))
+    section = target_section(finished, "effect_estimation", "delivery_days")
     figure = html.unescape(section.split('id="caption-graph:effects-delivery_days"')[0])
     svg = figure[figure.rindex("<svg"):]
     assert (f"A check of {effects_study.WRONG_GRAPH}, which draws no path from staffing to "
@@ -508,7 +580,7 @@ def test_a_check_s_dot_in_the_effects_graph_says_it_is_a_check(finished: Finishe
 
 
 def test_a_check_s_claim_gives_no_effect(finished: Finished) -> None:
-    section = section_of(finished.text, report.target_anchor_of("delivery_days"))
+    section = target_section(finished, "effect_estimation", "delivery_days")
     claims = re.findall(r'<div class="claim[^"]*">.*?</div>', section, re.DOTALL)
     checks = [claim for claim in claims if "draws no path" in claim]
     assert checks
@@ -519,7 +591,10 @@ def test_a_check_s_claim_gives_no_effect(finished: Finished) -> None:
 def test_graph_checks_have_no_p_value_but_tested_effects_link_their_ledger_row(
         finished: Finished) -> None:
     result = finished.inputs.earlier["node_effects"]
-    root = report_checks.tree_of(finished.text)
+    # The shared ledger assertion reads a single document. The Report checks
+    # above verify each destination on its actual library page.
+    joined = re.sub(r'href="library[^"]*#', 'href="#', finished.text)
+    root = report_checks.tree_of(joined)
     checks = [claim for claim in result.claims if "draws no path" in claim.text]
     assert checks
     for claim in checks:
@@ -606,16 +681,16 @@ def test_opening_and_requested_effects_name_the_tests_they_draw(finished: Finish
 
 def test_the_confirmation_part_says_how_many_estimates_are_consistent_with_the_earlier_one(
         finished: Finished) -> None:
-    section = shown_text(section_of(finished.text, report.target_anchor_of("delivery_days")))
+    section = shown_text(target_section(finished, "confirmation", "delivery_days"))
     confirmation = section.split("On the Confirmation part")[1]
     tables = [artifact.data for artifact in finished.inputs.earlier["confirmation"].artifacts]
     rows = pd.concat(tables, ignore_index=True)
     rows = rows[(rows["target"] == "delivery_days") & rows["reaches_target"].astype(bool)
                 & (rows["verdict"] != "")]
     consistent = int((rows["verdict"] == "consistent with the earlier estimate").sum())
-    assert (f"Of the {len(rows)} estimates on delivery_days made again with an earlier "
-            f"estimate to compare, {consistent} are consistent with the earlier estimate on "
-            "the Confirmation part") in confirmation
+    assert (f"Of the {len(rows)} estimates on delivery_days made again on Confirmation "
+            "with an earlier estimate from Training and Validation to compare, "
+            f"{consistent} are consistent with it") in confirmation
     # What "consistent" means, as the total-effect model's guide entry defines it.
     assert ("An estimate is consistent with the earlier estimate where the 95% interval of "
             "the difference (the Confirmation estimate less the earlier one) holds 0") in (
@@ -633,7 +708,7 @@ def test_the_confirmation_part_says_how_many_estimates_are_consistent_with_the_e
 
 def test_an_estimate_in_the_target_s_units_names_the_units_the_run_file_gives(
         finished: Finished) -> None:
-    section = shown_text(section_of(finished.text, report.target_anchor_of("delivery_days")))
+    section = shown_text(target_section(finished, "effect_estimation", "delivery_days"))
     effects = node_effects(finished)
     items = effects[(effects["graph"] == effects_study.TRUE_GRAPH)
                     & (effects["exposure"] == "items") & (effects["segment"] == EVERY_UNIT)
@@ -642,10 +717,10 @@ def test_an_estimate_in_the_target_s_units_names_the_units_the_run_file_gives(
     assert re.search(r"changes delivery_days by -?[\d.,−]+ days \(95% CI", claim), claim
     assert claim in section
     assert "units of delivery_days" not in section
-    figure = section_of(finished.text, report.target_anchor_of("delivery_days")).split(
+    figure = target_section(finished, "effect_estimation", "delivery_days").split(
         'id="caption-graph:effects-delivery_days"')[0]
     assert "the units of delivery_days" not in html.unescape(figure[figure.rindex("<svg"):])
-    late = shown_text(section_of(finished.text, report.target_anchor_of("late")))
+    late = shown_text(target_section(finished, "effect_estimation", "late"))
     assert "percentage points" in late and " days (95% CI" not in late
 
 

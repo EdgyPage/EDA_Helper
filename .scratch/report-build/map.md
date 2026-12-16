@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [19 Publish Effects with assumptions beside scenarios](issues/19-effects.md)
+  publishes six Effects Topics with scenario assumptions and checked prior exposure.
+
 - [24 Preserve snapshots and explicitly rebuild older runs](issues/24-history.md)
   preserves named snapshots and rebuilds older Reports explicitly from Checkpoints.
 

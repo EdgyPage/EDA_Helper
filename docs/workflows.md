@@ -177,7 +177,7 @@ flowchart TD
 | 6 | If the drawn graph is right, estimate how much each Node changes the Target in total, directly and through the Nodes after it: one model per Node | `steps_effects.node_effects` | objective, effects |  |
 | 7 | Measure how strong something unmeasured would have to be to explain each estimate away (its E-value or robustness value) | `steps_effects.robustness` | objective.confidence |  |
 | 8 | Re-check each Node's estimate on the Confirmation part | `steps_effects.confirmation` | objective |  |
-| 9 | Write the Report | `report_effects.effects_report` | objective, inputs, graphs, compare_with, decisions |  |
+| 9 | Write the Report | `report_effects.effects_report` | objective, inputs, effects.what_if, graphs, compare_with, decisions |  |
 
 ## periods
 

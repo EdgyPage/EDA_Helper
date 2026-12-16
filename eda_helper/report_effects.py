@@ -1,36 +1,7 @@
-"""effects' Report, built in the Report's shell (`report.py`) from the results of effects'
-steps (`steps_effects.py`) and their Artifacts; it computes nothing they don't hold.
+"""Publish the saved Effects evidence under six Topics.
 
-The page, in order:
-
-- **The Summary opens on the Causal graphs** the run read, each drawn as the Dashboard lays it
-  out (`charts_findings.causal_graph_chart`), each Node's box carrying its exposures' estimates
-  under that graph, beside the sentence that every number sits inside, "If the drawn graph is
-  right and complete, …", and the graph's check against the data. A Node with no drawn path
-  to the Target is marked "(a check)": its number is a check of the graph, not an effect.
-  Then the shell's claims.
-- **The Run plan**, and **the Units** followed across the Nodes: the share that never reached
-  the last Node, and each edge whose times run against it.
-- **Each graph checked against the data**: a passing graph is "not contradicted", never
-  confirmed (`wording`'s sentence, written by the step); the Calendar Node Proposals.
-- **The graph the data suggest**: how deep the search got, each found edge in `wording`'s
-  words ("may affect …, or something unmeasured affects both"), links inside one Node with no
-  direction, each drawn edge the data don't support, and the proposed graph drawn.
-- **How each estimate is made**: the models' terms in plain words, the columns read, each
-  linking its Lineage, and each exposure's adjustment set.
-- **One section per Target**, "reached the end" among them: each Node's estimate under each
-  graph side by side for every Unit (`charts_findings.effects_chart`), each claim under its
-  graph with the sentences after it (its p-value adjusted by Benjamini-Hochberg, its
-  sensitivity, the Units that dropped out), each estimate that couldn't be made and why, each
-  named Segment's, and the Confirmation part's, opening on how many estimates are consistent
-  with the earlier estimate there (the confirmation step's verdicts). A check of a graph's
-  dot says it is one.
-- **How sturdy each estimate is**: the E-values and robustness values.
-
-Causal words stand only inside "If the drawn graph is right and complete": a claim opens with
-it, and the sentences after a claim use none. A step's reason why an effect wasn't estimated
-may be `graph.py`'s, which can describe the drawn graph in causal words; where it does, the
-page points to the table holding it instead (`_reason_text`).
+Keep contradictions beside estimates and requested scenarios. Show independent
+checks of the estimates in Confirmation.
 """
 
 from __future__ import annotations
@@ -39,7 +10,7 @@ from dataclasses import dataclass, replace
 
 import pandas as pd
 
-from . import page
+from . import page, report
 from .artifacts import artifact_id_of
 from .charts_findings import CSS as CHART_CSS
 from .charts_findings import causal_graph_chart, effects_chart
@@ -50,7 +21,7 @@ from .intervals import level_text
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs
 from .report import (
     ReportLinks,
-    ReportPage,
+    ReportPlan,
     artifact_table_html,
     citation_chips,
     claim_html,
@@ -64,10 +35,10 @@ from .report import (
     links_of,
     predictor_link,
     proposal_html,
-    report_page,
     target_anchor_of,
     target_sections,
 )
+from .report_pages import Section
 from .steps_effects import (
     ADJUSTMENT_SETS_ID,
     BEST_LEVEL_ENTRY,
@@ -88,6 +59,7 @@ from .steps_effects import (
     SEARCH_METHOD,
     GRAPH_VERSION_STEM,
     WHAT_IF_ID,
+    _is_searched,
 )
 from .suite_models import model_row
 from .text import number_text, percent_text
@@ -136,26 +108,88 @@ GRAPH_PROPOSAL_NOTE = ("No step of this run waits on this Proposal: to take it, 
                        "graph's next version in the Dashboard and name it in a later run.")
 
 
-def effects_report(inputs: StepInputs) -> ReportPage:
-    """effects's Report, as its HTML page and the graphs it drew, from the earlier steps'
-    results in `inputs`; the runner writes it."""
-    read = _read_of(inputs)
+def effects_report(inputs: StepInputs) -> ReportPlan:
+    """Plan the Effects Topics and record the held-out evidence made available."""
     lineage = _lineage_of(inputs)
     links = links_of(inputs, _predictors_of(inputs, lineage))
-    bodies = [(target, _target_html(read, target, links)) for target in read.targets]
-    sections = [(*RUN_PLAN, _run_plan_html(inputs, links)),
-                (*UNITS, _units_html(read, links)),
-                (*CHECKS, _checks_html(read, inputs, links)),
-                (*SEARCH, _search_html(read, inputs, links)),
-                (*ESTIMATES, _estimates_html(read, links)),
-                *target_sections(bodies),
-                (*ROBUSTNESS, _robustness_html(links))]
-    return report_page(
-        title=f"effects: each Node's estimate on {', '.join(read.targets)}", inputs=inputs,
-        links=links, sections=sections, lineage=lineage,
+    read = _read_of(inputs, links)
+    graphs, notices, seconds = report.requested_graphs(inputs, links)
+    previews = report.exposure_scopes(
+        inputs, dict.fromkeys(read.record["clean_datasets"], read.targets))
+    context = ("<p>Effects compares estimates under the drawn graphs. Passing the checks "
+               "leaves open whether the graph is right and complete.</p>")
+    reasons = {}
+    if not inputs.run_file["effects"]["what_if"]:
+        reasons["what_if_analysis"] = "No what-if scenarios were requested."
+    return ReportPlan(
+        graph_seconds=seconds,
+        context=context, opening=f"{context}{report.topic_notices(inputs, links)}{notices}",
+        links=links, graphs=graphs, previews=previews, inapplicable=reasons, lineage=lineage,
         method_entries=_method_entries_of(inputs), rows_dropped=_rows_dropped_of(read, links),
-        data_names=_data_names_of(read), css=list(CHART_CSS),
-        opening=_opening_html(read, links))
+        data_names=_data_names_of(read), css=list(CHART_CSS))
+
+
+def _section(part: tuple[str, str], body: str) -> Section:
+    return Section(key=part[0], heading=part[1], body=body)
+
+
+def _target_sections(bodies: list[tuple[str, str]]) -> list[Section]:
+    return [Section(key=key, heading=heading, body=body)
+            for key, heading, body in target_sections(bodies)]
+
+
+def causal_structure(inputs: StepInputs, links: ReportLinks) -> list[Section]:
+    read = _read_of(inputs, links)
+    return [_section(("drawn-graphs", "The drawn graphs"), _opening_html(read, links)),
+            _section(RUN_PLAN, _run_plan_html(inputs, links)),
+            _section(UNITS, _units_html(read, links)),
+            _section(SEARCH, _search_html(read, inputs, links))]
+
+
+def graph_evaluation(inputs: StepInputs, links: ReportLinks) -> list[Section]:
+    read = _read_of(inputs, links)
+    return [_section(CHECKS, _checks_html(read, inputs, links)),
+            *_target_sections([(target, _evaluation_html(read, target, links))
+                               for target in read.targets])]
+
+
+def effect_estimation(inputs: StepInputs, links: ReportLinks) -> list[Section]:
+    read = _read_of(inputs, links)
+    return [_section(ESTIMATES, _estimates_html(read, links)),
+            *_target_sections([(target, _target_html(read, target, links))
+                               for target in read.targets])]
+
+
+def robustness_and_sensitivity(inputs: StepInputs, links: ReportLinks) -> list[Section]:
+    return [_section(ROBUSTNESS, _robustness_html(links))]
+
+
+def what_if_analysis(inputs: StepInputs, links: ReportLinks) -> list[Section]:
+    read = _read_of(inputs, links)
+    drawn = [graph for graph in read.graphs if not _is_searched(graph)]
+    bodies = []
+    for target in read.record["targets"]:
+        shown = []
+        for graph in drawn:
+            version = graph.version
+            shown.append(f"<h3>Under {page.escaped_text(version)}</h3>")
+            shown += _contradicted_html(read, version, links)
+            shown += _network_html(version, target, links)
+            questions = links.artifacts.get(artifact_id_of(WHAT_IF_ID, version, target))
+            if questions is None:
+                raise ValueError(
+                    f"Missing evidence for Topic what_if_analysis. The scenario table for "
+                    f"{target} under {version} is missing. Check the node_effects results "
+                    "and call run.go() again. Any previous Report remains available.")
+            shown += _what_if_html(questions, target, links)
+        bodies.append((target, "".join(shown)))
+    return _target_sections(bodies)
+
+
+def confirmation(inputs: StepInputs, links: ReportLinks) -> list[Section]:
+    read = _read_of(inputs, links)
+    return _target_sections([(target, "".join(_confirmation_html(read, target, links)))
+                             for target in read.targets])
 
 
 # --- What the steps returned ------------------------------------------------------------------
@@ -183,10 +217,9 @@ class _Read:
     claims: dict[str | tuple[str, str], Claim]
 
 
-def _read_of(inputs: StepInputs) -> _Read:
-    """What the Report reads from the steps' results in `inputs`."""
-    # The Artifacts by id; the predictors links_of also needs are read from them, below.
-    artifacts = links_of(inputs, []).artifacts
+def _read_of(inputs: StepInputs, links: ReportLinks) -> _Read:
+    """Gather the saved evidence for a Topic."""
+    artifacts = links.artifacts
     record = artifacts[GRAPHS_READ_ID].data
     effects = _tables_of(artifacts, NODE_EFFECTS_ID)
     targets = list(record["targets"])
@@ -278,7 +311,7 @@ def _opening_html(read: _Read, links: ReportLinks) -> str:
              f"{CHECK_MARK} is under a graph that draws no path from that Node to the Target: "
              f"it is not an effect but a check of that graph: if the graph is right, the "
              f"number should stay near 0. Each "
-             f"estimate is set out with its interval and n in its Target's section below; read "
+             f"estimate is set out with its interval and n in Effect estimation. Read "
              f"it with {guide_link(CONDITIONAL_ENTRY, links)}.</p>"]
     for graph in read.graphs:
         rows = read.effects[(read.effects["graph"] == graph.version)
@@ -570,8 +603,7 @@ def _estimates_html(read: _Read, links: ReportLinks) -> str:
 
 
 def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
-    """One Target's section: each Node's estimate under each graph side by side, each claim
-    under its graph, each named Segment's, and the Confirmation part's."""
+    """Compare estimates across graphs and named Segments for one Target."""
     rows = read.effects[read.effects["target"] == target]
     every_unit = rows[rows["segment"] == EVERY_UNIT]
     shown = []
@@ -583,6 +615,27 @@ def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
                      "out.</p>")
     if len(every_unit):
         shown.append(_effects_figure_html(every_unit, target, links))
+    for graph in read.graphs:
+        shown.append(f"<h3>Under {page.escaped_text(graph.version)}</h3>")
+        shown += _contradicted_html(read, graph.version, links)
+        shown += _estimates_under(read, every_unit[every_unit["graph"] == graph.version], links)
+    segments = rows[rows["segment"] != EVERY_UNIT]
+    segment_parts = []
+    for graph in read.graphs:
+        under = _estimates_under(read, segments[segments["graph"] == graph.version], links)
+        if under:
+            segment_parts += [f"<h4>Under {page.escaped_text(graph.version)}</h4>",
+                              *_contradicted_html(read, graph.version, links), *under]
+    if not segment_parts:
+        segment_parts = ["<p>The Run plan names no Grouping or Period column a Node holds, so "
+                         "there is no named Segment here.</p>"]
+    shown.append(page.collapsed("Within each named Segment", "".join(segment_parts)))
+    return "\n".join(shown)
+
+
+def _evaluation_html(read: _Read, target: str, links: ReportLinks) -> str:
+    """Compare each graph with the measured relationships on Validation."""
+    shown = []
     blanket = {}
     measurement_anchor = f"{target_anchor_of(target)}-blanket-validation"
     record = read.artifacts.get(BLANKETS_ID)
@@ -595,26 +648,12 @@ def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
         shown.append(f"<h3>Under {page.escaped_text(graph.version)}</h3>")
         shown += _contradicted_html(read, graph.version, links)
         shown += _blanket_comparison_html(blanket, graph.version, measurement_anchor, links)
-        shown += _estimates_under(read, every_unit[every_unit["graph"] == graph.version], links)
         shown += _network_html(graph.version, target, links)
-    segments = rows[rows["segment"] != EVERY_UNIT]
-    segment_parts = []
-    for graph in read.graphs:
-        under = _estimates_under(read, segments[segments["graph"] == graph.version], links)
-        if under:
-            segment_parts += [f"<h4>Under {page.escaped_text(graph.version)}</h4>",
-                              *_contradicted_html(read, graph.version, links), *under]
-    if not segment_parts:
-        segment_parts = ["<p>The Run plan names no Grouping or Period column a Node holds, so "
-                         "there is no named Segment here.</p>"]
-    shown.append(page.collapsed("Within each named Segment", "".join(segment_parts)))
-    shown.append("<h3>On the Confirmation part</h3>")
-    shown += _confirmation_html(read, target, links)
     return "\n".join(shown)
 
 
 def _network_html(version: str, target: str, links: ReportLinks) -> list[str]:
-    """Show the held-out score and the requested settings beneath the drawn graph."""
+    """Show the held-out score for this graph and Target."""
     score_id = artifact_id_of(NETWORK_SCORE_ID, version, target)
     score = links.artifacts.get(score_id)
     if score is None:
@@ -639,11 +678,7 @@ def _network_html(version: str, target: str, links: ReportLinks) -> list[str]:
         summary += (" Lower is better at predicting the Target from its observed parents."
                     " The graph's checks against the data are shown separately.")
     guide = _network_guide(NETWORK_ENTRY, links)
-    shown = [f"<p>{page.escaped_text(summary)} {citation_chips(cited, links)}{guide}</p>"]
-    questions = links.artifacts.get(artifact_id_of(WHAT_IF_ID, version, target))
-    if questions is not None:
-        shown += _what_if_html(questions, target, links)
-    return shown
+    return [f"<p>{page.escaped_text(summary)} {citation_chips(cited, links)}{guide}</p>"]
 
 
 def _network_guide(entry: str, links: ReportLinks) -> str:
@@ -729,8 +764,10 @@ def _blanket_measurements_html(blanket: dict[str, object], anchor: str, level: f
     if "why_not_searched" in blanket:
         why = page.escaped_text(blanket["why_not_searched"])
         return f"<p>Markov blanket. {why} {citation_chips([BLANKETS_ID], links)}</p>"
-    parts = ["<p>The Markov blanket search on Training used the Target's named Predictors "
-             "that the Unit table holds. A link found by this search is an association. "
+    parts = ["<p>The Markov blanket search looks for a small set of Predictors that together "
+             "tell us as much about the Target as all the Predictors do. On Training, it "
+             "used the Target's named Predictors in the Unit table. A link found by this "
+             "search is an association. "
              "Each drawn graph for this Target links to the same Validation measurements.</p>"]
     missing = blanket["missing_predictors"]
     if missing:
@@ -885,7 +922,7 @@ def _confirmation_html(read: _Read, target: str, links: ReportLinks) -> list[str
     rows = read.confirmation[read.confirmation["target"] == target]
     if not len(rows):
         return ["<p>No estimate on this Target was made on the Confirmation part.</p>"]
-    shown = [_consistency_html(rows, target, links)]
+    shown = ["<h3>On the Confirmation part</h3>", _consistency_html(rows, target, links)]
     for graph in read.graphs:
         under = rows[rows["graph"] == graph.version].to_dict("records")
         if under:
@@ -915,9 +952,9 @@ def _consistency_html(rows: pd.DataFrame, target: str, links: ReportLinks) -> st
                 "part has an earlier estimate to compare, so none has a verdict.</p>")
     consistent = int((effects["verdict"] == CONSISTENT).sum())
     sentence = (f"Of the {count_of(len(effects), 'estimate')} on {page.escaped_text(target)} "
-                "made again with an earlier estimate to compare, "
-                f"{number_text(consistent)} are consistent with the earlier estimate on the "
-                f"Confirmation part and {number_text(len(effects) - consistent)} are not. An "
+                "made again on Confirmation with an earlier estimate from Training and "
+                f"Validation to compare, {number_text(consistent)} are consistent with it "
+                f"and {number_text(len(effects) - consistent)} are not. An "
                 "estimate is consistent with the earlier estimate where the "
                 f"{level_words(links.level, 'interval')} of the difference (the "
                 "Confirmation estimate less the earlier one) holds 0: over the same step of "
@@ -941,5 +978,7 @@ def _robustness_html(links: ReportLinks) -> str:
     """Each estimate's E-value or robustness value, in one table, with their guide entries."""
     entries = " and ".join(guide_link(entry, links) for entry in SENSITIVITY_ENTRIES)
     return (f'<p>How strong something unmeasured would have to be to bring each estimate to '
-            f'zero: <span class="method">Method: {entries}</span>. Larger is sturdier.</p>'
+            f'zero: <span class="method">Method: {entries}</span>. A larger value means '
+            'a sturdier estimate within the same method. E-values and robustness percentages '
+            'use different scales.</p>'
             f"{artifact_table_html(links.artifacts[ROBUSTNESS_ID])}")
