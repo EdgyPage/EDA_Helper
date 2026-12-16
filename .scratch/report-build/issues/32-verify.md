@@ -1,7 +1,7 @@
 # Verify the integrated Report architecture
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 31
 
 ## What to build

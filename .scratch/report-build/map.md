@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [31 Verify the final Copilot answers and routing](issues/31-copilot-end.md)
+  confirms both current Luna sweeps and the export check with no prior export floor.
+
 - [30 Update Copilot routing, instructions and scoring cases](issues/30-copilot-update.md)
   updates Copilot instructions, routing and scoring cases for overview and Topic use.
 
