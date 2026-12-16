@@ -1,32 +1,50 @@
-"""Shared Report findings retain their scope, qualifications and evidence."""
+"""Shared Report findings retain their scope, qualifications and evidence, and each shared
+Topic is rendered once, by the renderer every Workflow that publishes it calls."""
 
-from dataclasses import replace
+import ast
+import inspect
+import types
+from collections.abc import Callable
+from dataclasses import fields, replace
 from functools import partial
 from pathlib import Path
 from statistics import median
 
+import pandas as pd
 import pytest
 from scaling import allowed_growth, report_cost
 from test_report import PREDICTORS, graphs_inputs
-from test_report_library import _library
 
-from eda_helper import report
-from eda_helper.records import Claim, LineageEntry
-from eda_helper.report_evidence import Evidence, EvidenceIndex
+import eda_helper
+from eda_helper import report, report_shared_topics, workflows
+from eda_helper.records import ArtifactData, Claim, LineageEntry
 from eda_helper.report_pages import Section, render_topic
-from eda_helper.report_shared_topics import Finding, shared_sections
-from eda_helper.report_topics import TOPICS
+from eda_helper.report_shared_topics import SavedClaim, shared_sections
+from eda_helper.report_topics import TOPICS, Contribution, PlannedTopic
+
+# The Topics several Workflows render, each through one renderer named by its key.
+SHARED = ("data_quality", "eda", "data_stability", "process_performance", "confirmation",
+          "effect_estimation", "temporal_structure", "model_selection", "segments_and_leads")
+WORKFLOW_REPORTS = ("report_prepare", "report_describe", "report_explore", "report_effects",
+                    "report_experiment", "report_forecast", "report_periods")
 
 
-def _sections(topic: str, *findings: Finding, population: str = "Training") -> list[Section]:
-    entries = [Evidence(key=key, destination=f"packet/{name}.csv", label=name.capitalize())
-               for key, name in (
-        ("table:collinearity", "overlap"), ("table:capability-width", "width"),
-        ("table:missing", "missing"), ("profile:drift-parts-read", "drift"),
-        ("test:wait", "wait"), ("table:scores", "scores"),
-    )]
-    return shared_sections(TOPICS[topic], list(findings), population=population,
-                           evidence=EvidenceIndex(entries))
+def _links(*keys: str, level: float = 0.95) -> report.ReportLinks:
+    artifacts = {key: ArtifactData(id=key, kind="table", title=key.capitalize(), caption="",
+                                   n=50, data=pd.DataFrame({"rows": [50]}))
+                 for key in keys}
+    return report.ReportLinks(artifacts=artifacts, predictors=[], step_titles={},
+                              guide_titles={}, run="orders", datasets=["clean-orders"],
+                              units={}, made_by={}, level=level)
+
+
+LINKS = _links("table:collinearity", "table:capability-width", "table:missing",
+               "profile:drift-parts-read", "test:wait", "table:scores")
+
+
+def _sections(topic: str, *findings: SavedClaim,
+              population: str = "Training") -> list[Section]:
+    return shared_sections(TOPICS[topic], list(findings), population=population, links=LINKS)
 
 
 @pytest.mark.parametrize("workflow", ["Describe", "Explore"])
@@ -35,12 +53,12 @@ def test_eda_shows_observed_overlap_once_with_its_origin(workflow: str) -> None:
                   citations=["table:collinearity"])
     origin = LineageEntry(column="total", raw_columns=["subtotal", "tax<local>"],
                           step="combine", reason="Include tax")
-    overlap = Finding(section="overlap", claim=claim, origins=(origin,))
+    overlap = SavedClaim(section="overlap", claim=claim, origins=(origin,))
     sections = _sections("eda", overlap, replace(overlap))
     page, = render_topic(TOPICS["eda"], context=workflow, sections=sections)
     assert workflow in page.html and "Training" in page.html
     assert page.html.count(claim.text) == 1
-    assert 'href="packet/overlap.csv">Overlap</a>' in page.html
+    assert report.citation_chips(["table:collinearity"], LINKS) in page.html
     assert "tax&lt;local&gt;" in page.html
     assert "prun" not in page.html.lower()
 
@@ -48,8 +66,9 @@ def test_eda_shows_observed_overlap_once_with_its_origin(workflow: str) -> None:
 def test_absent_optional_findings_and_a_lost_citation_are_different() -> None:
     assert _sections("eda") == []
     claim = Claim(text="Two columns overlap.", n=19, primary=False, citations=["table:lost"])
-    with pytest.raises(ValueError, match="table:lost"):
-        _sections("eda", Finding(section="overlap", claim=claim))
+    section, = _sections("eda", SavedClaim(section="overlap", claim=claim))
+    assert report.citation_chips(["table:lost"], LINKS) in section.body
+    assert "cite-missing" in section.body
 
 
 @pytest.mark.parametrize(("topic", "section", "key", "text"), [
@@ -59,16 +78,18 @@ def test_absent_optional_findings_and_a_lost_citation_are_different() -> None:
 def test_quality_and_drift_retain_their_own_evidence(
         topic: str, section: str, key: str, text: str) -> None:
     claim = Claim(text=text, n=50, primary=False, citations=[key])
-    result, = _sections(topic, Finding(section=section, claim=claim))
+    result, = _sections(topic, SavedClaim(section=section, claim=claim))
     assert text in result.body and "Training" in result.body
+    assert report.citation_chips([key], LINKS) in result.body
     assert "control chart" not in result.body.lower()
 
 
 def test_capability_without_a_chart_keeps_the_result_and_qualifies_stability() -> None:
     claim = Claim(text="Width Cpk is 1.27.", n=94, primary=False,
                   citations=["table:capability-width"])
-    result, = _sections("process_performance", Finding(section="capability", claim=claim))
-    assert claim.text in result.body and 'href="packet/width.csv"' in result.body
+    result, = _sections("process_performance", SavedClaim(section="capability", claim=claim))
+    assert claim.text in result.body
+    assert report.citation_chips(["table:capability-width"], LINKS) in result.body
     assert "control chart" in result.body.lower()
     assert "stabil" in result.body.lower() or "stable" in result.body.lower()
 
@@ -80,8 +101,8 @@ def test_confirmation_keeps_diagnostics_and_status_with_the_affected_claim() -> 
                     checked_on_confirmation=True, citations=["table:scores"], target="wait")
     warning = "Residual spread increases with the estimate."
     declared, model = _sections(
-        "confirmation", Finding(section="independent_checks", claim=primary),
-        Finding(section="independent_checks", claim=checked, warnings=(warning,)),
+        "confirmation", SavedClaim(section="independent_checks", claim=primary),
+        SavedClaim(section="independent_checks", claim=checked, warnings=(warning,)),
         population="Confirmation",
     )
     assert primary.text in declared.body and warning not in declared.body
@@ -98,43 +119,147 @@ def test_saved_claim_routes_to_artifact_method_and_ledger_row(tmp_path: Path) ->
     key = "test:welch-minutes-site"
     claim = replace(report.claims_of(inputs)[0], citations=[key], ledger_id=key,
                     guide_entries=["mean-difference", "guide-mean-difference"])
-    index, _ = _library(tmp_path, inputs)
-    finding = Finding(section="independent_checks", claim=claim)
+    finding = SavedClaim(section="independent_checks", claim=claim)
     section, = shared_sections(TOPICS["confirmation"], [finding], population="Confirmation",
-                               evidence=index, ledger_anchors=links.ledger_anchors,
-                               level=links.level)
-    packet_href = index.href("confirmation.html", key)
-    assert f'href="{packet_href}"' in section.body
-    assert section.body.count('href="library.html#guide-mean-difference"') == 1
-    assert 'href="library.html#ledger-1"' in section.body
+                               links=links)
+    assert report.citation_chips([key], links) in section.body
+    assert section.body.count('href="#guide-mean-difference"') == 1
+    assert f'href="#{links.ledger_anchors[key]}"' in section.body
 
 
 def test_section_keys_follow_findings_through_reordering_and_removal() -> None:
     claim = Claim(text="Total overlaps subtotal.", n=83, primary=False,
                   citations=["table:collinearity"])
-    first = Finding(section="overlap", claim=claim)
-    second = Finding(section="overlap", claim=replace(claim, text="Tax overlaps subtotal."))
+    first = SavedClaim(section="overlap", claim=claim)
+    second = SavedClaim(section="overlap", claim=replace(claim, text="Tax overlaps subtotal."))
     a, b = _sections("eda", first, second)
     assert a.key != b.key
     assert _sections("eda", second, first) == [b, a]
     assert _sections("eda", second) == [b]
 
 
+# --- One renderer per shared Topic ---------------------------------------------------------
+
+
+def _workflow_module(name: str) -> bool:
+    short = name.removeprefix("eda_helper.")
+    return short in WORKFLOW_REPORTS or short.startswith("report_explore_")
+
+
+def _names(code: types.CodeType) -> set[str]:
+    names = set(code.co_names)
+    for const in code.co_consts:
+        if isinstance(const, types.CodeType):
+            names |= _names(const)
+    return names
+
+
+def _referenced(function: Callable[..., object]) -> list[object]:
+    """What `function`'s body names from its module's globals, and through Toolbox modules it
+    names."""
+    names = _names(function.__code__)
+    found = []
+    for name in names:
+        value = function.__globals__.get(name)
+        if isinstance(value, types.ModuleType):
+            if value.__name__.startswith("eda_helper."):
+                found.extend(getattr(value, attr) for attr in names if hasattr(value, attr))
+        elif value is not None:
+            found.append(value)
+    return found
+
+
+def _unwrapped(renderer: object) -> object:
+    while isinstance(renderer, partial):
+        renderer = renderer.func
+    return renderer
+
+
+def _reach(renderer: Callable[..., object]) -> list[types.FunctionType]:
+    """The renderer and each Workflow Report function it calls, directly or through others."""
+    start = _unwrapped(renderer)
+    reached = [start]
+    queue = [start]
+    while queue:
+        for value in _referenced(queue.pop()):
+            value = _unwrapped(value)
+            if (isinstance(value, types.FunctionType) and _workflow_module(value.__module__)
+                    and value not in reached):
+                reached.append(value)
+                queue.append(value)
+    return reached
+
+
+SHARED_CONTRIBUTIONS = [(workflow.name, item) for workflow in workflows.WORKFLOWS.values()
+                        for item in workflow.topics if item.key in SHARED]
+
+
+@pytest.mark.parametrize("key", SHARED)
+def test_each_shared_topic_has_one_renderer_in_the_shared_module(key: str) -> None:
+    renderer = getattr(report_shared_topics, key, None)
+    assert callable(renderer), f"report_shared_topics has no renderer for {key}"
+    publishers = [name for name, item in SHARED_CONTRIBUTIONS if item.key == key]
+    assert len(publishers) >= 2, f"{key} is published by {publishers} alone"
+
+
+@pytest.mark.parametrize(("workflow", "contribution"), SHARED_CONTRIBUTIONS,
+                         ids=[f"{name}-{item.key}" for name, item in SHARED_CONTRIBUTIONS])
+def test_a_workflow_renders_a_shared_topic_only_through_its_renderer(
+        workflow: str, contribution: Contribution) -> None:
+    shared = getattr(report_shared_topics, contribution.key, None)
+    reached = _reach(contribution.renderer)
+    calls = shared is not None and (
+        _unwrapped(contribution.renderer) is shared
+        or any(shared in _referenced(function) for function in reached))
+    assert calls, f"{workflow}'s {contribution.key} does not call the shared renderer"
+    own = [f"{function.__module__}.{function.__qualname__}" for function in reached
+           if "Section" in _names(function.__code__)]
+    assert own == [], f"{workflow} builds {contribution.key}'s sections itself in {own}"
+
+
+def test_every_topic_renderer_is_given_the_inputs_and_the_links() -> None:
+    assert "uses_links" not in {field.name for field in fields(Contribution)}
+    assert "uses_links" not in {field.name for field in fields(PlannedTopic)}
+    for workflow in workflows.WORKFLOWS.values():
+        for item in workflow.topics:
+            inspect.signature(item.renderer).bind(object(), object())
+
+
+def test_the_report_modules_hold_one_finding() -> None:
+    owners = []
+    for path in sorted(Path(eda_helper.__file__).parent.glob("report*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        if any(isinstance(node, ast.ClassDef) and node.name == "Finding" for node in tree.body):
+            owners.append(path.stem)
+    assert owners == ["report_overview"]
+
+
+def test_the_shared_module_reaches_only_the_report_s_public_names() -> None:
+    assert callable(report.claim_numbers) and callable(report.assumptions_html)
+    tree = ast.parse(inspect.getsource(report_shared_topics))
+    private = sorted({node.attr for node in ast.walk(tree)
+                      if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                      and node.value.id == "report" and node.attr.startswith("_")})
+    assert private == []
+
+
 @pytest.mark.scaling
 def test_shared_section_growth() -> None:
-    evidence = EvidenceIndex([Evidence(key="scores", destination="scores.csv", label="Scores")])
+    links = _links("table:scores")
+    chip = report.citation_chips(["table:scores"], links)
     jobs = []
     for size in (1024, 2048):
         findings = [
-            Finding(section="overlap", claim=Claim(text=f"Pair {i:04d} overlaps.", n=83,
-                                                   primary=False, citations=["scores"]))
+            SavedClaim(section="overlap",
+                       claim=Claim(text=f"Pair {i:04d} overlaps.", n=83, primary=False,
+                                   citations=["table:scores"]))
             for i in range(size)
         ]
         render = partial(shared_sections, TOPICS["eda"], findings,
-                         population="Training", evidence=evidence)
+                         population="Training", links=links)
         sections = render()
         assert len(sections) == size
-        assert all(section.body.count('href="scores.csv"') == 1 for section in sections)
+        assert all(section.body.count(chip) == 1 for section in sections)
         jobs.append((size, len(sections), render))
     cost = report_cost(jobs, rows=0, repeats=5)
     small, large = cost.samples

@@ -1448,7 +1448,7 @@ def shell_report(inputs: StepInputs) -> ReportPlan:
                       opening=notices, lineage=[], css=charts_distributions.CSS)
 
 
-def graph_sections(inputs: StepInputs) -> list[Section]:
+def graph_sections(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     sections = [Section(key="summary", heading="Summary", body="<p>Orders</p>")]
     if inputs.run_file.get("graphs"):
         sections.append(Section(key="requests", heading="Requests", body="<p>Orders</p>"))
@@ -1905,7 +1905,7 @@ def publication_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, workflow: s
             graphs=graphs, extra_topics={r.artifact_id: ("data_quality",) for r, _ in graphs},
             findings=(Finding(topic="eda", text="Order totals", evidence="table:counts"),))
 
-    def distributions(inputs: StepInputs) -> list[Section]:
+    def distributions(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
         rendered.append("eda")
         if "render" in faults:
             raise RuntimeError("Cannot draw orders")
@@ -1921,7 +1921,7 @@ def publication_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, workflow: s
             body += '<a href="packet/table/preview.csv">Held-out preview</a>'
         return [Section(key="distributions", heading="Distribution", body=body)]
 
-    def checks(inputs: StepInputs) -> list[Section]:
+    def checks(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
         rendered.append("quality")
         return [Section(key="source_checks", heading="Source", body="<p>Orders</p>")]
 

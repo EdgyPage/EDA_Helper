@@ -11,7 +11,7 @@ from dataclasses import replace
 import numpy as np
 import pandas as pd
 
-from . import page, report
+from . import page, report, report_shared_topics
 from .artifacts import artifact_id_of
 from .charts_findings import CSS as CHART_CSS
 from .charts_findings import (
@@ -28,6 +28,7 @@ from .period_search import id_name_of_parts, percentile_column_of, searches_of
 from .period_tests import HELD_OUT, IN_SAMPLE, TARGET_QUANTILES
 from .records import ArtifactData, Claim, LineageEntry, StepInputs
 from .report_pages import Section
+from .report_shared_topics import Part
 from .run_plan import PROPOSAL_ID as RUN_PLAN_ID
 from .run_plan import STEP as RUN_PLAN_STEP
 from .segments import SEGMENT_TEST_METHOD
@@ -118,21 +119,20 @@ def periods_report(inputs: StepInputs) -> report.ReportPlan:
 
 def temporal_structure(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     searches = searches_of(inputs.earlier)
-    sections = []
+    parts = []
     for search in searches:
         days = _day_groups_html(links, search)
         if days:
             cited = [artifact_id_of("test:day-groups", search.key)]
             body = (f"{days}{_claims_html(inputs, links, cited)}"
                     f"{_period_columns_html(inputs, links, cited)}")
-            sections.append(Section(key=f"days-{search.key}", heading=_where_long(search),
-                                    body=body))
-    sections.extend([
-        Section(key="week-by-week", heading="Each Predictor week by week",
-                body=_week_by_week_html(links, searches)),
-        Section(key="not-explained", heading="Weeks the data can't explain",
-                body=_calendar_html(links, searches))])
-    return sections
+            parts.append(Part(key=f"days-{search.key}", heading=_where_long(search), body=body))
+    parts.extend([
+        Part(key="week-by-week", heading="Each Predictor week by week",
+             body=_week_by_week_html(links, searches)),
+        Part(key="not-explained", heading="Weeks the data can't explain",
+             body=_calendar_html(links, searches))])
+    return report_shared_topics.temporal_structure(parts)
 
 
 def change_detection(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -198,8 +198,9 @@ def recurrence_and_validation(inputs: StepInputs, links: report.ReportLinks) -> 
 
 def segments_and_leads(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     targets = [str(target["target"]) for target in inputs.run_file["objective"]["targets"]]
-    return [Section(key="grid", heading="Each group week by week, and its Leads",
-                    body=_grid_html(inputs, links, searches_of(inputs.earlier), targets))]
+    return report_shared_topics.segments_and_leads(
+        [Part(key="grid", heading="Each group week by week, and its Leads",
+              body=_grid_html(inputs, links, searches_of(inputs.earlier), targets))])
 
 
 # --- What the results hold --------------------------------------------------------------------

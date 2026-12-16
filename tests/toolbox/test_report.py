@@ -299,11 +299,12 @@ def _publish(inputs: StepInputs, links: report.ReportLinks, *, body: str = "",
         Section(key="distributions", heading="Minutes", body=body),
         Section(key="relationships", heading="Claims",
                 body=report.claims_html(report.claims_of(inputs), links))]
-    contributions = [Contribution(key="eda", required=(), renderer=lambda inputs: sections)]
+    contributions = [Contribution(key="eda", required=(),
+                                  renderer=lambda inputs, links: sections)]
     if any(request.kind == "calibration" for request, _ in pairs):
         calibration = Section(key="calibration", heading="Calibration", body="<p>Orders</p>")
         contributions.append(Contribution(key="model_evaluation", required=(),
-                                          renderer=lambda inputs: [calibration]))
+                                          renderer=lambda inputs, links: [calibration]))
     content = starting_run_file("explore")
     content["report"] = inputs.run_file["report"]
     report_publish.publish(folder, inputs, plan, tuple(contributions), content, rebuilt=False)

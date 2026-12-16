@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 
 import pandas as pd
 
-from . import page, report
+from . import page, report, report_shared_topics
 from .artifacts import artifact_id_of
 from .charts_findings import CSS as CHART_CSS
 from .charts_findings import causal_graph_chart, effects_chart
@@ -39,6 +39,7 @@ from .report import (
     target_sections,
 )
 from .report_pages import Section
+from .report_shared_topics import Part
 from .steps_effects import (
     ADJUSTMENT_SETS_ID,
     BEST_LEVEL_ENTRY,
@@ -130,13 +131,22 @@ def effects_report(inputs: StepInputs) -> ReportPlan:
         data_names=_data_names_of(read), css=list(CHART_CSS))
 
 
-def _section(part: tuple[str, str], body: str) -> Section:
-    return Section(key=part[0], heading=part[1], body=body)
+def _part(section: tuple[str, str], body: str) -> Part:
+    key, heading = section
+    return Part(key=key, heading=heading, body=body)
+
+
+def _section(section: tuple[str, str], body: str) -> Section:
+    return _part(section, body).section()
+
+
+def _target_parts(bodies: list[tuple[str, str]]) -> list[Part]:
+    return [Part(key=key, heading=heading, body=body)
+            for key, heading, body in target_sections(bodies)]
 
 
 def _target_sections(bodies: list[tuple[str, str]]) -> list[Section]:
-    return [Section(key=key, heading=heading, body=body)
-            for key, heading, body in target_sections(bodies)]
+    return [part.section() for part in _target_parts(bodies)]
 
 
 def causal_structure(inputs: StepInputs, links: ReportLinks) -> list[Section]:
@@ -156,9 +166,10 @@ def graph_evaluation(inputs: StepInputs, links: ReportLinks) -> list[Section]:
 
 def effect_estimation(inputs: StepInputs, links: ReportLinks) -> list[Section]:
     read = _read_of(inputs, links)
-    return [_section(ESTIMATES, _estimates_html(read, links)),
-            *_target_sections([(target, _target_html(read, target, links))
-                               for target in read.targets])]
+    return report_shared_topics.effect_estimation([
+        _part(ESTIMATES, _estimates_html(read, links)),
+        *_target_parts([(target, _target_html(read, target, links))
+                        for target in read.targets])])
 
 
 def robustness_and_sensitivity(inputs: StepInputs, links: ReportLinks) -> list[Section]:
@@ -189,8 +200,9 @@ def what_if_analysis(inputs: StepInputs, links: ReportLinks) -> list[Section]:
 
 def confirmation(inputs: StepInputs, links: ReportLinks) -> list[Section]:
     read = _read_of(inputs, links)
-    return _target_sections([(target, "".join(_confirmation_html(read, target, links)))
-                             for target in read.targets])
+    return report_shared_topics.confirmation(
+        _target_parts([(target, "".join(_confirmation_html(read, target, links)))
+                       for target in read.targets]))
 
 
 # --- What the steps returned ------------------------------------------------------------------

@@ -8,7 +8,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from . import page, report
+from . import page, report, report_shared_topics
 from .artifacts import artifact_id_of, artifact_of
 from .charts_distributions import CSS as DISTRIBUTION_CSS
 from .charts_findings import BEYOND_THE_LIMITS, control_chart, undirected_graph_chart
@@ -26,6 +26,7 @@ from .report_explore_shared import (
     _available_guide_links, _evidence, _figure_drawn_from, _guide_links, _table_html,
 )
 from .report_pages import Section
+from .report_shared_topics import Part
 from .report_prepare import impact_html, preparation_id, register_preparation
 from .run_summary import DRIFT_READ_ID
 from .steps_describe import (
@@ -128,36 +129,44 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
         css=[*DISTRIBUTION_CSS, *FINDINGS_CSS])
 
 
-def _section(part: tuple[str, str], body: str) -> Section:
-    return Section(key=part[0], heading=part[1], body=body)
+def _part(section: tuple[str, str], body: str) -> Part:
+    key, heading = section
+    return Part(key=key, heading=heading, body=body)
+
+
+def _section(section: tuple[str, str], body: str) -> Section:
+    return _part(section, body).section()
 
 
 def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     source = ("<p>See Data quality in the Prepare Report for the source checks on "
               f"<code>{page.escaped_text(_clean_dataset_of(links))}</code>. "
               "The counts below cover only the rows Describe used.</p>")
-    return [_section(MISSINGNESS, f"{source}{_missingness_html(links)}")]
+    return report_shared_topics.data_quality(
+        [_part(MISSINGNESS, f"{source}{_missingness_html(links)}")])
 
 
 def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    sections = [_section(DISTRIBUTIONS, _distributions_html(inputs, links)),
-                _section(PAIRS, _pairs_html(inputs, links)),
-                _section(CLUSTERS, _clusters_html(links)),
-                _section(ADJUSTED_GRAPH, _adjusted_graph_html(links))]
+    parts = [_part(DISTRIBUTIONS, _distributions_html(inputs, links)),
+             _part(PAIRS, _pairs_html(inputs, links)),
+             _part(CLUSTERS, _clusters_html(links)),
+             _part(ADJUSTED_GRAPH, _adjusted_graph_html(links))]
     if inputs.run_file.get("analysis", {}).get("compare_preparation"):
         key = preparation_id(_clean_dataset_of(links))
         comparison = impact_html(links, key if key in links.artifacts else None)
-        sections.append(Section(key="preparation_comparison", heading="Preparation impact",
-                                body=comparison))
-    return sections
+        parts.append(Part(key="preparation_comparison", heading="Preparation impact",
+                          body=comparison))
+    return report_shared_topics.eda(parts)
 
 
 def data_stability(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    return [_section(DRIFT, f"{_drift_read_html(links)}{drift_html(links)}")]
+    return report_shared_topics.data_stability(
+        [_part(DRIFT, f"{_drift_read_html(links)}{drift_html(links)}")])
 
 
 def process_performance(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    return [_section(WEEKLY, _weekly_html(inputs, links))]
+    return report_shared_topics.process_performance(
+        [_part(WEEKLY, _weekly_html(inputs, links))])
 
 
 def population_structure(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:

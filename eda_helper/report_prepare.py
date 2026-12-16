@@ -40,7 +40,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import page, report
+from . import page, report, report_shared_topics
 from .artifacts import artifact_id_of
 from .cache import Histogram
 from .charts_distributions import CSS as CHART_CSS
@@ -51,6 +51,7 @@ from .lineage import GOING_AHEAD, run_lineage_of, stands
 from .paths import RAW_FOLDER, RUN_FILE
 from .records import ArtifactData, LineageEntry, Proposal, StepInputs, StepResult
 from .report_pages import Section
+from .report_shared_topics import Part
 from .run_file import read_run_file
 from .steps_prepare import (
     CLEANING_SCRIPTS_ID,
@@ -126,20 +127,17 @@ def prepare_report(inputs: StepInputs) -> report.ReportPlan:
         opening=f"{opening}{report.topic_notices(inputs, links)}{notices}")
 
 
-def data_quality(inputs: StepInputs) -> list[Section]:
+def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     """Show source checks alongside the rows and rules they cover."""
-    links = report.links_of(inputs, _clean_dataset_columns(inputs))
-    return [Section(key="raw-data", heading="The Raw data", body=_raw_data_html(inputs, links)),
-            Section(key="data-quality", heading="Data quality",
-                    body=_data_quality_html(inputs, links))]
+    return report_shared_topics.data_quality([
+        Part(key="raw-data", heading="The Raw data", body=_raw_data_html(inputs, links)),
+        Part(key="data-quality", heading="Data quality",
+             body=_data_quality_html(inputs, links))])
 
 
-def data_preparation(inputs: StepInputs,
-                     links: report.ReportLinks | None = None) -> list[Section]:
+def data_preparation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     """Trace changes to their rules, Proposals and Decisions."""
     columns = _clean_dataset_columns(inputs)
-    if links is None:
-        links = report.links_of(inputs, columns)
     quality = links.artifacts[DATA_QUALITY_ID].data
     exclusions = (f"<p>Of {number_text(quality['rows'])} rows checked, "
                   f"{number_text(quality['rows_left_out'])} were left out and "
@@ -161,9 +159,8 @@ def data_preparation(inputs: StepInputs,
                           f"{lineage}.</p>"))]
 
 
-def population_and_sampling(inputs: StepInputs) -> list[Section]:
+def population_and_sampling(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     """Describe the represented rows and the Split Decision."""
-    links = report.links_of(inputs, _clean_dataset_columns(inputs))
     return [Section(key="split", heading="The Split", body=_split_html(inputs, links))]
 
 
@@ -196,12 +193,8 @@ def register_preparation(folder: Path | None, links: report.ReportLinks) -> str 
     return key
 
 
-def preparation_impact(inputs: StepInputs,
-                       links: report.ReportLinks | None = None) -> list[Section]:
+def preparation_impact(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     """Compare Training distributions only where the saved history allows it."""
-    if links is None:
-        links = report.links_of(inputs, [])
-        register_preparation(_clean_folder(inputs), links)
     name = _clean_dataset_name(inputs)
     key = preparation_id(name) if name is not None else None
     if key not in links.artifacts:

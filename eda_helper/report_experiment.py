@@ -9,7 +9,7 @@ from functools import cache
 
 import pandas as pd
 
-from . import page, report
+from . import page, report, report_shared_topics
 from .artifacts import artifact_id_of, id_name_of
 from .charts_experiment import (
     CSS,
@@ -23,6 +23,7 @@ from .intervals import confidence_of
 from .lineage import read_lineage
 from .records import Claim, StepInputs
 from .report_pages import Section
+from .report_shared_topics import Part
 from .steps_experiment import (
     ANOVA_PREFIX,
     BALANCE_ID,
@@ -146,12 +147,11 @@ def effect_estimation(inputs: StepInputs, links: _ExperimentLinks) -> list[Secti
     design, columns = links.read_design()
     targets = targets_of(inputs.run_file["objective"])
     claims = report.claims_of(inputs)
-    sections = [_target_section(target, columns, design, claims, links)
-                for target in targets]
+    parts = [_target_part(target, columns, design, claims, links) for target in targets]
     if "best_levels" in inputs.earlier:
-        sections.append(Section(key="best-levels", heading="Exploratory best levels",
-                                body=_best_html(targets, design, claims, links)))
-    return sections
+        parts.append(Part(key="best-levels", heading="Exploratory best levels",
+                          body=_best_html(targets, design, claims, links)))
+    return report_shared_topics.effect_estimation(parts)
 
 
 def _interaction_tests(inputs: StepInputs, links: report.ReportLinks, *,
@@ -370,8 +370,8 @@ def _hypothesis_html(hypothesis: Mapping[str, object], links: report.ReportLinks
 # --- Each Target's effects --------------------------------------------------------------------
 
 
-def _target_section(target: str, columns: Mapping[str, pd.Series], design: Design,
-                    claims: list[Claim], links: report.ReportLinks) -> Section:
+def _target_part(target: str, columns: Mapping[str, pd.Series], design: Design,
+                 claims: list[Claim], links: report.ReportLinks) -> Part:
     fit = links.artifacts[artifact_id_of(FIT_PREFIX, target)].data
     effects = links.artifacts[artifact_id_of(EFFECTS_PREFIX, target)]
     parts = [f"<p>The fit for {report.column_html(target, links)} used "
@@ -394,8 +394,8 @@ def _target_section(target: str, columns: Mapping[str, pd.Series], design: Desig
         entries.append("lenth-pse")
     guide = ", ".join(report.guide_link(entry, links) for entry in entries)
     parts.append(f'<p class="method">Method: {guide}.</p>')
-    return Section(key=f"experiment-{id_name_of(target)}", heading=f"Effects for {target}",
-                   body="".join(parts))
+    return Part(key=f"experiment-{id_name_of(target)}", heading=f"Effects for {target}",
+                body="".join(parts))
 
 
 # --- The best levels --------------------------------------------------------------------------

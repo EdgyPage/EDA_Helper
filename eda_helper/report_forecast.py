@@ -6,12 +6,13 @@ import dataclasses
 
 import pandas as pd
 
-from . import page, report
+from . import page, report, report_shared_topics
 from .artifacts import artifact_id_of
 from .lineage import read_lineage
 from .records import ArtifactData, LineageEntry, StepInputs
 from .report_explore_shared import _available_guide_links, _evidence, _table_html
 from .report_pages import Section
+from .report_shared_topics import Part
 from .steps_forecast import (
     FORWARD_PREFIX,
     METHODS_PREFIX,
@@ -121,36 +122,40 @@ def _read_html(links: report.ReportLinks) -> str:
 
 def temporal_structure(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     """Show observed weeks and their Split parts before any method comparisons."""
-    sections = [Section(key="read", heading="What Forecast read", body=_read_html(links))]
+    parts = [Part(key="read", heading="What Forecast read", body=_read_html(links))]
     for measure in _read_table(links)["measure"]:
         weeks = links.artifacts[artifact_id_of(WEEKS_PREFIX, measure)]
-        sections.append(Section(key=weeks.id, heading=weeks.title,
-                                body=_table_html(_with_dated_weeks(weeks))))
-    return sections
+        parts.append(Part(key=weeks.id, heading=weeks.title,
+                          body=_table_html(_with_dated_weeks(weeks))))
+    return report_shared_topics.temporal_structure(parts)
 
 
 def _series_key(score: dict[str, object]) -> str:
     return artifact_id_of("series", str(score["measure"]), str(score["series"]))
 
 
-def _series_section(score: dict[str, object], body: str, links: report.ReportLinks) -> Section:
+def _series_part(score: dict[str, object], body: str, links: report.ReportLinks) -> Part:
     warnings = "".join(f'<p class="notice">{page.escaped_text(str(warning))}</p>'
                        for warning in score["warnings"])
     scores = artifact_id_of(SCORES_PREFIX, str(score["measure"]), str(score["series"]))
-    return Section(key=_series_key(score), heading=_series_label(score),
-                   body=f"{warnings}{body}{_evidence([scores], links)}")
+    return Part(key=_series_key(score), heading=_series_label(score),
+                body=f"{warnings}{body}{_evidence([scores], links)}")
+
+
+def _series_section(score: dict[str, object], body: str, links: report.ReportLinks) -> Section:
+    return _series_part(score, body, links).section()
 
 
 def model_selection(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     """Compare the candidates on the same Validation weeks."""
     guide = _available_guide_links(GUIDE_ENTRIES, links)
-    sections = []
+    parts = []
     for score in scores_of(inputs):
         key = artifact_id_of(METHODS_PREFIX, str(score["measure"]), str(score["series"]))
         choice = page.escaped_text(str(score["choice_line"]))
         body = f"<p>{choice}</p>{_table_html(links.artifacts[key])}<p>{guide}</p>"
-        sections.append(_series_section(score, body, links))
-    return sections
+        parts.append(_series_part(score, body, links))
+    return report_shared_topics.model_selection(parts)
 
 
 def forecast_results(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -170,15 +175,15 @@ def forecast_results(inputs: StepInputs, links: report.ReportLinks) -> list[Sect
 def confirmation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     """Show the independent check for the selected method alone."""
     guide = _available_guide_links(("mase",), links)
-    sections = []
+    parts = []
     for score in scores_of(inputs):
         line = page.escaped_text(str(score["confirmation_line"]))
         body = (f"<p>{line} This count checks the empirical interval calibrated using "
                 "errors on Validation weeks.</p><p>MAE is the mean size of the misses "
                 "in the measure's units. MASE divides this MAE by seasonal naive's "
                 f"MAE before Confirmation. {guide}</p>")
-        sections.append(_series_section(score, body, links))
-    return sections
+        parts.append(_series_part(score, body, links))
+    return report_shared_topics.confirmation(parts)
 
 
 def _series_label(one: dict[str, object]) -> str:

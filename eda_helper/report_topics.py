@@ -124,8 +124,10 @@ TOPICS = topic_registry((
 class Contribution:
     """A Workflow supplies a section renderer and names its evidence by step key.
 
-    The Workflow owns the renderer's inputs. A question can be more specific
-    when the same Topic answers a different application of the shared question.
+    Its `question` can be more specific than the Topic's when the same Topic answers a
+    different application of the shared question.
+
+    The renderer takes the step inputs and the Report's links; the Workflow owns its inputs.
     """
 
     key: str
@@ -134,7 +136,6 @@ class Contribution:
     optional: tuple[str, ...] = ()
     depends_on: tuple[str, ...] = ()
     question: str = ""
-    uses_links: bool = False
     applies: Callable[[dict[str, object]], bool] | None = None
 
 
@@ -145,7 +146,6 @@ class PlannedTopic:
     sections: tuple[str, ...]
     renderer: Callable[..., object]
     missing_evidence: tuple[str, ...]
-    uses_links: bool = False
 
 
 def planned_topics(contributions: tuple[Contribution, ...], evidence: Mapping[str, object],
@@ -182,6 +182,5 @@ def planned_topics(contributions: tuple[Contribution, ...], evidence: Mapping[st
             question = item.question
         planned[key] = PlannedTopic(
             key=key, question=question, sections=topic.sections, renderer=item.renderer,
-            uses_links=item.uses_links,
             missing_evidence=tuple(dict.fromkeys(missing_evidence)))
     return tuple(planned[key] for key in by_key)

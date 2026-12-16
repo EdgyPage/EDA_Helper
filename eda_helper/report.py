@@ -468,7 +468,7 @@ def claim_html(claim: Claim, links: ReportLinks, *, group_label: str | None = No
     methods' guide links and its Citation chips. A group supplying the common text, method
     and Evidence can give each member a `group_label` and place its numbers in a list."""
     test_link, p_value = _claim_test_of(claim, links)
-    numbers = _claim_numbers(claim, links.level, p_value, effect_label)
+    numbers = claim_numbers(claim, links.level, p_value, effect_label)
     if group_label is not None:
         return (f'<li class="claim numbers"><span class="claim-text">'
                 f"{page.escaped_text(group_label)}</span>. {numbers}{test_link}</li>")
@@ -495,9 +495,14 @@ def claim_html(claim: Claim, links: ReportLinks, *, group_label: str | None = No
     return (f'<div class="{" ".join(classes)}">'
             f'<p class="claim-text">{badge}{page.escaped_text(claim.text)}</p>'
             f'<p class="claim-numbers">{numbers}</p>'
-            f"{_assumptions_html(claim.assumptions)}{greyed}"
+            f"{assumptions_html(claim.assumptions)}{greyed}"
             f'<p class="claim-links"><span class="method">Method: {methods}</span>. '
             f"Evidence: {citation_chips(claim.citations, links)}{test_link}</p></div>")
+
+
+def ledger_link(ledger_id: str, links: ReportLinks) -> str:
+    """A link to the Test ledger row `ledger_id`."""
+    return f'<a href="#{links.ledger_anchors[ledger_id]}">Test ledger row</a>'
 
 
 def _claim_test_of(claim: Claim, links: ReportLinks) -> tuple[str, str]:
@@ -505,8 +510,7 @@ def _claim_test_of(claim: Claim, links: ReportLinks) -> tuple[str, str]:
     ledger_id = claim.ledger_id
     if ledger_id is None or ledger_id not in links.ledger:
         return "", ""
-    anchor = links.ledger_anchors[ledger_id]
-    return (f' <a href="#{anchor}">Test ledger row</a>.',
+    return (f" {ledger_link(ledger_id, links)}.",
             _claim_p_value(links.ledger[ledger_id], links.adjustment_counts[ledger_id]))
 
 
@@ -528,7 +532,7 @@ def _claim_p_value(entry: LedgerEntry, adjustment_count: int) -> str:
             f"over {count_of(adjustment_count, 'test')}")
 
 
-def _claim_numbers(claim: Claim, level: float, p_value: str,
+def claim_numbers(claim: Claim, level: float, p_value: str,
                    effect_label: str = "Effect") -> str:
     """A claim's numbers: its effect in business units first, then standardized, its
     estimate only where it is neither, its CI at confidence `level` beside whichever shows the
@@ -586,7 +590,7 @@ def one_sided_text(interval: tuple[float, float], level: float) -> str:
     return f"{bound_text(interval, level)}, one-sided: {direction_of(interval)}"
 
 
-def _assumptions_html(assumptions: dict[str, bool]) -> str:
+def assumptions_html(assumptions: dict[str, bool]) -> str:
     """Each assumption checked, and whether it held; nothing where none was checked."""
     if not assumptions:
         return ""
