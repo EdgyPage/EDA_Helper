@@ -90,17 +90,21 @@ def experiment_report(inputs: StepInputs) -> report.ReportPlan:
         inapplicable["interactions"] = "The design has only one Factor."
     if not inputs.run_file["objective"]["hypotheses"]:
         inapplicable["hypothesis_testing"] = "The Objective declares no hypothesis."
-    context = ("<p>Experiment used all eligible rows. Random assignment is taken as stated "
-               "in the Run file. The rows cannot establish it.</p>"
-               f"{_opening_html(links)}{_aliases_html(links)}")
+    scope = ("Experiment used all eligible rows. Random assignment is taken as stated "
+             "in the Run file. The rows cannot establish it.")
+    opening, warnings = _opening_html(links)
+    context = f"<p>{scope}</p>{opening}{_aliases_html(links)}"
+    qualifications = [scope, *warnings, *read["alias_lines"]]
     for target in targets:
         fit = links.artifacts[artifact_id_of(FIT_PREFIX, target)].data
         for warning in fit["warnings"]:
+            qualifications.append(warning)
             context += (f'<p class="notice">Warning for {page.escaped_text(target)}: '
                         f'{page.escaped_text(warning)}.</p>')
     return report.ReportPlan(
         context=context, opening=f"{context}{_declared_results(inputs, links)}{notices}",
         links=links, graphs=graphs, graph_seconds=seconds,
+        qualifications=tuple(dict.fromkeys(qualifications)),
         lineage=read_lineage(clean_folder_of(inputs))[0], method_entries=TEST_ENTRIES,
         rows_dropped=_rows_dropped(targets, links), data_names=_data_names(read, links),
         inapplicable=inapplicable, css=CSS)
@@ -244,7 +248,7 @@ def _data_names(read: Mapping[str, object], links: report.ReportLinks) -> list[s
 # --- The Summary's opening: the checks --------------------------------------------------------
 
 
-def _opening_html(links: report.ReportLinks) -> str:
+def _opening_html(links: report.ReportLinks) -> tuple[str, list[str]]:
     """The checks, before any claim: the sample ratio and the balance, each said to pass or
     warned of where it fails, with the design's own warnings."""
     checks = links.artifacts[CHECKS_ID].data
@@ -267,7 +271,7 @@ def _opening_html(links: report.ReportLinks) -> str:
                     for warning in warnings)
     return ("<p>The experiment's checks come first, each a warning and never a stop: read "
             f"each effect below in their light. {page.escaped_text(' '.join(passed))}</p>"
-            f"{shown}")
+            f"{shown}"), warnings
 
 
 # --- The design and the checks ----------------------------------------------------------------

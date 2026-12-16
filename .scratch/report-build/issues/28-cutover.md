@@ -1,7 +1,7 @@
 # Switch the runner and retire the single-page path
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27
 
 ## What to build

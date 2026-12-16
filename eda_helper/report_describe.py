@@ -93,10 +93,13 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
     population = links.artifacts[PROFILE].data["population"]
     context = f"<p>Describe used the {page.escaped_text(population)}. Findings are exploratory."
     previews = ()
+    qualifications = ()
     if population == "whole eligible population":
         previews = report.exposure_scopes(inputs, {_clean_dataset_of(links): [None]})
-        context += (" This whole population analysis includes held-out rows. "
-                    "Use fresh data to check questions it suggested.")
+        warning = ("This whole population analysis includes held-out rows. "
+                   "Use fresh data to check questions it suggested.")
+        qualifications = (warning,)
+        context += f" {warning}"
     context = f"{context}</p>"
     graphs, notices, seconds = report.requested_graphs(inputs, links)
     if inputs.run_file.get("analysis", {}).get("compare_preparation"):
@@ -117,7 +120,7 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
     return report.ReportPlan(
         graph_seconds=seconds,
         context=context, links=links, previews=previews, graphs=graphs,
-        findings=tuple(findings),
+        findings=tuple(findings), qualifications=qualifications,
         opening=(f"{context}{report.topic_notices(inputs, links)}"
                  f"{_drift_read_html(links)}{notices}"),
         inapplicable=unavailable, lineage=_lineage_of(inputs, links),

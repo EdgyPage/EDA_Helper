@@ -90,6 +90,7 @@ def example(tmp_path_factory: pytest.TempPathFactory) -> Written:
 def test_explore_publishes_the_multi_target_comparison_and_cards(example: Written) -> None:
     plan = workflows.EXPLORE.report(example.inputs)
     assert isinstance(plan, report.ReportPlan)
+    assert not plan.artifact_topics
     overview = example.report_file.read_text(encoding="utf-8")
 
     def topic(key: str) -> str:
@@ -131,6 +132,9 @@ def test_published_preparation_comparison(example: Written, tmp_path: Path) -> N
                                  "if_failing": "refuse", "excluded": 0, "done": "kept"}]
     profile.write_text(json.dumps(saved), encoding="utf-8")
     inputs = dataclasses.replace(inputs, study_folder=tmp_path)
+    plan = workflows.EXPLORE.report(inputs)
+    key = artifact_id_of("profile:preparation", dataset)
+    assert plan.artifact_topics[key] == ("data_quality", "eda")
     result = written_again(example, inputs, "with-preparation")
     impact = shown(part_of(result.text, dataset, "impact"))
     assert "Raw rows" in impact
@@ -241,6 +245,9 @@ def test_a_winner_warning_is_written_once_in_its_targets_model_section(
                                  if item.id != warning.id] + [warning])
     inputs = dataclasses.replace(example.inputs, earlier=earlier)
 
+    plan = workflows.EXPLORE.report(inputs)
+    assert sentence in plan.qualifications
+    assert html.escape(sentence) in plan.opening
     text = written_again(example, inputs, "winner-warning.html").text
 
     models = part_of(text, "order_value", "models")

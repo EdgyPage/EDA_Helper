@@ -868,7 +868,7 @@ def calibration_curve_chart(curve: pd.DataFrame, name: str, artifact_id: str, *,
                       f"{number_text(len(after_repair))} after repair")
     source = source_line_of(drawn_for, ["actual_share", "predicted_share"], rows, 0,
                             artifact_id)
-    caption = (f"{grouping} Each dot shows the group's average predicted chance across and "
+    caption = (f"{grouping} Each dot shows the group's mean predicted chance across and "
                f"its observed share of yes up. The vertical line shows that share's "
                f"{level_words(drawn_for.level, 'interval')}. On the straight diagonal from 0 "
                "to 1 the two shares match. Below it the predicted chance is too high for "

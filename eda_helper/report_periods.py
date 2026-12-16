@@ -93,10 +93,11 @@ def periods_report(inputs: StepInputs) -> report.ReportPlan:
     searches = searches_of(inputs.earlier)
     links = report.links_of(inputs, _predictors_of(inputs))
     graphs, notices, seconds = report.requested_graphs(inputs, links)
-    context = ("<p>Periods searches dated rows using Predictors alone. "
-               "It checks model errors on Validation rows. For a later-year check, "
-               "the search fixes the boundaries before checking whether they recur "
-               "in the year set aside. A periods run never opens Confirmation.</p>")
+    scope = ("Periods searches dated rows using Predictors alone. "
+             "It checks model errors on Validation rows. For a later-year check, "
+             "the search fixes the boundaries before checking whether they recur "
+             "in the year set aside. A periods run never opens Confirmation.")
+    context = f"<p>{scope}</p>"
     datasets: dict[str, list[str | None]] = {}
     for search in searches:
         if search.segment is None:
@@ -106,7 +107,7 @@ def periods_report(inputs: StepInputs) -> report.ReportPlan:
         text=f"{_where_long(search)}. {_summary_sentence(links, search)}")
         for search in searches if search.segment is None)
     return report.ReportPlan(
-        graph_seconds=seconds,
+        graph_seconds=seconds, qualifications=(scope,),
         context=context, links=links, findings=findings, graphs=graphs,
         opening=f"{context}{report.topic_notices(inputs, links)}{notices}",
         previews=report.exposure_scopes(inputs, datasets),

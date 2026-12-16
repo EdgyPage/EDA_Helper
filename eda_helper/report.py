@@ -260,6 +260,8 @@ class ReportPlan:
 
     Supply drawings alongside their requests for the gallery. Use links for other
     drawings and to share the Workflow's Predictor names with the Evidence library.
+    Keep material qualifications in plain text for selective sharing. Record the
+    Topics represented together in a single Artifact in artifact_topics.
     """
 
     context: str
@@ -277,6 +279,8 @@ class ReportPlan:
     method_entries: dict[str, str] = field(default_factory=dict)
     rows_dropped: list[tuple[str, int, int, str]] = field(default_factory=list)
     lineage: list[LineageEntry] | None = None
+    qualifications: tuple[str, ...] = ()
+    artifact_topics: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, kw_only=True)

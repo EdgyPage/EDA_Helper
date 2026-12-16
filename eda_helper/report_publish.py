@@ -138,6 +138,7 @@ class _Topics:
     jobs: dict[str, PageJob] = field(default_factory=dict)
     declared: dict[str, tuple[str, ...]] = field(default_factory=dict)
     reused: set[str] = field(default_factory=set)
+    overview: dict[str, object] = field(default_factory=dict)
 
     def render(self, topic: PlannedTopic) -> str:
         assets = self.assets
@@ -286,7 +287,10 @@ def _write_packet(folder: Path, links: report.ReportLinks,
     for artifact in links.artifacts.values():
         write_artifact(artifact, packet)
         entries.append(artifact_evidence(artifact, PACKET_FOLDER))
-    return entries + _write_drawings(packet, links)
+    tables = {request.artifact_id: (request.table,) for request, _ in plan.graphs
+              if request.table}
+    return entries + [replace(item, requires=tables.get(item.key, ()))
+                      for item in _write_drawings(packet, links)]
 
 
 def _write_drawings(packet: Path, links: report.ReportLinks) -> list[Evidence]:
@@ -370,11 +374,19 @@ def _build_overview(topics: _Topics, plans: tuple[PlannedTopic, ...], excluded: 
     exposures = []
     for scope in topics.plan.previews:
         exposures.extend(prior_exposure(topics.inputs.study_folder, scope))
+    exposures = list(dict.fromkeys(exposures))
+    topics.overview.update(
+        qualifications=topics.plan.qualifications,
+        questions={item.key: item.question for item in plans},
+        excluded=sorted(excluded), failed=topics.plan.failed,
+        inapplicable=topics.plan.inapplicable,
+        exposures=[asdict(record) for record in exposures],
+        findings=[asdict(item) for item in topics.plan.findings if item.topic in topics.pages])
     html = render_overview(plans, pages=topics.pages, index=index, excluded=excluded,
                            opening=opening, assets=topics.assets,
                            inapplicable=topics.plan.inapplicable, failed=topics.plan.failed,
                            findings=topics.plan.findings,
-                           exposures=list(dict.fromkeys(exposures)),
+                           exposures=exposures,
                            comparisons=report._compared_with_sections(topics.inputs))
     html = html.replace("</h1>", f"</h1>{navigation}", 1)
     return re.sub(r'href="(?!#)', f'href="{topics.folder.name}/', html)
@@ -551,6 +563,13 @@ def _show_metrics(folder: Path, metrics: dict[str, object]) -> None:
     raise ValueError("The Evidence library has no space for the Run summary.")
 
 
+def evidence_hashes(folder: Path) -> dict[str, str]:
+    """Record the final bytes, including library metrics and Analyst notes."""
+    files = [*folder.glob("library*.html"), *(folder / PACKET_FOLDER).rglob("*")]
+    return {file.relative_to(folder).as_posix(): _sha256_of_file(file)
+            for file in files if file.is_file()}
+
+
 def _save_index(topics: _Topics, saved: dict[str, dict[str, object]],
                 entries: list[Evidence], metrics: dict[str, object]) -> None:
     folder = topics.folder
@@ -570,6 +589,9 @@ def _save_index(topics: _Topics, saved: dict[str, dict[str, object]],
         saved[key]["fingerprint"] = _fingerprint_of(replace(topics.jobs[key], links=links))
         saved[key]["hashes"] = {p.filename: _sha256_of_file(folder / p.filename) for p in pages}
     manifest = {"generation": folder.name, "run": folder.parent.name, "topics": saved,
+                "overview": topics.overview,
+                "hashes": evidence_hashes(folder),
+                "artifact_topics": topics.plan.artifact_topics,
                 "notes": (folder / PACKET_FOLDER / NOTES_FILE).is_file(),
                 "evidence": [asdict(entry) for entry in entries], "metrics": metrics}
     (folder / run_summary.PUBLICATION).write_text(

@@ -94,8 +94,9 @@ FREEDMAN_DIACONIS = "Freedman–Diaconis"
 LONG_TABLE_ROWS = 30
 # The flag on a card of a column that needed the person's own Decision.
 OPEN_FLAG = "This column waits for your Decision: a Proposal on it is still open."
-PREPARE_CONTEXT = ("<p>Prepare proposes changes and you decide. The checks describe the rows "
-                   "in this run. This run makes no claim about a wider population.</p>")
+PREPARE_SCOPE = ("Prepare proposes changes and you decide. The checks describe the rows "
+                 "in this run. This run makes no claim about a wider population.")
+PREPARE_CONTEXT = f"<p>{PREPARE_SCOPE}</p>"
 WARNED_FLAG = ("This column needed your own Decision: a Proposal on it carried a warning, "
                "which run.accept_all() doesn't answer.")
 
@@ -119,7 +120,7 @@ def prepare_report(inputs: StepInputs) -> report.ReportPlan:
         graph_seconds=seconds,
         graphs=graphs,
         extra_topics={request.artifact_id: ("data_preparation",) for request, _ in graphs},
-        context=PREPARE_CONTEXT,
+        context=PREPARE_CONTEXT, qualifications=(PREPARE_SCOPE,),
         links=links, lineage=_run_lineage_of(inputs), rows_dropped=_rows_dropped(inputs, links),
         data_names=_data_names(inputs, links), css=[*CHART_CSS, PREPARE_CSS],
         opening=f"{opening}{report.topic_notices(inputs, links)}{notices}")

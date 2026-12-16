@@ -1,0 +1,191 @@
+"""A selected Topic and its evidence can leave the Study together."""
+
+import json
+from dataclasses import replace
+from itertools import count
+from pathlib import Path
+from statistics import median
+
+import pytest
+import report_checks
+from scaling import allowed_growth, report_cost
+from test_report import METHOD_ENTRIES, _ledger, calibration_table, graph_request
+from test_report_gallery import DRAWN_FOR
+from test_run import Calls, publication_run, write_note
+
+from eda_helper import report, run_summary, workflows
+from eda_helper.graph_menu import graph_chart, request_of
+from eda_helper.records import StepInputs
+from eda_helper.refusals import Refused
+from eda_helper.report_overview import Finding
+from eda_helper.report_publish import published_generation
+
+
+@pytest.fixture
+def orders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Calls]:
+    return _publish(tmp_path, monkeypatch, graph=True)
+
+
+def _publish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *,
+             graph: bool = False, mixed: bool = False, names: int = 0) -> tuple[Path, Calls]:
+    calls = Calls()
+    study = tmp_path / "study"
+    study.mkdir()
+    run, folder = publication_run(study, monkeypatch, "explore", calls, [], [])
+    workflow = workflows.WORKFLOWS["explore"]
+
+    def plan(inputs: StepInputs) -> report.ReportPlan:
+        original = workflow.report(inputs)
+        finding, = original.findings
+        rows = [replace(_ledger()[1], columns=["wait"]), _ledger()[2]]
+        inputs.earlier["measure"] = replace(inputs.earlier["measure"], ledger_entries=rows)
+        links = report.links_of(inputs, [])
+        counts = links.artifacts["table:counts"]
+        links.artifacts["table:model"] = replace(counts, id="table:model", title="model")
+        table = calibration_table()
+        source = "table:calibration-source"
+        links.artifacts[source] = replace(counts, id=source, data=table, title="Calibration")
+        request = request_of(graph_request("calibration", "actual_share", "predicted_share",
+                                           table=source))
+        chart = graph_chart(request, table, drawn_for=DRAWN_FOR, seed=7)
+        findings = (
+            Finding(topic="eda", text="Order checks", evidence="ledger-1"),
+            replace(finding, warnings=("Returns are incomplete.",)),
+            Finding(topic="data_quality", text="Private source finding",
+                    evidence="table:model"),
+        )
+        return replace(original, links=links, graphs=((request, chart),) if graph else (),
+                       extra_topics={request.artifact_id: ("eda",)},
+                       data_names=["width", *(f"column-{i}" for i in range(names))],
+                       qualifications=("Validation < 20 orders.",),
+                       artifact_topics={source: ("eda", "data_quality")} if mixed else {},
+                       method_entries=METHOD_ENTRIES, findings=findings)
+
+    monkeypatch.setitem(workflows.WORKFLOWS, "explore", replace(workflow, report=plan))
+    run.go()
+    write_note(folder, "eda.distributions", "Check backorders")
+    write_note(folder, "data_quality.source_checks", "Private source note")
+    run.go()
+    return folder, calls
+
+
+def test_selected_topic_travels_with_only_its_evidence(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from eda_helper.report_share import export_topics
+
+    folder, calls = _publish(tmp_path, monkeypatch)
+    destination = folder / "share"
+    export_topics(folder, destination, ["eda"])
+    moved = destination.rename(tmp_path / "share")
+    entry = moved / "overview.html"
+    overview = entry.read_text(encoding="utf-8")
+    assert "Order totals" in overview and "Returns are incomplete." in overview
+    assert '"width"' not in overview
+    assert "Validation &lt; 20 orders." in overview
+    assert "Excluded from this shared copy" in overview
+    assert "Excluded" in overview and "/data_quality.html" not in overview
+    assert "/library.html" in overview and "/eda.html" in overview
+    assert "/packet/table/counts.csv" in overview
+    generation = published_generation(moved)
+    topic = (generation / "eda.html").read_text(encoding="utf-8")
+    library = (generation / "library.html").read_text(encoding="utf-8")
+    assert 'id="ledger-1"' in library and 'id="ledger-2"' not in library
+    assert "Check backorders" in topic and "packet/table/preview.csv" in topic
+    assert "Check backorders" in (generation / "packet/notes.md").read_text(encoding="utf-8")
+    assert not list(moved.rglob("calibration-source.csv"))
+    for name in ("counts", "preview"):
+        copy, = moved.rglob(f"{name}.csv")
+        original = published_generation(folder) / "packet/table" / copy.name
+        assert copy.read_bytes() == original.read_bytes()
+    for path in moved.rglob("*"):
+        assert path.name not in ("data_quality.html", "model.csv")
+        if path.is_file():
+            assert b"Private source" not in path.read_bytes()
+    assert not report_checks.problems_in_report(entry, is_effects=False)
+    assert calls.steps_called() == ["measure"]
+
+
+def test_graph_carries_its_table(orders: tuple[Path, Calls], tmp_path: Path) -> None:
+    from eda_helper.report_share import export_topics
+
+    folder, calls = orders
+    shared = tmp_path / "graphs"
+    entry = export_topics(folder, shared, ["eda"])
+    assert not report_checks.problems_in_report(entry, is_effects=False)
+    table, = shared.rglob("calibration-source.csv")
+    original = published_generation(folder) / "packet/table" / table.name
+    assert table.read_bytes() == original.read_bytes()
+    assert len(list(shared.rglob("*.svg"))) == 1
+    assert calls.steps_called() == ["measure"]
+
+
+def test_shared_input_requires_all_its_topics(tmp_path: Path,
+                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    from eda_helper.report_share import export_topics
+
+    folder, _ = _publish(tmp_path, monkeypatch, graph=True, mixed=True)
+    with pytest.raises(Refused, match="data_quality"):
+        export_topics(folder, tmp_path / "partial", ["eda"])
+    export_topics(folder, tmp_path / "both", ["eda", "data_quality"])
+
+
+@pytest.mark.scaling
+def test_growth_with_run_wide_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from eda_helper.report_share import export_topics
+
+    jobs = []
+    destinations = count()
+    for names in (16384, 32768):
+        root = tmp_path / str(names)
+        root.mkdir()
+        folder, _ = _publish(root, monkeypatch, names=names)
+
+        def share(run: Path = folder) -> None:
+            entry = export_topics(run, tmp_path / f"copy-{next(destinations)}", ["eda"])
+            assert "column-" not in entry.read_text(encoding="utf-8")
+
+        jobs.append((names, 1, share))
+    cost = report_cost(jobs, rows=0, repeats=5)
+    small, large = cost.samples
+    print(cost.observed_range, small.peak_bytes, large.peak_bytes)
+    assert median(cost.ratios) <= allowed_growth()
+    assert large.peak_bytes <= 3 * small.peak_bytes
+
+
+@pytest.mark.parametrize("fault", ["missing", "mixed", "changed", "ledger", "alias"])
+def test_refuse_incomplete_or_unrelated_evidence(
+        orders: tuple[Path, Calls], tmp_path: Path, fault: str) -> None:
+    from eda_helper.report_share import export_topics
+
+    folder, calls = orders
+    generation = published_generation(folder)
+    if fault == "missing":
+        (generation / "packet/table/calibration-source.csv").unlink()
+    elif fault == "alias":
+        path = generation / "packet/table/calibration-source.csv"
+        alias = path.rename(path.with_name("alias.csv"))
+        try:
+            path.symlink_to(alias)
+        except OSError:
+            pytest.skip("This machine cannot create symbolic links.")
+    elif fault == "ledger":
+        path = generation / "library.html"
+        content = path.read_text(encoding="utf-8")
+        assert "0.004" in content
+        path.write_text(content.replace("0.004", "0.123"), encoding="utf-8")
+    elif fault == "changed":
+        path = generation / "packet/table/calibration-source.csv"
+        path.write_text("private", encoding="utf-8")
+    else:
+        # The same physical file also contains a result outside the selected closure.
+        manifest = run_summary.publication_of(generation)
+        for item in manifest["evidence"]:
+            if item["key"] == "table:model":
+                item["destination"] = "packet/table/calibration-source.csv"
+        path = generation / run_summary.PUBLICATION
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+    destination = tmp_path / "share"
+    with pytest.raises(Refused, match="library" if fault == "ledger" else "source"):
+        export_topics(folder, destination, ["eda"])
+    assert not destination.exists()
+    assert calls.steps_called() == ["measure"]

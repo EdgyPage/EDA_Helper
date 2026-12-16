@@ -68,7 +68,7 @@ FILES: tuple[str, ...] = (
     "report_topics.py", "report_evidence.py", "report_pages.py", "report_shared_topics.py",
     "report_build.py", "report_gallery.py", "report_library.py", "report_overview.py",
     "report.py",                                        # 38 the Report's shell
-    "report_exposure.py", "report_publish.py", "report_history.py",
+    "report_exposure.py", "report_publish.py", "report_history.py", "report_share.py",
     "steps_prepare.py", "steps_explore.py",             # 40, 41 the Workflows' steps
     "steps_periods.py", "steps_effects.py",             # 42, 43
     "report_prepare.py", "report_explore.py",           # 44, 45 the Workflows' Reports
@@ -183,7 +183,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "report_explore_read", "report_explore_segments", "report_explore_shared",
         "report_experiment", "report_forecast", "report_library")),
     ("L6 running and the Study", (
-        "report_exposure", "report_publish", "report_history",
+        "report_exposure", "report_publish", "report_history", "report_share",
         "workflows", "run", "notebooks", "study", "dashboard", "example", "predictions",
         "runtime_growth", "__init__")),
 )

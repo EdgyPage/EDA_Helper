@@ -8,7 +8,7 @@ from .paths import OVERVIEW
 from .records import Exposure
 from .report_evidence import EvidenceIndex
 from .report_pages import PageAssets, TopicPage
-from .report_topics import TOPICS, PlannedTopic
+from .report_topics import TOPICS, PlannedTopic, Topic
 from .text import number_text
 
 
@@ -101,10 +101,12 @@ def _unpublished(excluded: Set[str], inapplicable: Mapping[str, str] | None,
     return statuses
 
 
-def render_overview(plans: Sequence[PlannedTopic], *, pages: Mapping[str, Sequence[TopicPage]],
+def render_overview(plans: Sequence[PlannedTopic | Topic], *,
+                    pages: Mapping[str, Sequence[TopicPage]],
                     index: EvidenceIndex, findings: Sequence[Finding],
                     opening: str = "", assets: PageAssets = PageAssets(),
                     excluded: Set[str] = frozenset(),
+                    withheld: Set[str] = frozenset(),
                     inapplicable: Mapping[str, str] | None = None,
                     failed: Mapping[str, str] | None = None,
                     exposures: Sequence[Exposure] = (),
@@ -112,6 +114,7 @@ def render_overview(plans: Sequence[PlannedTopic], *, pages: Mapping[str, Sequen
     """Build the overview alongside the Topic pages, resolving only published claims."""
     questions = {plan.key: plan.question for plan in plans}
     statuses = _unpublished(excluded, inapplicable, failed)
+    statuses.update(dict.fromkeys(sorted(withheld), "Excluded from this shared copy"))
     for key in statuses:
         questions.setdefault(key, TOPICS[key].question)
 

@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [23 Export selected Topics with verifiable evidence](issues/23-sharing.md)
+  verifies shared evidence and carries Workflow limitations into selected copies.
+
 - [26 Expose research and reporting choices in the Dashboard](issues/26-controls.md)
   makes Report settings editable and explains scope choices in the offline Dashboard.
 

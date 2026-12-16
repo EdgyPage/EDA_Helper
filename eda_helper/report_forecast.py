@@ -42,11 +42,12 @@ def forecast_report(inputs: StepInputs) -> report.ReportPlan:
                                  "Run Forecast again to restore the missing results.")
     dataset = str(read["clean_dataset"].iloc[0])
     graphs, notices, seconds = report.requested_graphs(inputs, links)
-    context = ("<p>Forecast made its own Split by week from all dated rows, including "
-               "rows held out in the Clean dataset. "
-               "It compared methods on Validation weeks and checked the selected method on "
-               "later Confirmation weeks. Future values are estimates that assume the weekly "
-               "pattern continues.</p>")
+    scope = ("Forecast made its own Split by week from all dated rows, including "
+             "rows held out in the Clean dataset. "
+             "It compared methods on Validation weeks and checked the selected method on "
+             "later Confirmation weeks. Future values are estimates that assume the weekly "
+             "pattern continues.")
+    context = f"<p>{scope}</p>"
     findings = []
     for score in scores:
         series = str(score["series"])
@@ -57,7 +58,7 @@ def forecast_report(inputs: StepInputs) -> report.ReportPlan:
             warnings=tuple(score["warnings"]),
             evidence=f"forecast_results#{_series_key(score)}"))
     return report.ReportPlan(
-        graph_seconds=seconds,
+        graph_seconds=seconds, qualifications=(scope,),
         context=context, opening=f"{context}{report.topic_notices(inputs, links)}{notices}",
         links=links, graphs=graphs, findings=tuple(findings),
         previews=report.exposure_scopes(inputs, {dataset: list(read["measure"])}),

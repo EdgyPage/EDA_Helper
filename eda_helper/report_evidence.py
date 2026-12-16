@@ -91,26 +91,31 @@ class EvidenceIndex:
         relative = PurePosixPath(path).relative_to(PurePosixPath(page).parent, walk_up=True)
         return f"{relative.as_posix()}{marker}{section}"
 
-    def _sections_by_file(self, roots: list[str]) -> dict[str, set[str]]:
-        sections: dict[str, set[str]] = {}
+    def required(self, roots: list[str]) -> dict[str, Evidence]:
+        """Collect direct and indirect evidence, rejecting cycles before any copy."""
         dependencies = TopologicalSorter()
         pending = roots.copy()
-        seen = set()
+        seen = {}
         while pending:
             key = pending.pop()
             if key in seen:
                 continue
-            seen.add(key)
             entry = self._entry(key)
+            seen[key] = entry
             dependencies.add(key, *entry.requires)
             pending.extend(entry.requires)
+        dependencies.prepare()
+        return seen
+
+    def _sections_by_file(self, roots: list[str]) -> dict[str, set[str]]:
+        sections: dict[str, set[str]] = {}
+        for entry in self.required(roots).values():
             path, _, section = entry.destination.partition("#")
             sections.setdefault(path, set())
             if section:
                 sections[path].add(section)
             for companion in entry.companions:
                 sections.setdefault(companion, set())
-        dependencies.prepare()  # Reject cycles in the selected evidence.
         return sections
 
     def files(self, roots: list[str]) -> list[str]:
@@ -122,7 +127,7 @@ class EvidenceIndex:
         folder = folder.resolve()
         for path, sections in self._sections_by_file(roots).items():
             file = (folder / path).resolve()
-            if not file.is_relative_to(folder) or not file.is_file():
+            if file != folder / path or not file.is_file():
                 raise ValueError(f"Missing or escaping Report evidence {path!r}")
             if sections:
                 parser = _SectionIds()

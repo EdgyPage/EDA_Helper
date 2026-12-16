@@ -1121,9 +1121,17 @@ def written_example(factory: pytest.TempPathFactory, into: Path, *,
     return report_written(walked_example(factory, into, small=small))
 
 
+def remove_stub_report(run_folder: Path) -> None:
+    """Remove only the copied walk's placeholder before a real Report is published."""
+    stub = run_folder / runner.REPORT_FILE
+    if stub.is_file() and stub.read_bytes() == STUB_REPORT.encode("utf-8"):
+        stub.unlink()
+
+
 def report_written(run_folder: Path) -> Written:
     """The explore run in `run_folder`, done before, and the Report the runner writes again
     from its Checkpoints."""
+    remove_stub_report(run_folder)
     kept: list[StepInputs] = []
     with inputs_kept(kept):
         report_rebuilt(run_folder)
@@ -1148,6 +1156,7 @@ def small_walk_rerun(factory: pytest.TempPathFactory, name: str,
 
     def walk(tree: Path) -> None:
         run_folder = walked_example(factory, tree, small=True)
+        remove_stub_report(run_folder)
         edit_run_file(run_folder, change)
         run = opened_run(run_folder.parent, run_folder.name)
         # The rerun reaches the Confirmation part again, which warns that it was opened twice.

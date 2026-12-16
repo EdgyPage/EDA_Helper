@@ -116,13 +116,14 @@ def effects_report(inputs: StepInputs) -> ReportPlan:
     graphs, notices, seconds = report.requested_graphs(inputs, links)
     previews = report.exposure_scopes(
         inputs, dict.fromkeys(read.record["clean_datasets"], read.targets))
-    context = ("<p>Effects compares estimates under the drawn graphs. Passing the checks "
-               "leaves open whether the graph is right and complete.</p>")
+    scope = ("Effects compares estimates under the drawn graphs. Passing the checks "
+             "leaves open whether the graph is right and complete.")
+    context = f"<p>{scope}</p>"
     reasons = {}
     if not inputs.run_file["effects"]["what_if"]:
         reasons["what_if_analysis"] = "No what-if scenarios were requested."
     return ReportPlan(
-        graph_seconds=seconds,
+        graph_seconds=seconds, qualifications=(scope,),
         context=context, opening=f"{context}{report.topic_notices(inputs, links)}{notices}",
         links=links, graphs=graphs, previews=previews, inapplicable=reasons, lineage=lineage,
         method_entries=_method_entries_of(inputs), rows_dropped=_rows_dropped_of(read, links),

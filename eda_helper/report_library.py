@@ -3,7 +3,8 @@
 import re
 from dataclasses import replace
 
-from . import page, report, report_pages
+from . import page as html_page
+from . import report, report_pages
 from .model_cards import CARD_PREFIX
 from .records import LineageEntry, StepInputs
 from .report_evidence import Evidence
@@ -50,7 +51,7 @@ def _card_sections(links: report.ReportLinks) -> list[Section]:
         if not card.id.startswith(f"{CARD_PREFIX}:"):
             continue
         if card.id.startswith(f"{NETWORK_CARD_ID}-"):
-            body = (f"<p>{page.escaped_text(card.caption)} "
+            body = (f"<p>{html_page.escaped_text(card.caption)} "
                     f"{report.citation_chips([card.id], links)}</p>")
         else:
             target = card.data["target"]
@@ -74,6 +75,55 @@ def _dependencies(section: Section, links: report.ReportLinks) -> tuple[str, ...
     return tuple(dict.fromkeys(requires))
 
 
+def library_fragments(key: str, body: str) -> dict[str, str]:
+    """The smallest independently shareable elements inside a library section."""
+    if key.startswith("tests-"):
+        pattern = r'<tr id="(ledger-[^"]+)"[^>]*>.*?</tr>'
+    elif key == "lineage":
+        pattern = (r'<details class="collapsed"><summary>Lineage of [^<]*</summary>'
+                   r'<div id="(lineage-[^"]+)">.*?</details>')
+    elif key == "methods":
+        pattern = r'<section id="(guide-[^"]+)">.*?</section>'
+    else:
+        return {}
+    pieces = {match[1]: match.group() for match in re.finditer(pattern, body, re.DOTALL)}
+    if list(pieces) != _anchors(body):
+        raise ValueError(f"Cannot isolate the evidence in {key}")
+    return pieces
+
+
+def _anchors(body: str) -> list[str]:
+    return re.findall(r' id="((?:guide-|lineage-|ledger-)[^"]+)"', body)
+
+
+def selected_body(html: str, key: str, included: dict[str, Evidence]) -> str:
+    """Only keep the cited rows and explanations of shared library sections."""
+    start = f'<section id="{html_page.escaped_text(key)}"><h2>'
+    body = html.partition(start)[2].partition("</h2>\n")[2]
+    # Methods is last and contains nested guide sections.
+    if key == "methods":
+        body, end, _ = body.rpartition("\n</section>\n")
+    else:
+        body, end, _ = body.partition("\n</section>\n")
+    if not end:
+        raise ValueError(f"Missing library section {key}")
+    fragments = library_fragments(key, body)
+    retained = "".join(html for anchor, html in fragments.items() if anchor in included)
+    if key.startswith("tests-"):
+        _, wrapper, table = body.partition('<div class="table-scroll">')
+        header, opening, rows = table.partition("<tbody>")
+        _, closing, footer = rows.partition("</tbody>")
+        if not retained or not wrapper or not opening or not closing:
+            raise ValueError(f"Cannot isolate the requested tests in {key}")
+        return ("<p>Tests cited by the shared findings.</p>"
+                f"{wrapper}{header}{opening}{retained}{closing}{footer}")
+    if fragments:
+        if not retained:
+            raise ValueError(f"Cannot isolate the requested entries in {key}")
+        return retained
+    return body
+
+
 def _indexed_pages(topic: Topic, sections: list[Section], links: report.ReportLinks,
                    assets: report_pages.PageAssets,
                    preferred_page_mib: int, warning_page_mib: int
@@ -81,8 +131,7 @@ def _indexed_pages(topic: Topic, sections: list[Section], links: report.ReportLi
     """Reflow with resolved links until their destination filenames stop changing."""
     anchors = {}
     for section in sections:
-        anchors[section.key] = re.findall(r' id="((?:guide-|lineage-|ledger-)[^"]+)"',
-                                          section.body)
+        anchors[section.key] = _anchors(section.body)
     destinations = {}
 
     def resolve(match: re.Match[str]) -> str:
@@ -110,12 +159,14 @@ def _indexed_pages(topic: Topic, sections: list[Section], links: report.ReportLi
     for section in sections:
         key = section.key
         filename = filenames[key]
+        fragments = library_fragments(key, section.body)
         entries.append(Evidence(key=key, label=section.heading,
-                                requires=_dependencies(section, links),
+                                requires=(*fragments, *_dependencies(section, links)),
                                 destination=f"{filename}#{key}"))
         for anchor in anchors[key]:
+            fragment = replace(section, key=anchor, body=fragments[anchor])
             entries.append(Evidence(key=anchor, destination=f"{filename}#{anchor}",
-                                    requires=(key,)))
+                                    requires=_dependencies(fragment, links)))
 
     return pages, entries
 

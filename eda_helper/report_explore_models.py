@@ -101,7 +101,8 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
         shown.append(_table_html(replace(scores, data=linked)))
         shown += _leaderboards_html(inputs, links, target, views, marks)
     _add_winner_graphs(profile, links)
-    shown += _winner_warnings_of(target, links, inputs.run_file.get("suite", {}))
+    warnings = _winner_warnings_of(target, links, inputs.run_file.get("suite", {}))
+    shown += _winner_warnings_html(warnings, links)
     shown += _fit_details_html(inputs, target)
     return "\n".join(shown)
 
@@ -504,8 +505,12 @@ def _winner_warnings_of(target: str, links: report.ReportLinks,
         return []
     lead = links.artifacts[artifact_id_of("table:winner-lead", target)]
     facts = WarningFacts(**observed.data)
-    sentences = [page.escaped_text(sentence)
-                 for sentence in warnings_of(facts, lead.data, suite)]
+    return warnings_of(facts, lead.data, suite)
+
+
+def _winner_warnings_html(warnings: list[str], links: report.ReportLinks) -> list[str]:
+    """Link the last warning to the guide once per Target."""
+    sentences = [page.escaped_text(sentence) for sentence in warnings]
     guide = "checking-the-winner"
     if sentences and guide in links.guide_titles:
         sentences[-1] += f" {report.guide_link(guide, links)}"

@@ -226,6 +226,10 @@ def test_whole_population_routes_questions_and_groups_to_separate_topics(
         example: Written) -> None:
     plan = report_describe.describe_report(example.inputs)
     assert isinstance(plan, report.ReportPlan)
+    assert plan.qualifications == (
+        "This whole population analysis includes held-out rows. "
+        "Use fresh data to check questions it suggested.",)
+    assert plan.qualifications[0] in plan.opening
     assert any(scope.dataset == example.clean_folder.name and scope.target is None
                for scope in plan.previews)
     overview = example.report_file.read_text(encoding="utf-8")

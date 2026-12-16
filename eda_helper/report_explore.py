@@ -25,7 +25,7 @@ from .report_explore_grid import (
 )
 from .report_explore_models import (
     _checks_html, _design_html, _evaluation_html, _interaction_guide, _models_html,
-    _search_path_html, _winner_warnings_of,
+    _search_path_html, _winner_warnings_html, _winner_warnings_of,
 )
 from .report_explore_opening import _opening_html, _run_plan_html
 from .report_explore_pruning import _collinearity_html, _overlap_html
@@ -79,28 +79,25 @@ def explore_report(inputs: StepInputs) -> report.ReportPlan:
         inapplicable["process_performance"] = "No weekly charts or capability measurements."
     if full and not any(key.startswith("table:model-checks-") for key in links.artifacts):
         inapplicable["diagnostics"] = "No model checks were recorded for these Target types."
-    for dataset in datasets:
-        folder = inputs.study_folder / dataset if inputs.study_folder else None
-        key = report_prepare.register_preparation(folder, links)
-        if key and not inputs.run_file.get("analysis", {}).get("compare_preparation"):
-            saved = links.artifacts[key]
-            links.artifacts[key] = replace(
-                saved, data={"quality": saved.data["quality"]},
-                caption="Data quality findings saved by Prepare before the Split.")
+    artifact_topics = _preparation_topics(inputs, links, list(datasets))
     graphs, notices, seconds = report.requested_graphs(inputs, links)
     opening = "<p>EDA only. Findings use eligible Training rows.</p>"
     context = opening
+    qualifications = []
     if full:
         context = ("<p>EDA uses eligible Training rows. Validation compares models. "
                    "Confirmation checks selected results and cannot make them primary.</p>")
         opening = _opening_html(inputs, links, profiles)
         for profile in profiles:
-            opening += "".join(_winner_warnings_of(str(profile["target"]), links,
-                                                   inputs.run_file["suite"]))
+            target = str(profile["target"])
+            warnings = _winner_warnings_of(target, links, inputs.run_file["suite"])
+            qualifications.extend(warnings)
+            opening += "".join(_winner_warnings_html(warnings, links))
     opening += report.topic_notices(inputs, links) + notices
     findings = _findings(inputs, profiles, links, full)
     return report.ReportPlan(
         graph_seconds=seconds,
+        qualifications=tuple(qualifications), artifact_topics=artifact_topics,
         context=context,
         findings=tuple(findings), opening=opening, links=links, graphs=graphs,
         previews=report.exposure_scopes(inputs, datasets) if full else (),
@@ -108,6 +105,25 @@ def explore_report(inputs: StepInputs) -> report.ReportPlan:
         rows_dropped=_rows_dropped(links, profiles), method_entries=_method_entries(links),
         data_names=_data_names(inputs, links, profiles),
         css=[*DISTRIBUTION_CSS, *FINDINGS_CSS, *MODEL_CSS, EXPLORE_CSS])
+
+
+def _preparation_topics(inputs: StepInputs, links: report.ReportLinks,
+                        datasets: list[str]) -> dict[str, tuple[str, ...]]:
+    """Keep just quality evidence unless EDA also compares preparation."""
+    artifact_topics = {}
+    for dataset in datasets:
+        folder = inputs.study_folder / dataset if inputs.study_folder else None
+        key = report_prepare.register_preparation(folder, links)
+        if not key:
+            continue
+        if inputs.run_file.get("analysis", {}).get("compare_preparation"):
+            artifact_topics[key] = ("data_quality", "eda")
+        else:
+            saved = links.artifacts[key]
+            links.artifacts[key] = replace(
+                saved, data={"quality": saved.data["quality"]},
+                caption="Data quality findings saved by Prepare before the Split.")
+    return artifact_topics
 
 
 def _findings(inputs: StepInputs, profiles: list[dict[str, object]], links: report.ReportLinks,
