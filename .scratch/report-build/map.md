@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [13 Bound rendering work and invalidate affected pages](issues/13-incremental.md)
+  renders sequentially within a configurable batch budget and invalidates changed pages and their referrers.
+
 - [09 Enforce research boundaries in the execution plan](issues/09-research-scope.md)
   restricts discovery to eligible Training rows by default and keeps earlier decisions out of narrower runs.
 
