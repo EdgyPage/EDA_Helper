@@ -339,6 +339,7 @@ def test_prepare_places_requested_graphs_and_explains_refusals(
                                                            "graphs": graphs})
     plan = report_prepare.prepare_report(inputs)
     (drawn, _), = plan.graphs
+    assert plan.graph_seconds is not None and plan.graph_seconds >= 0
     assert plan.extra_topics[drawn.artifact_id] == ("data_preparation",)
     assert "absent_column" in plan.opening
     settings = run_file.read_run_file(example.report_file.parent / "run.json")

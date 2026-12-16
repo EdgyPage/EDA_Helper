@@ -121,6 +121,7 @@ def library_pages(inputs: StepInputs, links: report.ReportLinks, *,
                   warning_page_mib: int = report_pages._DEFAULTS["warning_page_mib"],
                   lineage: list[LineageEntry] | None = None,
                   rows_dropped: list[tuple[str, int, int, str]] | None = None,
+                  generation_html: str = "",
                   guide_keys: tuple[str, ...] = ()) -> tuple[list[TopicPage], list[Evidence]]:
     """Include the Topics' guide keys (such as guide-hedges-g) before pagination."""
     if rows_dropped is None:
@@ -134,7 +135,8 @@ def library_pages(inputs: StepInputs, links: report.ReportLinks, *,
                 body=report._lineage_html(links, lineage, "column")),
         Section(key="inputs", heading="What the run read",
                 body=report._what_it_read_html(inputs, links, rows_dropped)),
-        Section(key="run-summary", heading="Run summary", body=report._run_summary_html(links)),
+        Section(key="run-summary", heading="Run summary",
+                body=generation_html + report._run_summary_html(links)),
         *_card_sections(links),
         *_ledger_sections(inputs, links, method_entries, preferred_page_mib)]
     linked = [key.removeprefix(report.ANCHOR_PREFIX) for key in guide_keys]

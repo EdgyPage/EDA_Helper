@@ -74,6 +74,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from itertools import chain
+from time import perf_counter
 
 import numpy as np
 import pandas as pd
@@ -271,6 +272,7 @@ class ReportPlan:
     failed: dict[str, str] = field(default_factory=dict)
     links: ReportLinks | None = None
     graphs: tuple[tuple[GraphRequest, Chart], ...] = ()
+    graph_seconds: float | None = None
     extra_topics: dict[str, tuple[str, ...]] = field(default_factory=dict)
     method_entries: dict[str, str] = field(default_factory=dict)
     rows_dropped: list[tuple[str, int, int, str]] = field(default_factory=list)
@@ -1044,8 +1046,9 @@ class RequestedGraphs:
 
 
 def requested_graphs(inputs: StepInputs, links: ReportLinks
-                     ) -> tuple[tuple[tuple[GraphRequest, Chart], ...], str]:
-    """Draw unique requests and explain each refusal or request past the limit."""
+                     ) -> tuple[tuple[tuple[GraphRequest, Chart], ...], str, float]:
+    """Return unique drawings, notices and elapsed seconds for processing requests."""
+    started = perf_counter()
     requests: dict[str, GraphRequest] = {}
     not_drawn: list[tuple[str, str]] = []
     for number, item in enumerate(inputs.run_file.get("graphs", []), start=1):
@@ -1068,12 +1071,12 @@ def requested_graphs(inputs: StepInputs, links: ReportLinks
             continue
         pairs.append((request, chart))
     past = _past_limit_html(ordered[MOST_GRAPHS:])
-    return tuple(pairs), f"{past}{_not_drawn_html(not_drawn)}"
+    return tuple(pairs), f"{past}{_not_drawn_html(not_drawn)}", perf_counter() - started
 
 
 def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs | None:
     """Build a single-page Report's graph captions and links."""
-    pairs, notices = requested_graphs(inputs, links)
+    pairs, notices, _ = requested_graphs(inputs, links)
     if not pairs and not notices:
         return None
     notes = _notes_of(inputs)

@@ -10,8 +10,10 @@ from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from html.parser import HTMLParser
 from pathlib import Path
+from time import perf_counter
 
-from . import read, report, run_file
+from . import page as html_page
+from . import read, report, run_file, run_summary
 from .artifacts import write_artifact
 from .checkpoints import _sha256_of_file
 from .notes import NOTES_FILE, NoteSection, add_note_headings, attach_page_notes, read_notes
@@ -25,10 +27,11 @@ from .report_library import library_pages
 from .report_overview import render_overview
 from .report_pages import PageAssets, TopicPage, render_topic
 from .report_topics import TOPICS, Contribution, PlannedTopic, Topic, planned_topics
+from .text import number_text
 
 
-_MANIFEST = "publication.json"
-_GENERATION = r"report-[a-z0-9_]{8}"
+_SPACE = 1024
+_SUMMARY = "<p>Report generation</p>".ljust(_SPACE)
 _LIBRARY_LINK = re.compile(r'href="(?:library(?:-\d+)?\.html)?#([^"]+)"')
 
 
@@ -78,30 +81,9 @@ def _verify(folder: Path, pages: list[TopicPage], overview: str) -> None:
     EvidenceIndex(entries).verify(folder, list(paths))
 
 
-def _read_manifest(folder: Path) -> dict[str, object]:
-    """A name alone never makes a directory safe to remove."""
-    if not re.fullmatch(_GENERATION, folder.name):
-        return {}
-    if folder.is_symlink() or folder.is_junction():
-        return {}
-    try:
-        data = json.loads((folder / _MANIFEST).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict) or data.get("generation") != folder.name:
-        return {}
-    if data.get("run") != folder.parent.name:
-        return {}
-    return data
-
-
 def _read_previous(entry: Path) -> tuple[Path, dict[str, dict[str, object]]]:
-    if entry.is_file():
-        found = re.search(rf'href="({_GENERATION})/', entry.read_text(encoding="utf-8"))
-        if found:
-            folder = entry.parent / found.group(1)
-            return folder, _read_manifest(folder).get("topics", {})
-    return entry.parent, {}
+    folder = run_summary.published_folder(entry)
+    return folder, run_summary.publication_of(folder).get("topics", {})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -120,6 +102,7 @@ class _Topics:
     headings: list[str] = field(default_factory=list)
     jobs: dict[str, PageJob] = field(default_factory=dict)
     declared: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    reused: set[str] = field(default_factory=set)
 
     def render(self, topic: PlannedTopic) -> str:
         assets = self.assets
@@ -148,6 +131,7 @@ class _Topics:
         return pages[0].html
 
     def reuse(self, key: str, old: Path, metadata: dict[str, object]) -> None:
+        self.reused.add(key)
         self.pages[key] = []
         for saved in metadata["pages"]:
             page = TopicPage(**saved)
@@ -295,6 +279,7 @@ def _write_library(topics: _Topics, pages: list[TopicPage],
                 guides[anchor] = None
     plan = topics.plan
     library, entries = library_pages(topics.inputs, links, method_entries=plan.method_entries,
+                                     generation_html=_SUMMARY,
                                      rows_dropped=plan.rows_dropped, lineage=plan.lineage,
                                      guide_keys=tuple(guides), assets=topics.assets,
                                      **topics.sizes)
@@ -341,7 +326,8 @@ def _build_overview(topics: _Topics, plans: tuple[PlannedTopic, ...], excluded: 
 
 def _selection(inputs: StepInputs, plan: report.ReportPlan,
                contributions: tuple[Contribution, ...], content: dict[str, object]
-               ) -> tuple[report.ReportPlan, tuple[PlannedTopic, ...], set[str], GraphGallery]:
+               ) -> tuple[report.ReportPlan, tuple[PlannedTopic, ...], set[str],
+                          GraphGallery, int]:
     applicable = planned_topics(contributions, inputs.earlier, run_file=content)
     chosen = content["report"]["topics"]
     excluded = {t.key for t in applicable if chosen is not None and t.key not in chosen}
@@ -368,15 +354,18 @@ def _selection(inputs: StepInputs, plan: report.ReportPlan,
             placements.pop(key, None)
     gallery.evidence[:] = [g for g in gallery.evidence if gallery.placements[g.key]]
     visible = tuple(pair for pair in plan.graphs if gallery.placements[pair[0].artifact_id])
-    return replace(plan, graphs=visible), plans, excluded, gallery
+    count = len(applicable_keys - reasons.keys())
+    return replace(plan, graphs=visible), plans, excluded, gallery, count
 
 
 def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
              contributions: tuple[Contribution, ...], content: dict[str, object],
              *, rebuilt: bool) -> None:
+    start = perf_counter()
     settings = content["report"]
     sizes = {name: settings[name] for name in ("preferred_page_mib", "warning_page_mib")}
-    plan, plans, excluded, gallery = _selection(inputs, plan, contributions, content)
+    selected = _selection(inputs, plan, contributions, content)
+    plan, plans, excluded, gallery, applicable = selected
     links = plan.links if plan.links is not None else report.links_of(inputs, [])
     dependencies = {item.key: item.depends_on for item in contributions}
     (folder / PACKET_FOLDER).mkdir()
@@ -394,23 +383,119 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     for item in plans:
         pages.extend(topics.pages[item.key])
         entries.extend(topics.drawings.get(item.key, []))
+    artifacts = {entry.key for entry in entries}
     library, opening = _write_library(topics, pages, links)
     entries.extend(library)
     index = EvidenceIndex(entries)
+    checking = perf_counter()
     index.verify(folder, [item.key for item in entries])
+    verification = perf_counter() - checking
     overview = _build_overview(topics, plans, excluded, pages, index, opening)
     (folder / OVERVIEW).write_text(overview, encoding="utf-8", newline="\n")
+    checking = perf_counter()
     _verify(folder, pages, overview)
+    verification += perf_counter() - checking
     add_note_headings(notes, topics.headings)
     if notes.is_file():
         if read_notes(notes) != inputs.run_file[report.NOTES_SECTION]:
             raise ValueError("Analyst notes changed during publication. Call run.go() again.")
         shutil.copyfile(notes, folder / PACKET_FOLDER / NOTES_FILE)
-    _save_index(topics, saved, entries)
+    metrics = _measure(topics, artifacts, applicable, links, content, rebuilt)
+    metrics["verification_seconds"] = verification
+    metrics["assembly_seconds"] = perf_counter() - start - verification
+    _show_metrics(folder, metrics)
+    _save_index(topics, saved, entries, metrics)
+
+
+def _measure(topics: _Topics, artifacts: set[str], applicable: int, links: report.ReportLinks,
+             content: dict[str, object], rebuilt: bool) -> dict[str, object]:
+    folder = topics.folder
+    packet = folder / PACKET_FOLDER
+    sizes = [path.stat().st_size for path in folder.glob("*.html")]
+    shared = set()
+    seen = set()
+    for key, pages in topics.pages.items():
+        used = {graph for graph, places in topics.gallery.placements.items() if key in places}
+        for page in pages:
+            html = (folder / page.filename).read_text(encoding="utf-8")
+            used.update(report.CITED.findall(html))
+        shared.update(seen & used)
+        seen.update(used)
+    rows = columns = 0
+    summary = links.artifacts.get(run_summary.ARTIFACT_ID)
+    if summary is not None and len(summary.data):
+        rows = int(summary.data["rows"].max())
+        columns = int(summary.data["columns"].max())
+    return {"applicable_topics": applicable,
+            "generated_topics": len(topics.pages), "topic_keys": sorted(topics.pages),
+            "graph_keys": sorted(links.drawn), "retained": sorted(topics.reused),
+            "rebuilt_topics": len(topics.pages) - len(topics.reused),
+            "pages": len(sizes), "unique_artifacts": len(artifacts),
+            "reused_artifacts": len(shared & artifacts),
+            "html_bytes": sum(sizes), "largest_page_bytes": max(sizes),
+            "packet_bytes": sum(p.stat().st_size for p in packet.rglob("*") if p.is_file()),
+            "graph_seconds": topics.plan.graph_seconds, "generation_ratio": None,
+            "incremental": rebuilt,
+            "workload": run_summary.workload_key(content, rows, columns)}
+
+
+def _generation_cost(metrics: dict[str, object]) -> float | None:
+    if metrics.get("graph_seconds") is None:
+        return None
+    return sum(metrics[key] for key in ("graph_seconds", "assembly_seconds",
+                                        "verification_seconds"))
+
+
+def _generation_comparison(folder: Path, metrics: dict[str, object]) -> str:
+    current = _generation_cost(metrics)
+    if current is not None:
+        study = folder.parent.parent
+        for candidate in reversed(run_file.runs_of(study)):
+            run = study / candidate.folder_name
+            generation = run_summary.published_folder(run / OVERVIEW)
+            baseline = run_summary.publication_of(generation).get("metrics", {})
+            if not all(metrics[key] == baseline.get(key) for key in (
+                    "workload", "topic_keys", "graph_keys", "retained", "unique_artifacts",
+                    "incremental")):
+                continue
+            seconds = _generation_cost(baseline)
+            if seconds:
+                metrics["generation_ratio"] = current / seconds
+                metrics["baseline"] = run.name
+                metrics["baseline_generation"] = generation.name
+                metrics["baseline_seconds"] = seconds
+                return (f"Generation took {number_text(current / seconds)}× the time of "
+                        f"{run.name} ({generation.name}, {number_text(seconds)} seconds) "
+                        "with matching settings and counts.")
+    return "No comparable generation time is available."
+
+
+def _show_metrics(folder: Path, metrics: dict[str, object]) -> None:
+    """Fill the space reserved before pagination without changing any page size."""
+    comparison = _generation_comparison(folder, metrics)
+    labels = ("Applicable Topics", "Generated Topics", "Rebuilt Topics", "Pages",
+              "Unique Artifacts", "Reused Artifacts", "HTML bytes", "Largest page bytes",
+              "Packet bytes", "Graph seconds", "Assembly seconds", "Verification seconds")
+    lines = []
+    for label in labels:
+        value = metrics[label.lower().replace(" ", "_")]
+        lines.append(f"{label} {number_text(value) if value is not None else 'unmeasured'}")
+    text = (f"{'. '.join(lines)}. Rebuilt Topics include every Topic written from scratch, "
+            "including all Topics on first publication. Graph time covers requested drawings. "
+            f"Assembly covers page and packet preparation. {comparison}")
+    body = f'<p class="generation-metrics">{html_page.escaped_text(text)}</p>'
+    for path in folder.glob("library*.html"):
+        html = path.read_text(encoding="utf-8")
+        if _SUMMARY in html:
+            padding = " " * (_SPACE - len(body.encode()))
+            path.write_text(html.replace(_SUMMARY, body + padding, 1), encoding="utf-8",
+                            newline="\n")
+            return
+    raise ValueError("The Evidence library has no space for the Run summary.")
 
 
 def _save_index(topics: _Topics, saved: dict[str, dict[str, object]],
-                entries: list[Evidence]) -> None:
+                entries: list[Evidence], metrics: dict[str, object]) -> None:
     folder = topics.folder
     owners = {}
     for key, pages in topics.pages.items():
@@ -428,9 +513,9 @@ def _save_index(topics: _Topics, saved: dict[str, dict[str, object]],
         saved[key]["fingerprint"] = _fingerprint_of(replace(topics.jobs[key], links=links))
         saved[key]["hashes"] = {p.filename: _sha256_of_file(folder / p.filename) for p in pages}
     manifest = {"generation": folder.name, "run": folder.parent.name, "topics": saved,
-                "evidence": [asdict(entry) for entry in entries]}
-    (folder / _MANIFEST).write_text(json.dumps(manifest, ensure_ascii=False, indent=1),
-                                    encoding="utf-8", newline="\n")
+                "evidence": [asdict(entry) for entry in entries], "metrics": metrics}
+    (folder / run_summary.PUBLICATION).write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
 
 
 def _refresh_packet(folder: Path) -> None:
@@ -444,7 +529,7 @@ def _refresh_packet(folder: Path) -> None:
             if _sha256_of_file(destination) != _sha256_of_file(source):
                 shutil.copyfile(source, destination)
     for old in folder.parent.iterdir():
-        manifest = _read_manifest(old)
+        manifest = run_summary.publication_of(old)
         if old == folder or not manifest:
             continue
         entries = [Evidence(**entry) for entry in manifest["evidence"]]

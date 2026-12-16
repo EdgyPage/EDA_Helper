@@ -1230,8 +1230,14 @@ def test_an_explore_report_without_period_segments_is_unchanged_byte_for_byte(
     rendered = written_again(example, with_period_segment_columns(example, []), "no-period")
     original = report_checks.publication_folder(example.report_file.parent)
     rebuilt = report_checks.publication_folder(rendered.report_file.parent)
-    for path in original.glob("*.html"):
-        assert path.read_bytes() == (rebuilt / path.name).read_bytes()
+
+    def stable_pages(folder: Path) -> dict[str, bytes]:
+        pages = {path.name: path.read_bytes() for path in folder.glob("*.html")}
+        pages["library.html"] = report_checks.checked_generation_metrics(
+            pages["library.html"].decode(), folder).encode()
+        return pages
+
+    assert stable_pages(original) == stable_pages(rebuilt)
 
 
 def test_the_segments_report_explains_the_period_set_s_outside_level(example: Written) -> None:

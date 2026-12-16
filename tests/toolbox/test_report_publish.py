@@ -6,9 +6,10 @@ from statistics import median
 
 import pandas as pd
 import pytest
+import report_checks
 from scaling import FLAT_PEAK_GROWTH, allowed_growth, check_time_scales, report_cost
 
-from eda_helper import read, report
+from eda_helper import read, report, run_summary
 from eda_helper.charts_distributions import Chart
 from eda_helper.records import ArtifactData, StepInputs
 from eda_helper.report_pages import Section
@@ -123,6 +124,11 @@ def test_publication_keeps_pages_identical_across_budgets(
                   for page in generation.glob("*.html")}
         overview = entry.read_text(encoding="utf-8")
         result[entry.name] = overview.replace(generation.name, "current")
+        metrics = run_summary.report_metrics(folder)
+        assert metrics["generated_topics"] == 4
+        assert metrics["pages"] == len(result)
+        result["library.html"] = report_checks.checked_generation_metrics(
+            result["library.html"], generation)
         return result
 
     assert pages(4) == pages(64)

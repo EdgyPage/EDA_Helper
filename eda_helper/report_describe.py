@@ -98,7 +98,7 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
         context += (" This whole population analysis includes held-out rows. "
                     "Use fresh data to check questions it suggested.")
     context = f"{context}</p>"
-    graphs, notices = report.requested_graphs(inputs, links)
+    graphs, notices, seconds = report.requested_graphs(inputs, links)
     if inputs.run_file.get("analysis", {}).get("compare_preparation"):
         register_preparation(inputs.study_folder / _clean_dataset_of(links), links)
     findings = []
@@ -115,6 +115,7 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
     if DRIFT_READ_ID not in links.artifacts:
         unavailable["data_stability"] = "Describe did not compare Split parts for drift."
     return report.ReportPlan(
+        graph_seconds=seconds,
         context=context, links=links, previews=previews, graphs=graphs,
         findings=tuple(findings),
         opening=(f"{context}{report.topic_notices(inputs, links)}"

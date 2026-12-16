@@ -87,7 +87,7 @@ def explore_report(inputs: StepInputs) -> report.ReportPlan:
             links.artifacts[key] = replace(
                 saved, data={"quality": saved.data["quality"]},
                 caption="Data quality findings saved by Prepare before the Split.")
-    graphs, notices = report.requested_graphs(inputs, links)
+    graphs, notices, seconds = report.requested_graphs(inputs, links)
     opening = "<p>EDA only. Findings use eligible Training rows.</p>"
     context = opening
     if full:
@@ -100,6 +100,7 @@ def explore_report(inputs: StepInputs) -> report.ReportPlan:
     opening += report.topic_notices(inputs, links) + notices
     findings = _findings(inputs, profiles, links, full)
     return report.ReportPlan(
+        graph_seconds=seconds,
         context=context,
         findings=tuple(findings), opening=opening, links=links, graphs=graphs,
         previews=report.exposure_scopes(inputs, datasets) if full else (),

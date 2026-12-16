@@ -38,10 +38,8 @@ judges an interval or a test reads the confidence level, `objective.confidence`.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import NoReturn
 
 from . import (
@@ -69,11 +67,13 @@ from . import (
     steps_prepare,
 )
 from .records import StepInputs, StepResult
-from .paths import RUN_PREFIX
 from .refusals import refuse
 from .report import ReportPage, ReportPlan
 from .report_topics import Contribution
+from .run_file import RUN_FOLDER_PATTERN as RUN_FOLDER_PATTERN
+from .run_file import RunFolder as RunFolder
 from .run_file import eda_only
+from .run_file import runs_of as runs_of
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -559,31 +559,6 @@ WORKFLOWS = {workflow.name: workflow
 # come (`_refuse_not_built`). Only these run, so only these have stated costs and run times.
 BUILT_WORKFLOWS = {name: workflow for name, workflow in WORKFLOWS.items()
                    if workflow.report is not _refuse_not_built}
-
-# A run's folder in its Study, with its Workflow name, run name and version.
-RUN_FOLDER_PATTERN = re.compile(f"{RUN_PREFIX}-({'|'.join(WORKFLOWS)})-(.+)-([1-9][0-9]*)")
-
-
-@dataclass(frozen=True, kw_only=True)
-class RunFolder:
-    """A run's folder in a Study, `run-<workflow>-<name>-<version>`, and what its name says."""
-
-    folder_name: str
-    workflow: str
-    name: str
-    version: int
-
-
-def runs_of(study_folder: Path) -> list[RunFolder]:
-    """Each run's folder in the Study, in order of Workflow, name and version."""
-    runs = []
-    for path in study_folder.iterdir():
-        found = RUN_FOLDER_PATTERN.fullmatch(path.name)
-        if path.is_dir() and found is not None:
-            runs.append(RunFolder(folder_name=path.name, workflow=found.group(1),
-                                  name=found.group(2), version=int(found.group(3))))
-    return sorted(runs, key=lambda run: (run.workflow, run.name, run.version))
-
 
 # The top of `docs/workflows.md`, above the Workflows.
 OVERVIEW_HEAD = """\

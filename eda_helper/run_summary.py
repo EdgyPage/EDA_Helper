@@ -37,13 +37,16 @@ from __future__ import annotations
 import csv
 import dataclasses
 import datetime
+import hashlib
 import importlib.metadata
+import json
 import math
 import platform
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from statistics import median
 
 import numpy as np
 import pandas as pd
@@ -54,14 +57,16 @@ from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, eligible_part_r
                             open_clean_dataset)
 from .costs import COSTS, StatedCost, big_o_of, method_cost_of, step_cost_of
 from .intervals import confidence_of, resamples_of
-from .paths import PACKET_FOLDER, RUN_PREFIX, toolbox_version
+from .paths import OVERVIEW, PACKET_FOLDER, toolbox_version
 from .period_search import MISSING_DAY, days_of, mondays_of
 from .records import ArtifactData, RunSummaryRow
+from .run_file import RUN_PLAN_ID, runs_of
 from .search import SECONDS_IN_A_MINUTE, budget_text, past_budget_warning
 from .segments import Segment
 from .suite_models import QUANTILE_ROWS, FittedModel, ModelRows
 from .suite_models import STEP as MODELS_STEP
 from .text import duration_text, number_text
+from .wording import count_of
 
 ARTIFACT_ID = "table:run-summary"
 SEARCH_COST_ID = "table:search-cost"
@@ -333,13 +338,15 @@ class DatasetSizes:
     column_types: dict[str, str]
 
 
-def dataset_sizes_of(run_file: dict[str, object], study_folder: Path | None) -> DatasetSizes:
+def dataset_sizes_of(run_file: dict[str, object], study_folder: Path | None, *,
+                     dimensions_only: bool = False) -> DatasetSizes:
     """The sizes of the Clean datasets the Run file `run_file` names, each one written in the
     Study `study_folder`: their rows (`n`), their rows in each part of the Split and in
     Training and Validation together, and their columns except the Split's (`c`), each summed
     over the datasets; and each column's type. Both are empty where no dataset is written
     yet. A step's pieces all read the same datasets, so the runner reads this once a step,
-    which reads the Split and exclusions once to count discovery rows separately."""
+    which reads the Split and exclusions once to count discovery rows separately.
+    A pending plan needs only dimensions, so it skips reading the Split."""
     sizes: dict[str, float] = {}
     column_types: dict[str, str] = {}
     for name in run_file.get("inputs", {}).get("clean_datasets", []):
@@ -347,10 +354,14 @@ def dataset_sizes_of(run_file: dict[str, object], study_folder: Path | None) -> 
             continue
         folder = study_folder / name
         index = read_column_index(folder)
+        sizes["n"] = sizes.get("n", 0) + index["rows"]
+        sizes["c"] = sizes.get("c", 0) + len(index["columns"]) - 1
+        if dimensions_only:
+            continue
         column_types |= {entry["name"]: entry["type"] for entry in index["columns"]}
         split = open_clean_dataset(folder, [PART_COLUMN, LEFT_OUT_COLUMN])
         parts = split[PART_COLUMN].value_counts()
-        dataset_sizes = {"n": index["rows"], "c": len(index["columns"]) - 1}
+        dataset_sizes = {}
         analysis = run_file.get("analysis", {})
         if run_file.get("workflow") in ("describe", "explore") or "explore" in analysis:
             whole = (run_file.get("workflow") == "describe"
@@ -508,8 +519,7 @@ def _measured_sentence(rows: list[RunSummaryRow], estimate: pd.DataFrame | None)
                 "time estimate.")
     estimated = estimate_text(estimate)
     if estimated is None:
-        return (f"{took} The Run plan had no earlier finished run of this Workflow that "
-                "counted its steps' operations to estimate the time from.")
+        return f"{took} The Run plan lacked rates for some or all counted steps."
     return f"{took} {_historical_estimate_sentence(rows, estimate, estimated)}"
 
 
@@ -539,9 +549,10 @@ def estimate_text(estimate: pd.DataFrame) -> str | None:
     gives the run, as a person reads it: "about 25 minutes (15 to 40)", from its seconds at
     the middle, the lowest and the highest earlier time per operation, summed over its steps;
     "can't estimate yet" where the highest is more than `MOST_RATE_SPREAD` times the lowest;
-    None where it has no seconds, as no earlier finished run counted its steps' operations.
+    None where any counted step lacks a time estimate.
     The one writer of the estimate's time."""
-    totals = estimate[list(ESTIMATE_SECONDS)].sum(min_count=1)
+    counted = estimate.dropna(subset=["operations"])
+    totals = counted[list(ESTIMATE_SECONDS)].sum(min_count=1, skipna=False)
     if totals.isna().any():
         return None
     middle, low, high = totals.tolist()
@@ -567,23 +578,37 @@ def _unit_of(seconds: float) -> int:
     return SECONDS_IN_A_MINUTE if seconds >= SECONDS_IN_A_MINUTE else 1
 
 
-def earlier_rates(study_folder: Path, workflow: str, runs: int) -> list[dict[str, float]]:
+@dataclass(frozen=True, kw_only=True)
+class EarlierRun:
+    folder: Path
+    rates: dict[str, float]
+    seconds: float
+
+
+def earlier_rates(study_folder: Path, workflow: str, runs: int) -> list[EarlierRun]:
     """The seconds per operation of each step in each of the last `runs` finished runs of
     `workflow` in the Study `study_folder`, the latest at the end. A run has finished once its
     Run summary is in its Data packet, which the runner writes with its Report; the latest is
     the one whose first piece started last. A step has no rate in a run where any of its
     lines counts no operations."""
     finished = []
-    for folder in study_folder.glob(f"{RUN_PREFIX}-{workflow}-*"):
+    for run in runs_of(study_folder):
+        if run.workflow != workflow:
+            continue
+        folder = study_folder / run.folder_name
         files = packet_files_of(ARTIFACT_ID, folder / PACKET_FOLDER)
         if not files:
             continue
         with files[0].open(encoding="utf-8", newline="") as handle:
             lines = list(csv.DictReader(handle))
         if lines:
-            finished.append((min(line["start"] for line in lines), lines))
+            finished.append((min(line["start"] for line in lines), folder, lines))
     finished.sort(key=lambda run: run[0])
-    return [_rates_of(lines) for _, lines in finished[-runs:]]
+    history = []
+    for _, folder, lines in finished[-runs:]:
+        seconds = sum(float(line["seconds"]) for line in lines)
+        history.append(EarlierRun(folder=folder, rates=_rates_of(lines), seconds=seconds))
+    return history
 
 
 def _rates_of(lines: list[dict[str, str]]) -> dict[str, float]:
@@ -599,6 +624,183 @@ def _rates_of(lines: list[dict[str, str]]) -> dict[str, float]:
         operations[step] = operations.get(step, 0) + counted
     return {step: seconds[step] / operations[step] for step in seconds
             if operations[step] > 0}
+
+
+PUBLICATION = "publication.json"
+GENERATION = r"report-[a-z0-9_]{8}"
+
+
+def publication_of(folder: Path) -> dict[str, object]:
+    """A name alone never makes a directory safe to remove."""
+    if not re.fullmatch(GENERATION, folder.name):
+        return {}
+    if folder.is_symlink() or folder.is_junction():
+        return {}
+    try:
+        data = json.loads((folder / PUBLICATION).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or data.get("generation") != folder.name:
+        return {}
+    if data.get("run") != folder.parent.name:
+        return {}
+    return data
+
+
+def published_folder(entry: Path) -> Path:
+    """Follow only the generation selected by the published overview."""
+    if entry.is_file():
+        found = re.search(rf'href="({GENERATION})/', entry.read_text(encoding="utf-8"))
+        if found:
+            return entry.parent / found.group(1)
+    return entry.parent
+
+
+def report_metrics(run_folder: Path) -> dict[str, object]:
+    """Return the current generation's measurements, empty before publication."""
+    return publication_of(published_folder(run_folder / OVERVIEW)).get("metrics", {})
+
+
+Interval = tuple[float, float]
+COMPONENTS = ("analysis", "graphs", "assembly", "verification")
+
+
+@dataclass(frozen=True, kw_only=True)
+class ComponentComparison:
+    name: str
+    workload: str
+    ratios: dict[str, float]
+    ranges: dict[str, Interval]
+    reason: str
+    total_ratio: float | None = None
+    total_range: Interval | None = None
+
+
+def _elapsed(intervals: dict[str, Interval]) -> float:
+    """Union of measured intervals, excluding both idle gaps and duplicate time."""
+    end = -math.inf
+    seconds = 0.0
+    for start, stop in sorted(intervals[key] for key in COMPONENTS):
+        seconds += max(0, stop - max(start, end))
+        end = max(stop, end)
+    return seconds
+
+
+def _ratios(key: str, duration: float, samples: list[dict[str, Interval]]) -> list[float]:
+    values = []
+    for sample in samples:
+        if key in sample:
+            left, right = sample[key]
+            ratio = (right - left) / duration
+            if math.isfinite(ratio) and ratio >= 0:
+                values.append(ratio)
+    return values
+
+
+def compare_components(*, baseline: dict[str, Interval], name: str, workload: str,
+                       proposed_workload: str, samples: list[dict[str, Interval]]
+                       ) -> ComponentComparison:
+    """Compare like workloads, retaining each component with usable measurements."""
+    ratios = {}
+    ranges = {}
+    reason = ""
+    if not name or not workload or proposed_workload != workload:
+        reason = "Missing baseline or different workloads."
+    elif not samples:
+        reason = "No comparable samples."
+    if reason:
+        return ComponentComparison(name=name, workload=workload, ratios={}, ranges={},
+                                   reason=reason)
+    complete = []
+    for key in COMPONENTS:
+        start, end = baseline.get(key, (0, 0))
+        if not math.isfinite(end - start) or end <= start:
+            continue
+        values = _ratios(key, end - start, samples)
+        if values:
+            ratios[key] = median(values)
+            ranges[key] = min(values), max(values)
+        if len(values) == len(samples):
+            complete.append(key)
+    missing = [key for key in COMPONENTS if key not in complete]
+    if missing:
+        return ComponentComparison(name=name, workload=workload, ratios=ratios, ranges=ranges,
+                                   reason=f"Incomplete timing for {', '.join(missing)}.")
+    seconds = _elapsed(baseline)
+    totals = [_elapsed(sample) / seconds for sample in samples]
+    return ComponentComparison(name=name, workload=workload, ratios=ratios, ranges=ranges,
+                               total_ratio=median(totals), reason="",
+                               total_range=(min(totals), max(totals)))
+
+
+def workload_key(content: dict[str, object], rows: int, columns: int) -> str:
+    """Match analytical answers, ignoring Decision bookkeeping and plan approval."""
+    settings = {k: v for k, v in content.items() if k not in ("proposals", "decisions")}
+    settings["decisions"] = {
+        key: (decision["answer"], decision.get("new_value"), decision.get("stale", False))
+        for key, decision in content.get("decisions", {}).items() if key != RUN_PLAN_ID}
+    payload = json.dumps([toolbox_version(), settings, rows, columns], sort_keys=True)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _serial_times(run: EarlierRun, metrics: dict[str, object]) -> dict[str, Interval]:
+    """The runner completes analysis before drawings, assembly and verification."""
+    times = {}
+    start = 0.0
+    durations = (run.seconds, metrics.get("graph_seconds"), metrics.get("assembly_seconds"),
+                 metrics.get("verification_seconds"))
+    for name, duration in zip(COMPONENTS, durations):
+        if duration is not None and duration > 0:
+            times[name] = (start, start + duration)
+            start += duration
+    return times
+
+
+def _multiple(value: float, bounds: Interval) -> str:
+    return (f"{number_text(value)}× (observed {number_text(bounds[0])} to "
+            f"{number_text(bounds[1])}×)")
+
+
+def component_estimate(history: list[EarlierRun], content: dict[str, object],
+                       workflow: str, sizes: dict[str, float]) -> str:
+    """Predict a repeat only from measured runs at the same settings and sizes."""
+    rows, columns = int(sizes.get("n", 0)), int(sizes.get("c", 0))
+    workload = f"{workflow}, {count_of(rows, 'row')} and {count_of(columns, 'column')}"
+    key = workload_key(content, rows, columns)
+    matches = []
+    selection = None
+    for run in reversed(history):
+        metrics = report_metrics(run.folder)
+        if metrics.get("workload") == key and not metrics.get("incremental"):
+            keys = metrics.get("topic_keys"), metrics.get("graph_keys")
+            if selection is None:
+                selection = keys
+            if keys == selection:
+                matches.append((run.folder.name, _serial_times(run, metrics)))
+    if len(matches) < 2:
+        return (f"For {workload}, analysis, graphs, assembly and verification need a baseline "
+                "and another measured run with matching settings before a time comparison. ")
+    name, baseline = matches[0]
+    comparison = compare_components(baseline=baseline, name=name, workload=workload,
+                                    proposed_workload=workload,
+                                    samples=[times for _, times in matches[1:]])
+    parts = []
+    for label in COMPONENTS:
+        value = comparison.ratios.get(label)
+        text = "unmeasured" if value is None else _multiple(value, comparison.ranges[label])
+        if value is not None:
+            start, stop = baseline[label]
+            text = f"{text} of {_time_text(stop - start)}"
+        parts.append(f"{label} {text}")
+    if comparison.total_ratio is not None:
+        seconds = _elapsed(baseline)
+        ratio = _multiple(comparison.total_ratio, comparison.total_range)
+        estimate = _time_text(seconds * comparison.total_ratio)
+        parts.append(f"whole Workflow {ratio} of {_time_text(seconds)}, about {estimate}")
+    else:
+        parts.append(f"no Workflow total. {comparison.reason.rstrip('.')}")
+    return (f"Expected time for {workload} relative to {name} at matching settings, "
+            f"using the median of earlier measurements, {', '.join(parts)}. ")
 
 
 def software_versions() -> list[tuple[str, str]]:

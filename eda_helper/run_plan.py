@@ -28,8 +28,8 @@ sizes, as the runner will count them (`run_summary.step_operations_of`), and its
 work. Where the Workflow has finished runs in the Study, the plan reads the Run summaries of
 the last 3 (`run_summary.earlier_rates`) for each step's seconds per operation in them. It
 turns each step's operations into seconds three times: at the median of those rates, at the
-lowest and at the highest. A step with no earlier rate takes the median of the other steps'
-rates. The Proposal says "about 25 minutes (15 to 40)" (`run_summary.estimate_text`); with no
+lowest and at the highest. A missing rate prevents a total. The Proposal says
+"about 25 minutes (15 to 40)" (`run_summary.estimate_text`); with no
 finished run, each step's share of the work and no minutes; and where the time at the highest
 rates is more than 3 times the time at the lowest, that it can't estimate yet, with the
 shares. A step whose count reads a size known only once it runs is left out. An explore
@@ -123,9 +123,11 @@ from .costs import model_cost_of, settings_to_lower
 from .halving import RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS
 from .run_file import (OUT, eda_only, is_time_to_event, models_fitted_by, read_run_file,
                        target_name)
+from .run_file import RUN_PLAN_ID as PROPOSAL_ID
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
-                          earlier_rates, estimate_text, gathered_sizes, operations_text,
+                          component_estimate, earlier_rates, estimate_text, gathered_sizes,
+                          operations_text,
                           projected_work_of, sizes_of, step_operations_of)
 from .segments import FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of
 from .split import unit_codes_for
@@ -142,7 +144,6 @@ from .units import REACHED_THE_END
 RUN_PLAN_RULES = RULES["run_plan"]
 # The Workflows that start with a Run plan; prepare has none.
 WORKFLOWS = tuple(RUN_PLAN_RULES["workflows"])
-PROPOSAL_ID = "run-plan"
 STEP = "run_plan_proposal"
 PLAN_ARTIFACT_ID = "table:run-plan"
 FEATURE_COUNTS_ID = "table:run-plan-features"
@@ -310,7 +311,7 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
                 for name in roles.clean_datasets]
     sizes = sizes_of(inputs.run_file, dataset_sizes_of(inputs.run_file, inputs.study_folder))
     estimate = _estimate_artifact(sizes, inputs.study_folder, workflow,
-                                  inputs.run_file.get("suite", {}))
+                                  inputs.run_file.get("suite", {}), content=inputs.run_file)
     leakage_refusals = []
     if workflow in LEAKAGE_REFUSAL_WORKFLOWS:
         leakage_refusals = _leakage_refusals(inputs.run_file, inputs.study_folder, roles,
@@ -421,7 +422,7 @@ def model_library_of(run_file: dict[str, object], study_folder: Path) -> dict[st
     step in the Workflow's latest finished run, or None before one. A Clean dataset the Study
     doesn't hold is passed over, as the take-away's own list of them does."""
     rates = earlier_rates(study_folder, run_file["workflow"], 1)
-    rate = rates[-1].get("models") if rates else None
+    rate = rates[-1].rates.get("models") if rates else None
     library: dict[str, object] = {"targets": [], "seconds_per_operation":
                                   rate if rate is not None and np.isfinite(rate) else None}
     roles = _roles_of(run_file)
@@ -862,6 +863,7 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
                 f"({count_of(total_rows, 'row')}): {plan.id} lists each one, the Artifacts it "
                 f"makes and its counts.{_added_target_sentence(workflow)} "
                 f"{_units_sentence(datasets)}{_detectable_sentence(rows, level)} "
+                f"{estimate.data.attrs.get('comparison', '')}"
                 f"{_estimate_sentence(estimate.data)}"
                 f"{_checks_sentence(refusals, warnings, 'Every check')}")
     proposal = Proposal(id=PROPOSAL_ID, step=STEP, columns=_role_columns(roles),
@@ -1038,24 +1040,25 @@ def _planned_history_unit(prepare: dict[str, object]) -> str | None:
 
 
 def _estimate_artifact(sizes: dict[str, float], study_folder: Path, workflow: str,
-                       suite: dict[str, object]) -> ArtifactData:
+                       suite: dict[str, object], *, content: dict[str, object] | None = None
+                       ) -> ArtifactData:
     """Each step's counted operations at the run's `sizes` (`run_summary.sizes_of`),
     its share of the counted work, and its seconds at the median, lowest and highest
     historical rates for `workflow` in `study_folder`. Projected work has its own column,
     an explore run's models step's naming the interaction fits of the Run file's `suite`
     (`_interaction_fits_text`). Shares and seconds are NaN when the counted total is zero."""
     operations = pd.Series(step_operations_of(workflow, sizes), dtype=float)
-    rates = pd.DataFrame(earlier_rates(study_folder, workflow, EARLIER_RUNS),
+    history = earlier_rates(study_folder, workflow, EARLIER_RUNS)
+    rates = pd.DataFrame([run.rates for run in history],
                          columns=operations.index, dtype=float)
     per_step = pd.DataFrame(dict(zip(ESTIMATE_SECONDS,
                                      [rates.median(), rates.min(), rates.max()])))
-    # A step with no earlier rate takes the median over the Workflow's steps.
-    per_step = per_step.fillna(per_step.median())
     total = operations.sum()
     table = pd.DataFrame({"step": operations.index, "operations": operations,
                           "share": operations / (total or np.nan)})
     for column in ESTIMATE_SECONDS:
-        table[column] = operations * per_step[column] if total else np.nan
+        seconds = (operations * per_step[column]).mask(operations == 0, 0.0)
+        table[column] = seconds if total and history else np.nan
     projected = projected_work_of(workflow, sizes)
     interaction_fits = _interaction_fits_text(suite)
     if workflow == "explore" and interaction_fits:
@@ -1064,6 +1067,13 @@ def _estimate_artifact(sizes: dict[str, float], study_folder: Path, workflow: st
     if projected:
         table["projected_work"] = pd.Series(projected).reindex(table.index).fillna("")
     table = table.reset_index(drop=True)
+    comparison = ("Analysis, graphs, assembly and verification are compared separately "
+                  "when matching measurements are available. ")
+    if content and "report" in content:
+        comparison = component_estimate(history, content, workflow, sizes)
+    if history:
+        comparison += f"The latest run used for rates was {history[-1].folder.name}. "
+    table.attrs["comparison"] = comparison
     return ArtifactData(
         id=ESTIMATE_ARTIFACT_ID, kind="table", title="The Run plan's time estimate",
         caption="Operations is the rough count of work the plan can count for each step. "
@@ -1073,12 +1083,20 @@ def _estimate_artifact(sizes: dict[str, float], study_folder: Path, workflow: st
                 "median, lowest and highest rates from up to "
                 f"{number_text(EARLIER_RUNS)} finished runs of this Workflow in the Study. "
                 "Each rate is the step's observed elapsed seconds divided by its stated "
-                "operations in that run. A step without a rate uses the median across "
-                "other steps. Seconds are empty when no earlier run provides a rate."
+                "operations in that run. Missing step rates leave seconds empty."
                 + (" The projected_work column describes extra work that may run. "
                    "Operations, shares and seconds cover the counted work only."
                    if projected else ""),
         n=len(table), data=table)
+
+
+def comparison_at_decision(folder: Path, content: dict[str, object]) -> str:
+    """Use the current Report settings without changing any step's Checkpoint inputs."""
+    workflow = content["workflow"]
+    history = earlier_rates(folder.parent, workflow, EARLIER_RUNS + 1)
+    earlier = [run for run in history if run.folder != folder]
+    datasets = dataset_sizes_of(content, folder.parent, dimensions_only=True)
+    return component_estimate(earlier[-EARLIER_RUNS:], content, workflow, datasets.sizes)
 
 
 def _add_search_plan(result: StepResult, suite: dict[str, object], sizes: dict[str, float],
@@ -1104,7 +1122,7 @@ def _latest_step_rate(study_folder: Path, workflow: str) -> float | None:
     rates = earlier_rates(study_folder, workflow, 1)
     if not rates:
         return None
-    finite = [rate for rate in rates[-1].values() if np.isfinite(rate)]
+    finite = [rate for rate in rates[-1].rates.values() if np.isfinite(rate)]
     if not finite:
         return None
     return float(np.median(finite))
@@ -1248,6 +1266,9 @@ def _estimate_sentence(estimate: pd.DataFrame) -> str:
                        for step, share in zip(counted["step"], counted["share"]))
     by_cost = f"The shares use rough operation counts at this run's sizes ({shares})."
     if estimated is None:
+        if counted["seconds"].notna().any():
+            return ("Some counted steps lack earlier rates. The table gives seconds for "
+                    f"supported steps only. {by_cost}{left_out} ")
         return ("The Study holds no finished run of this Workflow yet that counted its steps' "
                 "operations, so the Run plan has no seconds per operation from which to "
                 f"estimate the time for {whose}. {by_cost}{left_out} ")

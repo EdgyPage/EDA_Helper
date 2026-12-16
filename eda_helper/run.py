@@ -417,7 +417,7 @@ def _go(run_folder: Path) -> None:
             ran_a_step = True
             content = read_run_file(run_path)
             fingerprints = step_fingerprints_of(run_folder.parent, content)
-        if step.decision and _is_waiting_at(label, results[name], content):
+        if step.decision and _is_waiting_at(label, results[name], content, run_folder):
             stopped = True
             break
     _write_run_lineage(run_folder, workflow, results, content)
@@ -757,7 +757,8 @@ def _check_accepted(step: Step, record: ChangeRecord, content: dict[str, object]
 # --- Stopping at a Decision -------------------------------------------------------------------
 
 
-def _is_waiting_at(label: str, result: StepResult, content: dict[str, object]) -> bool:
+def _is_waiting_at(label: str, result: StepResult, content: dict[str, object],
+                   run_folder: Path) -> bool:
     """Whether the run waits at the Decision step `label` names, whose result is `result`:
     while one of its Proposals has no Decision, or a stale one, and at a rejected Run plan.
     It prints why. A Decision on one of them that its Proposal's checks don't allow (written
@@ -771,6 +772,8 @@ def _is_waiting_at(label: str, result: StepResult, content: dict[str, object]) -
             _check_decision(proposal, decision)
     if open_proposals:
         print(_open_proposals_text(label, open_proposals))
+        if any(proposal.id == run_plan.PROPOSAL_ID for proposal in open_proposals):
+            print(run_plan.comparison_at_decision(run_folder, content))
         return True
     for proposal in result.proposals:
         decision = decision_in(content["decisions"], proposal.id)

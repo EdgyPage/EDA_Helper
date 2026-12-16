@@ -199,6 +199,9 @@ flowchart TD
 The [architecture decision](../../docs/adr/0002-report-topics.md) records the
 approved design. Ticket status and phase notes live in each linked issue.
 
+- [25 Measure and estimate Report costs separately](issues/25-estimates.md)
+  measures publication costs and compares compatible runs against a named baseline.
+
 - [18 Publish the eight core Explore Topics](issues/18-explore.md)
   separates discovery, features, model comparisons and Confirmation and preserves cross-run comparisons.
 

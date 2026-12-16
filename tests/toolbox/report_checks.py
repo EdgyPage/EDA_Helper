@@ -49,10 +49,11 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import offline_policy
-from eda_helper import page, report, report_publish, run
+from eda_helper import page, report, report_publish, run, run_summary
 from eda_helper.model_cards import CARD_PREFIX
 from eda_helper.paths import OVERVIEW
 from eda_helper.records import StepInputs
+from eda_helper.text import number_text
 from eda_helper.wording import banned_phrases_in
 
 # The id of the JSON block listing the Report's data names and Predictors.
@@ -95,13 +96,42 @@ def report_path(run_folder: Path) -> Path:
     return entry if entry.is_file() else run_folder / run.REPORT_FILE
 
 
+def checked_generation_metrics(html: str, folder: Path) -> str:
+    """Verify variable durations and sizes before comparing stable page content."""
+    metrics = run_summary.report_metrics(folder.parent)
+    before, marker, rest = html.partition('<p class="generation-metrics">')
+    summary, end, after = rest.partition("</p>")
+    assert marker and end
+    # A rebuild has a different overview history and may have different notes.
+    pages = [folder.parent / OVERVIEW, *folder.glob("*.html")]
+    packet = folder / PACKET_FOLDER
+    sizes = {"HTML": sum(page.stat().st_size for page in pages),
+             "Packet": sum(p.stat().st_size for p in packet.rglob("*") if p.is_file())}
+    for label, size in sizes.items():
+        assert metrics[f"{label.lower()}_bytes"] == size
+        measured = f"{label} bytes {number_text(size)}."
+        assert measured in summary
+        summary = summary.replace(measured, f"{label} bytes.")
+    for stage in ("Graph", "Assembly", "Verification"):
+        seconds = metrics[f"{stage.lower()}_seconds"]
+        if seconds is None:
+            assert stage == "Graph" and "Graph seconds unmeasured." in summary
+            continue
+        assert seconds >= 0 if stage == "Graph" else seconds > 0
+        measured = f"{stage} seconds {number_text(seconds)}."
+        assert measured in summary
+        summary = summary.replace(measured, f"{stage} seconds.")
+    # The publisher pads the paragraph to keep the page byte count stable.
+    return before + marker + summary + end + after.lstrip(" ")
+
+
 def publication_folder(run_folder: Path) -> Path:
     """The directory containing the packet linked by the current Report."""
     entry = report_path(run_folder)
     if entry.name != OVERVIEW:
         return run_folder
     folder, _ = report_publish._read_previous(entry)
-    assert report_publish._read_manifest(folder), entry
+    assert run_summary.publication_of(folder), entry
     return folder
 
 

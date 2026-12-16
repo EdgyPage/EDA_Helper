@@ -112,10 +112,11 @@ def prepare_report(inputs: StepInputs) -> report.ReportPlan:
     """Plan the overview and library. Draw cards only when Data preparation is selected."""
     columns = _clean_dataset_columns(inputs)
     links = report.links_of(inputs, columns)
-    graphs, notices = report.requested_graphs(inputs, links)
+    graphs, notices, seconds = report.requested_graphs(inputs, links)
     evidence = register_preparation(_clean_folder(inputs), links)
     opening = _opening_html(inputs, links, columns, evidence)
     return report.ReportPlan(
+        graph_seconds=seconds,
         graphs=graphs,
         extra_topics={request.artifact_id: ("data_preparation",) for request, _ in graphs},
         context=PREPARE_CONTEXT,

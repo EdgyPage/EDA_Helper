@@ -841,7 +841,7 @@ def test_the_third_run_s_plan_reads_the_two_runs_before_it(tmp_path: Path) -> No
     assert RANGE.search(evidence).groups() == ("25", "15", "35")
 
 
-def test_a_step_with_no_earlier_rate_takes_the_median_over_the_workflow_s_steps(
+def test_a_step_with_no_earlier_rate_prevents_a_total(
         tmp_path: Path) -> None:
     write_clean_dataset(tmp_path, orders_table(), TYPES)
     counted = estimate_table(estimate_plan(tmp_path))["operations"].dropna()
@@ -849,11 +849,14 @@ def test_a_step_with_no_earlier_rate_takes_the_median_over_the_workflow_s_steps(
     plant_runs(tmp_path, [900, 1500, 2400], not_counted=(largest,))
     result = estimate_plan(tmp_path)
     evidence = result.proposals[0].evidence
-    assert "about 25 minutes" in evidence, evidence
     table = estimate_table(result)
-    total = float(np.nansum(table["operations"]))
-    assert table.loc[largest, "seconds"] == pytest.approx(
-        table.loc[largest, "operations"] * 1500 / total)
+    assert pd.isna(table.loc[largest, "seconds"])
+    assert table["seconds"].notna().any()
+    assert run_summary.estimate_text(table) is None
+    assert "about 25 minutes" not in evidence
+    assert "run-explore-orders-3" in evidence
+    for component in ("analysis", "graph", "assembly", "verification"):
+        assert component in evidence.lower()
 
 
 # --- The Search plan (D25 Q5, D23 Q21, as the user's G3 answer changed them) ---------------
