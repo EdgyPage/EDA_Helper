@@ -70,7 +70,7 @@ the longest step, D25). Every later ticket reads the frozen copies.
 
 **Who owns which file.** Every ticket runs alone, in order, so none share a stage.
 - `tools/review_output.py`, `tools/review_overlay.html`, `tests/repo/test_review_output.py`:
-  01, 02, 03, 07, 08, 09.
+  01, 02, 03, 07, 08, 09, 11; `tools/report_tasks/`: 07, 10.
 - `.claude/agents/report-reader.md`: 02, 08. `tools/report_tasks/`: 02, 07.
 
 ## Stages
@@ -81,7 +81,10 @@ the longest step, D25). Every later ticket reads the frozen copies.
 - **Stage 4**: 07 the baseline's tasks.
 - **Stage 5**: 08 a persona opens pages one at a time; then 04 round 0.
 - **Stage 6**: 09 the sweep reads a page's three views, beside 05's first pages; then 05's rounds.
-- **Stage 7**: 06 the user's pick.
+- **Stage 7**: 11 the sweep compares variants and switches; then 10 tasks that need judgement; 12's
+  pages are built beside them.
+- **Stage 8**: 12's rounds.
+- **Stage 9**: 06 the user's pick.
 
 ## Tickets
 
@@ -95,7 +98,10 @@ the longest step, D25). Every later ticket reads the frozen copies.
 | [04 Round 0: the personas on today's Reports](issues/04-round-0.md) | research | 08 |
 | [09 The sweep reads a page's three views](issues/09-sweep-views.md) | task | 04 |
 | [05 The Report views prototype](issues/05-views-prototype.md) | prototype | 04; round 1 waits on 09 |
-| [06 The user's pick](issues/06-pick.md) | grilling | 05 |
+| [11 The sweep compares design variants, read by every persona](issues/11-sweep-variants.md) | task | 05 |
+| [10 Tasks that need judgement](issues/10-judgement-tasks.md) | task | 11 |
+| [12 Design variants for each view, and their trade-offs](issues/12-design-variants.md) | prototype | 10, 11 |
+| [06 The user's pick](issues/06-pick.md) | grilling | 12 |
 
 ## Expected outputs
 
@@ -112,7 +118,7 @@ the longest step, D25). Every later ticket reads the frozen copies.
 ## Decisions so far
 
 Every decision is in [the decision log](decisions.md); D01 to D24 were made in the grilling
-of 2026-12-16, D25 to D31 during the build. Commits are as rebased onto dev's `7f66886`.
+of 2026-12-16, D25 to D33 during the build. Commits are as rebased onto dev's `7f66886`.
 
 - [01 One overlay](issues/01-one-overlay.md): one overlay and one comment schema, `mark --comments` (`a1f9724`).
 - [02 The persona sweep](issues/02-persona-sweep.md): the reader brief, the task format, `render`, `brief`, `collect-answers`, `score` (`10ca6e6`).

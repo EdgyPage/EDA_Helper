@@ -290,6 +290,30 @@ questions: two ask what "late" means, which the data doesn't say; three are fixa
 makes a question count move by one or two from round to round. A third round on Brief alone
 would spend a round on that noise, where 06 can weigh its three fixable questions directly.
 
+### D32 - Designs compete on harder tasks, read by every persona
+2026-12-17 · the user, after round 2
+The views passed too easily to tell a good design from an adequate one. Each view gets three
+designs: round 2's, and two that differ in structure. Every persona reads every design of every
+view, with the 30 tasks kept and a harder set that needs judgement: held or not, how sure,
+contradictions, two pages, traps, next steps. 12 reports each design's gain for its own
+persona against its cost to the other two, and leaves the pick to 06. At most two rounds.
+**Why:** the user: "Since it passed the first round so easily, let's develop a different set
+of rounds for each persona to give a balanced approach with relevant trade offs in the final
+product." Every persona reading every design is what shows a design's cost to the others.
+**Turned down:** harder tasks on one design (no trade-off to weigh); variants read only by
+their own persona (cheaper, but blind to what a design costs the others). This revises D28's
+turn-down of harder tasks: they now measure reading with care, not the Report's content.
+
+### D33 - Switching views is measured
+2026-12-17 · the user, after round 2
+How a reader moves between views is part of the design. Each persona gets switch tasks that
+start in its own view and end in a deeper one. The scorecard lists, for each page and pair of
+views, what breaks a switch: a part with an id that one view leaves out, a link into a part
+the other view leaves out, a list reordered so its numbers change, a finding worded
+differently. Each variant is also checked in a browser for keeping the reader's place.
+**Why:** the user: "I want to understand when the design breaks to smooth transitions between
+views." A view tested alone can't show what a reader loses on the way to the next one.
+
 ## Prototype pages
 
 Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline`, `honed`
