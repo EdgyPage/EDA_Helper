@@ -1,7 +1,7 @@
 # Tasks that need judgement
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 11
 
 ## What to build
@@ -53,3 +53,8 @@ or no), in `tools/report_tasks/<report>.judge.toml`. The tasks follow 07's forma
 ## Answer
 
 ## Comments
+
+- The frozen baseline is git-ignored; in this worktree `Prototype/BASELINE.txt` (also ignored)
+  points the baseline test at it, so `test_every_baseline_task_grades_right_against_its_frozen_run`
+  runs here rather than skipping. Round 2's pages, for checking each answer stays reachable, are
+  in the main checkout's `Prototype/report-readability/views/r2/practice/`.
