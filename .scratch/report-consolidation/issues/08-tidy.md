@@ -47,3 +47,9 @@ Blocked by: 05, 07
   `file_digest` calls `run_file.hash_of_file`; the links still built by hand in
   `report_describe`, `report_effects`, `report_experiment`, `report_explore_cards` and `page`'s
   table of contents go through `page.link_html`.
+- From 04's build (maintainer, 2026-12-16): `report_effects.py:177` raises a `ValueError` a person
+  can fix ("call run.go() again"): refuse it from `rules.json`, and update
+  `test_report_effects.py::test_requested_scenarios_need_saved_evidence`; `report.py:935`'s
+  refusal takes its sentence from `rules.json`.
+- From 06's build (maintainer, 2026-12-16): `steps_effects.py:155-157` and
+  `report_explore_shared.py:23` take their part names from `clean_dataset`.
