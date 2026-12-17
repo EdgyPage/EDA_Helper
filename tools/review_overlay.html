@@ -43,14 +43,21 @@ body.mk-open{margin-right:min(390px,42vw)}
 #mk-dialog label{display:block;margin:8px 0 2px;font-weight:600}
 #mk-dialog textarea{width:100%;box-sizing:border-box;font:13px system-ui,sans-serif}
 #mk-dialog .mk-ptr{font-family:ui-monospace,monospace;font-size:11px;color:#555;word-break:break-all}
+#mk-author{font:12px system-ui,sans-serif;margin-top:4px}
+.mk-item .mk-who{font-size:11px;color:#444;margin-right:4px}
+.mk-given{background:#f6f8fb;border-style:dashed}
+.mk-given .mk-readonly{font-size:11px;color:#666;font-style:italic}
 </style>
 <div id="mk-panel">
   <header>
     <h2>Review comments (<span id="mk-count">0</span>)</h2>
     <a href="START_LINK">All runs and Data packets</a>
     <p id="mk-page"></p>
+    <button type="button" id="mk-save-file">Save to file</button>
     <button type="button" id="mk-download">Download comments</button>
     <button type="button" id="mk-hide">Hide</button>
+    <div><label for="mk-author">Show comments by</label>
+      <select id="mk-author"><option value="">every author</option></select></div>
     <div id="mk-status">Autosaved in this browser.</div>
   </header>
   <div id="mk-list"></div>
@@ -73,9 +80,11 @@ body.mk-open{margin-right:min(390px,42vw)}
 <script>
 (function () {
   'use strict';
+  // The page's data, written by tools/review_output.py: its path, the review and round, the
+  // comment schema's fields and kinds, each id's source and packet files, and the comments
+  // other reviewers made, shown read-only.
   const DATA = JSON.parse(document.getElementById('mk-data').textContent);
-  const STORE = 'eda-report-markup:' + DATA.review + ":" + DATA.report;
-  const KINDS = ['wording', 'wrong', 'missing', 'question', 'praise'];
+  const STORE = 'eda-report-markup:' + DATA.review + ':' + DATA.report;
   const ARTIFACT = /^(table|graph|test|profile|record|model-card):[A-Za-z0-9][A-Za-z0-9_.-]*$/;
   const root = document.querySelector('main') || document.body;
   const byKey = {};
@@ -85,6 +94,8 @@ body.mk-open{margin-right:min(390px,42vw)}
   let dirty = false;
   let editing = null;
   let pending = null;
+  let fileHandle = null;
+  let author = '';
 
   ELEMENT_SCRIPT
 
@@ -151,12 +162,8 @@ body.mk-open{margin-right:min(390px,42vw)}
     if (!selection || selection.isCollapsed) return null;
     const area = node.matches('h1, h2, h3') ? (node.closest('section') || root) : node;
     const range = selection.getRangeAt(0);
-    const start = range.startContainer;
-    if (!area.contains(start)) return null;
-    const element = start.nodeType === Node.TEXT_NODE ? start.parentElement : start;
-    const row = element.closest('tr[id]');
-    return {quote: shorten(cleanText(range.cloneContents()), 300),
-      row: row ? row.id : ''};
+    if (!area.contains(range.startContainer)) return null;
+    return {quote: shorten(cleanText(range.cloneContents()), 300)};
   }
 
   function defaultQuote(target) {
@@ -172,34 +179,39 @@ body.mk-open{margin-right:min(390px,42vw)}
     return shorten(cleanText(caption || node), 200);
   }
 
-  function pointerOf(target) {
-    return DATA.sources[target.id] || DATA.sources[target.section] || '';
+  // Where the target's text came from: its own id's source, else its section's.
+  function sourceOf(target) {
+    const own = DATA.sources[target.id];
+    if (own && own !== 'not found') return own;
+    return DATA.sources[target.section] || own || 'not found';
   }
 
-  function packetOf(target) {
-    const node = target.node;
-    const links = node.matches('a') ? [node] : node.querySelectorAll('a[href*="packet/"]');
-    return Array.from(links, a => a.getAttribute('href'));
+  function referenceText(source, artifact) {
+    const packet = DATA.packets[artifact] || [];
+    return 'Source: ' + (source || 'not found') +
+      (packet.length ? ' | packet: ' + packet.join(', ') : '');
   }
 
-  function pointerText({pointer, packet, row}) {
-    const source = pointer ? 'Possible Python source — ' + pointer : 'Python source location unknown';
-    return source + (packet?.length ? ' | packet: ' + packet.join(', ') : '') +
-      (row ? ' | row: #' + row : '');
+  // The button a comment is on: a page's own by its key, a given one by its anchor and
+  // Artifact.
+  function targetOf(c) {
+    if (c.key) return byKey[c.key];
+    return order.find(t => t.section === c.anchor && (!c.artifact || t.id === c.artifact)) ||
+      order.find(t => t.section === c.anchor);
   }
 
   function openDialog(key, comment) {
     const target = byKey[key];
-    const references = comment || {pointer: pointerOf(target), packet: packetOf(target),
-      row: pending?.row || ''};
-    editing = {key, comment, references};
+    const artifact = target.type === 'artifact' ? target.id : '';
+    const source = comment ? comment.source : sourceOf(target);
+    editing = {key, comment, source, artifact};
     document.getElementById('mk-d-target').textContent = 'Section ' + target.section +
-      (target.type === 'artifact' ? '  |  Artifact ' + target.id : '');
+      (artifact ? '  |  Artifact ' + artifact : '');
     document.getElementById('mk-d-quote').value = comment ? comment.quote :
       (pending?.quote || defaultQuote(target));
     document.getElementById('mk-d-kind').value = comment ? comment.kind : 'wording';
     document.getElementById('mk-d-text').value = comment ? comment.text : '';
-    document.getElementById('mk-d-ptr').textContent = pointerText(references);
+    document.getElementById('mk-d-ptr').textContent = referenceText(source, artifact);
     document.getElementById('mk-dialog').hidden = false;
     document.getElementById('mk-d-text').focus();
     pending = null;
@@ -218,12 +230,10 @@ body.mk-open{margin-right:min(390px,42vw)}
     if (editing.comment) {
       Object.assign(editing.comment, fields);
     } else {
-      const artifact = target.type === 'artifact' ? target.id : '';
       comments.push(Object.assign({
-        id: 'c' + Date.now().toString(36),
-        key: target.key, section: target.section, artifact: artifact,
-        ...editing.references,
-        order: target.index
+        id: 'c' + Date.now().toString(36), page: DATA.report, anchor: target.section,
+        author: 'user', view: '', round: DATA.round, source: editing.source,
+        artifact: editing.artifact, key: target.key, order: target.index
       }, fields));
     }
     closeDialog();
@@ -235,11 +245,13 @@ body.mk-open{margin-right:min(390px,42vw)}
     editing = null;
   }
 
+  // The page's own comments, each written with the schema's fields only.
   function exported() {
     const sections = [];
     order.forEach(t => { if (t.type === 'section' && !sections.includes(t.id)) sections.push(t.id); });
+    const saved = comments.map(c => Object.fromEntries(DATA.fields.map(f => [f, c[f]])));
     return JSON.stringify({report: DATA.report, saved: new Date().toISOString(),
-      review: DATA.review, sections: sections, comments: comments}, null, 2);
+      review: DATA.review, sections: sections, comments: saved}, null, 2);
   }
 
   function fileName() {
@@ -257,6 +269,30 @@ body.mk-open{margin-right:min(390px,42vw)}
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
 
+  // Save to file: the browser keeps writing the chosen file after each change.
+  async function writeFile() {
+    if (!fileHandle) return;
+    try {
+      const writable = await fileHandle.createWritable();
+      await writable.write(exported());
+      await writable.close();
+      dirty = false;
+      status('Saved to ' + fileHandle.name + ' after each change.');
+    } catch (error) {
+      status('Could not write ' + fileHandle.name + ': ' + error.message + '. Use Download.');
+    }
+  }
+
+  async function saveToFile() {
+    try {
+      fileHandle = await window.showSaveFilePicker({suggestedName: fileName(),
+        types: [{description: 'Comments (JSON)', accept: {'application/json': ['.json']}}]});
+      await writeFile();
+    } catch (error) {
+      if (error.name !== 'AbortError') status('Save to file failed: ' + error.message);
+    }
+  }
+
   function status(text) { document.getElementById('mk-status').textContent = text; }
 
   function changed() {
@@ -266,56 +302,78 @@ body.mk-open{margin-right:min(390px,42vw)}
       catch (error) { canStore = false; }
     }
     dirty = true;
-    status(canStore ? 'Saved in this browser. Download this page’s comments before leaving.'
-      : 'Browser storage unavailable. Download comments before leaving.');
+    status(canStore ? 'Saved in this browser. Save to file or download this page’s comments before leaving.'
+      : 'Browser storage unavailable. Save to file or download comments before leaving.');
+    writeFile();
   }
 
-  function render() {
-    order.forEach(t => { t.node.classList.remove('mk-has'); delete t.button.dataset.count; });
-    const counts = {};
-    comments.forEach(c => { counts[c.key] = (counts[c.key] || 0) + 1; });
-    Object.keys(counts).forEach(key => {
-      const target = byKey[key];
-      if (!target) return;
-      target.node.classList.add('mk-has');
-      target.button.dataset.count = counts[key];
-    });
-    document.getElementById('mk-count').textContent = comments.length;
-    const list = document.getElementById('mk-list');
-    list.replaceChildren();
-    let group = null;
-    comments.slice().sort((a, b) => a.order - b.order).forEach(c => {
-      if (c.section !== group) {
-        group = c.section;
-        list.append(make('div', {className: 'mk-group', textContent: '§ ' + group}, []));
-      }
-      const go = make('button', {type: 'button', textContent: 'Go to'}, []);
-      go.addEventListener('click', () => jump(c.key));
+  // The comments the author filter shows: the page's own, then the given ones, in page order.
+  function shown() {
+    const all = comments.map(c => ({c, own: true})).concat(DATA.given.map(c => ({c, own: false})));
+    const rank = entry => {
+      const target = targetOf(entry.c);
+      return target ? target.index : order.length;
+    };
+    return all.filter(entry => !author || entry.c.author === author)
+      .sort((a, b) => rank(a) - rank(b));
+  }
+
+  function item(c, own) {
+    const go = make('button', {type: 'button', textContent: 'Go to'}, []);
+    go.addEventListener('click', () => jump(c));
+    const actions = [go];
+    if (own) {
       const edit = make('button', {type: 'button', textContent: 'Edit'}, []);
       edit.addEventListener('click', () => { if (byKey[c.key]) openDialog(c.key, c); });
       const remove = make('button', {type: 'button', textContent: 'Delete'}, []);
       remove.addEventListener('click', () => {
         if (confirm('Delete this comment?')) { comments = comments.filter(x => x !== c); changed(); }
       });
-      list.append(make('div', {className: 'mk-item'}, [
-        make('span', {className: 'mk-kind mk-kind-' + c.kind, textContent: c.kind}, []),
-        make('span', {className: 'mk-target', textContent: c.artifact || 'section ' + c.section}, []),
-        make('blockquote', {textContent: c.quote}, []),
-        make('p', {textContent: c.text}, []),
-        make('div', {className: 'mk-ptr', textContent: pointerText(c)}, []),
-        make('div', {className: 'mk-ptr', textContent: new Date(c.time).toLocaleString()}, []),
-        make('div', {}, [go, edit, remove])
-      ]));
+      actions.push(edit, remove);
+    } else {
+      actions.push(make('span', {className: 'mk-readonly', textContent: 'Given: read-only'}, []));
+    }
+    return make('div', {className: 'mk-item' + (own ? '' : ' mk-given')}, [
+      make('span', {className: 'mk-kind mk-kind-' + c.kind, textContent: c.kind}, []),
+      make('span', {className: 'mk-who', textContent: c.author + ' · round ' + c.round}, []),
+      make('span', {className: 'mk-target', textContent: c.artifact || 'section ' + c.anchor}, []),
+      make('blockquote', {textContent: c.quote}, []),
+      make('p', {textContent: c.text}, []),
+      make('div', {className: 'mk-ptr', textContent: referenceText(c.source, c.artifact)}, []),
+      make('div', {}, actions)
+    ]);
+  }
+
+  function render() {
+    order.forEach(t => { t.node.classList.remove('mk-has'); delete t.button.dataset.count; });
+    const entries = shown();
+    entries.forEach(({c}) => {
+      const target = targetOf(c);
+      if (!target) return;
+      target.node.classList.add('mk-has');
+      target.button.dataset.count = Number(target.button.dataset.count || 0) + 1;
+    });
+    document.getElementById('mk-count').textContent = entries.length;
+    const list = document.getElementById('mk-list');
+    list.replaceChildren();
+    let group = null;
+    entries.forEach(({c, own}) => {
+      if (c.anchor !== group) {
+        group = c.anchor;
+        list.append(make('div', {className: 'mk-group', textContent: '§ ' + group}, []));
+      }
+      list.append(item(c, own));
     });
   }
 
-  function jump(key) {
-    const target = byKey[key];
-    if (!target) return;
-    target.node.scrollIntoView({behavior: 'smooth', block: 'center'});
-    target.node.classList.remove('mk-flash');
-    void target.node.offsetWidth;
-    target.node.classList.add('mk-flash');
+  function jump(c) {
+    const target = targetOf(c);
+    const node = target ? target.node : document.getElementById(c.anchor);
+    if (!node) return;
+    node.scrollIntoView({behavior: 'smooth', block: 'center'});
+    node.classList.remove('mk-flash');
+    void node.offsetWidth;
+    node.classList.add('mk-flash');
   }
 
   let heading = 'page';
@@ -332,13 +390,20 @@ body.mk-open{margin-right:min(390px,42vw)}
   });
 
   const kind = document.getElementById('mk-d-kind');
-  KINDS.forEach(k => kind.append(make('option', {value: k, textContent: k}, [])));
+  DATA.kinds.forEach(k => kind.append(make('option', {value: k, textContent: k}, [])));
+  const authors = document.getElementById('mk-author');
+  new Set(['user'].concat(DATA.given.map(c => c.author))).forEach(name =>
+    authors.append(make('option', {value: name, textContent: name}, [])));
+  authors.addEventListener('change', () => { author = authors.value; render(); });
   document.getElementById('mk-d-save').addEventListener('click', saveDialog);
   document.getElementById('mk-d-cancel').addEventListener('click', closeDialog);
   document.getElementById('mk-download').addEventListener('click', download);
+  const saveFile = document.getElementById('mk-save-file');
+  if (window.showSaveFilePicker) saveFile.addEventListener('click', saveToFile);
+  else { saveFile.disabled = true; saveFile.title = 'This browser cannot keep writing a file; use Download comments.'; }
   document.getElementById('mk-page').textContent = DATA.report;
   window.addEventListener('beforeunload', event => {
-    if (editing || (dirty && !canStore)) {
+    if (editing || (dirty && !canStore && !fileHandle)) {
       event.preventDefault();
       event.returnValue = true;
     }
@@ -355,7 +420,7 @@ body.mk-open{margin-right:min(390px,42vw)}
   document.addEventListener('keydown', event => { if (event.key === 'Escape') closeDialog(); });
   showPanel(true);
   render();
-  status(canStore ? 'Download comments from each page you review.'
-    : 'Browser storage unavailable. Download comments before leaving.');
+  status(canStore ? 'Save to file or download comments from each page you review.'
+    : 'Browser storage unavailable. Save to file or download comments before leaving.');
 })();
 </script>
