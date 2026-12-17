@@ -21,7 +21,8 @@ The comment schema, one for people and agents: each comment is a JSON object of
 - text: the comment.
 - author: user, or a persona: ops-manager, logistics-director or analyst.
 - view: the Report view it was made in; empty until Report views exist.
-- round: the review round, a whole number.
+- round: the review round, a whole number; in a round that compares design variants, the
+  number and the variant's name, such as 3b.
 - source: where the commented text came from, as eda_helper/<file>.py:<line> locations
   marked (confident) when eda_helper writes the id whole and (likely) when it writes the id's
   start; "not found" when neither; empty for collect to fill in from the anchor.
@@ -36,19 +37,25 @@ The persona sweep: agents read Reports as three personas, each with the brief
 .claude/agents/report-reader.md, do each Report's tasks and comment on its pages, one round at a
 time:
 
-    .venv/Scripts/python -m tools.review_output brief ROUND FOLDER
+    .venv/Scripts/python -m tools.review_output brief [--every-view] ROUND FOLDER [FOLDER ...]
     .venv/Scripts/python -m tools.review_output collect-answers ROUND
     .venv/Scripts/python -m tools.review_output score ROUND
 
 brief copies the pages of FOLDER, as mark takes it, to .eval-local/report-readability/ROUND/,
 writes each page once per view read as a text file beside its copy (render), and writes one
 message file per persona, Report and view the persona reads: its own view of a Report with
-views, the analyst all three, and Evidence of one without. Each message is the persona's tasks
-from the Report's tasks file, then the Report's page index, each page's text file, title,
-path, length in words and headings with their ids. It prints one line per agent to spawn. Each
-agent opens the pages it needs and writes an answers file, listing the pages it opened.
-collect-answers turns the round's answers into a comments file for mark --comments; score
-grades the tasks and writes .scratch/report-readability/reports/ROUND.md.
+views, the analyst all three, and Evidence of one without; with --every-view, every persona
+reads every view of a Report with views. Each message is the persona's tasks from the
+Report's tasks files, then the Report's page index, each page's text file, title, path, length
+in words and headings with their ids. It prints one line per agent to spawn. Each agent opens
+the pages it needs and writes an answers file, listing the pages it opened. collect-answers
+turns the round's answers into a comments file for mark --comments; score grades the tasks and
+writes .scratch/report-readability/reports/ROUND.md.
+
+Two or more FOLDERs are design variants of the same Reports, each named for its folder (a, b,
+c). Each variant's pages are copied, rendered and read apart, under pages/<variant>/; its
+agents, answers and comments carry its name, a comment's round as <round><variant>, such as
+3b; and the scorecard sets the variants side by side, in the order brief was given them.
 
 The baseline every round reads is made once, in a new folder, in about 90 minutes:
 
@@ -61,8 +68,10 @@ tutorial's explore run and effects. It marks the Study into FOLDER/review/ and r
 commit, the date and each run's folder in FOLDER/made.json. `study --every-workflow FOLDER` adds
 periods, experiment and forecast, for a review of every Workflow.
 
-A Report's tasks file is tools/report_tasks/<name>.toml, named for the group mark lists its
-pages under (a Study's run folder), and holds [[task]] tables of
+A Report's tasks files are tools/report_tasks/<name>.toml, its find set, and any
+tools/report_tasks/<name>.<set>.toml, such as <name>.judge.toml, its judge set; <name> is the
+group mark lists its pages under (a Study's run folder). A message lists every set's tasks
+together, unmarked; the scorecard counts each set apart. Each file holds [[task]] tables of
 
 - id: the task's id, unique within its file.
 - persona: ops-manager, logistics-director or analyst.
@@ -73,12 +82,23 @@ pages under (a Study's run folder), and holds [[task]] tables of
 - tolerance: how far a number may be from the right one; number tasks only.
 - from: where the right answer comes from: an Artifact id, such as graph:late-share, or a
   publication.json key, written publication.json: <key>.
+- switch_to, optional: a view the task's answer is in, deeper than the persona's own. Its
+  message then gives the Report's page index in that view under the task, and the scorecard
+  counts the task apart, with the pages opened in each view.
+
+The scorecard also lists, for each page and pair of views, what breaks a switch between them:
+an id one view shows and the other leaves out, a link into a part the other view leaves out, a
+list whose items' numbers differ, a Principal finding, Headline or warning worded differently,
+and a fold open in one view and folded in the other around a part with an id. A page with none
+is smooth.
 """
 
 import argparse
 import ast
 import dataclasses
+import glob
 import json
+import posixpath
 import re
 import shutil
 import sys
@@ -88,10 +108,10 @@ from datetime import datetime
 from functools import partial
 from html import unescape
 from html.parser import HTMLParser
-from itertools import chain
+from itertools import chain, combinations
 from pathlib import Path
 from typing import NamedTuple
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 from uuid import uuid4
 
 from eda_helper.artifacts import ARTIFACT_ID
@@ -131,6 +151,8 @@ PERSONA_VIEWS = {"ops-manager": ("brief",), "logistics-director": ("decide",), "
 HAS_VIEWS = re.compile(r"<html\b[^>]*\sdata-views=")
 READER = "report-reader | haiku"
 TASK_KEYS = ("id", "persona", "request", "answer", "grade", "tolerance", "from")
+# The set of a Report's tasks in <report>.toml; those of <report>.<set>.toml are of <set>.
+FIND = "find"
 GRADES = ("number", "name", "yes-no")
 VERDICTS = ("right", "wrong", "not found")
 CRITERIA = (
@@ -193,7 +215,9 @@ class Group(NamedTuple):
 
 
 class Task(NamedTuple):
-    """A persona's task on one Report, as its tasks file gives it; `source` is its `from`."""
+    """A persona's task on one Report, as its tasks file gives it; `source` is its `from`,
+    `switch_to` the view its answer is in, if it gives one, and `task_set` the set its file
+    holds."""
     id: str
     persona: str
     request: str
@@ -201,6 +225,8 @@ class Task(NamedTuple):
     grade: str
     tolerance: int | float | None
     source: str
+    switch_to: str | None = None
+    task_set: str = FIND
 
 
 class Answers(NamedTuple):
@@ -215,7 +241,8 @@ class Answers(NamedTuple):
 
 class Agent(NamedTuple):
     """One agent of a round: the persona, the Report and view it reads, the Report's pages, the
-    persona's tasks on it, and its message and answers files in the round's folder."""
+    persona's tasks on it, its message and answers files in the round's folder, and the design
+    variant it reads, empty in a round of one folder."""
     persona: str
     report: str
     view: str
@@ -223,6 +250,7 @@ class Agent(NamedTuple):
     tasks: list[Task]
     message_file: str
     answers_file: str
+    variant: str = ""
 
 
 class Answered(NamedTuple):
@@ -237,7 +265,9 @@ class Graded(NamedTuple):
     task: str
     persona: str
     report: str
+    variant: str
     view: str
+    task_set: str
     verdict: str
     answer: str
     right: str
@@ -599,6 +629,27 @@ class _Tree(HTMLParser):
         self.unclosed[-1].holds.append(data)
 
 
+def _lists(element: _Element, attribute: str, view: str) -> bool:
+    """Whether the element's attribute `attribute` lists the view `view`."""
+    listed = element.attributes.get(attribute)
+    if listed is None:
+        return False
+    return view in str(listed).split()
+
+
+def _is_unseen(element: _Element, view: str, everything: bool) -> bool:
+    """Whether the view `view` leaves out the element `element`, and what it holds: a part no
+    view reads, a hidden part, or one whose `data-show` doesn't list the view. With
+    `everything`, only a part no view reads."""
+    if element.tag in UNSEEN or str(element.attributes.get("id")).startswith("mk-"):
+        return True
+    if everything:
+        return False
+    if "hidden" in element.attributes:
+        return True
+    return "data-show" in element.attributes and not _lists(element, "data-show", view)
+
+
 class _PageText:
     """A page's text as `render` writes it in the view `view`, read element by element. With
     `everything`, hidden parts and parts the view leaves out are read too, as the cross-check
@@ -621,7 +672,7 @@ class _PageText:
         for part in sorted(element.holds, key=lambda part: not self._is_first(part)):
             if isinstance(part, str):
                 self.pieces.append(part)
-            elif not self._is_unseen(part):
+            elif not _is_unseen(part, self.view, self.everything):
                 self._read_element(part)
 
     def text(self) -> str:
@@ -629,23 +680,10 @@ class _PageText:
         self._flush()
         return "\n".join(self.lines)
 
-    def _lists_view(self, element: _Element, attribute: str) -> bool:
-        """Whether the element's attribute `attribute` lists the view read."""
-        return self.view in str(element.attributes.get(attribute) or "").split()
-
     def _is_first(self, part: "_Element | str") -> bool:
         """Whether the view reads `part` before its siblings: its `data-first` lists the
         view."""
-        return isinstance(part, _Element) and self._lists_view(part, "data-first")
-
-    def _is_unseen(self, element: _Element) -> bool:
-        if element.tag in UNSEEN or str(element.attributes.get("id")).startswith("mk-"):
-            return True
-        if self.everything:
-            return False
-        if "hidden" in element.attributes:
-            return True
-        return "data-show" in element.attributes and not self._lists_view(element, "data-show")
+        return isinstance(part, _Element) and _lists(part, "data-first", self.view)
 
     def _read_element(self, element: _Element) -> None:
         """Read the element `element`: a Citation chip as its id; a badge as its text in
@@ -695,7 +733,7 @@ class _PageText:
         elif tag == "summary" and (not self.details_folded or self.details_folded[-1]):
             self.wrap = (FOLDED, "]")
         elif tag == "details":
-            self.details_folded.append(not self._lists_view(element, "data-open"))
+            self.details_folded.append(not _lists(element, "data-open", self.view))
         elif tag == "figcaption":
             self.in_caption = True
             self.caption_id = ""
@@ -746,12 +784,17 @@ class _PageText:
 def _text_of(html: str, view: str = DEFAULT_VIEW, everything: bool = False) -> str:
     """The text of `html`, a page or part of one, as `render` writes it in the view `view`;
     with `everything`, its hidden parts and the parts the view leaves out too."""
+    reader = _PageText(view, everything)
+    reader.read(_tree_of(html))
+    return reader.text()
+
+
+def _tree_of(html: str) -> _Element:
+    """The page, or part of one, `html`, read into its elements."""
     tree = _Tree()
     tree.feed(html)
     tree.close()
-    reader = _PageText(view, everything)
-    reader.read(tree.root)
-    return reader.text()
+    return tree.root
 
 
 def _one_line(text: str) -> str:
@@ -784,8 +827,9 @@ def render(page: Path, view: str = DEFAULT_VIEW) -> str:
     return _text_of(html, view)
 
 
-def _task(entry: dict[str, object], path: Path) -> Task:
-    """The task `entry` of the tasks file `path`, refused unless it keeps the format."""
+def _task(entry: dict[str, object], path: Path, task_set: str) -> Task:
+    """The task `entry` of the tasks file `path`, of the set `task_set`, refused unless it
+    keeps the format."""
     where = f"{path.name}, task {entry.get('id')}"
     grade = entry.get("grade")
     if grade not in GRADES:
@@ -793,8 +837,9 @@ def _task(entry: dict[str, object], path: Path) -> Task:
     keys = set(TASK_KEYS)
     if grade != "number":
         keys.discard("tolerance")
-    if set(entry) != keys:
-        raise ValueError(f"{where} holds {sorted(entry)}; a {grade} task holds {sorted(keys)}.")
+    if set(entry) - {"switch_to"} != keys:
+        raise ValueError(f"{where} holds {sorted(entry)}; a {grade} task holds {sorted(keys)}, "
+                         "and may give switch_to.")
     if entry["persona"] not in PERSONAS:
         raise ValueError(f"{where}: persona is {entry['persona']!r}; choose one of "
                          f"{', '.join(PERSONAS)}.")
@@ -804,9 +849,13 @@ def _task(entry: dict[str, object], path: Path) -> Task:
     if not (ARTIFACT_ID.fullmatch(entry["from"]) or PUBLICATION_KEY.fullmatch(entry["from"])):
         raise ValueError(f"{where}: from is {entry['from']!r}; write an Artifact id, such as "
                          "graph:late-share, or publication.json: <key>.")
+    switch_to = entry.get("switch_to")
+    if switch_to is not None and switch_to not in VIEWS:
+        raise ValueError(f"{where}: switch_to is {switch_to!r}; choose a view: "
+                         f"{', '.join(VIEWS)}.")
     _check_answer(entry, grade, where)
     return Task(entry["id"], entry["persona"], entry["request"], entry["answer"], grade,
-                entry.get("tolerance"), entry["from"])
+                entry.get("tolerance"), entry["from"], switch_to, task_set)
 
 
 def _check_answer(entry: dict[str, object], grade: str, where: str) -> None:
@@ -821,16 +870,35 @@ def _check_answer(entry: dict[str, object], grade: str, where: str) -> None:
         raise ValueError(f'{where}: a yes-no task\'s answer is "yes" or "no".')
 
 
-def read_tasks(path: Path) -> list[Task]:
-    """The tasks of the tasks file `path`, each refused unless it keeps the format the module's
-    docstring gives, which grades each answer without a model."""
+def read_tasks(path: Path, task_set: str = FIND) -> list[Task]:
+    """The tasks of the tasks file `path`, of the set `task_set`, each refused unless it keeps
+    the format the module's docstring gives, which grades each answer without a model."""
     entries = tomllib.loads(path.read_text(encoding="utf-8")).get("task")
     if not isinstance(entries, list) or not entries:
         raise ValueError(f"{path.name} holds no [[task]] tables.")
-    tasks = [_task(entry, path) for entry in entries]
+    tasks = [_task(entry, path, task_set) for entry in entries]
     ids = [task.id for task in tasks]
     if len(set(ids)) != len(ids):
         raise ValueError(f"{path.name} gives a task id twice: give each task its own.")
+    return tasks
+
+
+def _tasks_of(root: Path, report: str) -> list[Task]:
+    """The tasks of the Report `report`, from each of its tasks files in the tree at `root`:
+    `<report>.toml`, the find set, then each `<report>.<set>.toml`, the set it names. None when
+    it has no tasks file; refused when two files give one task id."""
+    folder = root / TASKS
+    files = {FIND: folder / f"{report}.toml"}
+    for path in sorted(folder.glob(f"{glob.escape(report)}.*.toml")):
+        files[path.name.removeprefix(f"{Path(report).name}.").removesuffix(".toml")] = path
+    tasks = []
+    for task_set, path in files.items():
+        if path.exists():
+            tasks.extend(read_tasks(path, task_set))
+    ids = [task.id for task in tasks]
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"The tasks files of {report} give a task id twice: give each task "
+                         "its own.")
     return tasks
 
 
@@ -839,6 +907,21 @@ def _round_folder(root: Path, round_number: int) -> Path:
     if type(round_number) is not int or round_number < 0:
         raise ValueError(f"{round_number!r} is not a round: rounds are 0, 1, 2 and on.")
     return root / SWEEP / str(round_number)
+
+
+def _round_of(round_number: int, variant: str) -> int | str:
+    """The round a comment of the variant `variant` of the round `round_number` is of: the
+    number, and with a variant the number and its name, such as `3b`."""
+    if variant:
+        return f"{round_number}{variant}"
+    return round_number
+
+
+def _label_of(variant: str, name: str) -> str:
+    """The Report or page `name` of the variant `variant`, as the scorecard names it."""
+    if variant:
+        return f"{name} · variant {variant}"
+    return name
 
 
 def _source_of(page: str, copies: list[tuple[Path, Path]]) -> Path:
@@ -851,16 +934,31 @@ def _source_of(page: str, copies: list[tuple[Path, Path]]) -> Path:
     raise ValueError(f"Nothing to copy {page} from.")
 
 
-def _page_file(page: str, view: str) -> str:
-    """The text file, by its path in the round's folder, that holds the page `page` as the
-    view `view` shows it: beside the page's copy, shared by every agent of that view."""
-    return f"pages/{page.removesuffix('.html')}.{view}.txt"
+def _copy(place: Path, variant: str, page: str) -> Path:
+    """The copy of the page `page`, of the variant `variant`, in the round's folder `place`."""
+    return place / "pages" / variant / page
 
 
-def _page_text(place: Path, page: str, view: str) -> str:
-    """The text of the page `page` as the view `view` shows it, from its text file in the
-    round's folder `place`."""
-    return (place / _page_file(page, view)).read_text(encoding="utf-8")
+def _page_file(page: str, view: str, variant: str) -> str:
+    """The text file, by its path in the round's folder, that holds the page `page` of the
+    variant `variant` as the view `view` shows it: beside the page's copy, shared by every
+    agent of that view."""
+    return posixpath.join("pages", variant, f"{page.removesuffix('.html')}.{view}.txt")
+
+
+def _page_text(place: Path, variant: str, page: str, view: str) -> str:
+    """The text of the page `page` of the variant `variant` as the view `view` shows it, from
+    its text file in the round's folder `place`."""
+    return (place / _page_file(page, view, variant)).read_text(encoding="utf-8")
+
+
+def _views_read(agent: Agent) -> list[str]:
+    """The views the agent `agent` reads: its own, then each its switch tasks switch to."""
+    views = [agent.view]
+    for task in agent.tasks:
+        if task.switch_to is not None and task.switch_to not in views:
+            views.append(task.switch_to)
+    return views
 
 
 def _words(text: str) -> int:
@@ -876,30 +974,47 @@ def _heading_entry(level: str, heading: str) -> str:
     return f"    {'  ' * depth}- {heading}\n"
 
 
-def _index_entry(place: Path, page: str, view: str) -> str:
+def _index_entry(place: Path, variant: str, page: str, view: str) -> str:
     """The page `page`'s entry in a message's page index: its text file in the view `view`,
     then its title, its path, its length in words and each heading with its id."""
-    text = _page_text(place, page, view)
-    title = PAGE_TITLE.search((place / "pages" / page).read_text(encoding="utf-8"))
+    text = _page_text(place, variant, page, view)
+    title = PAGE_TITLE.search(_copy(place, variant, page).read_text(encoding="utf-8"))
     headings = "".join(_heading_entry(level, heading)
                        for level, heading in HEADING_WITH_ID.findall(text))
     if not headings:
         headings = "    - none\n"
-    return (f"- `{place / _page_file(page, view)}`\n"
+    return (f"- `{place / _page_file(page, view, variant)}`\n"
             f"  - Title: {_one_line(unescape(title[1])) if title else Path(page).stem}\n"
             f"  - Path: {page}\n"
             f"  - Length: {_words(text):,} words\n"
             f"  - Headings:\n{headings}")
 
 
-def _message(place: Path, persona: str, view: str, tasks: list[Task], pages: list[str]) -> str:
-    """One agent's message file: the persona's tasks, then the page index of the Report
-    `pages` in the view `view`, the Report overview's page first."""
-    requests = "".join(f"### {task.id}\n\n{task.request}\n\n" for task in tasks)
-    overviews = [page for page in pages if Path(page).name == "overview.html"]
-    overview_first = overviews + [page for page in pages if page not in overviews]
-    index = "\n".join(_index_entry(place, page, view) for page in overview_first)
-    return (f"# A Report in its {view.capitalize()} view, for the {persona}\n\n"
+def _index_of(place: Path, agent: Agent, view: str) -> str:
+    """The page index of the agent's Report in the view `view`, the Report overview's page
+    first."""
+    overviews = [page for page in agent.pages if Path(page).name == "overview.html"]
+    overview_first = overviews + [page for page in agent.pages if page not in overviews]
+    return "\n".join(_index_entry(place, agent.variant, page, view) for page in overview_first)
+
+
+def _request(place: Path, agent: Agent, task: Task) -> str:
+    """The task `task` as the agent's message gives it: its id and request, and for a task
+    that switches to another view, the page index of that view, where its answer is."""
+    request = f"### {task.id}\n\n{task.request}\n\n"
+    if task.switch_to is None or task.switch_to == agent.view:
+        return request
+    view = task.switch_to.capitalize()
+    return (f"{request}This task's answer is in the Report's {view} view: start in your own "
+            f"view, then switch. The Report's pages in the {view} view:\n\n"
+            f"{_index_of(place, agent, task.switch_to)}\n")
+
+
+def _message(place: Path, agent: Agent) -> str:
+    """The agent's message file: the persona's tasks, then the page index of the Report in its
+    view, the Report overview's page first."""
+    requests = "".join(_request(place, agent, task) for task in agent.tasks)
+    return (f"# A Report in its {agent.view.capitalize()} view, for the {agent.persona}\n\n"
             "This file holds your tasks, then the Report's page index. Open only the pages "
             "your tasks need, as your brief says.\n\n"
             f"## Your tasks\n\n{requests}## The Report's pages\n\n"
@@ -908,36 +1023,80 @@ def _message(place: Path, persona: str, view: str, tasks: list[Task], pages: lis
             "headings, each with the id in braces that names its section. To say where you "
             "found something, write the page's path, `#` and that id, such as "
             "`<path>#findings`. The Report overview comes first, as a reader opens it first."
-            f"\n\n{index}")
+            f"\n\n{_index_of(place, agent, agent.view)}")
 
 
-def _brief_report(place: Path, group: Group, tasks: list[Task]) -> list[Agent]:
-    """Write each page of the Report `group` as its text file in each view a persona reads it
-    in, then a message file for each persona with tasks on the Report, in each of its views,
-    and return each agent. A persona reads a Report with views in its own views
-    (`PERSONA_VIEWS`), and one without in Evidence."""
-    views_of = dict.fromkeys(PERSONAS, (DEFAULT_VIEW,))
-    if any(_has_views((place / "pages" / page).read_text(encoding="utf-8"))
-           for page in group.pages):
-        views_of = PERSONA_VIEWS
+def _persona_views(place: Path, variant: str, group: Group, every_view: bool
+                       ) -> dict[str, tuple[str, ...]]:
+    """The views each persona reads the Report `group` of the variant `variant` in: one
+    without views in Evidence; one with views in the persona's own (`PERSONA_VIEWS`), or with
+    `every_view` in every view."""
+    if not any(_has_views(_copy(place, variant, page).read_text(encoding="utf-8"))
+               for page in group.pages):
+        return dict.fromkeys(PERSONAS, (DEFAULT_VIEW,))
+    if every_view:
+        return dict.fromkeys(PERSONAS, VIEWS)
+    return PERSONA_VIEWS
+
+
+def _brief_report(place: Path, variant: str, group: Group, tasks: list[Task],
+                  every_view: bool) -> list[Agent]:
+    """Write each page of the Report `group`, of the variant `variant`, as its text file in
+    each view an agent reads it in, then a message file for each persona with tasks on the
+    Report, in each of its views (`_persona_views`), and return each agent."""
+    views_of = _persona_views(place, variant, group, every_view)
     tasked = {task.persona for task in tasks}
     agents = []
     for view in VIEWS:
-        readers = [persona for persona in PERSONAS if persona in tasked
-                   and view in views_of[persona]]
-        if readers:
-            for page in group.pages:
-                (place / _page_file(page, view)).write_text(
-                    render(place / "pages" / page, view), encoding="utf-8")
-        for persona in readers:
+        for persona in PERSONAS:
+            if persona not in tasked or view not in views_of[persona]:
+                continue
             theirs = [task for task in tasks if task.persona == persona]
-            stem = f"{group.name.replace('/', '-')}.{persona}.{view}"
-            agent = Agent(persona, group.name, view, group.pages, theirs,
-                          f"{stem}.message.md", f"{stem}.answers.md")
-            (place / agent.message_file).write_text(
-                _message(place, persona, view, theirs, group.pages), encoding="utf-8")
-            agents.append(agent)
+            stem = ".".join(name for name in (variant, group.name.replace("/", "-"), persona,
+                                              view) if name)
+            agents.append(Agent(persona, group.name, view, group.pages, theirs,
+                                f"{stem}.message.md", f"{stem}.answers.md", variant))
+    views = dict.fromkeys(chain.from_iterable(_views_read(agent) for agent in agents))
+    for view in views:
+        for page in group.pages:
+            (place / _page_file(page, view, variant)).write_text(
+                render(_copy(place, variant, page), view), encoding="utf-8")
+    for agent in agents:
+        (place / agent.message_file).write_text(_message(place, agent), encoding="utf-8")
     return agents
+
+
+def _brief_variant(root: Path, place: Path, variant: str, folder: Path,
+                   every_view: bool) -> list[Agent]:
+    """Copy the pages of each Report of `folder`, the variant `variant`, that has tasks, into
+    the round's folder `place`, brief each (`_brief_report`) and return its agents."""
+    copies, groups = _review(folder)
+    tasked = [(group, _tasks_of(root, group.name)) for group in groups]
+    tasked = [(group, tasks) for group, tasks in tasked if tasks]
+    if not tasked:
+        raise ValueError(f"No Report of {folder} has a tasks file in {TASKS}/.")
+    for group, _ in tasked:
+        for page in group.pages:
+            _copy(place, variant, page).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(_source_of(page, copies), _copy(place, variant, page))
+    agents = []
+    for group, tasks in tasked:
+        agents.extend(_brief_report(place, variant, group, tasks, every_view))
+    return agents
+
+
+def _variants_of(folders: tuple[Path, ...]) -> dict[str, Path]:
+    """Each folder of `folders` by its variant's name: the folder's name, or with one folder
+    none."""
+    if not folders:
+        raise ValueError("Name a folder of Reports to brief.")
+    if len(folders) == 1:
+        return {"": folders[0]}
+    names = [folder.resolve().name for folder in folders]
+    if len(set(names)) != len(names):
+        raise ValueError(f"Two variants' folders share a name, in {', '.join(names)}: name "
+                         "each variant's folder apart, such as a, b and c.")
+    return dict(zip(names, folders))
 
 
 def _record_of(agent: Agent) -> dict[str, object]:
@@ -950,28 +1109,22 @@ def _agent_of(record: dict[str, object]) -> Agent:
     return Agent(**{**record, "tasks": [Task(**task) for task in record["tasks"]]})
 
 
-def brief(root: Path, round_number: int, folder: Path) -> list[str]:
-    """Start the sweep's round `round_number` on the Reports of `folder`, which `mark` takes:
-    copy their pages, write each page once per view read as a text file, write one message
-    file per persona, Report and view the persona reads (`_brief_report`), each the persona's
-    tasks from the Report's tasks file and the Report's page index in that view, and return
-    one line per agent to spawn, `report-reader | haiku | <prompt>`. A Report with no tasks
-    file is left out; a round started before is refused."""
+def brief(root: Path, round_number: int, *folders: Path, every_view: bool = False) -> list[str]:
+    """Start the sweep's round `round_number` on the Reports of `folders`, each of which `mark`
+    takes: copy their pages, write each page once per view read as a text file, write one
+    message file per persona, Report and view the persona reads (`_brief_report`), each the
+    persona's tasks from the Report's tasks files and the Report's page index in that view,
+    and return one line per agent to spawn, `report-reader | haiku | <prompt>`. Two or more
+    folders are design variants, each named for its folder and briefed apart; with
+    `every_view`, every persona reads every view of a Report with views. A Report with no
+    tasks file is left out; a round started before is refused."""
     place = _round_folder(root, round_number)
     if place.exists():
         raise ValueError(f"Round {round_number} is started already: brief the next round.")
-    copies, groups = _review(folder)
-    tasked = [group for group in groups if (root / TASKS / f"{group.name}.toml").exists()]
-    if not tasked:
-        raise ValueError(f"No Report of {folder} has a tasks file in {TASKS}/.")
-    for group in tasked:
-        for page in group.pages:
-            (place / "pages" / page).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(_source_of(page, copies), place / "pages" / page)
+    variants = _variants_of(folders)
     agents = []
-    for group in tasked:
-        tasks = read_tasks(root / TASKS / f"{group.name}.toml")
-        agents.extend(_brief_report(place, group, tasks))
+    for variant, folder in variants.items():
+        agents.extend(_brief_variant(root, place, variant, folder, every_view))
     record = json.dumps({"agents": [_record_of(agent) for agent in agents]}, indent=2)
     (place / "round.json").write_text(record, encoding="utf-8")
     lines = []
@@ -1033,38 +1186,45 @@ def _agents_with_answers(root: Path, round_number: int) -> list[Answered]:
     return [Answered(agent, _read_answers(place / agent.answers_file)) for agent in agents]
 
 
-def _ids_shown(place: Path, agent: Agent) -> dict[str, tuple[str, str, str]]:
-    """Each id the agent's pages show in its view, with its page, the section a comment on it
-    anchors on and the Artifact it names, or empty."""
+def _ids_shown(place: Path, agent: Agent) -> dict[str, tuple[str, str, str, str]]:
+    """Each id the agent's pages show in the views it reads, its own first, with its page, the
+    section a comment on it anchors on, the Artifact it names, or empty, and the view."""
     shown = {}
-    for page in agent.pages:
-        anchor = ""
-        for key in RENDERED_ID.findall(render(place / "pages" / page, agent.view)):
-            if ARTIFACT_ID.fullmatch(key):
-                shown.setdefault(key, (page, anchor, key))
-            else:
-                anchor = key
-                shown.setdefault(key, (page, key, ""))
+    for view in _views_read(agent):
+        for page in agent.pages:
+            anchor = ""
+            for key in RENDERED_ID.findall(render(_copy(place, agent.variant, page), view)):
+                if ARTIFACT_ID.fullmatch(key):
+                    shown.setdefault(key, (page, anchor, key, view))
+                else:
+                    anchor = key
+                    shown.setdefault(key, (page, key, "", view))
     return shown
+
+
+def _agent_label(agent: Agent) -> str:
+    """The agent `agent`, as the scorecard names it beside a line of its answers."""
+    return f"{agent.persona} on {_label_of(agent.variant, agent.report)}"
 
 
 def _comments_with_pages(place: Path, round_number: int, answered: list[Answered]
                          ) -> tuple[list[dict[str, object]], list[str]]:
     """The round's comments in the comment schema, each on the page whose text shows its id,
-    and the comments on an id no page of the persona's view shows."""
+    and the comments on an id no page of the persona's views shows."""
     comments = []
     unplaced = []
     for agent, answers in answered:
         shown = _ids_shown(place, agent)
+        round_of = _round_of(round_number, agent.variant)
         for kind, key, text in answers.comments:
             if key not in shown:
-                unplaced.append(f"{agent.persona} on {agent.report}: #{key}: {text}")
+                unplaced.append(f"{_agent_label(agent)}: #{key}: {text}")
                 continue
-            page, anchor, artifact = shown[key]
-            comments.append({"id": f"r{round_number}-{len(comments) + 1}", "page": page,
+            page, anchor, artifact, view = shown[key]
+            comments.append({"id": f"r{round_of}-{len(comments) + 1}", "page": page,
                              "anchor": anchor, "quote": "", "kind": kind, "text": text,
-                             "author": agent.persona, "view": agent.view,
-                             "round": round_number, "source": "", "artifact": artifact})
+                             "author": agent.persona, "view": view, "round": round_of,
+                             "source": "", "artifact": artifact})
     return comments, unplaced
 
 
@@ -1103,16 +1263,21 @@ def _verdict_of(task: Task, answer: str) -> str:
     return "wrong"
 
 
+def _graded(answered: Answered) -> list[Graded]:
+    """Each task of one agent of the round, graded."""
+    agent, answers = answered
+    graded = []
+    for task in agent.tasks:
+        answer, found_at = answers.by_task.get(task.id, ("", ""))
+        graded.append(Graded(task.id, agent.persona, agent.report, agent.variant, agent.view,
+                             task.task_set, _verdict_of(task, answer), answer, str(task.answer),
+                             found_at))
+    return graded
+
+
 def _grade_tasks(answered: list[Answered]) -> list[Graded]:
     """Each task of the round, graded."""
-    graded = []
-    for agent, answers in answered:
-        for task in agent.tasks:
-            answer, found_at = answers.by_task.get(task.id, ("", ""))
-            graded.append(Graded(task.id, agent.persona, agent.report, agent.view,
-                                 _verdict_of(task, answer), answer, str(task.answer),
-                                 found_at))
-    return graded
+    return list(chain.from_iterable(_graded(one) for one in answered))
 
 
 def _row(cells: list[object]) -> str:
@@ -1122,73 +1287,170 @@ def _row(cells: list[object]) -> str:
 
 def _task_lines(graded: list[Graded]) -> list[str]:
     """The scorecard's Tasks part: each task's verdict, then the verdicts counted by persona,
-    Report and view."""
-    lines = ["## Tasks", "", _row(["Task", "Persona", "Report", "View", "Verdict", "Answer",
-                                   "Right answer", "Found at"]), _row(["---"] * 8)]
+    Report, variant, view and task set."""
+    lines = ["## Tasks", "", _row(["Task", "Persona", "Report", "Variant", "View", "Set",
+                                   "Verdict", "Answer", "Right answer", "Found at"]),
+             _row(["---"] * 10)]
     lines.extend(_row(list(row)) for row in graded)
-    lines.extend(["", "### By persona, Report and view", "",
-                  _row(["Persona", "Report", "View", "Right", "Wrong", "Not found"]),
-                  _row(["---"] * 6)])
-    counts = Counter((row.persona, row.report, row.view, row.verdict) for row in graded)
-    for persona, report, view in dict.fromkeys((row.persona, row.report, row.view)
-                                               for row in graded):
-        verdicts = [counts[(persona, report, view, verdict)] for verdict in VERDICTS]
-        lines.append(_row([persona, report, view, *verdicts]))
+    lines.extend(["", "### By persona, Report, view and task set", "",
+                  _row(["Persona", "Report", "Variant", "View", "Set", "Right", "Wrong",
+                        "Not found"]), _row(["---"] * 8)])
+    counts = Counter((row.persona, row.report, row.variant, row.view, row.task_set,
+                      row.verdict) for row in graded)
+    for counted in dict.fromkeys((row.persona, row.report, row.variant, row.view, row.task_set)
+                                 for row in graded):
+        lines.append(_row([*counted, *[counts[(*counted, verdict)] for verdict in VERDICTS]]))
     return [*lines, ""]
 
 
-def _opened_of(agent: Agent, opened: list[str]) -> tuple[list[str], list[str]]:
-    """The pages, each once and in order, whose text files the list `opened` of the agent's
-    answers names, and the entries that name no page file of its Report's view."""
-    files = {_page_file(page, agent.view): page for page in agent.pages}
+def _sets_of(graded: list[Graded]) -> list[str]:
+    """Each task set of the round, the find set first."""
+    return sorted(dict.fromkeys(row.task_set for row in graded),
+                  key=lambda task_set: task_set != FIND)
+
+
+def _side_by_side_row(sets: list[str], words: dict[tuple[str, str, str], int],
+                      answered: Answered) -> str:
+    """One agent's row of the Variants side by side part: its right, wrong and not found in
+    each task set of `sets`, its question comments, and the pages it opened and their words,
+    from `words`."""
+    agent, answers = answered
+    counts = Counter((row.task_set, row.verdict) for row in _graded(answered))
+    verdicts = []
+    for task_set in sets:
+        verdicts.extend(counts[(task_set, verdict)] for verdict in VERDICTS)
+    questions = sum(kind == "question" for kind, _, _ in answers.comments)
+    opened = ["none listed", ""]
+    if answers.opened is not None:
+        pages, _ = _opened_of(agent, answers.opened)
+        total = sum(words[(agent.variant, page, view)] for page, view in pages)
+        opened = [len(pages), f"{total:,}"]
+    return _row([agent.report, agent.view, agent.variant, agent.persona, *verdicts, questions,
+                 *opened])
+
+
+def _side_by_side_lines(place: Path, answered: list[Answered]) -> list[str]:
+    """The scorecard's Variants side by side part, in a round of two or more variants: for
+    each Report and view, one row per variant and persona, the variants in the order of their
+    folders. None in a round of one folder."""
+    variants = list(dict.fromkeys(agent.variant for agent, _ in answered))
+    if len(variants) < 2:
+        return []
+    sets = _sets_of(_grade_tasks(answered))
+    header = ["Report", "View", "Variant", "Persona"]
+    for task_set in sets:
+        header.extend(f"{task_set} {verdict}" for verdict in VERDICTS)
+    header.extend(["Question comments", "Pages opened", "Words"])
+    lines = ["## Variants side by side", "",
+             "For each Report and view, one row per variant and persona, the variants in the "
+             "order brief was given their folders.", "", _row(header),
+             _row(["---"] * len(header))]
+    by_agent = {(agent.report, agent.view, agent.variant, agent.persona): (agent, answers)
+                for agent, answers in answered}
+    words = _page_words(place, answered)
+    for report, view in dict.fromkeys((agent.report, agent.view) for agent, _ in answered):
+        for variant in variants:
+            for persona in PERSONAS:
+                if (report, view, variant, persona) in by_agent:
+                    one = Answered(*by_agent[(report, view, variant, persona)])
+                    lines.append(_side_by_side_row(sets, words, one))
+    return [*lines, ""]
+
+
+def _opened_in(agent: Agent, answers: Answers, view: str) -> int | str:
+    """How many pages of the view `view` the agent's answers list as opened."""
+    if answers.opened is None:
+        return "none listed"
+    pages, _ = _opened_of(agent, answers.opened)
+    return sum(seen == view for _, seen in pages)
+
+
+def _switch_lines(answered: list[Answered]) -> list[str]:
+    """The scorecard's Switch tasks part: each task that switches an agent to another view,
+    with its verdict and the pages the agent opened in each of the two views. None in a round
+    without one."""
+    rows = []
+    for one in answered:
+        agent, answers = one
+        for task, row in zip(agent.tasks, _graded(one)):
+            if task.switch_to is None or task.switch_to == agent.view:
+                continue
+            opened = [_opened_in(agent, answers, view) for view in (agent.view, task.switch_to)]
+            rows.append(_row([task.id, agent.persona, agent.report, agent.variant, agent.view,
+                              task.switch_to, row.verdict, *opened]))
+    if not rows:
+        return []
+    return ["## Switch tasks (D33)", "",
+            _row(["Task", "Persona", "Report", "Variant", "View", "Switches to", "Verdict",
+                  "Pages opened in its view", "Pages opened in the view it switches to"]),
+            _row(["---"] * 9), *rows, ""]
+
+
+def _opened_of(agent: Agent, opened: list[str]) -> tuple[list[tuple[str, str]], list[str]]:
+    """The pages, each with its view, once and in order, whose text files the list `opened` of
+    the agent's answers names, and the entries that name no page file of its Report in a view
+    it reads."""
+    files = {}
+    for view in _views_read(agent):
+        for page in agent.pages:
+            files[_page_file(page, view, agent.variant)] = (page, view)
     pages = []
     unnamed = []
     for entry in opened:
-        page = _page_of_entry(files, entry.replace("\\", "/"))
-        if page is None:
+        page_and_view = _page_of_entry(files, entry.replace("\\", "/"))
+        if page_and_view is None:
             unnamed.append(entry)
-        elif page not in pages:
-            pages.append(page)
+        elif page_and_view not in pages:
+            pages.append(page_and_view)
     return pages, unnamed
 
 
-def _page_of_entry(files: dict[str, str], name: str) -> str | None:
-    """The page whose file, among `files` (each page file to its page), the entry `name` is
-    or ends in, or None if it names none."""
-    for file, page in files.items():
+def _page_of_entry(files: dict[str, tuple[str, str]], name: str) -> tuple[str, str] | None:
+    """The page and view whose file, among `files` (each page file to its page and view), the
+    entry `name` is or ends in, or None if it names none."""
+    for file, page_and_view in files.items():
         if name == file or name.endswith(f"/{file}"):
-            return page
+            return page_and_view
     return None
+
+
+def _page_words(place: Path, answered: list[Answered]) -> dict[tuple[str, str, str], int]:
+    """Each page of the round's Reports, by its variant, its path and a view it was read in,
+    with its length in words in that view."""
+    reports = _reports_of(answered)
+    words = {}
+    for variant, report, view in _views_of(answered):
+        for page in reports[(variant, report)]:
+            words[(variant, page, view)] = _words(_page_text(place, variant, page, view))
+    return words
 
 
 def _page_lines(place: Path, answered: list[Answered]) -> list[str]:
     """The scorecard's Pages part: how many pages each agent opened and their words, by
-    persona, Report and view, and each listed entry that names no page file; then each page's
-    length in words in each view, the longest first."""
-    reports = _reports_of(answered)
-    words = {}
-    for report, view in _views_of(answered):
-        for page in reports[report]:
-            words[(page, view)] = _words(_page_text(place, page, view))
-    lines = ["## Pages", "", "### Pages opened, by persona, Report and view", "",
-             _row(["Persona", "Report", "View", "Pages opened", "Words"]), _row(["---"] * 5)]
+    persona, Report, variant and view, and each listed entry that names no page file; then
+    each page's length in words in each view, the longest first."""
+    words = _page_words(place, answered)
+    lines = ["## Pages", "", "### Pages opened, by persona, Report, variant and view", "",
+             _row(["Persona", "Report", "Variant", "View", "Pages opened", "Words"]),
+             _row(["---"] * 6)]
     no_page = []
     for agent, answers in answered:
         if answers.opened is None:
-            lines.append(_row([agent.persona, agent.report, agent.view,
+            lines.append(_row([agent.persona, agent.report, agent.variant, agent.view,
                                "none listed: no `## Pages opened`", ""]))
             continue
         pages, unnamed = _opened_of(agent, answers.opened)
-        no_page.extend(f"- {agent.persona} on {agent.report}: {entry}" for entry in unnamed)
-        total = sum(words[(page, agent.view)] for page in pages)
-        lines.append(_row([agent.persona, agent.report, agent.view, len(pages), f"{total:,}"]))
+        no_page.extend(f"- {_agent_label(agent)}: {entry}" for entry in unnamed)
+        total = sum(words[(agent.variant, page, view)] for page, view in pages)
+        lines.append(_row([agent.persona, agent.report, agent.variant, agent.view, len(pages),
+                           f"{total:,}"]))
     if no_page:
-        lines.extend(["", "Pages opened that name no page file of the Report's view, left out "
-                      "of the counts:", "", *no_page])
+        lines.extend(["", "Pages opened that name no page file of the Report's views, left "
+                      "out of the counts:", "", *no_page])
     lines.extend(["", "### Each page's length, the longest first", "",
-                  _row(["Page", "View", "Words"]), _row(["---"] * 3)])
-    for (page, view), count in sorted(words.items(), key=lambda item: -item[1]):
-        lines.append(_row([page, view, f"{count:,}"]))
+                  _row(["Page", "Variant", "View", "Words"]), _row(["---"] * 4)])
+    for (variant, page, view), count in sorted(words.items(), key=lambda item: -item[1]):
+        lines.append(_row([page, variant, view, f"{count:,}"]))
     return [*lines, ""]
 
 
@@ -1204,13 +1466,12 @@ def _comment_lines(comments: list[dict[str, object]], unplaced: list[str],
     for page in sorted({comment["page"] for comment in comments}):
         lines.append(_row([page, *[by_page[(page, kind)] for kind in KINDS]]))
     if unplaced:
-        lines.extend(["", "Comments on an id no page of the persona's view shows, left out of "
+        lines.extend(["", "Comments on an id no page of the persona's views shows, left out of "
                       "the comments file:", ""])
         lines.extend(f"- {line}" for line in unplaced)
     unread = []
     for agent, answers in answered:
-        unread.extend(f"- {agent.persona} on {agent.report}: {line}"
-                      for line in answers.unread)
+        unread.extend(f"- {_agent_label(agent)}: {line}" for line in answers.unread)
     if unread:
         lines.extend(["", "Lines of the answers files that are no answer and no comment:", "",
                       *unread])
@@ -1260,17 +1521,21 @@ def _words_before_headline(text: str) -> int:
     return count
 
 
-def _reports_of(answered: list[Answered]) -> dict[str, list[str]]:
-    """Each Report the round read, with its pages."""
+def _reports_of(answered: list[Answered]) -> dict[tuple[str, str], list[str]]:
+    """Each Report the round read, by its variant and name, with its pages."""
     reports = {}
     for agent, _ in answered:
-        reports.setdefault(agent.report, agent.pages)
+        reports.setdefault((agent.variant, agent.report), agent.pages)
     return reports
 
 
-def _views_of(answered: list[Answered]) -> list[tuple[str, str]]:
-    """Each Report and view the round read."""
-    return list(dict.fromkeys((agent.report, agent.view) for agent, _ in answered))
+def _views_of(answered: list[Answered]) -> list[tuple[str, str, str]]:
+    """Each variant, Report and view the round read."""
+    views = {}
+    for agent, _ in answered:
+        for view in _views_read(agent):
+            views[(agent.variant, agent.report, view)] = None
+    return list(views)
 
 
 def _first_five_held(place: Path, answered: list[Answered]
@@ -1279,25 +1544,26 @@ def _first_five_held(place: Path, answered: list[Answered]
     fail each; the sixth's entries are left empty."""
     passing: Counter[str] = Counter()
     failing: dict[str, list[str]] = {criterion: [] for criterion in CRITERIA}
-    for page in chain.from_iterable(_reports_of(answered).values()):
-        html = (place / "pages" / page).read_text(encoding="utf-8")
-        for criterion, holds in _first_five_criteria(page, html).items():
-            if holds is True:
-                passing[criterion] += 1
-            elif holds is False:
-                failing[criterion].append(page)
+    for (variant, _), pages in _reports_of(answered).items():
+        for page in pages:
+            html = _copy(place, variant, page).read_text(encoding="utf-8")
+            for criterion, holds in _first_five_criteria(page, html).items():
+                if holds is True:
+                    passing[criterion] += 1
+                elif holds is False:
+                    failing[criterion].append(_label_of(variant, page))
     return passing, failing
 
 
 def _headline_words(place: Path, answered: list[Answered]) -> list[tuple[str, str, int]]:
-    """Each page of the round in each view it was read in, with how many words its text shows
-    before its first heading, which D14's sixth criterion limits."""
+    """Each page of the round, named with its variant, in each view it was read in, with how
+    many words its text shows before its first heading, which D14's sixth criterion limits."""
     reports = _reports_of(answered)
     words = []
-    for report, view in _views_of(answered):
-        for page in reports[report]:
-            text = render(place / "pages" / page, view)
-            words.append((page, view, _words_before_headline(text)))
+    for variant, report, view in _views_of(answered):
+        for page in reports[(variant, report)]:
+            text = render(_copy(place, variant, page), view)
+            words.append((_label_of(variant, page), view, _words_before_headline(text)))
     return words
 
 
@@ -1347,22 +1613,213 @@ def _hidden_of(html: str, shown: str) -> list[str]:
 
 
 def _cross_check_lines(place: Path, answered: list[Answered]) -> list[str]:
-    """The scorecard's part on D18's cross-check: for each Report and view, each Principal
-    finding, warning or Citation chip a page hides, or a pass."""
+    """The scorecard's part on D18's cross-check: for each Report, variant and view, each
+    Principal finding, warning or Citation chip a page hides, or a pass."""
     reports = _reports_of(answered)
     lines = ["## Cross-check: no view hides a Principal finding, a warning beside it, or a "
              "Citation chip (D18)", ""]
-    for report, view in _views_of(answered):
+    for variant, report, view in _views_of(answered):
+        label = _label_of(variant, report)
         hidden = []
-        for page in reports[report]:
-            path = place / "pages" / page
-            hidden.extend(f"- {report} · {view} · {page}: fail, hides {item}"
+        for page in reports[(variant, report)]:
+            path = _copy(place, variant, page)
+            hidden.extend(f"- {label} · {view} · {page}: fail, hides {item}"
                           for item in _hidden_of(path.read_text(encoding="utf-8"),
                                                  render(path, view)))
         if not hidden:
-            hidden = [f"- {report} · {view}: pass; every Principal finding, warning and "
+            hidden = [f"- {label} · {view}: pass; every Principal finding, warning and "
                       "Citation chip is shown or folded"]
         lines.extend(hidden)
+    return [*lines, ""]
+
+
+class _Shown(NamedTuple):
+    """What a page shows in one view, folded or not, as the Transitions part compares two
+    views: each id; each link's target, its page and id; each fold, by its element, whether
+    the view opens it and the ids it holds; each list, by its element, the id of the part it
+    is in and each item's number, by the item; and the words of each Principal finding,
+    Headline and warning, by which it is and the id of the part it is in. An element is
+    known by `id()` of it in the one reading of the page every view shares."""
+    ids: set[str]
+    links: set[tuple[str, str]]
+    folds: dict[int, tuple[bool, list[str]]]
+    lists: dict[int, tuple[str, dict[int, int]]]
+    words: dict[tuple[str, str], list[str]]
+
+
+def _link_target(page: str, href: str) -> tuple[str, str] | None:
+    """The page and id a link of the page `page` to `href` leads to, or None for a link to no
+    id or out of the Report's pages."""
+    path, _, key = unquote(href).partition("#")
+    if not key or ":" in path:
+        return None
+    if not path:
+        return page, key
+    return posixpath.normpath(posixpath.join(posixpath.dirname(page), path)), key
+
+
+def _text_in(element: _Element, view: str) -> str:
+    """The text of the element `element` as the view `view` shows it, on one line."""
+    reader = _PageText(view, everything=False)
+    reader.read(_Element("", {}, [element]))
+    return _one_line(reader.text())
+
+
+def _seen_children(element: _Element, view: str) -> list[_Element]:
+    """The elements the element `element` holds that the view `view` shows, in the order it
+    reads them: those whose `data-first` lists the view first."""
+    seen = [child for child in element.holds
+            if isinstance(child, _Element) and not _is_unseen(child, view, everything=False)]
+    return sorted(seen, key=lambda child: not _lists(child, "data-first", view))
+
+
+def _add_reach(shown: _Shown, element: _Element, page: str, view: str, part: str) -> None:
+    """Add to `shown` the element `element`, shown in the view `view` of the page `page` in
+    the part whose id is `part`, if a reader reaches through it: a link, or a list whose
+    items are numbered."""
+    href = element.attributes.get("href")
+    if element.tag == "a" and href is not None and "cite" not in element.classes:
+        target = _link_target(page, str(href))
+        if target is not None:
+            shown.links.add(target)
+    elif element.tag in ("ol", "ul"):
+        items = [child for child in _seen_children(element, view) if child.tag == "li"]
+        shown.lists[id(element)] = (part, {id(item): number
+                                           for number, item in enumerate(items, start=1)})
+
+
+def _add_words(shown: _Shown, element: _Element, view: str, part: str) -> None:
+    """Add to `shown` the words of the element `element`, shown in the view `view` in the
+    part whose id is `part`, if it is a Principal finding, a warning or a section's
+    Headline."""
+    if element.tag == "li" and part == "findings":
+        shown.words.setdefault(("Principal finding", part), []).append(_text_in(element, view))
+    elif element.tag == "p" and "warning" in element.classes:
+        shown.words.setdefault(("warning", part), []).append(_text_in(element, view))
+    elif element.tag == "section" and element.attributes.get("id") is not None:
+        opening = _seen_children(element, view)
+        if opening and opening[0].tag in HEADINGS:
+            key = ("Headline", str(element.attributes["id"]))
+            shown.words[key] = [_text_in(opening[0], view)]
+
+
+def _add_shown(shown: _Shown, element: _Element, page: str, view: str, part: str,
+               folds: list[int]) -> None:
+    """Add to `shown` what the element `element` of the page `page` holds that the view `view`
+    shows: `part` is the id of the innermost part it is in, and `folds` each fold it is in."""
+    for child in element.holds:
+        if isinstance(child, str) or _is_unseen(child, view, everything=False):
+            continue
+        key = ""
+        if child.attributes.get("id") is not None:
+            key = str(child.attributes["id"])
+        if key:
+            shown.ids.add(key)
+            for fold in folds:
+                shown.folds[fold][1].append(key)
+        _add_reach(shown, child, page, view, part)
+        _add_words(shown, child, view, part)
+        inner = folds
+        if child.tag == "details":
+            shown.folds[id(child)] = (_lists(child, "data-open", view), [])
+            inner = [*folds, id(child)]
+        within = part
+        if key:
+            within = key
+        _add_shown(shown, child, page, view, within, inner)
+
+
+def _seen_of(place: Path, variant: str, pages: list[str]) -> dict[tuple[str, str], _Shown]:
+    """What each page of a Report, of the variant `variant`, shows in each view, by the page
+    and the view. A page without views shows Evidence in every view."""
+    seen = {}
+    for page in pages:
+        html = _copy(place, variant, page).read_text(encoding="utf-8")
+        root = _tree_of(html)
+        for view in VIEWS:
+            read_as = view
+            if not _has_views(html):
+                read_as = DEFAULT_VIEW
+            seen[(page, view)] = _shown_in(root, page, read_as)
+    return seen
+
+
+def _shown_in(root: _Element, page: str, view: str) -> _Shown:
+    """What the page `page`, read into `root`, shows in the view `view`."""
+    shown = _Shown(set(), set(), {}, {}, {})
+    _add_shown(shown, root, page, view, "", [])
+    return shown
+
+
+def _left_out(seen: dict[tuple[str, str], _Shown], page: str, view: str, other: str
+              ) -> list[str]:
+    """What the page `page` shows in the view `view` that the view `other` leaves out: an id,
+    and a link's target the view shows."""
+    here, there = seen[(page, view)], seen[(page, other)]
+    shown, leaving = view.capitalize(), other.capitalize()
+    breaks = [f"#{key} is shown in {shown} and left out of {leaving}"
+              for key in sorted(here.ids - there.ids)]
+    for target, key in sorted(here.links):
+        if (target, view) not in seen or key not in seen[(target, view)].ids:
+            continue
+        if key not in seen[(target, other)].ids:
+            where = f"#{key}"
+            if target != page:
+                where = f"{target}#{key}"
+            breaks.append(f"a link in {shown} to {where}, which {leaving} leaves out")
+    return breaks
+
+
+def _in_part(part: str) -> str:
+    """Where a break is, in the part whose id is `part`, or nowhere named when it is empty."""
+    if part:
+        return f" in #{part}"
+    return ""
+
+
+def _breaks(seen: dict[tuple[str, str], _Shown], page: str, first: str, then: str
+            ) -> list[str]:
+    """What breaks a switch between the views `first` and `then` of the page `page`, from
+    `seen`, what each page of its Report shows in each view."""
+    one, other = seen[(page, first)], seen[(page, then)]
+    breaks = [*_left_out(seen, page, first, then), *_left_out(seen, page, then, first)]
+    for fold in [fold for fold in one.folds if fold in other.folds]:
+        (is_open, ids), (is_open_then, _) = one.folds[fold], other.folds[fold]
+        if ids and is_open != is_open_then:
+            opened, folded = first, then
+            if is_open_then:
+                opened, folded = then, first
+            breaks.append(f"the fold around #{', #'.join(ids)} is open in "
+                          f"{opened.capitalize()} and folded in {folded.capitalize()}")
+    for key in [key for key in one.lists if key in other.lists]:
+        (part, numbers), (_, numbers_then) = one.lists[key], other.lists[key]
+        if any(numbers[item] != numbers_then[item] for item in numbers.keys() & numbers_then):
+            breaks.append(f"a list{_in_part(part)} is reordered: its items' numbers differ")
+    for kind, part in [key for key in one.words if key in other.words]:
+        if sorted(one.words[(kind, part)]) != sorted(other.words[(kind, part)]):
+            breaks.append(f"a {kind}{_in_part(part)} is worded differently")
+    return breaks
+
+
+def _transition_lines(place: Path, answered: list[Answered]) -> list[str]:
+    """The scorecard's Transitions part: for each page of the round and each pair of views,
+    what breaks a switch between them (`_breaks`), or that the page is smooth."""
+    lines = ["## Transitions: what breaks a switch between views (D33)", "",
+             "For each page and pair of views: an id one view shows and the other leaves out, "
+             "a link into a part the other view leaves out, a list whose items' numbers "
+             "differ, a Principal finding, Headline or warning worded differently, and a fold "
+             "open in one view and folded in the other around a part with an id.", ""]
+    for (variant, _), pages in _reports_of(answered).items():
+        seen = _seen_of(place, variant, pages)
+        for page in pages:
+            label = _label_of(variant, page)
+            breaks = []
+            for first, then in combinations(VIEWS, 2):
+                breaks.extend(f"- {label}, {first.capitalize()} and {then.capitalize()}: "
+                              f"{item}" for item in _breaks(seen, page, first, then))
+            if not breaks:
+                breaks = [f"- {label}: smooth"]
+            lines.extend(breaks)
     return [*lines, ""]
 
 
@@ -1392,10 +1849,12 @@ def _against_lines(root: Path, round_number: int, figures: Counter[str]) -> list
 
 def score(root: Path, round_number: int) -> Path:
     """Score the round `round_number` into its scorecard, beside the last round's figures:
-    each task right, wrong or not found, by persona, Report and view; the pages each agent
-    opened and their words, and each page's length; the comments by kind and by page; D14's
-    structural criteria read from the pages; and D18's cross-check, that no view hides a
-    Principal finding, a warning beside it or a Citation chip."""
+    each task right, wrong or not found, by persona, Report, variant, view and task set; the
+    variants side by side, in a round of two or more; each switch task, with the pages opened
+    in each view; the pages each agent opened and their words, and each page's length; the
+    comments by kind and by page; D14's structural criteria read from the pages; D18's
+    cross-check, that no view hides a Principal finding, a warning beside it or a Citation
+    chip; and what breaks a switch between two views of each page."""
     place = _round_folder(root, round_number)
     answered = _agents_with_answers(root, round_number)
     graded = _grade_tasks(answered)
@@ -1404,10 +1863,13 @@ def score(root: Path, round_number: int) -> Path:
              f"Scored by `tools/review_output.py score {round_number}` from the answers in "
              f"`{SWEEP}/{round_number}/`.", ""]
     lines.extend(_task_lines(graded))
+    lines.extend(_side_by_side_lines(place, answered))
+    lines.extend(_switch_lines(answered))
     lines.extend(_page_lines(place, answered))
     lines.extend(_comment_lines(comments, unplaced, answered))
     lines.extend(_criteria_lines(place, answered))
     lines.extend(_cross_check_lines(place, answered))
+    lines.extend(_transition_lines(place, answered))
     lines.extend(_against_lines(root, round_number, _figures_of(graded, comments)))
     card = root / SCORECARDS / f"{round_number}.md"
     card.parent.mkdir(parents=True, exist_ok=True)
@@ -1472,8 +1934,11 @@ def main() -> None:
     collecting.add_argument("output", type=Path)
     collecting.add_argument("files", nargs="+", type=Path)
     briefing = commands.add_parser("brief")
+    briefing.add_argument("--every-view", action="store_true",
+                          help="brief every persona on every view of a Report with views")
     briefing.add_argument("round", type=int)
-    briefing.add_argument("folder", type=Path)
+    briefing.add_argument("folders", nargs="+", type=Path,
+                          help="a folder of Reports, or two or more design variants of them")
     commands.add_parser("collect-answers").add_argument("round", type=int)
     commands.add_parser("score").add_argument("round", type=int)
     making = commands.add_parser("study")
@@ -1486,7 +1951,7 @@ def main() -> None:
     elif args.command == "collect":
         print(collect(args.files, args.output))
     elif args.command == "brief":
-        print("\n".join(brief(ROOT, args.round, args.folder)))
+        print("\n".join(brief(ROOT, args.round, *args.folders, every_view=args.every_view)))
     elif args.command == "collect-answers":
         print(collect_answers(ROOT, args.round))
     elif args.command == "study":

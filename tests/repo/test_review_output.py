@@ -1124,3 +1124,342 @@ def test_a_number_answer_reads_the_pages_minus_sign_as_a_minus() -> None:
     assert review_output._verdict_of(task, "\u22120.9 percentage points") == "right"
     assert review_output._verdict_of(task, "-0.9") == "right"
     assert review_output._verdict_of(task, "0.9") == "wrong"
+
+
+# Ticket 11: the sweep compares design variants, each a Study folder named for its folder, and
+# briefs every persona on every view of each with --every-view (D32); a task may switch views
+# (D33), and the scorecard lists what breaks a switch between two views of a page.
+PAGE_FILE = re.compile(r"`([^`\n]+?\.txt)`")
+TASK_HEADING = re.compile(r"^#{2,3} ")
+JUDGE_TASKS = """
+[[task]]
+id = "ops-hold"
+persona = "ops-manager"
+request = "Does the night finding hold, given the Sunday warning?"
+answer = "yes"
+grade = "yes-no"
+from = "publication.json: findings"
+"""
+SWITCH_TASK = """
+[[task]]
+id = "ops-method"
+persona = "ops-manager"
+request = "Which test compared the shifts?"
+answer = "Welch"
+grade = "name"
+from = "graph:late-share"
+switch_to = "evidence"
+"""
+OPS_TASKS = ("ops-late", "ops-shift", "ops-sunday", "ops-cost")
+
+
+def _design(name: str) -> str:
+    """A section only the design variant `name` holds."""
+    return f'<section id="design"><h2>Design {name}</h2><p>Design {name} words.</p></section>'
+
+
+def _variants(tmp_path: Path, names: list[str]) -> tuple[Path, list[Path]]:
+    """A repo root holding the run's tasks file, and one Study per design variant, each a
+    folder named `names`' entry holding the sweep's run with views, its Topic page holding a
+    section of its own."""
+    root = tmp_path / "root"
+    (root / "tools/report_tasks").mkdir(parents=True)
+    (root / f"tools/report_tasks/{SWEEP_RUN}.toml").write_text(SWEEP_TASKS, encoding="utf-8")
+    folders = []
+    for name in names:
+        study = tmp_path / name
+        _sweep_run(study, SWEEP_RUN, "<p><strong>Warning</strong> — Few orders on Sundays.</p>")
+        _with_views(study)
+        topic = study / SHIFTS
+        html = topic.read_text(encoding="utf-8")
+        topic.write_text(html.replace(METHOD, METHOD + _design(name)), encoding="utf-8")
+        folders.append(study)
+    return root, folders
+
+
+def _round_agents(root: Path, round_number: int) -> list[dict[str, object]]:
+    """Each agent round.json records for the round `round_number`."""
+    record = root / f".eval-local/report-readability/{round_number}/round.json"
+    return json.loads(record.read_text(encoding="utf-8"))["agents"]
+
+
+def _named_files(message: str) -> list[Path]:
+    """Each page text file the message `message` names."""
+    return [Path(name) for name in PAGE_FILE.findall(message)]
+
+
+def _names(text: str, variant: str) -> bool:
+    """Whether `text` names the variant `variant` as a word of its own."""
+    return re.search(rf"(?<![\w-]){re.escape(variant)}(?![\w-])", text) is not None
+
+
+def _tables(markdown: str) -> list[dict[str, str]]:
+    """Each row of each Markdown table in `markdown`, by its table's headers."""
+    rows = []
+    header = None
+    for line in markdown.splitlines():
+        if not line.startswith("|"):
+            header = None
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if header is None:
+            header = cells
+        elif any(cell.strip("-: ") for cell in cells):
+            rows.append(dict(zip(header, cells)))
+    return rows
+
+
+def _is_variant(cell: str, variant: str) -> bool:
+    """Whether the table cell `cell` names the variant `variant`."""
+    return cell.strip("`* ").lower().removeprefix("variant ").strip() == variant
+
+
+def _set_counts(markdown: str, persona: str, task_set: str,
+                variant: str | None = None) -> set[tuple[int, ...]]:
+    """Each count of right, wrong and not found the tables of `markdown` give the persona's
+    tasks of the set `task_set`, of the variant `variant` if given: from a row naming the set,
+    under Right, Wrong and Not found, or from a row's columns naming the set and a verdict."""
+    found = set()
+    for row in _tables(markdown):
+        if persona not in row.values():
+            continue
+        if variant is not None and not any(_is_variant(cell, variant) for cell in row.values()):
+            continue
+        if task_set in row.values():
+            columns = {header.lower(): cell for header, cell in row.items()}
+            if all(verdict in columns for verdict in VERDICTS):
+                found.add(tuple(int(columns[verdict]) for verdict in VERDICTS))
+            continue
+        by_verdict = {verdict: [cell for header, cell in row.items()
+                                if task_set in header.lower()
+                                and header.lower().endswith(verdict)]
+                      for verdict in VERDICTS}
+        if all(len(cells) == 1 for cells in by_verdict.values()):
+            found.add(tuple(int(by_verdict[verdict][0]) for verdict in VERDICTS))
+    return found
+
+
+def _heading_part(card: str, word: str) -> str:
+    """The scorecard's one part, of the highest level, whose heading holds `word` in any
+    case, with the parts beneath it."""
+    headings = [line for line in card.splitlines()
+                if line.startswith("#") and word in line.lower()]
+    assert headings, word
+    level = min(len(line) - len(line.lstrip("#")) for line in headings)
+    highest = [line for line in headings if len(line) - len(line.lstrip("#")) == level]
+    assert len(highest) == 1, (word, highest)
+    return _part(card, highest[0].lstrip("#").strip())
+
+
+def test_brief_takes_variant_folders_from_the_command_line_with_every_view(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    called = []
+
+    def briefed(root: Path, round_number: int, *folders: Path, **settings: object) -> list[str]:
+        called.append((root, round_number, folders, settings))
+        return []
+
+    monkeypatch.setattr(review_output, "brief", briefed)
+    first, second = tmp_path / "a", tmp_path / "b"
+    monkeypatch.setattr(sys, "argv", ["review_output", "brief", "--every-view", "3", str(first),
+                                      str(second)])
+    main()
+    monkeypatch.setattr(sys, "argv", ["review_output", "brief", "3", str(first)])
+    main()
+    assert called == [(review_output.ROOT, 3, (first, second), {"every_view": True}),
+                      (review_output.ROOT, 3, (first,), {"every_view": False})]
+
+
+def test_brief_every_view_briefs_every_persona_on_every_view_of_each_variant_apart(
+        tmp_path: Path) -> None:
+    root, folders = _variants(tmp_path, ["b", "c"])
+    lines = review_output.brief(root, 0, *folders, every_view=True)
+    place = root / ".eval-local/report-readability/0"
+    agents = _round_agents(root, 0)
+    assert len(lines) == len(agents)
+    assert sorted((agent["persona"], agent["view"], agent["variant"]) for agent in agents) == \
+        sorted((persona, view, variant) for persona in review_output.PERSONAS
+               for view in review_output.VIEWS for variant in ("b", "c"))
+    messages = {place / agent["message_file"]: agent for agent in agents}
+    assert len({agent["answers_file"] for agent in agents}) == len(agents)
+    for line in lines:
+        found = BRIEF_LINE.search(line)
+        assert found, line
+        assert Path(found["message"]) in messages, line
+    for path, agent in messages.items():
+        variant = agent["variant"]
+        other = {"b": "c", "c": "b"}[variant]
+        message = path.read_text(encoding="utf-8")
+        persona_tasks = [task.split('"')[1] for task in SWEEP_TASKS.split("id = ")[1:]
+                         if f'persona = "{agent["persona"]}"' in task]
+        for task in persona_tasks:
+            assert task in message, (path.name, task)
+        files = _named_files(message)
+        assert files, path.name
+        texts = [file.read_text(encoding="utf-8") for file in files]
+        assert any(f"Design {variant} words." in text for text in texts), path.name
+        for file, text in zip(files, texts):
+            assert f"Design {other} words." not in text, (path.name, file)
+            assert _names(file.relative_to(place).as_posix(), variant), (path.name, file)
+
+
+def test_a_judge_tasks_file_beside_the_find_one_is_briefed_unmarked_and_counted_apart(
+        tmp_path: Path) -> None:
+    root, study = _sweep_study(tmp_path)
+    (root / f"tools/report_tasks/{SWEEP_RUN}.judge.toml").write_text(JUDGE_TASKS,
+                                                                    encoding="utf-8")
+    briefed = _briefed(review_output.brief(root, 0, study))
+    message = briefed["ops-manager"][0].read_text(encoding="utf-8")
+    for shown in [*OPS_TASKS, "ops-hold",
+                  "Does the night finding hold, given the Sunday warning?"]:
+        assert shown in message, shown
+    # The message names the round's folder, under this test's own folder, whose name holds
+    # "judge"; the sets go unmarked in what the message says.
+    said = message.replace(str(tmp_path), "")
+    assert "judge" not in said.lower()
+    assert re.search(r"\bfind\b", said, re.IGNORECASE) is None
+    assert "ops-hold" not in briefed["analyst"][0].read_text(encoding="utf-8")
+    written = _answers("Day")
+    written["ops-manager"] += ("\n## ops-hold\n\nAnswer: Yes\n"
+                               f"Found at: {SWEEP_OVERVIEW}#findings\n")
+    for persona, text in written.items():
+        briefed[persona][1].write_text(text, encoding="utf-8")
+    card = review_output.score(root, 0).read_text(encoding="utf-8")
+    assert _verdict(card, "ops-hold") == "right"
+    assert _set_counts(card, "ops-manager", "find") == {(2, 1, 1)}
+    assert _set_counts(card, "ops-manager", "judge") == {(1, 0, 0)}
+
+
+def test_score_sets_the_variants_side_by_side_in_the_folders_order_ranking_none(
+        tmp_path: Path) -> None:
+    root, folders = _variants(tmp_path, ["c", "b"])
+    review_output.brief(root, 0, *folders)
+    place = root / ".eval-local/report-readability/0"
+    agents = _round_agents(root, 0)
+    assert {agent["variant"] for agent in agents} == {"b", "c"}
+    shift = {"c": "Day", "b": "Night"}
+    for agent in agents:
+        (place / agent["answers_file"]).write_text(
+            _answers(shift[agent["variant"]])[agent["persona"]], encoding="utf-8")
+
+    comments = json.loads(review_output.collect_answers(root, 0).read_text(
+        encoding="utf-8"))["comments"]
+    assert sorted(comment["round"] for comment in comments) == ["0b", "0b", "0c", "0c"]
+    for comment in comments:
+        assert set(comment) == set(review_output.FIELDS)
+        assert (comment["author"], comment["view"]) == ("ops-manager", "brief")
+
+    card = review_output.score(root, 0).read_text(encoding="utf-8")
+    side = _heading_part(card, "variants side by side")
+    for word in ["question", "pages opened", "words"]:
+        assert word in side.lower(), word
+    for word in ["best", "rank", "winner", "better", "worse"]:
+        assert word not in side.lower(), word
+    rows = _tables(side)
+    for persona, views in review_output.PERSONA_VIEWS.items():
+        at = {variant: [number for number, row in enumerate(rows) if persona in row.values()
+                        and any(_is_variant(cell, variant) for cell in row.values())]
+              for variant in ("c", "b")}
+        assert len(at["c"]) == len(at["b"]) == len(views), (persona, at)
+        assert all(first < then for first, then in zip(at["c"], at["b"])), (persona, at)
+    assert _set_counts(side, "ops-manager", "find", "b") == {(3, 0, 1)}
+    assert _set_counts(side, "ops-manager", "find", "c") == {(2, 1, 1)}
+    task_rows = [row for row in _tables(card) if "ops-late" in row.values()]
+    assert len(task_rows) == 2, task_rows
+    assert [variant for variant in ("c", "b") for row in task_rows
+            if any(_is_variant(cell, variant) for cell in row.values())] == ["c", "b"]
+    check = _heading_part(card, "cross-check").splitlines()[1:]
+    for variant in ("b", "c"):
+        assert any(_names(line, variant) for line in check), (variant, check)
+
+
+def test_a_switch_task_lists_the_view_it_switches_to_and_is_scored_apart(
+        tmp_path: Path) -> None:
+    root, study = _sweep_study(tmp_path)
+    _with_views(study)
+    (root / f"tools/report_tasks/{SWEEP_RUN}.toml").write_text(SWEEP_TASKS + SWITCH_TASK,
+                                                               encoding="utf-8")
+    agents = _agents(review_output.brief(root, 0, study))
+    message = agents["ops-manager", "brief"][0].read_text(encoding="utf-8")
+    files = _named_files(message)
+    texts = {file: file.read_text(encoding="utf-8") for file in files}
+    deeper = [file for file, text in texts.items() if "## Method detail {#method}" in text]
+    own = [file for file, text in texts.items()
+           if "Night runs late most often" in text and "{#method}" not in text]
+    assert len(deeper) == 1 and len(own) == 1, files
+    lines = message.replace("\\", "/").splitlines()
+    first = next(number for number, line in enumerate(lines) if deeper[0].as_posix() in line)
+    heading = max(number for number in range(first) if TASK_HEADING.match(lines[number]))
+    region = "\n".join(lines[heading:first + 1])
+    assert "ops-method" in region, region
+    for other in OPS_TASKS:
+        assert other not in region, (other, region)
+    director = agents["logistics-director", "decide"][0].read_text(encoding="utf-8")
+    assert not any("{#method}" in file.read_text(encoding="utf-8")
+                   for file in _named_files(director))
+
+    for (persona, _), (_, answers) in agents.items():
+        answers.write_text(_answers("Night")[persona], encoding="utf-8")
+    opened = "\n".join(f"- {file}" for file in (own[0], deeper[0]))
+    agents["ops-manager", "brief"][1].write_text(
+        _answers("Night")["ops-manager"] + "\n## ops-method\n\nAnswer: Welch's test\n"
+        f"Found at: {SHIFTS}#method\n\n## Pages opened\n\n{opened}\n", encoding="utf-8")
+    card = review_output.score(root, 0).read_text(encoding="utf-8")
+    assert _verdict(card, "ops-method") == "right"
+    switches = _heading_part(card, "switch task")
+    assert "ops-manager" in switches and "evidence" in switches and "brief" in switches
+    assert "name no page file" not in card
+
+    broken = tmp_path / "switch.toml"
+    broken.write_text(SWITCH_TASK.replace('"evidence"', '"sideways"'), encoding="utf-8")
+    with pytest.raises(ValueError):
+        review_output.read_tasks(broken)
+    good = tmp_path / "good.toml"
+    good.write_text(SWITCH_TASK, encoding="utf-8")
+    assert review_output.read_tasks(good)
+
+
+def _blocks(part: str, page: str, pages: list[str]) -> str:
+    """Each run of the part's lines that starts at a line naming `page` and stops before the
+    next line naming another of `pages`."""
+    lines = part.splitlines()
+    held = []
+    for number, line in enumerate(lines):
+        if page not in line:
+            continue
+        end = next((later for later in range(number + 1, len(lines))
+                    if any(other in lines[later] for other in pages if other != page)),
+                   len(lines))
+        held.extend(lines[number:end])
+    return "\n".join(held)
+
+
+def test_score_lists_what_breaks_a_switch_between_views_and_a_smooth_page(
+        tmp_path: Path) -> None:
+    root, study = _sweep_study(tmp_path)
+    _with_views(study)
+    topic = study / SHIFTS
+    breaks = ('<section id="steps" data-show="brief evidence"><h2>Next steps</h2>'
+              "<p>Call the depot.</p></section>"
+              '<section id="depots"><h2>Depots</h2>'
+              '<p>Read <a href="#method">the method</a>.</p>'
+              '<ol><li>Depot North</li><li>Depot South</li><li data-first="decide">Depot East'
+              "</li></ol></section>")
+    topic.write_text(topic.read_text(encoding="utf-8").replace(METHOD, METHOD + breaks),
+                     encoding="utf-8")
+    for (persona, _), (_, answers) in _agents(review_output.brief(root, 0, study)).items():
+        answers.write_text(_answers("Night")[persona], encoding="utf-8")
+    card = review_output.score(root, 0).read_text(encoding="utf-8")
+    part = _heading_part(card, "transition")
+    pages = [SWEEP_OVERVIEW, SHIFTS]
+    broken = _blocks(part, SHIFTS, pages)
+    assert "brief" in broken.lower() and "decide" in broken.lower(), part
+    lines = broken.splitlines()
+    assert any("steps" in line for line in lines), part
+    assert any("link" in line.lower() and "method" in line for line in lines), part
+    assert any(re.search("reorder|number", line, re.IGNORECASE) and "depot" in line.lower()
+               for line in lines), part
+    smooth = _blocks(part, SWEEP_OVERVIEW, pages)
+    assert "smooth" in smooth.lower(), part
+    for mark_of_a_break in ["steps", "link", "reorder", "method"]:
+        assert mark_of_a_break not in smooth.lower(), (mark_of_a_break, part)

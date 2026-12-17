@@ -1,7 +1,7 @@
 # The sweep compares design variants, read by every persona
 
 Type: task
-Status: claimed
+Status: resolved
 Blocked by: 05
 
 ## What to build
@@ -64,3 +64,53 @@ sweep must brief that, and set the designs' costs side by side. All of it is in
 ## Answer
 
 ## Comments
+
+- Tests phase: six tests at the end of `tests/repo/test_review_output.py` (from
+  `test_brief_takes_variant_folders_from_the_command_line_with_every_view` to
+  `test_score_lists_what_breaks_a_switch_between_views_and_a_smooth_page`) pin the seam
+  `brief(root, round, *folders, every_view=False)`, the CLI's `brief [--every-view] ROUND
+  FOLDER...`, `read_tasks` (optional `switch_to`, a view), round.json's per-agent `variant`,
+  `collect_answers`' `round` as `<round><variant>`, and `score`'s parts "Variants side by side",
+  a switch-task part and a transitions part, all on synthetic Studies. Keep `Task(...)`
+  constructible without `switch_to`: `test_a_number_answer_reads_the_pages_minus_sign_as_a_minus`
+  builds one by keywords.
+- Implement phase: built it all in `tools/review_output.py`. `brief(root, round, *folders,
+  every_view=False)` names each variant by its folder's resolved name, or none with one folder,
+  so a round of one folder is as before: pages at `pages/<page>`, comments' `round` the bare
+  number. Variants' pages sit in `pages/<variant>/`, and their message stems start
+  `<variant>.`. `Agent` gains `variant` and `Task` gains `switch_to` and `task_set`, each with a
+  default, so older rounds' round.json still loads. Choices the ticket left open: "Variants
+  side by side" shows only in a round of two or more variants. The switch-task part shows only
+  when a task switches to a view other than the agent's own. A task whose `switch_to` is the
+  agent's own view gets no second index. A comment goes to the first of the agent's views whose
+  text shows its id, its own view first. A link counts as a break only when its target shows in
+  the link's own view and the other view leaves it out. Same-page links and links to the
+  Report's other pages are both checked. A Report without views reads as Evidence in every
+  view, so it is smooth. A Headline is a section's first shown element when that element is a
+  heading. `_is_unseen` and `_lists` moved out of `_PageText` so the transitions walk can share
+  them. Two edits to the tests phase's tests, made only so the tests can run: the
+  judge test now strips `tmp_path` before checking for "judge". Without that the check could
+  not pass, because pytest names that test's folder `test_a_judge_tasks_file_beside0` and the
+  message gives the round's folder. And two lines of that test code were over ruff's 96
+  columns, so I wrapped them.
+- Review fixes: fixed `_lists` (an `if` for a missing attribute), `_add_shown`'s id the same
+  way, and the link check now compares href against None. Split `_add_part` into `_add_reach`
+  (links, lists) and `_add_words` (findings, warnings, Headlines), sharing a new
+  `_seen_children(element, view)`. Renamed `_on` to `_agent_label`, `_labelled` to
+  `_label_of`, `_index` to `_index_of`, and `_views_of_personas` to `_persona_views`, so the
+  last no longer reads like `_views_of`.
+- Declined: `_PageText.read`'s sort as a third copy. It orders text pieces with elements and
+  reads with `everything`, so `_seen_children` doesn't fit it.
+- Declined: `_is_unseen`'s `everything` flag. It is `_PageText`'s existing reading mode,
+  passed through unchanged.
+- Declined: a NamedTuple for `(page, view)` and for the per-agent row columns. Those tuples
+  are dict keys across the scorecard, which predates this ticket, so that change belongs in a
+  refactor of its own.
+- Declined: splitting `_side_by_side_lines`. Its loops are the part's one order, Report and
+  view then variant then persona.
+- Declined: merging `_round_of` and `_label_of`. They return different things, a round
+  (an int or `3b`) and a scorecard label.
+- Declined: moving `_request`, `_index_of` and `_message` onto `Agent`. The module's style is
+  free functions over NamedTuples.
+- Declined: rewriting `_set_counts`, `_tables` and the `split('"')` id reads in the tests.
+  The tests phase wrote them, and this phase changes no test it didn't need to.
