@@ -1,7 +1,7 @@
 # The sweep compares design variants, read by every persona
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 05
 
 ## What to build
