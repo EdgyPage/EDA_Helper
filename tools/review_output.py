@@ -22,7 +22,7 @@ from uuid import uuid4
 from eda_helper.page import (ELEMENT_SCRIPT, article, collapsed, escaped_text, json_in_script,
                              page as render_page)
 from eda_helper.run_file import RUN_FOLDER_PATTERN
-from eda_helper.run_summary import published_folder
+from eda_helper.report_history import published_folder
 
 ROOT = Path(__file__).resolve().parents[1]
 OVERLAY = Path(__file__).with_name("review_overlay.html")

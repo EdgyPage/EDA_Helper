@@ -1,5 +1,7 @@
 """A saved Report remains readable after edits and a move."""
 
+import ast
+import json
 import shutil
 from itertools import count
 from pathlib import Path
@@ -11,6 +13,19 @@ from test_run import Calls, notes_text, publication_run, published_orders, write
 
 import eda_helper as eh
 from eda_helper.refusals import Refused
+from eda_helper.report_evidence import Evidence
+from eda_helper.report_pages import TopicPage
+
+TOOLBOX = Path(eh.__file__).parent
+# The ticket's modules: a frozen record among them is never filled after it is made.
+SPLIT = ("report_publish", "report_history", "run_summary", "report_build", "report_gallery")
+# The publisher's other jobs, which it calls and no longer holds.
+NOT_PUBLISHING = ("_Topics", "_read_previous", "published_generation", "verify_snapshot",
+                  "check_pages", "verify_pages", "links_in", "_measure", "_generation_cost",
+                  "_generation_comparison", "_show_metrics", "_save_index")
+# The publication record's reader, metrics and names, kept where the record is written.
+RECORD_NAMES = ("publication_of", "published_folder", "report_metrics", "PUBLICATION",
+                "GENERATION")
 
 
 def test_snapshot_keeps_the_published_pages_notes_and_evidence_after_replacement(
@@ -121,3 +136,141 @@ def test_moved_historical_run_only_rebuilds_on_request_from_saved_results(
     assert calls.steps_called() == ["measure"]
     for path, content in originals.items():
         assert path.read_bytes() == content
+
+
+def module_tree(name: str) -> ast.Module:
+    return ast.parse((TOOLBOX / f"{name}.py").read_text(encoding="utf-8"))
+
+
+def defined_names(tree: ast.Module) -> set[str]:
+    names = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            names.update(target.id for target in targets if isinstance(target, ast.Name))
+    return names
+
+
+def imported_modules(tree: ast.Module) -> set[str]:
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            found.add(node.module or "")
+            found.update(f"{node.module or ''}.{alias.name}".lstrip(".")
+                         for alias in node.names)
+        elif isinstance(node, ast.Import):
+            found.update(alias.name for alias in node.names)
+    return {name.rpartition(".")[2] if name.startswith("eda_helper.") else name
+            for name in found}
+
+
+def test_report_history_holds_the_manifest_and_never_imports_the_publisher() -> None:
+    tree = module_tree("report_history")
+    assert "report_publish" not in imported_modules(tree)
+    assert {"published_generation", "verify_snapshot", "check_pages", "verify_pages",
+            "TopicRecord"} <= defined_names(tree)
+
+
+def test_the_publisher_keeps_the_folder_switch_and_calls_the_rest() -> None:
+    names = defined_names(module_tree("report_publish"))
+    assert {"publish", "_refresh_packet"} <= names
+    assert names.isdisjoint(NOT_PUBLISHING), sorted(names & set(NOT_PUBLISHING))
+
+
+def test_the_publication_record_is_read_in_one_place() -> None:
+    defining = {}
+    reading = set()
+    for path in sorted(TOOLBOX.glob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        for name in defined_names(tree) & set(RECORD_NAMES):
+            defining.setdefault(name, set()).add(path.stem)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and (
+                    node.func.attr in ("read_text", "open", "read_bytes")):
+                segment = ast.get_source_segment(source, node) or ""
+                if "PUBLICATION" in segment or "publication.json" in segment:
+                    reading.add(path.stem)
+    assert defining == {name: {"report_history"} for name in RECORD_NAMES}
+    assert reading == {"report_history"}
+
+
+def test_a_frozen_record_is_never_filled_after_it_is_made() -> None:
+    found = []
+    for module in SPLIT:
+        for node in ast.walk(module_tree(module)):
+            if not isinstance(node, ast.ClassDef) or not any(
+                    isinstance(d, ast.Call) and any(k.arg == "frozen" and getattr(
+                        k.value, "value", False) for k in d.keywords)
+                    for d in node.decorator_list):
+                continue
+            for item in node.body:
+                value = getattr(item, "value", None)
+                if isinstance(value, ast.Call) and any(
+                        k.arg == "default_factory" and getattr(k.value, "id", "") in (
+                            "dict", "list", "set") for k in value.keywords):
+                    found.append(f"{module}.{node.name}.{item.target.id}")
+    assert found == []
+
+
+def test_no_module_but_the_gallery_s_own_changes_a_built_gallery() -> None:
+    for module in ("report_publish", "report_history", "report_build"):
+        source = (TOOLBOX / f"{module}.py").read_text(encoding="utf-8")
+        assert ".evidence[:]" not in source and "placements.pop(" not in source, module
+
+
+SAVED_TOPIC = {
+    "headings": ["eda.relationships", "eda.graph_gallery"],
+    "drawings": [{"key": "graph:days", "destination": "packet/graphs/days.svg",
+                  "label": "Days", "requires": ["table:days"],
+                  "companions": ["packet/graphs/days.csv"]}],
+    "drawing_hashes": {"packet/graphs/days.svg": "a1", "packet/graphs/days.csv": "b2"},
+    "references": ["model_evaluation.html"],
+    "pages": [{"filename": "eda.html", "html": "", "section_keys": ["relationships"],
+               "oversized_sections": [], "warning": False},
+              {"filename": "eda-2.html", "html": "", "section_keys": ["eda-graph:days"],
+               "oversized_sections": ["eda-graph:days"], "warning": True}],
+    "fingerprint": "f" * 64,
+    "hashes": {"eda.html": "c3", "eda-2.html": "d4"},
+}
+
+
+def test_a_topic_record_reads_and_writes_the_saved_manifest_s_form() -> None:
+    from eda_helper.report_history import TopicRecord
+    record = TopicRecord.read(json.loads(json.dumps(SAVED_TOPIC)))
+    assert record.pages == (
+        TopicPage(filename="eda.html", html="", section_keys=("relationships",),
+                  oversized_sections=(), warning=False),
+        TopicPage(filename="eda-2.html", html="", section_keys=("eda-graph:days",),
+                  oversized_sections=("eda-graph:days",), warning=True))
+    assert record.drawings == (
+        Evidence(key="graph:days", destination="packet/graphs/days.svg", label="Days",
+                 requires=("table:days",), companions=("packet/graphs/days.csv",)),)
+    assert record.fingerprint == SAVED_TOPIC["fingerprint"]
+    assert list(record.references) == SAVED_TOPIC["references"]
+    assert list(record.headings) == SAVED_TOPIC["headings"]
+    assert record.hashes == SAVED_TOPIC["hashes"]
+    assert record.drawing_hashes == SAVED_TOPIC["drawing_hashes"]
+    written = json.loads(json.dumps(record.written()))
+    assert written == SAVED_TOPIC
+    assert TopicRecord.read(written) == record
+
+
+def test_the_manifest_s_topic_fields_are_read_only_by_the_topic_record() -> None:
+    keys = ("pages", "hashes", "drawing_hashes", "references", "fingerprint", "headings",
+            "drawings")
+    for module in ("report_publish", "report_history", "report_share"):
+        source = (TOOLBOX / f"{module}.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        record = next((node for node in tree.body if isinstance(node, ast.ClassDef)
+                       and node.name == "TopicRecord"), None)
+        if record is not None:
+            lines = source.splitlines()
+            del lines[record.lineno - 1:record.end_lineno]
+            source = "\n".join(lines)
+        for key in keys:
+            assert f'["{key}"]' not in source and f'get("{key}"' not in source, (module, key)
+        if module != "report_history":
+            assert "TopicPage(**" not in source and "Evidence(**" not in source, module

@@ -32,7 +32,7 @@ import export_main
 import local_paths
 import run_tests
 import test_registry
-from eda_helper import report, run_file, run_summary, wording
+from eda_helper import report, report_history, run_file, wording
 from eda_helper import leads as leads_module
 from eda_helper.refusals import Refused
 
@@ -199,7 +199,7 @@ def test_the_pruning_the_readme_describes_is_the_one_proposed(walked: Tutorial) 
 
 def published_page_text(run: Path, key: str) -> str:
     """Read the named pages, including continuations, from the current publication."""
-    folder = run_summary.published_folder(run / "overview.html")
+    folder = report_history.published_folder(run / "overview.html")
     return "\n".join(html.unescape(path.read_text(encoding="utf-8"))
                      for path in folder.glob(f"{key}*.html"))
 

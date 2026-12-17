@@ -57,7 +57,7 @@ from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, TRAINING
                             open_clean_dataset, population_parts, rows_in_parts)
 from .costs import COSTS, StatedCost, big_o_of, method_cost_of, step_cost_of
 from .intervals import confidence_of, resamples_of
-from .paths import OVERVIEW, PACKET_FOLDER, toolbox_version
+from .paths import PACKET_FOLDER, toolbox_version
 from .period_search import MISSING_DAY, days_of, mondays_of
 from .records import ArtifactData, RunSummaryRow
 from .run_file import RUN_PLAN_ID, runs_of, whole_population
@@ -623,41 +623,6 @@ def _rates_of(lines: list[dict[str, str]]) -> dict[str, float]:
             if operations[step] > 0}
 
 
-PUBLICATION = "publication.json"
-GENERATION = r"report-[a-z0-9_]{8}"
-
-
-def publication_of(folder: Path, run: str | None = None) -> dict[str, object]:
-    """A name alone never makes a directory safe to remove."""
-    if not re.fullmatch(GENERATION, folder.name):
-        return {}
-    if folder.is_symlink() or folder.is_junction():
-        return {}
-    try:
-        data = json.loads((folder / PUBLICATION).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict) or data.get("generation") != folder.name:
-        return {}
-    if data.get("run") != (run or folder.parent.name):
-        return {}
-    return data
-
-
-def published_folder(entry: Path) -> Path:
-    """Follow only the generation selected by the published overview."""
-    if entry.is_file():
-        found = re.search(rf'href="({GENERATION})/', entry.read_text(encoding="utf-8"))
-        if found:
-            return entry.parent / found.group(1)
-    return entry.parent
-
-
-def report_metrics(run_folder: Path) -> dict[str, object]:
-    """Return the current generation's measurements, empty before publication."""
-    return publication_of(published_folder(run_folder / OVERVIEW)).get("metrics", {})
-
-
 Interval = tuple[float, float]
 COMPONENTS = ("analysis", "graphs", "assembly", "verification")
 
@@ -758,16 +723,17 @@ def _multiple(value: float, bounds: Interval) -> str:
             f"{number_text(bounds[1])}×)")
 
 
-def component_estimate(history: list[EarlierRun], content: dict[str, object],
-                       workflow: str, sizes: dict[str, float]) -> str:
-    """Predict a repeat only from measured runs at the same settings and sizes."""
+def component_estimate(measured: list[tuple[EarlierRun, dict[str, object]]],
+                       content: dict[str, object], workflow: str, sizes: dict[str, float]
+                       ) -> str:
+    """Predict a repeat only from measured runs at the same settings and sizes: `measured`
+    pairs each earlier run with its published Report's metrics, empty before publication."""
     rows, columns = int(sizes.get("n", 0)), int(sizes.get("c", 0))
     workload = f"{workflow}, {count_of(rows, 'row')} and {count_of(columns, 'column')}"
     key = workload_key(content, rows, columns)
     matches = []
     selection = None
-    for run in reversed(history):
-        metrics = report_metrics(run.folder)
+    for run, metrics in reversed(measured):
         if metrics.get("workload") == key and not metrics.get("incremental"):
             keys = metrics.get("topic_keys"), metrics.get("graph_keys")
             if selection is None:

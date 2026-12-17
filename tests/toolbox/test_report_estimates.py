@@ -11,7 +11,7 @@ from test_report_gallery import distribution
 from test_run_plan import (CLEAN, TYPES, explore_run_file, orders_table, plant_runs,
                            write_clean_dataset)
 
-from eda_helper import new_study, report, run_summary, runtime_growth
+from eda_helper import new_study, report, report_history, run_summary, runtime_growth
 from eda_helper.notes import NOTES_FILE, read_notes
 from eda_helper.paths import OVERVIEW, PACKET_FOLDER, RUN_FILE
 from eda_helper.records import StepInputs
@@ -39,7 +39,7 @@ def test_pending_plan_matches_finished_work_only_with_the_same_decisions(
         metrics = {"workload": run_summary.workload_key(finished, sizes["n"], sizes["c"]),
                    "graph_seconds": version, "assembly_seconds": 2, "verification_seconds": 1}
         manifest = {"run": run.name, "generation": folder.name, "metrics": metrics}
-        index = folder / run_summary.PUBLICATION
+        index = folder / report_history.PUBLICATION
         index.write_text(json.dumps(manifest), encoding="utf-8")
         (run / OVERVIEW).write_text(f'<a href="{folder.name}/library.html">Library</a>',
                                     encoding="utf-8")
@@ -68,11 +68,11 @@ def test_replacement_keeps_the_previous_generation_and_time_in_its_comparison(
     topic = Contribution(key="eda", required=(), renderer=lambda inputs, links: [section])
     plan = report.ReportPlan(context="<p>Orders</p>", graph_seconds=1)
     entry = publish(run, inputs, plan, (topic,), content, rebuilt=False)
-    previous = run_summary.published_folder(entry)
-    first = run_summary.report_metrics(run)
+    previous = report_history.published_folder(entry)
+    first = report_history.report_metrics(run)
     seconds = 1 + first["assembly_seconds"] + first["verification_seconds"]
     publish(run, inputs, plan, (topic,), content, rebuilt=False)
-    current = run_summary.report_metrics(run)
+    current = report_history.report_metrics(run)
     assert not previous.exists()
     assert current["baseline_generation"] == previous.name
     assert current["baseline_seconds"] == seconds
@@ -101,7 +101,7 @@ def test_generation_costs_follow_the_published_selection(tmp_path: Path) -> None
         folder, = tmp_path.glob("report-*")
         sizes = [page.stat().st_size for page in [overview, *folder.glob("*.html")]]
         packet = folder / PACKET_FOLDER
-        metrics = run_summary.report_metrics(tmp_path)
+        metrics = report_history.report_metrics(tmp_path)
         assert metrics["applicable_topics"] == 2
         assert metrics["generated_topics"] == generated
         assert metrics["rebuilt_topics"] == fresh

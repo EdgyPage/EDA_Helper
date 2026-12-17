@@ -118,6 +118,7 @@ from .lineage import GOING_AHEAD, raw_columns_of, read_lineage
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
 from .records import StepResult
+from .report_history import report_metrics
 from .wording import DETECTABLE_POWER, count_of, joined_as_list
 from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
@@ -127,7 +128,8 @@ from .run_file import (OUT, fits_models, is_time_to_event, models_fitted_by, rea
                        target_name)
 from .run_file import RUN_PLAN_ID as PROPOSAL_ID
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
-from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
+from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, EarlierRun,
+                          dataset_sizes_of,
                           component_estimate, earlier_rates, estimate_text, gathered_sizes,
                           operations_text,
                           projected_work_of, sizes_of, step_operations_of)
@@ -1072,7 +1074,7 @@ def _estimate_artifact(sizes: dict[str, float], study_folder: Path, workflow: st
     comparison = ("Analysis, graphs, assembly and verification are compared separately "
                   "when matching measurements are available. ")
     if content and "report" in content:
-        comparison = component_estimate(history, content, workflow, sizes)
+        comparison = component_estimate(_measured(history), content, workflow, sizes)
     if history:
         comparison += f"The latest run used for rates was {history[-1].folder.name}. "
     table.attrs["comparison"] = comparison
@@ -1098,7 +1100,13 @@ def comparison_at_decision(folder: Path, content: dict[str, object]) -> str:
     history = earlier_rates(folder.parent, workflow, EARLIER_RUNS + 1)
     earlier = [run for run in history if run.folder != folder]
     datasets = dataset_sizes_of(content, folder.parent, dimensions_only=True)
-    return component_estimate(earlier[-EARLIER_RUNS:], content, workflow, datasets.sizes)
+    return component_estimate(_measured(earlier[-EARLIER_RUNS:]), content, workflow,
+                              datasets.sizes)
+
+
+def _measured(history: list[EarlierRun]) -> list[tuple[EarlierRun, dict[str, object]]]:
+    """Each earlier run with its published Report's metrics, empty before publication."""
+    return [(run, report_metrics(run.folder)) for run in history]
 
 
 def _add_search_plan(result: StepResult, suite: dict[str, object], sizes: dict[str, float],

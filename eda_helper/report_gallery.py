@@ -1,5 +1,6 @@
 """Place already drawn Graph requests in Topics and link to their finished pages."""
 
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from .charts_distributions import Chart
@@ -33,6 +34,19 @@ class GraphGallery:
     sections: dict[str, list[Section]]
     evidence: list[Evidence]
     placements: dict[str, dict[str, tuple[str, str]]]
+
+    def for_topics(self, keys: Collection[str]) -> "GraphGallery":
+        """A copy placing each graph only in the Topics `keys`; a graph placed in none of
+        them leaves the gallery."""
+        placements = {}
+        for graph, places in self.placements.items():
+            placements[graph] = {topic: place for topic, place in places.items()
+                                 if topic in keys}
+        return GraphGallery(
+            sections={topic: list(found) for topic, found in self.sections.items()
+                      if topic in keys},
+            evidence=[graph for graph in self.evidence if placements[graph.key]],
+            placements=placements)
 
     def index(self, pages: list[TopicPage]) -> Section:
         """Resolve each placement only after the publisher has split the Topics."""

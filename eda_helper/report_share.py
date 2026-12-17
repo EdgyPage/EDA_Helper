@@ -1,21 +1,24 @@
 """Share selected Topics and their verifiable evidence from a published Report."""
 
-import json
 import re
 import shutil
 import tempfile
-from dataclasses import asdict, replace
+from dataclasses import replace
 from itertools import chain
 from pathlib import Path
 
-from . import page, report, report_publish, run_summary
+from . import page, report
 from .graph_menu import REQUEST_ID_PREFIX
 from .notes import HEADING, NOTES_FILE, NoteSection, read_notes
 from .paths import OVERVIEW, PACKET_FOLDER
 from .records import Exposure
 from .refusals import refuse
 from .report_evidence import Evidence, EvidenceIndex
+from .report_history import (EVIDENCE_HASHES, TopicRecord, check_pages, links_in,
+                             published_generation, publication_of, saved_evidence,
+                             saved_topics, verify_pages, write_publication)
 from .report_library import selected_body
+from .report_publish import finish_overview
 from .report_overview import Finding, render_overview
 from .report_pages import (CITED, REPORT_DEFAULTS, PageAssets, TopicPage, page_pattern,
                            page_warning)
@@ -41,7 +44,7 @@ def _roots(entries: list[Evidence], folder: Path, pages: dict[str, list[TopicPag
         for saved in group:
             html = (folder / saved.filename).read_text(encoding="utf-8")
             roots.extend(CITED.findall(html))
-            for href in report_publish.links_in(html, saved.filename):
+            for href in links_in(html, saved.filename):
                 if href.startswith("#"):
                     continue
                 keys = destinations.get(href, [])
@@ -161,23 +164,23 @@ def _write_overview(folder: Path, overview: dict[str, object],
                            withheld=set(overview["withheld"]),
                            inapplicable=overview["inapplicable"], exposures=exposures,
                            opening=opening, assets=PageAssets(names=names))
-    html = report_publish.finish_overview(folder, html, overview["warning_page_mib"])
+    html = finish_overview(folder, html, overview["warning_page_mib"])
     (folder / OVERVIEW).write_text(html, encoding="utf-8", newline="\n")
     return html
 
 
-def _copy_topics(source: Path, folder: Path, topics: dict[str, dict[str, object]],
-                 warning_page_mib: int
-                 ) -> tuple[dict[str, list[TopicPage]], str]:
+def _copy_topics(source: Path, folder: Path, topics: dict[str, TopicRecord],
+                 warning_page_mib: int) -> tuple[dict[str, TopicRecord], str]:
     """Remove the run-wide inventory of names from each selected page."""
     payload = page.json_in_script({"data_names": [], "predictors": []})
     names = f'<script type="application/json" id="{report.NAMES_ID}">{payload}</script>'
-    pages = {}
-    for key, data in topics.items():
-        if not report_publish.check_pages(source, key, data):
+    copied = {}
+    for key, record in topics.items():
+        if not check_pages(source, key, record):
             raise ValueError(f"Incomplete or changed pages for {key}")
-        pages[key] = [TopicPage(**item) for item in data["pages"]]
-        for position, saved in enumerate(pages[key]):
+        pages = []
+        hashes = dict(record.hashes)
+        for saved in record.pages:
             path = source / saved.filename
             html = path.read_text(encoding="utf-8")
             cleaned, count = _NAMES.subn(names, html)
@@ -186,11 +189,11 @@ def _copy_topics(source: Path, folder: Path, topics: dict[str, dict[str, object]
             target = folder / path.name
             cleaned, warning = page_warning(cleaned, warning_page_mib,
                                             previously_warned=saved.warning)
-            pages[key][position] = replace(saved, warning=warning)
-            data["pages"][position]["warning"] = warning
+            pages.append(replace(saved, warning=warning))
             target.write_text(cleaned, encoding="utf-8", newline="\n")
-            data["hashes"][path.name] = hash_of_file(target)
-    return pages, names
+            hashes[path.name] = hash_of_file(target)
+        copied[key] = replace(record, pages=tuple(pages), hashes=hashes)
+    return copied, names
 
 
 def _verify_sources(source: Path, manifest: dict[str, object], files: list[str]) -> None:
@@ -200,16 +203,16 @@ def _verify_sources(source: Path, manifest: dict[str, object], files: list[str])
     for name in sources:
         path = source / name
         if (path.resolve() != source.resolve() / name or not path.is_file()
-                or hash_of_file(path) != manifest["hashes"].get(name)):
+                or hash_of_file(path) != manifest[EVIDENCE_HASHES].get(name)):
             raise ValueError(f"Missing or changed evidence in {name}")
 
 
 def _select_topics(manifest: dict[str, object], selected: list[str] | None
-                   ) -> dict[str, dict[str, object]]:
+                   ) -> dict[str, TopicRecord]:
     """Restrict the overview and the pages to the same completed Topics."""
-    if "hashes" not in manifest or "artifact_topics" not in manifest:
+    if EVIDENCE_HASHES not in manifest or "artifact_topics" not in manifest:
         refuse(sentence_of("report_share", "no_sharing_records"))
-    saved = manifest["topics"]
+    saved = saved_topics(manifest)
     if selected is None:
         selected = list(saved)
     if not selected or isinstance(selected, str):
@@ -227,16 +230,17 @@ def _select_topics(manifest: dict[str, object], selected: list[str] | None
 
 
 def _export(source: Path, candidate: Path, selected: list[str] | None) -> None:
-    manifest = run_summary.publication_of(source)
+    manifest = publication_of(source)
     topics = _select_topics(manifest, selected)
     overview = manifest["overview"]
     findings = [Finding(**item) for item in overview["findings"]]
     folder = candidate / source.name
     (folder / PACKET_FOLDER).mkdir(parents=True)
     warning = overview.setdefault("warning_page_mib", REPORT_DEFAULTS["warning_page_mib"])
-    pages, names = _copy_topics(source, folder, topics, warning)
+    topics, names = _copy_topics(source, folder, topics, warning)
+    pages = {key: list(record.pages) for key, record in topics.items()}
 
-    entries = [Evidence(**item) for item in manifest["evidence"]]
+    entries = saved_evidence(manifest)
     index = EvidenceIndex(entries)
     roots = _roots(entries, folder, pages, findings)
     required = index.required(roots)
@@ -256,14 +260,11 @@ def _export(source: Path, candidate: Path, selected: list[str] | None) -> None:
         _write_notes(source, folder, pages)
     library = _write_library(source, folder, entries, required, index, warning)
     html = _write_overview(folder, overview, pages, index, findings, names)
-    output = {"generation": folder.name, "run": candidate.name, "topics": topics,
-              "overview": overview, "notes": manifest["notes"],
-              "hashes": report_publish.evidence_hashes(folder), "artifact_topics": scopes,
-              "evidence": [asdict(item) for item in required.values()]}
-    (folder / run_summary.PUBLICATION).write_text(json.dumps(output), encoding="utf-8")
+    write_publication(folder, topics=topics, overview=overview, artifact_topics=scopes,
+                      evidence=list(required.values()), metrics={})
     EvidenceIndex(list(required.values())).verify(folder, list(required))
     all_pages = list(chain.from_iterable(pages.values()))
-    report_publish.verify_pages(folder, all_pages + library, html)
+    verify_pages(folder, all_pages + library, html)
     (folder / OVERVIEW).rename(candidate / OVERVIEW)
 
 
@@ -275,7 +276,7 @@ def export_topics(run_folder: Path, destination: Path, topics: list[str] | None)
     Review the notes and evidence before sending the whole destination folder.
     The returned path opens its overview.
     """
-    source = report_publish.published_generation(run_folder)
+    source = published_generation(run_folder)
     if destination.exists() or destination.is_symlink():
         refuse(sentence_of("report_share", "destination_exists", destination=destination))
     if destination.resolve().is_relative_to(source.resolve()):
