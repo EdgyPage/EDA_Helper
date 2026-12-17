@@ -56,6 +56,12 @@ Blocked by: 05, 07
   `clean_dataset`; `PROFILE_FILE` moves to `paths.py` beside `LINEAGE_FILE`; `column_types.py:154`'s
   docstring names it. Kept as built: `eda_only`'s single caller, `_write_proposals` showing no
   Proposals for an EDA-only run, and the predicate names, which match `eda_only`'s.
+- From 07's build (maintainer, 2026-12-16): one level counter. Move
+  `charts_distributions.rows_per_level` into `cache` beside `count_levels`, so one function
+  serves both, and add its row to `standards.md`'s one-place table. `gaussian_graphical_model_of`'s
+  training positions are now always `arange`: drop the parameter if nothing else passes one.
+- From 05's build (maintainer, 2026-12-16): the generation metrics stay in `report_history` with
+  the publication record they are written into; no module of their own.
 
 ## The user's wording decisions (2026-12-16, "All as you said")
 
