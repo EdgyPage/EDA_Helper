@@ -251,6 +251,22 @@ measure that reads glued words as the Report's would credit a view for a rendere
 Report's content, which this map leaves alone, D01); rerunning round 0 after the renderer fix
 (the question count D22 judges has no comment from either fault).
 
+### D29 - How a page declares its views
+2026-12-17 · the maintainer, before 05
+A page with Report views says so on its `<html>`, `data-views="brief decide evidence"`, and
+opens in the view `#view=` names, Evidence by default (D20). Three attributes do the rest, each
+a list of views:
+- `data-show`: the element shows only in the views listed;
+- `data-open`: the `<details>` is open in the views listed and folded in the rest;
+- `data-first`: the element comes before its siblings in the views listed.
+The page's script and styles apply them; the sweep's `render` reads the same attributes, so
+what a persona reads is what that view shows. D18 is held by the cross-check: `data-show` may
+leave out anything but a Principal finding, a warning beside one, or a Citation chip.
+**Why:** three declarative lists keep one set of sentences (D17) and make a view checkable
+without running a browser. **Turned down:** a script that rewrites the page for a view (the
+sweep would need a browser to read it); a separate file per view (three copies to keep
+honest).
+
 ## Prototype pages
 
 Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline`, `honed`
