@@ -1,6 +1,7 @@
 # Report consolidation: the Report build brought to the codebase's patterns
 
 Label: wayfinder:map
+Status: resolved
 
 Charted 2026-12-16 from four read-only reviews of the [Report architecture build](../report-build/map.md)
 (`b5f732f..827dfa4`: core modules, Workflow Reports, run and steps plumbing, tests and docs). The
@@ -65,3 +66,24 @@ stage never share a file; a later ticket changes an earlier one's file only when
 | [11 Ticket 10's reader stops](issues/11-reader-stops.md) | 10 |
 
 ## Decisions so far
+
+- [01 One renderer per shared Topic](issues/01-shared-topics.md): each shared Topic has one
+  renderer in `report_shared_topics`, which every Workflow calls with its evidence.
+- [02 report.py's shared helpers](issues/02-report-helpers.md): the library HTML lives in
+  `report_library`; `plan_of` and one helper each for sections, Lineage and reasons.
+- [03 One place each](issues/03-one-place.md): one link builder, page name, settings read and
+  import route; fixed names in `paths`.
+- [04 Refusals](issues/04-refusals.md): what a person can fix refuses from `rules.json`;
+  invariants stay `ValueError`.
+- [05 report_publish split](issues/05-publish-split.md): the record, manifest, verifiers and
+  metrics in `report_history`; the publisher switches folders.
+- [06 Scope decided once](issues/06-scope.md): rows in parts and the population in
+  `clean_dataset` and `run_file`.
+- [07 Describe memory](issues/07-describe-memory.md): levels counted over the rows in scope,
+  streamed.
+- [08 Tidying](issues/08-tidy.md) and [10 its remainder](issues/10-tidy-remainder.md): dead code
+  gone, the builders' follow-ups and the user's wording decisions made.
+- [11 Ticket 10's reader stops](issues/11-reader-stops.md): each Workflow's own Confirmation
+  question; old runs say to start a new run.
+- [09 Splits](issues/09-splits.md): four modules split along their dividers; `report.py` and
+  `report_describe.py` stay larger, noted for 0.5.

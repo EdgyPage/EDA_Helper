@@ -48,3 +48,6 @@ that chunking keeps memory flat, and which therefore can't bound these steps at 
   they read (Describe's and Explore's preparation comparison, for one). It changes Reports.
 - Diagnostics and Hypothesis testing: Explore and Experiment both publish them from unrelated
   steps, so they share a name, not evidence. Revisit if their evidence converges.
+- Module size: `report.py` (1,086 lines) and `report_describe.py` (674) stay past the largest
+  `report_explore_*` sibling after the Report consolidation's ticket 09; split each along its
+  section dividers once the Report readability map has settled them.
