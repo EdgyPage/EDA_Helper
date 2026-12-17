@@ -2236,8 +2236,22 @@ def test_the_run_folder_pattern_and_a_file_s_hash_are_each_read_from_run_file_al
     assert hashing == []
 
 
-def test_the_run_file_s_help_says_export_topics_names_at_least_one_topic() -> None:
-    # An empty list of Topics to export is refused, so the help never says it selects none.
+def test_the_run_file_s_help_says_what_empty_topic_lists_do() -> None:
+    # Ticket 11, stop 3: an empty `topics` publishes no Topic pages; an empty `export_topics`
+    # is refused, said as a requirement, not a description.
     help_text = " ".join(run_file.__doc__.split())
     assert "An empty list selects none" not in help_text
-    assert "at least one Topic" in help_text
+    assert "selects no Topic" not in help_text
+    assert re.search(r"empty `topics` list publishes no Topic pages", help_text), help_text
+    assert re.search(r"empty `export_topics` list is refused", help_text), help_text
+
+
+def test_a_model_curve_refused_on_training_alone_says_what_full_explore_is() -> None:
+    # Ticket 11, stop 7: name the choice that makes a full Explore run, one that is not
+    # EDA-only.
+    content = {"workflow": "explore", "analysis": {"explore": "eda"}}
+    with pytest.raises(Refused) as refused:
+        run_file.refuse_beyond_training(content, run_file.MODEL_GRAPH_KIND, ["training"])
+    message = str(refused.value)
+    assert "full Explore" not in message
+    assert "`analysis.explore`" in message or "EDA-only" in message, message

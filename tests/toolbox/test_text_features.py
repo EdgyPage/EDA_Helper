@@ -414,3 +414,17 @@ def test_the_bag_of_words_scales_along_its_terms_and_its_fit_s_peak_stays_flat()
         return bag_job(100_000, terms)
     scaling.check_time_scales(job_at, (50, 100))
     scaling.check_peak_flat(lambda terms: bag_job(100_000, terms, replay=False), (50, 100))
+
+
+def test_top_terms_cost_names_no_confirmation_sample() -> None:
+    # Ticket 11: top_terms_of reads Training alone, so its cost and source name no
+    # Confirmation rows and no `m_tc`.
+    import json
+
+    rules = json.loads((Path(text_features.__file__).parent / "rules.json").read_text(
+        encoding="utf-8"))
+    costs = rules["costs"]
+    entry = costs["methods"]["top_terms"]
+    assert "Confirmation" not in entry["source"], entry["source"]
+    assert "m_tc" not in json.dumps(entry), entry
+    assert "m_tc" not in costs["sizes"]

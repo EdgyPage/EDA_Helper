@@ -38,7 +38,7 @@ TOPICS = {topic.key: topic for topic in (
                    "and what might the data fail to measure?",
           sections=("segment_errors", "leads")),
     Topic(key="confirmation",
-          question="Which findings held up on rows set aside for checking?",
+          question="How did the selected results score on rows set aside for checking?",
           sections=("independent_checks",)),
     Topic(key="data_quality",
           question="Can I trust the source data?",

@@ -71,10 +71,12 @@ def test_the_rmst_entry_says_its_horizon_is_fixed_and_what_it_compares() -> None
     assert "last day" in text, text
 
 
-def test_the_top_terms_entry_gives_a_pass_rule_for_confirmation() -> None:
-    # Q25: one line says what passes on Confirmation.
-    text = entry_text("top-terms")
-    assert re.search(r"[^.]*Confirmation[^.]*\bpass(es)?\b[^.]*\.", text), text
+def test_the_top_terms_entry_claims_no_check_on_confirmation() -> None:
+    # Ticket 11: ticket 10 removed top_terms_of's Confirmation arm, so the entry no longer
+    # says its terms are checked on Confirmation (Q25's pass rule went with that check).
+    text = " ".join(entry_text("top-terms").split())
+    assert not re.search(r"checked[^.]*on Confirmation", text), text
+    assert "On Confirmation" not in text, text
 
 
 def test_the_top_terms_entry_gives_the_plain_odds_before_the_formula() -> None:

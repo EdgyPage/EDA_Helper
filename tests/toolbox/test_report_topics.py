@@ -103,11 +103,32 @@ def test_each_topic_has_one_identity_and_distinct_sections() -> None:
         assert len(set(topic.sections)) == len(topic.sections), key
 
 
-def test_the_confirmation_topic_asks_about_rows_set_aside_for_checking() -> None:
+CONFIRMATION_QUESTIONS = {
+    "explore": "How did the selected results score on rows set aside for checking?",
+    "effects": "How did the estimates compare on rows set aside for checking?",
+    "forecast": "How accurately did the selected method predict unseen weeks?",
+}
+
+
+def _confirmation_question(workflow: str) -> str:
     from eda_helper import report_topics
 
-    assert report_topics.TOPICS["confirmation"].question == (
-        "Which findings held up on rows set aside for checking?")
+    topics = workflows.WORKFLOWS[workflow].topics
+    item, = [item for item in topics if item.key == "confirmation"]
+    return item.question or report_topics.TOPICS["confirmation"].question
+
+
+def test_each_workflow_asks_its_own_confirmation_question() -> None:
+    # The user's decision, ticket 11: Explore asks the Topic's own question, and Effects and
+    # Forecast ask what their Confirmation sections show, through Contribution.question.
+    from eda_helper import report_topics
+
+    assert report_topics.TOPICS["confirmation"].question == CONFIRMATION_QUESTIONS["explore"]
+    assert {workflow: _confirmation_question(workflow)
+            for workflow in CONFIRMATION_QUESTIONS} == CONFIRMATION_QUESTIONS
+    assert {workflow for workflow, flow in workflows.WORKFLOWS.items()
+            if any(item.key == "confirmation" for item in flow.topics)} == set(
+        CONFIRMATION_QUESTIONS)
 
 
 def test_ambiguous_or_unbound_workflow_contributions_are_refused() -> None:
@@ -132,22 +153,17 @@ def test_circular_topic_dependencies_are_refused() -> None:
         report_topics.planned_topics(cycle, {}, run_file=DECLARED)
 
 
-def test_the_confirmation_question_is_written_the_same_wherever_it_appears() -> None:
-    # A Workflow's Confirmation Topic and the docs that quote its question ask it in the
-    # Topic's own words.
+def test_each_confirmation_question_is_quoted_in_its_workflow_s_own_words() -> None:
+    # The ADR's Topic table of each Workflow and the README quote that Workflow's question.
     from pathlib import Path
 
-    from eda_helper import report_topics
-
-    question = report_topics.TOPICS["confirmation"].question
-    for workflow in workflows.WORKFLOWS.values():
-        for contribution in workflow.topics:
-            if contribution.key == "confirmation":
-                assert contribution.question in ("", question), workflow
     repo = Path(workflows.__file__).parents[1]
     adr = (repo / "docs/adr/0002-report-topics.md").read_text(encoding="utf-8")
-    rows = [line for line in adr.splitlines() if line.startswith("| Confirmation |")]
-    assert rows and all(row == f"| Confirmation | {question} |" for row in rows), rows
+    for workflow, question in CONFIRMATION_QUESTIONS.items():
+        table = adr.split(f"## {workflow.capitalize()} Topics", 1)[1].split("\n## ", 1)[0]
+        rows = [line for line in table.splitlines() if line.startswith("| Confirmation |")]
+        assert rows == [f"| Confirmation | {question} |"], (workflow, rows)
     readme = " ".join((repo / "docs/main-readme.md").read_text(encoding="utf-8").split())
-    assert "question about independent data" not in readme
-    assert "rows set aside for checking" in readme
+    assert f'Open "{CONFIRMATION_QUESTIONS["explore"]}"' in readme
+    for text in (adr, readme):
+        assert "Which findings held up" not in text

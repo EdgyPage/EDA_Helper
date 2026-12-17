@@ -264,17 +264,20 @@ def test_an_export_naming_no_topic_says_to_name_one(
     assert worded_in_rules(str(refused.value))
 
 
-def test_a_report_with_no_completed_topic_says_there_is_nothing_to_export(
+def test_a_report_with_no_completed_topic_says_there_is_nothing_to_export_and_what_to_do(
         orders: tuple[Path, Calls], tmp_path: Path) -> None:
+    # Every report_share refusal names a next step; this one too (ticket 11, stop 6).
     from eda_helper.report_share import export_topics
 
     folder, _ = orders
     _rewrite_publication(folder, lambda manifest: manifest.update(topics={}))
     with pytest.raises(Refused) as refused:
         export_topics(folder, tmp_path / "share", ["eda"])
-    assert str(refused.value) == (
-        "No Topic in this Report completed, so there is nothing to export.")
-    assert worded_in_rules(str(refused.value))
+    message = str(refused.value)
+    assert worded_in_rules(message)
+    first, _, next_step = message.partition(". ")
+    assert "No Topic" in first and "nothing to export" in first, message
+    assert next_step.strip(), message
 
 
 def test_a_report_published_before_selective_sharing_says_a_new_run_makes_its_index(
@@ -308,16 +311,77 @@ def test_a_report_that_cannot_be_verified_says_so_plainly_then_names_the_fault(
     assert "packet/table/calibration-source.csv" in rest
 
 
-def test_a_run_with_only_report_html_is_told_to_rebuild_it_before_exporting(
+def test_a_run_with_only_report_html_is_told_to_start_a_new_run(
         orders: tuple[Path, Calls], tmp_path: Path) -> None:
+    # The user's decision, ticket 11: a rebuild leads back to the same refusal, so the
+    # refusal sends the person to a new run.
     from eda_helper.report_share import export_topics
 
     folder, calls = orders
     shutil.rmtree(published_generation(folder))
     (folder / "overview.html").unlink()
     (folder / "report.html").write_bytes(b"Original Report")
-    with pytest.raises(Refused, match=r"run\.rebuild_report\(\)") as refused:
+    with pytest.raises(Refused) as refused:
         export_topics(folder, tmp_path / "share", ["eda"])
+    assert str(refused.value) == (
+        "This run's Report predates selective sharing, so it can't be exported. Start a new "
+        "run to publish a Report you can export Topics from.")
     assert worded_in_rules(str(refused.value))
     assert not (tmp_path / "share").exists()
     assert calls.steps_called() == ["measure"]
+
+
+def test_a_damaged_publication_record_is_named_in_words_not_a_raw_exception(
+        orders: tuple[Path, Calls], tmp_path: Path) -> None:
+    # A missing record key reaches the person as words to act on, never as "'notes'".
+    from eda_helper.report_share import export_topics
+
+    folder, _ = orders
+    _rewrite_publication(folder, lambda manifest: manifest.pop("notes"))
+    with pytest.raises(Refused) as refused:
+        export_topics(folder, tmp_path / "share", ["eda"])
+    message = str(refused.value)
+    assert worded_in_rules(message)
+    assert "'notes'" not in message and "KeyError" not in message, message
+    assert "verified" in message, message
+    assert not (tmp_path / "share").exists()
+
+
+def test_a_destination_that_cannot_be_written_is_named_not_blamed_on_the_report(
+        orders: tuple[Path, Calls], tmp_path: Path) -> None:
+    # Ticket 11, stop 2: a failure writing into the destination's folder refuses with its own
+    # sentence naming the destination, never "could not be verified".
+    from eda_helper.report_share import export_topics
+
+    folder, _ = orders
+    destination = tmp_path / "missing" / "share"
+    with pytest.raises(Refused) as refused:
+        export_topics(folder, destination, ["eda"])
+    message = str(refused.value)
+    assert worded_in_rules(message)
+    assert str(destination) in message, message
+    assert "verified" not in message and "Restore the run folder" not in message, message
+    assert "No such file" not in message and "Errno" not in message, message
+
+
+def test_a_destination_that_cannot_be_renamed_into_is_named_not_blamed_on_the_report(
+        orders: tuple[Path, Calls], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from eda_helper.report_share import export_topics
+
+    folder, _ = orders
+    destination = tmp_path / "share"
+    rename = Path.rename
+
+    def refused_into_destination(self: Path, target: Path) -> Path:
+        if Path(target) == destination:
+            raise PermissionError(13, "Access is denied", str(target))
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", refused_into_destination)
+    with pytest.raises(Refused) as refused:
+        export_topics(folder, destination, ["eda"])
+    message = str(refused.value)
+    assert worded_in_rules(message)
+    assert str(destination) in message, message
+    assert "verified" not in message and "Access is denied" not in message, message
+    assert not destination.exists()

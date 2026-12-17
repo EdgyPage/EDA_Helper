@@ -301,3 +301,36 @@ def test_each_finding_label_is_one_plain_word_pair_explained_where_it_first_appe
     assert "Declared hypothesis" in declared and "Declared hypothesis" in again
     for explained, alone in [(first, second), (declared, again)]:
         assert explained.count("<p>") == alone.count("<p>") + 1
+
+
+def test_the_declared_hypothesis_label_says_which_test_it_refers_to() -> None:
+    # Ticket 11, stop 5: in the glossary's terms, the Confirmation part's checks of a declared
+    # hypothesis are what make it primary, so the label never reads as the only test.
+    meaning = report_shared_topics.LABEL_MEANINGS[report_shared_topics.DECLARED]
+    assert "the run's test of it" not in meaning
+    assert "Confirmation" in meaning, meaning
+
+
+def test_a_later_finding_s_label_still_reaches_its_meaning_offline() -> None:
+    # Ticket 11, stop 9: a reader who jumps to a later finding can tell what its label means,
+    # without the page reaching outside itself or repeating the whole explanation each time.
+    import re
+
+    def claim(text: str, primary: bool) -> SavedClaim:
+        return SavedClaim(section="relationships", claim=Claim(
+            text=text, n=40, primary=primary, citations=["table:collinearity"]))
+
+    found = _sections("eda", claim("Wait rises with load.", False),
+                      claim("Wait rises with staff.", False),
+                      claim("Wait differs by site.", True),
+                      claim("Wait differs by shift.", True))
+    first, second, declared, again = [section.body for section in found]
+    for label, explained, later in [(report_shared_topics.EXPLORATORY, first, second),
+                                    (report_shared_topics.DECLARED, declared, again)]:
+        status = re.search(r"<p>[^<]*·.*?</p>", later).group(0)
+        assert label in status, status
+        assert "http" not in later
+        reached = re.search(r'href="#([^"]+)"', status) or re.search(r'title="[^"]+"', status)
+        assert reached, status
+        if reached.re.pattern.startswith("href"):
+            assert f'id="{reached.group(1)}"' in explained, explained
