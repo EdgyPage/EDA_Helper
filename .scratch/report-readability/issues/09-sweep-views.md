@@ -1,7 +1,7 @@
 # The sweep reads a page's three views
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 04
 
 ## What to build
@@ -50,3 +50,9 @@ All of it is in `tools/review_output.py`. The Toolbox is unchanged.
 ## Answer
 
 ## Comments
+
+- Tests phase: `tests/repo/test_review_output.py` adds `test_render_reads_each_views_shown_parts_open_folds_and_first_parts`, `test_render_shows_a_page_without_views_the_same_in_every_view` (passes today, pins the fallback), `test_render_reads_a_badge_as_a_bracketed_word_and_a_link_with_its_target`, `test_brief_briefs_each_persona_on_its_own_view_and_the_analyst_on_all_three` and `test_score_cross_check_fails_a_view_whose_data_show_hides_a_principal_finding`, through `review_output.render(page, view)`, `brief` and `score` on hand-made and `_sweep_study` pages (helpers `_viewed`, `_with_views`, `_agents`, `_order`).
+- Implement phase: `tools/review_output.py`'s `render` now reads a page into an element tree (`_Tree`) and `_PageText` walks it in the view's order, so `data-first` moves an element before its siblings, `data-show` leaves one out (as `hidden` does, except for the cross-check's `everything`) and `data-open` reads a `<details>` open; a page has views when `HAS_VIEWS` finds `data-views` on its `<html>`, else every view reads it as Evidence. Badges read `[<text>] `, other links add ` (<href>)`. `brief` picks each persona's views from `PERSONA_VIEWS` when any page of the Report declares views (the choice left open: one page declaring them is enough), and writes page text files only for views some persona reads. The tree also replaced the old skip/depth counters and `bold_at`.
+- Fix phase: `_PageText._read_element` split its closing into `_close` (ruff C901); `_brief_report`'s readers test the tasked personas as a set (dense comprehension); two long docstring lines wrapped. `test_every_baseline_task_grades_right_against_its_frozen_run` (not the tests phase's) now checks the frozen-at commit only on the three frozen Reports' rows: the `r0/` row, status `baseline` since f9ed6b1 (D28), is a marked copy that names no commit, which the test wrongly read as a frozen run.
+- Review fixes: `_Element.classes` (missing class reads as none, not "None") replaces the repeated class split, and `_close` no longer re-unpacks tag and attributes; `_is_unseen` reads as three plain `if`s; `_brief_report` picks `views_of` before its comprehension; `_has_views(html)` names the views test `render` and `_brief_report` share; `DEFAULT_VIEW` replaces the `"evidence"` literals; `_Tree.opened` is `unclosed`, `_PageText.folded` is `details_folded` (counted with `count(True)`), `_close`'s and `_close_bold`'s `start` is `first_piece`.
+- Review declined: the test helpers `_viewed` and `_with_views` (tests phase's) each edit a different page once, so a shared read-replace-write helper would add a seam for two calls. The baseline-test narrowing stays, as the fix phase's Comment says: the `r0/` row names no frozen commit by design (D28), and Spec found the narrowing sound.

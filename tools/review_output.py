@@ -41,13 +41,14 @@ time:
     .venv/Scripts/python -m tools.review_output score ROUND
 
 brief copies the pages of FOLDER, as mark takes it, to .eval-local/report-readability/ROUND/,
-writes each page once per view as a text file beside its copy (render), and writes one message
-file per persona, Report and view: the persona's tasks from the Report's tasks file, then the
-Report's page index, each page's text file, title, path, length in words and headings with
-their ids. It prints one line per agent to spawn. Each agent opens the pages it needs and
-writes an answers file, listing the pages it opened. collect-answers turns the round's
-answers into a comments file for mark --comments; score grades the tasks and writes
-.scratch/report-readability/reports/ROUND.md.
+writes each page once per view read as a text file beside its copy (render), and writes one
+message file per persona, Report and view the persona reads: its own view of a Report with
+views, the analyst all three, and Evidence of one without. Each message is the persona's tasks
+from the Report's tasks file, then the Report's page index, each page's text file, title,
+path, length in words and headings with their ids. It prints one line per agent to spawn. Each
+agent opens the pages it needs and writes an answers file, listing the pages it opened.
+collect-answers turns the round's answers into a comments file for mark --comments; score
+grades the tasks and writes .scratch/report-readability/reports/ROUND.md.
 
 The baseline every round reads is made once, in a new folder, in about 90 minutes:
 
@@ -116,13 +117,18 @@ FIELDS = ("id", "page", "anchor", "quote", "kind", "text", "author", "view", "ro
 KINDS = ("wording", "wrong", "missing", "question", "praise")
 AUTHORS = ("user", "ops-manager", "logistics-director", "analyst")
 
-# The persona sweep's places, its personas and the Report views a round reads. Every Report has
-# one view today, Evidence, which shows all a page holds but its hidden parts.
+# The persona sweep's places, its personas and the Report views a round reads (D29). A page has
+# views when its <html> declares them; one without is shown in every view as Evidence, which
+# shows all a page holds but its hidden parts. Each persona reads its own view of a Report with
+# views (D21), and the analyst all three, to check that Brief and Decide lose nothing it needs.
 SWEEP = ".eval-local/report-readability"
 TASKS = "tools/report_tasks"
 SCORECARDS = ".scratch/report-readability/reports"
 PERSONAS = AUTHORS[1:]
-VIEWS = ("evidence",)
+VIEWS = ("brief", "decide", "evidence")
+DEFAULT_VIEW = "evidence"
+PERSONA_VIEWS = {"ops-manager": ("brief",), "logistics-director": ("decide",), "analyst": VIEWS}
+HAS_VIEWS = re.compile(r"<html\b[^>]*\sdata-views=")
 READER = "report-reader | haiku"
 TASK_KEYS = ("id", "persona", "request", "answer", "grade", "tolerance", "from")
 GRADES = ("number", "name", "yes-no")
@@ -550,107 +556,160 @@ def collect(files: list[Path], output: Path) -> Path:
 # --- The persona sweep: render, brief, collect_answers, score ---------------------------------
 
 
-class _PageText(HTMLParser):
-    """A page's text as `render` writes it, read tag by tag. With `everything`, hidden parts
-    are read too, as the cross-check reads what a page holds."""
+class _Element(NamedTuple):
+    """An element of a page as `_Tree` reads it: its tag, its attributes, and what it holds,
+    its text and elements in their order."""
+    tag: str
+    attributes: dict[str, str | None]
+    holds: list["_Element | str"]
 
-    def __init__(self, everything: bool) -> None:
+    @property
+    def classes(self) -> list[str]:
+        """The element's classes, none when it has no `class`."""
+        return str(self.attributes.get("class") or "").split()
+
+
+class _Tree(HTMLParser):
+    """A page, or part of one, read into its elements, for `_PageText` to read in a view's
+    order. An end tag closes each element opened since its start; one with no start is
+    ignored."""
+
+    def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
+        self.root = _Element("", {}, [])
+        # The elements started and not yet ended, outermost first.
+        self.unclosed = [self.root]
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        element = _Element(tag, dict(attrs), [])
+        self.unclosed[-1].holds.append(element)
+        if tag not in VOID:
+            self.unclosed.append(element)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.unclosed[-1].holds.append(_Element(tag, dict(attrs), []))
+
+    def handle_endtag(self, tag: str) -> None:
+        for at in range(len(self.unclosed) - 1, 0, -1):
+            if self.unclosed[at].tag == tag:
+                del self.unclosed[at:]
+                return
+
+    def handle_data(self, data: str) -> None:
+        self.unclosed[-1].holds.append(data)
+
+
+class _PageText:
+    """A page's text as `render` writes it in the view `view`, read element by element. With
+    `everything`, hidden parts and parts the view leaves out are read too, as the cross-check
+    reads what a page holds."""
+
+    def __init__(self, view: str, everything: bool) -> None:
+        self.view = view
         self.everything = everything
         self.lines: list[str] = []
         self.pieces: list[str] = []
         self.wrap = ("", "")
         self.ids: list[str] = []
-        self.folds = 0
-        self.skipping = ""
-        self.depth = 0
-        self.bold_at = 0
+        # Each `<details>` the piece read is in, outermost first: whether the view folds it.
+        self.details_folded: list[bool] = []
         self.in_caption = False
         self.caption_id = ""
 
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if self.skipping:
-            if tag == self.skipping:
-                self.depth += 1
-            return
-        attributes = dict(attrs)
-        if self._is_unseen(tag, attributes):
-            self._skip(tag)
-            return
-        if tag == "a" and "cite" in str(attributes.get("class")).split():
+    def read(self, element: _Element) -> None:
+        """Read what the element `element` holds, in the order the view reads it."""
+        for part in sorted(element.holds, key=lambda part: not self._is_first(part)):
+            if isinstance(part, str):
+                self.pieces.append(part)
+            elif not self._is_unseen(part):
+                self._read_element(part)
+
+    def text(self) -> str:
+        """The page's text, once it is all read."""
+        self._flush()
+        return "\n".join(self.lines)
+
+    def _lists_view(self, element: _Element, attribute: str) -> bool:
+        """Whether the element's attribute `attribute` lists the view read."""
+        return self.view in str(element.attributes.get(attribute) or "").split()
+
+    def _is_first(self, part: "_Element | str") -> bool:
+        """Whether the view reads `part` before its siblings: its `data-first` lists the
+        view."""
+        return isinstance(part, _Element) and self._lists_view(part, "data-first")
+
+    def _is_unseen(self, element: _Element) -> bool:
+        if element.tag in UNSEEN or str(element.attributes.get("id")).startswith("mk-"):
+            return True
+        if self.everything:
+            return False
+        if "hidden" in element.attributes:
+            return True
+        return "data-show" in element.attributes and not self._lists_view(element, "data-show")
+
+    def _read_element(self, element: _Element) -> None:
+        """Read the element `element`: a Citation chip as its id; a badge as its text in
+        brackets; another link as its words, then its target in brackets; a figure's or a
+        table's label in bold as its id."""
+        tag, attributes = element.tag, element.attributes
+        if tag == "a" and "cite" in element.classes:
             self.pieces.append(f"[cite: {attributes.get('data-artifact')}]")
-            self._skip(tag)
             return
         if tag in BLOCKS:
             self._flush()
         if tag in ANCHORED and attributes.get("id"):
             self.ids.append(str(attributes["id"]))
-        self._open(tag)
+        self._open(element)
+        first_piece = len(self.pieces)
+        self.read(element)
+        self._close(element, first_piece)
 
-    def handle_endtag(self, tag: str) -> None:
-        if self.skipping:
-            if tag == self.skipping:
-                self.depth -= 1
-            if self.depth == 0:
-                self.skipping = ""
-            return
+    def _close(self, element: _Element, first_piece: int) -> None:
+        """End the element `element`, whose text is the pieces from `first_piece` on: what its
+        closing adds or replaces, and how the next line is marked."""
+        tag = element.tag
         if tag == "b":
-            self._close_bold()
+            self._close_bold(first_piece)
         elif tag == "figcaption":
             self._close_caption()
+        elif tag == "span" and "badge" in element.classes:
+            words = _one_line("".join(self.pieces[first_piece:]))
+            self.pieces[first_piece:] = [f"[{words}] "]
+        elif tag == "a" and element.attributes.get("href"):
+            self.pieces.append(f" ({element.attributes['href']})")
         if tag in BLOCKS:
             self._flush()
         if tag == "details":
-            self.folds -= 1
+            self.details_folded.pop()
         if tag in ("li", "summary", *HEADINGS):
             self.wrap = ("", "")
 
-    def handle_data(self, data: str) -> None:
-        if not self.skipping:
-            self.pieces.append(data)
-
-    def text(self) -> str:
-        """The page's text, once it is all fed."""
-        self.close()
-        self._flush()
-        return "\n".join(self.lines)
-
-    def _is_unseen(self, tag: str, attributes: dict[str, str | None]) -> bool:
-        if tag in UNSEEN or str(attributes.get("id")).startswith("mk-"):
-            return True
-        return "hidden" in attributes and not self.everything
-
-    def _skip(self, tag: str) -> None:
-        """Leave out what the element `tag` holds, up to its end."""
-        if tag not in VOID:
-            self.skipping = tag
-            self.depth = 1
-
-    def _open(self, tag: str) -> None:
-        """Start the element `tag`: how its first line is marked, or what it adds."""
+    def _open(self, element: _Element) -> None:
+        """Start the element `element`: how its first line is marked, or what it adds. A
+        `<details>` whose `data-open` lists the view is read open, its summary a plain line."""
+        tag = element.tag
         if tag == "li":
             self.wrap = ("- ", "")
         elif tag in HEADINGS:
             self.wrap = ("#" * int(tag[1]) + " ", "")
-        elif tag == "summary":
+        elif tag == "summary" and (not self.details_folded or self.details_folded[-1]):
             self.wrap = (FOLDED, "]")
         elif tag == "details":
-            self.folds += 1
+            self.details_folded.append(not self._lists_view(element, "data-open"))
         elif tag == "figcaption":
             self.in_caption = True
             self.caption_id = ""
-        elif tag == "b":
-            self.bold_at = len(self.pieces)
         elif tag in ("td", "th") and "".join(self.pieces).strip():
             self.pieces.append(" | ")
         elif tag == "span" and self.in_caption:
             self.pieces.append(" ")
 
-    def _close_bold(self) -> None:
-        """An Artifact id in bold, a figure's or a table's label, is kept as an id."""
-        label = "".join(self.pieces[self.bold_at:]).strip()
+    def _close_bold(self, first_piece: int) -> None:
+        """An Artifact id in bold, the pieces from `first_piece` on, a figure's or a table's
+        label, is kept as an id."""
+        label = "".join(self.pieces[first_piece:]).strip()
         if ARTIFACT_ID.fullmatch(label):
-            del self.pieces[self.bold_at:]
+            del self.pieces[first_piece:]
             if self.in_caption:
                 self.caption_id = label
             else:
@@ -673,7 +732,7 @@ class _PageText(HTMLParser):
         if not words:
             return
         before, after = self.wrap
-        level = self.folds
+        level = self.details_folded.count(True)
         if before == FOLDED:
             level -= 1
         ids = "".join(f" {{#{key}}}" for key in self.ids)
@@ -684,11 +743,14 @@ class _PageText(HTMLParser):
         self.ids = []
 
 
-def _text_of(html: str, everything: bool) -> str:
-    """The text of `html`, a page or part of one, as `render` writes it; with `everything`,
-    its hidden parts too."""
-    reader = _PageText(everything)
-    reader.feed(html)
+def _text_of(html: str, view: str = DEFAULT_VIEW, everything: bool = False) -> str:
+    """The text of `html`, a page or part of one, as `render` writes it in the view `view`;
+    with `everything`, its hidden parts and the parts the view leaves out too."""
+    tree = _Tree()
+    tree.feed(html)
+    tree.close()
+    reader = _PageText(view, everything)
+    reader.read(tree.root)
     return reader.text()
 
 
@@ -697,15 +759,29 @@ def _one_line(text: str) -> str:
     return " ".join(text.split())
 
 
-def render(page: Path, view: str = "evidence") -> str:
+def _has_views(html: str) -> bool:
+    """Whether the page `html` declares Report views on its `<html>` (D29)."""
+    return HAS_VIEWS.search(html) is not None
+
+
+def render(page: Path, view: str = DEFAULT_VIEW) -> str:
     """The page `page` as text, as the view `view` shows it, for an agent to read: each
     section's heading marked as in Markdown, with its id in braces, `{#late-share}`; each figure
     as `[graph: <title>. <caption>] {#graph:<name>}`; each Citation chip as `[cite: <id>]`;
+    each badge as `[<its text>]`; each other link as its words, then its target in brackets;
     each folded part as `[folded: <summary>]`, what it holds indented under it. Hidden parts,
-    graphs' own text, styles, scripts, the contents rail and the review overlay are left out."""
+    graphs' own text, styles, scripts, the contents rail and the review overlay are left out.
+
+    A page whose `<html>` declares views is read as D29's attributes say: an element whose
+    `data-show` doesn't list the view is left out, a `<details>` whose `data-open` lists it is
+    read open, and an element whose `data-first` lists it is read before its siblings. A page
+    without views is shown in every view as Evidence."""
     if view not in VIEWS:
         raise ValueError(f"{view} is not a Report view; the views are {', '.join(VIEWS)}.")
-    return _text_of(page.read_text(encoding="utf-8"), everything=False)
+    html = page.read_text(encoding="utf-8")
+    if not _has_views(html):
+        view = DEFAULT_VIEW
+    return _text_of(html, view)
 
 
 def _task(entry: dict[str, object], path: Path) -> Task:
@@ -836,17 +912,25 @@ def _message(place: Path, persona: str, view: str, tasks: list[Task], pages: lis
 
 
 def _brief_report(place: Path, group: Group, tasks: list[Task]) -> list[Agent]:
-    """Write each page of the Report `group` once per view as its text file, then a message
-    file for each persona with tasks on the Report, in each view, and return each agent."""
+    """Write each page of the Report `group` as its text file in each view a persona reads it
+    in, then a message file for each persona with tasks on the Report, in each of its views,
+    and return each agent. A persona reads a Report with views in its own views
+    (`PERSONA_VIEWS`), and one without in Evidence."""
+    views_of = dict.fromkeys(PERSONAS, (DEFAULT_VIEW,))
+    if any(_has_views((place / "pages" / page).read_text(encoding="utf-8"))
+           for page in group.pages):
+        views_of = PERSONA_VIEWS
+    tasked = {task.persona for task in tasks}
     agents = []
     for view in VIEWS:
-        for page in group.pages:
-            (place / _page_file(page, view)).write_text(render(place / "pages" / page, view),
-                                                       encoding="utf-8")
-        for persona in PERSONAS:
+        readers = [persona for persona in PERSONAS if persona in tasked
+                   and view in views_of[persona]]
+        if readers:
+            for page in group.pages:
+                (place / _page_file(page, view)).write_text(
+                    render(place / "pages" / page, view), encoding="utf-8")
+        for persona in readers:
             theirs = [task for task in tasks if task.persona == persona]
-            if not theirs:
-                continue
             stem = f"{group.name.replace('/', '-')}.{persona}.{view}"
             agent = Agent(persona, group.name, view, group.pages, theirs,
                           f"{stem}.message.md", f"{stem}.answers.md")
@@ -868,11 +952,11 @@ def _agent_of(record: dict[str, object]) -> Agent:
 
 def brief(root: Path, round_number: int, folder: Path) -> list[str]:
     """Start the sweep's round `round_number` on the Reports of `folder`, which `mark` takes:
-    copy their pages, write each page once per view as a text file, write one message file
-    per persona, Report and view, each the persona's tasks from the Report's tasks file and
-    the Report's page index in that view, and return one line per agent to spawn,
-    `report-reader | haiku | <prompt>`. A Report with no tasks file is left out; a round
-    started before is refused."""
+    copy their pages, write each page once per view read as a text file, write one message
+    file per persona, Report and view the persona reads (`_brief_report`), each the persona's
+    tasks from the Report's tasks file and the Report's page index in that view, and return
+    one line per agent to spawn, `report-reader | haiku | <prompt>`. A Report with no tasks
+    file is left out; a round started before is refused."""
     place = _round_folder(root, round_number)
     if place.exists():
         raise ValueError(f"Round {round_number} is started already: brief the next round.")
@@ -1147,7 +1231,7 @@ def _leads_with_findings(html: str, text: str) -> bool:
 def _first_five_criteria(page: str, html: str) -> dict[str, bool | None]:
     """D14's first five criteria on one page, its path `page` and its HTML `html`: each holds,
     True, or fails, False, or is None where it does not apply."""
-    text = _text_of(html, everything=False)
+    text = _text_of(html)
     findings = None
     figure = None
     if Path(page).name == "overview.html":

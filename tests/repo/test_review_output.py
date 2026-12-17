@@ -687,6 +687,166 @@ def test_score_cross_checks_that_a_view_folds_a_warning_but_never_hides_it(
     assert "Few orders on Sundays." in check
 
 
+PLAIN_HTML = '<html lang="en">'
+VIEWS_HTML = '<html lang="en" data-views="brief decide evidence">'
+METHOD = ('<section id="method" data-show="evidence"><h2>Method detail</h2>'
+          "<p>Welch's test on 400 orders.</p></section>")
+
+
+def _viewed(html: str) -> str:
+    """The page `html`, declaring D29's three Report views on its `<html>`."""
+    assert PLAIN_HTML in html
+    return html.replace(PLAIN_HTML, VIEWS_HTML, 1)
+
+
+def _with_views(study: Path, run: str = SWEEP_RUN) -> None:
+    """Make the run's pages declare their views, and give its Topic page a section only the
+    Evidence view shows."""
+    overview = study / run / "overview.html"
+    overview.write_text(_viewed(overview.read_text(encoding="utf-8")), encoding="utf-8")
+    topic = study / run / "report-abcd1234/shifts.html"
+    html = topic.read_text(encoding="utf-8").replace("</h1>", f"</h1>{METHOD}", 1)
+    topic.write_text(_viewed(html), encoding="utf-8")
+
+
+def _agents(lines: list[str]) -> dict[tuple[str, str], tuple[Path, Path]]:
+    """Each line `brief` printed, by the persona it names and the view its message is in: its
+    message and answers files."""
+    agents = {}
+    for line in lines:
+        assert line.startswith("report-reader | haiku | "), line
+        persona = next(name for name in AUTHORS[1:] if name in line)
+        found = BRIEF_LINE.search(line)
+        assert found, line
+        message = Path(found["message"])
+        views = [view for view in review_output.VIEWS if view in message.name]
+        assert len(views) == 1, (message.name, views)
+        agents[persona, views[0]] = message, Path(found["answers"])
+    assert len(agents) == len(lines), lines
+    return agents
+
+
+def _order(text: str, parts: list[str]) -> list[str]:
+    """The lines `parts` in the order the text `text` reads them."""
+    lines = text.splitlines()
+    at = {part: [number for number, line in enumerate(lines) if part in line] for part in parts}
+    assert all(len(numbers) == 1 for numbers in at.values()), at
+    return sorted(parts, key=lambda part: at[part][0])
+
+
+def test_render_reads_each_views_shown_parts_open_folds_and_first_parts(
+        tmp_path: Path) -> None:
+    assert review_output.VIEWS == ("brief", "decide", "evidence")
+    body = ("<h1>Views</h1>"
+            '<section id="lead"><h2>Lead</h2><p>Shared line.</p>'
+            '<p data-show="evidence">Evidence only line.</p>'
+            '<p data-show="brief decide">Brief and Decide line.</p>'
+            '<details class="collapsed" data-open="brief"><summary>How we know</summary>'
+            "<p>Inside the fold.</p></details>"
+            '<div><p>Sibling A.</p><p>Sibling B.</p><p data-first="decide">Moved one.</p>'
+            '<p>Sibling C.</p><p data-first="decide evidence">Moved two.</p></div></section>'
+            f"{METHOD}")
+    page = tmp_path / "views.html"
+    page.write_text(_viewed(render_page("Views", body, [], [])), encoding="utf-8")
+    texts = {view: review_output.render(page, view) for view in review_output.VIEWS}
+    for view, text in texts.items():
+        assert "Shared line." in text and "## Lead {#lead}" in text, view
+        shown = view == "evidence"
+        assert ("Evidence only line." in text) is shown, view
+        assert ("Brief and Decide line." in text) is not shown, view
+        assert ("## Method detail {#method}" in text) is shown, view
+        assert ("Welch's test on 400 orders." in text) is shown, view
+    brief_lines = texts["brief"].splitlines()
+    assert "[folded:" not in texts["brief"]
+    assert "How we know" in brief_lines and "Inside the fold." in brief_lines
+    for view in ("decide", "evidence"):
+        assert "[folded: How we know]" in texts[view], view
+        assert "  Inside the fold." in texts[view].splitlines(), view
+    siblings = ["Sibling A.", "Sibling B.", "Moved one.", "Sibling C.", "Moved two."]
+    assert _order(texts["brief"], siblings) == siblings
+    assert _order(texts["decide"], siblings) == [
+        "Moved one.", "Moved two.", "Sibling A.", "Sibling B.", "Sibling C."]
+    assert _order(texts["evidence"], siblings) == [
+        "Moved two.", "Sibling A.", "Sibling B.", "Moved one.", "Sibling C."]
+
+
+def test_render_shows_a_page_without_views_the_same_in_every_view(tmp_path: Path) -> None:
+    _, study = _sweep_study(tmp_path)
+    review = tmp_path / "review"
+    mark(study, review)
+    for page in [SHIFTS, SWEEP_OVERVIEW]:
+        evidence = review_output.render(review / page, "evidence")
+        for view in review_output.VIEWS:
+            assert review_output.render(review / page, view) == evidence, (page, view)
+
+
+def test_render_reads_a_badge_as_a_bracketed_word_and_a_link_with_its_target(
+        tmp_path: Path) -> None:
+    target = "report-sf5fdvnq/packet/test/grid-order_value-priority-welch_anova.json"
+    chip = citation_chip(_late_share(), "packet/graph/late-share.csv")
+    body = ('<h1>Tests</h1><section id="tests"><h2>Tests run</h2>'
+            '<p><span class="badge primary">Primary</span>order_value</p>'
+            f'<p><a href="{target}">See evidence</a></p>'
+            '<p><a href="#tests">Back to the tests</a></p>'
+            f"<p>Night orders run late {chip}.</p></section>")
+    page = tmp_path / "tests.html"
+    page.write_text(render_page("Tests", body, [], []), encoding="utf-8")
+    text = review_output.render(page)
+    assert "[Primary] order_value" in text
+    assert f"See evidence ({target})" in text
+    assert "Back to the tests (#tests)" in text
+    assert "[cite: graph:late-share]" in text
+    assert "late-share.csv" not in text
+
+
+def test_brief_briefs_each_persona_on_its_own_view_and_the_analyst_on_all_three(
+        tmp_path: Path) -> None:
+    root, study = _sweep_study(tmp_path)
+    _with_views(study)
+    agents = _agents(review_output.brief(root, 0, study))
+    assert set(agents) == {("ops-manager", "brief"), ("logistics-director", "decide"),
+                           ("analyst", "brief"), ("analyst", "decide"),
+                           ("analyst", "evidence")}
+    messages = {key: paths[0].read_text(encoding="utf-8") for key, paths in agents.items()}
+    for view in review_output.VIEWS:
+        message = messages["analyst", view]
+        assert "How many orders does the late-share graph draw?" in message, view
+        assert "ops-late" not in message and "director-fund" not in message, view
+    assert "ops-late" in messages["ops-manager", "brief"]
+    assert "director-fund" in messages["logistics-director", "decide"]
+    assert "#method" in messages["analyst", "evidence"]
+    for key in [("ops-manager", "brief"), ("logistics-director", "decide"),
+                ("analyst", "brief"), ("analyst", "decide")]:
+        assert "#method" not in messages[key], key
+
+    plain_root, plain_study = _sweep_study(tmp_path / "plain")
+    plain = _agents(review_output.brief(plain_root, 0, plain_study))
+    assert set(plain) == {(persona, "evidence") for persona in review_output.PERSONAS}
+
+
+def test_score_cross_check_fails_a_view_whose_data_show_hides_a_principal_finding(
+        tmp_path: Path) -> None:
+    root, study = _sweep_study(tmp_path)
+    _with_views(study)
+    overview = study / SWEEP_OVERVIEW
+    html = overview.read_text(encoding="utf-8")
+    assert "<li><p>Night shifts" in html
+    overview.write_text(html.replace("<li><p>Night shifts",
+                                     '<li><p data-show="evidence">Night shifts', 1),
+                        encoding="utf-8")
+    for (persona, _), (_, answers) in _agents(review_output.brief(root, 0, study)).items():
+        answers.write_text(_answers("Night")[persona], encoding="utf-8")
+    check = _part(review_output.score(root, 0).read_text(encoding="utf-8"), "Cross-check")
+    by_view = {view: [line for line in check.splitlines() if re.search(rf"· {view}\b", line)]
+               for view in ("brief", "decide", "evidence")}
+    for view in ("brief", "decide"):
+        assert any("fail" in line.lower() and SWEEP_OVERVIEW in line
+                   and "Night shifts run late on 12.4% of orders" in line
+                   for line in by_view[view]), (view, check)
+    assert by_view["evidence"], check
+    assert not any("fail" in line.lower() for line in by_view["evidence"]), check
+
+
 def test_report_tasks_keep_one_format_that_grades_without_a_model(tmp_path: Path) -> None:
     committed = sorted((ROOT / "tools/report_tasks").glob("*.toml"))
     assert committed
@@ -834,7 +994,8 @@ def test_every_baseline_task_grades_right_against_its_frozen_run() -> None:
     baseline = _baseline_folder()
     made = json.loads((baseline / review_output.MADE).read_text(encoding="utf-8"))
     for row in _baseline_rows():
-        assert made["commit"].startswith(FROZEN_AT.search(row["Why"])[1]), row
+        if any(report in row["Saved page"] for report in BASELINE_REPORTS):
+            assert made["commit"].startswith(FROZEN_AT.search(row["Why"])[1]), row
     for report in BASELINE_REPORTS:
         frozen = _FrozenRun.of(baseline / "practice" / report)
         packet = frozen.packet_text()
