@@ -359,7 +359,7 @@ defaults for one reader. Each failure is a constraint for 06 and later design de
 the median reader's view leaves out, and the workaround that reaches it, such as a switch, a
 link, or the packet. A design that suits everyone at once wasn't tested hard enough; a design
 that fails some edge readers may still be the right trade for the median one.
-**Why:** round 1 put every variant near full marks: 643 of 648 tasks right, and all 54 switch
+**Why:** round 1 put every variant near full marks: 554 of 558 find and judge tasks right, and all 54 switch
 tasks. A design that never fails hasn't been tested. The user asked for higher-level
 questions that show where each design breaks, and for follow-ups a summary can't carry.
 Every answer still sits somewhere in the Report or its packet. Find and judge stay, so round 2 still compares
@@ -384,7 +384,7 @@ Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline
 | `views/r2/practice/` (Decide) | 2 | decide | chosen for 06 | Round 1's Decide with the shared fixes; 3 questions (bar 3), still meets D22 | D22, D31 |
 | `views/r2/practice/` (Evidence) | 2 | evidence | chosen for 06 | Round 1's Evidence with the row gap, cut table, Unit against row and ranking rules explained; 2 questions (bar 4) | D22, D31 |
 | `views/r2/review/` | 2 | all | chosen for 06 | Round 2's pages with its 100 persona comments marked | D21 |
-| `variants/r1/b/` | 1 | all | honed | Brief cards, a Decide table, Evidence that opens with the claim; 643 of 648 tasks right across all variants, but it lost a switching reader's place 54 times of 108 (re-measured), so r2 reworked it | D32, D33, D34 |
+| `variants/r1/b/` | 1 | all | honed | Brief cards, a Decide table, Evidence that opens with the claim; 554 of 558 find and judge tasks right across all variants, but it lost a switching reader's place 54 times of 108 (re-measured), so r2 reworked it | D32, D33, D34 |
 | `variants/r1/c/` | 1 | all | honed | A Brief paragraph with Where to look, Decide grouped by how sure, Evidence as question, answer, trail; the fewest questions, 36 stand-in landings, so r2 reworked it | D32, D33, D34 |
 | `variants/r1/review-{a,b,c}/` | 1 | all | honed | Round 1 of the designs, each variant's comments marked on its own copy ([v1.md](reports/v1.md)) | D21 |
 | `variants/r2/a/` | 2 | all | chosen for 06 | Round 2's views unchanged, the fixed point; stress 74 of 99, last on follow-ups ([v2.md](reports/v2.md)) | D32, D35 |

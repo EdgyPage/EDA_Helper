@@ -46,8 +46,9 @@ pick is 06's.
   others. In round 2 its director missed 1 stress task of 11, against 4 in `a` and `b`. This
   is the largest gap between variants in the round. **It costs** the director a few more
   page opens for the numbers.
-- **In every variant**, the director's one shared miss is the unusual count: the summary
-  names the 1% rule but doesn't give its count. No variant changes that.
+- **In every variant**, the director misses the unusual count, the only stress task every
+  variant's director missed: the summary names the 1% rule but doesn't give its count. No
+  variant changes that.
 
 ## Evidence: the analyst's view, an hour
 
@@ -62,8 +63,9 @@ pick is 06's.
   into the fold.
 - **`c` gains** the fewest questions. **It costs** nothing in length: Segments and leads stays
   about 35,000 words, in `c` as in `a`.
-- **The analyst barely breaks in any variant** (`a`'s one miss is a resample share that only the
-  packet holds). They open the packet when a page stops (23 of
+- **The analyst barely breaks in any variant.** In Evidence, `a`'s one miss is a resample
+  share that only the packet holds; the analyst's other miss is the same task in another of
+  `a`'s views. They open the packet when a page stops (23 of
   27 in round 2).
 
 ## Across the views

@@ -1,7 +1,7 @@
 # Design variants for each view, and their trade-offs
 
 Type: prototype
-Status: claimed
+Status: resolved
 Blocked by: 10, 11
 
 ## Question
@@ -79,7 +79,7 @@ Two rounds, 81 readers each, every persona on every view of every variant. The t
 view are in [v-tradeoffs.md](../reports/v-tradeoffs.md); each round's are in
 [v1.md](../reports/v1.md) and [v2.md](../reports/v2.md). The pick is 06's.
 
-- **Round 1 found no break.** 643 of 648 find and judge tasks were right, and switch tasks 54
+- **Round 1 found no break.** 554 of 558 find and judge tasks were right, and switch tasks 54
   of 54. The variants differ in questions, pages and words read, and in how often a switch
   lost the reader's place: `b` 54, `c` 36 and `a` 16 times of 108.
 - **Round 2 reworked `b` and `c` and broke them on purpose** with a stress set (D35). Stand-in
@@ -121,3 +121,29 @@ view are in [v-tradeoffs.md](../reports/v-tradeoffs.md); each round's are in
   address, so a copied link loses its place; and the Back button steps through view switches.
   Brief also keeps about two thirds of a long Topic page's height (10,415 px against 15,819),
   which makes its switches smooth but leaves it barely shorter.
+
+- **Code review (2026-12-17), over `e4ee673..08377de`: Standards and Spec, each answered.**
+  - Standards:
+    - `_pages_of_any`'s `next(...)` with a walrus in a comprehension broke "Simple over
+      short". It is now a loop.
+    - `_opened_of`'s three-tuple is now an `Opened` record.
+    - `_brief_report`'s `groups` dict is renamed `by_name`.
+    - The packet match is anchored on the path's `/<variant>/<packet>/` segments.
+    - The round-name shape is one pattern, `VARIANT_ROUND`, used by both the check and the
+      comments file name.
+    - The comments file follows the JSON rule: `indent=1`, `newline="\n"`.
+    - `report-reader.md` now says a task the packet doesn't answer either is `not found`.
+  - Spec, the write-up's numbers, each checked against the final scorecards and corrected:
+    - Round 1 was 554 of 558 find and judge tasks right, not "643 of 648". That number came
+      from round 1's write-up; it is corrected in v1, v2, D35, the log and this Answer.
+    - Follow-ups were 39 of 81, and the analyst got 25 of 27. The table came from before the
+      tolerance fix, and "23" was the count of analysts who opened the packet.
+    - On the unusual count, 5 directors said "yes, 208" and 2 gave both bases, not "seven
+      said yes".
+    - "One shared miss" and "`a`'s one miss" now say which view they mean.
+  - Spec, open place-keeping items: the address keeping a section's `#id`, and Back stepping
+    through switches. Both were fixed in round 1 for every variant: the view lives in the
+    query and is written with `history.replaceState` (`r1/NOTES.md`, "The address").
+  - Spec, the git-ignored figures (keys 138/229/212, stand-ins 16/7/5) come from
+    `r2/NOTES.md`'s build and browser checks. The scorecard can't hold them, and v2 says
+    where each comes from.

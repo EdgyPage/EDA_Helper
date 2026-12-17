@@ -118,7 +118,7 @@ the longest step, D25). Every later ticket reads the frozen copies.
 ## Decisions so far
 
 Every decision is in [the decision log](decisions.md); D01 to D24 were made in the grilling
-of 2026-12-16, D25 to D34 during the build. Commits are as rebased onto dev's `7f66886`.
+of 2026-12-16, D25 to D35 during the build. Commits are as rebased onto dev's `7f66886`.
 
 - [01 One overlay](issues/01-one-overlay.md): one overlay and one comment schema, `mark --comments` (`a1f9724`).
 - [02 The persona sweep](issues/02-persona-sweep.md): the reader brief, the task format, `render`, `brief`, `collect-answers`, `score` (`10ca6e6`).
@@ -129,6 +129,7 @@ of 2026-12-16, D25 to D34 during the build. Commits are as rebased onto dev's `7
   rebase, with dev's Toolbox of `899b1cb`, before report-consolidation's 09 and 11. Its Reports
   carry that Toolbox's wording; the build map makes its baseline again at its own commit.
 - [07 The baseline's tasks](issues/07-baseline-tasks.md): 30 persona tasks, each graded right against the frozen runs (`943a50d`); the grader then reads the Report's minus sign (`86efe3d`).
+- [12 Design variants](issues/12-design-variants.md): three designs over two rounds of 81 readers. Round 2's stress set (D35) found the breaks: follow-ups only the Data packet answers, missed by ops and the director in every variant. The trade-offs are in [v-tradeoffs.md](reports/v-tradeoffs.md); the pick is 06's.
 
 ## Left for later
 
