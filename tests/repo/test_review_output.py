@@ -5,10 +5,13 @@ import re
 import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
+from eda_helper.page import article, citation_chip, collapsed, figure, page as render_page
+from eda_helper.records import ArtifactData
 from tools import code_audit, offline_policy, review_output
-from tools.review_output import collect, main, mark
+from tools.review_output import AUTHORS, collect, main, mark
 
 ROOT = Path(__file__).resolve().parents[2]
 OVERLAY_DATA = re.compile(r'<script type="application/json" id="mk-data">(.*?)</script>',
@@ -266,3 +269,303 @@ def test_one_overlay_marks_up_reports_and_passes_the_offline_and_code_audits() -
     for path in overlay:
         file = ROOT / path
         assert not code_audit.findings_in_file(ROOT, file.read_bytes(), path, file.suffix)
+
+
+# --- The persona sweep: render, brief, collect, score --------------------------------------
+
+SWEEP_RUN = "run-explore-orders-1"
+SHIFTS = f"{SWEEP_RUN}/report-abcd1234/shifts.html"
+SWEEP_OVERVIEW = f"{SWEEP_RUN}/overview.html"
+BRIEF_LINE = re.compile(r"Read (?P<message>.+?), then write your answers to "
+                        r"(?P<answers>.+?)\.\s*$")
+VERDICTS = ("right", "wrong", "not found")
+SWEEP_TASKS = """
+[[task]]
+id = "ops-late"
+persona = "ops-manager"
+request = "What share of night orders run late, in percent?"
+answer = 12.5
+grade = "number"
+tolerance = 0.5
+from = "graph:late-share"
+
+[[task]]
+id = "ops-shift"
+persona = "ops-manager"
+request = "Which shift runs late most often?"
+answer = "night"
+grade = "name"
+from = "graph:late-share"
+
+[[task]]
+id = "ops-sunday"
+persona = "ops-manager"
+request = "Does the Report warn about Sunday orders?"
+answer = "yes"
+grade = "yes-no"
+from = "publication.json: findings"
+
+[[task]]
+id = "ops-cost"
+persona = "ops-manager"
+request = "What does one late order cost the site?"
+answer = 40
+grade = "number"
+tolerance = 1
+from = "publication.json: costs"
+
+[[task]]
+id = "director-fund"
+persona = "logistics-director"
+request = "Is the night finding reliable enough to fund a fix?"
+answer = "yes"
+grade = "yes-no"
+from = "publication.json: findings"
+
+[[task]]
+id = "analyst-rows"
+persona = "analyst"
+request = "How many orders does the late-share graph draw?"
+answer = 400
+grade = "number"
+tolerance = 0
+from = "graph:late-share"
+"""
+
+
+def _late_share() -> ArtifactData:
+    svg = ('<svg viewBox="0 0 10 10" role="img"><title>Night 12%</title>'
+           '<text x="1" y="9">Shift axis</text></svg>')
+    return ArtifactData(id="graph:late-share", kind="graph", title="Late share by shift",
+                        caption="Night runs late most often.", n=400,
+                        data=pd.DataFrame({"shift": ["day", "night"], "late": [0.08, 0.12]}),
+                        svg=svg)
+
+
+def _findings(warning: str) -> str:
+    """A Principal findings list of one finding, `warning` the HTML of its warning."""
+    return ('<ol><li><p>Night shifts run late on 12.4% of orders (10.9% to 13.9%). '
+            '<a href="report-abcd1234/shifts.html#late-share">See evidence</a></p>'
+            f"{warning}</li></ol>")
+
+
+def _sweep_run(study: Path, run: str, warning: str) -> None:
+    """A run of `study` whose overview leads with one finding and its warning, `warning`,
+    and whose Report has a Topic page with a figure, a Citation chip, a folded How we know
+    and a hidden draft line."""
+    folder = study / run / "report-abcd1234"
+    (folder / "packet/graph").mkdir(parents=True)
+    (folder / "packet/graph/late-share.csv").write_text("shift,late\nday,0.08\nnight,0.12\n",
+                                                        encoding="utf-8")
+    overview = article([("findings", "Principal findings", _findings(warning)),
+                        ("topics", "Topic index",
+                         '<ul><li><a href="report-abcd1234/shifts.html">Shifts</a></li></ul>')])
+    (study / run / "overview.html").write_text(
+        render_page("Report overview", f"<h1>Report overview</h1>{overview}", [], []),
+        encoding="utf-8")
+    artifact = _late_share()
+    graph = figure(artifact, "Share of orders", ["packet/graph/late-share.csv"],
+                   "<table><tr><td>night</td><td>0.12</td></tr></table>", "From orders.csv")
+    chip = citation_chip(artifact, "packet/graph/late-share.csv")
+    body = (f"<p>Night orders run late on 12.4% of orders {chip}.</p>{graph}"
+            f'{collapsed("How we know", "<p>Shares of 400 orders by shift.</p>")}'
+            "<p hidden>Draft wording for later.</p>")
+    topic = article([("late-share", "Night runs late most often", body)])
+    (folder / "shifts.html").write_text(
+        render_page("Shifts", f"<h1>Shifts</h1>{topic}", [], []), encoding="utf-8")
+
+
+def _sweep_study(tmp_path: Path) -> tuple[Path, Path]:
+    """A repo root holding the run's tasks file, and a Study of that one run."""
+    root = tmp_path / "root"
+    (root / "tools/report_tasks").mkdir(parents=True)
+    (root / f"tools/report_tasks/{SWEEP_RUN}.toml").write_text(SWEEP_TASKS, encoding="utf-8")
+    study = tmp_path / "study"
+    _sweep_run(study, SWEEP_RUN, "<p><strong>Warning</strong> — Few orders on Sundays.</p>")
+    return root, study
+
+
+def _briefed(lines: list[str]) -> dict[str, tuple[Path, Path]]:
+    """Each line `brief` printed, by the persona it names: its message and answers files."""
+    briefed = {}
+    for line in lines:
+        assert line.startswith("report-reader | haiku | "), line
+        persona = next(name for name in AUTHORS[1:] if name in line)
+        found = BRIEF_LINE.search(line)
+        assert found, line
+        briefed[persona] = Path(found["message"]), Path(found["answers"])
+    return briefed
+
+
+def _answers(shift: str) -> dict[str, str]:
+    """Each persona's answers file: the ops manager's has one right number, `shift` as the
+    shift, one right yes and one not found, and two comments."""
+    return {
+        "ops-manager": (
+            "## ops-late\n\nAnswer: About 12.4%\n"
+            f"Found at: {SHIFTS}#late-share\n"
+            "- [question] #late-share: Is late past the promised hour?\n\n"
+            f"## ops-shift\n\nAnswer: {shift}\nFound at: {SHIFTS}#late-share\n\n"
+            f"## ops-sunday\n\nAnswer: Yes\nFound at: {SWEEP_OVERVIEW}#findings\n\n"
+            "## ops-cost\n\nAnswer: not found\nFound at: not found\n\n"
+            "## Comments\n\n- [missing] #findings: Say what to change on the floor.\n"),
+        "logistics-director": (
+            "## director-fund\n\nAnswer: Yes, minding the Sunday warning.\n"
+            f"Found at: {SWEEP_OVERVIEW}#findings\n\n## Comments\n\n"),
+        "analyst": (
+            "## analyst-rows\n\nAnswer: 400\n"
+            f"Found at: {SHIFTS}#late-share\n\n## Comments\n\n"),
+    }
+
+
+def _verdict(card: str, task: str) -> str:
+    """The one verdict the scorecard `card` gives the task `task`."""
+    lines = [line for line in card.splitlines() if task in line]
+    given = {verdict for line in lines for verdict in VERDICTS
+             if verdict in line and not (verdict == "right" and "not found" in line)}
+    assert len(given) == 1, (task, lines)
+    return given.pop()
+
+
+def test_render_writes_a_marked_up_page_as_text_with_its_ids_graphs_and_folds(
+        tmp_path: Path) -> None:
+    _, study = _sweep_study(tmp_path)
+    review = tmp_path / "review"
+    mark(study, review)
+    text = review_output.render(review / SHIFTS)
+    assert "#late-share" in text
+    assert "[graph: Late share by shift. Night runs late most often" in text
+    assert "[folded: How we know]" in text
+    assert "Shares of 400 orders by shift." in text
+    assert "[folded: The data behind this graph]" in text
+    assert "Night orders run late on 12.4% of orders" in text
+    assert "graph:late-share" in text
+    for unseen in ["Draft wording for later.", "Shift axis", "Download comments", "<"]:
+        assert unseen not in text, unseen
+    assert review_output.render(review / SHIFTS, "evidence") == text
+    assert "#findings" in review_output.render(review / SWEEP_OVERVIEW)
+
+
+def test_the_sweep_briefs_collects_into_marked_comments_and_scores_each_task(
+        tmp_path: Path) -> None:
+    root, study = _sweep_study(tmp_path)
+    briefed = _briefed(review_output.brief(root, 0, study))
+    assert set(briefed) == {"ops-manager", "logistics-director", "analyst"}
+    round_folder = root / ".eval-local/report-readability/0"
+    message, answers = briefed["ops-manager"]
+    assert message.is_relative_to(round_folder) and answers.is_relative_to(round_folder)
+    assert "evidence" in message.name
+    text = message.read_text(encoding="utf-8")
+    for shown in ["ops-late", "What share of night orders run late, in percent?",
+                  "ops-cost", SHIFTS, SWEEP_OVERVIEW, "#late-share",
+                  "[graph: Late share by shift. Night runs late most often",
+                  "[folded: How we know]"]:
+        assert shown in text, shown
+    for hidden in ["director-fund", "How many orders does the late-share graph draw?",
+                   "tolerance", "publication.json: costs", "Draft wording for later."]:
+        assert hidden not in text, hidden
+    for persona, written in _answers("Day").items():
+        briefed[persona][1].write_text(written, encoding="utf-8")
+
+    collected = review_output.collect_answers(root, 0)
+    comments = json.loads(collected.read_text(encoding="utf-8"))["comments"]
+    assert {comment["text"] for comment in comments} == {
+        "Is late past the promised hour?", "Say what to change on the floor."}
+    by_text = {comment["text"]: comment for comment in comments}
+    question = by_text["Is late past the promised hour?"]
+    assert (question["page"], question["anchor"], question["kind"]) == (
+        SHIFTS, "late-share", "question")
+    missing = by_text["Say what to change on the floor."]
+    assert (missing["page"], missing["anchor"], missing["kind"]) == (
+        SWEEP_OVERVIEW, "findings", "missing")
+    for comment in comments:
+        assert set(comment) == set(review_output.FIELDS)
+        assert (comment["author"], comment["round"], comment["view"]) == (
+            "ops-manager", 0, "evidence")
+    assert len({(comment["page"], comment["id"]) for comment in comments}) == len(comments)
+    review = tmp_path / "review"
+    mark(study, review, comments=collected)
+    given = json.loads(_overlay_data(review / SHIFTS))["given"]
+    assert [comment["text"] for comment in given] == ["Is late past the promised hour?"]
+    assert "Say what to change on the floor." in _overlay_data(review / SWEEP_OVERVIEW)
+
+    card_path = review_output.score(root, 0)
+    assert card_path == root / ".scratch/report-readability/reports/0.md"
+    card = card_path.read_text(encoding="utf-8")
+    assert [_verdict(card, task) for task in ["ops-late", "ops-shift", "ops-sunday", "ops-cost",
+                                              "director-fund", "analyst-rows"]] == [
+        "right", "wrong", "right", "not found", "right", "right"]
+    for named in ["ops-manager", "logistics-director", "analyst", SWEEP_RUN, "evidence",
+                  "question", "missing", SHIFTS, SWEEP_OVERVIEW]:
+        assert named in card, named
+    criteria = _part(card, "criteria")
+    for criterion in ["Principal findings", "Headline", "figure", "How we know",
+                      "Analyst note", "60 words"]:
+        assert criterion in criteria, criterion
+
+    later = _briefed(review_output.brief(root, 1, study))
+    for persona, written in _answers("Night").items():
+        later[persona][1].write_text(written, encoding="utf-8")
+    second = review_output.score(root, 1).read_text(encoding="utf-8")
+    assert any("right" in line for line in second.splitlines() if "ops-shift" in line)
+    assert "round 0" in second.lower()
+
+
+def test_score_cross_checks_that_a_view_folds_a_warning_but_never_hides_it(
+        tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    study = tmp_path / "study"
+    (root / "tools/report_tasks").mkdir(parents=True)
+    task = SWEEP_TASKS.split("[[task]]")[-1]
+    runs = {"run-explore-folded-1": ('<details class="collapsed"><summary>Caveats</summary>'
+                                     "<p><strong>Warning</strong> — Few orders on Sundays."
+                                     "</p></details>"),
+            "run-explore-hidden-1": ("<p hidden><strong>Warning</strong> — Few orders on "
+                                     "Sundays.</p>")}
+    for run, warning in runs.items():
+        _sweep_run(study, run, warning)
+        (root / f"tools/report_tasks/{run}.toml").write_text(f"[[task]]{task}",
+                                                             encoding="utf-8")
+    for line in review_output.brief(root, 0, study):
+        found = BRIEF_LINE.search(line)
+        assert found, line
+        Path(found["answers"]).write_text("## analyst-rows\n\nAnswer: 400\nFound at: not found"
+                                          "\n\n## Comments\n\n", encoding="utf-8")
+    check = _part(review_output.score(root, 0).read_text(encoding="utf-8"), "Cross-check")
+    folded = [line for line in check.splitlines() if "run-explore-folded-1" in line]
+    hidden = [line for line in check.splitlines() if "run-explore-hidden-1" in line]
+    assert not any("fail" in line.lower() for line in folded), folded
+    assert any("fail" in line.lower() for line in hidden), hidden
+    assert "Few orders on Sundays." in check
+
+
+def test_report_tasks_keep_one_format_that_grades_without_a_model(tmp_path: Path) -> None:
+    committed = sorted((ROOT / "tools/report_tasks").glob("*.toml"))
+    assert committed
+    for path in committed:
+        assert review_output.read_tasks(path), path
+    good = SWEEP_TASKS.split("[[task]]")[1]
+    for broken in [good.replace('"ops-manager"', '"manager"'),
+                   good.replace("tolerance = 0.5\n", ""),
+                   good.replace('grade = "number"', 'grade = "guess"'),
+                   good.replace('from = "graph:late-share"\n', "")]:
+        path = tmp_path / "broken.toml"
+        path.write_text(f"[[task]]{broken}", encoding="utf-8")
+        with pytest.raises(ValueError):
+            review_output.read_tasks(path)
+
+
+def test_the_report_reader_brief_names_three_personas_on_haiku() -> None:
+    brief = (ROOT / ".claude/agents/report-reader.md").read_text(encoding="utf-8")
+    front = brief.split("---")[1]
+    for line in ["name: report-reader", "model: haiku", "tools: Read, Write"]:
+        assert line in front, line
+    words = brief.lower()
+    for persona, budget, question in [
+            ("ops-manager", "5 minutes", "what do i change on the floor?"),
+            ("logistics-director", "15 minutes", "what is reliable enough to fund?"),
+            ("analyst", "an hour", "what is the evidence, and what do i run next?")]:
+        part = _part(brief, persona)
+        assert budget in part.lower() and question in part.lower(), persona
+    for rule in ["found at:", "## comments", "not found", "once"]:
+        assert rule in words, rule

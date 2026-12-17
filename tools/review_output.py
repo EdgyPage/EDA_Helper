@@ -31,6 +31,33 @@ A page saves {"report": page, "saved": time, "review": id, "sections": [...], "c
 [...]}. Comments a page did not make, such as a persona's, come in a file {"comments": [...]}:
 mark --comments writes each into its page, where the panel shows it read-only beside the
 page's own, filtered by author, and collect reads the file beside the pages' saves.
+
+The persona sweep: agents read Reports as three personas, each with the brief
+.claude/agents/report-reader.md, do each Report's tasks and comment on its pages, one round at a
+time:
+
+    .venv/Scripts/python -m tools.review_output brief ROUND FOLDER
+    .venv/Scripts/python -m tools.review_output collect-answers ROUND
+    .venv/Scripts/python -m tools.review_output score ROUND
+
+brief copies the pages of FOLDER, as mark takes it, to .eval-local/report-readability/ROUND/,
+and writes one message file per persona, Report and view: the persona's tasks from the Report's
+tasks file, then its pages as text (render). It prints one line per agent to spawn. Each agent
+writes an answers file. collect-answers turns the round's answers into a comments file for mark
+--comments; score grades the tasks and writes .scratch/report-readability/reports/ROUND.md.
+
+A Report's tasks file is tools/report_tasks/<name>.toml, named for the group mark lists its
+pages under (a Study's run folder), and holds [[task]] tables of
+
+- id: the task's id, unique within its file.
+- persona: ops-manager, logistics-director or analyst.
+- request: what the persona is asked, as the message gives it.
+- answer: the right answer: a number, a level or column name, or "yes" or "no".
+- grade: number (right when the answer gives a number within tolerance of it), name (right
+  when the answer names it) or yes-no (right when the answer starts with it).
+- tolerance: how far a number may be from the right one; number tasks only.
+- from: where the right answer comes from: an Artifact id, such as graph:late-share, or a
+  publication.json key, written publication.json: <key>.
 """
 
 import argparse
@@ -38,14 +65,18 @@ import ast
 import json
 import re
 import shutil
+import tomllib
+from collections import Counter
 from datetime import datetime
 from html import unescape
+from html.parser import HTMLParser
 from itertools import chain
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote
 from uuid import uuid4
 
+from eda_helper.artifacts import ARTIFACT_ID
 from eda_helper.page import (ELEMENT_SCRIPT, article, collapsed, escaped_text, json_in_script,
                              page as render_page)
 from eda_helper.run_file import RUN_FOLDER_PATTERN
@@ -60,6 +91,63 @@ FIELDS = ("id", "page", "anchor", "quote", "kind", "text", "author", "view", "ro
 KINDS = ("wording", "wrong", "missing", "question", "praise")
 AUTHORS = ("user", "ops-manager", "logistics-director", "analyst")
 
+# The persona sweep's places, its personas and the Report views a round reads. Every Report has
+# one view today, Evidence, which shows all a page holds but its hidden parts.
+SWEEP = ".eval-local/report-readability"
+TASKS = "tools/report_tasks"
+SCORECARDS = ".scratch/report-readability/reports"
+PERSONAS = AUTHORS[1:]
+VIEWS = ("evidence",)
+READER = "report-reader | haiku"
+TASK_KEYS = ("id", "persona", "request", "answer", "grade", "tolerance", "from")
+GRADES = ("number", "name", "yes-no")
+VERDICTS = ("right", "wrong", "not found")
+CRITERIA = (
+    "1. Principal findings: every overview leads with 3 to 5, each with a number and its "
+    "interval, or one line saying there are none",
+    "2. Headline: every section opens with a Headline or a plain label",
+    "3. figure: every Topic page draws at least one figure, unless its Topic is marked as "
+    "having nothing to draw",
+    "4. How we know is folded by default",
+    "5. Analyst note: at most one empty Analyst note control a page",
+    "6. 60 words: in Brief and Decide, at most about 60 words before the first Headline",
+)
+# The views D14's sixth criterion judges, and how many words it lets a page show before its
+# first Headline.
+WORD_LIMITED_VIEWS = ("brief", "decide")
+WORDS_BEFORE_HEADLINE = 60
+
+# How render reads a page: what it leaves out, what starts a line, and the ids it keeps (those
+# a comment anchors on, as IDENTIFIERS finds them).
+UNSEEN = ("head", "style", "script", "template", "svg", "nav", "button", "noscript", "textarea",
+          "select")
+VOID = ("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source",
+        "track", "wbr")
+HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
+BLOCKS = ("address", "article", "aside", "blockquote", "br", "caption", "dd", "details", "div",
+          "dl", "dt", "figcaption", "figure", "footer", "form", "header", "hr", "li", "main",
+          "ol", "p", "pre", "section", "summary", "table", "tr", "ul", *HEADINGS)
+ANCHORED = ("section", "h1", "h2", "h3", "div")
+FOLDED = "[folded: "
+RENDERED_ID = re.compile(r"\{#([^{}\s]+)\}")
+PUBLICATION_KEY = re.compile(r"publication\.json: \S+")
+
+# How the sweep reads an answers file, a numeric answer and a page's HTML.
+ANSWER_HEADING = re.compile(r"^##[ \t]+(.+?)[ \t]*$", re.MULTILINE)
+COMMENT_LINE = re.compile(r"- \[(?P<kind>[\w ]+)\] #(?P<key>\S+?): (?P<text>.+)")
+NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
+INTERVAL = re.compile(r"\d[\d.,]*%?\s*(?:to|–)\s*-?\d")
+FINDINGS = re.compile(r'<section\b[^>]*\bid="findings"[^>]*>(.*?)</section>', re.DOTALL)
+FIRST_SECTION = re.compile(r'<section\b[^>]*\bid="([^"]+)"')
+SECTION_OPENING = re.compile(r"<section\b[^>]*>\s*<([a-z][a-z0-9]*)")
+ITEM = re.compile(r"<li\b[^>]*>(.*?)</li>", re.DOTALL)
+PARAGRAPH = re.compile(r"<p\b[^>]*>(.*?)</p>", re.DOTALL)
+WARNING = re.compile(r'<p\b[^>]*\bclass="warning"[^>]*>(.*?)</p>', re.DOTALL)
+CHIP = re.compile(r'<a\b[^>]*\bclass="cite"[^>]*\bdata-artifact="([^"]+)"')
+TEMPLATE = re.compile(r"<template\b.*?</template>", re.DOTALL)
+HOW_WE_KNOW_SHOWN = re.compile(r"<h[1-6]\b[^>]*>\s*How we know"
+                               r"|<details\b[^>]*\bopen\b[^>]*>\s*<summary>\s*How we know")
+
 
 class Group(NamedTuple):
     """Pages the start page lists together, by their paths in the review directory, and the
@@ -67,6 +155,56 @@ class Group(NamedTuple):
     name: str
     pages: list[str]
     packet: str
+
+
+class Task(NamedTuple):
+    """A persona's task on one Report, as its tasks file gives it; `source` is its `from`."""
+    id: str
+    persona: str
+    request: str
+    answer: int | float | str
+    grade: str
+    tolerance: int | float | None
+    source: str
+
+
+class Answers(NamedTuple):
+    """An answers file as read: each task's answer and where it was found, by the task's id;
+    its comments, each (kind, id, text); and its lines that are neither."""
+    by_task: dict[str, tuple[str, str]]
+    comments: list[tuple[str, str, str]]
+    unread: list[str]
+
+
+class Agent(NamedTuple):
+    """One agent of a round: the persona, the Report and view it reads, the Report's pages, the
+    persona's tasks on it, and its message and answers files in the round's folder."""
+    persona: str
+    report: str
+    view: str
+    pages: list[str]
+    tasks: list[Task]
+    message_file: str
+    answers_file: str
+
+
+class Answered(NamedTuple):
+    """One agent of a round, with the answers file it wrote, as read."""
+    agent: Agent
+    answers: Answers
+
+
+class Graded(NamedTuple):
+    """One task's verdict in a round, with the answer given, the right one and where the
+    persona found it."""
+    task: str
+    persona: str
+    report: str
+    view: str
+    verdict: str
+    answer: str
+    right: str
+    found_at: str
 
 
 def _locations() -> dict[str, list[str]]:
@@ -259,6 +397,14 @@ def _folder(folder: Path) -> tuple[list[tuple[Path, Path]], list[Group]]:
     return [(folder, Path())], groups
 
 
+def _review(folder: Path) -> tuple[list[tuple[Path, Path]], list[Group]]:
+    """What to copy from `folder`, a Study or a folder of Report pages, each source with its
+    path in the review directory, and its pages by group."""
+    if any(folder.glob("run-*/overview.html")):
+        return _study(folder)
+    return _folder(folder)
+
+
 def _given(comments: Path | None, pages: set[str]) -> dict[str, list[dict[str, object]]]:
     """The comments of the file `comments` by page, each refused unless it keeps the schema
     and its page is one of `pages`."""
@@ -278,8 +424,7 @@ def mark(folder: Path, destination: Path, comments: Path | None = None) -> Path:
     directory, each page with the comment overlay and the comments `comments` gives it."""
     if destination.resolve().is_relative_to(folder.resolve()):
         raise ValueError("Choose a review folder outside the folder it reviews.")
-    is_study = any(folder.glob("run-*/overview.html"))
-    copies, groups = _study(folder) if is_study else _folder(folder)
+    copies, groups = _review(folder)
     given = _given(comments, set(chain.from_iterable(group.pages for group in groups)))
     rounds = [comment["round"] for comment in chain.from_iterable(given.values())]
     destination.mkdir(parents=True)
@@ -371,6 +516,678 @@ def collect(files: list[Path], output: Path) -> Path:
     return output
 
 
+# --- The persona sweep: render, brief, collect_answers, score ---------------------------------
+
+
+class _PageText(HTMLParser):
+    """A page's text as `render` writes it, read tag by tag. With `everything`, hidden parts
+    are read too, as the cross-check reads what a page holds."""
+
+    def __init__(self, everything: bool) -> None:
+        super().__init__(convert_charrefs=True)
+        self.everything = everything
+        self.lines: list[str] = []
+        self.pieces: list[str] = []
+        self.wrap = ("", "")
+        self.ids: list[str] = []
+        self.folds = 0
+        self.skipping = ""
+        self.depth = 0
+        self.bold_at = 0
+        self.in_caption = False
+        self.caption_id = ""
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self.skipping:
+            if tag == self.skipping:
+                self.depth += 1
+            return
+        attributes = dict(attrs)
+        if self._is_unseen(tag, attributes):
+            self._skip(tag)
+            return
+        if tag == "a" and "cite" in str(attributes.get("class")).split():
+            self.pieces.append(f"[cite: {attributes.get('data-artifact')}]")
+            self._skip(tag)
+            return
+        if tag in BLOCKS:
+            self._flush()
+        if tag in ANCHORED and attributes.get("id"):
+            self.ids.append(str(attributes["id"]))
+        self._open(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.skipping:
+            if tag == self.skipping:
+                self.depth -= 1
+            if self.depth == 0:
+                self.skipping = ""
+            return
+        if tag == "b":
+            self._close_bold()
+        elif tag == "figcaption":
+            self._close_caption()
+        if tag in BLOCKS:
+            self._flush()
+        if tag == "details":
+            self.folds -= 1
+        if tag in ("li", "summary", *HEADINGS):
+            self.wrap = ("", "")
+
+    def handle_data(self, data: str) -> None:
+        if not self.skipping:
+            self.pieces.append(data)
+
+    def text(self) -> str:
+        """The page's text, once it is all fed."""
+        self.close()
+        self._flush()
+        return "\n".join(self.lines)
+
+    def _is_unseen(self, tag: str, attributes: dict[str, str | None]) -> bool:
+        if tag in UNSEEN or str(attributes.get("id")).startswith("mk-"):
+            return True
+        return "hidden" in attributes and not self.everything
+
+    def _skip(self, tag: str) -> None:
+        """Leave out what the element `tag` holds, up to its end."""
+        if tag not in VOID:
+            self.skipping = tag
+            self.depth = 1
+
+    def _open(self, tag: str) -> None:
+        """Start the element `tag`: how its first line is marked, or what it adds."""
+        if tag == "li":
+            self.wrap = ("- ", "")
+        elif tag in HEADINGS:
+            self.wrap = ("#" * int(tag[1]) + " ", "")
+        elif tag == "summary":
+            self.wrap = (FOLDED, "]")
+        elif tag == "details":
+            self.folds += 1
+        elif tag == "figcaption":
+            self.in_caption = True
+            self.caption_id = ""
+        elif tag == "b":
+            self.bold_at = len(self.pieces)
+        elif tag in ("td", "th") and "".join(self.pieces).strip():
+            self.pieces.append(" | ")
+        elif tag == "span" and self.in_caption:
+            self.pieces.append(" ")
+
+    def _close_bold(self) -> None:
+        """An Artifact id in bold, a figure's or a table's label, is kept as an id."""
+        label = "".join(self.pieces[self.bold_at:]).strip()
+        if ARTIFACT_ID.fullmatch(label):
+            del self.pieces[self.bold_at:]
+            if self.in_caption:
+                self.caption_id = label
+            else:
+                self.pieces.append(f"{{#{label}}}")
+
+    def _close_caption(self) -> None:
+        """A figure's caption is one line, `[graph: <title>. <caption>]` and its id."""
+        kind = "graph"
+        if self.caption_id:
+            kind = self.caption_id.split(":")[0]
+            self.ids.append(self.caption_id)
+        self.wrap = (f"[{kind}: ", "]")
+        self.in_caption = False
+
+    def _flush(self) -> None:
+        """End the line being read: write it, marked, indented under each fold it is in, with
+        the ids of the elements it opens."""
+        words = " ".join("".join(self.pieces).split())
+        self.pieces = []
+        if not words:
+            return
+        before, after = self.wrap
+        level = self.folds
+        if before == FOLDED:
+            level -= 1
+        ids = "".join(f" {{#{key}}}" for key in self.ids)
+        if before.startswith("#") and self.lines:
+            self.lines.append("")
+        self.lines.append("  " * level + before + words + after + ids)
+        self.wrap = ("", "")
+        self.ids = []
+
+
+def _text_of(html: str, everything: bool) -> str:
+    """The text of `html`, a page or part of one, as `render` writes it; with `everything`,
+    its hidden parts too."""
+    reader = _PageText(everything)
+    reader.feed(html)
+    return reader.text()
+
+
+def _one_line(text: str) -> str:
+    """`text` with each run of spaces and line breaks made one space."""
+    return " ".join(text.split())
+
+
+def render(page: Path, view: str = "evidence") -> str:
+    """The page `page` as text, as the view `view` shows it, for an agent to read: each
+    section's heading marked as in Markdown, with its id in braces, `{#late-share}`; each figure
+    as `[graph: <title>. <caption>] {#graph:<name>}`; each Citation chip as `[cite: <id>]`;
+    each folded part as `[folded: <summary>]`, what it holds indented under it. Hidden parts,
+    graphs' own text, styles, scripts, the contents rail and the review overlay are left out."""
+    if view not in VIEWS:
+        raise ValueError(f"{view} is not a Report view; the views are {', '.join(VIEWS)}.")
+    return _text_of(page.read_text(encoding="utf-8"), everything=False)
+
+
+def _task(entry: dict[str, object], path: Path) -> Task:
+    """The task `entry` of the tasks file `path`, refused unless it keeps the format."""
+    where = f"{path.name}, task {entry.get('id')}"
+    grade = entry.get("grade")
+    if grade not in GRADES:
+        raise ValueError(f"{where}: grade is {grade!r}; choose one of {', '.join(GRADES)}.")
+    keys = set(TASK_KEYS)
+    if grade != "number":
+        keys.discard("tolerance")
+    if set(entry) != keys:
+        raise ValueError(f"{where} holds {sorted(entry)}; a {grade} task holds {sorted(keys)}.")
+    if entry["persona"] not in PERSONAS:
+        raise ValueError(f"{where}: persona is {entry['persona']!r}; choose one of "
+                         f"{', '.join(PERSONAS)}.")
+    for key in ("id", "request", "from"):
+        if not isinstance(entry[key], str) or not entry[key].strip():
+            raise ValueError(f"{where}: write its {key} as text.")
+    if not (ARTIFACT_ID.fullmatch(entry["from"]) or PUBLICATION_KEY.fullmatch(entry["from"])):
+        raise ValueError(f"{where}: from is {entry['from']!r}; write an Artifact id, such as "
+                         "graph:late-share, or publication.json: <key>.")
+    _check_answer(entry, grade, where)
+    return Task(entry["id"], entry["persona"], entry["request"], entry["answer"], grade,
+                entry.get("tolerance"), entry["from"])
+
+
+def _check_answer(entry: dict[str, object], grade: str, where: str) -> None:
+    """Refuse the task `entry`, at `where`, unless its answer is one its grade can grade."""
+    answer = entry["answer"]
+    is_number = type(answer) in (int, float)
+    if grade == "number" and not (is_number and type(entry["tolerance"]) in (int, float)):
+        raise ValueError(f"{where}: a number task's answer and tolerance are numbers.")
+    if grade == "name" and not (isinstance(answer, str) and answer.strip()):
+        raise ValueError(f"{where}: a name task's answer is the name, as text.")
+    if grade == "yes-no" and answer not in ("yes", "no"):
+        raise ValueError(f'{where}: a yes-no task\'s answer is "yes" or "no".')
+
+
+def read_tasks(path: Path) -> list[Task]:
+    """The tasks of the tasks file `path`, each refused unless it keeps the format the module's
+    docstring gives, which grades each answer without a model."""
+    entries = tomllib.loads(path.read_text(encoding="utf-8")).get("task")
+    if not isinstance(entries, list) or not entries:
+        raise ValueError(f"{path.name} holds no [[task]] tables.")
+    tasks = [_task(entry, path) for entry in entries]
+    ids = [task.id for task in tasks]
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"{path.name} gives a task id twice: give each task its own.")
+    return tasks
+
+
+def _round_folder(root: Path, round_number: int) -> Path:
+    """The folder of the sweep's round `round_number`, in the tree at `root`."""
+    if type(round_number) is not int or round_number < 0:
+        raise ValueError(f"{round_number!r} is not a round: rounds are 0, 1, 2 and on.")
+    return root / SWEEP / str(round_number)
+
+
+def _source_of(page: str, copies: list[tuple[Path, Path]]) -> Path:
+    """The file the page `page`, by its path in the review directory, is copied from."""
+    for source, place in copies:
+        if Path(page) == place:
+            return source
+        if source.is_dir() and Path(page).is_relative_to(place):
+            return source / Path(page).relative_to(place)
+    raise ValueError(f"Nothing to copy {page} from.")
+
+
+def _message(persona: str, view: str, tasks: list[Task], pages: dict[str, str]) -> str:
+    """One agent's message file: the persona's tasks, then each page as the view shows it."""
+    requests = "".join(f"### {task.id}\n\n{task.request}\n\n" for task in tasks)
+    shown = "".join(f"=== Page {page} ===\n\n{text}\n\n" for page, text in pages.items())
+    return (f"# A Report in its {view.capitalize()} view, for the {persona}\n\n"
+            "Read this file once: it is all you read. It holds your tasks, then the Report's "
+            "pages as text. Write your answers file as your brief says.\n\n"
+            f"## Your tasks\n\n{requests}## The Report's pages\n\n"
+            "Each page starts at a line `=== Page <path> ===`. An id in braces, such as "
+            "{#findings}, names the section whose heading it ends, or the graph or table "
+            "before it: to say where you found something, write the page's path, `#` and that "
+            "id, such as `<path>#findings`. `[graph: ...]` is a graph's title and caption, in "
+            "place of the graph. `[folded: ...]` is a part the reader opens with a click; what "
+            "it holds is indented under it. `[cite: ...]` is a Citation chip, the link to the "
+            "Artifact a claim rests on. A line starting `- ` is an item of a list.\n\n" + shown)
+
+
+def _brief_report(place: Path, group: Group, tasks: list[Task]) -> list[Agent]:
+    """Write a message file for each persona with tasks on the Report `group`, in each view,
+    and return each agent."""
+    agents = []
+    for view in VIEWS:
+        pages = {page: render(place / "pages" / page, view) for page in group.pages}
+        for persona in PERSONAS:
+            theirs = [task for task in tasks if task.persona == persona]
+            if not theirs:
+                continue
+            stem = f"{group.name.replace('/', '-')}.{persona}.{view}"
+            agent = Agent(persona, group.name, view, group.pages, theirs,
+                          f"{stem}.message.md", f"{stem}.answers.md")
+            (place / agent.message_file).write_text(_message(persona, view, theirs, pages),
+                                                   encoding="utf-8")
+            agents.append(agent)
+    return agents
+
+
+def _record_of(agent: Agent) -> dict[str, object]:
+    """The agent `agent` as round.json records it, each task as its fields."""
+    return {**agent._asdict(), "tasks": [task._asdict() for task in agent.tasks]}
+
+
+def _agent_of(record: dict[str, object]) -> Agent:
+    """The agent round.json records as `record`, which `_record_of` wrote."""
+    return Agent(**{**record, "tasks": [Task(**task) for task in record["tasks"]]})
+
+
+def brief(root: Path, round_number: int, folder: Path) -> list[str]:
+    """Start the sweep's round `round_number` on the Reports of `folder`, which `mark` takes:
+    copy their pages, write one message file per persona, Report and view, each the persona's
+    tasks from the Report's tasks file and the Report's pages as the view shows them, and
+    return one line per agent to spawn, `report-reader | haiku | <prompt>`. A Report with no
+    tasks file is left out; a round started before is refused."""
+    place = _round_folder(root, round_number)
+    if place.exists():
+        raise ValueError(f"Round {round_number} is started already: brief the next round.")
+    copies, groups = _review(folder)
+    tasked = [group for group in groups if (root / TASKS / f"{group.name}.toml").exists()]
+    if not tasked:
+        raise ValueError(f"No Report of {folder} has a tasks file in {TASKS}/.")
+    for group in tasked:
+        for page in group.pages:
+            (place / "pages" / page).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(_source_of(page, copies), place / "pages" / page)
+    agents = []
+    for group in tasked:
+        tasks = read_tasks(root / TASKS / f"{group.name}.toml")
+        agents.extend(_brief_report(place, group, tasks))
+    record = json.dumps({"agents": [_record_of(agent) for agent in agents]}, indent=2)
+    (place / "round.json").write_text(record, encoding="utf-8")
+    lines = []
+    for agent in agents:
+        lines.append(f"{READER} | You are the {agent.persona}. Read "
+                     f"{place / agent.message_file}, then write your answers to "
+                     f"{place / agent.answers_file}.")
+    return lines
+
+
+def _read_answers(path: Path) -> Answers:
+    """The answers file `path`: under each `## <task id>`, its `Answer:` and `Found at:` lines
+    and comment lines, `- [<kind>] #<id>: <text>`; under `## Comments`, comment lines."""
+    parts = ANSWER_HEADING.split(path.read_text(encoding="utf-8"))
+    by_task = {}
+    comments = []
+    unread = [line.strip() for line in parts[0].splitlines() if line.strip()]
+    for heading, body in zip(parts[1::2], parts[2::2]):
+        answer = ""
+        found_at = ""
+        for line in body.splitlines():
+            text = line.strip()
+            comment = COMMENT_LINE.fullmatch(text)
+            if text.startswith("Answer:"):
+                answer = text.removeprefix("Answer:").strip()
+            elif text.startswith("Found at:"):
+                found_at = text.removeprefix("Found at:").strip()
+            elif comment and comment["kind"] in KINDS:
+                comments.append((comment["kind"], comment["key"], comment["text"].strip()))
+            elif text:
+                unread.append(text)
+        if heading != "Comments":
+            by_task[heading] = (answer, found_at)
+    return Answers(by_task, comments, unread)
+
+
+def _agents_with_answers(root: Path, round_number: int) -> list[Answered]:
+    """Each agent of the round `round_number`, as `brief` recorded it, with its answers;
+    refused while an agent has written none."""
+    place = _round_folder(root, round_number)
+    record = place / "round.json"
+    if not record.exists():
+        raise ValueError(f"There is no round {round_number}: start one with brief.")
+    entries = json.loads(record.read_text(encoding="utf-8"))["agents"]
+    agents = [_agent_of(entry) for entry in entries]
+    missing = [agent.answers_file for agent in agents
+               if not (place / agent.answers_file).exists()]
+    if missing:
+        raise ValueError(f"Round {round_number} has no answers in {', '.join(missing)} yet: "
+                         "spawn its agents first.")
+    return [Answered(agent, _read_answers(place / agent.answers_file)) for agent in agents]
+
+
+def _ids_shown(place: Path, agent: Agent) -> dict[str, tuple[str, str, str]]:
+    """Each id the agent's pages show in its view, with its page, the section a comment on it
+    anchors on and the Artifact it names, or empty."""
+    shown = {}
+    for page in agent.pages:
+        anchor = ""
+        for key in RENDERED_ID.findall(render(place / "pages" / page, agent.view)):
+            if ARTIFACT_ID.fullmatch(key):
+                shown.setdefault(key, (page, anchor, key))
+            else:
+                anchor = key
+                shown.setdefault(key, (page, key, ""))
+    return shown
+
+
+def _comments_with_pages(place: Path, round_number: int, answered: list[Answered]
+                         ) -> tuple[list[dict[str, object]], list[str]]:
+    """The round's comments in the comment schema, each on the page whose text shows its id,
+    and the comments on an id no page of the persona's view shows."""
+    comments = []
+    unplaced = []
+    for agent, answers in answered:
+        shown = _ids_shown(place, agent)
+        for kind, key, text in answers.comments:
+            if key not in shown:
+                unplaced.append(f"{agent.persona} on {agent.report}: #{key}: {text}")
+                continue
+            page, anchor, artifact = shown[key]
+            comments.append({"id": f"r{round_number}-{len(comments) + 1}", "page": page,
+                             "anchor": anchor, "quote": "", "kind": kind, "text": text,
+                             "author": agent.persona, "view": agent.view,
+                             "round": round_number, "source": "", "artifact": artifact})
+    return comments, unplaced
+
+
+def collect_answers(root: Path, round_number: int) -> Path:
+    """The round `round_number`'s comments, from its answers files, in a comments file that
+    `mark --comments` shows on the pages and `collect` reads: each by its persona, on the page
+    whose text shows its id. `score` lists a comment on an id no page shows."""
+    place = _round_folder(root, round_number)
+    comments, _ = _comments_with_pages(place, round_number,
+                                       _agents_with_answers(root, round_number))
+    locations = _locations()
+    for comment in comments:
+        comment["source"] = _source(comment["artifact"] or comment["anchor"], locations)
+    output = place / "comments.json"
+    output.write_text(json.dumps({"comments": comments}, indent=2, ensure_ascii=False),
+                      encoding="utf-8")
+    return output
+
+
+def _verdict_of(task: Task, answer: str) -> str:
+    """Right, wrong or not found: `answer` graded against `task`, without a model."""
+    if not answer or answer.strip(" .").lower() == "not found":
+        return "not found"
+    if task.grade == "number":
+        numbers = [float(number.replace(",", "")) for number in NUMBER.findall(answer)]
+        is_right = any(abs(number - task.answer) <= task.tolerance for number in numbers)
+    elif task.grade == "name":
+        name = re.compile(rf"(?<![\w-]){re.escape(task.answer)}(?![\w-])", re.IGNORECASE)
+        is_right = name.search(answer) is not None
+    else:
+        said = re.match(r"\W*(yes|no)\b", answer, re.IGNORECASE)
+        is_right = said is not None and said[1].lower() == task.answer
+    if is_right:
+        return "right"
+    return "wrong"
+
+
+def _grade_tasks(answered: list[Answered]) -> list[Graded]:
+    """Each task of the round, graded."""
+    graded = []
+    for agent, answers in answered:
+        for task in agent.tasks:
+            answer, found_at = answers.by_task.get(task.id, ("", ""))
+            graded.append(Graded(task.id, agent.persona, agent.report, agent.view,
+                                 _verdict_of(task, answer), answer, str(task.answer),
+                                 found_at))
+    return graded
+
+
+def _row(cells: list[object]) -> str:
+    """A Markdown table's row of `cells`."""
+    return "| " + " | ".join(str(cell).replace("|", "\\|") for cell in cells) + " |"
+
+
+def _task_lines(graded: list[Graded]) -> list[str]:
+    """The scorecard's Tasks part: each task's verdict, then the verdicts counted by persona,
+    Report and view."""
+    lines = ["## Tasks", "", _row(["Task", "Persona", "Report", "View", "Verdict", "Answer",
+                                   "Right answer", "Found at"]), _row(["---"] * 8)]
+    lines.extend(_row(list(row)) for row in graded)
+    lines.extend(["", "### By persona, Report and view", "",
+                  _row(["Persona", "Report", "View", "Right", "Wrong", "Not found"]),
+                  _row(["---"] * 6)])
+    counts = Counter((row.persona, row.report, row.view, row.verdict) for row in graded)
+    for persona, report, view in dict.fromkeys((row.persona, row.report, row.view)
+                                               for row in graded):
+        verdicts = [counts[(persona, report, view, verdict)] for verdict in VERDICTS]
+        lines.append(_row([persona, report, view, *verdicts]))
+    return [*lines, ""]
+
+
+def _comment_lines(comments: list[dict[str, object]], unplaced: list[str],
+                   answered: list[Answered]) -> list[str]:
+    """The scorecard's Comments part: the comments counted by kind and by page, then those on
+    an id no page shows and the answers files' lines that are no answer and no comment."""
+    kinds = Counter(comment["kind"] for comment in comments)
+    lines = ["## Comments", "", _row(["Kind", "Comments"]), _row(["---"] * 2)]
+    lines.extend(_row([kind, kinds[kind]]) for kind in KINDS)
+    lines.extend(["", _row(["Page", *KINDS]), _row(["---"] * (len(KINDS) + 1))])
+    by_page = Counter((comment["page"], comment["kind"]) for comment in comments)
+    for page in sorted({comment["page"] for comment in comments}):
+        lines.append(_row([page, *[by_page[(page, kind)] for kind in KINDS]]))
+    if unplaced:
+        lines.extend(["", "Comments on an id no page of the persona's view shows, left out of "
+                      "the comments file:", ""])
+        lines.extend(f"- {line}" for line in unplaced)
+    unread = []
+    for agent, answers in answered:
+        unread.extend(f"- {agent.persona} on {agent.report}: {line}"
+                      for line in answers.unread)
+    if unread:
+        lines.extend(["", "Lines of the answers files that are no answer and no comment:", "",
+                      *unread])
+    return [*lines, ""]
+
+
+def _leads_with_findings(html: str, text: str) -> bool:
+    """D14's first criterion on an overview, its HTML `html` and its text `text`."""
+    section = FINDINGS.search(html)
+    if section is None:
+        return "no principal finding" in text.lower()
+    items = ITEM.findall(section[1])
+    has_intervals = all(INTERVAL.search(_text_of(item, everything=True)) for item in items)
+    leads = FIRST_SECTION.search(html)[1] == "findings"  # FINDINGS found, so it finds one
+    return leads and 3 <= len(items) <= 5 and has_intervals
+
+
+def _first_five_criteria(page: str, html: str) -> dict[str, bool | None]:
+    """D14's first five criteria on one page, its path `page` and its HTML `html`: each holds,
+    True, or fails, False, or is None where it does not apply."""
+    text = _text_of(html, everything=False)
+    findings = None
+    figure = None
+    if Path(page).name == "overview.html":
+        findings = _leads_with_findings(html, text)
+    else:
+        figure = "<figure" in html or "nothing to draw" in text.lower()
+    openings = SECTION_OPENING.findall(html)
+    headline = None
+    if openings:
+        headline = all(tag in HEADINGS for tag in openings)
+    folded = None
+    if "How we know" in html:
+        folded = HOW_WE_KNOW_SHOWN.search(html) is None
+    return {CRITERIA[0]: findings, CRITERIA[1]: headline, CRITERIA[2]: figure,
+            CRITERIA[3]: folded, CRITERIA[4]: html.count('class="note-slot"') <= 1}
+
+
+def _words_before_headline(text: str) -> int:
+    """How many words a page's text `text` shows before its first section's heading."""
+    count = 0
+    for line in text.splitlines():
+        if line.startswith("## "):
+            break
+        if not line.startswith("# "):
+            count += len(line.split())
+    return count
+
+
+def _reports_of(answered: list[Answered]) -> dict[str, list[str]]:
+    """Each Report the round read, with its pages."""
+    reports = {}
+    for agent, _ in answered:
+        reports.setdefault(agent.report, agent.pages)
+    return reports
+
+
+def _views_of(answered: list[Answered]) -> list[tuple[str, str]]:
+    """Each Report and view the round read."""
+    return list(dict.fromkeys((agent.report, agent.view) for agent, _ in answered))
+
+
+def _first_five_held(place: Path, answered: list[Answered]
+                     ) -> tuple[Counter[str], dict[str, list[str]]]:
+    """D14's first five criteria on the round's pages: how many pages hold each, and which
+    fail each; the sixth's entries are left empty."""
+    passing: Counter[str] = Counter()
+    failing: dict[str, list[str]] = {criterion: [] for criterion in CRITERIA}
+    for page in chain.from_iterable(_reports_of(answered).values()):
+        html = (place / "pages" / page).read_text(encoding="utf-8")
+        for criterion, holds in _first_five_criteria(page, html).items():
+            if holds is True:
+                passing[criterion] += 1
+            elif holds is False:
+                failing[criterion].append(page)
+    return passing, failing
+
+
+def _headline_words(place: Path, answered: list[Answered]) -> list[tuple[str, str, int]]:
+    """Each page of the round in each view it was read in, with how many words its text shows
+    before its first heading, which D14's sixth criterion limits."""
+    reports = _reports_of(answered)
+    words = []
+    for report, view in _views_of(answered):
+        for page in reports[report]:
+            text = render(place / "pages" / page, view)
+            words.append((page, view, _words_before_headline(text)))
+    return words
+
+
+def _criteria_lines(place: Path, answered: list[Answered]) -> list[str]:
+    """The scorecard's part on D14's six criteria: how many pages hold and fail each, and which
+    fail. The sixth is judged in Brief and Decide only; in another view, the part gives the
+    most words a page shows before its first heading."""
+    passing, failing = _first_five_held(place, answered)
+    unjudged = []
+    for page, view, words in _headline_words(place, answered):
+        if view not in WORD_LIMITED_VIEWS:
+            unjudged.append(words)
+        elif words <= WORDS_BEFORE_HEADLINE:
+            passing[CRITERIA[5]] += 1
+        else:
+            failing[CRITERIA[5]].append(f"{page} ({view}, {words} words)")
+    lines = ["## Structural criteria (D14)", "",
+             _row(["Criterion", "Pages that hold", "Pages that fail", "Which fail"]),
+             _row(["---"] * 4)]
+    for criterion in CRITERIA:
+        lines.append(_row([criterion, passing[criterion], len(failing[criterion]),
+                           ", ".join(failing[criterion])]))
+    if unjudged:
+        lines.extend(["", "Criterion 6 is judged in Brief and Decide only; in Evidence, a page "
+                      f"shows at most {max(unjudged)} words before its first heading."])
+    return [*lines, ""]
+
+
+def _hidden_of(html: str, shown: str) -> list[str]:
+    """What the page `html` holds that its text in a view, `shown`, leaves out: each Principal
+    finding and each warning or limitation beside one, a Topic page's warnings, and each
+    Citation chip. A folded part is shown."""
+    page_html = TEMPLATE.sub("", html)
+    held = []
+    section = FINDINGS.search(page_html)
+    if section is not None:
+        for item in ITEM.findall(section[1]):
+            held.extend(_text_of(paragraph, everything=True)
+                        for paragraph in PARAGRAPH.findall(item))
+    held.extend(_text_of(warning, everything=True) for warning in WARNING.findall(page_html))
+    flat = _one_line(shown)
+    hidden = [_one_line(text) for text in held if _one_line(text) not in flat]
+    for key, count in Counter(unescape(key) for key in CHIP.findall(page_html)).items():
+        if shown.count(f"[cite: {key}]") < count:
+            hidden.append(f"Citation chip {key}")
+    return hidden
+
+
+def _cross_check_lines(place: Path, answered: list[Answered]) -> list[str]:
+    """The scorecard's part on D18's cross-check: for each Report and view, each Principal
+    finding, warning or Citation chip a page hides, or a pass."""
+    reports = _reports_of(answered)
+    lines = ["## Cross-check: no view hides a Principal finding, a warning beside it, or a "
+             "Citation chip (D18)", ""]
+    for report, view in _views_of(answered):
+        hidden = []
+        for page in reports[report]:
+            path = place / "pages" / page
+            hidden.extend(f"- {report} · {view} · {page}: fail, hides {item}"
+                          for item in _hidden_of(path.read_text(encoding="utf-8"),
+                                                 render(path, view)))
+        if not hidden:
+            hidden = [f"- {report} · {view}: pass; every Principal finding, warning and "
+                      "Citation chip is shown or folded"]
+        lines.extend(hidden)
+    return [*lines, ""]
+
+
+def _figures_of(graded: list[Graded], comments: list[dict[str, object]]) -> Counter[str]:
+    """A round's figures to set beside another's: tasks by verdict, comments by kind."""
+    figures = Counter(row.verdict for row in graded)
+    figures.update(f"{comment['kind']} comments" for comment in comments)
+    return figures
+
+
+def _against_lines(root: Path, round_number: int, figures: Counter[str]) -> list[str]:
+    """The round's figures beside the last round's before it."""
+    earlier = [int(path.name) for path in (root / SWEEP).iterdir()
+               if path.name.isdigit() and int(path.name) < round_number]
+    if not earlier:
+        return ["## Against the last round", "", "This is the first round.", ""]
+    last = max(earlier)
+    answered = _agents_with_answers(root, last)
+    comments, _ = _comments_with_pages(_round_folder(root, last), last, answered)
+    before = _figures_of(_grade_tasks(answered), comments)
+    lines = [f"## Against round {last}", "",
+             _row(["", f"Round {last}", f"Round {round_number}"]), _row(["---"] * 3)]
+    for name in [*VERDICTS, *[f"{kind} comments" for kind in KINDS]]:
+        lines.append(_row([name, before[name], figures[name]]))
+    return [*lines, ""]
+
+
+def score(root: Path, round_number: int) -> Path:
+    """Score the round `round_number` into its scorecard, beside the last round's figures:
+    each task right, wrong or not found, by persona, Report and view; the comments by kind and
+    by page; D14's structural criteria read from the pages; and D18's cross-check, that no view
+    hides a Principal finding, a warning beside it or a Citation chip."""
+    place = _round_folder(root, round_number)
+    answered = _agents_with_answers(root, round_number)
+    graded = _grade_tasks(answered)
+    comments, unplaced = _comments_with_pages(place, round_number, answered)
+    lines = [f"# Persona sweep, round {round_number}", "",
+             f"Scored by `tools/review_output.py score {round_number}` from the answers in "
+             f"`{SWEEP}/{round_number}/`.", ""]
+    lines.extend(_task_lines(graded))
+    lines.extend(_comment_lines(comments, unplaced, answered))
+    lines.extend(_criteria_lines(place, answered))
+    lines.extend(_cross_check_lines(place, answered))
+    lines.extend(_against_lines(root, round_number, _figures_of(graded, comments)))
+    card = root / SCORECARDS / f"{round_number}.md"
+    card.parent.mkdir(parents=True, exist_ok=True)
+    card.write_text("\n".join(lines), encoding="utf-8")
+    return card
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -382,11 +1199,22 @@ def main() -> None:
     collecting = commands.add_parser("collect")
     collecting.add_argument("output", type=Path)
     collecting.add_argument("files", nargs="+", type=Path)
+    briefing = commands.add_parser("brief")
+    briefing.add_argument("round", type=int)
+    briefing.add_argument("folder", type=Path)
+    commands.add_parser("collect-answers").add_argument("round", type=int)
+    commands.add_parser("score").add_argument("round", type=int)
     args = parser.parse_args()
     if args.command == "mark":
         print(mark(args.folder, args.destination, args.comments))
-    else:
+    elif args.command == "collect":
         print(collect(args.files, args.output))
+    elif args.command == "brief":
+        print("\n".join(brief(ROOT, args.round, args.folder)))
+    elif args.command == "collect-answers":
+        print(collect_answers(ROOT, args.round))
+    else:
+        print(score(ROOT, args.round))
 
 
 if __name__ == "__main__":

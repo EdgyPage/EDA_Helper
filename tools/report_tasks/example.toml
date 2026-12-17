@@ -1,0 +1,28 @@
+# The tasks format's example, as tools/review_output.py's docstring gives the format. A
+# Report's tasks go in a file named for the group `mark` lists its pages under, such as
+# run-explore-orders-1.toml; this file names no Report, so no round briefs it.
+
+[[task]]
+id = "ops-late"
+persona = "ops-manager"
+request = "What share of night orders run late, in percent?"
+answer = 12.5
+grade = "number"
+tolerance = 0.5
+from = "graph:late-share"
+
+[[task]]
+id = "director-fund"
+persona = "logistics-director"
+request = "Is the night shift's finding reliable enough to fund a fix?"
+answer = "yes"
+grade = "yes-no"
+from = "publication.json: findings"
+
+[[task]]
+id = "analyst-shift"
+persona = "analyst"
+request = "Which shift runs late most often?"
+answer = "night"
+grade = "name"
+from = "graph:late-share"
