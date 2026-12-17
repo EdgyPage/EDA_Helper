@@ -10,7 +10,7 @@ import report_checks
 from scaling import FLAT_PEAK_GROWTH, allowed_growth, check_time_scales, report_cost
 from test_refusals import worded_in_rules
 
-from eda_helper import read, report, run_summary
+from eda_helper import read, report, report_history
 from eda_helper.charts_distributions import Chart
 from eda_helper.records import ArtifactData, StepInputs
 from eda_helper.refusals import Refused
@@ -139,7 +139,7 @@ def test_publication_keeps_pages_identical_across_budgets(
                   for page in generation.glob("*.html")}
         overview = entry.read_text(encoding="utf-8")
         result[entry.name] = overview.replace(generation.name, "current")
-        metrics = run_summary.report_metrics(folder)
+        metrics = report_history.report_metrics(folder)
         sizes = [path.stat().st_size for path in [entry, *generation.glob("*.html")]]
         assert metrics["html_bytes"] == sum(sizes)
         assert metrics["largest_page_bytes"] == max(sizes)

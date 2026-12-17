@@ -49,7 +49,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import offline_policy
-from eda_helper import page, report, report_publish, run, run_summary
+from eda_helper import page, report, report_history, run
 from eda_helper.model_cards import CARD_PREFIX
 from eda_helper.paths import OVERVIEW
 from eda_helper.records import StepInputs
@@ -119,7 +119,7 @@ def checked_html_total(text: str, folder: Path) -> str:
 
 def checked_generation_metrics(html: str, folder: Path) -> str:
     """Verify variable durations and sizes before comparing stable page content."""
-    metrics = run_summary.report_metrics(folder.parent)
+    metrics = report_history.report_metrics(folder.parent)
     before, marker, rest = html.partition('<p class="generation-metrics">')
     summary, end, after = rest.partition("</p>")
     assert marker and end
@@ -148,7 +148,7 @@ def checked_generation_metrics(html: str, folder: Path) -> str:
 
 def publication_folder(run_folder: Path) -> Path:
     """The directory containing the packet linked by the current Report."""
-    return report_publish.published_generation(run_folder)
+    return report_history.published_generation(run_folder)
 
 
 def topic_path(run_folder: Path, key: str) -> Path:

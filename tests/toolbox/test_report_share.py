@@ -14,12 +14,12 @@ from test_refusals import worded_in_rules
 from test_report_gallery import DRAWN_FOR
 from test_run import Calls, edit_run_file, publication_run, write_note
 
-from eda_helper import report, run_summary, workflows
+from eda_helper import report, report_history, workflows
 from eda_helper.graph_menu import graph_chart, request_of
 from eda_helper.records import StepInputs
 from eda_helper.refusals import Refused
 from eda_helper.report_overview import Finding
-from eda_helper.report_publish import published_generation
+from eda_helper.report_history import published_generation
 from eda_helper.text import number_text
 
 
@@ -208,11 +208,11 @@ def test_refuse_incomplete_or_unrelated_evidence(
         path.write_text("private", encoding="utf-8")
     else:
         # The same physical file also contains a result outside the selected closure.
-        manifest = run_summary.publication_of(generation)
+        manifest = report_history.publication_of(generation)
         for item in manifest["evidence"]:
             if item["key"] == "table:model":
                 item["destination"] = "packet/table/calibration-source.csv"
-        path = generation / run_summary.PUBLICATION
+        path = generation / report_history.PUBLICATION
         path.write_text(json.dumps(manifest), encoding="utf-8")
     destination = tmp_path / "share"
     with pytest.raises(Refused, match="library" if fault == "ledger" else "source") as refused:

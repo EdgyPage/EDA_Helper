@@ -163,3 +163,27 @@ def test_gallery_growth_with_drawn_requests() -> None:
     print(cost.observed_range, median(cost.ratios), small.peak_bytes, large.peak_bytes)
     assert median(cost.ratios) <= allowed_growth()
     assert large.peak_bytes <= allowed_growth() * small.peak_bytes
+
+
+def test_choosing_topics_gives_a_filtered_copy_and_leaves_the_gallery_as_built() -> None:
+    shared, bars = distribution()
+    alone, other = distribution("hours")
+    gallery = graph_gallery([(shared, bars), (alone, other)], packet_folder="packet", notes={},
+                            extra_topics={shared.artifact_id: ("preparation_impact",)})
+    placements = {key: dict(places) for key, places in gallery.placements.items()}
+    evidence = list(gallery.evidence)
+    sections = {key: list(found) for key, found in gallery.sections.items()}
+    # `shared` is placed in eda and preparation_impact, `alone` in eda only.
+    chosen = gallery.for_topics({"preparation_impact"})
+    assert chosen is not gallery
+    assert gallery.placements == placements
+    assert gallery.evidence == evidence
+    assert gallery.sections == sections
+    assert chosen.placements[shared.artifact_id] == {
+        "preparation_impact": placements[shared.artifact_id]["preparation_impact"]}
+    assert not chosen.placements.get(alone.artifact_id)
+    assert [item.key for item in chosen.evidence] == [shared.artifact_id]
+    neither = gallery.for_topics({"model_evaluation"})
+    assert neither.evidence == []
+    assert all(not places for places in neither.placements.values())
+    assert gallery.evidence == evidence

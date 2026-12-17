@@ -154,3 +154,21 @@ def test_doubling_pages_keeps_rendered_text_in_bounded_batches() -> None:
         return consume
 
     scaling.check_peak_flat(job_at, (32, 64))
+
+
+@pytest.mark.parametrize("size", [0, -1])
+def test_a_bad_page_size_is_refused_before_any_batch_is_built(size: int) -> None:
+    renders = []
+
+    def render(name: str) -> Callable[[], str]:
+        return lambda: renders.append(name) or name
+
+    jobs = [PageJob(filename=f"{i}.html", inputs=(str(i),), links=(), estimated_bytes=100,
+                    render=render(f"{i}.html")) for i in range(3)]
+    jobs.append(PageJob(filename="late.html", inputs=(), links=(), estimated_bytes=size,
+                        render=render("late.html")))
+    # A budget of one page a batch: the first batch would be due before the bad job is reached.
+    batches = build_batches(jobs, previous={}, available_bytes=100, memory_share=1)
+    with pytest.raises(ValueError, match="page size"):
+        next(batches)
+    assert renders == []

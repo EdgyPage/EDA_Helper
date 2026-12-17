@@ -78,12 +78,12 @@ def build_batches(jobs: list[PageJob], *, previous: dict[str, str], available_by
     fingerprints = {job.filename: fingerprint_of(job) for job in jobs}
     if len(fingerprints) != len(jobs):
         raise ValueError("Duplicate Report filename")
+    if any(job.estimated_bytes <= 0 for job in jobs):
+        raise ValueError("Expected a positive page size")
     affected = _affected_pages(jobs, fingerprints, previous)
     batch = []
     used = 0
     for job in jobs:
-        if job.estimated_bytes <= 0:
-            raise ValueError("Expected a positive page size")
         if batch and used + job.estimated_bytes > budget:
             yield batch
             batch = []

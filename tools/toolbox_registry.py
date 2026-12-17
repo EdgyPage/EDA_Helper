@@ -163,7 +163,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("L3 pages and graphs", (
         "page", "notes", "charts_distributions", "charts_findings", "report",
         "report_evidence", "report_pages", "report_build", "report_gallery",
-        "report_overview", "report_shared_topics", "graph_menu",
+        "report_overview", "report_shared_topics", "report_history", "graph_menu",
         "comparing", "charts_winner", "charts_models", "charts_quality", "charts_time",
         "charts_place", "charts_experiment")),
     ("L4 steps", (
@@ -183,7 +183,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "report_explore_read", "report_explore_segments", "report_explore_shared",
         "report_experiment", "report_forecast", "report_library")),
     ("L6 running and the Study", (
-        "report_exposure", "report_publish", "report_history", "report_share",
+        "report_exposure", "report_publish", "report_share",
         "workflows", "run", "notebooks", "study", "dashboard", "example", "predictions",
         "runtime_growth", "__init__")),
 )
