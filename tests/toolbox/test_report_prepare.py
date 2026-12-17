@@ -37,8 +37,8 @@ import report_checks
 import test_registry
 from test_chart_contract import report_contract_problems_in
 from test_report_describe import example as describe_example  # noqa: F401 (a fixture)
-from eda_helper import (clean_dataset, column_types, lineage, report, report_prepare, run_file,
-                        report_publish, workflows)
+from eda_helper import (clean_dataset, column_types, lineage, report, report_prepare,
+                        report_prepare_shared, run_file, report_publish, workflows)
 from eda_helper.records import StepInputs
 from eda_helper.refusals import Refused
 from eda_helper.text import number_text
@@ -314,7 +314,7 @@ def test_overview_links_the_four_prepare_topics_in_order(example: Written) -> No
 
 def topic_sections(inputs: StepInputs, key: str) -> str:
     contribution = next(item for item in workflows.PREPARE.topics if item.key == key)
-    links = report.links_of(inputs, report_prepare._clean_dataset_columns(inputs))
+    links = report.links_of(inputs, report_prepare_shared._clean_dataset_columns(inputs))
     report_prepare.register_preparation(report_prepare._clean_folder(inputs), links)
     return "".join(section.body for section in contribution.renderer(inputs, links))
 

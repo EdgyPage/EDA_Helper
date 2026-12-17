@@ -136,6 +136,12 @@ FILES: tuple[str, ...] = (
     "report_explore_grid.py", "report_explore_models.py", "report_explore_opening.py",
     "report_explore_pruning.py", "report_explore_read.py", "report_explore_segments.py",
     "report_explore_shared.py",
+    # report-consolidation 09 split the Workflows' largest Report modules along their sections.
+    "report_prepare_shared.py", "report_prepare_cards.py", "report_prepare_distributions.py",
+    "report_prepare_types_and_split.py", "report_effects_read.py", "report_effects_checks.py",
+    "report_effects_targets.py", "report_periods_shared.py", "report_periods_searches.py",
+    "report_periods_weeks.py", "report_explore_curves.py", "report_explore_leaderboards.py",
+    "report_explore_settings.py",
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -181,7 +187,12 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "report_explore_drift", "report_explore_features", "report_explore_grid",
         "report_explore_models", "report_explore_opening", "report_explore_pruning",
         "report_explore_read", "report_explore_segments", "report_explore_shared",
-        "report_experiment", "report_forecast", "report_library")),
+        "report_experiment", "report_forecast", "report_library", "report_prepare_shared",
+        "report_prepare_cards", "report_prepare_distributions",
+        "report_prepare_types_and_split",
+        "report_effects_read", "report_effects_checks", "report_effects_targets",
+        "report_periods_shared", "report_periods_searches", "report_periods_weeks",
+        "report_explore_curves", "report_explore_leaderboards", "report_explore_settings")),
     ("L6 running and the Study", (
         "report_exposure", "report_publish", "report_share",
         "workflows", "run", "notebooks", "study", "dashboard", "example", "predictions",

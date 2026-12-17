@@ -56,8 +56,9 @@ import eda_helper as eh
 import eda_helper.run as runner
 import report_checks
 from eda_helper import cache as column_cache
-from eda_helper import (clean_dataset, intervals, report, report_explore, report_explore_models,
-                        run_file, steps_explore, steps_explore_confirmation,
+from eda_helper import (clean_dataset, intervals, report, report_explore,
+                        report_explore_leaderboards, run_file, steps_explore,
+                        steps_explore_confirmation,
                         steps_explore_dataset, steps_explore_model_rows, steps_explore_models,
                         steps_explore_segments, suite_models, workflows)
 from eda_helper import example as example_data
@@ -149,7 +150,7 @@ def stub_report_in_place(results: list[dict[str, StepResult]], *,
         if winner_charts and "confirmation" in inputs.earlier:
             links = report.links_of(inputs, [])
             for profile in report_explore._profiles_of(inputs):
-                report_explore_models._add_winner_graphs(profile, links)
+                report_explore_leaderboards._add_winner_graphs(profile, links)
         return report_checks.stub_report(inputs, links=links)
 
     with pytest.MonkeyPatch.context() as patch:

@@ -24,14 +24,15 @@ from .report_explore_features import _locations_html, _text_html
 from .report_explore_grid import (
     _associations_html, _blanket_html, _ranked_html, _time_to_event_html,
 )
-from .report_explore_models import (
-    _checks_html, _design_html, _evaluation_html, _interaction_guide, _models_html,
+from .report_explore_leaderboards import (
     _search_path_html, _winner_warnings_html, _winner_warnings_of,
 )
+from .report_explore_models import _checks_html, _design_html, _evaluation_html, _models_html
 from .report_explore_opening import _opening_html, _run_plan_html
 from .report_explore_pruning import _collinearity_html, _overlap_html
 from .report_explore_read import _read_html
 from .report_explore_segments import _leads_html, _segments_html
+from .report_explore_settings import _interaction_guide
 from .report_explore_shared import (
     CLASS_TYPES, CONFIRMATION, MODELS, RUN_PLAN_STEP, TESTED, YES_NO_TYPES, _View,
     _openings_count_of, _openings_sentence, _partners_of,

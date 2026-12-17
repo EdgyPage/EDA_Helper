@@ -33,7 +33,8 @@ import report_checks
 from test_chart_contract import report_contract_problems_in
 from test_report import assert_claim_ledger_row, claim_blocks_of
 import test_steps_periods as periods_study
-from eda_helper import checkpoints, leads, period_search, period_tests, report_periods
+from eda_helper import (checkpoints, leads, period_search, period_tests, report_periods,
+                        report_periods_searches, report_periods_weeks)
 from eda_helper import report, run, workflows
 from eda_helper.records import StepInputs
 from eda_helper.run import Run
@@ -301,7 +302,7 @@ def test_each_predictor_s_bands_are_shown_with_the_period_of_each_week(
 
 
 def test_a_band_heading_formats_only_the_named_predictor_percentile() -> None:
-    headings = report_periods._shown_percentile_columns(("minutes ",), (0.05,))
+    headings = report_periods_searches._shown_percentile_columns(("minutes ",), (0.05,))
     bands = pd.DataFrame({"minutes 5%": [20.0], "site share 5%": [0.12]})
     assert bands.rename(columns=headings).columns.to_list() == ["minutes 5.0%", "site share 5%"]
     assert bands.columns.to_list() == ["minutes 5%", "site share 5%"]
@@ -343,7 +344,7 @@ def test_every_later_search_s_bands_link_back_to_the_gloss(
     # site of its Grouping column, so the gloss and two links.
     written: Written = request.getfixturevalue(name)
     article = written.topic("change_detection")
-    anchor = report_periods.BANDS_ANCHOR
+    anchor = report_periods_searches.BANDS_ANCHOR
     assert article.count(f'id="{anchor}"') == 1
     gloss_at = article.index(f'id="{anchor}"')
     assert shown_text(article[article.index(">", gloss_at) + 1:]).startswith(
@@ -432,6 +433,6 @@ def test_a_level_built_to_break_the_page_is_escaped(flat: Written) -> None:
 def test_a_week_beyond_the_limits_is_read_from_its_flags_by_name_alone() -> None:
     panel = pd.DataFrame({"flagged": ["western_electric_1", "western_electric_12", None,
                                       "western_electric_2 western_electric_1", ""]})
-    assert report_periods._beyond_the_limits(panel).tolist() == [True, False, False, True,
+    assert report_periods_weeks._beyond_the_limits(panel).tolist() == [True, False, False, True,
                                                                   False]
 

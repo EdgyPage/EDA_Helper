@@ -219,3 +219,52 @@ def test_an_import_cycle_is_found(tmp_path: Path) -> None:
                                 "notebooks.py": "from .workflows import WORKFLOWS\n"})
     assert toolbox_registry.upward_imports(folder) == []
     assert toolbox_registry.import_cycles(folder) == ["run -> study -> workflows -> run"]
+
+
+# The Report modules let past the size their `report_explore_*` siblings keep, each with why.
+# A module grows past that size only with its reason written here.
+REPORT_MODULES_PAST_THE_BAR = {
+    "report.py": ("the helpers every Workflow's Report imports; splitting its six sections"
+                  " moves every Report module's imports, a ticket of its own"),
+    "report_describe.py": ("one Workflow's parts, each section short; outside ticket 09's"
+                           " four, it splits along its dividers in a ticket of its own"),
+    "report_history.py": ("the publication record's one writer, reader and checker; split,"
+                          " its format would be known in two modules"),
+    "report_library.py": ("the Evidence library's sections, written and indexed together;"
+                          " each section is short and none is used elsewhere"),
+}
+
+# The modules split along their section dividers to the size their siblings keep.
+SPLIT_REPORT_MODULES = ("report_prepare.py", "report_effects.py", "report_periods.py",
+                        "report_explore_models.py")
+
+
+def lines_of(name: str) -> int:
+    """How many lines the Toolbox's file `name` holds."""
+    text = (ROOT / toolbox_registry.FOLDER / name).read_text(encoding="utf-8")
+    return len(text.splitlines())
+
+
+def size_bar() -> int:
+    """The size of the largest `report_explore_*` module but the modules being split."""
+    return max(lines_of(name) for name in toolbox_registry.FILES
+               if name.startswith("report_explore_") and name not in SPLIT_REPORT_MODULES)
+
+
+@pytest.mark.parametrize("name", SPLIT_REPORT_MODULES)
+def test_each_split_report_module_keeps_its_siblings_size(name: str) -> None:
+    assert lines_of(name) <= size_bar(), name
+
+
+def test_no_report_module_passes_its_siblings_size_without_a_reason() -> None:
+    reports = [name for name in toolbox_registry.FILES
+               if name.startswith("report") and name.endswith(".py")]
+    past = {name for name in reports if lines_of(name) > size_bar()}
+    unexplained = sorted(past - set(REPORT_MODULES_PAST_THE_BAR))
+    assert not unexplained, unexplained
+
+
+def test_each_report_module_let_past_its_siblings_size_is_still_past_it() -> None:
+    within = [name for name in REPORT_MODULES_PAST_THE_BAR
+              if lines_of(name) <= size_bar()]
+    assert not within, within

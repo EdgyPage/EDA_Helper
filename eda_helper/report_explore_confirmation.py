@@ -12,9 +12,8 @@ import pandas as pd
 from . import intervals, page, report
 from .artifacts import artifact_id_of
 from .records import ArtifactData, Claim, StepInputs
-from .report_explore_models import (
-    _chosen_models_of, _cost_decision_html, _errors_figure, _score_details_html,
-)
+from .report_explore_curves import _cost_decision_html
+from .report_explore_models import _chosen_models_of, _errors_figure, _score_details_html
 from .report_explore_segments import (
     _gaps_chart, _segment_comparisons_html, _time_to_event_segments_html,
 )

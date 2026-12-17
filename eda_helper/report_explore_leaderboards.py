@@ -1,0 +1,242 @@
+"""The leaderboards of each Target's *Models* part in explore's Report, the search path that
+chose the winner, and the winner's graphs and warnings.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+import pandas as pd
+
+from . import page, report, search
+from .artifacts import artifact_id_of
+from .charts_models import search_path_chart
+from .charts_winner import charts_from_tables
+from .records import ArtifactData, SearchPath, StepInputs
+from .report_explore_settings import _with_setting_links
+from .report_explore_shared import _View, _figure_drawn_from, _guide_links, _table_html
+from .segments import leaderboard_slots_of, ranking_measures_of, ranking_rule_of
+from .steps_explore import SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS, SEARCH_STAGES
+from .text import number_text
+from .winner_checks import WarningFacts, warnings_of
+from .wording import count_of, joined_as_list, level_words
+
+
+# The sentence on choosing the best of many candidates on the Validation part.
+WINNERS_CURSE = ("Choosing the best of {count} candidates on the Validation part flatters its "
+                 "score there; the Confirmation part's score, checked once, is the fair one.")
+
+
+def _search_path_html(links: report.ReportLinks, target: str) -> str:
+    """The search's path for `target`, empty where the search didn't run: a table per stage
+    of each option's Validation score for each stand-in model, its choice marked "(frozen)";
+    the halving's rounds; the best Validation score so far by fits spent (drawn); the
+    sentence on choosing the best of the candidates tried; and the past-budget warning."""
+    searched = links.artifacts.get(artifact_id_of(SEARCH_PROFILE, target))
+    if searched is None:
+        return ""
+    stages = links.artifacts[artifact_id_of(SEARCH_STAGES, target)]
+    shown = [("<p>The search tried each stage's options with two stand-in models. It scored "
+              "each option on the Validation part by the measure the leaderboard ranks first, "
+              "counted so that a smaller score is better, and froze each stand-in's option "
+              "with the smallest score before the next stage, even where the intervals "
+              "overlap. Successive halving then tried settings for each model on a small "
+              "Training sample. In each round, the best third of the candidates, rounded up, "
+              "went on to be refitted on more Training rows. "
+              f"{_guide_links(('guided-search', 'successive-halving'), links)}</p>")]
+    for stage, rows in stages.data.groupby("stage", sort=False):
+        name = str(stage).replace("_", " ")
+        shown.append(_table_html(replace(
+            stages, title=f"The {name} stage", data=_stage_as_shown(rows),
+            caption=(f"Each {name} option's Validation score and interval for each stand-in "
+                     "model; the option each chose is marked (frozen) and kept for the "
+                     "stages after it."))))
+    rungs = links.artifacts[artifact_id_of(SEARCH_RUNGS, target)]
+    shown.append(_table_html(replace(rungs, data=rungs.data.rename(columns={
+        "rung": "round", "entered": "candidates entered", "went_on": "went on"}))))
+    shown.append(_search_path_figure(links, target))
+    shown.append("<p>Fits spent counts every Validation score the search asked for: each "
+                 "stand-in's score at each stage option and each candidate's score in each "
+                 "round, a score read again from a fit already made counting once more. So it "
+                 "can run past the candidates tried. The scores along the line come from "
+                 "different models, Training sizes and Validation rows, so it shows where the "
+                 "search found its best, not steady progress; compare scores within a round."
+                 "</p>")
+    count = int(searched.data["candidates"])
+    if count > 1:
+        shown.append(f"<p>{page.escaped_text(WINNERS_CURSE.format(count=number_text(count)))}"
+                     "</p>")
+    if searched.data["past_budget"] is not None:
+        shown.append(f"<p>{page.escaped_text(searched.data['past_budget'])}</p>")
+    return "\n".join(shown)
+
+
+def _stage_as_shown(rows: pd.DataFrame) -> pd.DataFrame:
+    """One stage's trials as its table shows them, each stand-in's choice marked "(frozen)"."""
+    options = rows["option"].astype(str)
+    # A stage's table holds one row a trial, a count the search's budget bounds.
+    frozen = options.str.cat(others=[" (frozen)"] * len(options))
+    options = options.where(~rows["chosen"].astype(bool), frozen)
+    return pd.DataFrame({"stand-in model": rows["stand_in"].to_numpy(),
+                         "option": options.to_numpy(),
+                         "Validation score": rows["validation_score"].to_numpy(),
+                         "interval low": rows["validation_low"].to_numpy(),
+                         "interval high": rows["validation_high"].to_numpy()})
+
+
+def _search_path_figure(links: report.ReportLinks, target: str) -> str:
+    """The best Validation score so far by fits spent, drawn from the search's path."""
+    source = links.artifacts[artifact_id_of(SEARCH_PATH, target)]
+    path = SearchPath(
+        fits_spent=source.data["fits_spent"].astype(int).tolist(),
+        best_validation_scores=source.data["best_validation_score"].astype(float).tolist())
+    chart = search_path_chart(path, artifact_id_of("graph:search-path", target),
+                              drawn_for=report.drawn_from(links, source.id))
+    return _figure_drawn_from(chart, source, links)
+
+
+def _add_winner_graphs(profile: dict[str, object], links: report.ReportLinks) -> None:
+    """Put the winner's graphs in the packet when publishing the comparison."""
+    target = str(profile["target"])
+    lead = links.artifacts.get(artifact_id_of("table:winner-lead", target))
+    if lead is None:
+        return
+    stability = links.artifacts[artifact_id_of("table:winner-stability", target)]
+    prediction = links.artifacts[artifact_id_of("table:winner-predictions", target)]
+    for chart in charts_from_tables(lead.data, stability.data, prediction.data, target,
+                                    target_type=profile["target_type"], rows=lead.n,
+                                    drawn_for=report.drawn_from(links, lead.id)):
+        report.add_packet_figure(chart, links)
+
+
+def _winner_warnings_of(target: str, links: report.ReportLinks,
+                        suite: dict[str, object]) -> list[str]:
+    """Keep selection warnings visible even if the comparison page is omitted."""
+    observed = links.artifacts.get(artifact_id_of("test:winner-check-facts", target))
+    if observed is None:
+        return []
+    lead = links.artifacts[artifact_id_of("table:winner-lead", target)]
+    facts = WarningFacts(**observed.data)
+    return warnings_of(facts, lead.data, suite)
+
+
+def _winner_warnings_html(warnings: list[str], links: report.ReportLinks) -> list[str]:
+    """Link the last warning to the guide once per Target."""
+    sentences = [page.escaped_text(sentence) for sentence in warnings]
+    guide = "checking-the-winner"
+    if sentences and guide in links.guide_titles:
+        sentences[-1] += f" {report.guide_link(guide, links)}"
+    return [f'<p class="warning">{sentence}</p>' for sentence in sentences]
+
+
+def _leaderboards_html(inputs: StepInputs, links: report.ReportLinks, target: str,
+                       views: list[_View], marks: dict[str, str]) -> list[str]:
+    """Each view's leaderboard, showing as many slots as the Run file's `suite.leaderboard`
+    names, each model whose settings changed marked (`marks`); none where the run wrote
+    none."""
+    size = leaderboard_slots_of(inputs.run_file)
+    boards = [(links.artifacts.get(artifact_id_of("table:leaderboard", target, view.label)),
+               view) for view in views]
+    return [_leaderboard_html(board, view, size, links, marks) for board, view in boards
+            if board is not None]
+
+
+def _leaderboard_html(board: ArtifactData, view: _View, size: int,
+                      links: report.ReportLinks, marks: dict[str, str]) -> str:
+    """One view's leaderboard: its top `size` models with their intervals, families and marks,
+    each family's best wherever it ranks, and what the ranking can't tell: the models tied
+    with the winner, and a winner alone of its family among slots another family holds. A
+    model whose settings changed carries a mark linking to its line (`marks`)."""
+    table = board.data
+    top = table[table["slot"] <= size]
+    leading = ranking_measures_of(view.yes_no)[0]
+    cited = (f"The leaderboard of {view.whose}: the top {number_text(len(top))} of "
+             f"{count_of(len(table), 'compared model')}, best first by "
+             f"{ranking_rule_of(view.yes_no)}, each with its "
+             f"{level_words(links.level, 'interval')} and its family (the kind of model it "
+             "is); every model is in the Data packet")
+    after_citation = [
+        f"A model whose interval overlaps the winner's is marked as tied. The winner and the "
+        f"best of each other family in the top {number_text(len(top))} are scored on the "
+        'Confirmation part, on one set of resamples, and marked "Checked on Confirmation"; '
+        "the winner stays the one chosen on the Validation part.", _ties_sentence(table),
+        _lone_winner_sentence(top), _search_sentence(table)]
+    opening = " ".join([
+        f"{page.escaped_text(cited)} {report.citation_chips([board.id], links)} "
+        f'(<span class="n">n = {number_text(board.n)}</span> Validation rows).',
+        *(page.escaped_text(sentence) for sentence in after_citation if sentence)])
+    family_bests = table[table["family_best"]]
+    searched = "plain_fit" in table and not table["plain_fit"].astype(bool).all()
+    top_shown = _with_setting_links(_board_as_shown(top, leading, searched), marks)
+    bests_shown = _with_setting_links(_board_as_shown(family_bests, leading, searched), marks)
+    return (f'<div class="numbers"><p>{opening} {_guide_links(("leaderboard",), links)}</p>'
+            f'<div class="table-scroll">{page.data_table(top_shown)}</div>'
+            f"<p>Each family's best, wherever it ranks, so no family hides behind the winner:"
+            f'</p><div class="table-scroll">{page.data_table(bests_shown)}</div></div>')
+
+
+def _board_as_shown(rows: pd.DataFrame, measure: str, searched: bool) -> pd.DataFrame:
+    """Rows of a leaderboard as the page shows them: each slot, model and family, its leading
+    `measure` with its interval, and its marks; where the board holds a search's candidates
+    (`searched`), whether each is the plain fit or the search's, and its choice at each
+    stage of the search."""
+    marks = np.where(rows["slot"] == 1, "winner",
+                     np.where(rows["tied_with_winner"], "tied with the winner", ""))
+    shown = pd.DataFrame({
+        "slot": rows["slot"].to_numpy(), "model": rows["model"].to_numpy(),
+        "family": rows["family"].to_numpy(), measure: rows[measure].to_numpy(),
+        "interval low": rows[f"{measure}_low"].to_numpy(),
+        "interval high": rows[f"{measure}_high"].to_numpy(), "against the winner": marks,
+        "Confirmation": np.where(rows["checked_on_confirmation"], "Checked on Confirmation",
+                                 "")})
+    if searched:
+        shown["fit"] = np.where(rows["plain_fit"].astype(bool), "plain fit", "search")
+        for stage in search.STAGES:
+            if stage in rows:
+                shown[stage.replace("_", " ")] = rows[stage].astype(str).to_numpy()
+    return shown
+
+
+def _search_sentence(table: pd.DataFrame) -> str:
+    """What a leaderboard holding the search's candidates says of them: that the plain fit is
+    ranked beside them and checked on the Confirmation part wherever it ranks; empty where
+    every model is a plain fit."""
+    if "plain_fit" not in table or table["plain_fit"].astype(bool).all():
+        return ""
+    return ("Beside each model's plain fit, fitted on the Run file's choices and the Proposals "
+            "accepted, the board ranks the guided search's candidates, each marked with its "
+            "choice at each stage of the search; the best plain fit is checked on the "
+            "Confirmation part too, wherever it ranks, so the search's gain over it is "
+            "measured there.")
+
+
+def _ties_sentence(table: pd.DataFrame) -> str:
+    """What a leaderboard's ties mean: the slots the Validation part can't rank; empty where no
+    model is tied with the winner."""
+    tied = table.loc[table["tied_with_winner"], "slot"].tolist()
+    if not tied:
+        return ""
+    if tied == list(range(2, len(tied) + 2)):
+        return (f"The top {number_text(len(tied) + 1)} are within each other's intervals; the "
+                "Validation part can't rank them.")
+    return (f"The winner and the {count_of(len(tied), 'model')} marked tied with the winner "
+            "are within its interval; the Validation part can't rank them.")
+
+
+def _lone_winner_sentence(top: pd.DataFrame) -> str:
+    """Where the winner is the only one of its family in the leaderboard's `top` slots and
+    another family holds most of them, that said plainly; empty otherwise."""
+    winner, others = top.iloc[0], top.iloc[1:]
+    if others.empty or (others["family"] == winner["family"]).any():
+        return ""
+    family = others["family"].value_counts().index[0]
+    slots = others.loc[others["family"] == family, "slot"].astype(int).tolist()
+    if len(slots) <= len(top) / 2:
+        return ""
+    held = f"slots {joined_as_list([number_text(slot) for slot in slots])}"
+    if slots == list(range(slots[0], slots[-1] + 1)):
+        held = f"slots {number_text(slots[0])} to {number_text(slots[-1])}"
+    return (f"The {family} family holds {held}; the winner, {winner['model']}, of the "
+            f"{winner['family']} family, is the only one of its family in the top "
+            f"{number_text(len(top))}, and may be tuned to these rows.")
