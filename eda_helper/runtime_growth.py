@@ -14,7 +14,6 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
-from .run_summary import compare_components as compare_components
 from .text import number_text
 from .workflows import BUILT_WORKFLOWS
 

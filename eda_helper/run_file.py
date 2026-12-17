@@ -683,12 +683,6 @@ def hash_of_file(path: Path) -> str | None:
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
-def analytical_inputs(run_file: dict[str, object]) -> dict[str, object]:
-    """Copy a checked Run file with defaults filled and presentation choices left out."""
-    return {key: value for key, value in _in_fixed_order(run_file).items()
-            if key not in ("graphs", "compare_with", "report")}
-
-
 def target_units_of(objective: dict[str, object]) -> dict[str, str]:
     """The units the Objective names for each Target that names them, such as
     {"order_value": "dollars"}; a Target that names none is left out."""

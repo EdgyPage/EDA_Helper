@@ -14,18 +14,7 @@ class Topic:
     sections: tuple[str, ...]
 
 
-def topic_registry(topics: tuple[Topic, ...]) -> dict[str, Topic]:
-    registry = {}
-    for topic in topics:
-        if topic.key in registry:
-            raise ValueError(f"Duplicate Topic {topic.key}")
-        if len(set(topic.sections)) != len(topic.sections):
-            raise ValueError(f"Duplicate section in Topic {topic.key}")
-        registry[topic.key] = topic
-    return registry
-
-
-TOPICS = topic_registry((
+TOPICS = {topic.key: topic for topic in (
     Topic(key="eda",
           question="What patterns and relationships appear in the observed data?",
           sections=("distributions", "relationships", "overlap", "preparation_comparison")),
@@ -49,7 +38,7 @@ TOPICS = topic_registry((
                    "and what might the data fail to measure?",
           sections=("segment_errors", "leads")),
     Topic(key="confirmation",
-          question="What held up when checked on independent data?",
+          question="Which findings held up on rows set aside for checking?",
           sections=("independent_checks",)),
     Topic(key="data_quality",
           question="Can I trust the source data?",
@@ -117,7 +106,7 @@ TOPICS = topic_registry((
     Topic(key="forecast_results",
           question="What values and ranges should we plan for in each future week?",
           sections=("weekly_forecasts", "prediction_intervals")),
-))
+)}
 
 
 @dataclass(frozen=True, kw_only=True)

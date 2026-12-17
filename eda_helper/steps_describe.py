@@ -309,13 +309,14 @@ def unusual_rows_and_drift(inputs: StepInputs) -> StepResult:
     measures = [name for name in predictors if dataset.types[name] in MEASURE_TYPES]
     rows = dataset.rows
     columns = {name: _column_at(dataset.folder, name, rows) for name in predictors}
-    training = np.ones(len(rows), dtype=bool)
+    # `rows` holds only the selected population's rows, so the scorer fits on every one.
+    fit_rows = np.ones(len(rows), dtype=bool)
     result = StepResult(sizes={"p": len(predictors), "p_m": len(measures),
                                "n_selected": len(rows)})
     _add_adjusted_graph(result, dataset.folder, columns, measures, rows)
     named_methods = inputs.run_file.get("suite", {}).get("add", [])
     method = "mahalanobis" if "mahalanobis" in named_methods else "isolation_forest"
-    add_unusual_row_findings(result, columns, predictors, training, method,
+    add_unusual_row_findings(result, columns, predictors, fit_rows, method,
                              positions=rows, whole_population=dataset.whole_population)
     if dataset.whole_population:
         dates = _names_of(dataset, DATE_TYPES)

@@ -236,7 +236,7 @@ def test_from_the_header_alone_the_plan_shows_its_shape_with_no_counts() -> None
                "staff": "number"})
     result = plan_of(None, explore, "effects")
     [proposal] = result.proposals
-    assert proposal.id == run_plan.PROPOSAL_ID
+    assert proposal.id == run_file.RUN_PLAN_ID
     assert proposal.step == "run_plan_proposal"
     assert proposal.refuse == [] and proposal.warn == []
     assert "no Clean dataset" in proposal.evidence
@@ -527,13 +527,13 @@ def test_one_level_holding_over_95_percent_of_rows_warns(tmp_path: Path) -> None
 
 def a_plan(refusals: list[str], warnings: list[str]) -> Proposal:
     """A Run plan Proposal carrying these checks."""
-    return Proposal(id=run_plan.PROPOSAL_ID, step="run_plan_proposal", columns=["site"],
+    return Proposal(id=run_file.RUN_PLAN_ID, step="run_plan_proposal", columns=["site"],
                     change={}, evidence="", refuse=refusals, warn=warnings)
 
 
 def a_decision(answer: str, reason: str = "", *, made_in_bulk: bool = False) -> Decision:
     """A Decision on the Run plan."""
-    return Decision(proposal_id=run_plan.PROPOSAL_ID, answer=answer, reason=reason,
+    return Decision(proposal_id=run_file.RUN_PLAN_ID, answer=answer, reason=reason,
                     date="2026-12-03", made_in_bulk=made_in_bulk)
 
 
@@ -720,6 +720,28 @@ def planned_operations(study: Path) -> dict[str, float]:
     counted = estimate_table(estimate_plan(study))["operations"].to_dict()
     return {step: counted[step] if step in counted and math.isfinite(counted[step]) else 1e6
             for step in COSTS["steps"]["explore"]}
+
+
+def test_the_estimate_s_comparison_is_said_in_the_proposal_not_kept_on_its_table(
+        tmp_path: Path) -> None:
+    """The comparison sentence goes from the estimate to the Proposal's evidence as a value
+    returned, never hidden in the table's `attrs`."""
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    result = estimate_plan(tmp_path)
+    (estimate,) = [artifact for artifact in result.artifacts
+                   if artifact.id == run_plan.ESTIMATE_ARTIFACT_ID]
+    assert estimate.data.attrs == {}
+    evidence = " ".join(result.proposals[0].evidence.split())
+    assert "analysis, graphs, assembly and verification" in evidence.lower()
+
+
+def test_the_plan_s_proposal_has_one_name_for_its_id() -> None:
+    """The Run file names the Run plan Proposal's id, `run_file.RUN_PLAN_ID`; the plan uses
+    that name and makes no second one."""
+    assert not hasattr(run_plan, "PROPOSAL_ID")
+    explore = explore_run_file(targets={"revenue": ["staff"]}, grouping=["site"], periods=[],
+                               clean_datasets=[])
+    assert plan_of(None, explore).proposals[0].id == run_file.RUN_PLAN_ID
 
 
 def counted_total(study: Path) -> float:
@@ -1037,7 +1059,7 @@ def leaky_plan(study: Path, predictors: list[str], workflow: str = "explore",
 def left_out_proposals(result: StepResult, column: str) -> list[Proposal]:
     """The plan's Proposals, beside the Run plan's own, to leave `column` out."""
     return [proposal for proposal in result.proposals
-            if proposal.id != run_plan.PROPOSAL_ID and proposal.columns == [column]]
+            if proposal.id != run_file.RUN_PLAN_ID and proposal.columns == [column]]
 
 
 def test_a_too_good_predictor_is_proposed_out_with_a_warning(tmp_path: Path) -> None:
@@ -1046,7 +1068,7 @@ def test_a_too_good_predictor_is_proposed_out_with_a_warning(tmp_path: Path) -> 
     assert proposal.warn and all("revenue_echo" in warning for warning in proposal.warn)
     assert "revenue_echo" in proposal.evidence and "revenue" in proposal.evidence
     assert left_out_proposals(result, "staff") == []
-    assert result.proposals[0].id == run_plan.PROPOSAL_ID
+    assert result.proposals[0].id == run_file.RUN_PLAN_ID
 
 
 def test_each_leave_out_proposal_cites_the_plan_s_table_of_its_findings(tmp_path: Path) -> None:
@@ -1113,7 +1135,7 @@ def test_an_identifier_that_predicts_is_proposed_out(tmp_path: Path) -> None:
 
 def test_a_plan_whose_predictors_all_pass_proposes_leaving_none_out(tmp_path: Path) -> None:
     result = leaky_plan(tmp_path, ["staff", "review_score"])
-    assert [proposal.id for proposal in result.proposals] == [run_plan.PROPOSAL_ID]
+    assert [proposal.id for proposal in result.proposals] == [run_file.RUN_PLAN_ID]
 
 
 def test_a_date_recorded_after_the_outcome_is_refused_in_effects(tmp_path: Path) -> None:

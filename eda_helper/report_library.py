@@ -26,6 +26,12 @@ from .steps_explore import PROFILE
 from .text import duration_text, number_text, p_value_text
 from .wording import count_of, level_words, sample_size_text
 
+# The keys of the library's sections an export can share piece by piece: the Test ledger's
+# pages (each key is this prefix followed by the page's first row number), the lineage and
+# Methods.
+LEDGER_KEY_PREFIX = "tests-"
+LINEAGE_KEY = "lineage"
+METHODS_KEY = "methods"
 # The Test ledger's methods that record a data Decision, not a test: no guide entry.
 DATA_CHECKS = (CHECK_METHOD,)
 # Each kind of input a Run file names, and how the Report names it.
@@ -55,7 +61,8 @@ def _ledger_sections(inputs: StepInputs, links: report.ReportLinks,
             batch_size = (end - start) // 2
             end = start + batch_size
         heading = f"Test ledger, rows {number_text(start + 1)} to {number_text(end)}"
-        sections.append(Section(key=f"tests-{start + 1}", heading=heading, body=body))
+        sections.append(Section(key=f"{LEDGER_KEY_PREFIX}{start + 1}", heading=heading,
+                                body=body))
         start = end
     return sections
 
@@ -95,12 +102,12 @@ def _dependencies(section: Section, links: report.ReportLinks) -> tuple[str, ...
 
 def library_fragments(key: str, body: str) -> dict[str, str]:
     """The smallest independently shareable elements inside a library section."""
-    if key.startswith("tests-"):
+    if key.startswith(LEDGER_KEY_PREFIX):
         pattern = r'<tr id="(ledger-[^"]+)"[^>]*>.*?</tr>'
-    elif key == "lineage":
+    elif key == LINEAGE_KEY:
         pattern = (r'<details class="collapsed"><summary>Lineage of [^<]*</summary>'
                    r'<div id="(lineage-[^"]+)">.*?</details>')
-    elif key == "methods":
+    elif key == METHODS_KEY:
         pattern = r'<section id="(guide-[^"]+)">.*?</section>'
     else:
         return {}
@@ -119,7 +126,7 @@ def selected_body(html: str, key: str, included: dict[str, Evidence]) -> str:
     start = f'<section id="{page.escaped_text(key)}"><h2>'
     body = html.partition(start)[2].partition("</h2>\n")[2]
     # Methods is last and contains nested guide sections.
-    if key == "methods":
+    if key == METHODS_KEY:
         body, end, _ = body.rpartition("\n</section>\n")
     else:
         body, end, _ = body.partition("\n</section>\n")
@@ -127,7 +134,7 @@ def selected_body(html: str, key: str, included: dict[str, Evidence]) -> str:
         raise ValueError(f"Missing library section {key}")
     fragments = library_fragments(key, body)
     retained = "".join(html for anchor, html in fragments.items() if anchor in included)
-    if key.startswith("tests-"):
+    if key.startswith(LEDGER_KEY_PREFIX):
         _, wrapper, table = body.partition('<div class="table-scroll">')
         header, opening, rows = table.partition("<tbody>")
         _, closing, footer = rows.partition("</tbody>")
@@ -203,7 +210,7 @@ def library_pages(inputs: StepInputs, links: report.ReportLinks, *,
     if lineage is None:
         lineage = report.steps_lineage(inputs)
     sections = [
-        Section(key="lineage", heading="Where each column came from",
+        Section(key=LINEAGE_KEY, heading="Where each column came from",
                 body=_lineage_html(links, lineage, "column")),
         Section(key="inputs", heading="What the run read",
                 body=_what_it_read_html(inputs, links, rows_dropped)),
@@ -214,7 +221,7 @@ def library_pages(inputs: StepInputs, links: report.ReportLinks, *,
     linked = [key.removeprefix(report.ANCHOR_PREFIX) for key in guide_keys]
     for section in sections:
         linked.extend(report.GUIDE_LINK.findall(section.body))
-    sections.append(Section(key="methods", heading="Methods",
+    sections.append(Section(key=METHODS_KEY, heading="Methods",
                             body=_methods_html(linked, links)))
     topic = Topic(key="library", question="Evidence library",
                   sections=tuple(section.key for section in sections))

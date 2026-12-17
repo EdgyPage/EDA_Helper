@@ -43,7 +43,7 @@ import json
 import math
 import platform
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
@@ -338,26 +338,45 @@ class DatasetSizes:
     column_types: dict[str, str]
 
 
-def dataset_sizes_of(run_file: dict[str, object], study_folder: Path | None, *,
-                     dimensions_only: bool = False) -> DatasetSizes:
+def _written_datasets(run_file: dict[str, object], study_folder: Path | None
+                      ) -> Iterator[tuple[Path, dict[str, object]]]:
+    """Each Clean dataset the Run file `run_file` names that is written in the Study
+    `study_folder`, its folder with its column index."""
+    for name in run_file.get("inputs", {}).get("clean_datasets", []):
+        if study_folder is not None and is_column_folder(study_folder / name):
+            yield study_folder / name, read_column_index(study_folder / name)
+
+
+def _add_dimensions(sizes: dict[str, float], index: dict[str, object]) -> None:
+    """Add a dataset's rows (`n`) and columns except the Split's (`c`), from its column index
+    `index`, to `sizes`."""
+    sizes["n"] = sizes.get("n", 0) + index["rows"]
+    sizes["c"] = sizes.get("c", 0) + len(index["columns"]) - 1
+
+
+def dataset_dimensions_of(run_file: dict[str, object], study_folder: Path | None
+                          ) -> dict[str, float]:
+    """The rows (`n`) and columns except the Split's (`c`) of the Clean datasets the Run file
+    `run_file` names, each written in the Study `study_folder`, summed over the datasets and
+    read from their column indexes alone; empty where no dataset is written yet. A pending
+    plan needs only these, so it reads no Split."""
+    sizes: dict[str, float] = {}
+    for _, index in _written_datasets(run_file, study_folder):
+        _add_dimensions(sizes, index)
+    return sizes
+
+
+def dataset_sizes_of(run_file: dict[str, object], study_folder: Path | None) -> DatasetSizes:
     """The sizes of the Clean datasets the Run file `run_file` names, each one written in the
     Study `study_folder`: their rows (`n`), their rows in each part of the Split and in
     Training and Validation together, and their columns except the Split's (`c`), each summed
     over the datasets; and each column's type. Both are empty where no dataset is written
     yet. A step's pieces all read the same datasets, so the runner reads this once a step,
-    which reads the Split and exclusions once to count discovery rows separately.
-    A pending plan needs only dimensions, so it skips reading the Split."""
+    which reads the Split and exclusions once to count discovery rows separately."""
     sizes: dict[str, float] = {}
     column_types: dict[str, str] = {}
-    for name in run_file.get("inputs", {}).get("clean_datasets", []):
-        if study_folder is None or not is_column_folder(study_folder / name):
-            continue
-        folder = study_folder / name
-        index = read_column_index(folder)
-        sizes["n"] = sizes.get("n", 0) + index["rows"]
-        sizes["c"] = sizes.get("c", 0) + len(index["columns"]) - 1
-        if dimensions_only:
-            continue
+    for folder, index in _written_datasets(run_file, study_folder):
+        _add_dimensions(sizes, index)
         column_types |= {entry["name"]: entry["type"] for entry in index["columns"]}
         split = open_clean_dataset(folder, [PART_COLUMN, LEFT_OUT_COLUMN])
         parts = split[PART_COLUMN].value_counts()
@@ -623,7 +642,6 @@ def _rates_of(lines: list[dict[str, str]]) -> dict[str, float]:
             if operations[step] > 0}
 
 
-Interval = tuple[float, float]
 COMPONENTS = ("analysis", "graphs", "assembly", "verification")
 
 
@@ -632,13 +650,13 @@ class ComponentComparison:
     name: str
     workload: str
     ratios: dict[str, float]
-    ranges: dict[str, Interval]
+    ranges: dict[str, tuple[float, float]]
     reason: str
     total_ratio: float | None = None
-    total_range: Interval | None = None
+    total_range: tuple[float, float] | None = None
 
 
-def _elapsed(intervals: dict[str, Interval]) -> float:
+def _elapsed(intervals: dict[str, tuple[float, float]]) -> float:
     """Union of measured intervals, excluding both idle gaps and duplicate time."""
     end = -math.inf
     seconds = 0.0
@@ -648,7 +666,8 @@ def _elapsed(intervals: dict[str, Interval]) -> float:
     return seconds
 
 
-def _ratios(key: str, duration: float, samples: list[dict[str, Interval]]) -> list[float]:
+def _ratios(key: str, duration: float, samples: list[dict[str, tuple[float, float]]]
+            ) -> list[float]:
     values = []
     for sample in samples:
         if key in sample:
@@ -659,15 +678,15 @@ def _ratios(key: str, duration: float, samples: list[dict[str, Interval]]) -> li
     return values
 
 
-def compare_components(*, baseline: dict[str, Interval], name: str, workload: str,
-                       proposed_workload: str, samples: list[dict[str, Interval]]
+def compare_components(*, baseline: dict[str, tuple[float, float]], name: str,
+                       workload: str, samples: list[dict[str, tuple[float, float]]]
                        ) -> ComponentComparison:
     """Compare like workloads, retaining each component with usable measurements."""
     ratios = {}
     ranges = {}
     reason = ""
-    if not name or not workload or proposed_workload != workload:
-        reason = "Missing baseline or different workloads."
+    if not name or not workload:
+        reason = "No earlier run or dataset size to compare with."
     elif not samples:
         reason = "No comparable samples."
     if reason:
@@ -705,7 +724,8 @@ def workload_key(content: dict[str, object], rows: int, columns: int) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-def _serial_times(run: EarlierRun, metrics: dict[str, object]) -> dict[str, Interval]:
+def _serial_times(run: EarlierRun, metrics: dict[str, object]
+                  ) -> dict[str, tuple[float, float]]:
     """The runner completes analysis before drawings, assembly and verification."""
     times = {}
     start = 0.0
@@ -718,7 +738,7 @@ def _serial_times(run: EarlierRun, metrics: dict[str, object]) -> dict[str, Inte
     return times
 
 
-def _multiple(value: float, bounds: Interval) -> str:
+def _multiple(value: float, bounds: tuple[float, float]) -> str:
     return (f"{number_text(value)}× (observed {number_text(bounds[0])} to "
             f"{number_text(bounds[1])}×)")
 
@@ -745,7 +765,6 @@ def component_estimate(measured: list[tuple[EarlierRun, dict[str, object]]],
                 "and another measured run with matching settings before a time comparison. ")
     name, baseline = matches[0]
     comparison = compare_components(baseline=baseline, name=name, workload=workload,
-                                    proposed_workload=workload,
                                     samples=[times for _, times in matches[1:]])
     parts = []
     for label in COMPONENTS:

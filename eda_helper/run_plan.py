@@ -124,14 +124,12 @@ from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
 from .costs import model_cost_of, settings_to_lower
 from .halving import RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS
-from .run_file import (OUT, fits_models, is_time_to_event, models_fitted_by, read_run_file,
-                       target_name)
-from .run_file import RUN_PLAN_ID as PROPOSAL_ID
+from .run_file import (OUT, RUN_PLAN_ID, fits_models, is_time_to_event, models_fitted_by,
+                       read_run_file, target_name)
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, EarlierRun,
-                          dataset_sizes_of,
-                          component_estimate, earlier_rates, estimate_text, gathered_sizes,
-                          operations_text,
+                          component_estimate, dataset_dimensions_of, dataset_sizes_of,
+                          earlier_rates, estimate_text, gathered_sizes, operations_text,
                           projected_work_of, sizes_of, step_operations_of)
 from .segments import FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of
 from .split import unit_codes_for
@@ -314,8 +312,9 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
     datasets = [_opened_dataset(inputs.study_folder, name, roles.derived_sets)
                 for name in roles.clean_datasets]
     sizes = sizes_of(inputs.run_file, dataset_sizes_of(inputs.run_file, inputs.study_folder))
-    estimate = _estimate_artifact(sizes, inputs.study_folder, workflow,
-                                  inputs.run_file.get("suite", {}), content=inputs.run_file)
+    estimate, comparison = _estimate_artifact(sizes, inputs.study_folder, workflow,
+                                              inputs.run_file.get("suite", {}),
+                                              content=inputs.run_file)
     leakage_refusals = []
     if workflow in LEAKAGE_REFUSAL_WORKFLOWS:
         leakage_refusals = _leakage_refusals(inputs.run_file, inputs.study_folder, roles,
@@ -330,7 +329,7 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
         memory_warnings = memory_warnings_of(
             inputs.run_file, sizes | _model_sizes_of(roles, datasets),
             target_types=_target_types_of(roles, datasets))
-    result = _counted_plan(roles, datasets, workflow, estimate,
+    result = _counted_plan(roles, datasets, workflow, estimate, comparison,
                            leakage_refusals, memory_warnings,
                            level=confidence_of(inputs.run_file))
     if workflow == "explore":
@@ -374,7 +373,7 @@ def _eda_plan(roles: _Roles, study: Path) -> StepResult:
                "It stops before pruning, feature engineering and predictive modelling.")
     plan = _plan_artifact(rows, total, caption)
     checks = _checks_sentence(refusals, warnings, "Every check")
-    proposal = Proposal(id=PROPOSAL_ID, step=STEP, columns=_role_columns(roles),
+    proposal = Proposal(id=RUN_PLAN_ID, step=STEP, columns=_role_columns(roles),
                         change=_change_of(roles) | {"explore": "eda"},
                         evidence=f"{caption}{checks}",
                         artifact_ids=[plan.id], refuse=refusals, warn=warnings)
@@ -693,7 +692,7 @@ def _plan_from_the_run_file(roles: _Roles, workflow: str) -> StepResult:
                "empty until the Run file names a Clean dataset. A section whose column the "
                "checks refuse doesn't run until the Run file changes.")
     plan = _plan_artifact(rows, 0, caption)
-    proposal = Proposal(id=PROPOSAL_ID, step=STEP, columns=_role_columns(roles),
+    proposal = Proposal(id=RUN_PLAN_ID, step=STEP, columns=_role_columns(roles),
                         change=_change_of(roles), evidence=evidence,
                         artifact_ids=[plan.id], refuse=refusals, warn=warnings)
     return StepResult(proposals=[proposal], artifacts=[plan])
@@ -837,12 +836,13 @@ def add_result(result: StepResult, other: StepResult) -> None:
 
 
 def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
-                  estimate: ArtifactData, leakage_refusals: list[str],
+                  estimate: ArtifactData, comparison: str, leakage_refusals: list[str],
                   memory_warnings: list[str], *, level: float) -> StepResult:
     """The plan once Clean datasets are named: each section counted in each dataset that holds
     its columns, with each Target's detectable differences at confidence `level`, each
-    Grouping column's groups, the time estimate `estimate`, and every check, the leakage
-    audit's refusals `leakage_refusals` and the fits' `memory_warnings` among them."""
+    Grouping column's groups, the time estimate `estimate` and its `comparison` with earlier
+    measured runs, and every check, the leakage audit's refusals `leakage_refusals` and the
+    fits' `memory_warnings` among them."""
     rows = []
     for dataset in datasets:
         for section in _sections_of(roles, workflow, dataset):
@@ -867,10 +867,10 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
                 f"({count_of(total_rows, 'row')}): {plan.id} lists each one, the Artifacts it "
                 f"makes and its counts.{_added_target_sentence(workflow)} "
                 f"{_units_sentence(datasets)}{_detectable_sentence(rows, level)} "
-                f"{estimate.data.attrs.get('comparison', '')}"
+                f"{comparison}"
                 f"{_estimate_sentence(estimate.data)}"
                 f"{_checks_sentence(refusals, warnings, 'Every check')}")
-    proposal = Proposal(id=PROPOSAL_ID, step=STEP, columns=_role_columns(roles),
+    proposal = Proposal(id=RUN_PLAN_ID, step=STEP, columns=_role_columns(roles),
                         change=_change_of(roles), evidence=evidence,
                         artifact_ids=[artifact.id for artifact in artifacts],
                         refuse=refusals, warn=warnings)
@@ -1045,12 +1045,14 @@ def _planned_history_unit(prepare: dict[str, object]) -> str | None:
 
 def _estimate_artifact(sizes: dict[str, float], study_folder: Path, workflow: str,
                        suite: dict[str, object], *, content: dict[str, object] | None = None
-                       ) -> ArtifactData:
+                       ) -> tuple[ArtifactData, str]:
     """Each step's counted operations at the run's `sizes` (`run_summary.sizes_of`),
     its share of the counted work, and its seconds at the median, lowest and highest
     historical rates for `workflow` in `study_folder`. Projected work has its own column,
     an explore run's models step's naming the interaction fits of the Run file's `suite`
-    (`_interaction_fits_text`). Shares and seconds are NaN when the counted total is zero."""
+    (`_interaction_fits_text`). Shares and seconds are NaN when the counted total is zero.
+    Returns the table's artifact and, second, the sentence comparing the run with earlier
+    measured runs of its settings, which the Proposal says under the table."""
     operations = pd.Series(step_operations_of(workflow, sizes), dtype=float)
     history = earlier_rates(study_folder, workflow, EARLIER_RUNS)
     rates = pd.DataFrame([run.rates for run in history],
@@ -1077,7 +1079,6 @@ def _estimate_artifact(sizes: dict[str, float], study_folder: Path, workflow: st
         comparison = component_estimate(_measured(history), content, workflow, sizes)
     if history:
         comparison += f"The latest run used for rates was {history[-1].folder.name}. "
-    table.attrs["comparison"] = comparison
     return ArtifactData(
         id=ESTIMATE_ARTIFACT_ID, kind="table", title="The Run plan's time estimate",
         caption="Operations is the rough count of work the plan can count for each step. "
@@ -1091,7 +1092,7 @@ def _estimate_artifact(sizes: dict[str, float], study_folder: Path, workflow: st
                 + (" The projected_work column describes extra work that may run. "
                    "Operations, shares and seconds cover the counted work only."
                    if projected else ""),
-        n=len(table), data=table)
+        n=len(table), data=table), comparison
 
 
 def comparison_at_decision(folder: Path, content: dict[str, object]) -> str:
@@ -1099,9 +1100,8 @@ def comparison_at_decision(folder: Path, content: dict[str, object]) -> str:
     workflow = content["workflow"]
     history = earlier_rates(folder.parent, workflow, EARLIER_RUNS + 1)
     earlier = [run for run in history if run.folder != folder]
-    datasets = dataset_sizes_of(content, folder.parent, dimensions_only=True)
     return component_estimate(_measured(earlier[-EARLIER_RUNS:]), content, workflow,
-                              datasets.sizes)
+                              dataset_dimensions_of(content, folder.parent))
 
 
 def _measured(history: list[EarlierRun]) -> list[tuple[EarlierRun, dict[str, object]]]:

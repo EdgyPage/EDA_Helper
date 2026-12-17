@@ -104,12 +104,12 @@ def public_names_of(value: object) -> set[str]:
             and not isinstance(getattr(value, name), types.ModuleType)}
 
 
-def test_there_are_seventeen_public_names() -> None:
+def test_the_public_name_lists_hold_every_decided_name() -> None:
     assert len(TOP_LEVEL) + len(STUDY_METHODS) + len(RUN_METHODS) + len(
         FITTED_MODEL_METHODS) + len(FITTED_MODEL_PROPERTIES) == 17
 
 
-def test_the_toolbox_s_module_level_public_names_are_exactly_the_five() -> None:
+def test_the_toolbox_s_module_level_public_names_are_exactly_its_top_level_names() -> None:
     assert sorted(eda_helper.__all__) == sorted(TOP_LEVEL)
     assert public_names_of(eda_helper) == set(TOP_LEVEL)
 

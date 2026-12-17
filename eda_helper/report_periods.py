@@ -29,7 +29,7 @@ from .period_tests import HELD_OUT, IN_SAMPLE, TARGET_QUANTILES
 from .records import ArtifactData, Claim, LineageEntry, StepInputs
 from .report_pages import Section
 from .report_shared_topics import Part
-from .run_plan import PROPOSAL_ID as RUN_PLAN_ID
+from .run_file import RUN_PLAN_ID
 from .run_plan import STEP as RUN_PLAN_STEP
 from .segments import SEGMENT_TEST_METHOD
 from .steps_periods import (BAND_QUANTILES, DATED_DATA_ID, PERIOD_COLUMNS_ID, PROPOSAL_STEP,

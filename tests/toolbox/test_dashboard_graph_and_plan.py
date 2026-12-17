@@ -106,7 +106,7 @@ def test_the_page_plans_with_run_plan_py_s_sections_and_captions() -> None:
     assert shape_rules["workflows"] == list(run_plan.WORKFLOWS)
     assert shape_rules["makes"] == run_plan.MAKES
     assert shape_rules["counts"] == list(run_plan.COUNTS)
-    assert data["proposal_id"] == run_plan.PROPOSAL_ID
+    assert data["proposal_id"] == run_file.RUN_PLAN_ID
     assert data["table_id"] == run_plan.PLAN_ARTIFACT_ID
     assert data["table_columns"] == list(shape.data.columns)
     assert data["shape_caption"] == shape.caption
