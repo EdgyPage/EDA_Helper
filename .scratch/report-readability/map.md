@@ -65,22 +65,23 @@ Study.
 **The agents.** `report-reader` runs on Haiku and, like `copilot-proxy`, reads only its
 message file and writes only its answers file. Spawn one agent per line `brief` prints.
 
-**Explore cost.** Only 03 regenerates Reports (one explore run, the longest step). Every
-later ticket reads the frozen copies.
+**Explore cost.** Only the maintainer's run of 03's `study` makes Reports (one explore run,
+the longest step, D25). Every later ticket reads the frozen copies.
 
 **Who owns which file.** Every ticket runs alone, in order, so none share a stage.
 - `tools/review_output.py`, `tools/review_overlay.html`, `tests/repo/test_review_output.py`:
   01, 02, 03.
-- `.claude/agents/report-reader.md`, `tools/report_tasks/`: 02, 03.
+- `.claude/agents/report-reader.md`: 02. `tools/report_tasks/`: 02, 07.
 
 ## Stages
 
 - **Stage 1**: 01 one overlay.
 - **Stage 2**: 02 the persona sweep.
-- **Stage 3**: 03 the baseline Reports and their tasks.
-- **Stage 4**: 04 round 0.
-- **Stage 5**: 05 the Report views prototype.
-- **Stage 6**: 06 the user's pick.
+- **Stage 3**: 03 the baseline's study command; then the maintainer runs it.
+- **Stage 4**: 07 the baseline's tasks.
+- **Stage 5**: 04 round 0.
+- **Stage 6**: 05 the Report views prototype.
+- **Stage 7**: 06 the user's pick.
 
 ## Tickets
 
@@ -88,8 +89,9 @@ later ticket reads the frozen copies.
 |---|---|---|
 | [01 One overlay, for people and agents](issues/01-one-overlay.md) | task | report-consolidation |
 | [02 The persona sweep](issues/02-persona-sweep.md) | task | 01 |
-| [03 The baseline Reports and their tasks](issues/03-baseline.md) | task | 02 |
-| [04 Round 0: the personas on today's Reports](issues/04-round-0.md) | research | 03 |
+| [03 The baseline's study command](issues/03-baseline.md) | task | 02 |
+| [07 The baseline's tasks](issues/07-baseline-tasks.md) | task | 03, the maintainer's run of `study` |
+| [04 Round 0: the personas on today's Reports](issues/04-round-0.md) | research | 07 |
 | [05 The Report views prototype](issues/05-views-prototype.md) | prototype | 04 |
 | [06 The user's pick](issues/06-pick.md) | grilling | 05 |
 
@@ -108,4 +110,8 @@ later ticket reads the frozen copies.
 ## Decisions so far
 
 Every decision is in [the decision log](decisions.md); D01 to D24 were made in the grilling
-of 2026-12-16.
+of 2026-12-16, D25 during the build.
+
+- [01 One overlay](issues/01-one-overlay.md): one overlay and one comment schema, `mark --comments` (`9051c24`).
+- [02 The persona sweep](issues/02-persona-sweep.md): the reader brief, the task format, `render`, `brief`, `collect-answers`, `score` (`a5b8c1e`).
+- 03 split in two, the baseline made between them ([D25](decisions.md#d25---the-baseline-is-made-between-two-tickets)).

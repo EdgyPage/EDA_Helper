@@ -194,6 +194,18 @@ Decisions are kept here, append-only, for the user to inspect; prototype pages a
 they are honed or rejected, in `Prototype/report-readability/` (git-ignored), each with a row
 below.
 
+### D25 - The baseline is made between two tickets
+2026-12-17 · the maintainer, during the build
+Ticket 03 split in two: 03 builds `review_output.py study`, which makes the baseline runs from
+the settings the end-to-end walks use; the maintainer then runs it (about 90 minutes, the
+explore run) into the main checkout's `Prototype/report-readability/baseline/`; 07 writes the
+persona tasks against those frozen runs. 04 now waits on 07.
+**Why:** a build phase can't run a 90-minute command, and the tasks need the frozen runs'
+numbers. The prototype sweep script the first plan leaned on no longer runs: the end-to-end
+settings it imported moved to `tests/toolbox/explore_walks.py`.
+**Turned down:** fixing the git-ignored prototype script by hand, which would leave the
+baseline made by code no one reviews.
+
 ## Prototype pages
 
 Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline`, `honed`
