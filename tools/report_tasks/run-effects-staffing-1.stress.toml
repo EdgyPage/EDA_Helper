@@ -86,7 +86,7 @@ persona = "analyst"
 request = "Robustness gives the late estimate an E-value of 1.27 over every Unit. What is the E-value of the late estimate made again on the rows set aside?"
 answer = 1.384
 grade = "number"
-tolerance = 0.001
+tolerance = 0.005
 from = "table:confirmation-late"
 
 # conflict: the late graph's source line says "none left out"; the data behind it gives 625

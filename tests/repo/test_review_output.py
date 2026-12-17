@@ -424,7 +424,8 @@ def _answers(shift: str) -> dict[str, str]:
             "- [question] #late-share: Is late past the promised hour?\n\n"
             f"## ops-shift\n\nAnswer: {shift}\nFound at: {SHIFTS}#late-share\n\n"
             f"## ops-sunday\n\nAnswer: Yes\nFound at: {SWEEP_OVERVIEW}#findings\n\n"
-            "## ops-cost\n\nAnswer: not found\nFound at: not found\n\n"
+            "## ops-cost\n\nAnswer: Not found. The page gives a 12.4% share, not a cost.\n"
+            "Found at: not found\n\n"
             "## Comments\n\n- [missing] #findings: Say what to change on the floor.\n"),
         "logistics-director": (
             "## director-fund\n\nAnswer: Yes, minding the Sunday warning.\n"
@@ -1753,3 +1754,27 @@ def test_every_reader_is_offered_its_reports_data_packet_after_its_pages(
         assert any(SWEEP_RUN in str(file) for file in files), persona
         assert any(OTHER_RUN in str(file) for file in files) == (persona == "ops-manager"), (
             persona)
+
+
+def test_score_counts_the_packet_files_a_reader_opened_and_quotes_no_absolute_path(
+        tmp_path: Path) -> None:
+    """D35 measures who opens the Data packet, so a packet file the reader lists is counted
+    for that reader; any other entry is quoted relative to the repo, or by its name alone
+    when it lies outside it, since the scorecard is committed and holds no local path."""
+    root, study = _sweep_study(tmp_path)
+    agents = _agents(review_output.brief(root, 0, study))
+    message_file, answers_file = agents["ops-manager", "evidence"]
+    packet_file = PACKET_FILE.findall(message_file.read_text(encoding="utf-8"))[0]
+    elsewhere = tmp_path / "elsewhere" / "notes.txt"
+    for (persona, _), (_, written) in agents.items():
+        written.write_text(_answers("Night")[persona], encoding="utf-8")
+    answers_file.write_text(
+        _answers("Night")["ops-manager"]
+        + f"\n## Pages opened\n\n- {packet_file}\n- {elsewhere}\n", encoding="utf-8")
+    card = review_output.score(root, 0).read_text(encoding="utf-8")
+    rows = [row for row in _tables(_heading_part(card, "pages opened, by persona"))
+            if "ops-manager" in row.values()]
+    assert [row["Packet files opened"] for row in rows] == ["1"], rows
+    assert "notes.txt" in card
+    for absolute in [str(tmp_path), tmp_path.as_posix(), str(root)]:
+        assert absolute not in card, absolute

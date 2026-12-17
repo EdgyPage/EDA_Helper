@@ -1308,8 +1308,9 @@ def _write_comments(output: Path, comments: list[dict[str, object]]) -> None:
 
 
 def _verdict_of(task: Task, answer: str) -> str:
-    """Right, wrong or not found: `answer` graded against `task`, without a model."""
-    if not answer or answer.strip(" .").lower() == "not found":
+    """Right, wrong or not found: `answer` graded against `task`, without a model. An answer
+    that opens with "not found" is not found, whatever reason follows it."""
+    if not answer or re.match(r"\W*not found\b", answer, re.IGNORECASE):
         return "not found"
     if task.grade == "number":
         numbers = [float(number.replace(",", "").replace("\u2212", "-"))
@@ -1385,7 +1386,7 @@ def _side_by_side_row(sets: list[str], words: dict[tuple[str, str, str], int],
     questions = sum(kind == "question" for kind, _, _ in answers.comments)
     opened = ["none listed", ""]
     if answers.opened is not None:
-        pages, _ = _opened_of(agent, answers.opened)
+        pages, _, _ = _opened_of(agent, answers.opened)
         total = sum(words[(agent.variant, page, view)] for page, view in pages)
         opened = [len(pages), f"{total:,}"]
     return _row([agent.report, agent.view, agent.variant, agent.persona, *verdicts, questions,
@@ -1424,7 +1425,7 @@ def _opened_in(agent: Agent, answers: Answers, view: str) -> int | str:
     """How many pages of the view `view` the agent's answers list as opened."""
     if answers.opened is None:
         return "none listed"
-    pages, _ = _opened_of(agent, answers.opened)
+    pages, _, _ = _opened_of(agent, answers.opened)
     return sum(seen == view for _, seen in pages)
 
 
@@ -1449,23 +1450,43 @@ def _switch_lines(answered: list[Answered]) -> list[str]:
             _row(["---"] * 9), *rows, ""]
 
 
-def _opened_of(agent: Agent, opened: list[str]) -> tuple[list[tuple[str, str]], list[str]]:
-    """The pages, each with its view, once and in order, whose text files the list `opened` of
-    the agent's answers names, and the entries that name no page file of its Report in a view
-    it reads."""
+def _opened_of(agent: Agent, opened: list[str]
+               ) -> tuple[list[tuple[str, str]], list[str], list[str]]:
+    """What the list `opened` of the agent's answers names, each once and in order: the pages,
+    each with its view, whose text files it names; the files of the agent's Data packets; and
+    the entries that name neither."""
     files = {}
     for view in _views_read(agent):
         for page in agent.pages:
             files[_page_file(page, view, agent.variant)] = (page, view)
+    packets = [f"{agent.variant}/{packet}/" for packet in agent.packets]
     pages = []
+    packet_files = []
     unnamed = []
     for entry in opened:
-        page_and_view = _page_of_entry(files, entry.replace("\\", "/"))
-        if page_and_view is None:
+        name = entry.replace("\\", "/")
+        page_and_view = _page_of_entry(files, name)
+        if page_and_view is not None:
+            if page_and_view not in pages:
+                pages.append(page_and_view)
+        elif any(packet in name for packet in packets):
+            if name not in packet_files:
+                packet_files.append(name)
+        else:
             unnamed.append(entry)
-        elif page_and_view not in pages:
-            pages.append(page_and_view)
-    return pages, unnamed
+    return pages, packet_files, unnamed
+
+
+def _quoted(place: Path, entry: str) -> str:
+    """The entry `entry` of a Pages opened list as the committed scorecard may quote it: a path
+    inside the repo `place` relative to it, any other absolute path by its file name alone."""
+    name = entry.replace("\\", "/").strip()
+    root = place.as_posix().rstrip("/") + "/"
+    if name.lower().startswith(root.lower()):
+        return name[len(root):]
+    if re.match(r"(?:[A-Za-z]:)?/", name):
+        return name.rsplit("/", 1)[-1]
+    return entry
 
 
 def _page_of_entry(files: dict[str, tuple[str, str]], name: str) -> tuple[str, str] | None:
@@ -1489,27 +1510,28 @@ def _page_words(place: Path, answered: list[Answered]) -> dict[tuple[str, str, s
 
 
 def _page_lines(place: Path, answered: list[Answered]) -> list[str]:
-    """The scorecard's Pages part: how many pages each agent opened and their words, by
-    persona, Report, variant and view, and each listed entry that names no page file; then
-    each page's length in words in each view, the longest first."""
+    """The scorecard's Pages part: how many pages each agent opened and their words, and how
+    many Data packet files, by persona, Report, variant and view, and each listed entry that
+    names neither; then each page's length in words in each view, the longest first."""
     words = _page_words(place, answered)
     lines = ["## Pages", "", "### Pages opened, by persona, Report, variant and view", "",
-             _row(["Persona", "Report", "Variant", "View", "Pages opened", "Words"]),
-             _row(["---"] * 6)]
+             _row(["Persona", "Report", "Variant", "View", "Pages opened", "Words",
+                   "Packet files opened"]),
+             _row(["---"] * 7)]
     no_page = []
     for agent, answers in answered:
         if answers.opened is None:
             lines.append(_row([agent.persona, agent.report, agent.variant, agent.view,
-                               "none listed: no `## Pages opened`", ""]))
+                               "none listed: no `## Pages opened`", "", ""]))
             continue
-        pages, unnamed = _opened_of(agent, answers.opened)
-        no_page.extend(f"- {_agent_label(agent)}: {entry}" for entry in unnamed)
+        pages, packet_files, unnamed = _opened_of(agent, answers.opened)
+        no_page.extend(f"- {_agent_label(agent)}: {_quoted(place, entry)}" for entry in unnamed)
         total = sum(words[(agent.variant, page, view)] for page, view in pages)
         lines.append(_row([agent.persona, agent.report, agent.variant, agent.view, len(pages),
-                           f"{total:,}"]))
+                           f"{total:,}", len(packet_files)]))
     if no_page:
-        lines.extend(["", "Pages opened that name no page file of the Report's views, left "
-                      "out of the counts:", "", *no_page])
+        lines.extend(["", "Pages opened that name no page file of the Report's views and no "
+                      "file of its Data packet, left out of the counts:", "", *no_page])
     lines.extend(["", "### Each page's length, the longest first", "",
                   _row(["Page", "Variant", "View", "Words"]), _row(["---"] * 4)])
     for (variant, page, view), count in sorted(words.items(), key=lambda item: -item[1]):
