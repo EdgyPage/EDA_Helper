@@ -141,6 +141,8 @@ FIELDS = ("id", "page", "anchor", "quote", "kind", "text", "author", "view", "ro
           "artifact")
 KINDS = ("wording", "wrong", "missing", "question", "praise")
 AUTHORS = ("user", "ops-manager", "logistics-director", "analyst")
+# A round of design variants is named by its number and the variant, such as 3b.
+VARIANT_ROUND = re.compile(r"\d+(?P<variant>[a-z]+)")
 
 # The persona sweep's places, its personas and the Report views a round reads (D29). A page has
 # views when its <html> declares them; one without is shown in every view as Evidence, which
@@ -267,6 +269,14 @@ class Answered(NamedTuple):
     answers: Answers
 
 
+class Opened(NamedTuple):
+    """What an agent's Pages opened list names, each once and in order: the pages, each with
+    its view; the files of its Data packets; and the entries that name neither."""
+    pages: list[tuple[str, str]]
+    packet_files: list[str]
+    unnamed: list[str]
+
+
 class Graded(NamedTuple):
     """One task's verdict in a round, with the answer given, the right one and where the
     persona found it."""
@@ -323,7 +333,7 @@ def _check(comment: dict[str, object]) -> dict[str, object]:
                          f"choose one of {', '.join(AUTHORS)}.")
     round_name = comment["round"]
     if not (type(round_name) is int or (type(round_name) is str
-                                        and re.fullmatch(r"\d+[a-z]+", round_name))):
+                                        and VARIANT_ROUND.fullmatch(round_name))):
         raise ValueError(f"Comment {comment['id']}'s round is {round_name!r}; write a whole "
                          "number, or in a round of design variants the number and the "
                          "variant's name, such as 3b.")
@@ -1071,11 +1081,11 @@ def _persona_views(place: Path, variant: str, group: Group, every_view: bool
 
 
 def _brief_report(place: Path, variant: str, group: Group, tasks: list[Task],
-                  every_view: bool, groups: dict[str, Group]) -> list[Agent]:
+                  every_view: bool, by_name: dict[str, Group]) -> list[Agent]:
     """Write each page of the Report `group`, of the variant `variant`, as its text file in
     each view an agent reads it in, then a message file for each persona with tasks on the
     Report, in each of its views (`_persona_views`), and return each agent. A persona whose
-    tasks compare Reports (`also`) reads those Reports' pages too, from `groups`."""
+    tasks compare Reports (`also`) reads those Reports' pages too, from `by_name`."""
     views_of = _persona_views(place, variant, group, every_view)
     tasked = {task.persona for task in tasks}
     agents = []
@@ -1087,9 +1097,9 @@ def _brief_report(place: Path, variant: str, group: Group, tasks: list[Task],
             stem = ".".join(name for name in (variant, group.name.replace("/", "-"), persona,
                                               view) if name)
             compared = dict.fromkeys(chain.from_iterable(task.also for task in theirs))
-            pages = [*group.pages, *chain.from_iterable(groups[name].pages
+            pages = [*group.pages, *chain.from_iterable(by_name[name].pages
                                                         for name in compared)]
-            packets = (group.packet, *(groups[name].packet for name in compared))
+            packets = (group.packet, *(by_name[name].packet for name in compared))
             agents.append(Agent(persona, group.name, view, pages, theirs,
                                 f"{stem}.message.md", f"{stem}.answers.md", variant, packets))
     written = set()
@@ -1296,15 +1306,16 @@ def collect_answers(root: Path, round_number: int) -> Path:
     _write_comments(output, comments)
     variants = {comment["round"] for comment in comments if type(comment["round"]) is str}
     for round_name in variants:
-        _write_comments(place / f"comments.{round_name.lstrip('0123456789')}.json",
+        variant = VARIANT_ROUND.fullmatch(round_name)["variant"]
+        _write_comments(place / f"comments.{variant}.json",
                         [comment for comment in comments if comment["round"] == round_name])
     return output
 
 
 def _write_comments(output: Path, comments: list[dict[str, object]]) -> None:
     """The comments `comments`, written to the comments file `output`."""
-    output.write_text(json.dumps({"comments": comments}, indent=2, ensure_ascii=False),
-                      encoding="utf-8")
+    output.write_text(json.dumps({"comments": comments}, ensure_ascii=False, indent=1),
+                      encoding="utf-8", newline="\n")
 
 
 def _verdict_of(task: Task, answer: str) -> str:
@@ -1386,7 +1397,7 @@ def _side_by_side_row(sets: list[str], words: dict[tuple[str, str, str], int],
     questions = sum(kind == "question" for kind, _, _ in answers.comments)
     opened = ["none listed", ""]
     if answers.opened is not None:
-        pages, _, _ = _opened_of(agent, answers.opened)
+        pages = _opened_of(agent, answers.opened).pages
         total = sum(words[(agent.variant, page, view)] for page, view in pages)
         opened = [len(pages), f"{total:,}"]
     return _row([agent.report, agent.view, agent.variant, agent.persona, *verdicts, questions,
@@ -1425,7 +1436,7 @@ def _opened_in(agent: Agent, answers: Answers, view: str) -> int | str:
     """How many pages of the view `view` the agent's answers list as opened."""
     if answers.opened is None:
         return "none listed"
-    pages, _, _ = _opened_of(agent, answers.opened)
+    pages = _opened_of(agent, answers.opened).pages
     return sum(seen == view for _, seen in pages)
 
 
@@ -1450,16 +1461,14 @@ def _switch_lines(answered: list[Answered]) -> list[str]:
             _row(["---"] * 9), *rows, ""]
 
 
-def _opened_of(agent: Agent, opened: list[str]
-               ) -> tuple[list[tuple[str, str]], list[str], list[str]]:
-    """What the list `opened` of the agent's answers names, each once and in order: the pages,
-    each with its view, whose text files it names; the files of the agent's Data packets; and
-    the entries that name neither."""
+def _opened_of(agent: Agent, opened: list[str]) -> Opened:
+    """What the list `opened` of the agent's answers names, each once and in order."""
     files = {}
     for view in _views_read(agent):
         for page in agent.pages:
             files[_page_file(page, view, agent.variant)] = (page, view)
-    packets = [f"{agent.variant}/{packet}/" for packet in agent.packets]
+    folder = f"/{agent.variant}" if agent.variant else ""
+    packets = [f"{folder}/{packet}/" for packet in agent.packets]
     pages = []
     packet_files = []
     unnamed = []
@@ -1469,12 +1478,12 @@ def _opened_of(agent: Agent, opened: list[str]
         if page_and_view is not None:
             if page_and_view not in pages:
                 pages.append(page_and_view)
-        elif any(packet in name for packet in packets):
+        elif any(packet in f"/{name}" for packet in packets):
             if name not in packet_files:
                 packet_files.append(name)
         else:
             unnamed.append(entry)
-    return pages, packet_files, unnamed
+    return Opened(pages, packet_files, unnamed)
 
 
 def _quoted(place: Path, entry: str) -> str:

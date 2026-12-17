@@ -1123,7 +1123,11 @@ def _stress_kinds(report: str) -> dict[str, str]:
 
 def _pages_of_any(runs: list["_FrozenRun"], task: review_output.Task) -> list[Path]:
     """The pages its `from` sits on, in the first of the runs `runs` it sits on at all."""
-    return next((pages for run in runs if (pages := run.pages_of(task))), [])
+    for run in runs:
+        pages = run.pages_of(task)
+        if pages:
+            return pages
+    return []
 
 
 def _assert_a_follow_up(task: review_output.Task, pages: list[Path], packet: str,

@@ -26,7 +26,8 @@ answers. Your prompt names your persona, a message file and an answers file.
    offset and limit, as a reader scrolls: a few hundred lines at a time, stopping when you
    have what you came for. Read nothing outside the round's folder and run nothing: the
    measure holds only if all you find comes from the Report. Open a Data packet file only
-   when no page answers a task and your persona would dig that far. Keep a list of each page
+   when no page answers a task and your persona would dig that far; if the packet doesn't
+   answer it either, the task is `not found`. Keep a list of each page
    or packet file you open, in the order you first open it.
 4. **Do each task.** Look for the answer where your persona would look first, in the time your
    persona has. If you find it, note the answer and where: the page's path and the id in
