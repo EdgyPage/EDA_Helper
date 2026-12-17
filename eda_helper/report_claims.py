@@ -3,7 +3,9 @@ how-sure line is written here, from a few fixed templates, so no Workflow writes
 
 Each template claims no more than its interval allows. A difference names a direction only
 where its interval leaves out zero; "within every" group only where each group's interval
-leaves out zero on the same side; "matters most" only for what the ranked table puts first.
+leaves out zero on the same side; "first" only for what the ranked table puts first, with its
+score. An interval is written with enough places to show its width, and an estimate outside
+its own interval is refused.
 
 `NumberClaim` is what a finding states: what it measures, its number and 95% interval, its
 unit, where its detail is (`Pointer`) and how sure it is (`HowSure`). `finding_text` writes it
@@ -15,7 +17,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from .text import texts_at_one_precision
+from .text import number_text, texts_at_one_precision
 
 # How a Report writes an interval: every claim's interval is at 95%.
 INTERVAL_WORDS = "95% interval"
@@ -49,26 +51,49 @@ class Pointer:
 
 @dataclass(frozen=True, kw_only=True)
 class HowSure:
-    """How sure a claim is: whether it held up on the rows set aside, did not hold, was
-    measured there, or was not checked there, with the reason it wasn't."""
+    """How sure a claim is: whether it held up on the rows set aside for checking, did not
+    hold, or was measured there, each with what those rows gave, its `number` and 95%
+    `interval` in the claim's unit; or was not checked there, with the `reason` it wasn't."""
 
     kind: str
     reason: str = ""
+    number: float | None = None
+    interval: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in HOW_SURE_KINDS:
             raise ValueError(f"How sure a claim is must be one of {', '.join(HOW_SURE_KINDS)}, "
                              f"not {self.kind!r}.")
-        if self.kind == "not checked" and not self.reason:
-            raise ValueError("A claim not checked on the rows set aside says why.")
-        if self.kind != "not checked" and self.reason:
+        if self.kind == "not checked":
+            if not self.reason:
+                raise ValueError("A claim not checked on the rows set aside says why.")
+            if self.number is not None or self.interval is not None:
+                raise ValueError("A claim not checked on the rows set aside has no number "
+                                 "from them.")
+            return
+        if self.reason:
             raise ValueError(f"Give a reason only with not_checked(reason): a claim that was "
                              f"{self.kind!r} on the rows set aside takes none.")
+        if self.number is None or self.interval is None:
+            raise ValueError(f"A claim that was {self.kind!r} on the rows set aside gives what "
+                             "those rows gave: its number and interval.")
+        check_estimate(self.number, self.interval)
 
 
-HELD = HowSure(kind="held")
-DID_NOT_HOLD = HowSure(kind="did not hold")
-MEASURED = HowSure(kind="measured")
+def held(number: float, interval: tuple[float, float]) -> HowSure:
+    """A claim that held up on the rows set aside, which gave `number` (`interval`)."""
+    return HowSure(kind="held", number=number, interval=interval)
+
+
+def did_not_hold(number: float, interval: tuple[float, float]) -> HowSure:
+    """A claim that did not hold up on the rows set aside, which gave `number` (`interval`)."""
+    return HowSure(kind="did not hold", number=number, interval=interval)
+
+
+def measured(number: float, interval: tuple[float, float]) -> HowSure:
+    """A claim measured on the rows set aside, with no test of whether it held: `number`
+    (`interval`)."""
+    return HowSure(kind="measured", number=number, interval=interval)
 
 
 def not_checked(reason: str) -> HowSure:
@@ -79,7 +104,8 @@ def not_checked(reason: str) -> HowSure:
 
 def check_estimate(number: float, interval: tuple[float, float]) -> None:
     """Refuse an estimate that is not a number with its interval: a missing interval, an
-    endless or missing value, or an interval whose low end is above its high end."""
+    endless or missing value, an interval whose low end is above its high end, or an estimate
+    outside its own interval."""
     if not isinstance(interval, tuple) or len(interval) != 2:
         raise ValueError(f"An estimate needs its interval as (low, high), not {interval!r}.")
     low, high = interval
@@ -91,6 +117,9 @@ def check_estimate(number: float, interval: tuple[float, float]) -> None:
                          f"{' and '.join(endless)}.")
     if low > high:
         raise ValueError(f"An interval runs from low to high, not {low} to {high}.")
+    if not low <= number <= high:
+        raise ValueError(f"The estimate {number} is outside its own interval, {low} to {high}: "
+                         "an interval made for a different quantity than the estimate.")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -113,7 +142,8 @@ class NumberClaim:
         check_estimate(self.number, self.interval)
         if not isinstance(self.pointer, Pointer) or not isinstance(self.how_sure, HowSure):
             raise ValueError("A claim needs its pointer as a Pointer and how sure it is as "
-                            "HELD, DID_NOT_HOLD, MEASURED or not_checked(reason).")
+                            "held, did_not_hold or measured, with what the rows set aside "
+                            "gave, or not_checked(reason).")
 
     @property
     def text(self) -> str:
@@ -121,11 +151,33 @@ class NumberClaim:
         return finding_text(self)
 
 
+# The most decimal places an estimate is written to, to show its interval's width.
+MOST_PLACES = 6
+
+
+def _texts_showing_width(number: float, interval: tuple[float, float]) -> list[str]:
+    """An estimate and its interval's ends at one precision, the number's own, or more where
+    that writes two different values alike, so "12 (11.6 to 12.4)" reads "12.0 (11.6 to
+    12.4)"."""
+    values = (number, *interval)
+    texts = texts_at_one_precision(*values)
+    places = len(texts[0].partition(".")[2])
+    while places < MOST_PLACES and _alike(values, texts):
+        places += 1
+        texts = [number_text(value, decimals=places) for value in values]
+    return texts
+
+
+def _alike(values: Sequence[float], texts: Sequence[str]) -> bool:
+    """Whether two different values are written alike."""
+    return len(set(texts)) < len(set(values))
+
+
 def estimate_text(number: float, interval: tuple[float, float], unit: str) -> str:
     """An estimate with its unit and 95% interval, each at one precision, such as "19.4% (95%
     interval 18.9% to 20.0%)" or "−0.9 percentage points (95% interval −1.6 to −0.3)"."""
     check_estimate(number, interval)
-    shown, low, high = texts_at_one_precision(number, *interval)
+    shown, low, high = _texts_showing_width(number, interval)
     if unit in ATTACHED_UNITS:
         return f"{shown}{unit} ({INTERVAL_WORDS} {low}{unit} to {high}{unit})"
     if unit:
@@ -197,15 +249,32 @@ def within_groups_text(what: str, groups: Mapping[str, tuple[float, tuple[float,
     return f"{_sentence_start(what)}, by {group_word}: {'; '.join(parts)}"
 
 
-def ranked_text(name: str, ranking: Sequence[str]) -> str:
-    """What the ranked table says of `name`, given the table's names in its order: "matters
-    most" only where the table puts `name` first; otherwise which name it puts first."""
-    if name not in ranking:
-        raise ValueError(f"{name} is not in the table, whose names are {', '.join(ranking)}.")
-    first = ranking[0]
-    if name == first:
-        return f"{name} matters most: the table puts it first."
-    return f"{name} matters less than {first}, which the table puts first."
+def ranked_text(name: str, ranking: Sequence[tuple[str, float]], measure: str) -> str:
+    """A Headline for a ranked table: where `name` ranks by `measure`, with its score, given the
+    table's (name, score) rows in its order. "First" only where the table puts `name` first;
+    otherwise which name it puts first, with that score. A rank has no interval, so it is never
+    a Principal finding."""
+    names = [row_name for row_name, _ in ranking]
+    if name not in names:
+        raise ValueError(f"{name} is not in the table, whose names are {', '.join(names)}.")
+    place = names.index(name)
+    score = number_text(ranking[place][1])
+    if place == 0:
+        if len(ranking) == 1:
+            return f"{name} ranks first by {measure}, at {score}."
+        after, after_score = ranking[1]
+        return (f"{name} ranks first by {measure}, at {score}; {after} is next, at "
+                f"{number_text(after_score)}.")
+    first, first_score = ranking[0]
+    return (f"{name} ranks {_ordinal(place + 1)} of {len(ranking)} by {measure}, at {score}; "
+            f"{first} ranks first, at {number_text(first_score)}.")
+
+
+def _ordinal(rank: int) -> str:
+    """A rank's word: 2nd, 3rd, 11th, 22nd."""
+    if rank % 100 in (11, 12, 13):
+        return f"{rank}th"
+    return f"{rank}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(rank % 10, 'th') }"
 
 
 def pointer_text(pointer: Pointer) -> str:
@@ -218,16 +287,15 @@ def pointer_text(pointer: Pointer) -> str:
     return f'See the "{pointer.row}" row of {pointer.file}, in the Data packet.'
 
 
-def how_sure_text(how_sure: HowSure) -> str:
-    """How sure a claim is, as a sentence: what the rows set aside found, or why they weren't
-    read."""
-    if how_sure.kind == "held":
-        return "Held up on the rows set aside."
-    if how_sure.kind == "did not hold":
-        return "Did not hold up on the rows set aside."
-    if how_sure.kind == "measured":
-        return "Measured on the rows set aside."
-    return f"Not checked: {how_sure.reason.rstrip('.')}."
+def how_sure_text(how_sure: HowSure, unit: str) -> str:
+    """How sure a claim is, as a sentence: what the rows set aside for checking gave, in the
+    claim's `unit`, or why they weren't read."""
+    if how_sure.kind == "not checked":
+        return f"Not checked: {how_sure.reason.rstrip('.')}."
+    verdict = {"held": "Held up", "did not hold": "Did not hold up",
+               "measured": "Measured"}[how_sure.kind]
+    return (f"{verdict} on the rows set aside for checking: "
+            f"{estimate_text(how_sure.number, how_sure.interval, unit)}.")
 
 
 def _stated_text(claim: NumberClaim) -> str:
@@ -249,5 +317,5 @@ def finding_text(claim: NumberClaim) -> str:
     """A Principal finding in one line: what it measures with its number and interval (a
     difference with the direction its interval allows), how sure it is, and where its detail
     is."""
-    return (f"{_stated_text(claim)}. {how_sure_text(claim.how_sure)} "
+    return (f"{_stated_text(claim)}. {how_sure_text(claim.how_sure, claim.unit)} "
             f"{pointer_text(claim.pointer)}")

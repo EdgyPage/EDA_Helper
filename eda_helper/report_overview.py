@@ -54,7 +54,13 @@ def finding_of(record: Mapping[str, object]) -> Finding | WrittenFinding:
         return WrittenFinding(**fields)
     return Finding(**{**fields, "interval": tuple(fields["interval"]),
                       "pointer": Pointer(**fields["pointer"]),
-                      "how_sure": HowSure(**fields["how_sure"])})
+                      "how_sure": _how_sure_of(fields["how_sure"])})
+
+
+def _how_sure_of(record: Mapping[str, object]) -> HowSure:
+    """How sure a saved finding is, its interval as JSON holds it, a list."""
+    interval = record.get("interval")
+    return HowSure(**{**record, "interval": None if interval is None else tuple(interval)})
 
 
 def _exposure_history(exposures: Sequence[Exposure]) -> str:

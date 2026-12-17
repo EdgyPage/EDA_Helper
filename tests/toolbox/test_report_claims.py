@@ -14,7 +14,7 @@ import pytest
 import report_checks
 
 from eda_helper import report_claims
-from eda_helper.report_claims import (DID_NOT_HOLD, HELD, MEASURED, NO_FINDINGS, Pointer,
+from eda_helper.report_claims import (NO_FINDINGS, Pointer, did_not_hold, held, measured,
                                       not_checked)
 from eda_helper.report_evidence import Evidence, EvidenceIndex
 from eda_helper.report_overview import Finding, render_overview
@@ -23,6 +23,10 @@ from eda_helper.report_topics import TOPICS, Contribution, planned_topics
 from eda_helper.text import MINUS
 
 NOT_OPENED = "a Describe run doesn't open the rows set aside"
+# What the rows set aside for checking found, on planted numbers.
+HELD = held(-1.9, (-3.0, -0.7))
+DID_NOT_HOLD = did_not_hold(48.2, (43.3, 53.1))
+MEASURED = measured(-0.8, (-1.5, -0.1))
 
 
 def planted() -> dict[str, object]:
@@ -94,15 +98,27 @@ def test_a_headline_states_the_number_its_interval_and_where_its_detail_is() -> 
 # --- How sure ---------------------------------------------------------------------------------
 
 
-def test_each_how_sure_line_says_what_the_rows_set_aside_found() -> None:
-    held = report_claims.how_sure_text(HELD).lower()
-    assert "held up" in held and "rows set aside" in held
-    failed = report_claims.how_sure_text(DID_NOT_HOLD).lower()
-    assert "did not hold" in failed and "rows set aside" in failed
-    measured = report_claims.how_sure_text(MEASURED).lower()
-    assert "measured" in measured and "rows set aside" in measured
-    unchecked = report_claims.how_sure_text(not_checked(NOT_OPENED)).lower()
+def test_each_how_sure_line_says_what_the_rows_set_aside_found_with_its_number() -> None:
+    assert (report_claims.how_sure_text(HELD, "points")
+            == f"Held up on the rows set aside for checking: {MINUS}1.9 points "
+               f"(95% interval {MINUS}3.0 to {MINUS}0.7).")
+    assert (report_claims.how_sure_text(DID_NOT_HOLD, "")
+            == "Did not hold up on the rows set aside for checking: 48.2 "
+               "(95% interval 43.3 to 53.1).")
+    assert (report_claims.how_sure_text(MEASURED, "%")
+            == f"Measured on the rows set aside for checking: {MINUS}0.8% "
+               f"(95% interval {MINUS}1.5% to {MINUS}0.1%).")
+    unchecked = report_claims.how_sure_text(not_checked(NOT_OPENED), "%").lower()
     assert "not checked" in unchecked and NOT_OPENED.lower() in unchecked
+
+
+@pytest.mark.parametrize("kind", ["held", "did not hold", "measured"])
+def test_what_the_rows_set_aside_found_needs_its_number_and_interval(kind: str) -> None:
+    with pytest.raises(ValueError):
+        report_claims.HowSure(kind=kind)
+    with pytest.raises(ValueError):
+        report_claims.HowSure(kind="not checked", reason=NOT_OPENED, number=1.0,
+                              interval=(0.5, 1.5))
 
 
 def test_not_checked_needs_its_reason() -> None:
@@ -138,6 +154,19 @@ def test_an_estimate_is_written_with_its_unit_and_interval_at_one_precision() ->
             == f"{MINUS}0.9 percentage points (95% interval {MINUS}1.6 to {MINUS}0.3)")
 
 
+def test_an_interval_is_written_with_enough_places_to_show_its_width() -> None:
+    twelve = report_claims.estimate_text(12, (11.6, 12.4), "")
+    assert twelve == "12.0 (95% interval 11.6 to 12.4)"
+    assert report_claims.estimate_text(3, (3, 3), "") == "3 (95% interval 3 to 3)"
+
+
+def test_an_estimate_outside_its_own_interval_is_refused() -> None:
+    with pytest.raises(ValueError, match="outside"):
+        report_claims.check_estimate(0.087, (0.1097, 0.1328))
+    with pytest.raises(ValueError):
+        finding(number=21.0)
+
+
 def test_a_difference_names_its_direction_only_where_the_interval_clears_zero() -> None:
     higher = report_claims.difference_text("mean order value, High less Low", 96.48,
                                            (85.77, 107.2), "").lower()
@@ -170,12 +199,16 @@ def test_within_every_group_only_where_no_groups_interval_holds_zero() -> None:
     assert "every" not in opposite
 
 
-def test_matters_most_only_where_the_ranked_table_puts_it_first() -> None:
-    first = report_claims.ranked_text("Region", ("Region", "Priority", "Channel"))
-    assert "matters most" in first.lower()
-    second = report_claims.ranked_text("Priority", ("Region", "Priority", "Channel"))
-    assert "most" not in second.lower()
-    assert "Region" in second
+RANKING = (("Region", 0.31), ("Priority", 0.22), ("Channel", 0.05))
+
+
+def test_a_rank_is_stated_with_its_score_and_first_only_where_the_table_puts_it_first() -> None:
+    first = report_claims.ranked_text("Region", RANKING, "importance")
+    assert first == "Region ranks first by importance, at 0.31; Priority is next, at 0.22."
+    second = report_claims.ranked_text("Priority", RANKING, "importance")
+    assert second == ("Priority ranks 2nd of 3 by importance, at 0.22; Region ranks first, "
+                      "at 0.31.")
+    assert "most" not in (first + second).lower()
 
 
 # --- The shared check (D04, D14 criterion 1) --------------------------------------------------
