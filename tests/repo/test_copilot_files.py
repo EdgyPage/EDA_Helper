@@ -314,10 +314,12 @@ def test_reading_a_report_words_primary_as_the_glossary_does() -> None:
     # are primary; a claim never answers the Objective by being primary.
     text = " ".join(text_of(COPILOT / "05-reading-a-report.md").split())
     assert "answers the Objective" not in text
-    assert ("**Primary**: about a hypothesis declared before the run saw its results, or the "
-            "Confirmation part's check of one.") in text
-    # Its example of a Primary claim names the hypothesis it is about.
-    assert "It is a Primary claim: the run's Objective declared a hypothesis on items" in text
+    # The Report's badge for a primary claim reads "Declared hypothesis".
+    assert ("**Declared hypothesis**: a primary claim, about a hypothesis declared before the "
+            "run saw its results, or the Confirmation part's check of one.") in text
+    # Its example of a primary claim names the hypothesis it is about.
+    assert ("It is a Declared hypothesis, a primary claim: the run's Objective declared a "
+            "hypothesis on items") in text
 
 
 def test_writing_a_run_file_shows_the_confidence_level_and_a_hypothesis_s_direction() -> None:

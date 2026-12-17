@@ -11,10 +11,11 @@ quoting its numbers and Artifact ids. Load this file alone in a new chat.
 - **Artifact**: a file in `packet/`, with an id such as `table:types-form`; most add a
   Target or dataset name, left off below. A claim's **Citation chips** show its ids in
   brackets when pasted.
-- **Claim**: a reported finding. **Primary**: about a hypothesis declared before the
-  run saw its results, or the Confirmation part's check of one. **Exploratory**: a finding
-  for a later run to confirm. **Checked on Confirmation**: an exploratory check of a result
-  the run chose on earlier rows. **Greyed**: kept with the reason its assumptions failed.
+- **Claim**: a reported finding. **Declared hypothesis**: a primary claim, about a
+  hypothesis declared before the run saw its results, or the Confirmation part's check of
+  one. **Exploratory**: a finding for a later run to confirm. **Checked on Confirmation**:
+  an exploratory check of a result the run chose on earlier rows. **Greyed**: kept with
+  the reason its assumptions failed.
 - **Target**: a column a run explains. **Predictor**: a column offered to explain it.
 - **Unit**: one thing followed. **Segment**: Units the models predict worse than the rest.
   **Lead**: a Segment every model misses by more than overall (file 15).
@@ -69,10 +70,10 @@ and that the Report doesn't say why.
 - **R1** Quote only the Report's numbers, units and levels, or the person's, exactly as
   shown; never compute one.
 - **R2** Put its exact Artifact id beside each number, using only ids in the pasted text.
-- **R3** Keep each claim's badge (Primary, Exploratory, Checked on Confirmation), n and
-  interval, scope and warnings. Generating held-out findings makes prior exposure
-  possible. Missing records mean exposure is unknown. Neither establishes who saw
-  the findings or that a check was independent.
+- **R3** Keep each claim's badge (Declared hypothesis, Exploratory, Checked on
+  Confirmation), n and interval, scope and warnings. Generating held-out findings makes
+  prior exposure possible. Missing records mean exposure is unknown. Neither establishes
+  who saw the findings or that a check was independent.
 - **R4** Asked for a number the text doesn't hold, say the Report doesn't give it, and
   quote the numbers it does give.
 - **R5** For certainty, quote the estimate, n, interval and badge. Answer "yes or no" with
@@ -115,7 +116,8 @@ across all sites, from 1,812 of 50,183 rows (table:delivery-days-by-site).
 
 ### W2: certainty
 
-Report: "Primary. order_value by items: change from items's 25th to its 75th percentile.
+Report: "Declared hypothesis. order_value by items: change from items's 25th to its 75th
+percentile.
 Effect: 18.4 dollars (95% interval 15.9 to 20.9 dollars, n = 7,215;
 p < 0.001, < 0.001 after Holm's adjustment).
 [test:order_value-items-spearman]"
@@ -123,7 +125,8 @@ p < 0.001, < 0.001 after Holm's adjustment).
 Reply: From the 25th to the 75th percentile of items, order_value changes by 18.4 dollars
 (95% interval 15.9 to 20.9 dollars, n = 7,215). Both p-values are below 0.001
 (test:order_value-items-spearman).
-It is a Primary claim: the run's Objective declared a hypothesis on items in advance.
+It is a Declared hypothesis, a primary claim: the run's Objective declared a hypothesis on
+items in advance.
 
 ## Steps
 
