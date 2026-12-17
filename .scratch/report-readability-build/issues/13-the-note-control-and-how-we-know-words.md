@@ -1,7 +1,7 @@
 # 02's leftovers: the note control and How we know's words
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 02
 
 ## What to build
