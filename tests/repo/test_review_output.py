@@ -289,6 +289,9 @@ def test_one_overlay_marks_up_reports_and_passes_the_offline_and_code_audits() -
 SWEEP_RUN = "run-explore-orders-1"
 SHIFTS = f"{SWEEP_RUN}/report-abcd1234/shifts.html"
 SWEEP_OVERVIEW = f"{SWEEP_RUN}/overview.html"
+SWEEP_LIBRARY = f"{SWEEP_RUN}/report-abcd1234/library.html"
+TOPIC_QUESTION = "When do night orders run late?"
+HEADING_LINE = re.compile(r"^#+ (?P<name>.+?) \{#(?P<key>[^{}\s]+)\}$", re.MULTILINE)
 BRIEF_LINE = re.compile(r"Read (?P<message>.+?), then write your answers to "
                         r"(?P<answers>.+?)\.\s*$")
 VERDICTS = ("right", "wrong", "not found")
@@ -385,7 +388,8 @@ def _sweep_run(study: Path, run: str, warning: str) -> None:
             "<p hidden>Draft wording for later.</p>")
     topic = article([("late-share", "Night runs late most often", body)])
     (folder / "shifts.html").write_text(
-        render_page("Shifts", f"<h1>Shifts</h1>{topic}", [], []), encoding="utf-8")
+        render_page(TOPIC_QUESTION, f"<h1>{TOPIC_QUESTION}</h1>{topic}", [], []),
+        encoding="utf-8")
 
 
 def _sweep_study(tmp_path: Path) -> tuple[Path, Path]:
@@ -470,9 +474,7 @@ def test_the_sweep_briefs_collects_into_marked_comments_and_scores_each_task(
     assert "evidence" in message.name
     text = message.read_text(encoding="utf-8")
     for shown in ["ops-late", "What share of night orders run late, in percent?",
-                  "ops-cost", SHIFTS, SWEEP_OVERVIEW, "#late-share",
-                  "[graph: Late share by shift. Night runs late most often",
-                  "[folded: How we know]"]:
+                  "ops-cost", SHIFTS, SWEEP_OVERVIEW, "#late-share"]:
         assert shown in text, shown
     for hidden in ["director-fund", "How many orders does the late-share graph draw?",
                    "tolerance", "publication.json: costs", "Draft wording for later."]:
@@ -522,6 +524,139 @@ def test_the_sweep_briefs_collects_into_marked_comments_and_scores_each_task(
     second = review_output.score(root, 1).read_text(encoding="utf-8")
     assert any("right" in line for line in second.splitlines() if "ops-shift" in line)
     assert "round 0" in second.lower()
+
+
+def _with_library(study: Path) -> None:
+    """Give the sweep's run a long Evidence library page: 3,000 entries, a page an agent reads
+    in parts."""
+    entries = "".join(f"<p>Entry {number}: late share of night orders by depot and week.</p>"
+                      for number in range(3000))
+    library = article([("entries", "Every Artifact", entries)])
+    (study / SWEEP_LIBRARY).write_text(
+        render_page("Evidence library", f"<h1>Evidence library</h1>{library}", [], []),
+        encoding="utf-8")
+
+
+def _page_files(round_folder: Path, study: Path, pages: list[str]) -> dict[str, Path]:
+    """Each page's text file in the round's folder, by the page's path: the one file that
+    holds the page as `render` writes it in the Evidence view."""
+    written = [path for path in round_folder.rglob("*") if path.is_file()
+               and path.suffix not in (".html", ".json", ".csv")
+               and not path.name.endswith((".message.md", ".answers.md"))]
+    files = {}
+    for page in pages:
+        text = review_output.render(study / page, "evidence").strip()
+        holding = [path for path in written
+                   if path.read_text(encoding="utf-8").strip() == text]
+        assert len(holding) == 1, (page, holding)
+        files[page] = holding[0]
+    return files
+
+
+def _index_entries(message: str, round_folder: Path, files: dict[str, Path]) -> dict[str, str]:
+    """Each page's entry in the message's page index, by the page's path: the lines from the
+    one naming its text file up to the one naming the next page's, as the index gives each
+    page as its text file, then its title, headings and words."""
+    lines = message.replace("\\", "/").splitlines()
+    starts = {}
+    for page, path in files.items():
+        name = path.relative_to(round_folder).as_posix()
+        naming = [number for number, line in enumerate(lines) if name in line]
+        assert naming, (page, name)
+        starts[page] = naming[0]
+    order = sorted(starts, key=starts.get)
+    ends = [starts[page] for page in order[1:]] + [len(lines)]
+    return {page: "\n".join(lines[starts[page]:end]) for page, end in zip(order, ends)}
+
+
+def _shows(text: str, number: int) -> bool:
+    """Whether `text` shows the whole number `number`, written with or without thousands
+    commas."""
+    plain = re.sub(r"(?<=\d),(?=\d{3})", "", text)
+    return re.search(rf"(?<![\d.]){number}(?!\d)", plain) is not None
+
+
+def _words(path: Path) -> int:
+    """The length in words of the page text file `path`."""
+    return len(path.read_text(encoding="utf-8").split())
+
+
+def test_brief_indexes_the_pages_and_writes_each_page_once_as_its_own_file(
+        tmp_path: Path) -> None:
+    root, study = _sweep_study(tmp_path)
+    _with_library(study)
+    briefed = _briefed(review_output.brief(root, 0, study))
+    round_folder = root / ".eval-local/report-readability/0"
+    pages = [SWEEP_OVERVIEW, SWEEP_LIBRARY, SHIFTS]
+    files = _page_files(round_folder, study, pages)
+    assert len(set(files.values())) == len(pages)
+    message = briefed["ops-manager"][0].read_text(encoding="utf-8")
+    for task in ["ops-late", "What share of night orders run late, in percent?", "ops-cost"]:
+        assert task in message, task
+    entries = _index_entries(message, round_folder, files)
+    assert next(iter(entries)) == SWEEP_OVERVIEW
+    titles = {SWEEP_OVERVIEW: "Report overview", SWEEP_LIBRARY: "Evidence library",
+              SHIFTS: TOPIC_QUESTION}
+    for page, entry in entries.items():
+        assert page in entry, (page, entry)
+        assert titles[page] in entry, (page, entry)
+        assert _shows(entry, _words(files[page])), (page, entry)
+        headings = HEADING_LINE.findall(files[page].read_text(encoding="utf-8"))
+        assert headings, page
+        for name, key in headings:
+            assert name in entry and f"#{key}" in entry, (page, name, key, entry)
+    for page_text in ["Night orders run late on 12.4% of orders", "[graph:", "[folded:",
+                      "Shares of 400 orders by shift.", "Entry 2999:", "Draft wording"]:
+        assert page_text not in message, page_text
+    for persona, (other, _) in briefed.items():
+        assert _index_entries(other.read_text(encoding="utf-8"), round_folder, files), persona
+
+
+def _opened(message: str, round_folder: Path, path: Path) -> str:
+    """The page text file `path` as the message's page index names it."""
+    name = re.escape(path.relative_to(round_folder).as_posix())
+    found = re.search(rf"[^\s`'\"()\[\]<>|]*{name}", message.replace("\\", "/"))
+    assert found, path
+    return found[0]
+
+
+def test_score_counts_the_pages_each_agent_opened_and_lists_pages_longest_first(
+        tmp_path: Path) -> None:
+    root, study = _sweep_study(tmp_path)
+    _with_library(study)
+    briefed = _briefed(review_output.brief(root, 0, study))
+    round_folder = root / ".eval-local/report-readability/0"
+    files = _page_files(round_folder, study, [SWEEP_OVERVIEW, SWEEP_LIBRARY, SHIFTS])
+    message = briefed["ops-manager"][0].read_text(encoding="utf-8")
+    opened = {page: _opened(message, round_folder, path) for page, path in files.items()}
+    written = _answers("Night")
+    written["ops-manager"] += (f"\n## Pages opened\n\n- {opened[SWEEP_OVERVIEW]}\n"
+                               f"- {opened[SHIFTS]}\n")
+    written["logistics-director"] += (f"\n## Pages opened\n\n- {opened[SWEEP_OVERVIEW]}\n"
+                                      f"- {opened[SWEEP_LIBRARY]}\n")
+    for persona, text in written.items():
+        briefed[persona][1].write_text(text, encoding="utf-8")
+    card = review_output.score(root, 0).read_text(encoding="utf-8")
+    words = {page: _words(path) for page, path in files.items()}
+    for persona, seen in [("ops-manager", [SWEEP_OVERVIEW, SHIFTS]),
+                          ("logistics-director", [SWEEP_OVERVIEW, SWEEP_LIBRARY])]:
+        total = sum(words[page] for page in seen)
+        rows = [line for line in card.splitlines()
+                if persona in line and SWEEP_RUN in line and "evidence" in line
+                and _shows(line, total) and _shows(line, 2)]
+        assert rows, (persona, total)
+    assert any("analyst" in line and "pages opened" in line.lower()
+               for line in card.splitlines()), "the analyst opened no listed pages"
+    assert "no answer and no comment" not in card, "the pages opened are read as answers"
+    names = {page: path.relative_to(round_folder).as_posix() for page, path in files.items()}
+    longest_first = sorted(words, key=words.get, reverse=True)
+    listed = []
+    for page in longest_first:
+        at = [number for number, line in enumerate(card.splitlines())
+              if (page in line or names[page] in line) and _shows(line, words[page])]
+        assert at, (page, words[page])
+        listed.append(at[0])
+    assert listed == sorted(listed), list(zip(longest_first, listed))
 
 
 def test_score_cross_checks_that_a_view_folds_a_warning_but_never_hides_it(
@@ -737,6 +872,16 @@ def test_the_report_reader_brief_names_three_personas_on_haiku() -> None:
         assert budget in part.lower() and question in part.lower(), persona
     for rule in ["found at:", "## comments", "not found", "once"]:
         assert rule in words, rule
+
+
+def test_the_report_reader_brief_opens_pages_from_the_index_one_at_a_time() -> None:
+    brief = (ROOT / ".claude/agents/report-reader.md").read_text(encoding="utf-8")
+    words = " ".join(brief.lower().split())
+    for rule in ["message file first", "index", "offset", "limit", "round's folder",
+                 "run nothing", "## pages opened", "in order, once"]:
+        assert rule in words, rule
+    for gone in ["no other file", "=== page", "read the message file, once"]:
+        assert gone not in words, gone
 
 
 # The baseline's runs but its explore run, which the full walks cover, by run folder: each with

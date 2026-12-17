@@ -41,10 +41,13 @@ time:
     .venv/Scripts/python -m tools.review_output score ROUND
 
 brief copies the pages of FOLDER, as mark takes it, to .eval-local/report-readability/ROUND/,
-and writes one message file per persona, Report and view: the persona's tasks from the Report's
-tasks file, then its pages as text (render). It prints one line per agent to spawn. Each agent
-writes an answers file. collect-answers turns the round's answers into a comments file for mark
---comments; score grades the tasks and writes .scratch/report-readability/reports/ROUND.md.
+writes each page once per view as a text file beside its copy (render), and writes one message
+file per persona, Report and view: the persona's tasks from the Report's tasks file, then the
+Report's page index, each page's text file, title, path, length in words and headings with
+their ids. It prints one line per agent to spawn. Each agent opens the pages it needs and
+writes an answers file, listing the pages it opened. collect-answers turns the round's
+answers into a comments file for mark --comments; score grades the tasks and writes
+.scratch/report-readability/reports/ROUND.md.
 
 The baseline every round reads is made once, in a new folder, in about 90 minutes:
 
@@ -156,6 +159,9 @@ PUBLICATION_KEY = re.compile(r"publication\.json: \S+")
 
 # How the sweep reads an answers file, a numeric answer and a page's HTML.
 ANSWER_HEADING = re.compile(r"^##[ \t]+(.+?)[ \t]*$", re.MULTILINE)
+PAGES_OPENED = "Pages opened"
+PAGE_TITLE = re.compile(r"<title>(.*?)</title>", re.DOTALL)
+HEADING_WITH_ID = re.compile(r"^(#{1,6}) (.+\{#[^{}\s]+\})$", re.MULTILINE)
 COMMENT_LINE = re.compile(r"- \[(?P<kind>[\w ]+)\] #(?P<key>\S+?): (?P<text>.+)")
 # A number as an answer or a page writes it, its minus a hyphen or the Report's U+2212.
 NUMBER = re.compile(r"[-\u2212]?\d[\d,]*(?:\.\d+)?")
@@ -193,10 +199,12 @@ class Task(NamedTuple):
 
 class Answers(NamedTuple):
     """An answers file as read: each task's answer and where it was found, by the task's id;
-    its comments, each (kind, id, text); and its lines that are neither."""
+    its comments, each (kind, id, text); its lines that are none of these; and the page files
+    its `## Pages opened` lists, in order, or None when it has no such part."""
     by_task: dict[str, tuple[str, str]]
     comments: list[tuple[str, str, str]]
     unread: list[str]
+    opened: list[str] | None
 
 
 class Agent(NamedTuple):
@@ -767,29 +775,74 @@ def _source_of(page: str, copies: list[tuple[Path, Path]]) -> Path:
     raise ValueError(f"Nothing to copy {page} from.")
 
 
-def _message(persona: str, view: str, tasks: list[Task], pages: dict[str, str]) -> str:
-    """One agent's message file: the persona's tasks, then each page as the view shows it."""
+def _page_file(page: str, view: str) -> str:
+    """The text file, by its path in the round's folder, that holds the page `page` as the
+    view `view` shows it: beside the page's copy, shared by every agent of that view."""
+    return f"pages/{page.removesuffix('.html')}.{view}.txt"
+
+
+def _page_text(place: Path, page: str, view: str) -> str:
+    """The text of the page `page` as the view `view` shows it, from its text file in the
+    round's folder `place`."""
+    return (place / _page_file(page, view)).read_text(encoding="utf-8")
+
+
+def _words(text: str) -> int:
+    """The length in words of a page's text, as the page index and the scorecard count it."""
+    return len(text.split())
+
+
+def _heading_entry(level: str, heading: str) -> str:
+    """The line of a page index's Headings list for the heading `heading` at the Markdown
+    level `level`: a page's `##` sections at the list's first depth, each deeper level one
+    further in."""
+    depth = max(len(level) - 2, 0)
+    return f"    {'  ' * depth}- {heading}\n"
+
+
+def _index_entry(place: Path, page: str, view: str) -> str:
+    """The page `page`'s entry in a message's page index: its text file in the view `view`,
+    then its title, its path, its length in words and each heading with its id."""
+    text = _page_text(place, page, view)
+    title = PAGE_TITLE.search((place / "pages" / page).read_text(encoding="utf-8"))
+    headings = "".join(_heading_entry(level, heading)
+                       for level, heading in HEADING_WITH_ID.findall(text))
+    if not headings:
+        headings = "    - none\n"
+    return (f"- `{place / _page_file(page, view)}`\n"
+            f"  - Title: {_one_line(unescape(title[1])) if title else Path(page).stem}\n"
+            f"  - Path: {page}\n"
+            f"  - Length: {_words(text):,} words\n"
+            f"  - Headings:\n{headings}")
+
+
+def _message(place: Path, persona: str, view: str, tasks: list[Task], pages: list[str]) -> str:
+    """One agent's message file: the persona's tasks, then the page index of the Report
+    `pages` in the view `view`, the Report overview's page first."""
     requests = "".join(f"### {task.id}\n\n{task.request}\n\n" for task in tasks)
-    shown = "".join(f"=== Page {page} ===\n\n{text}\n\n" for page, text in pages.items())
+    overviews = [page for page in pages if Path(page).name == "overview.html"]
+    overview_first = overviews + [page for page in pages if page not in overviews]
+    index = "\n".join(_index_entry(place, page, view) for page in overview_first)
     return (f"# A Report in its {view.capitalize()} view, for the {persona}\n\n"
-            "Read this file once: it is all you read. It holds your tasks, then the Report's "
-            "pages as text. Write your answers file as your brief says.\n\n"
+            "This file holds your tasks, then the Report's page index. Open only the pages "
+            "your tasks need, as your brief says.\n\n"
             f"## Your tasks\n\n{requests}## The Report's pages\n\n"
-            "Each page starts at a line `=== Page <path> ===`. An id in braces, such as "
-            "{#findings}, names the section whose heading it ends, or the graph or table "
-            "before it: to say where you found something, write the page's path, `#` and that "
-            "id, such as `<path>#findings`. `[graph: ...]` is a graph's title and caption, in "
-            "place of the graph. `[folded: ...]` is a part the reader opens with a click; what "
-            "it holds is indented under it. `[cite: ...]` is a Citation chip, the link to the "
-            "Artifact a claim rests on. A line starting `- ` is an item of a list.\n\n" + shown)
+            f"Each page is a text file in the round's folder, {place}. For each, the index "
+            "gives its file, its title, its path in the Report, its length in words, and its "
+            "headings, each with the id in braces that names its section. To say where you "
+            "found something, write the page's path, `#` and that id, such as "
+            "`<path>#findings`. The Report overview comes first, as a reader opens it first."
+            f"\n\n{index}")
 
 
 def _brief_report(place: Path, group: Group, tasks: list[Task]) -> list[Agent]:
-    """Write a message file for each persona with tasks on the Report `group`, in each view,
-    and return each agent."""
+    """Write each page of the Report `group` once per view as its text file, then a message
+    file for each persona with tasks on the Report, in each view, and return each agent."""
     agents = []
     for view in VIEWS:
-        pages = {page: render(place / "pages" / page, view) for page in group.pages}
+        for page in group.pages:
+            (place / _page_file(page, view)).write_text(render(place / "pages" / page, view),
+                                                       encoding="utf-8")
         for persona in PERSONAS:
             theirs = [task for task in tasks if task.persona == persona]
             if not theirs:
@@ -797,8 +850,8 @@ def _brief_report(place: Path, group: Group, tasks: list[Task]) -> list[Agent]:
             stem = f"{group.name.replace('/', '-')}.{persona}.{view}"
             agent = Agent(persona, group.name, view, group.pages, theirs,
                           f"{stem}.message.md", f"{stem}.answers.md")
-            (place / agent.message_file).write_text(_message(persona, view, theirs, pages),
-                                                   encoding="utf-8")
+            (place / agent.message_file).write_text(
+                _message(place, persona, view, theirs, group.pages), encoding="utf-8")
             agents.append(agent)
     return agents
 
@@ -815,10 +868,11 @@ def _agent_of(record: dict[str, object]) -> Agent:
 
 def brief(root: Path, round_number: int, folder: Path) -> list[str]:
     """Start the sweep's round `round_number` on the Reports of `folder`, which `mark` takes:
-    copy their pages, write one message file per persona, Report and view, each the persona's
-    tasks from the Report's tasks file and the Report's pages as the view shows them, and
-    return one line per agent to spawn, `report-reader | haiku | <prompt>`. A Report with no
-    tasks file is left out; a round started before is refused."""
+    copy their pages, write each page once per view as a text file, write one message file
+    per persona, Report and view, each the persona's tasks from the Report's tasks file and
+    the Report's page index in that view, and return one line per agent to spawn,
+    `report-reader | haiku | <prompt>`. A Report with no tasks file is left out; a round
+    started before is refused."""
     place = _round_folder(root, round_number)
     if place.exists():
         raise ValueError(f"Round {round_number} is started already: brief the next round.")
@@ -846,12 +900,20 @@ def brief(root: Path, round_number: int, folder: Path) -> list[str]:
 
 def _read_answers(path: Path) -> Answers:
     """The answers file `path`: under each `## <task id>`, its `Answer:` and `Found at:` lines
-    and comment lines, `- [<kind>] #<id>: <text>`; under `## Comments`, comment lines."""
+    and comment lines, `- [<kind>] #<id>: <text>`; under `## Comments`, comment lines; under
+    `## Pages opened`, a list of page files."""
     parts = ANSWER_HEADING.split(path.read_text(encoding="utf-8"))
     by_task = {}
     comments = []
+    opened = None
     unread = [line.strip() for line in parts[0].splitlines() if line.strip()]
     for heading, body in zip(parts[1::2], parts[2::2]):
+        if heading == PAGES_OPENED:
+            listed = [line.strip() for line in body.splitlines() if line.strip()]
+            opened = [line.removeprefix("- ").strip(" `") for line in listed
+                      if line.startswith("- ")]
+            unread.extend(line for line in listed if not line.startswith("- "))
+            continue
         answer = ""
         found_at = ""
         for line in body.splitlines():
@@ -867,7 +929,7 @@ def _read_answers(path: Path) -> Answers:
                 unread.append(text)
         if heading != "Comments":
             by_task[heading] = (answer, found_at)
-    return Answers(by_task, comments, unread)
+    return Answers(by_task, comments, unread, opened)
 
 
 def _agents_with_answers(root: Path, round_number: int) -> list[Answered]:
@@ -988,6 +1050,61 @@ def _task_lines(graded: list[Graded]) -> list[str]:
                                                for row in graded):
         verdicts = [counts[(persona, report, view, verdict)] for verdict in VERDICTS]
         lines.append(_row([persona, report, view, *verdicts]))
+    return [*lines, ""]
+
+
+def _opened_of(agent: Agent, opened: list[str]) -> tuple[list[str], list[str]]:
+    """The pages, each once and in order, whose text files the list `opened` of the agent's
+    answers names, and the entries that name no page file of its Report's view."""
+    files = {_page_file(page, agent.view): page for page in agent.pages}
+    pages = []
+    unnamed = []
+    for entry in opened:
+        page = _page_of_entry(files, entry.replace("\\", "/"))
+        if page is None:
+            unnamed.append(entry)
+        elif page not in pages:
+            pages.append(page)
+    return pages, unnamed
+
+
+def _page_of_entry(files: dict[str, str], name: str) -> str | None:
+    """The page whose file, among `files` (each page file to its page), the entry `name` is
+    or ends in, or None if it names none."""
+    for file, page in files.items():
+        if name == file or name.endswith(f"/{file}"):
+            return page
+    return None
+
+
+def _page_lines(place: Path, answered: list[Answered]) -> list[str]:
+    """The scorecard's Pages part: how many pages each agent opened and their words, by
+    persona, Report and view, and each listed entry that names no page file; then each page's
+    length in words in each view, the longest first."""
+    reports = _reports_of(answered)
+    words = {}
+    for report, view in _views_of(answered):
+        for page in reports[report]:
+            words[(page, view)] = _words(_page_text(place, page, view))
+    lines = ["## Pages", "", "### Pages opened, by persona, Report and view", "",
+             _row(["Persona", "Report", "View", "Pages opened", "Words"]), _row(["---"] * 5)]
+    no_page = []
+    for agent, answers in answered:
+        if answers.opened is None:
+            lines.append(_row([agent.persona, agent.report, agent.view,
+                               "none listed: no `## Pages opened`", ""]))
+            continue
+        pages, unnamed = _opened_of(agent, answers.opened)
+        no_page.extend(f"- {agent.persona} on {agent.report}: {entry}" for entry in unnamed)
+        total = sum(words[(page, agent.view)] for page in pages)
+        lines.append(_row([agent.persona, agent.report, agent.view, len(pages), f"{total:,}"]))
+    if no_page:
+        lines.extend(["", "Pages opened that name no page file of the Report's view, left out "
+                      "of the counts:", "", *no_page])
+    lines.extend(["", "### Each page's length, the longest first", "",
+                  _row(["Page", "View", "Words"]), _row(["---"] * 3)])
+    for (page, view), count in sorted(words.items(), key=lambda item: -item[1]):
+        lines.append(_row([page, view, f"{count:,}"]))
     return [*lines, ""]
 
 
@@ -1191,9 +1308,10 @@ def _against_lines(root: Path, round_number: int, figures: Counter[str]) -> list
 
 def score(root: Path, round_number: int) -> Path:
     """Score the round `round_number` into its scorecard, beside the last round's figures:
-    each task right, wrong or not found, by persona, Report and view; the comments by kind and
-    by page; D14's structural criteria read from the pages; and D18's cross-check, that no view
-    hides a Principal finding, a warning beside it or a Citation chip."""
+    each task right, wrong or not found, by persona, Report and view; the pages each agent
+    opened and their words, and each page's length; the comments by kind and by page; D14's
+    structural criteria read from the pages; and D18's cross-check, that no view hides a
+    Principal finding, a warning beside it or a Citation chip."""
     place = _round_folder(root, round_number)
     answered = _agents_with_answers(root, round_number)
     graded = _grade_tasks(answered)
@@ -1202,6 +1320,7 @@ def score(root: Path, round_number: int) -> Path:
              f"Scored by `tools/review_output.py score {round_number}` from the answers in "
              f"`{SWEEP}/{round_number}/`.", ""]
     lines.extend(_task_lines(graded))
+    lines.extend(_page_lines(place, answered))
     lines.extend(_comment_lines(comments, unplaced, answered))
     lines.extend(_criteria_lines(place, answered))
     lines.extend(_cross_check_lines(place, answered))
