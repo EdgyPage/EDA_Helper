@@ -225,3 +225,6 @@ Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline
 
 | Saved page | Round | View | Status | Why | Decision |
 |---|---|---|---|---|---|
+| `baseline/practice/run-describe-orders-1/` | 0 | evidence | baseline | The frozen describe Report every round grades, made by `study` at commit d3762c5 (`made.json`) | D08, D25, D26 |
+| `baseline/practice/run-explore-order-value-1/` | 0 | evidence | baseline | The frozen explore Report every round grades, made by `study` at commit d3762c5 (`made.json`) | D08, D25, D26 |
+| `baseline/practice/run-effects-staffing-1/` | 0 | evidence | baseline | The frozen effects Report every round grades, made by `study` at commit d3762c5 (`made.json`) | D08, D25, D26 |

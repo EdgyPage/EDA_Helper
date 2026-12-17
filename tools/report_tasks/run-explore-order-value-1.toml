@@ -1,0 +1,86 @@
+# The persona tasks on the baseline's explore Report: the frozen run run-explore-order-value-1,
+# which `study` made at d3762c5 (D25, D26). Each answer is on a page a reader sees.
+
+[[task]]
+id = "ops-priority-value"
+persona = "ops-manager"
+request = "Which priority level's orders are worth the most?"
+answer = "High"
+grade = "name"
+from = "test:grid-order_value-priority-welch_anova"
+
+[[task]]
+id = "ops-late-site"
+persona = "ops-manager"
+request = "At which site do the models predict late orders worst?"
+answer = "central"
+grade = "name"
+from = "table:best-models-late"
+
+[[task]]
+id = "ops-value-site"
+persona = "ops-manager"
+request = "At which site do the models miss order value worst?"
+answer = "harbour"
+grade = "name"
+from = "table:best-models-order_value"
+
+[[task]]
+id = "director-priority"
+persona = "logistics-director"
+request = "Are orders of higher priority worth more, as the run declared before it began?"
+answer = "yes"
+grade = "yes-no"
+from = "publication.json: overview.findings"
+
+[[task]]
+id = "director-gap"
+persona = "logistics-director"
+request = "About how much more is a High priority order worth than a Low one, on average?"
+answer = 96.48
+grade = "number"
+tolerance = 2
+from = "test:grid-order_value-priority-welch_anova"
+
+[[task]]
+id = "director-winner-held"
+persona = "logistics-director"
+request = "Did the model ranked first for order_value on the Validation part also come first on the rows set aside for checking?"
+answer = "no"
+grade = "yes-no"
+from = "publication.json: overview.qualifications"
+
+[[task]]
+id = "analyst-eda-rows"
+persona = "analyst"
+request = "How many eligible Training rows did EDA use for order_value?"
+answer = 20787
+grade = "number"
+tolerance = 0
+from = "publication.json: overview.findings"
+
+[[task]]
+id = "analyst-omega"
+persona = "analyst"
+request = "What is omega squared for order_value by priority?"
+answer = 0.03031
+grade = "number"
+tolerance = 0.0005
+from = "test:grid-order_value-priority-welch_anova"
+
+[[task]]
+id = "analyst-confirmation-miss"
+persona = "analyst"
+request = "On the Confirmation part, what is gradient_boosting (with interactions)'s median miss of order_value?"
+answer = 49.86
+grade = "number"
+tolerance = 0.05
+from = "table:confirmation-scores-order_value"
+
+[[task]]
+id = "analyst-late-winner"
+persona = "analyst"
+request = "Which model was chosen best overall for late on the Validation part?"
+answer = "gradient_boosting (searched 1)"
+grade = "name"
+from = "table:best-models-late"

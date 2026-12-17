@@ -4,8 +4,10 @@ import copy
 import json
 import re
 import sys
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 
 import pandas as pd
 import pytest
@@ -564,6 +566,161 @@ def test_report_tasks_keep_one_format_that_grades_without_a_model(tmp_path: Path
         path.write_text(f"[[task]]{broken}", encoding="utf-8")
         with pytest.raises(ValueError):
             review_output.read_tasks(path)
+
+
+# The baseline's Reports, by the run folder `mark` groups each one's pages under, and where the
+# maintainer's run of `study` put the frozen baseline (git-ignored, so only on the computer that
+# made it: a worktree names the main checkout's copy in Prototype/BASELINE.txt).
+BASELINE_REPORTS = ("run-describe-orders-1", "run-explore-order-value-1",
+                    "run-effects-staffing-1")
+PAGES_TABLE = ("Saved page", "Round", "View", "Status", "Why", "Decision")
+FROZEN_AT = re.compile(r"\bcommit ([0-9a-f]{7,40})\b")
+PUBLICATION = "publication.json: "
+
+
+def _baseline_folder() -> Path:
+    pointer = ROOT / "Prototype" / "BASELINE.txt"
+    if pointer.is_file():
+        return Path(pointer.read_text(encoding="utf-8").strip())
+    return ROOT / "Prototype" / "report-readability" / "baseline"
+
+
+needs_the_baseline = pytest.mark.skipif(
+    not (_baseline_folder() / review_output.MADE).is_file(),
+    reason="the frozen baseline is git-ignored: only the computer that made it holds it")
+
+
+def _baseline_rows() -> list[dict[str, str]]:
+    """The Prototype pages table's `baseline` rows, by column; a row the table's columns don't
+    fit fails, so an edit that breaks the table is not read past."""
+    log = (ROOT / ".scratch/report-readability/decisions.md").read_text(encoding="utf-8")
+    table = log.split("## Prototype pages", 1)[1]
+    rows = [tuple(cell.strip() for cell in line.strip().strip("|").split("|"))
+            for line in table.splitlines() if line.startswith("|")]
+    assert rows[0] == PAGES_TABLE, rows[0]
+    assert all(set(cell) <= set("-:") for cell in rows[1]), rows[1]
+    for row in rows[2:]:
+        assert len(row) == len(PAGES_TABLE), f"a Prototype pages row of {len(row)} cells: {row}"
+    return [dict(zip(PAGES_TABLE, row)) for row in rows[2:] if row[3] == "baseline"]
+
+
+def test_each_baseline_report_has_its_tasks_for_every_persona() -> None:
+    for report in BASELINE_REPORTS:
+        path = ROOT / review_output.TASKS / f"{report}.toml"
+        assert path.is_file(), f"{report} has no tasks file"
+        tasks = review_output.read_tasks(path)
+        counts = Counter(task.persona for task in tasks)
+        for persona in review_output.PERSONAS:
+            assert 3 <= counts[persona] <= 4, (report, persona, counts[persona])
+
+
+def test_the_prototype_pages_table_freezes_each_baseline_report_at_a_commit() -> None:
+    rows = _baseline_rows()
+    for report in BASELINE_REPORTS:
+        mine = [row for row in rows if report in row["Saved page"]]
+        assert len(mine) == 1, f"{report} needs one baseline row in the Prototype pages table"
+        assert mine[0]["Saved page"].strip("`").startswith("baseline/"), mine[0]
+        assert FROZEN_AT.search(mine[0]["Why"]), f"{report}'s row names no commit"
+
+
+class _FrozenRun(NamedTuple):
+    """A baseline Report as its frozen run holds it: the run's overview, its Report's folder
+    and publication.json, and the text a reader sees on its pages."""
+    overview: Path
+    report: Path
+    publication: dict[str, object]
+
+    @classmethod
+    def of(cls, run: Path) -> "_FrozenRun":
+        report = published_folder(run / "overview.html")
+        publication = json.loads((report / "publication.json").read_text(encoding="utf-8"))
+        assert isinstance(publication.get("topics"), dict), f"{report}: no topics"
+        assert isinstance(publication.get("overview"), dict), f"{report}: no overview"
+        return cls(run / "overview.html", report, publication)
+
+    def pages(self) -> list[Path]:
+        return [self.overview, *sorted(self.report.glob("*.html"))]
+
+    def packet_text(self) -> str:
+        return "\n".join(file.read_text(encoding="utf-8", errors="replace")
+                         for file in sorted((self.report / "packet").rglob("*"))
+                         if file.is_file() and file.suffix in (".csv", ".json", ".md", ".txt"))
+
+    def pages_of(self, task: review_output.Task) -> list[Path]:
+        """The reader's pages the task's `from` sits on: a Topic's page for a publication.json
+        key under its Topic, the run's overview for a key under the overview, an Artifact id's
+        pages; none where the key is under neither."""
+        key = _publication_key(task)
+        if key is None:
+            return [page for page in self.pages()
+                    if task.source in page.read_text(encoding="utf-8")]
+        parts = key.split(".")
+        topics = [part for part in parts if part in self.publication["topics"]]
+        if topics:
+            return [self.report / f"{topics[0]}.html"]
+        if parts[0] in ("overview", *self.publication["overview"]):
+            return [self.overview]
+        return []
+
+
+def _publication_key(task: review_output.Task) -> str | None:
+    """The task's `from` as a dotted publication.json key, or None for an Artifact id."""
+    if task.source.startswith(PUBLICATION):
+        return task.source.removeprefix(PUBLICATION)
+    return None
+
+
+def _publication_has(data: object, key: str) -> bool:
+    """Whether `key`, dotted, names a value somewhere in the publication.json `data`."""
+    def resolves(start: object) -> bool:
+        for part in key.split("."):
+            if not isinstance(start, dict) or part not in start:
+                return False
+            start = start[part]
+        return True
+    stack = [data]
+    while stack:
+        item = stack.pop()
+        if resolves(item):
+            return True
+        if isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return False
+
+
+@needs_the_baseline
+def test_every_baseline_task_grades_right_against_its_frozen_run() -> None:
+    """Each task's `from` resolves on a reader's page, and each number or name answer is on
+    the pages its `from` sits on (for the analyst, or in the packet), graded as a reader's
+    answer is. A yes-no answer is the reader's judgement, which no text holds: only its `from`
+    is checked."""
+    baseline = _baseline_folder()
+    made = json.loads((baseline / review_output.MADE).read_text(encoding="utf-8"))
+    for row in _baseline_rows():
+        assert made["commit"].startswith(FROZEN_AT.search(row["Why"])[1]), row
+    for report in BASELINE_REPORTS:
+        frozen = _FrozenRun.of(baseline / "practice" / report)
+        packet = frozen.packet_text()
+        unfigured = False
+        for task in review_output.read_tasks(ROOT / review_output.TASKS / f"{report}.toml"):
+            where = f"{report}, task {task.id}"
+            key = _publication_key(task)
+            if key is not None:
+                assert _publication_has(frozen.publication, key), where
+            pages = frozen.pages_of(task)
+            assert pages, f"{where}: its from is on none of the Report's pages"
+            unfigured |= any("<figure" not in page.read_text(encoding="utf-8")
+                             for page in pages)
+            if task.grade == "yes-no":
+                continue
+            seen = "\n".join(review_output.render(page) for page in pages)
+            if task.persona == "analyst":
+                seen = f"{seen}\n{packet}"
+            assert review_output._verdict_of(task, seen) == "right", (
+                f"{where}: the pages its from sits on do not hold its answer")
+        assert unfigured, f"{report}: no task sits on a page that draws no figure"
 
 
 def test_the_report_reader_brief_names_three_personas_on_haiku() -> None:

@@ -1,0 +1,86 @@
+# The persona tasks on the baseline's effects Report: the frozen run run-effects-staffing-1,
+# which `study` made at d3762c5 (D25, D26). Each answer is on a page a reader sees.
+
+[[task]]
+id = "ops-staff-late"
+persona = "ops-manager"
+request = "Does more staff on shift mean fewer late orders, and by about how much? Give the fall in the share of late orders, in percentage points, when staff on shift goes from 4 to 6."
+answer = 0.9
+grade = "number"
+tolerance = 0.3
+from = "graph:effects-late"
+
+[[task]]
+id = "ops-site-late"
+persona = "ops-manager"
+request = "At which site does more staff on shift go with the largest rise in late orders?"
+answer = "north"
+grade = "name"
+from = "table:node-effects-late"
+
+[[task]]
+id = "ops-late-held"
+persona = "ops-manager"
+request = "Did the staffing estimate on late orders hold up on the rows set aside for checking?"
+answer = "yes"
+grade = "yes-no"
+from = "table:confirmation-late"
+
+[[task]]
+id = "director-value-held"
+persona = "logistics-director"
+request = "Did the staffing estimate on order value hold up on the rows set aside for checking?"
+answer = "no"
+grade = "yes-no"
+from = "table:confirmation-order_value"
+
+[[task]]
+id = "director-staff-value"
+persona = "logistics-director"
+request = "Before the check on rows set aside, by about how much did the Report estimate order value changes when staff on shift goes from 4 to 6?"
+answer = 55.2
+grade = "number"
+tolerance = 1.5
+from = "graph:effects-order_value"
+
+[[task]]
+id = "director-graph-caveat"
+persona = "logistics-director"
+request = "Do these estimates hold only if the drawn causal graph is right and complete?"
+answer = "yes"
+grade = "yes-no"
+from = "publication.json: overview.qualifications"
+
+[[task]]
+id = "director-what-if"
+persona = "logistics-director"
+request = "Does the Report work out any what-if staffing scenarios?"
+answer = "no"
+grade = "yes-no"
+from = "publication.json: overview.inapplicable.what_if_analysis"
+
+[[task]]
+id = "analyst-evalue"
+persona = "analyst"
+request = "What is the E-value of the staffing estimate on late, over every Unit?"
+answer = 1.27
+grade = "number"
+tolerance = 0.01
+from = "table:robustness"
+
+[[task]]
+id = "analyst-late-units"
+persona = "analyst"
+request = "How many Units did the estimate of staffing on late read, on the Training and Validation parts?"
+answer = 30146
+grade = "number"
+tolerance = 0
+from = "table:node-effects-late"
+
+[[task]]
+id = "analyst-no-estimate"
+persona = "analyst"
+request = "Which column gets no estimate because its Node holds the Target?"
+answer = "items"
+grade = "name"
+from = "table:adjustment-sets"

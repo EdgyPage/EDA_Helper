@@ -1,0 +1,87 @@
+# The persona tasks on the baseline's describe Report: the frozen run run-describe-orders-1,
+# which `study` made at d3762c5 (D25, D26). Each answer is on a page a reader sees.
+
+[[task]]
+id = "ops-late-orders"
+persona = "ops-manager"
+request = "How many orders ran late?"
+answer = 3954
+grade = "number"
+tolerance = 0
+from = "graph:pareto-late"
+
+[[task]]
+id = "ops-busiest-site"
+persona = "ops-manager"
+request = "Which site handles the most orders?"
+answer = "south"
+grade = "name"
+from = "graph:pareto-site"
+
+[[task]]
+id = "ops-busiest-channel"
+persona = "ops-manager"
+request = "Which sales channel brings in the most orders?"
+answer = "web"
+grade = "name"
+from = "graph:pareto-channel"
+
+[[task]]
+id = "ops-blank-field"
+persona = "ops-manager"
+request = "Which field of the order records is left blank most often?"
+answer = "late"
+grade = "name"
+from = "table:missing-by-column"
+
+[[task]]
+id = "director-groups"
+persona = "logistics-director"
+request = "How many groups of similar orders did this Report find?"
+answer = 5
+grade = "number"
+tolerance = 0
+from = "publication.json: overview.findings"
+
+[[task]]
+id = "director-dates-cause"
+persona = "logistics-director"
+request = "Does the Report show that an order's date sets its billing date?"
+answer = "no"
+grade = "yes-no"
+from = "publication.json: overview.findings"
+
+[[task]]
+id = "director-drift"
+persona = "logistics-director"
+request = "Did this Report compare the Split parts for drift?"
+answer = "no"
+grade = "yes-no"
+from = "publication.json: overview.inapplicable.data_stability"
+
+[[task]]
+id = "analyst-pearson"
+persona = "analyst"
+request = "What is the Pearson r between order_date_days_since_first and billing_date_days_since_first?"
+answer = 0.999
+grade = "number"
+tolerance = 0.0005
+from = "table:associations"
+
+[[task]]
+id = "analyst-kmeans-seed"
+persona = "analyst"
+request = "What seed did the k-means grouping of rows use?"
+answer = 41
+grade = "number"
+tolerance = 0
+from = "table:row-groups"
+
+[[task]]
+id = "analyst-missing-together"
+persona = "analyst"
+request = "How many rows miss distance_km, late and distance_km_log together, and no other column?"
+answer = 7
+grade = "number"
+tolerance = 0
+from = "table:missing-patterns"
