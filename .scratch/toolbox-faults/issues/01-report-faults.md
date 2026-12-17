@@ -1,6 +1,6 @@
 # 01: Report sentences the Toolbox writes that contradict the tables beside them
 
-Status: in progress
+Status: resolved
 
 ## What prompted it
 
@@ -54,9 +54,14 @@ CHANGES.md line saying what moved and why. No version change.
 
 ## Commits
 
-On `fix/report-toolbox-faults`: `fba92ee` (item 2), `a203d36` (items 1 and 3 to 8), `f806e21`
-(a refactor for item 4), and the commit that adds this ticket, which answers the code
-review and the reader's round 2.
+On `fix/report-toolbox-faults`:
+
+- `fba92ee`: item 2.
+- `a203d36`: items 1 and 3 to 8.
+- `f806e21`: a refactor for item 4, one yes/no check.
+- `8f3d8a2`: answers the code review and the reader's round 2, and adds this ticket.
+- The commit after it: removes `eta_squared`, left with no caller by item 2. It also makes eta
+  squared's guide entry an Idea, answers the reader's round 3, and records the fresh runs.
 
 ## Reviews
 
@@ -64,6 +69,8 @@ review and the reader's round 2.
 - Beginner reader, round 2, item 2's wording and the final wording of 1, 3, 4 and 5:
   `.scratch/toolbox-faults/reports/01-beginner-reader-2.md`. Each stop and what changed is
   there.
+- Beginner reader, round 3, the guide entries changed when eta squared became an Idea:
+  `.scratch/toolbox-faults/reports/01-beginner-reader-3.md`.
 
 ### Code review (Standards and Spec, over `84db265...a203d36`)
 
@@ -109,13 +116,44 @@ No hard violations. Answers:
 | The VIF flag's rule in words | `collinearity.VIF_FLAGS_SENTENCE` |
 | Whether a column, read as numbers, is yes/no | `suite_transforms.is_yes_no` |
 
+## Fresh runs
+
+Two tutorial Studies (`tools/review_output.py study`, about 50,000 orders), one from dev at
+`84db265` (before), one from `a203d36` (after; this ticket's later wording is held by tests).
+
+| Item | Before | After |
+|---|---|---|
+| 1 | Effect estimation: "drawn from 30,146 rows; none left out" | "30,146 rows; 625 left out (by the model that used the most ...)" |
+| 2 | supplier against billing date: eta 0.0873, interval 0.1097 to 0.1328; 4 of 43 share rows with an interval leave out their estimate, all supplier pairs, all percentile bootstraps | eta, bias-corrected, 0.0215 (out of the top 30, so no interval); 41 of 41 share rows (27 distinct) inside their intervals |
+| 3 | Explore's VIF caption: "Over 5 is worth a look." | both flags named, in Describe and Explore |
+| 4 | the late chart's centre line, 0.1743, with no word | "The centre line, 0.1743, is the mean of the 62 points ... Over all 20,365 rows ... the mean is 0.1942." |
+| 5 | the patterns caption states no cap | "at most 10" |
+| 6 | "nothing to check" followed by the table of graph checks | no table |
+| 7 | Prior exposure: late and order_value each listed as unknown and as possible | each listed once, possible |
+| 8 | coverage tables with no id | `target-late-coverage`, `target-late-coverage-by-segment`, and order_value's |
+
+The after run's share intervals are all Steiger's: every pair that shows one has groups of 30
+rows or more, so the centred bootstrap is held by the unit tests, not this run. On the Clean
+dataset's 50,183 rows (every supplier 57 rows or more) supplier against billing date gives
+eta, bias-corrected, 0.0221 with Steiger's interval of 0 to 0.0371, and plug-in eta squared
+0.00346 beside that same interval's 0 to 0.00138. The plug-in measure falls outside an
+interval made for the population's share, which is why no step reports it now: `eta_squared`
+had no caller left once the correlation ratio took omega squared, so it is removed and its
+guide entry is an Idea.
+
+Scaling: `test_epsilon_squared_scales_when_rows_double`, the one scaling test of a measure
+item 2 changed, ran alone at 250,000 to 500,000 rows: 2.23x against its 2.5x bound. An earlier
+2.82x came while both Studies were running on the same machine. The centring adds one mean
+over the resamples, so the cost is unchanged.
+
+Seen in passing, outside this ticket: the effects Report's causal-graph figures read "drawn
+from 0 rows; none left out", as a graph drawn by hand reads no rows.
+
 ## Follow-ups, for the user to decide
 
-- Eta squared's two intervals aim at different things. Steiger's noncentral F interval, used
-  for groups of 30 rows or more, is for the population's share; the centred bootstrap, used
-  for smaller groups, is for what eta squared reads, chance included, so on groups that differ
-  by chance alone it can leave out 0 (the guide's example: 0.026 to 0.104). Omega squared's
-  holds 0. Whether eta squared's bootstrap interval should aim at the population's share too
-  is a change to what Explore reports.
+- Epsilon squared, Kruskal-Wallis' effect size, is not corrected for chance. On groups that
+  differ by chance alone it reads above 0, and its centred interval can leave out 0 (the
+  guide's example: 0.062, 0.025 to 0.103). Correcting it, as omega squared corrects eta
+  squared, would change what Explore's test grid reports.
 - Cramér's V's percentile bootstrap, for a category of many small levels, likely has the same
   resampling bias that item 2 found in the share measures. Not checked here.

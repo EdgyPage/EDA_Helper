@@ -19,8 +19,8 @@ Predictor, after the business-unit differences between the groups' means.
 
 ## What it assumes, and how the Toolbox checks
 
-The same as eta squared: groups that vary about alike, and, for its analytic interval, each
-group's mean close to normal. When a group has fewer than 30 rows, or is too skewed for its size
+Groups that vary about alike (not checked), and, for its analytic interval, each group's
+mean close to normal (see the eta squared entry). When a group has fewer than 30 rows, or is too skewed for its size
 by Cochran's rule (more than 25 times its squared skew in rows), the Toolbox uses the percentile
 bootstrap interval instead, centred on the estimate (see "The bootstrap interval"), and says so.
 
@@ -28,8 +28,8 @@ bootstrap interval instead, centred on the estimate (see "The bootstrap interval
 
 "12% of daily revenue's variation goes with the site (omega squared 0.12, 95% interval 0.10 to
 0.14, n = 3,000)", given after the differences in dollars. With 3,000 rows its correction is
-tiny: beside an eta squared of 0.120 it is 0.119. The interval is the one eta squared shows: it
-is for the population's share, which both measures estimate. A value of 0 reads as "about none":
+tiny: beside an eta squared of 0.120 it is 0.119. The interval is Steiger's, set out in the
+eta squared entry: it is for the population's share, which omega squared estimates. A value of 0 reads as "about none":
 the groups differ no more than chance would make them.
 
 ## What it can't tell you
@@ -41,8 +41,8 @@ Which groups differ, or by how much in the Target's units.
 `omega squared = (SS between - (k - 1) MS within) / (SS total + MS within)`, with k groups and
 `MS within = SS within / (n - k)` (Hays 1963). With groups 1 to 3, 4 to 6 and 7 to 9, SS between
 is 54 and SS within 6, so omega squared is 52 / 61 = 0.852 against eta squared's 0.9. Its
-interval is Steiger's noncentral F interval for the population's share, the one eta squared
-shows.
+interval is Steiger's noncentral F interval for the population's share, which the eta
+squared entry sets out.
 
 ## Sources
 

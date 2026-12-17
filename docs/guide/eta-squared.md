@@ -1,8 +1,8 @@
 # Eta squared
 
 Level: Black Belt
-Kind: Method
-Runs as: `effect_sizes.eta_squared`
+Kind: Idea
+Runs as: an Idea
 Source checked: yes
 
 ## What it is
@@ -10,28 +10,34 @@ Source checked: yes
 The share of the Target's spread (its sum of squares) that lies between the groups' means rather
 than within the groups: from 0, the groups' means are the same, to 1, every value is its group's
 mean. It answers "how much of the variation in the Target goes with which group a row is in?"
-for a Predictor with three or more levels.
+for a Predictor with three or more levels. It counts the spread chance alone puts between
+groups as if it went with the groups, which omega squared and the correlation ratio take
+out.
 
 ## When the Toolbox runs or proposes it
 
-explore's test grid gives it beside Welch's ANOVA, for a numeric Target against a category
-Predictor, after the business-unit differences between the groups' means. It always runs.
+The Toolbox reports no eta squared of its own. explore's test grid gives omega squared beside
+Welch's ANOVA, and Describe's and Explore's correlation ratio is the square root of omega
+squared. Omega squared is eta squared less what chance alone puts between groups; the
+correlation ratio is its square root, and shows the square root of its interval. The interval
+this entry sets out is the one omega squared shows.
 
 ## What it assumes, and how the Toolbox checks
 
-Its interval comes from the F distribution, the one the ANOVA's F-test uses, and leans on the
+The interval comes from the F distribution, the one the ANOVA's F-test uses, and leans on the
 groups varying about alike (not checked for this measure) and on each group's mean being close
-to normal. When a group has fewer than 30 rows, or is too skewed for its size by Cochran's rule
-(more than 25 times its squared skew in rows, a rule made for means, borrowed here), the Toolbox
-uses the percentile bootstrap interval instead, centred on the estimate (see "The bootstrap
-interval"), and says so. It refuses groups that hold no spread within them.
+to normal. When omega squared or the correlation ratio shows it and a group has fewer than 30
+rows, or is too skewed for its size by Cochran's rule (more than 25 times its squared skew in
+rows, a rule made for means, borrowed here), the Toolbox uses the percentile bootstrap interval
+instead, centred on the estimate (see "The bootstrap interval"), and says so. Both refuse
+groups that hold no spread within them.
 
 ## Its effect size, and how to read it
 
-"Daily revenue differs between the five sites by as much as $40 (n = 3,000); 12% of its
-variation goes with the site (eta squared 0.12, 95% interval 0.10 to 0.14)." Read the dollars
-first. Eta squared is a little high in small samples, since chance alone puts some spread
-between groups; omega squared takes that out.
+A share from 0 to 1: eta squared 0.12 says 12% of the Target's variation goes with the
+groups, in this sample. It is high where the groups are many and small: 60 groups of 12 rows
+drawn from one normal, which differ by chance alone, give eta squared 0.062, and omega
+squared 0. With 3,000 rows in five groups the two are near alike, 0.120 against 0.119.
 
 ## What it can't tell you
 
@@ -44,8 +50,8 @@ share can come from one odd group.
 noncentralities, lambda, under which the observed F would sit at the 97.5th and the 2.5th
 percentile of a noncentral F distribution, and turns each into a share as `lambda / (lambda +
 n)`, with n the rows. When the F-test's p-value is above 0.025 the interval starts at 0. It is
-an interval for the population's share, which omega squared estimates too, so both measures show
-the same interval. Steiger sets the method out for groups of equal size; the Toolbox uses it
+an interval for the population's share, which omega squared estimates, so omega squared shows
+it. Steiger sets the method out for groups of equal size; the Toolbox uses it
 whatever the groups' sizes.
 
 ## Sources

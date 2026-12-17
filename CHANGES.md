@@ -191,12 +191,14 @@ comes first. The version is the one `eda_helper/version.txt` names.
   pairs, and its interval sat above its own estimate. In the tutorial Study, supplier against
   billing date falls from 0.087 to about 0.02. The measure's name in the associations table
   changed with it, so code that picks rows by "correlation ratio eta" needs the new name.
-- **Share intervals centred on their estimates.** Eta, omega and epsilon squared's bootstrap
+- **Share intervals centred on their estimates.** Omega and epsilon squared's bootstrap
   intervals, used where a group has under 30 rows or is skewed, are now centred on their
   estimates: resampling many small groups put chance's spread between them in a second time,
   and the plain interval could leave out its own estimate. Their estimates are unchanged;
-  only these intervals move, in Explore and Describe. The Statistics guide's bootstrap
-  interval entry shows a worked example.
+  only these intervals move, in Explore's test grid and in Describe's and Explore's
+  correlation ratio. The Statistics guide's bootstrap interval entry shows a worked example.
+  No step reports eta squared any more, so its guide entry is now an Idea, setting out the
+  measure the others correct.
 - **Report fixes.**
   - Effects' graph of estimates counts the rows its model left out, not "none".
   - Effects lists each earlier run once under Prior exposure, and shows no empty table of

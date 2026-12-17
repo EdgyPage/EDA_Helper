@@ -94,12 +94,6 @@ THREE_GROUPS = [np.array([1.0, 2.0, 3.0]), np.array([4.0, 5.0, 6.0]),
                 np.array([7.0, 8.0, 9.0])]
 
 
-def test_eta_squared_is_the_share_of_the_sum_of_squares_between_groups() -> None:
-    # 54 / (54 + 6) = 0.9.
-    assert effect_sizes.eta_squared(THREE_GROUPS, seed=1,
-                                    level=0.95).estimate == pytest.approx(0.9)
-
-
 def test_omega_squared_takes_hays_correction() -> None:
     # (54 - 2 * 1) / (60 + 1), with 6 / 6 = 1 the mean square within groups.
     assert effect_sizes.omega_squared(THREE_GROUPS, seed=1,
@@ -119,7 +113,7 @@ def _three_normal_groups(size: int, seed: int) -> list[np.ndarray]:
     return [rng.normal(mean, 1.0, size) for mean in (0.0, 0.5, 1.0)]
 
 
-def test_eta_squared_agrees_with_statsmodels_anova_table() -> None:
+def test_omega_squared_agrees_with_statsmodels_anova_table() -> None:
     import pandas as pd
     from statsmodels.formula.api import ols
     from statsmodels.stats.anova import anova_lm
@@ -128,8 +122,10 @@ def test_eta_squared_agrees_with_statsmodels_anova_table() -> None:
     frame = pd.DataFrame({"y": np.concatenate(groups), "g": np.repeat(["a", "b", "c"], 60)})
     table = anova_lm(ols("y ~ C(g)", data=frame).fit())
     between, within = table["sum_sq"]
-    effect = effect_sizes.eta_squared(groups, seed=1, level=0.95)
-    assert effect.estimate == pytest.approx(between / (between + within))
+    mean_square_within = table["mean_sq"].iloc[1]
+    effect = effect_sizes.omega_squared(groups, seed=1, level=0.95)
+    assert effect.estimate == pytest.approx((between - 2 * mean_square_within)
+                                            / (between + within + mean_square_within))
     assert effect.interval_method == "noncentral F (Steiger 2004)"
 
 
@@ -147,7 +143,7 @@ def test_groups_no_further_apart_than_chance_give_an_interval_from_zero() -> Non
     rng = np.random.default_rng(9)
     same = [rng.normal(5.0, 1.0, 40) for _ in range(3)]
     assert stats.f_oneway(*same).pvalue > 0.025
-    effect = effect_sizes.eta_squared(same, seed=1, level=0.95)
+    effect = effect_sizes.omega_squared(same, seed=1, level=0.95)
     assert effect.interval[0] == 0.0 and effect.estimate < effect.interval[1] < 0.2
 
 
@@ -169,13 +165,12 @@ def _many_small_groups_of_one_spread() -> list[np.ndarray]:
     return [rng.normal(50.0, 8.0, 12) for _ in range(60)]
 
 
-@pytest.mark.parametrize("measure", [effect_sizes.eta_squared, effect_sizes.omega_squared,
-                                     effect_sizes.epsilon_squared])
+@pytest.mark.parametrize("measure", [effect_sizes.omega_squared, effect_sizes.epsilon_squared])
 def test_a_share_s_bootstrap_interval_is_centred_on_its_estimate(
         measure: Callable[..., effect_sizes.Effect]) -> None:
     # Resampling small groups puts chance's spread between their means a second time, so the
-    # plain percentile interval sat wholly above the estimate (eta squared 0.062 beside
-    # 0.103 to 0.181). Centred, it runs either side of the estimate and stays a share.
+    # plain percentile interval sat wholly above the estimate (epsilon squared 0.062 beside
+    # 0.102 to 0.180). Centred, it runs either side of the estimate and stays a share.
     effect = measure(_many_small_groups_of_one_spread(), seed=41, level=0.95)
     low, high = effect.interval
     assert 0 <= low <= effect.estimate <= high <= 1
@@ -524,11 +519,11 @@ def test_the_share_and_odds_intervals_are_the_libraries_at_the_level(level: floa
 
 
 @pytest.mark.parametrize("level", [0.90, 0.99])
-def test_eta_squared_s_interval_ends_are_steiger_s_at_the_level(level: float) -> None:
+def test_omega_squared_s_interval_ends_are_steiger_s_at_the_level(level: float) -> None:
     # Steiger (2004), worked back from each end: the noncentrality lambda = n eta / (1 - eta)
     # under which the observed F sits at the end's percentile of the noncentral F.
     groups = _three_normal_groups(40, 3)
-    effect = effect_sizes.eta_squared(groups, seed=1, level=level)
+    effect = effect_sizes.omega_squared(groups, seed=1, level=level)
     f_value = stats.f_oneway(*groups).statistic
     ends = [(1 + level) / 2, (1 - level) / 2]
     for share, below in zip(effect.interval, ends, strict=True):

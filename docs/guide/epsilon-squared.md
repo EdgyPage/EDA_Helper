@@ -29,7 +29,9 @@ refuses groups whose values are all one value.
 
 "Order times differ between the four sites (medians 2.1 to 3.4 days, n = 800); 9% of the spread
 in the ranks of order time goes with the site (epsilon squared 0.09, 95% interval 0.05 to
-0.13)." Read the medians in days first.
+0.13)." Read the medians in days first. Like eta squared, it is not corrected for chance: where
+the groups differ by chance alone it still reads above 0, about (k - 1) / (n - 1) with k groups
+and n rows, since H's mean is then about k - 1, so it runs high with many small groups.
 
 ## What it can't tell you
 

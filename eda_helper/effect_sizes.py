@@ -136,21 +136,14 @@ def hedges_g(first: np.ndarray, second: np.ndarray, seed: int, level: float) -> 
                   standardized=True, n=_rows_in(groups))
 
 
-def eta_squared(groups: list[np.ndarray], seed: int, level: float | None) -> Effect:
-    """Eta squared: the share of the Target's sum of squares that lies between the groups,
-    with Steiger's (2004) noncentral F interval at confidence `level` for the population's
-    share, or the bootstrap's centred on the estimate when a group is small or skewed for its
-    size. With `level=None`, both interval bounds are NaN and `interval_method` is empty."""
-    return _share_between_groups("eta squared", groups, _eta_squared_of, seed, level)
-
-
 def omega_squared(groups: list[np.ndarray], seed: int, level: float | None) -> Effect:
     """Omega squared: eta squared with Hays' correction for the share chance alone puts
     between groups, (SS between - (k - 1) MS within) / (SS total + MS within), with
     Steiger's (2004) noncentral F interval at confidence `level` for the population's share,
     or the bootstrap's centred on the estimate when a group is small or skewed for its size.
     As is conventional, an estimate that would fall below 0, because the groups differ less
-    than chance would make them, is 0. With `level=None`, as for eta squared."""
+    than chance would make them, is 0. With `level=None`, both interval bounds are NaN and
+    `interval_method` is empty."""
     return _share_between_groups("omega squared", groups, _omega_squared_of, seed, level)
 
 
@@ -481,14 +474,6 @@ def _sums_of_squares(groups: list[np.ndarray]) -> tuple[float, float]:
     between = sum(len(group) * (group.mean() - grand_mean) ** 2 for group in groups)
     within = sum(((group - group.mean()) ** 2).sum() for group in groups)
     return float(between), float(within)
-
-
-def _eta_squared_of(groups: list[np.ndarray]) -> float:
-    """The share of the sum of squares between groups; not finite when no value varies."""
-    between, within = _sums_of_squares(groups)
-    if between + within == 0:
-        return float("nan")
-    return between / (between + within)
 
 
 def _omega_squared_of(groups: list[np.ndarray]) -> float:

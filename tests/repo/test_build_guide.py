@@ -641,11 +641,14 @@ def test_a_planted_entry_naming_no_row_or_function_is_found(
         "row and no Toolbox file defines."]
 
 
+# Eta squared became an Idea when no step reported it any more: the correlation ratio and the
+# test grid show omega squared, the measure that corrects it.
 IDEAS = ("the-split", "periods", "adjustment-sets", "why-no-significant",
-         "why-no-stepwise", "why-no-mean-for-skewed-data", "if-the-drawn-graph-is-right")
+         "why-no-stepwise", "why-no-mean-for-skewed-data", "if-the-drawn-graph-is-right",
+         "eta-squared")
 
 
-def test_the_seven_ideas_have_their_entries(entries: list[build_guide.Entry]) -> None:
+def test_the_eight_ideas_have_their_entries(entries: list[build_guide.Entry]) -> None:
     ideas = [entry.name for entry in entries if entry.kind == "Idea"]
 
     assert sorted(ideas) == sorted(IDEAS)
