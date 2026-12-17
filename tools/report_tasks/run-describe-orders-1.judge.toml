@@ -1,0 +1,107 @@
+# The judge set on the baseline's describe Report, run-describe-orders-1 (D32): tasks a reader
+# gets right only by reading with care, graded as the find set is. The comment line above each
+# task names its kind. Each answer is on the frozen baseline's pages and on round 2's. Describe
+# opens no Confirmation part, so no task here asks whether a finding held.
+
+# trap: the late share is out of the orders that record late, not all 20,787.
+[[task]]
+id = "ops-late-share-base"
+persona = "ops-manager"
+request = "The share of orders that are late is worked out of how many orders?"
+answer = 20365
+grade = "number"
+tolerance = 0
+from = "graph:pareto-late"
+
+# how sure: the late share's interval, its lower end.
+[[task]]
+id = "ops-late-share-low"
+persona = "ops-manager"
+request = "How low could the share of late orders be, by the lower end of its 95% interval? Give it as a share from 0 to 1."
+answer = 0.1888
+grade = "number"
+tolerance = 0.0005
+from = "graph:pareto-late"
+
+# switch: the Brief folds south's interval; Decide shows it beside the finding.
+[[task]]
+id = "ops-switch-south-share-high"
+persona = "ops-manager"
+request = "The Brief says south takes the most orders. Switch to the Decide view: what is the upper end of the 95% interval on south's share of the orders, as a share from 0 to 1?"
+answer = 0.2268
+grade = "number"
+tolerance = 0.0005
+from = "graph:pareto-site"
+switch_to = "decide"
+
+# how sure: the groups rest on fewer rows than the 20,787 the Report read.
+[[task]]
+id = "director-groups-rows"
+persona = "logistics-director"
+request = "On how many rows do the groups of similar orders rest?"
+answer = 20237
+grade = "number"
+tolerance = 0
+from = "table:row-groups"
+
+# switch: Decide gives the unusual orders; the table behind them, in Evidence, counts the rows
+# left out.
+[[task]]
+id = "director-switch-unusual-left-out"
+persona = "logistics-director"
+request = "Decide says the 1% most unusual orders are long, costly trips. Switch to the Evidence view and open how that was found: how many rows were left out of the scoring with unusable values?"
+answer = 1122
+grade = "number"
+tolerance = 0
+from = "table:unusual-rows"
+switch_to = "evidence"
+
+# next step: the run that asks Research opportunities' questions on new rows.
+[[task]]
+id = "director-next-run"
+persona = "logistics-director"
+request = "Research opportunities lists questions to check on new rows. Which kind of run does the Report say asks them?"
+answer = "explore"
+grade = "name"
+from = "table:associations"
+
+# contradiction: the missing-patterns sets that hold late add to 421, one short of late's 422
+# missing rows (round 0's scorecard).
+[[task]]
+id = "analyst-missing-patterns-cover"
+persona = "analyst"
+request = "Do the missing-patterns table's sets that include late cover every row the missing-by-column table counts as missing late?"
+answer = "no"
+grade = "yes-no"
+from = "table:missing-patterns"
+
+# switch: the analyst reads the hedged association in Evidence, then checks the Brief claims no
+# more.
+[[task]]
+id = "analyst-switch-brief-dates"
+persona = "analyst"
+request = "In the Evidence view, the Pearson r between order date and billing date is Exploratory, found by ranking every pair. Switch to the Brief view: does it state the same finding without a stronger claim, such as that one date sets the other?"
+answer = "yes"
+grade = "yes-no"
+from = "table:associations"
+switch_to = "brief"
+
+# next step: the Target the first question would give an explore run.
+[[task]]
+id = "analyst-next-target"
+persona = "analyst"
+request = "Which column would Research opportunities' first question make the Target of an explore run?"
+answer = "order_date_days_since_first"
+grade = "name"
+from = "table:associations"
+
+# two pages: the column from Data quality, its share among the unusual orders from Population
+# structure.
+[[task]]
+id = "analyst-unusual-late-false"
+persona = "analyst"
+request = "Take the column Data quality finds blank most often. In what percent of the most unusual orders is that column False?"
+answer = 37.1
+grade = "number"
+tolerance = 0.05
+from = "table:unusual-row-differences"

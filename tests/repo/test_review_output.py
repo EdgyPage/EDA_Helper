@@ -985,12 +985,89 @@ def _publication_has(data: object, key: str) -> bool:
     return False
 
 
+# The judge set (D32): the kinds of task that need a careful reading. The comment line right
+# above each [[task]] of a judge file names its one kind, `# <kind>: <why>`.
+JUDGE = "judge"
+JUDGE_KINDS = ("held or not", "how sure", "contradiction", "two pages", "trap", "next step",
+               "switch")
+KIND_LINE = re.compile(rf"# (?P<kind>{'|'.join(JUDGE_KINDS)}):")
+
+
+def _judge_file(report: str) -> Path:
+    """The judge set's tasks file of the baseline Report `report`, which it must have."""
+    path = ROOT / review_output.TASKS / f"{report}.{JUDGE}.toml"
+    assert path.is_file(), f"{report} has no judge set"
+    return path
+
+
+def _baseline_tasks(report: str) -> list[review_output.Task]:
+    """Both sets of the baseline Report `report`'s tasks, as a message lists them."""
+    _judge_file(report)
+    tasks = review_output._tasks_of(ROOT, report)
+    assert {task.task_set for task in tasks} == {review_output.FIND, JUDGE}, report
+    return tasks
+
+
+def _answer_text(task: review_output.Task, pages: list[Path], packet: str,
+                 views: tuple[str, ...] = (review_output.DEFAULT_VIEW,)) -> str:
+    """What a reader of `task` reads its answer in: the pages `pages` as each view of `views`
+    shows them, and for the analyst the packet `packet` too."""
+    seen = "\n".join(review_output.render(page, view) for page in pages for view in views)
+    return f"{seen}\n{packet}" if task.persona == "analyst" else seen
+
+
+def _kinds_named(path: Path) -> list[str | None]:
+    """The kind each [[task]] of the tasks file `path` names, in order, from the first line of
+    the comments right above it; None where those comments name no kind."""
+    kinds: list[str | None] = []
+    first_comment: str | None = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if stripped == "[[task]]":
+            found = KIND_LINE.match(first_comment) if first_comment else None
+            kinds.append(found["kind"] if found else None)
+        if not stripped.startswith("#"):
+            first_comment = None
+        elif first_comment is None:
+            first_comment = stripped
+    return kinds
+
+
+def test_each_baseline_report_has_judge_tasks_of_four_kinds_for_every_persona() -> None:
+    """D32, D33: three or four judge tasks for each persona on each Report, each naming its
+    kind; a persona's together use four of the seven kinds, and each Report gives each persona
+    a switch into a view deeper than its own (the analyst, who reads all three, any view)."""
+    kinds_of: dict[str, set[str]] = {persona: set() for persona in review_output.PERSONAS}
+    for report in BASELINE_REPORTS:
+        path = _judge_file(report)
+        tasks = review_output.read_tasks(path, JUDGE)
+        kinds = _kinds_named(path)
+        assert len(kinds) == len(tasks), path
+        counts = Counter(task.persona for task in tasks)
+        for task, kind in zip(tasks, kinds):
+            where = f"{path.name}, task {task.id}"
+            assert kind is not None, f"{where}: its comment line names none of {JUDGE_KINDS}"
+            kinds_of[task.persona].add(kind)
+            assert (kind == "switch") == (task.switch_to is not None), (
+                f"{where}: a switch task, and only a switch task, gives switch_to")
+            if task.switch_to is not None and task.persona != "analyst":
+                own = review_output.PERSONA_VIEWS[task.persona][0]
+                assert (review_output.VIEWS.index(task.switch_to)
+                        > review_output.VIEWS.index(own)), f"{where}: switch_to is not deeper"
+        for persona in review_output.PERSONAS:
+            assert 3 <= counts[persona] <= 4, (report, persona, counts[persona])
+            assert any(task.persona == persona and task.switch_to for task in tasks), (
+                f"{report}: {persona} has no switch task")
+    for persona, kinds in kinds_of.items():
+        assert len(kinds) >= 4, (persona, sorted(kinds))
+
+
 @needs_the_baseline
 def test_every_baseline_task_grades_right_against_its_frozen_run() -> None:
-    """Each task's `from` resolves on a reader's page, and each number or name answer is on
-    the pages its `from` sits on (for the analyst, or in the packet), graded as a reader's
-    answer is. A yes-no answer is the reader's judgement, which no text holds: only its `from`
-    is checked."""
+    """Each task of both sets, find and judge, has its `from` resolve on a reader's page, and
+    each number or name answer is on the pages its `from` sits on (for the analyst, or in the
+    packet), graded as a reader's answer is. A yes-no answer is the reader's judgement, which
+    no text holds: only its `from` is checked."""
     baseline = _baseline_folder()
     made = json.loads((baseline / review_output.MADE).read_text(encoding="utf-8"))
     for row in _baseline_rows():
@@ -1000,8 +1077,8 @@ def test_every_baseline_task_grades_right_against_its_frozen_run() -> None:
         frozen = _FrozenRun.of(baseline / "practice" / report)
         packet = frozen.packet_text()
         unfigured = False
-        for task in review_output.read_tasks(ROOT / review_output.TASKS / f"{report}.toml"):
-            where = f"{report}, task {task.id}"
+        for task in _baseline_tasks(report):
+            where = f"{report}, {task.task_set} task {task.id}"
             key = _publication_key(task)
             if key is not None:
                 assert _publication_has(frozen.publication, key), where
@@ -1011,12 +1088,38 @@ def test_every_baseline_task_grades_right_against_its_frozen_run() -> None:
                              for page in pages)
             if task.grade == "yes-no":
                 continue
-            seen = "\n".join(review_output.render(page) for page in pages)
-            if task.persona == "analyst":
-                seen = f"{seen}\n{packet}"
+            seen = _answer_text(task, pages, packet)
             assert review_output._verdict_of(task, seen) == "right", (
                 f"{where}: the pages its from sits on do not hold its answer")
         assert unfigured, f"{report}: no task sits on a page that draws no figure"
+
+
+def _round_two_pages() -> Path:
+    """Round 2's practice pages, beside the frozen baseline (git-ignored, as it is)."""
+    return _baseline_folder().parent / "views" / "r2" / "practice"
+
+
+@pytest.mark.skipif(not _round_two_pages().is_dir(),
+                    reason="round 2's pages are git-ignored: only the computer that made them "
+                           "holds them")
+def test_every_judge_answer_stays_reachable_in_the_round_two_views() -> None:
+    """Each judge task's `from` sits on a round-2 page, and each number or name answer is in
+    the view the persona finds it in: the one its switch_to names, else the persona's own (the
+    analyst's three, with the packet)."""
+    for report in BASELINE_REPORTS:
+        run = _FrozenRun.of(_round_two_pages() / report)
+        packet = run.packet_text()
+        for task in review_output.read_tasks(_judge_file(report), JUDGE):
+            where = f"{report}, task {task.id}"
+            pages = run.pages_of(task)
+            assert pages, f"{where}: its from is on none of round 2's pages"
+            if task.grade == "yes-no":
+                continue
+            views = ((task.switch_to,) if task.switch_to
+                     else review_output.PERSONA_VIEWS[task.persona])
+            seen = _answer_text(task, pages, packet, views)
+            assert review_output._verdict_of(task, seen) == "right", (
+                f"{where}: round 2's {'/'.join(views)} view does not hold its answer")
 
 
 def test_the_report_reader_brief_names_three_personas_on_haiku() -> None:

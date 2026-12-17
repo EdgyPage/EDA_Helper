@@ -1,0 +1,113 @@
+# The judge set on the baseline's explore Report, run-explore-order-value-1 (D32): tasks a
+# reader gets right only by reading with care, graded as the find set is. The comment line
+# above each task names its kind. Each answer is on the frozen baseline's pages and on round 2's.
+
+# trap: the first number beside priority is the gap in means, 96.48; the median is apart.
+[[task]]
+id = "ops-high-median"
+persona = "ops-manager"
+request = "What is the median value of a High-priority order?"
+answer = 232.2
+grade = "number"
+tolerance = 0.05
+from = "test:grid-order_value-priority-welch_anova"
+
+# switch: the Brief folds the rows harbour's misses rest on; Decide shows them.
+[[task]]
+id = "ops-switch-harbour-rows"
+persona = "ops-manager"
+request = "The Brief says models miss order value most at harbour. Switch to the Decide view: on how many Validation rows at harbour does that rest?"
+answer = 1241
+grade = "number"
+tolerance = 0
+from = "table:leads-order_value"
+switch_to = "decide"
+
+# next step: the one Lead whose misses mostly go away with interaction features, not harbour.
+[[task]]
+id = "ops-interaction-lead-site"
+persona = "ops-manager"
+request = "One Lead for order value is said to mostly go away when the model adds interaction features. At which site is it?"
+answer = "north"
+grade = "name"
+from = "table:interaction-segments-order_value"
+
+# contradiction: the overview says gradient_boosting (full) comes first on the Confirmation part;
+# the table there shows gradient_boosting (pruned) missing less at the median, 49.17.
+[[task]]
+id = "director-first-on-confirmation"
+persona = "logistics-director"
+request = "The overview says gradient_boosting (full) comes first for order value on the rows set aside. Does the Confirmation part's table agree, with no model there missing less at the median?"
+answer = "no"
+grade = "yes-no"
+from = "table:confirmation-scores-order_value"
+
+# held or not: answered from the Confirmation part's late scores, not the Validation ranking.
+[[task]]
+id = "director-late-model-held"
+persona = "logistics-director"
+request = "Did the late model chosen on the Validation part, gradient_boosting (searched 1), still have the highest AUC of late's checked models on the rows set aside?"
+answer = "yes"
+grade = "yes-no"
+from = "table:confirmation-scores-late"
+
+# how sure: the lower end of the late model's AUC interval on the rows set aside.
+[[task]]
+id = "director-late-auc-low"
+persona = "logistics-director"
+request = "How low could the late model's AUC on the rows set aside be, by the lower end of its 95% interval?"
+answer = 0.6694
+grade = "number"
+tolerance = 0.00005
+from = "table:confirmation-scores-late"
+
+# switch: Decide gives the typical miss; the table behind it, in Evidence, gives the large one.
+[[task]]
+id = "director-switch-large-miss"
+persona = "logistics-director"
+request = "Decide says the best order-value model misses a typical order by about 50 on the rows set aside. Switch to the Evidence view and open the table behind it: what is gradient_boosting (with interactions)'s 90th-percentile miss there?"
+answer = 186.2
+grade = "number"
+tolerance = 0.05
+from = "table:confirmation-scores-order_value"
+switch_to = "evidence"
+
+# contradiction: the collinearity caption says over 5 is worth a look; the flag column marks
+# 10 or more (round 0's scorecard).
+[[task]]
+id = "analyst-collinearity-threshold"
+persona = "analyst"
+request = "Does the order_value collinearity table's caption use the same VIF threshold as its flag column?"
+answer = "no"
+grade = "yes-no"
+from = "table:collinearity-order_value"
+
+# two pages: the late model from Model selection, its calibration from Confirmation.
+[[task]]
+id = "analyst-late-calibration"
+persona = "analyst"
+request = "Take the model Model selection ranks first for late on the Validation part. What is its calibration on the Confirmation part?"
+answer = 0.01934
+grade = "number"
+tolerance = 0.000005
+from = "table:confirmation-scores-late"
+
+# trap: the overview leads with the Confirmation miss, 49.86; the Validation one is apart.
+[[task]]
+id = "analyst-validation-miss"
+persona = "analyst"
+request = "On the Validation part, what is gradient_boosting (with interactions)'s median miss of order_value?"
+answer = 44.55
+grade = "number"
+tolerance = 0.005
+from = "table:leaderboard-order_value"
+
+# switch: the analyst reads the central gap in Evidence, then checks the Brief claims no more.
+[[task]]
+id = "analyst-switch-brief-central"
+persona = "analyst"
+request = "In the Evidence view, the late model predicts late least well at central, a gap within chance. Switch to the Brief view: does it state the same finding without a stronger claim, such as that central's orders are predicted worse?"
+answer = "yes"
+grade = "yes-no"
+from = "graph:segments-late-gradient_boosting-searched-1"
+switch_to = "brief"

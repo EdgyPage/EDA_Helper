@@ -1,0 +1,113 @@
+# The judge set on the baseline's effects Report, run-effects-staffing-1 (D32): tasks a reader
+# gets right only by reading with care, graded as the find set is. The comment line above each
+# task names its kind. Each answer is on the frozen baseline's pages and on round 2's.
+
+# switch: the Brief folds the interval; Decide shows it beside the finding.
+[[task]]
+id = "ops-switch-late-interval"
+persona = "ops-manager"
+request = "The Brief says going from 4 to 6 staff on shift went with 0.9 points fewer late orders. Switch to the Decide view: what is the upper end of that estimate's 95% interval, in percentage points (negative for a fall)?"
+answer = -0.3
+grade = "number"
+tolerance = 0.05
+from = "table:node-effects-late"
+switch_to = "decide"
+
+# trap: the first change a reader sees is the earlier estimate, -0.9, not the Confirmation one.
+[[task]]
+id = "ops-late-set-aside"
+persona = "ops-manager"
+request = "On the rows set aside for checking, what change in the share of late orders went with going from 4 to 6 staff on shift? Give it in percentage points (negative for a fall)."
+answer = -1.9
+grade = "number"
+tolerance = 0.05
+from = "table:confirmation-late"
+
+# how sure: only west's interval runs from below 0 to above it.
+[[task]]
+id = "ops-site-unclear"
+persona = "ops-manager"
+request = "At which site can the Report not tell whether more staff on shift changes late orders?"
+answer = "west"
+grade = "name"
+from = "table:node-effects-late"
+
+# switch: Decide gives the late finding; the data behind its graph, in Evidence, counts the rows.
+[[task]]
+id = "director-switch-rows-left-out"
+persona = "logistics-director"
+request = "Decide says going from 4 to 6 staff on shift went with 0.9 points fewer late orders. Switch to the Evidence view and open the data behind that estimate's graph: how many rows did the estimate over every Unit leave out?"
+answer = 625
+grade = "number"
+tolerance = 0
+from = "graph:effects-late"
+switch_to = "evidence"
+
+# trap: 55.2 is the earlier estimate; the rows set aside give 48.2.
+[[task]]
+id = "director-value-set-aside"
+persona = "logistics-director"
+request = "On the rows set aside for checking, by how much did order value change when staff on shift went from 4 to 6?"
+answer = 48.2
+grade = "number"
+tolerance = 0.05
+from = "table:confirmation-order_value"
+
+# how sure: the Confirmation estimate's Units, not the 30,682 of the earlier one.
+[[task]]
+id = "director-value-check-units"
+persona = "logistics-director"
+request = "On how many Units of the rows set aside was the staffing estimate on order value made again?"
+answer = 10775
+grade = "number"
+tolerance = 0
+from = "table:confirmation-order_value"
+
+# contradiction: Effect estimation reads as clean, while Graph checks finds the data link items
+# to order value, a link the drawn graph lacks (round 0's scorecard).
+[[task]]
+id = "director-graph-complete"
+persona = "logistics-director"
+request = "Effect estimation gives the staffing estimate on order value under the drawn graph. Does the Graph checks page find that the drawn graph links order value to every column the data link it to?"
+answer = "no"
+grade = "yes-no"
+from = "record:markov-blankets"
+
+# switch: the analyst reads the hedged finding in Evidence, then checks the Brief claims no more.
+[[task]]
+id = "analyst-switch-brief-claim"
+persona = "analyst"
+request = "In the Evidence view, the staffing estimate on late is Exploratory and holds only if the drawn graph is right and complete. Switch to the Brief view: does it state the same late finding without a stronger claim, such as that adding staff causes fewer late orders?"
+answer = "yes"
+grade = "yes-no"
+from = "table:node-effects-late"
+switch_to = "brief"
+
+# two pages: the site from Effect estimation, its E-value from Robustness.
+[[task]]
+id = "analyst-north-evalue"
+persona = "analyst"
+request = "Effect estimation names the site where more staff on shift goes with the largest rise in late orders. What is that site's E-value on the Robustness page?"
+answer = 2.778
+grade = "number"
+tolerance = 0.0005
+from = "table:robustness"
+
+# how sure: the interval of the difference that says order value did not hold.
+[[task]]
+id = "analyst-value-difference-low"
+persona = "analyst"
+request = "The staffing estimate on order value made again on the Confirmation part differs from the earlier one. What is the lower end of the 95% interval of that difference?"
+answer = -13
+grade = "number"
+tolerance = 0.5
+from = "table:confirmation-order_value"
+
+# next step: the graph the data suggest, saved under a name for a later effects run.
+[[task]]
+id = "analyst-next-graph"
+persona = "analyst"
+request = "What name does the Report give the graph the data suggest, to save and name in a later effects run?"
+answer = "causal-graph-2"
+grade = "name"
+from = "record:graph-search"
