@@ -384,3 +384,10 @@ Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline
 | `views/r2/practice/` (Decide) | 2 | decide | chosen for 06 | Round 1's Decide with the shared fixes; 3 questions (bar 3), still meets D22 | D22, D31 |
 | `views/r2/practice/` (Evidence) | 2 | evidence | chosen for 06 | Round 1's Evidence with the row gap, cut table, Unit against row and ranking rules explained; 2 questions (bar 4) | D22, D31 |
 | `views/r2/review/` | 2 | all | chosen for 06 | Round 2's pages with its 100 persona comments marked | D21 |
+| `variants/r1/b/` | 1 | all | honed | Brief cards, a Decide table, Evidence that opens with the claim; 643 of 648 tasks right across all variants, but it lost a switching reader's place 54 times of 108 (re-measured), so r2 reworked it | D32, D33, D34 |
+| `variants/r1/c/` | 1 | all | honed | A Brief paragraph with Where to look, Decide grouped by how sure, Evidence as question, answer, trail; the fewest questions, 36 stand-in landings, so r2 reworked it | D32, D33, D34 |
+| `variants/r1/review-{a,b,c}/` | 1 | all | honed | Round 1 of the designs, each variant's comments marked on its own copy ([v1.md](reports/v1.md)) | D21 |
+| `variants/r2/a/` | 2 | all | chosen for 06 | Round 2's views unchanged, the fixed point; stress 74 of 99, last on follow-ups ([v2.md](reports/v2.md)) | D32, D35 |
+| `variants/r2/b/` | 2 | all | chosen for 06 | r1's `b` with place-keeping (7 stand-ins) and claim lines in Evidence; stress 78 of 99, the most hand-written text (229 keys) | D33, D34, D35 |
+| `variants/r2/c/` | 2 | all | chosen for 06 | r1's `c` with place-keeping (5 stand-ins) and a line under each Decide finding; stress 79 of 99, its director 10 of 11 in Decide; one wrong hand-written Effects headline to fix before 06 shows it | D33, D34, D35 |
+| `variants/r2/review-{a,b,c}/` | 2 | all | chosen for 06 | Round 2 of the designs, each variant's comments marked on its own copy ([v2.md](reports/v2.md), [v-tradeoffs.md](reports/v-tradeoffs.md)) | D21, D35 |

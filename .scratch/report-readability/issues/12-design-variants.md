@@ -75,6 +75,31 @@ a round makes gets a `D..` entry.
 
 ## Answer
 
+Two rounds, 81 readers each, every persona on every view of every variant. The trade-offs per
+view are in [v-tradeoffs.md](../reports/v-tradeoffs.md); each round's are in
+[v1.md](../reports/v1.md) and [v2.md](../reports/v2.md). The pick is 06's.
+
+- **Round 1 found no break.** 643 of 648 find and judge tasks were right, and switch tasks 54
+  of 54. The variants differ in questions, pages and words read, and in how often a switch
+  lost the reader's place: `b` 54, `c` 36 and `a` 16 times of 108.
+- **Round 2 reworked `b` and `c` and broke them on purpose** with a stress set (D35). Stand-in
+  landings fell to `b` 7 and `c` 5, against `a`'s 16. Stress tasks right: `a` 74, `b` 78, `c`
+  79 of 99.
+- **The persona gap is bigger than the variant gap.** The analyst got 97 of 99 stress tasks
+  right and opened the Data packet 23 times of 27. Ops got 60 and the director 74. They
+  break on follow-ups: a number a summary names but doesn't give, held only in the packet,
+  which they seldom open (7 of 54). Ops fails safe, with "not found". The director fails by
+  working it out, wrongly, on the unusual count.
+- **The largest variant gap:** in its own Decide view, `c`'s director missed 1 stress task of
+  11, against 4 for `a` and `b`. `c` also leads on follow-ups (16 of 27). Its "Where to look"
+  points readers to the detail. `b` needs the most hand-written text (229 keys, against
+  `c`'s 212).
+- **For 06:** whichever variant is picked needs a route from the summary to the packet. A
+  rule's result should be stated with its count and base. Don't rebuild a view around the
+  hardest question. `c`'s Effects pointer labels the earlier +55.2 "on rows set aside". The
+  fault is effects f3's `where` label in `variants/sentences.py`. `r2` keeps it, since a round
+  is never overwritten. Any page 06 builds from `c` needs the label fixed first.
+
 ## Comments
 
 - **Round 2's pages, probed in the browser before this ticket (2026-12-17).** The views nest:
