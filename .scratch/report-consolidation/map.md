@@ -46,7 +46,7 @@ stage never share a file; a later ticket changes an earlier one's file only when
 - **Stage 5**: 05 `report_publish` split along its jobs; 07 the Describe memory regression.
 - **Stage 6**: 08 dead code and small tidying.
 - **Stage 7**: 10 08's remainder.
-- **Stage 8**: 09 the oversized modules split.
+- **Stage 8**: 09 the oversized modules split; 11 ticket 10's reader stops.
 
 ## Tickets
 
@@ -62,5 +62,6 @@ stage never share a file; a later ticket changes an earlier one's file only when
 | [08 Dead code and small tidying](issues/08-tidy.md) | 05, 07 |
 | [10 08's remainder](issues/10-tidy-remainder.md) | 08 |
 | [09 The oversized modules split](issues/09-splits.md) | 10 |
+| [11 Ticket 10's reader stops](issues/11-reader-stops.md) | 10 |
 
 ## Decisions so far
