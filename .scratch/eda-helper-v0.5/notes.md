@@ -40,3 +40,11 @@ For 0.5 to examine: why each step reads whole columns (a whole-column statistic,
 fit's design matrix, the Unit table); which can stream or sample within the standard's rule; and
 the memory test (`test_memory_budget.py`), whose Study shrank to about 7,500 orders on the premise
 that chunking keeps memory flat, and which therefore can't bound these steps at size.
+
+## Report Topics (from the Report consolidation, 2026-12-16)
+
+- Shared wording: the shared Topics' renderers decide their sections, but each Workflow writes
+  its own text. Moving the text into the renderers first needs the Workflows to share the steps
+  they read (Describe's and Explore's preparation comparison, for one). It changes Reports.
+- Diagnostics and Hypothesis testing: Explore and Experiment both publish them from unrelated
+  steps, so they share a name, not evidence. Revisit if their evidence converges.

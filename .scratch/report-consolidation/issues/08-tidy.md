@@ -53,3 +53,24 @@ Blocked by: 05, 07
   refusal takes its sentence from `rules.json`.
 - From 06's build (maintainer, 2026-12-16): `steps_effects.py:155-157` and
   `report_explore_shared.py:23` take their part names from `clean_dataset`.
+
+## The user's wording decisions (2026-12-16, "All as you said")
+
+From the beginner reader's stops in 01 and 04. A person reads each, so the beginner reader runs
+on this ticket.
+
+- The finding labels: "Exploratory finding" becomes "Exploratory" and "Primary finding for a
+  declared hypothesis" becomes "Declared hypothesis", each explained in one line where it first
+  appears.
+- The Confirmation Topic's question (`report_topics.TOPICS`): "Which findings held up on rows set
+  aside for checking?"
+- `export_topics([])` refuses, saying to name at least one Topic (and `run_file.py`'s comment
+  that `[]` selects none says so too).
+- The cannot-verify refusal keeps the fault it names, after a plain sentence that the Report
+  could not be verified.
+- No completed Topic: its own sentence, "No Topic in this Report completed, so there is nothing
+  to export.", never "Choose from: ."
+- A run with only `report.html`: the export refuses, saying to rebuild it first; the rebuild
+  works from its Checkpoints (Report build ticket 24).
+- The refusal naming "sharing records": says the run predates selective sharing, so it lacks
+  the evidence index an export needs, and a new run makes it.
