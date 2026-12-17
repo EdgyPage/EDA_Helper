@@ -85,3 +85,30 @@ Left for the user to decide, outside this ticket:
 - "plain fit" means three things: the baseline (in this guide entry), "not searched" (the
   leaderboard column), and the plain companion (the interactions caption).
 - In the overview, the warning carries no Target name.
+
+## Comments
+
+Code review (`code-review` skill, on 9fc3670 against dev):
+
+- **Standards: no hard violations.** Three judgement calls:
+  - *The target-type switch appears twice*: the share warning's "by the leaderboard" / "by log
+    loss" and the overturn's rule. Kept. Folding them together would reword the share warning,
+    which is outside this ticket. That warning has the same "first by what" gap; see
+    Follow-ups.
+  - *`ranking_rule_of` takes a bool derived from the type*: that is its existing signature.
+    Kept.
+  - *The tests hold the literal sentence*: kept on purpose, since an expected value must come
+    from an independent source and not from `ranking_rule_of` itself.
+- **Spec: diagnosis (b) confirmed**, and `distinct_predictions`' keys are the ranked set on
+  every target type.
+  - *`joined_as_list` would fail on an empty `distinct_predictions`*: no Checkpoint holds one,
+    since `checks_of` fills it from the Confirmation predictions, which always include both
+    models the sentence names. Only the old hand-built fixture had it empty. No change.
+  - *Scope*: the guide line, "the winner stays the one chosen" and the reader's report are
+    what the task's "done" and `AGENTS.md`'s Definition of done ask for.
+
+## Follow-ups
+
+- The share warning ("ranks first by the leaderboard in N% of the Unit resamples") names
+  neither the rule nor the models either. It could take the same wording.
+- Besides that, the four items under Beginner reader's "Left for the user to decide".
