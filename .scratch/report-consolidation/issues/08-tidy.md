@@ -51,8 +51,11 @@ Blocked by: 05, 07
   can fix ("call run.go() again"): refuse it from `rules.json`, and update
   `test_report_effects.py::test_requested_scenarios_need_saved_evidence`; `report.py:935`'s
   refusal takes its sentence from `rules.json`.
-- From 06's build (maintainer, 2026-12-16): `steps_effects.py:155-157` and
-  `report_explore_shared.py:23` take their part names from `clean_dataset`.
+- From 06's build (maintainer, 2026-12-16): `steps_effects.py:155-157`,
+  `report_explore_shared.py:23` and `report_explore_drift.py:40` take their part names from
+  `clean_dataset`; `PROFILE_FILE` moves to `paths.py` beside `LINEAGE_FILE`; `column_types.py:154`'s
+  docstring names it. Kept as built: `eda_only`'s single caller, `_write_proposals` showing no
+  Proposals for an EDA-only run, and the predicate names, which match `eda_only`'s.
 
 ## The user's wording decisions (2026-12-16, "All as you said")
 
