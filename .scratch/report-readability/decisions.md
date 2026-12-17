@@ -218,6 +218,18 @@ build map's check among them. The fixed seed also matches the copy the user demo
 **Turned down:** keeping `review_study.py`'s `--resume` (each run is fresh, and the baseline is
 made once).
 
+### D27 - A persona opens pages one at a time
+2026-12-17 · the maintainer, before round 0
+A persona's message holds its tasks and the Report's page index (each page's title, section
+headings with their ids, and length); each page is its own text file, which the persona opens
+as it needs, a long one in parts. Each answers file lists the pages opened, so the scorecard
+shows what finding each answer cost.
+**Why:** round 0's first briefs held every page: 1.7 MB for explore, about 430,000 tokens, past
+what a Haiku agent holds (the Evidence library alone is 1 MB of text). A person opens the
+overview and then the pages they need, so this measures finding, which is what the map is for.
+**Turned down:** leaving the Evidence library out of the briefs (it is where the analyst looks,
+and its size is itself a finding); a bigger model (the personas are meant to be low effort).
+
 ## Prototype pages
 
 Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline`, `honed`
