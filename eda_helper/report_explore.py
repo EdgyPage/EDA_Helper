@@ -129,12 +129,12 @@ def _preparation_topics(inputs: StepInputs, links: report.ReportLinks,
 
 
 def _findings(inputs: StepInputs, profiles: list[dict[str, object]], links: report.ReportLinks,
-              full: bool) -> list[report.Finding]:
+              full: bool) -> list[report.WrittenFinding]:
     """Link the overview to declared tests, eligible populations and Validation winners."""
     findings = []
     for claim in inputs.earlier[TESTED].claims:
         if claim.primary and claim.citations:
-            findings.append(report.Finding(
+            findings.append(report.WrittenFinding(
                 topic="hypothesis_testing", text=claim.text, evidence=claim.citations[0],
                 targets=(str(claim.target),), limitations=("Eligible Training rows only.",)))
     for profile in profiles:
@@ -145,7 +145,7 @@ def _findings(inputs: StepInputs, profiles: list[dict[str, object]], links: repo
                        f"for {target}.")
         else:
             summary = f"EDA for {target} used {count_of(eligible, 'eligible Training row')}."
-        findings.append(report.Finding(
+        findings.append(report.WrittenFinding(
             topic="eda", evidence=artifact_id_of("profile:explore", target),
             text=summary, targets=(target,)))
         if full:
@@ -155,7 +155,7 @@ def _findings(inputs: StepInputs, profiles: list[dict[str, object]], links: repo
                 if board is None or board.data.empty:
                     continue
                 winner = board.data.iloc[0]["model"]
-                findings.append(report.Finding(
+                findings.append(report.WrittenFinding(
                     topic="model_selection", evidence=board.id, targets=(target,),
                     text=f"{winner} ranked first for {view.whose} on Validation.",
                     limitations=("Selection can make this score optimistic.",)))

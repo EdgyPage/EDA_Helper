@@ -20,7 +20,7 @@ from .report_history import (EVIDENCE_HASHES, TopicRecord, check_pages, links_in
 from .report_exposure import has_historical_report
 from .report_library import LEDGER_KEY_PREFIX, LINEAGE_KEY, METHODS_KEY, selected_body
 from .report_publish import finish_overview
-from .report_overview import Finding, render_overview
+from .report_overview import Finding, WrittenFinding, finding_of, render_overview
 from .report_pages import (CITED, REPORT_DEFAULTS, PageAssets, TopicPage, page_pattern,
                            page_warning)
 from .report_topics import TOPICS
@@ -34,7 +34,7 @@ _NAMES = re.compile(rf'<script type="application/json" id="{report.NAMES_ID}">(.
 
 
 def _roots(entries: list[Evidence], folder: Path, pages: dict[str, list[TopicPage]],
-           findings: list[Finding]) -> list[str]:
+           findings: list[Finding | WrittenFinding]) -> list[str]:
     """Follow both Citation identities and ordinary links, including graph companions."""
     destinations = {}
     for item in entries:
@@ -155,7 +155,7 @@ def _write_library(source: Path, folder: Path, entries: list[Evidence],
 
 def _write_overview(folder: Path, overview: dict[str, object],
                     pages: dict[str, list[TopicPage]], index: EvidenceIndex,
-                    findings: list[Finding], names: str) -> str:
+                    findings: list[Finding | WrittenFinding], names: str) -> str:
     plans = [replace(TOPICS[key], question=overview["questions"][key]) for key in pages]
     exposures = [Exposure(**item) for item in overview["exposures"]]
     opening = f"<p>{page.link_html('library.html', 'Evidence library')}</p>"
@@ -237,7 +237,7 @@ def _export(source: Path, candidate: Path, selected: list[str] | None) -> None:
     manifest = publication_of(source)
     topics = _select_topics(manifest, selected)
     overview = manifest["overview"]
-    findings = [Finding(**item) for item in overview["findings"]]
+    findings = [finding_of(item) for item in overview["findings"]]
     folder = candidate / source.name
     (folder / PACKET_FOLDER).mkdir(parents=True)
     warning = overview.setdefault("warning_page_mib", REPORT_DEFAULTS["warning_page_mib"])

@@ -49,7 +49,7 @@ def forecast_report(inputs: StepInputs) -> report.ReportPlan:
     findings = []
     for score in scores:
         series = str(score["series"])
-        findings.append(report.Finding(
+        findings.append(report.WrittenFinding(
             topic="forecast_results", measure=str(score["measure"]),
             group="" if series == ALL_ROWS else series,
             text=f"{_series_label(score)} — {score['ahead_line']}",

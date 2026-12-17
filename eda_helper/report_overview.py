@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from .page import article, escaped_text, link_html
 from .paths import OVERVIEW
 from .records import Exposure
+from .report_claims import HowSure, NumberClaim, Pointer
 from .report_evidence import EvidenceIndex
 from .report_pages import PageAssets, TopicPage
 from .report_topics import TOPICS, PlannedTopic, Topic
@@ -13,8 +14,26 @@ from .text import number_text
 
 
 @dataclass(frozen=True, kw_only=True)
-class Finding:
-    """A principal result with the qualifications that travel with it across selections."""
+class Finding(NumberClaim):
+    """A Principal finding: a claim stated with its number, interval, unit, pointer and how
+    sure it is (`report_claims.NumberClaim`), its words from `report_claims.finding_text`, with
+    the Topic it belongs to, the `evidence` it cites, the warnings and limitations shown with
+    it, and the Targets, measure and group the overview lists it under."""
+
+    topic: str
+    evidence: str
+    warnings: tuple[str, ...] = ()
+    limitations: tuple[str, ...] = ()
+    targets: tuple[str, ...] = ()
+    measure: str = ""
+    group: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class WrittenFinding:
+    """An overview entry in words its Workflow wrote itself, with no number and interval
+    required: what a Workflow lists on the overview until it states its Principal findings as
+    `Finding`s."""
 
     topic: str
     text: str
@@ -24,6 +43,18 @@ class Finding:
     targets: tuple[str, ...] = ()
     measure: str = ""
     group: str = ""
+
+
+def finding_of(record: Mapping[str, object]) -> Finding | WrittenFinding:
+    """The finding a publication saved as `record`, its fields as JSON holds them."""
+    fields = {**record}
+    for name in ("warnings", "limitations", "targets"):
+        fields[name] = tuple(fields[name])
+    if "text" in fields:
+        return WrittenFinding(**fields)
+    return Finding(**{**fields, "interval": tuple(fields["interval"]),
+                      "pointer": Pointer(**fields["pointer"]),
+                      "how_sure": HowSure(**fields["how_sure"])})
 
 
 def _exposure_history(exposures: Sequence[Exposure]) -> str:
@@ -44,7 +75,7 @@ def _exposure_history(exposures: Sequence[Exposure]) -> str:
         f'<ul>{"".join(items)}</ul>')
 
 
-def _finding_html(entries: list[Finding], destination: str) -> str:
+def _finding_html(entries: list[Finding | WrittenFinding], destination: str) -> str:
     parts = [f'<p>{escaped_text(entries[0].text)} {link_html(destination, "See evidence")}</p>']
     warnings = {}
     limitations = {}
@@ -58,7 +89,7 @@ def _finding_html(entries: list[Finding], destination: str) -> str:
     return f'<li>{"".join(parts)}</li>'
 
 
-def _routes(results: list[tuple[Finding, str, int]]) -> str:
+def _routes(results: list[tuple[Finding | WrittenFinding, str, int]]) -> str:
     targets: dict[str, dict[str, int]] = {}
     measures: dict[str, dict[str, int]] = {}
     groups: dict[str, dict[str, int]] = {}
@@ -97,7 +128,8 @@ def _unpublished(excluded: Set[str], inapplicable: Mapping[str, str] | None
 
 def render_overview(plans: Sequence[PlannedTopic | Topic], *,
                     pages: Mapping[str, Sequence[TopicPage]],
-                    index: EvidenceIndex, findings: Sequence[Finding],
+                    index: EvidenceIndex,
+                    findings: Sequence[Finding | WrittenFinding],
                     opening: str = "", assets: PageAssets = PageAssets(),
                     excluded: Set[str] = frozenset(),
                     withheld: Set[str] = frozenset(),
@@ -111,13 +143,13 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
     for key in statuses:
         questions.setdefault(key, TOPICS[key].question)
 
-    shared: dict[tuple[str, str, str], list[Finding]] = {}
+    shared: dict[tuple[str, str, str], list[Finding | WrittenFinding]] = {}
     for finding in findings:
         if finding.topic in questions and finding.topic not in statuses:
             identity = (finding.topic, finding.evidence, finding.text)
             shared.setdefault(identity, []).append(finding)
 
-    published: dict[str, list[tuple[Finding, str, int]]] = {}
+    published: dict[str, list[tuple[Finding | WrittenFinding, str, int]]] = {}
     claims = []
     for (topic, evidence, _), entries in shared.items():
         destination = index.href(OVERVIEW, evidence)

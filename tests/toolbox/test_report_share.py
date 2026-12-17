@@ -20,7 +20,7 @@ from eda_helper import report, report_history, workflows
 from eda_helper.graph_menu import graph_chart, request_of
 from eda_helper.records import StepInputs
 from eda_helper.refusals import Refused
-from eda_helper.report_overview import Finding
+from eda_helper.report_overview import WrittenFinding
 from eda_helper.report_history import published_generation
 from eda_helper.text import number_text
 
@@ -57,10 +57,10 @@ def _publish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *,
                                            table=source))
         chart = graph_chart(request, table, drawn_for=DRAWN_FOR, seed=7)
         findings = (
-            Finding(topic="eda", text="Order checks", evidence="ledger-1"),
+            WrittenFinding(topic="eda", text="Order checks", evidence="ledger-1"),
             replace(finding, warnings=("Returns are incomplete.",)),
-            Finding(topic="data_quality", text="Private source finding",
-                    evidence="table:model"),
+            WrittenFinding(topic="data_quality", text="Private source finding",
+                           evidence="table:model"),
         )
         return replace(original, links=links, opening=original.opening + detail,
                        graphs=((request, chart),) if graph else (),

@@ -40,7 +40,7 @@ from eda_helper import (charts_models, clean_dataset, lineage, model_cards, step
 from eda_helper import suite_models, understanding
 from eda_helper.report import ReportPlan
 from eda_helper.report_exposure import prior_exposure
-from eda_helper.report_overview import Finding
+from eda_helper.report_overview import WrittenFinding
 from eda_helper.report_pages import Section
 from eda_helper.report_topics import Contribution
 from test_report_exposure import scope
@@ -1904,7 +1904,8 @@ def publication_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, workflow: s
         return report.ReportPlan(
             context="<p>Order counts</p>", previews=previews,
             graphs=graphs, extra_topics={r.artifact_id: ("data_quality",) for r, _ in graphs},
-            findings=(Finding(topic="eda", text="Order totals", evidence="table:counts"),))
+            findings=(WrittenFinding(topic="eda", text="Order totals",
+                                     evidence="table:counts"),))
 
     def distributions(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
         rendered.append("eda")

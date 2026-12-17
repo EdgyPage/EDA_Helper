@@ -19,6 +19,11 @@ it found:
   guide link opens an entry in the Report's Methods appendix;
 - `predictors_without_lineage_links_in`: every Predictor the Report uses links its Lineage.
 
+`principal_findings_problems_in` reads an overview's Principal findings: 3 to 5, each with a
+number and its interval, or the one line saying there are none, with no row counts, test
+statistics or bare ranks. It is not yet part of `problems_in_report`, since each Workflow's
+Report meets it only once that Workflow states its findings through `report_claims`.
+
 `text_outside_methods_of` reads a page's own sentences, the Methods appendix left out.
 
 What a Report's HTML must hold for the checks to read it, as `eda_helper/report.py` writes it:
@@ -33,6 +38,8 @@ What a Report's HTML must hold for the checks to read it, as `eda_helper/report.
   `<line class="baseline">` in its graph;
 - a method is an element of class `method` holding `<a href="#guide-...">`;
 - a Predictor is `<a class="predictor" href="#lineage-...">`;
+- the overview's Principal findings are the `<li>` items of `<section id="findings">`, or that
+  section holds `report_claims.NO_FINDINGS`;
 - the user's data names and the Predictors are listed in the JSON of
   `<script type="application/json" id="report-names">`.
 
@@ -52,6 +59,7 @@ import offline_policy
 from eda_helper import page, report, report_history, run
 from eda_helper.model_cards import CARD_PREFIX
 from eda_helper.paths import OVERVIEW
+from eda_helper.report_claims import INTERVAL_WORDS, NO_FINDINGS
 from eda_helper.records import StepInputs
 from eda_helper.text import number_text
 from eda_helper.wording import banned_phrases_in
@@ -92,6 +100,16 @@ TOOLTIP_VALUE = re.compile(r":\s*([−-]?\d[\d,]*(?:\.\d+)?(?:e[−-]?\d+)?)")
 NUMBER = re.compile(r"-?\d*\.?\d+(?:e-?\d+)?")
 # A quoted mention, in the Methods appendix: a phrase of at most four words in double quotes.
 QUOTED_MENTION = re.compile(r"[\"“](?:[^\"”\s]+\s?){1,4}[\"”]")
+# A Principal finding's number, its interval as `report_claims` writes it, and what it must not
+# lead with: a row count, a test statistic (or "n ="), or a rank.
+FINDING_NUMBER = r"[−-]?\d[\d,]*(?:\.\d+)?"
+FINDING_INTERVAL = re.compile(
+    rf"{INTERVAL_WORDS} {FINDING_NUMBER}%? to {FINDING_NUMBER}%?")
+ROW_COUNT = re.compile(r"\d[\d,]*\s+(?:[A-Za-z]+\s+){0,3}rows?\b", re.IGNORECASE)
+TEST_STATISTIC = re.compile(r"(?<![\w.])(?:[nNtzFpUHW]|χ²|chi-square)\s*[=<>≤≥]")
+RANK = re.compile(r"\brank(?:s|ed|ing)?\b", re.IGNORECASE)
+FEWEST_FINDINGS = 3
+MOST_FINDINGS = 5
 # How far, in px, a bar's end may sit from its zero line, for coordinates rounded in writing.
 ON_THE_LINE = 0.05
 # The lie factor's limits: drawn proportions against the data's (v1-08, v1-13 Q52).
@@ -458,6 +476,45 @@ def banned_wording_in(text: str, *, is_effects: bool) -> list[str]:
             shown = _without_quoted_mentions(shown, is_effects)
         found += banned_phrases_in(shown, is_effects=is_effects, inside_conditional=False)
     return found
+
+
+def principal_findings_problems_in(overview_html: str) -> list[str]:
+    """Each way the overview page `overview_html` breaks what its Principal findings must be:
+    3 to 5 findings, each with a number and its 95% interval and none leading with a row
+    count, a test statistic or a rank with no score; or, in their place, the one line saying
+    there are none (`report_claims.NO_FINDINGS`)."""
+    sections = [element for element in elements_of(tree_of(overview_html))
+                if element.tag == "section" and element.attributes.get("id") == "findings"]
+    if not sections:
+        return ["The overview has no Principal findings, nor the line saying there are none."]
+    items = [element for element in elements_of(sections[0]) if element.tag == "li"]
+    if not items:
+        if NO_FINDINGS in " ".join(text_of(sections[0]).split()):
+            return []
+        return ["The Principal findings section holds no finding, nor the line saying there "
+                "are none."]
+    problems = []
+    if not FEWEST_FINDINGS <= len(items) <= MOST_FINDINGS:
+        problems.append(f"The overview leads with {len(items)} Principal findings, not "
+                        f"{FEWEST_FINDINGS} to {MOST_FINDINGS}.")
+    for item in items:
+        problems += _finding_problems_in(" ".join(text_of(item).split()))
+    return problems
+
+
+def _finding_problems_in(text: str) -> list[str]:
+    """Each way the Principal finding `text` breaks its rules: no interval, no number beside
+    it, a row count, a test statistic or "n =", or a rank."""
+    problems = []
+    if not FINDING_INTERVAL.search(text):
+        problems.append(f"A Principal finding with no {INTERVAL_WORDS}: {_short(text)}")
+    elif not re.search(FINDING_NUMBER, FINDING_INTERVAL.sub("", text)):
+        problems.append(f"A Principal finding with an interval and no number: {_short(text)}")
+    for pattern, what in ((ROW_COUNT, "a row count"), (TEST_STATISTIC, "a test statistic"),
+                          (RANK, "a rank")):
+        if pattern.search(text):
+            problems.append(f"A Principal finding with {what}: {_short(text)}")
+    return problems
 
 
 def text_outside_methods_of(text: str) -> str:

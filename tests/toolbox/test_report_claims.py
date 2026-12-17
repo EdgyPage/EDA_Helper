@@ -1,0 +1,268 @@
+"""The Principal finding's shared type, the templates its words come from, and the check every
+Report's overview is held to (D04, D30, D37, D38, D43; D14 criterion 1).
+
+`report_overview.Finding` can't be made without its number, interval, unit, pointer and how
+sure it is; `report_claims` writes every Headline, Principal finding, pointer and how-sure line,
+claiming no more than each interval allows; `report_checks.principal_findings_problems_in`
+reads an overview's HTML for 3 to 5 findings, each with a number and its interval, or the one
+line saying there are none, with no row counts, test statistics or bare ranks."""
+
+import math
+from html import unescape
+
+import pytest
+import report_checks
+
+from eda_helper import report_claims
+from eda_helper.report_claims import (DID_NOT_HOLD, HELD, MEASURED, NO_FINDINGS, Pointer,
+                                      not_checked)
+from eda_helper.report_evidence import Evidence, EvidenceIndex
+from eda_helper.report_overview import Finding, render_overview
+from eda_helper.report_pages import Section, render_topic
+from eda_helper.report_topics import TOPICS, Contribution, planned_topics
+from eda_helper.text import MINUS
+
+NOT_OPENED = "a Describe run doesn't open the rows set aside"
+
+
+def planted() -> dict[str, object]:
+    """A Principal finding's fields on planted numbers: the share of orders late, 19.4% (18.9%
+    to 20.0%), pointing at its section, not checked on the rows set aside."""
+    return {"topic": "eda", "evidence": "orders", "what": "orders late", "number": 19.4,
+            "interval": (18.9, 20.0), "unit": "%",
+            "pointer": Pointer(section="Patterns and relationships"),
+            "how_sure": not_checked(NOT_OPENED)}
+
+
+def finding(**changes: object) -> Finding:
+    return Finding(**{**planted(), **changes})
+
+
+# --- The shared type --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("missing", ["number", "interval", "unit", "pointer", "how_sure"])
+def test_a_finding_cannot_be_made_without_what_it_requires(missing: str) -> None:
+    fields = planted()
+    del fields[missing]
+    with pytest.raises(TypeError):
+        Finding(**fields)
+
+
+@pytest.mark.parametrize("changes", [
+    {"interval": None},
+    {"number": math.nan},
+    {"interval": (math.nan, 20.0)},
+    {"interval": (20.0, 18.9)},
+])
+def test_a_finding_without_a_number_and_interval_cannot_be_made(
+        changes: dict[str, object]) -> None:
+    with pytest.raises((TypeError, ValueError)):
+        finding(**changes)
+
+
+def test_a_findings_words_come_from_the_templates_with_its_number_and_interval() -> None:
+    made = finding()
+    assert made.text == report_claims.finding_text(made)
+    assert "orders late" in made.text.lower()
+    assert "19.4% (95% interval 18.9% to 20.0%)" in made.text
+
+
+def test_a_difference_whose_interval_holds_zero_claims_no_direction() -> None:
+    text = finding(what="late share, 6 staff less 4", number=0.4, interval=(-0.2, 1.0),
+                   unit="percentage points", difference=True).text.lower()
+    assert "higher" not in text and "lower" not in text
+    assert "0.4" in text
+
+
+@pytest.mark.parametrize("kind", [HELD, DID_NOT_HOLD, MEASURED])
+def test_a_finding_carries_how_sure_it_is(kind: object) -> None:
+    assert finding(how_sure=kind).how_sure == kind
+
+
+def test_a_headline_states_the_number_its_interval_and_where_its_detail_is() -> None:
+    headline = report_claims.headline_text(finding())
+    assert "19.4% (95% interval 18.9% to 20.0%)" in headline
+    assert "Patterns and relationships" in headline
+    assert "not checked" not in headline.lower()
+    lower = report_claims.headline_text(finding(
+        what="late share, 6 staff less 4", number=-0.9, interval=(-1.6, -0.3),
+        unit="percentage points", difference=True))
+    assert "lower by 0.9 percentage points (95% interval 0.3 to 1.6)" in lower
+
+
+# --- How sure ---------------------------------------------------------------------------------
+
+
+def test_each_how_sure_line_says_what_the_rows_set_aside_found() -> None:
+    held = report_claims.how_sure_text(HELD).lower()
+    assert "held up" in held and "rows set aside" in held
+    failed = report_claims.how_sure_text(DID_NOT_HOLD).lower()
+    assert "did not hold" in failed and "rows set aside" in failed
+    measured = report_claims.how_sure_text(MEASURED).lower()
+    assert "measured" in measured and "rows set aside" in measured
+    unchecked = report_claims.how_sure_text(not_checked(NOT_OPENED)).lower()
+    assert "not checked" in unchecked and NOT_OPENED.lower() in unchecked
+
+
+def test_not_checked_needs_its_reason() -> None:
+    with pytest.raises(ValueError):
+        not_checked("")
+
+
+# --- Pointers (D37) ---------------------------------------------------------------------------
+
+
+def test_a_pointer_names_the_section_the_table_or_the_packet_file_and_its_row() -> None:
+    section = report_claims.pointer_text(Pointer(section="Effect estimation"))
+    assert "Effect estimation" in section
+    table = report_claims.pointer_text(Pointer(table="Missing values by column"))
+    assert "Missing values by column" in table and "table" in table.lower()
+    row = report_claims.pointer_text(Pointer(file="effects.csv", row="north"))
+    assert "effects.csv" in row and "north" in row and "data packet" in row.lower()
+
+
+@pytest.mark.parametrize("fields", [{}, {"file": "effects.csv"}])
+def test_a_pointer_that_names_nowhere_cannot_be_made(fields: dict[str, str]) -> None:
+    with pytest.raises(ValueError):
+        Pointer(**fields)
+
+
+# --- Templates on planted numbers (D30) -------------------------------------------------------
+
+
+def test_an_estimate_is_written_with_its_unit_and_interval_at_one_precision() -> None:
+    assert (report_claims.estimate_text(19.4, (18.9, 20.0), "%")
+            == "19.4% (95% interval 18.9% to 20.0%)")
+    assert (report_claims.estimate_text(-0.9, (-1.6, -0.3), "percentage points")
+            == f"{MINUS}0.9 percentage points (95% interval {MINUS}1.6 to {MINUS}0.3)")
+
+
+def test_a_difference_names_its_direction_only_where_the_interval_clears_zero() -> None:
+    higher = report_claims.difference_text("mean order value, High less Low", 96.48,
+                                           (85.77, 107.2), "").lower()
+    assert "higher" in higher and "lower" not in higher and "96.48" in higher
+    lower = report_claims.difference_text("late share, 6 staff less 4", -0.9, (-1.6, -0.3),
+                                          "percentage points").lower()
+    assert "lower" in lower and "higher" not in lower and "0.9" in lower
+    unclear = report_claims.difference_text("late share at west, 6 staff less 4", 3.5,
+                                            (-0.5, 7.6), "percentage points").lower()
+    assert "higher" not in unclear and "lower" not in unclear
+    assert "3.5" in unclear and "7.6" in unclear
+
+
+def test_within_every_group_only_where_no_groups_interval_holds_zero() -> None:
+    every = report_claims.within_groups_text(
+        "late share, 6 staff less 4",
+        {"north": (8.4, (6.5, 10.3)), "west": (3.6, (0.4, 7.6))},
+        "percentage points", "site").lower()
+    assert "within every site" in every
+    one_holds_zero = report_claims.within_groups_text(
+        "late share, 6 staff less 4",
+        {"north": (8.4, (6.5, 10.3)), "west": (3.5, (-0.5, 7.6))},
+        "percentage points", "site").lower()
+    assert "every" not in one_holds_zero
+    assert "west" in one_holds_zero
+    opposite = report_claims.within_groups_text(
+        "late share, 6 staff less 4",
+        {"north": (8.4, (6.5, 10.3)), "south": (-2.1, (-3.0, -1.2))},
+        "percentage points", "site").lower()
+    assert "every" not in opposite
+
+
+def test_matters_most_only_where_the_ranked_table_puts_it_first() -> None:
+    first = report_claims.ranked_text("Region", ("Region", "Priority", "Channel"))
+    assert "matters most" in first.lower()
+    second = report_claims.ranked_text("Priority", ("Region", "Priority", "Channel"))
+    assert "most" not in second.lower()
+    assert "Region" in second
+
+
+# --- The shared check (D04, D14 criterion 1) --------------------------------------------------
+
+
+GOOD = (
+    "Orders late: 19.4% (95% interval 18.9% to 20.0%)",
+    "Mean order value is higher at High than Low by 96.48 (95% interval 85.77 to 107.2)",
+    "Late share is lower with 6 staff than 4 by 0.9 percentage points (95% interval 0.3 to "
+    "1.6)",
+    "AUC on the rows set aside: 0.6813 (95% interval 0.6694 to 0.6933)",
+    "Median miss on the rows set aside: 49.86 (95% interval 48.34 to 51.36)",
+)
+
+
+def overview(findings_body: str | None) -> str:
+    """An overview page as `render_overview` lays it out, its Principal findings section
+    holding `findings_body`, or no such section where it is None."""
+    sections = []
+    if findings_body is not None:
+        sections.append(f'<section id="findings"><h2>Principal findings</h2>\n{findings_body}'
+                        "\n</section>")
+    sections.append('<section id="topics"><h2>Topic index</h2>\n<ul><li><a href="eda.html">'
+                    "What do the data look like?</a> — Completed</li></ul>\n</section>")
+    body = "\n".join(sections)
+    return ("<!DOCTYPE html><html><head><title>Report overview</title></head><body>"
+            f"<h1>Report overview</h1><div class=\"article-grid\"><article>\n{body}\n"
+            "</article></div></body></html>")
+
+
+def listed(*texts: str) -> str:
+    items = "".join(f'<li><p>{text} <a href="eda.html#rates">See evidence</a></p></li>'
+                    for text in texts)
+    return overview(f"<ol>{items}</ol>")
+
+
+@pytest.mark.parametrize("count", [3, 4, 5])
+def test_three_to_five_findings_each_with_a_number_and_interval_pass(count: int) -> None:
+    assert report_checks.principal_findings_problems_in(listed(*GOOD[:count])) == []
+
+
+def test_the_one_line_saying_there_are_none_passes() -> None:
+    assert report_checks.principal_findings_problems_in(overview(f"<p>{NO_FINDINGS}</p>")) == []
+
+
+@pytest.mark.parametrize("page", [
+    pytest.param(overview(None), id="no findings section"),
+    pytest.param(listed(*GOOD[:2]), id="two findings"),
+    pytest.param(listed(*GOOD, "Orders cancelled: 2.0% (95% interval 1.9% to 2.2%)"),
+                 id="six findings"),
+    pytest.param(listed(*GOOD[:2], "Orders late rose"), id="no number"),
+    pytest.param(listed(*GOOD[:2], "Orders late: 19.4%"), id="no interval"),
+    pytest.param(listed(*GOOD[:2], "Orders late rose (95% interval 1.2 to 3.4)"),
+                 id="an interval with no number"),
+    pytest.param(listed(*GOOD[:2], "EDA for Revenue used 20,787 eligible Training rows."),
+                 id="explore's row-count lead"),
+    pytest.param(listed(*GOOD[:2], "3,954 rows are late: 19.4% (95% interval 18.9% to "
+                                   "20.0%)"), id="a row count beside an interval"),
+    pytest.param(listed(*GOOD[:2], "Orders late: 19.4% (95% interval 18.9% to 20.0%), n = "
+                                   "20,365"), id="n ="),
+    pytest.param(listed(*GOOD[:2], "Order value differs by priority: 96.48 (95% interval "
+                                   "85.77 to 107.2), p < 0.001"), id="a p-value"),
+    pytest.param(listed(*GOOD[:2], "Order value differs by priority: 96.48 (95% interval "
+                                   "85.77 to 107.2), t = 17.6"), id="a test statistic"),
+    pytest.param(listed(*GOOD[:2], "gradient_boosting ranked first for order_value on "
+                                   "Validation."), id="a bare rank"),
+])
+def test_an_overview_that_breaks_d04_is_found(page: str) -> None:
+    problems = report_checks.principal_findings_problems_in(page)
+    assert problems != []
+    assert all(isinstance(problem, str) and problem for problem in problems)
+
+
+def test_findings_made_through_the_shared_type_pass_the_check_on_a_rendered_overview() -> None:
+    contributions = (Contribution(key="eda", renderer=render_topic, required=("summary",)),)
+    plans = planned_topics(contributions, {"summary": 42}, run_file={})
+    pages = render_topic(TOPICS["eda"], context="<p>Orders</p>", sections=[
+        Section(key="rates", heading="Weekly rates", body="<p>42 orders.</p>")])
+    index = EvidenceIndex([Evidence(key="orders", destination="eda.html#rates")])
+    findings = [
+        finding(),
+        finding(what="mean order value, High less Low", number=96.48,
+                interval=(85.77, 107.2), unit="", difference=True, how_sure=HELD),
+        finding(what="late share, 6 staff less 4", number=-0.9, interval=(-1.6, -0.3),
+                unit="percentage points", difference=True, how_sure=MEASURED,
+                pointer=Pointer(file="effects.csv", row="overall")),
+    ]
+    html = render_overview(plans, pages={"eda": pages}, index=index, findings=findings)
+    assert report_checks.principal_findings_problems_in(html) == []
+    assert "19.4% (95% interval 18.9% to 20.0%)" in unescape(html)

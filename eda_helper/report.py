@@ -39,7 +39,7 @@ from .paths import PACKET_FOLDER
 from .records import GRAPH_REQUEST, ArtifactData, Claim, Decision, GraphRequest, LedgerEntry
 from .records import LineageEntry, Proposal, StepInputs, StepResult
 from .records import ExposureScope
-from .report_overview import Finding
+from .report_overview import Finding, WrittenFinding
 from .report_pages import PageAssets, Section, page_filename
 from .refusals import Refused, refuse
 from .run_file import (LATER_KEYS, MODEL_GRAPH_KIND, MOST_GRAPHS, one_clean_dataset,
@@ -173,7 +173,7 @@ class ReportPlan:
     opening: str = ""
     css: list[str] = field(default_factory=list)
     data_names: list[str] = field(default_factory=list)
-    findings: tuple[Finding, ...] = ()
+    findings: tuple[Finding | WrittenFinding, ...] = ()
     previews: tuple[ExposureScope, ...] = ()
     inapplicable: dict[str, str] = field(default_factory=dict)
     links: ReportLinks | None = None

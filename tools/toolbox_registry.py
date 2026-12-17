@@ -68,6 +68,7 @@ FILES: tuple[str, ...] = (
     "report_topics.py", "report_evidence.py", "report_pages.py", "report_shared_topics.py",
     "report_build.py", "report_gallery.py", "report_library.py", "report_overview.py",
     "report.py",                                        # 38 the Report's shell
+    "report_claims.py",                                 # the words a Report states results in
     "report_exposure.py", "report_publish.py", "report_history.py", "report_share.py",
     "steps_prepare.py", "steps_explore.py",             # 40, 41 the Workflows' steps
     "steps_periods.py", "steps_effects.py",             # 42, 43
@@ -169,9 +170,9 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("L3 pages and graphs", (
         "page", "notes", "charts_distributions", "charts_findings", "report",
         "report_evidence", "report_pages", "report_build", "report_gallery",
-        "report_overview", "report_shared_topics", "report_history", "graph_menu",
-        "comparing", "charts_winner", "charts_models", "charts_quality", "charts_time",
-        "charts_place", "charts_experiment")),
+        "report_overview", "report_claims", "report_shared_topics", "report_history",
+        "graph_menu", "comparing", "charts_winner", "charts_models", "charts_quality",
+        "charts_time", "charts_place", "charts_experiment")),
     ("L4 steps", (
         "run_plan", "steps_prepare", "steps_explore", "steps_periods", "steps_effects",
         "steps_describe", "steps_explore_confirmation", "steps_explore_control_charts",

@@ -111,11 +111,11 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
     findings = []
     pairs = inputs.earlier["associations"].claims
     if pairs:
-        findings.append(report.Finding(topic="eda", text=pairs[0].text,
-                                       evidence=ASSOCIATIONS_ID))
+        findings.append(report.WrittenFinding(topic="eda", text=pairs[0].text,
+                                              evidence=ASSOCIATIONS_ID))
     if ROW_GROUPS_ID in links.artifacts:
         groups = links.artifacts[ROW_GROUPS_ID].data["group"].nunique()
-        findings.append(report.Finding(
+        findings.append(report.WrittenFinding(
             topic="population_structure", evidence=ROW_GROUPS_ID,
             text=f"Describe found {count_of(groups, 'group')} of rows with similar measures."))
     unavailable = {}

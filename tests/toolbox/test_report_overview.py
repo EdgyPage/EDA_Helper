@@ -11,7 +11,7 @@ from scaling import allowed_growth, report_cost
 
 from eda_helper.records import Exposure
 from eda_helper.report_evidence import Evidence, EvidenceIndex
-from eda_helper.report_overview import Finding, render_overview
+from eda_helper.report_overview import WrittenFinding, render_overview
 from eda_helper.report_pages import Section, TopicPage, render_topic
 from eda_helper.report_topics import TOPICS, Contribution, PlannedTopic, planned_topics
 
@@ -35,8 +35,9 @@ def evidence(key: str) -> EvidenceIndex:
 def test_overview_growth_with_principal_findings() -> None:
     jobs = []
     for count in (2048, 4096):
-        findings = [Finding(topic="eda", text=f"Orders rose in region {i:04}",
-                            evidence="orders", targets=("Orders",)) for i in range(count)]
+        findings = [WrittenFinding(topic="eda", text=f"Orders rose in region {i:04}",
+                                   evidence="orders", targets=("Orders",))
+                    for i in range(count)]
         render = partial(render_overview, plans("eda"), pages={"eda": pages("eda")},
                          index=evidence("eda"), findings=findings)
         html = render()
@@ -52,10 +53,11 @@ def test_overview_growth_with_principal_findings() -> None:
 
 
 def test_excluded_detail_stays_private_but_the_affected_finding_keeps_its_warning() -> None:
-    finding = Finding(topic="eda", text="Orders rose", evidence="orders",
-                      warnings=("The mix changed",), limitations=("Only two weeks",),
-                      targets=("Revenue", "Volume"))
-    private = Finding(topic="data_stability", text="Private branch totals", evidence="private")
+    finding = WrittenFinding(topic="eda", text="Orders rose", evidence="orders",
+                             warnings=("The mix changed",), limitations=("Only two weeks",),
+                             targets=("Revenue", "Volume"))
+    private = WrittenFinding(topic="data_stability", text="Private branch totals",
+                             evidence="private")
     html = render_overview(
         plans("eda", "data_stability"), pages={"eda": pages("eda")},
         index=evidence("eda"), findings=[private, finding], excluded={"data_stability"},
@@ -78,10 +80,12 @@ def test_excluded_detail_stays_private_but_the_affected_finding_keeps_its_warnin
 
 
 def test_shared_result_keeps_each_targets_routes_and_qualifications_once() -> None:
-    first = Finding(topic="eda", text="Orders rose", evidence="orders", targets=("Revenue",),
-                    warnings=("The mix changed",), limitations=("Only two weeks",))
-    second = Finding(topic="eda", text="Orders rose", evidence="orders", targets=("Volume",),
-                     warnings=("Counts provisional",), limitations=("One store",))
+    first = WrittenFinding(topic="eda", text="Orders rose", evidence="orders",
+                           targets=("Revenue",), warnings=("The mix changed",),
+                           limitations=("Only two weeks",))
+    second = WrittenFinding(topic="eda", text="Orders rose", evidence="orders",
+                            targets=("Volume",), warnings=("Counts provisional",),
+                            limitations=("One store",))
     html = render_overview(plans("eda"), pages={"eda": pages("eda")},
                            index=evidence("eda"), findings=[first, second, first])
     for phrase in ("Orders rose", "See evidence", "The mix changed", "Only two weeks",
@@ -97,7 +101,7 @@ def test_a_completed_topic_without_a_page_stops_publication() -> None:
 
 
 def test_an_uncited_claim_stops_publication() -> None:
-    claim = Finding(topic="eda", text="Orders rose", evidence="lost")
+    claim = WrittenFinding(topic="eda", text="Orders rose", evidence="lost")
     with pytest.raises(ValueError, match="lost"):
         render_overview(plans("eda"), pages={"eda": pages("eda")},
                         index=evidence("eda"), findings=[claim])
@@ -105,8 +109,8 @@ def test_an_uncited_claim_stops_publication() -> None:
 
 def test_measure_and_group_link_to_the_same_forecast() -> None:
     key = "forecast_results"
-    finding = Finding(topic=key, text="Expect 42 orders", evidence="orders",
-                      measure="Orders <weekly>", group="North")
+    finding = WrittenFinding(topic=key, text="Expect 42 orders", evidence="orders",
+                             measure="Orders <weekly>", group="North")
     html = render_overview(plans(key), pages={key: pages(key)}, index=evidence(key),
                            findings=[finding])
     assert html.count("Expect 42 orders") == 1
@@ -124,8 +128,8 @@ def test_ambiguous_routes_identify_the_numbered_principal_finding() -> None:
     rendered = render_topic(TOPICS[key], context="<p>Orders</p>", sections=sections)
     index = EvidenceIndex([Evidence(key=name, destination=f"{key}.html#{name}")
                            for name in ("weekly", "monthly")])
-    findings = [Finding(topic=key, text=text, evidence=name, targets=("Sales",),
-                        measure="Orders", group="North")
+    findings = [WrittenFinding(topic=key, text=text, evidence=name, targets=("Sales",),
+                               measure="Orders", group="North")
                 for text, name in (("Monthly total", "monthly"), ("Weekly total", "weekly"))]
     html = render_overview(plans(key), pages={key: rendered}, index=index, findings=findings)
     assert any("Monthly total" in items and "Weekly total" in items

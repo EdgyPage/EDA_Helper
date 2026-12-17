@@ -70,7 +70,7 @@ def periods_report(inputs: StepInputs) -> report.ReportPlan:
     for search in searches:
         if search.segment is None:
             datasets.setdefault(search.clean_dataset, []).append(search.target)
-    findings = tuple(report.Finding(
+    findings = tuple(report.WrittenFinding(
         topic="change_detection", evidence=PERIOD_COLUMNS_ID,
         text=f"{_where_long(search)}. {_summary_sentence(links, search)}")
         for search in searches if search.segment is None)
