@@ -30,3 +30,5 @@ D04, D06, D41, D43 ([the decision log](../../report-readability/decisions.md), A
 - The Definition of done.
 
 ## Comments
+
+- 2026-12-17, maintainer: the Toolbox faults fix (`9197a66` and the four before it, on dev) found in passing that the Effects Report's causal-graph figures read "drawn from 0 rows; none left out". Fix it with this ticket's section rewrite: a figure's Source line states its rows as `report_claims` does.

@@ -1,7 +1,7 @@
 # The Principal finding, its templates and its check
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: -
 
 ## What to build
