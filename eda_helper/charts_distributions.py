@@ -95,8 +95,8 @@ MEASURE_WORDS = {
     "point-biserial r": ("r pb", "point-biserial r, Pearson's r of a number against a yes/no "
                                  "column (\u22121 to 1)"),
     "correlation ratio eta, bias-corrected": (
-        "η", "the correlation ratio eta, how much of a number's spread goes with a category's "
-             "levels beyond what chance alone puts there (0 to 1)"),
+        "η", "the correlation ratio eta, the square root of the share of a number's spread "
+             "that goes with a category's levels beyond what chance alone puts there (0 to 1)"),
     "Cramér's V, bias-corrected": ("V", "Cramér's V, how strongly two categories go together "
                                         "(0 to 1)"),
 }

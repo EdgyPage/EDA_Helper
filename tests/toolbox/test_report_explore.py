@@ -623,8 +623,9 @@ def test_each_coverage_table_carries_an_id_a_link_or_comment_can_name(
     headed = re.compile(r"<table><thead><tr><th>Model</th><th>Segment</th>")
     tables = headed.findall(part)
     assert tables
-    anchored = re.findall(r'<div class="table-scroll" id="[^"]+">' + headed.pattern, part)
-    assert len(anchored) == len(tables)
+    ids = re.findall(r'<div class="table-scroll" id="([^"]+)">' + headed.pattern, part)
+    assert len(ids) == len(tables)
+    assert len(set(ids)) == len(ids)
 
 
 def test_each_declared_direction_shows_its_one_sided_claim_warning_or_other_way(
@@ -810,6 +811,7 @@ def test_the_vif_caption_names_both_flags_its_table_writes(example: Written) -> 
     # Statistics guide's VIF entry): the caption beside the flag column says both.
     caption = artifact_of(example.inputs, "table:collinearity-order_value").caption
     assert '"over 5"' in caption and '"10 or more"' in caption
+    assert "pruning starts" in caption
 
 
 # --- Models -----------------------------------------------------------------------------------

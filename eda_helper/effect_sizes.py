@@ -149,9 +149,8 @@ def omega_squared(groups: list[np.ndarray], seed: int, level: float | None) -> E
     between groups, (SS between - (k - 1) MS within) / (SS total + MS within), with
     Steiger's (2004) noncentral F interval at confidence `level` for the population's share,
     or the bootstrap's centred on the estimate when a group is small or skewed for its size.
-    As is conventional, an
-    estimate that would fall below 0, because the groups differ less than chance would make
-    them, is 0. With `level=None`, as for eta squared."""
+    As is conventional, an estimate that would fall below 0, because the groups differ less
+    than chance would make them, is 0. With `level=None`, as for eta squared."""
     return _share_between_groups("omega squared", groups, _omega_squared_of, seed, level)
 
 

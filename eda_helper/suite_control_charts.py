@@ -40,8 +40,8 @@ from scipy import integrate, special
 from .period_search import mondays_of
 from .refusals import refuse
 from .run_file import RUN_RULE_NAMES
-from .suite_transforms import numbers_of
-from .text import number_text
+from .suite_transforms import is_yes_no, numbers_of
+from .text import number_text, percent_text
 
 # How a point beyond its limits is worded, wherever a claim names one.
 UNUSUAL = "unusual against this process's own spread"
@@ -264,6 +264,12 @@ def chart_table_of(chart: ControlChart) -> pd.DataFrame:
     return table
 
 
+def _mean_text(mean: float, yes_no: bool) -> str:
+    """`mean` as a note writes it: for a yes/no value with its share of yes too, as a Report's
+    overview gives a yes/no Target's share."""
+    return f"{number_text(mean)} ({percent_text(mean)} yes)" if yes_no else number_text(mean)
+
+
 def i_mr_chart_of_means(values: np.ndarray, subgroups: np.ndarray,
                         rules: list[str]) -> ControlChart:
     """Each subgroup's mean (for a yes-or-no value, its share of yes) as one value on the I-MR
@@ -278,8 +284,9 @@ def i_mr_chart_of_means(values: np.ndarray, subgroups: np.ndarray,
     grouped = _subgroups_of(values, subgroups)
     chart = i_mr_chart(grouped.means, grouped.labels, rules)
     notes = list(chart.notes)
-    centre = number_text(float(grouped.means.mean()))
-    every_row = number_text(float(grouped.values.mean()))
+    centre, every_row = (_mean_text(float(mean), is_yes_no(grouped.values))
+                         for mean in (grouped.means.mean(), grouped.values.mean()))
+    # Compared as the page writes them: a difference the page can't show needs no note.
     if centre != every_row:
         notes.append(f"The centre line, {centre}, is the mean of the "
                      f"{number_text(len(grouped.labels))} points, each subgroup weighing the "

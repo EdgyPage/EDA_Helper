@@ -50,7 +50,7 @@ from .cache import MEASURE_TYPES, count_levels, read_column_index, stated_sample
 from .charts_distributions import left_out_sentence
 from .clean_dataset import (PART_COLUMN, open_clean_dataset, population_parts,
                             read_split_units, rows_in_parts)
-from .collinearity import FLAGS_SENTENCE, condition_indices, pruning_proposals, vif_table
+from .collinearity import VIF_FLAGS_SENTENCE, condition_indices, pruning_proposals, vif_table
 from .graphical_models import gaussian_graphical_model_of
 from .missing_data import MOST_PATTERNS, missing_patterns, unlisted_rows_sentence
 from .lineage import read_lineage
@@ -168,10 +168,11 @@ def missingness(inputs: StepInputs) -> StepResult:
         ArtifactData(
             id="table:missing-patterns", kind="table",
             title="Which columns go missing together",
-            caption=(f"The most common sets of columns missing together, at most "
-                     f"{MOST_PATTERNS}, most rows first, on the selected rows: a row is counted "
-                     "once, in the one set made of all the columns it misses. "
-                     f"{unlisted_rows_sentence(patterns, int(missing_a_value.sum()))}").strip(),
+            caption=" ".join(filter(None, [
+                f"The most common sets of columns missing together, at most {MOST_PATTERNS}, "
+                "most rows first, on the selected rows: a row is counted once, in the one set "
+                "made of all the columns it misses.",
+                unlisted_rows_sentence(patterns, int(missing_a_value.sum()))])),
             n=len(rows), data=patterns)])
 
 
@@ -247,7 +248,7 @@ def collinearity(inputs: StepInputs) -> StepResult:
             id=VIF_ID, kind="table", title="Each column's variance inflation factor (VIF)",
             caption=("How many times each column's overlap with the other number and category "
                      "columns multiplies the variance of its estimated effect, on the selected "
-                     f"rows that have every one. {FLAGS_SENTENCE}"),
+                     f"rows that have every one. {VIF_FLAGS_SENTENCE}"),
             n=used, data=vifs),
         ArtifactData(
             id="table:condition-indices", kind="table", title="The condition indices",

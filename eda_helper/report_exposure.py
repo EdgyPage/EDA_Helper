@@ -171,6 +171,12 @@ def prior_exposure(study_folder: Path, scope: ExposureScope, *,
     return findings
 
 
+def _strength_of(exposure: Exposure) -> int:
+    """How strongly `exposure` says a record saw this run's rows: disjoint 0, unknown 1,
+    possible 2."""
+    return _STATUS_ORDER.index(exposure.status)
+
+
 def prior_exposure_of(study_folder: Path, scopes: list[ExposureScope], *,
                       working_bytes: int = _WORKING_BYTES) -> list[Exposure]:
     """Each earlier record's overlap with any of `scopes`, the held-out rows of each dataset
@@ -182,7 +188,6 @@ def prior_exposure_of(study_folder: Path, scopes: list[ExposureScope], *,
         for finding in prior_exposure(study_folder, scope, working_bytes=working_bytes):
             key = (finding.run, finding.dataset, finding.target)
             kept = strongest.get(key)
-            if kept is None or (_STATUS_ORDER.index(finding.status)
-                                > _STATUS_ORDER.index(kept.status)):
+            if kept is None or _strength_of(finding) > _strength_of(kept):
                 strongest[key] = finding
     return list(strongest.values())

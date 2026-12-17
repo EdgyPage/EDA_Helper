@@ -585,6 +585,7 @@ def test_the_vif_caption_names_both_flags_its_table_writes(described: Described)
     # Statistics guide's VIF entry): the caption beside the flag column says both.
     caption = artifact_in(described.results["collinearity"], "table:collinearity").caption
     assert '"over 5"' in caption and '"10 or more"' in caption
+    assert "pruning starts" in caption
 
 
 def test_the_collinear_clusters_group_the_columns_that_overlap(described: Described) -> None:

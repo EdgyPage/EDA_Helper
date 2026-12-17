@@ -461,8 +461,8 @@ def test_the_effects_source_line_counts_the_rows_its_widest_model_left_out() -> 
     # 200 of the table's rows out, missing a value it needs.
     chart = charts.effects_chart(effects_table(), "minutes", "minutes", "graph:effects",
                                  drawn_for=DRAWN_FOR)
-    assert ("drawn from 5,000 rows; 200 left out (by the model that used the most, missing "
-            "minutes or another value it reads)") in chart.source_line
+    assert ("drawn from 5,000 rows; 200 left out (by the model that used the most rows: "
+            "missing minutes or another of its columns)") in chart.source_line
     assert "none left out" not in chart.source_line
 
 

@@ -59,7 +59,12 @@ groups the resampled shares can all sit above the sample's, and the plain interv
 its own estimate. For eta, omega and epsilon squared the Toolbox therefore moves the interval
 by the resamples' own bias, their mean less the estimate, so it is centred on the estimate,
 and keeps it within 0 to 1. With 60 groups of 12 rows drawn from one normal, eta squared is
-0.062; the plain interval ran from 0.103 to 0.181, and the centred one holds 0.062.
+0.062; the plain interval ran from 0.103 to 0.181, above it, and the centred one runs from
+0.026 to 0.104. Centring takes out only the bias the resampling adds, not eta squared's own:
+these groups differ by chance alone, so their share in the population is 0, which eta
+squared's centred interval still leaves out, since the estimate it is centred on sits above
+it. Omega squared, which takes out what chance puts between groups, reads 0 here, with an
+interval of 0 to 0.046.
 
 ## Sources
 
@@ -68,8 +73,8 @@ and keeps it within 0 to 1. With 60 groups of 12 rows drawn from one normal, eta
   drawn with replacement, the percentile interval, the block bootstrap for rows that move together
   in time, and resampling whole groups for clustered rows. Its sections "Bias, asymmetry, and
   confidence intervals" and "Methods for bootstrap confidence intervals": a bias in the
-  resamples carries into the interval, and the percentile interval works well when the
-  resamples are centred on the sample's estimate.
+  resamples carries into the interval, and the percentile interval suits resamples spread
+  evenly about an estimate that is median-unbiased.
 - Helwig, N. E. (2017). Bootstrap Confidence Intervals. Course notes, University of Minnesota,
   users.stat.umn.edu/~helwig/notes/bootci-Notes.pdf. The percentile interval, that it tends to be
   too narrow for small samples, and the BCa interval, more accurate, with its acceleration

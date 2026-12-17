@@ -406,13 +406,22 @@ def test_each_week_s_mean_of_many_rows_is_one_value_on_the_i_mr_chart() -> None:
 def test_the_centre_line_of_means_says_it_is_their_mean_not_every_row_s() -> None:
     # Three weeks of 4, 1 and 2 rows: shares of yes 1, 0 and 0.5. The centre line is their
     # mean, 0.5, each week counting once; over all 7 rows the share of yes is 5 / 7, 0.7143.
+    # A yes/no column's mean is its share of yes, which the note gives as a Report's overview
+    # does, 50.0% and 71.4%.
     weeks = np.array([0, 0, 0, 0, 1, 2, 2])
     values = np.array([1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 0.0])
     chart = charts.i_mr_chart_of_means(values, weeks, rules=[])
     assert chart.panels[0].center == pytest.approx([0.5] * 3)
     said = " ".join(chart.notes)
-    assert "The centre line, 0.5, is the mean of the 3 points" in said
-    assert "Over all 7 rows" in said and "the mean is 0.7143" in said
+    assert "The centre line, 0.5 (50.0% yes), is the mean of the 3 points" in said
+    assert "Over all 7 rows" in said and "the mean is 0.7143 (71.4% yes)" in said
+
+
+def test_a_number_column_s_centre_line_note_gives_no_share() -> None:
+    weeks = np.array([0, 0, 0, 0, 1, 2, 2])
+    values = np.array([3.0, 3.0, 3.0, 3.0, 0.0, 2.0, 0.0])
+    said = " ".join(charts.i_mr_chart_of_means(values, weeks, rules=[]).notes)
+    assert "Over all 7 rows" in said and "%" not in said
 
 
 def test_a_centre_line_of_equal_subgroups_needs_no_word_on_its_rows() -> None:

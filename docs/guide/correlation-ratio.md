@@ -50,7 +50,8 @@ isn't on the same scale as Pearson's r or Cramér's V, so don't rank it against 
 `eta squared = SS between / SS total`, the R squared of a one-way ANOVA of the number on the
 category; the Toolbox's eta is the square root of `omega squared = (SS between - (k - 1) MS
 within) / (SS total + MS within)`, with k levels (see the omega squared entry), 0 where that
-would fall below 0. eta is asymmetric: it measures the number from the category, not the
+would fall below 0: an eta of 0 means the levels' means differ no more than chance alone
+would make them. eta is asymmetric: it measures the number from the category, not the
 reverse.
 
 ## Sources

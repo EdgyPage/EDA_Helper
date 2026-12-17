@@ -110,11 +110,12 @@ def correlation_ratio(category: pd.Series, number: pd.Series, seed: int,
                       level: float | None) -> Association:
     """The correlation ratio eta, bias-corrected, between a category column and a number
     column: the square root of omega squared, the share of the number's sum of squares that
-    lies between the category's levels less what chance alone puts there, as Cramér's V takes
-    out Bergsma's correction. Uncorrected, a category of many small levels reads as linked to
-    any number. Its interval is the square root of omega squared's at confidence `level`
-    (`effect_sizes.omega_squared`), seeded for when that is a bootstrap one. Use `level=None`
-    for the estimate alone. A category level with one row is left out, and the note says so."""
+    lies between the category's levels less what chance alone puts there, as Bergsma's
+    correction corrects Cramér's V. Uncorrected, a category of many small levels reads as
+    linked to any number. Its interval is the square root of omega squared's at confidence
+    `level` (`effect_sizes.omega_squared`), seeded for when that is a bootstrap one. Use
+    `level=None` for the estimate alone. A category level with one row is left out, and the
+    note says so."""
     codes, values = _values_both_have(category, number)
     reason = _why_unmeasurable(category.name, codes, number.name, values)
     if reason is not None:

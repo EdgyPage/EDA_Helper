@@ -456,8 +456,8 @@ def effects_chart(effects: pd.DataFrame, target: str, unit: str, artifact_id: st
     widest = effects.loc[effects["n"].idxmax()]
     source = source_line_of(drawn_for, [target, *exposures], int(widest["n"]),
                             int(widest["rows_left_out"]), artifact_id,
-                            left_out_because=(f"by the model that used the most, missing "
-                                              f"{target} or another value it reads"))
+                            left_out_because=(f"by the model that used the most rows: "
+                                              f"missing {target} or another of its columns"))
     claim = (f"each dot is how much {target} would change, in {unit}, as a Node's exposure "
              "moves across its contrast (for a number, from its 25th to its 75th "
              f"percentile), and its line is the {level_words(drawn_for.level, 'interval')}")
