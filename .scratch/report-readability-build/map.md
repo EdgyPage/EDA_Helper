@@ -37,9 +37,9 @@ to 10 rewrite.
 stage never share a file; a later ticket changes an earlier one's file only when blocked by it.
 - `tests/toolbox/report_checks.py`: 01, 02, 04, in that order. Each Workflow's own Report
   tests run its check once it passes: 07 to 10 each add it to theirs.
-- `eda_helper/report_pages.py`: 02, 03, 04, 06, in that order.
+- `eda_helper/report_pages.py`: 02, 13, 03, 04, 06, in that order.
 - `eda_helper/report_overview.py`: 01, 03, 05, in that order.
-- `eda_helper/page.py`: 02, 04.
+- `eda_helper/page.py`: 02, 13, 04.
 - `tools/toolbox_registry.py`: 01 only. A ticket that needs a new file stops and asks.
 - `CHANGES.md`: 12 only.
 
@@ -56,7 +56,10 @@ still hold. A ticket that changes a step's cost runs only that step's scaling te
 
 - **Stage 1**: 01 the finding and its templates.
 - **Stage 2**: 02 the section's shape.
-- **Stage 3**: 03 Topic short names, beside 07, 08, 09 and 10 (each Workflow's own files).
+- **Stage 3**: 13 02's leftovers, beside 07 and 08 (at most three tickets that walk the
+  example at once).
+- **Stage 3b**: 03 Topic short names (after 13: both change `report_pages.py`), beside 09
+  and 10.
 - **Stage 4**: 04 the views.
 - **Stage 5**: 05 the overview and 06 Topic pages, beside each other.
 - **Stage 6**: 11 Copilot file 05, beside 12 the build's sweep.
@@ -77,6 +80,7 @@ still hold. A ticket that changes a step's cost runs only that step's scaling te
 | [10 Forecast and periods: findings, Headlines and graphs](issues/10-forecast-and-periods.md) | task | 02 |
 | [11 Copilot file 05 teaches the views](issues/11-copilot-reading-a-report.md) | task | 05, 06 |
 | [12 The build's sweep and the change notes](issues/12-the-build-s-sweep.md) | task | 05, 06, 07, 08, 09, 10 |
+| [13 02's leftovers: the note control and How we know's words](issues/13-the-note-control-and-how-we-know-words.md) | task | 02 |
 
 ## Decisions so far
 

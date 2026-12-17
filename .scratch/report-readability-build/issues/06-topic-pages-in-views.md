@@ -30,3 +30,10 @@ D40 ([the decision log](../../report-readability/decisions.md), ADR 0003).
 - The Definition of done.
 
 ## Comments
+
+- 2026-12-17, maintainer, from 02's beginner reader: (stop 13) a Headline in an `h2` reads
+  "See the table ..." with no link. Write the Headline's claim as the heading and its pointer
+  as a link on its own line under it, as `c`'s "Where to look" lines are. And a Headline
+  carries no how-sure line ("how sure it is stays with the Principal finding"), so a reader of
+  the opening line alone gets the number with less doubt than the finding has: put the
+  section's how-sure line right under its Headline in every view, as `c`'s Decide does.
