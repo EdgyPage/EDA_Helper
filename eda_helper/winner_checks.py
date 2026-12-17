@@ -16,8 +16,10 @@ from .intervals import (
     unit_resampled_intervals_of,
 )
 from .rules import RULES
+from .segments import ranking_rule_of
 from .suite_models import NUMBER_TYPES, prediction_ranking_of, ranking_keys_of, row_losses_of
 from .text import number_text, percent_text
+from .wording import joined_as_list
 
 
 LEAD_COLUMNS = ("group", "bin", "rows", "lead", "low", "high", "share")
@@ -46,6 +48,7 @@ class WarningFacts:
     confirmation_share: float | None
     rows: int
     target_type: str
+    # Keyed by every model the checks rank, the same models on both parts.
     distinct_predictions: dict[str, int]
 
 
@@ -257,8 +260,7 @@ def warnings_of(facts: WarningFacts, lead: pd.DataFrame, suite: dict[str, object
             warnings.append(f"{winner} ranks first by {criterion} in {percent} of the "
                             f"Unit resamples on the {part} part.")
     if winner != later_winner:
-        warnings.append(f"{winner} comes first by {criterion} on the Validation part, and "
-                        f"{later_winner} comes first on the Confirmation part.")
+        warnings.append(_overturn_of(facts))
     small = lead["rows"] < limits["winner_small_bin_share"] * facts.rows
     concentrated = lead[small & (lead["share"] > limits["winner_max_lead_share"])]
     if not concentrated.empty:
@@ -273,3 +275,17 @@ def warnings_of(facts: WarningFacts, lead: pd.DataFrame, suite: dict[str, object
                         for name, count in facts.distinct_predictions.items()
                         if count < limits["winner_min_distinct"])
     return warnings
+
+
+def _overturn_of(facts: WarningFacts) -> str:
+    """Which model comes first on each part, by what, and among which models: never one
+    scored on Confirmation only as a Segment's best."""
+    if facts.target_type in (*NUMBER_TYPES, "boolean"):
+        rule = ranking_rule_of(facts.target_type == "boolean")
+    else:
+        rule = "the smallest log loss across all classes"
+    ranked = joined_as_list(list(facts.distinct_predictions))
+    return (f"{facts.winner} comes first on the Validation part and "
+            f"{facts.confirmation_winner} on the Confirmation part, by {rule}, among {ranked}. "
+            "A model scored on the Confirmation part only as a Segment's best is not ranked "
+            "here. The winner stays the one chosen on the Validation part.")

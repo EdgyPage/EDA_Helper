@@ -57,6 +57,10 @@ if a resample draws none of its Units.
   on both Validation and Confirmation. It warns if that model ranks first in fewer than
   half the resamples on either part.
 - A change in the model that comes first between Validation and Confirmation fires a warning.
+  It ranks by the leaderboard's rule, or for a Target with several classes by the smallest
+  log loss across all classes, and names the models it ranks: the ones the graphs compare. A
+  model scored on the Confirmation part only as a Segment's best may miss by less, but is
+  not ranked here. The winner stays the one chosen on the Validation part.
 - `suite.winner_max_lead_share` defaults to 0.5 and `suite.winner_small_bin_share` defaults to
   0.2. By default the Report warns if a bin holds under 20% of Confirmation rows and
   contributes over 50% of the net lead over the runner-up.

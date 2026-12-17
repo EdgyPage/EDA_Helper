@@ -231,14 +231,19 @@ def ledger_of(text: str) -> str:
 
 def test_a_winner_warning_is_written_once_in_its_targets_model_section(
         example: Written) -> None:
-    sentence = ("Winner <priority> comes first by the leaderboard on the Validation part, "
-                "and runner comes first on the Confirmation part.")
+    sentence = ("Winner <priority> comes first on the Validation part and runner on the "
+                "Confirmation part, by the smallest median error, then the smallest "
+                "90th-percentile error, among Winner <priority> and runner. A model scored on "
+                "the Confirmation part only as a Segment's best is not ranked here. The winner "
+                "stays the one chosen on the Validation part.")
     warning = ArtifactData(
         id="test:winner-check-facts-order_value", kind="test result", title="Winner checks",
         caption="", n=100, data={"winner": "Winner <priority>", "runner_up": "runner",
                                 "confirmation_winner": "runner", "validation_share": 1.0,
                                 "confirmation_share": 1.0, "rows": 100,
-                                "target_type": "numeric", "distinct_predictions": {}})
+                                "target_type": "numeric",
+                                "distinct_predictions": {"Winner <priority>": 100,
+                                                         "runner": 100}})
     earlier = dict(example.inputs.earlier)
     confirmation = earlier["confirmation"]
     earlier["confirmation"] = dataclasses.replace(

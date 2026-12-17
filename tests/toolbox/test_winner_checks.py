@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from eda_helper import intervals, winner_checks
@@ -92,6 +93,35 @@ def test_an_overturn_is_visible_when_the_models_switch_places_between_parts() ->
     assert shares["confirmation", "runner"] == 1
     warnings = winner_checks.warnings_of(result.facts, result.lead, {})
     assert any("Validation" in text and "Confirmation" in text for text in warnings)
+
+
+@pytest.mark.parametrize(("target_type", "rule"), [
+    ("numeric", "the smallest median error, then the smallest 90th-percentile error"),
+    ("boolean", "the largest AUC, then the calibration nearest 0 (the share of yes less the "
+                "mean chance)"),
+    ("categorical", "the smallest log loss across all classes"),
+])
+def test_an_overturn_says_what_first_ranks_by_and_over_which_models(
+        target_type: str, rule: str) -> None:
+    # A model scored on Confirmation only as a Segment's best can miss by less than either
+    # model named here: the sentence names the models it ranks, and that one isn't among them.
+    ranked = {"baseline (full)": 1, "gradient_boosting (with interactions)": 90,
+              "gradient_boosting (full)": 95}
+    facts = winner_checks.WarningFacts(
+        winner="gradient_boosting (with interactions)", runner_up="gradient_boosting (full)",
+        confirmation_winner="gradient_boosting (full)", validation_share=None,
+        confirmation_share=None, rows=100, target_type=target_type,
+        distinct_predictions=ranked)
+
+    warnings = winner_checks.warnings_of(facts, pd.DataFrame(
+        columns=winner_checks.LEAD_COLUMNS), {"winner_min_distinct": 1})
+
+    assert warnings == [
+        "gradient_boosting (with interactions) comes first on the Validation part and "
+        f"gradient_boosting (full) on the Confirmation part, by {rule}, among baseline (full), "
+        "gradient_boosting (with interactions) and gradient_boosting (full). A model scored "
+        "on the Confirmation part only as a Segment's best is not ranked here. The winner "
+        "stays the one chosen on the Validation part."]
 
 
 def test_fewer_than_five_distinct_predictions_warns_at_the_default_threshold() -> None:
