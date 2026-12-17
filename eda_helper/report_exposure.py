@@ -9,16 +9,15 @@ import pandas as pd
 
 from .clean_dataset import eligible_part_rows
 from .lineage import raw_columns_of
-from .paths import OVERVIEW, next_version_name
+from .paths import OVERVIEW, REPORT_FILE, next_version_name
 from .records import Exposure, ExposureScope
-from .workflows import runs_of
+from .run_file import runs_of
 
-REPORT_FILE = "report.html"
 _WORKING_BYTES = 8 * 1024 * 1024
 
 
 @dataclass(frozen=True, kw_only=True)
-class _Evidence:
+class _HeldOutRows:
     variables: list[str]
     positions: np.ndarray
     identities: np.ndarray
@@ -46,7 +45,7 @@ def _identity_hashes(row_ids: list[str | None] | pd.Series | None, held_out_rows
     return hashes
 
 
-def _evidence_of(scope: ExposureScope, working_bytes: int) -> _Evidence:
+def _held_out_rows_of(scope: ExposureScope, working_bytes: int) -> _HeldOutRows:
     held_out_rows = (eligible_part_rows(scope.columns, "validation")
                      | eligible_part_rows(scope.columns, "confirmation"))
     variables = []
@@ -55,18 +54,23 @@ def _evidence_of(scope: ExposureScope, working_bytes: int) -> _Evidence:
         if len(roots) > 0:
             variables = sorted({scope.target, *roots})
     identities = _identity_hashes(scope.row_ids, held_out_rows, working_bytes)
-    return _Evidence(variables=variables, positions=np.packbits(held_out_rows),
-                     identities=identities,
-                     complete=bool(identities.size == np.count_nonzero(held_out_rows)))
+    return _HeldOutRows(variables=variables, positions=np.packbits(held_out_rows),
+                        identities=identities,
+                        complete=bool(identities.size == np.count_nonzero(held_out_rows)))
 
 
 def _evidence_path(path: Path, index: int, kind: str) -> Path:
     return path.with_name(f"{path.stem}-{index}-{kind}.npy")
 
 
+def has_historical_report(run_folder: Path) -> bool:
+    """Whether the run in `run_folder` holds an older run's one-file `report.html`."""
+    return (run_folder / REPORT_FILE).is_file()
+
+
 def has_report(run_folder: Path) -> bool:
     """An earlier Report may have either entry point during the Workflow migration."""
-    return (run_folder / OVERVIEW).is_file() or (run_folder / REPORT_FILE).is_file()
+    return (run_folder / OVERVIEW).is_file() or has_historical_report(run_folder)
 
 
 def record_exposure(run_folder: Path, scopes: list[ExposureScope], *,
@@ -82,7 +86,7 @@ def record_exposure(run_folder: Path, scopes: list[ExposureScope], *,
     path = run_folder / f"{name}.json"
     records = []
     for index, scope in enumerate(scopes):
-        evidence = _evidence_of(scope, working_bytes)
+        evidence = _held_out_rows_of(scope, working_bytes)
         np.save(_evidence_path(path, index, "positions"), evidence.positions)
         np.save(_evidence_path(path, index, "identities"), evidence.identities)
         records.append({"dataset": scope.dataset, "target": scope.target,
@@ -92,7 +96,7 @@ def record_exposure(run_folder: Path, scopes: list[ExposureScope], *,
                     encoding="utf-8", newline="\n")
 
 
-def _overlap(path: Path, index: int, same_version: bool, current: _Evidence,
+def _overlap(path: Path, index: int, same_version: bool, current: _HeldOutRows,
              complete: bool, working_bytes: int) -> str:
     if same_version:
         positions = np.load(_evidence_path(path, index, "positions"))
@@ -127,7 +131,7 @@ def _shares_identity(earlier: np.ndarray, current: np.ndarray, working_bytes: in
     return False
 
 
-def _exposures_in_publication(path: Path, current: _Evidence, dataset: str,
+def _exposures_in_publication(path: Path, current: _HeldOutRows, dataset: str,
                               working_bytes: int) -> list[Exposure]:
     records = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(records, list):
@@ -148,7 +152,7 @@ def _exposures_in_publication(path: Path, current: _Evidence, dataset: str,
 def prior_exposure(study_folder: Path, scope: ExposureScope, *,
                    working_bytes: int = _WORKING_BYTES) -> list[Exposure]:
     """Check earlier Reports one scope at a time. Missing history leaves overlap unknown."""
-    current = _evidence_of(scope, working_bytes)
+    current = _held_out_rows_of(scope, working_bytes)
     findings = []
     for run in runs_of(study_folder):
         folder = study_folder / run.folder_name

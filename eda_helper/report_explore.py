@@ -164,7 +164,7 @@ def _findings(inputs: StepInputs, profiles: list[dict[str, object]], links: repo
 def _part(name: str, key: str, heading: str, body: str) -> Part:
     """A shared Topic's part about one Target or dataset, keyed and headed by its name."""
     section = report.section(key, heading, body, of=name)
-    return Part(key=section.key, heading=section.heading, body=section.body)
+    return Part.of(section)
 
 
 def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:

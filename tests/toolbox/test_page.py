@@ -8,6 +8,7 @@ import dataclasses
 import json
 import re
 from html.parser import HTMLParser
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -16,6 +17,8 @@ import pytest
 import offline_policy
 from eda_helper import page
 from eda_helper.records import ArtifactData
+
+TOOLBOX = Path(page.__file__).parent
 
 # Text from the person's data that would break a page if written as it is: it ends a script,
 # opens a tag with a handler, and opens a comment.
@@ -469,3 +472,16 @@ def test_a_packet_path_may_hold_a_colon_after_its_first_folder() -> None:
 def test_a_seed_is_written_whole_with_no_commas() -> None:
     table = page.data_table(pd.DataFrame({"rows": [20240101], "seed": [20240101]}))
     assert '<td class="num">20,240,101</td><td class="num">20240101</td>' in table
+
+
+def test_link_html_escapes_its_href_and_label_as_escaped_text_does() -> None:
+    assert page.link_html('a&b "c".html#x', "<Fit> & 'odds'") == (
+        '<a href="a&amp;b &quot;c&quot;.html#x">&lt;Fit&gt; &amp; &#x27;odds&#x27;</a>')
+
+
+@pytest.mark.parametrize("module", ["report", "report_overview", "report_gallery",
+                                    "report_pages", "report_share"])
+def test_report_modules_build_no_link_by_hand(module: str) -> None:
+    """A link to another file is `page.link_html`'s, so its href and label are escaped."""
+    source = (TOOLBOX / f"{module}.py").read_text(encoding="utf-8")
+    assert '<a href="{' not in source

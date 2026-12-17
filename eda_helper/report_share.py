@@ -9,7 +9,6 @@ from itertools import chain
 from pathlib import Path
 
 from . import page, report, report_publish, run_summary
-from .checkpoints import _sha256_of_file
 from .graph_menu import REQUEST_ID_PREFIX
 from .notes import HEADING, NOTES_FILE, NoteSection, read_notes
 from .paths import OVERVIEW, PACKET_FOLDER
@@ -18,11 +17,13 @@ from .refusals import refuse
 from .report_evidence import Evidence, EvidenceIndex
 from .report_library import selected_body
 from .report_overview import Finding, render_overview
-from .report_pages import CITED, _DEFAULTS, PageAssets, TopicPage, page_warning
+from .report_pages import (CITED, REPORT_DEFAULTS, PageAssets, TopicPage, page_pattern,
+                           page_warning)
 from .report_topics import TOPICS
+from .run_file import hash_of_file
 
 
-_LIBRARY = re.compile(r"library(?:-\d+)?\.html")
+_LIBRARY = re.compile(page_pattern("library"))
 _NAMES = re.compile(rf'<script type="application/json" id="{report.NAMES_ID}">(.*?)</script>',
                     re.DOTALL)
 
@@ -108,8 +109,7 @@ def _library_index(entries: list[Evidence], required: dict[str, Evidence], index
                     dependencies = tuple(k for k in item.requires if k in required)
                     required[item.key] = replace(item, requires=dependencies)
         elif item.key in required:
-            links.append(f'<li><a href="{page.escaped_text(item.destination)}">'
-                         f'{page.escaped_text(index.label(item.key))}</a></li>')
+            links.append(f"<li>{page.link_html(item.destination, index.label(item.key))}</li>")
     return groups, links
 
 
@@ -125,7 +125,7 @@ def _write_library(source: Path, folder: Path, entries: list[Evidence],
         if filename == "library.html":
             for name in groups:
                 if name != filename:
-                    links.append(f'<li><a href="{name}">{name}</a></li>')
+                    links.append(f"<li>{page.link_html(name, name)}</li>")
             sections.append(("evidence", "Evidence for the selected Topics",
                              f'<ul>{"".join(links)}</ul>'))
         if items:
@@ -188,7 +188,7 @@ def _copy_topics(source: Path, folder: Path, topics: dict[str, dict[str, object]
             pages[key][position] = replace(saved, warning=warning)
             data["pages"][position]["warning"] = warning
             target.write_text(cleaned, encoding="utf-8", newline="\n")
-            data["hashes"][path.name] = _sha256_of_file(target)
+            data["hashes"][path.name] = hash_of_file(target)
     return pages, names
 
 
@@ -199,7 +199,7 @@ def _verify_sources(source: Path, manifest: dict[str, object], files: list[str])
     for name in sources:
         path = source / name
         if (path.resolve() != source.resolve() / name or not path.is_file()
-                or _sha256_of_file(path) != manifest["hashes"].get(name)):
+                or hash_of_file(path) != manifest["hashes"].get(name)):
             raise ValueError(f"Missing or changed evidence in {name}")
 
 
@@ -233,7 +233,7 @@ def _export(source: Path, candidate: Path, selected: list[str] | None) -> None:
     findings = [Finding(**item) for item in overview["findings"]]
     folder = candidate / source.name
     (folder / PACKET_FOLDER).mkdir(parents=True)
-    warning = overview.setdefault("warning_page_mib", _DEFAULTS["warning_page_mib"])
+    warning = overview.setdefault("warning_page_mib", REPORT_DEFAULTS["warning_page_mib"])
     pages, names = _copy_topics(source, folder, topics, warning)
 
     entries = [Evidence(**item) for item in manifest["evidence"]]

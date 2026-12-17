@@ -35,6 +35,7 @@ from test_chart_contract import report_contract_problems_in
 from test_report import assert_claim_ledger_row, claim_blocks_of, graph_request
 import test_steps_effects as effects_study
 from eda_helper import report, report_effects, run_file, steps_effects, wording, workflows
+from eda_helper.report_pages import CITED
 from eda_helper.report_gallery import graph_gallery
 from eda_helper.report_publish import publish
 from eda_helper.page import number_text
@@ -345,7 +346,7 @@ def test_what_if_is_conditional_and_greys_the_unsupported_setting(finished: Fini
               if "muted" in fragment or "unavailable" in fragment.split(">", 1)[0]]
     assert any(re.search(r"\b60\b", shown_text(fragment)) and "Training" in fragment
                for fragment in greyed)
-    cited = report.CITED.findall(under_graph)
+    cited = CITED.findall(under_graph)
     assert any(key.startswith("table:what-if") for key in cited)
     assert any(key.startswith("table:bayesian-network") for key in cited)
     assert any(key.startswith("model-card:bayesian-network") for key in cited)

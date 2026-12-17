@@ -45,7 +45,8 @@ import copilot_eval
 import test_registry
 from eda_helper import paths
 from eda_helper.cleaning import cleaning_script_records
-from eda_helper.run import REPORT_FILE, Run, take_away_name
+from eda_helper.paths import REPORT_FILE
+from eda_helper.run import Run, take_away_name
 from eda_helper.run_file import SECTION_KEYS, SECTIONS, WORKFLOWS, problems_in_run_file
 from eda_helper.run_file import starting_run_file
 from eda_helper.run_plan import BLANKET_TABLE, LEADERBOARD_PREFIX

@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 from scaling import ROWS, check_peak_flat, check_time_scales
 
+from eda_helper import paths, report_exposure
 from eda_helper.records import LineageEntry
 from eda_helper.study import new_study
 from eda_helper.report_exposure import ExposureScope, prior_exposure, record_exposure
@@ -160,3 +161,23 @@ def test_exposure_scales(tmp_path: Path, dimension: str) -> None:
     check_time_scales(job_at, ROWS if dimension == "rows" else (3, 6))
     if dimension != "rows":
         check_peak_flat(job_at, (4, 8))
+
+
+def test_has_historical_report_reads_an_older_runs_report_file(tmp_path: Path) -> None:
+    assert not report_exposure.has_historical_report(tmp_path)
+    (tmp_path / paths.OVERVIEW).write_text("", encoding="utf-8")
+    assert report_exposure.has_report(tmp_path)
+    assert not report_exposure.has_historical_report(tmp_path)
+    (tmp_path / paths.REPORT_FILE).write_text("", encoding="utf-8")
+    assert report_exposure.has_historical_report(tmp_path)
+
+
+def test_one_check_reads_an_older_runs_report_file() -> None:
+    folder = Path(report_exposure.__file__).parent
+    checks = [path.name for path in folder.glob("*.py")
+              if "REPORT_FILE).is_file()" in path.read_text(encoding="utf-8")]
+    assert checks == ["report_exposure.py"]
+
+
+def test_exposure_evidence_is_not_named_as_report_evidences_evidence() -> None:
+    assert not hasattr(report_exposure, "_Evidence")

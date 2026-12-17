@@ -71,9 +71,7 @@ from .refusals import refuse
 from .report import ReportPlan
 from .report_topics import Contribution
 from .run_file import RUN_FOLDER_PATTERN as RUN_FOLDER_PATTERN
-from .run_file import RunFolder as RunFolder
 from .run_file import eda_only
-from .run_file import runs_of as runs_of
 
 
 @dataclass(frozen=True, kw_only=True)

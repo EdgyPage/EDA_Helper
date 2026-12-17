@@ -642,6 +642,15 @@ def hash_of(run_file: dict[str, object]) -> str:
     return hashlib.sha256(_run_file_text(run_file).encode("utf-8")).hexdigest()
 
 
+def hash_of_file(path: Path) -> str | None:
+    """The SHA-256 hash of a file's bytes, read a block at a time, so a large .npz is never
+    held whole, or None when it is gone."""
+    if not path.exists():
+        return None
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
 def analytical_inputs(run_file: dict[str, object]) -> dict[str, object]:
     """Copy a checked Run file with defaults filled and presentation choices left out."""
     return {key: value for key, value in _in_fixed_order(run_file).items()

@@ -57,6 +57,7 @@ from .records import (
     StepResult,
 )
 from .refusals import refuse
+from .run_file import hash_of_file
 
 # The folder inside a run's folder that holds its Checkpoints, one file per step.
 CHECKPOINTS_FOLDER = "checkpoints"
@@ -346,7 +347,7 @@ def _write_checkpoint_files(folder: Path, name: str, step_file: dict[str, object
     partial_arrays = folder / f"{name}.npz.partial"
     with partial_arrays.open("wb") as file:
         np.savez(file, **arrays)
-    json_value = {**step_file, "arrays": _sha256_of_file(partial_arrays)}
+    json_value = {**step_file, "arrays": hash_of_file(partial_arrays)}
     partial = folder / f"{name}.json.partial"
     partial.write_text(json.dumps(json_value, ensure_ascii=False, indent=1), encoding="utf-8",
                        newline="\n")
@@ -394,16 +395,7 @@ def _is_current(folder: Path, name: str, step_file: dict[str, object],
 
 def _arrays_intact(folder: Path, name: str, step_file: dict[str, object]) -> bool:
     digest = step_file.get("arrays")
-    return digest is not None and digest == _sha256_of_file(folder / f"{name}.npz")
-
-
-def _sha256_of_file(path: Path) -> str | None:
-    """The SHA-256 hash of a file's bytes, read a block at a time, so a large .npz is never
-    held whole, or None when it is gone."""
-    if not path.exists():
-        return None
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
+    return digest is not None and digest == hash_of_file(folder / f"{name}.npz")
 
 
 def _open_saved_arrays(run_folder: Path, step: str) -> np.lib.npyio.NpzFile:

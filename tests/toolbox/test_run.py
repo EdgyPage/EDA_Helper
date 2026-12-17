@@ -55,7 +55,8 @@ from eda_helper.records import (
 )
 from eda_helper.refusals import Refused
 from eda_helper import run as run_module
-from eda_helper.run import Run, RunFolder
+from eda_helper.run import Run
+from eda_helper.run_file import RunFolder
 from eda_helper.workflows import RUN_PLAN_TITLE, Step, Workflow
 
 TARGETS = [{"target": "revenue", "predictors": ["staff"], "notes": ""},

@@ -6,7 +6,7 @@ from .charts_distributions import Chart
 from .graph_menu import guide_entry_of
 from .guide import anchor_of
 from .notes import note_html
-from .page import escaped_text
+from .page import escaped_text, link_html
 from .records import GraphRequest
 from .report import figure_preview, register_drawing
 from .report_evidence import Evidence, artifact_evidence
@@ -45,8 +45,7 @@ class GraphGallery:
             for topic, (key, label) in self.placements[graph.key].items():
                 if key not in files:
                     raise ValueError(f"No page in the {topic} Topic includes {graph.key}.")
-                href = escaped_text(f"{files[key]}#{key}")
-                links.append(f'<a href="{href}">{escaped_text(label)}</a>')
+                links.append(link_html(f"{files[key]}#{key}", label))
             items.append(f'<li>{escaped_text(graph.label)} {" · ".join(links)}</li>')
         return Section(key="graph_gallery", heading="Graph gallery",
                        body=f'<ul>{"".join(items)}</ul>')
@@ -95,8 +94,8 @@ def graph_gallery(pairs: list[tuple[GraphRequest, Chart]], *, packet_folder: str
             body += f"<p>{prefix} from {escaped_text(source)}.</p>"
         entry = guide_entry_of(request)
         if entry:
-            href = f"#{escaped_text(anchor_of(entry))}"
-            body += f'<p>Read <a href="{href}">how to use the graph</a> in the guide.</p>'
+            body += (f'<p>Read {link_html(f"#{anchor_of(entry)}", "how to use the graph")} '
+                     "in the guide.</p>")
         body += note_html(key, notes.get(key), noun="graph")
         primary = _SPECIAL_TOPICS.get(request.kind, "eda")
         placements[key] = {}

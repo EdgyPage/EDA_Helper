@@ -40,8 +40,7 @@ from .records import GRAPH_REQUEST, ArtifactData, Claim, Decision, GraphRequest,
 from .records import LineageEntry, Proposal, StepInputs, StepResult
 from .records import ExposureScope
 from .report_overview import Finding
-from .report_pages import CITED as CITED
-from .report_pages import PageAssets, Section
+from .report_pages import PageAssets, Section, page_filename
 from .refusals import Refused, refuse
 from .run_file import LATER_KEYS, MODEL_GRAPH_KIND, MOST_GRAPHS, eda_only, target_units_of
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
@@ -91,6 +90,8 @@ GUIDE_HEADING = re.compile(rf'<section id="{ANCHOR_PREFIX}([^"]+)"><h2>(.*?)</h2
 GUIDE_LINK = re.compile(rf'href="#{ANCHOR_PREFIX}([^"]+)"')
 # A character an anchor can't hold as it is: anything but a letter, a digit or "-".
 NOT_IN_AN_ANCHOR = re.compile(r"[^A-Za-z0-9-]")
+# The library page's section of what the run read and decided.
+_LIBRARY_INPUTS = f"{page_filename('library', 1)}#inputs"
 
 # The Report's own CSS, after the page module's: claims and their badges, Proposals, notices,
 # the Test ledger, the Methods appendix, and the Analyst notes with their placeholders, which
@@ -532,7 +533,7 @@ def claim_html(claim: Claim, links: ReportLinks, *, group_label: str | None = No
 
 def ledger_link(ledger_id: str, links: ReportLinks) -> str:
     """A link to the Test ledger row `ledger_id`."""
-    return f'<a href="#{links.ledger_anchors[ledger_id]}">Test ledger row</a>'
+    return page.link_html(f"#{links.ledger_anchors[ledger_id]}", "Test ledger row")
 
 
 def _claim_test_of(claim: Claim, links: ReportLinks) -> tuple[str, str]:
@@ -800,8 +801,7 @@ def artifact_table_html(artifact: ArtifactData) -> str:
     """A table Artifact as the page shows it: its id, title, caption, n and Data packet file,
     then every row of its table, text escaped and numbers right-aligned."""
     data_file = packet_path_of(artifact, PACKET_FOLDER)[0]
-    link = (f'<a href="{page.packet_link(data_file)}">'
-            f"{page.escaped_text(data_file.rsplit('/', 1)[-1])}</a>")
+    link = page.link_html(page.packet_href(data_file), data_file.rsplit('/', 1)[-1])
     table = page.data_table(artifact.data, p_value_columns=page.P_VALUE_COLUMNS)
     return (f'<div class="artifact-table numbers"><p><b>{page.escaped_text(artifact.id)}</b> '
             f"{page.escaped_text(artifact.title)}. {page.escaped_text(artifact.caption)} "
@@ -868,8 +868,8 @@ def calendar_effect_sentence(span: str, seen: str) -> str:
 def target_sections(bodies: list[tuple[str, str]]) -> list[Section]:
     """One section per Target, each `(target, body)` with its body's HTML, after an index of
     them all."""
-    links = "".join(f'<li><a href="#{target_anchor_of(target)}">'
-                    f"{page.escaped_text(target)}</a></li>" for target, _ in bodies)
+    links = "".join(f"<li>{page.link_html(f'#{target_anchor_of(target)}', target)}</li>"
+                    for target, _ in bodies)
     index = Section(key="targets", heading="Targets",
                     body=f"<p>Each Target has its own section:</p><ol>{links}</ol>")
     return [index, *(Section(key=target_anchor_of(target), heading=f"Target: {target}",
@@ -1060,7 +1060,7 @@ def _open_proposals_notice(inputs: StepInputs) -> str:
     if not open_ids:
         return ""
     named = ", ".join(page.escaped_text(key) for key in open_ids)
-    named = f'{named}. See <a href="library.html#inputs">Decisions so far</a>'
+    named = f"{named}. See {page.link_html(_LIBRARY_INPUTS, 'Decisions so far')}"
     return (f'<p class="notice">{count_of(len(open_ids), "Proposal")} still open, each '
             f"waiting for a Decision: {named}.</p>")
 
@@ -1074,8 +1074,8 @@ def _reopened_notice(links: ReportLinks) -> str:
     if not (counts > 1).any():
         return ""
     return ('<p class="notice">The Confirmation part was opened more than once, so a score '
-            'read from it may not be a fair check: see <a href="library.html#inputs">'
-            'What the run read, dropped and decided</a>.</p>')
+            'read from it may not be a fair check: see '
+            f"{page.link_html(_LIBRARY_INPUTS, 'What the run read, dropped and decided')}.</p>")
 
 
 def _is_open(decision: Decision | None) -> bool:
