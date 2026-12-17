@@ -82,6 +82,7 @@ from .intervals import (benjamini_hochberg_adjusted, interval_ends_of, level_tex
 from .refusals import Refused, refuse
 
 from .streamed_fits import StreamedFit, design_chunks, glm_fit, ols_fit
+from .suite_transforms import is_yes_no
 from .units import REACHED_THE_END
 from .wording import graph_conditional_sentence, joined_as_list, level_against_best_text
 
@@ -284,7 +285,7 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
         better_of = {}
     effects = []
     for target in targets:
-        is_yes_no_target = _is_yes_no(_target_values_of(table, target))
+        is_yes_no_target = is_yes_no(_target_values_of(table, target))
         family = []
         for graph in graphs:
             check_causal_graph(graph)
@@ -513,7 +514,7 @@ def _model_of(table: pd.DataFrame, target: str, exposure: str, held_fixed: list[
         complete &= days >= 0
         days = days[complete]
     exposure_values = predictors[exposure][complete]
-    is_yes_no_exposure = exposure not in levels and _is_yes_no(exposure_values)
+    is_yes_no_exposure = exposure not in levels and is_yes_no(exposure_values)
     if exposure in levels:
         contrast = (math.nan, math.nan)
     elif contrast is None:
@@ -563,12 +564,6 @@ def _is_present(values: np.ndarray) -> np.ndarray:
     if values.dtype.kind == "f":
         return ~np.isnan(values)
     return values >= 0
-
-
-def _is_yes_no(values: np.ndarray) -> bool:
-    """Whether every present value is 0 or 1, and at least one is present."""
-    present = values[~np.isnan(values)]
-    return present.size > 0 and bool(np.isin(present, (0.0, 1.0)).all())
 
 
 def _contrast_of(exposure: str, values: np.ndarray,

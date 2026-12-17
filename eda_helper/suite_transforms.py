@@ -898,6 +898,13 @@ def numbers_of(series: pd.Series) -> np.ndarray:
     return series.to_numpy(dtype=np.float64, na_value=np.nan)
 
 
+def is_yes_no(values: np.ndarray) -> bool:
+    """Whether every present value of `values`, as `numbers_of` reads them, is 0 or 1, and at
+    least one is present: a yes/no column, whose mean is its share of yes."""
+    present = values[~np.isnan(values)]
+    return present.size > 0 and bool(np.isin(present, (0.0, 1.0)).all())
+
+
 def is_number_dtype(dtype: object) -> bool:
     """Whether a column's dtype holds numbers: a Clean dataset's float64, or any integer or
     float, but not True and False. The one function for whether a column holds numbers."""
