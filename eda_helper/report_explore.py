@@ -38,7 +38,7 @@ from .report_explore_shared import (
 )
 from .run_plan import BLANKET_SOURCE
 from .segments import SEGMENT_TEST_METHOD
-from .run_file import eda_only, target_name
+from .run_file import fits_models, target_name
 from .steps_explore import MODELS_PROFILE, _target_columns_of
 from .steps_explore_grid import MISSINGNESS, MISSINGNESS_ENTRY
 from .suite_tests import STANDARD_TESTS, TESTS
@@ -66,7 +66,7 @@ def explore_report(inputs: StepInputs) -> report.ReportPlan:
     """Plan the overview and evidence shared across Explore Topics."""
     profiles = _profiles_of(inputs)
     links = report.links_of(inputs, _linked_columns_of(inputs, profiles))
-    full = not eda_only(inputs.run_file)
+    full = fits_models(inputs.run_file)
     datasets = {}
     for profile in profiles:
         datasets.setdefault(profile["dataset"], []).append(profile["target"])
@@ -117,7 +117,7 @@ def _preparation_topics(inputs: StepInputs, links: report.ReportLinks,
         key = report_prepare.register_preparation(folder, links)
         if not key:
             continue
-        if inputs.run_file.get("analysis", {}).get("compare_preparation"):
+        if inputs.run_file["analysis"].get("compare_preparation"):
             artifact_topics[key] = ("data_quality", "eda")
         else:
             saved = links.artifacts[key]
@@ -193,7 +193,7 @@ def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     for profile in _profiles_of(inputs):
         target = str(profile["target"])
         dataset = profile["dataset"]
-        if (inputs.run_file.get("analysis", {}).get("compare_preparation")
+        if (inputs.run_file["analysis"].get("compare_preparation")
                 and dataset not in compared):
             compared.add(dataset)
             evidence = report_prepare.preparation_id(dataset)

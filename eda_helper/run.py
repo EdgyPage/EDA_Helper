@@ -154,7 +154,7 @@ from .run_file import (
     MODEL_GRAPH_KIND,
     causal_graphs_of_edit,
     changes_between,
-    eda_only,
+    fits_models,
     graph_model_parts,
     replace_step_proposals,
     retained_proposals,
@@ -166,6 +166,7 @@ from .run_file import (
     warnings_in_run_file,
     write_run_file,
 )
+from .steps_explore_features import FEATURE_PROPOSAL_PREFIX
 from .steps_explore_models import SearchCheckpoints, _model_results_of, models as explore_models
 from .suite_models import BAYESIAN_NETWORK_ROW, VALIDATION
 from .suite_models import FittedModel as ModelFit
@@ -537,7 +538,8 @@ def _take_piece_result(run_folder: Path, step: Step, fingerprint: str, inputs: S
     if name == "models" and step.decision:
         targets = {target_name(item["target"]) for item in content["objective"]["targets"]}
         kept = [item for item in retained_proposals(content, name, result.proposals)
-                if item.id.startswith("feature:") and item.id.split(":", 2)[1] in targets]
+                if item.id.startswith(FEATURE_PROPOSAL_PREFIX)
+                and item.id.split(":", 2)[1] in targets]
         if kept:
             result.artifacts.extend(retained_evidence(run_folder, name, kept, result.artifacts))
     for artifact in result.artifacts:
@@ -720,7 +722,7 @@ def _piece_text(piece: tuple[str, ...]) -> str:
 
 def _retire_model_proposals(content: dict[str, object]) -> bool:
     """Keep decided full Explore Proposals as history when switching to EDA."""
-    if not eda_only(content):
+    if content["workflow"] != "explore" or fits_models(content):
         return False
     retired = {item["step"] for item in content["proposals"]
                if item["step"] in ("models", "collinearity_and_pruning")
@@ -741,7 +743,8 @@ def _write_proposals(run_path: Path, step_name: str,
                              f"step {proposal.step!r}; a Proposal names the step that made it.")
     content = read_run_file(run_path)
     standing = replace_step_proposals(content, step_name, proposals)
-    if eda_only(content) and step_name == "collinearity_and_pruning":
+    eda_explore = content["workflow"] == "explore" and not fits_models(content)
+    if eda_explore and step_name == "collinearity_and_pruning":
         standing = proposals
     _sync_interaction_combinations(content)
     write_run_file(content, run_path)
@@ -1260,8 +1263,7 @@ def _take_away_inputs_of(run_folder: Path) -> dict[str, object]:
     plan_table = plan_files[0].read_text(encoding="utf-8") if plan_files else None
     run_file = read_run_file(run_folder / RUN_FILE)
     model_library = None
-    if (run_file["workflow"] in run_plan.SUITE_WORKFLOWS
-            and run_file["analysis"]["explore"] == "full"):
+    if fits_models(run_file):
         model_library = run_plan.model_library_of(run_file, study_folder)
     return {"run_file": run_file, "clean_datasets": clean_datasets,
             "causal_graphs": causal_graphs, "run_plan_table": plan_table,

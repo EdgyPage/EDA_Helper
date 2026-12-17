@@ -18,7 +18,8 @@ import pandas as pd
 from . import survival
 from .artifacts import artifact_id_of
 from .cache import exact_quantiles
-from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, eligible_part_rows, open_clean_dataset
+from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, TRAINING,
+                            VALIDATION, eligible_part_rows, open_clean_dataset, rows_in_parts)
 from .features import PLACE_TYPES, TEXT_TYPE
 from .graphical_models import gaussian_graphical_model_of
 from .lineage import decision_in, read_lineage, stands
@@ -28,8 +29,8 @@ from .refusals import refuse
 from .run_file import read_run_file, target_name, target_units_of
 from .run_plan import LEAVE_OUT_PREFIX, may_have_kept_copies, prepared_split_unit, unit_keys_of
 from .steps_explore import (
-    BOX_NAMES, BOX_QUANTILES, CONFIRMATION, DATE_TYPES, MEASURE_TYPES, PROFILE, SEED,
-    STEP_TWO, TRAINING, VALIDATION, _analysis_columns, _check_types, _column_types_of,
+    BOX_NAMES, BOX_QUANTILES, DATE_TYPES, MEASURE_TYPES, PROFILE, SEED,
+    STEP_TWO, _analysis_columns, _check_types, _column_types_of,
     TIME_TO_EVENT_TYPE, _feature_origins, _left_out_of, _opened_columns, _raw_columns_of,
     _rote_unit_codes, _target_columns_of, _targets_of, _time_to_event_of,
 )
@@ -264,8 +265,7 @@ def _persistence_profile(inputs: StepInputs, profile: dict[str, object]) -> dict
         return profile
     folder = inputs.study_folder / profile["dataset"]
     split = open_clean_dataset(folder, [PART_COLUMN, LEFT_OUT_COLUMN])
-    eligible = np.logical_or.reduce([eligible_part_rows(split, part)
-                                     for part in (TRAINING, VALIDATION, CONFIRMATION)])
+    eligible = rows_in_parts(split, PARTS)
     columns = _opened_columns(inputs.study_folder, profile, [date], np.flatnonzero(eligible))
     return profile | {"years_of_history": _years_of(columns, date)}
 

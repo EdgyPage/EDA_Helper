@@ -13,7 +13,7 @@ import pandas as pd
 
 from . import interactions, intervals
 from .artifacts import artifact_id_of
-from .clean_dataset import PARTS, eligible_part_rows
+from .clean_dataset import PARTS, TRAINING, VALIDATION, eligible_part_rows
 from .lineage import decision_in, read_lineage
 from .model_cards import interaction_columns_of
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs, StepResult
@@ -22,7 +22,7 @@ from .run_file import combination_needs_training
 from .run_plan import BASELINE_ROW, add_result
 from .segments import error_statistics_of, ranking_measures_of, ranking_values_of
 from .steps_explore import (
-    NOT_COMPARED_ROWS, SEED, TRAINING, VALIDATION, WITH_INTERACTIONS, _opened_columns,
+    NOT_COMPARED_ROWS, SEED, WITH_INTERACTIONS, _opened_columns,
     _raw_columns_of,
 )
 from .steps_explore_features import _feature_proposal_id

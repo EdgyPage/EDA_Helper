@@ -18,6 +18,7 @@ from eda_helper import run_file, suite_models
 from eda_helper.records import Proposal
 from eda_helper.refusals import Refused
 from eda_helper.text import number_text
+from repo.test_one_way import code_strings_of, toolbox_trees
 
 WORKFLOWS = ["prepare", "explore", "effects", "periods", "describe"]
 
@@ -2133,3 +2134,76 @@ def test_shared_names_have_one_import_route() -> None:
     assert not stray
     standards = (folder.parent / "docs" / "agents" / "standards.md").read_text(encoding="utf-8")
     assert "`run.runs_of`" not in standards
+
+
+def test_whole_population_is_describe_s_choice_of_the_whole_eligible_population() -> None:
+    describe = run_file.starting_run_file("describe")
+    assert run_file.whole_population(describe) is False
+    describe["analysis"]["describe"] = "whole_population"
+    assert run_file.whole_population(describe) is True
+    explore = run_file.starting_run_file("explore")
+    explore["analysis"]["describe"] = "whole_population"
+    assert run_file.whole_population(explore) is False
+
+
+def _reads_a_choice(node: ast.AST) -> bool:
+    """Whether `node` reads the `explore` or `describe` choice, by index or with `.get`."""
+    if isinstance(node, ast.Subscript):
+        key = node.slice
+    elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+          and node.func.attr == "get" and node.args):
+        key = node.args[0]
+    else:
+        return False
+    return isinstance(key, ast.Constant) and key.value in ("explore", "describe")
+
+
+def _scope_breaks_of(name: str, tree: ast.Module) -> list[tuple[str, int, str]]:
+    """Where a Toolbox file other than run_file.py decides a run's scope by hand: reads the
+    Run file's `analysis` with `.get`, compares its `explore` or `describe` choice, names
+    `whole_population` or `"feature:"`, or writes a population's wording."""
+    found = []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "get" and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and node.args[0].value == "analysis"):
+            found.append((name, node.lineno, "analysis read with get"))
+        if name == "run_file.py":
+            continue
+        if isinstance(node, ast.Compare) and any(
+                _reads_a_choice(part) for part in ast.walk(node)):
+            found.append((name, node.lineno, "analysis choice compared"))
+        if (isinstance(node, ast.Constant)
+                and node.value in ("whole_population", "whole eligible population")):
+            found.append((name, node.lineno, node.value))
+        if (isinstance(node, ast.Constant) and node.value == "feature:"
+                and name != "steps_explore_features.py"):
+            found.append((name, node.lineno, node.value))
+        if (isinstance(node, ast.Constant) and node.value in PART_NAMES
+                and name in ("run_plan.py", "report_exposure.py")):
+            found.append((name, node.lineno, "a part named by hand"))
+    return found
+
+
+PART_NAMES = ("training", "validation", "confirmation")
+
+
+def test_a_run_s_scope_is_decided_in_one_place() -> None:
+    """Whole population and EDA only are read from the Run file by run_file.py alone, its
+    `analysis` by direct indexing, the population's wording written once, the feature
+    Proposal's prefix and the Split's part names each named by their own module."""
+    found = [brk for name, tree in toolbox_trees() for brk in _scope_breaks_of(name, tree)]
+    wordings = {name for name, tree in toolbox_trees() for node in code_strings_of(tree)
+                if node.value == "eligible Training rows"}
+
+    assert found == []
+    assert len(wordings) <= 1
+
+
+def test_eda_only_is_read_in_one_place_beside_the_run_file() -> None:
+    callers = {name for name, tree in toolbox_trees() for node in ast.walk(tree)
+               if isinstance(node, ast.Name) and node.id == "eda_only"
+               and name != "run_file.py"}
+
+    assert len(callers) <= 1, sorted(callers)

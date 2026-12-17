@@ -5,6 +5,7 @@ beside it."""
 
 from __future__ import annotations
 
+import ast
 import json
 from pathlib import Path
 
@@ -15,6 +16,7 @@ import pytest
 import eda_helper as eh
 from eda_helper import cache, clean_dataset
 from eda_helper.refusals import Refused
+from repo.test_one_way import code_strings_of, toolbox_trees
 
 RAW = pd.DataFrame({
     "order date": ["2024-01-05", "2024-02-29", None, "2024-12-31"],
@@ -256,3 +258,46 @@ def test_saved_split_units_are_internal_and_absent_from_legacy_datasets(tmp_path
     assert names == KEPT + ["part"]
     with pytest.raises(Refused, match="one Unit code per row"):
         clean_dataset.read_split_units(folder, len(PART) + 1)
+
+
+def test_rows_in_parts_marks_the_eligible_rows_of_any_part_named() -> None:
+    columns = {
+        clean_dataset.PART_COLUMN: pd.Series(pd.Categorical(PART, clean_dataset.PARTS)),
+        clean_dataset.LEFT_OUT_COLUMN: pd.Series([True, False, pd.NA, False], dtype="boolean"),
+    }
+
+    assert clean_dataset.rows_in_parts(columns, ["training"]).tolist() == [
+        False, False, True, False]
+    assert clean_dataset.rows_in_parts(columns, ["training", "confirmation"]).tolist() == [
+        False, False, True, True]
+    assert clean_dataset.rows_in_parts(columns, clean_dataset.PARTS).tolist() == [
+        False, True, True, True]
+
+
+def test_read_profile_reads_the_profile_saved_with_a_clean_dataset(tmp_path: Path) -> None:
+    folder = write_example(tmp_path)
+
+    assert clean_dataset.read_profile(folder) == {"rows": 4}
+
+
+def test_only_clean_dataset_reads_rows_in_parts_and_the_profile() -> None:
+    """Which parts' rows a step reads, and `profile.json`, are each read in one place:
+    no other Toolbox file joins `eligible_part_rows` over parts or names `profile.json`."""
+    found = []
+    for name, tree in toolbox_trees():
+        if name == "clean_dataset.py":
+            continue
+        for node in ast.walk(tree):
+            joins_parts = (isinstance(node, ast.Attribute) and node.attr == "reduce"
+                           and isinstance(node.value, ast.Attribute)
+                           and node.value.attr == "logical_or")
+            joins_parts |= (isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr)
+                            and all(isinstance(side, ast.Call)
+                                    and getattr(side.func, "id", "") == "eligible_part_rows"
+                                    for side in (node.left, node.right)))
+            if joins_parts:
+                found.append((name, node.lineno, "rows in parts"))
+        found += [(name, node.lineno, "profile.json") for node in code_strings_of(tree)
+                  if "profile.json" in node.value]
+
+    assert found == []

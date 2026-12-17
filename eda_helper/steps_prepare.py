@@ -55,7 +55,7 @@ from .cache import (
     typed_column,
 )
 from .checkpoints import fingerprint_of
-from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset
+from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PROFILE_FILE, open_clean_dataset
 from .cleaning import cleaned_raw_chunks, cleaning_script_records
 from .column_types import TYPE_WORDS, UNIT_KEY_PREFIX, ColumnProfile, column_profiles
 from .features import FEATURE_CATALOG, TEXT_TYPE
@@ -244,7 +244,7 @@ def type_proposals(inputs: StepInputs) -> StepResult:
                      n=rows, data=_types_form(profiles)),
         ArtifactData(id=PROFILE_ID, kind="test result", title="Each column's profile",
                      caption="Each column's profile, as the Cleaning scripts leave it: what "
-                             "the types and the Clean dataset's profile.json are read from.",
+                             f"the types and the Clean dataset's {PROFILE_FILE} are read from.",
                      n=rows, data={"profiles": [asdict(profile)
                                                 for profile in profiles]})])
 

@@ -179,9 +179,7 @@ def preparation_id(name: str) -> str:
 
 def register_preparation(folder: Path | None, links: report.ReportLinks) -> str | None:
     """Freeze this dataset's preparation history in the packet before page reuse checks."""
-    if folder is None or not (folder / "profile.json").is_file():
-        return None
-    saved = read_preparation_evidence(folder)
+    saved = None if folder is None else read_preparation_evidence(folder)
     if saved is None:
         return None
     key = preparation_id(folder.name)

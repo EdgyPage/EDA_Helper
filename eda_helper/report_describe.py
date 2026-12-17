@@ -29,6 +29,7 @@ from .paths import PACKET_FOLDER
 from .report_pages import Section
 from .report_shared_topics import Part
 from .report_prepare import impact_html, preparation_id, register_preparation
+from .run_file import population_text, whole_population
 from .run_summary import DRIFT_READ_ID
 from .steps_describe import (
     ASSOCIATIONS_ID,
@@ -92,11 +93,12 @@ ADJUSTED_GRAPH_EDGES_SHOWN = 200
 def describe_report(inputs: StepInputs) -> report.ReportPlan:
     """Record possible exposure across all columns when Describe used held-out rows."""
     links = report.links_of(inputs, _columns_of(inputs))
-    population = links.artifacts[PROFILE].data["population"]
-    context = f"<p>Describe used the {page.escaped_text(population)}. Findings are exploratory."
+    whole = whole_population(inputs.run_file)
+    context = (f"<p>Describe used the {page.escaped_text(population_text(whole))}. Findings "
+               "are exploratory.")
     previews = ()
     qualifications = ()
-    if population == "whole eligible population":
+    if whole:
         previews = report.exposure_scopes(inputs, {_clean_dataset_of(links): [None]})
         warning = ("This whole population analysis includes held-out rows. "
                    "Use fresh data to check questions it suggested.")
@@ -104,7 +106,7 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
         context += f" {warning}"
     context = f"{context}</p>"
     graphs, notices, seconds = report.requested_graphs(inputs, links)
-    if inputs.run_file.get("analysis", {}).get("compare_preparation"):
+    if inputs.run_file["analysis"].get("compare_preparation"):
         register_preparation(inputs.study_folder / _clean_dataset_of(links), links)
     findings = []
     pairs = inputs.earlier["associations"].claims
@@ -149,7 +151,7 @@ def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
              _part(PAIRS, _pairs_html(inputs, links)),
              _part(CLUSTERS, _clusters_html(links)),
              _part(ADJUSTED_GRAPH, _adjusted_graph_html(links))]
-    if inputs.run_file.get("analysis", {}).get("compare_preparation"):
+    if inputs.run_file["analysis"].get("compare_preparation"):
         key = preparation_id(_clean_dataset_of(links))
         comparison = impact_html(links, key if key in links.artifacts else None)
         parts.append(Part(key="preparation_comparison", heading="Preparation impact",

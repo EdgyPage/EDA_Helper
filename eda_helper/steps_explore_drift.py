@@ -10,12 +10,12 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import intervals
-from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PARTS
+from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PARTS, TRAINING
 from .records import StepInputs, StepResult
 from .run_plan import add_result
 from .run_summary import gathered_sizes
 from .steps_explore import (
-    PREDICTOR_TYPES, TRAINING, add_drift_findings, add_unusual_row_findings,
+    PREDICTOR_TYPES, add_drift_findings, add_unusual_row_findings,
     _feature_origins, _opened_columns, _profile_of, _targets_of,
 )
 from .steps_prepare import WEIGHT_COLUMN
