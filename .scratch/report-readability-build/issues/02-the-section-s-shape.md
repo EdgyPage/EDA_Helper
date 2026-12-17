@@ -1,7 +1,7 @@
 # A section's shape: Headline, How we know, one note, one graph
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 01
 
 ## What to build
