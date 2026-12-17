@@ -41,7 +41,7 @@ how-sure line are 06's: see its Comments.
 - eda_helper/notes.py
 - eda_helper/report_pages.py (the note control only)
 - eda_helper/page.py
-- eda_helper/charts_findings.py (the run rule's words) and eda_helper/report_explore_control_charts.py if it writes them
+- eda_helper/charts_findings.py (the run rule's words; not explore's Report files, which are 08's)
 - eda_helper/run.py, eda_helper/report.py (docstrings)
 - CONTEXT.md (Source line, How we know)
 - copilot/09-graphs-and-notes.md
