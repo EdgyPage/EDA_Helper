@@ -1,7 +1,7 @@
 # Design variants for each view, and their trade-offs
 
 Type: prototype
-Status: open
+Status: claimed
 Blocked by: 10, 11
 
 ## Question
