@@ -1451,6 +1451,16 @@ def test_score_sets_the_variants_side_by_side_in_the_folders_order_ranking_none(
     for comment in comments:
         assert set(comment) == set(review_output.FIELDS)
         assert (comment["author"], comment["view"]) == ("ops-manager", "brief")
+    for name, study in zip(["c", "b"], folders):
+        own = place / f"comments.{name}.json"
+        assert {comment["round"] for comment in json.loads(
+            own.read_text(encoding="utf-8"))["comments"]} == {f"0{name}"}
+        review = tmp_path / f"review-{name}"
+        mark(study, review, comments=own)
+        marked = " ".join(_overlay_data(page) for page in review.rglob("*.html")
+                          if OVERLAY_DATA.search(page.read_text(encoding="utf-8")))
+        rounds = re.findall(r'"round":\s*"(0[bc])"', marked)
+        assert rounds and set(rounds) == {f"0{name}"}
 
     card = review_output.score(root, 0).read_text(encoding="utf-8")
     side = _heading_part(card, "variants side by side")
@@ -1566,3 +1576,22 @@ def test_score_lists_what_breaks_a_switch_between_views_and_a_smooth_page(
     assert "smooth" in smooth.lower(), part
     for mark_of_a_break in ["steps", "link", "reorder", "method"]:
         assert mark_of_a_break not in smooth.lower(), (mark_of_a_break, part)
+
+
+def test_a_transition_names_a_long_folds_first_ids_and_counts_the_rest(
+        tmp_path: Path) -> None:
+    root, study = _sweep_study(tmp_path)
+    _with_views(study)
+    topic = study / SHIFTS
+    entries = "".join(f'<p id="entry-{number}">Entry {number}.</p>' for number in range(1, 13))
+    fold = f'<details data-open="decide"><summary>Entries</summary>{entries}</details>'
+    topic.write_text(topic.read_text(encoding="utf-8").replace(METHOD, METHOD + fold),
+                     encoding="utf-8")
+    for (persona, _), (_, answers) in _agents(review_output.brief(root, 0, study)).items():
+        answers.write_text(_answers("Night")[persona], encoding="utf-8")
+    part = _heading_part(review_output.score(root, 0).read_text(encoding="utf-8"),
+                         "transition")
+    lines = [line for line in part.splitlines() if "#entry-1" in line]
+    assert lines, part
+    for line in lines:
+        assert "#entry-12" not in line and "9 more" in line, line

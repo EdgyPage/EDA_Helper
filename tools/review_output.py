@@ -55,7 +55,9 @@ writes .scratch/report-readability/reports/ROUND.md.
 Two or more FOLDERs are design variants of the same Reports, each named for its folder (a, b,
 c). Each variant's pages are copied, rendered and read apart, under pages/<variant>/; its
 agents, answers and comments carry its name, a comment's round as <round><variant>, such as
-3b; and the scorecard sets the variants side by side, in the order brief was given them.
+3b; collect-answers also writes each variant's comments apart, to comments.<variant>.json, for
+mark --comments on that variant's folder; and the scorecard sets the variants side by side,
+in the order brief was given them.
 
 The baseline every round reads is made once, in a new folder, in about 90 minutes:
 
@@ -313,9 +315,12 @@ def _check(comment: dict[str, object]) -> dict[str, object]:
     if comment["author"] not in AUTHORS:
         raise ValueError(f"Comment {comment['id']}'s author is {comment['author']}; "
                          f"choose one of {', '.join(AUTHORS)}.")
-    if type(comment["round"]) is not int:
-        raise ValueError(f"Comment {comment['id']}'s round is {comment['round']!r}; "
-                         "write a whole number.")
+    round_name = comment["round"]
+    if not (type(round_name) is int or (type(round_name) is str
+                                        and re.fullmatch(r"\d+[a-z]+", round_name))):
+        raise ValueError(f"Comment {comment['id']}'s round is {round_name!r}; write a whole "
+                         "number, or in a round of design variants the number and the "
+                         "variant's name, such as 3b.")
     return comment
 
 
@@ -1231,7 +1236,9 @@ def _comments_with_pages(place: Path, round_number: int, answered: list[Answered
 def collect_answers(root: Path, round_number: int) -> Path:
     """The round `round_number`'s comments, from its answers files, in a comments file that
     `mark --comments` shows on the pages and `collect` reads: each by its persona, on the page
-    whose text shows its id. `score` lists a comment on an id no page shows."""
+    whose text shows its id. `score` lists a comment on an id no page shows. In a round of
+    design variants, each variant's comments are also written apart, to comments.<variant>.json,
+    for marking that variant's pages."""
     place = _round_folder(root, round_number)
     comments, _ = _comments_with_pages(place, round_number,
                                        _agents_with_answers(root, round_number))
@@ -1239,9 +1246,18 @@ def collect_answers(root: Path, round_number: int) -> Path:
     for comment in comments:
         comment["source"] = _source(comment["artifact"] or comment["anchor"], locations)
     output = place / "comments.json"
+    _write_comments(output, comments)
+    variants = {comment["round"] for comment in comments if type(comment["round"]) is str}
+    for round_name in variants:
+        _write_comments(place / f"comments.{round_name.lstrip('0123456789')}.json",
+                        [comment for comment in comments if comment["round"] == round_name])
+    return output
+
+
+def _write_comments(output: Path, comments: list[dict[str, object]]) -> None:
+    """The comments `comments`, written to the comments file `output`."""
     output.write_text(json.dumps({"comments": comments}, indent=2, ensure_ascii=False),
                       encoding="utf-8")
-    return output
 
 
 def _verdict_of(task: Task, answer: str) -> str:
@@ -1789,7 +1805,10 @@ def _breaks(seen: dict[tuple[str, str], _Shown], page: str, first: str, then: st
             opened, folded = first, then
             if is_open_then:
                 opened, folded = then, first
-            breaks.append(f"the fold around #{', #'.join(ids)} is open in "
+            named = "#" + ", #".join(ids[:3])
+            if len(ids) > 3:
+                named += f" and {len(ids) - 3} more"
+            breaks.append(f"the fold around {named} is open in "
                           f"{opened.capitalize()} and folded in {folded.capitalize()}")
     for key in [key for key in one.lists if key in other.lists]:
         (part, numbers), (_, numbers_then) = one.lists[key], other.lists[key]
