@@ -1552,7 +1552,7 @@ def test_a_tested_claims_figure_names_its_test_and_ledger_row_without_a_p_value(
     (figure,) = [block for block in re.findall(r"<figure\b.*?</figure>", section, re.DOTALL)
                  if "graph:effect-sizes-order_value" in block]
     elements = report_checks.elements_of(report_checks.tree_of(figure))
-    (caption,) = [element for element in elements if "figure-source" in element.classes()]
+    (caption,) = [element for element in elements if "provenance" in element.classes()]
     (description,) = [element for element in elements if element.tag == "desc"]
     tested = [(claim, entry) for claim, entry in _tested_predictor_claims(example)
               if claim.target == "order_value" and claim.ledger_id]

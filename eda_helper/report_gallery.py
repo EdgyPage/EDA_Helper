@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from .charts_distributions import Chart
 from .graph_menu import guide_entry_of
 from .guide import anchor_of
-from .notes import note_html
 from .page import escaped_text, link_html
 from .records import GraphRequest
 from .report import figure_preview, register_drawing
@@ -110,7 +109,6 @@ def graph_gallery(pairs: list[tuple[GraphRequest, Chart]], *, packet_folder: str
         if entry:
             body += (f'<p>Read {link_html(f"#{anchor_of(entry)}", "how to use the graph")} '
                      "in the guide.</p>")
-        body += note_html(key, notes.get(key), noun="graph")
         primary = _SPECIAL_TOPICS.get(request.kind, "eda")
         placements[key] = {}
         for topic in dict.fromkeys((primary, *extra_topics.get(key, ()))):
@@ -120,6 +118,7 @@ def graph_gallery(pairs: list[tuple[GraphRequest, Chart]], *, packet_folder: str
             question = TOPICS[topic].question
             label = f"{source} — {question}" if source else question
             placements[key][topic] = (anchor, label)
-            section = Section(key=anchor, heading=heading, body=body)
+            section = Section(key=anchor, heading=heading, body=body, note_id=key,
+                              note=notes.get(key))
             sections.setdefault(topic, []).append(section)
     return GraphGallery(sections=sections, evidence=evidence, placements=placements)

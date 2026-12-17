@@ -17,7 +17,15 @@ it found:
   within 0.95 to 1.05 for every pair;
 - `methods_without_guide_links_in`: every method links its Statistics guide entry, and every
   guide link opens an entry in the Report's Methods appendix;
-- `predictors_without_lineage_links_in`: every Predictor the Report uses links its Lineage.
+- `predictors_without_lineage_links_in`: every Predictor the Report uses links its Lineage;
+- `sections_without_headline_in` (D14's criterion 2): every section opens with its Headline
+  or its plain label;
+- `unfolded_how_we_know_in` (criterion 4): How we know is folded;
+- `extra_note_controls_in` (criterion 5): a page shows at most one empty Analyst note control.
+
+`topic_page_without_figure_in` (criterion 3) reads a Topic page: it draws a figure, unless it
+says it has nothing to draw. It is not yet part of `problems_in_report`, since each Workflow's
+Topics meet it only once that Workflow chooses its sections' essential graphs.
 
 `principal_findings_problems_in` reads an overview's Principal findings: 3 to 5, each with a
 number and its interval, or the one line saying there are none, with no row counts, test
@@ -41,7 +49,11 @@ What a Report's HTML must hold for the checks to read it, as `eda_helper/report.
 - the overview's Principal findings are the `<li>` items of `<section id="findings">`, or that
   section holds `report_claims.NO_FINDINGS`;
 - the user's data names and the Predictors are listed in the JSON of
-  `<script type="application/json" id="report-names">`.
+  `<script type="application/json" id="report-names">`;
+- a section is a `<section>` directly in the `<article>`, opening with its `<h2>`; How we know
+  is a `<details>` whose `<summary>` reads "How we know"; the empty Analyst note control has
+  the class `note-slot`; a Topic page with nothing to draw holds an element of class
+  `nothing-to-draw`.
 
 The reviewer judges what no check can: plainness, overclaiming and honest captions
 (`docs/agents/standards.md`, "Reports are honest").
@@ -227,6 +239,9 @@ def problems_in_report(report_file: Path, *, is_effects: bool) -> list[str]:
     for path in paths:
         html = path.read_text(encoding="utf-8")
         problems.extend(page.problems_in_page(html))
+        problems.extend(f"{path.name}: {problem}" for problem in (
+            *sections_without_headline_in(html), *unfolded_how_we_know_in(html),
+            *extra_note_controls_in(html)))
         problems.extend(f"Loads from outside its file: {found}"
                         for found in offline_policy.external_references(html))
     return [*problems, *unresolved_citations_in(text, folder),
@@ -515,6 +530,94 @@ def _finding_problems_in(text: str) -> list[str]:
         if pattern.search(text):
             problems.append(f"A Principal finding with {what}: {_short(text)}")
     return problems
+
+
+# --- A section's shape (D14's criteria 2 to 5) -----------------------------------------------
+
+
+HOW_WE_KNOW = "How we know"
+
+
+def sections_without_headline_in(html: str) -> list[str]:
+    """Each section of the page `html`'s article that doesn't open with its Headline or plain
+    label (D14's criterion 2): an `<h2>` with text, nothing before it."""
+    problems = []
+    for article in _elements_tagged(tree_of(html), "article"):
+        for section in _child_elements(article):
+            if section.tag != "section":
+                continue
+            opening = next((child for child in section.children
+                            if isinstance(child, Element) or child.strip()), None)
+            if (not isinstance(opening, Element) or opening.tag != "h2"
+                    or not text_of(opening).strip()):
+                problems.append(f"The section {section.attributes.get('id', '')!r} doesn't "
+                                "open with a Headline or a plain label.")
+    return problems
+
+
+def topic_page_without_figure_in(html: str) -> list[str]:
+    """The problem, if any, with the Topic page `html` drawing no figure (D14's criterion 3):
+    one it shows, not one inside a Citation chip's preview, unless the page says it has
+    nothing to draw."""
+    shown = _shown_elements(tree_of(html))
+    if any(element.tag == "figure" or "nothing-to-draw" in element.classes()
+           for element in shown):
+        return []
+    return ["The Topic page draws no figure and doesn't say it has nothing to draw."]
+
+
+def unfolded_how_we_know_in(html: str) -> list[str]:
+    """Each How we know on the page `html` shown unfolded (D14's criterion 4): its label is
+    anything but the summary of a closed `<details>`."""
+    problems = []
+    for parent, label in _how_we_know_labels(tree_of(html), None):
+        folded = (label.tag == "summary" and parent is not None and parent.tag == "details"
+                  and "open" not in parent.attributes)
+        if not folded:
+            problems.append(f"How we know shows unfolded, under a <{label.tag}>.")
+    return problems
+
+
+def extra_note_controls_in(html: str) -> list[str]:
+    """The problem, if any, with the page `html` showing more than one empty Analyst note
+    control (D14's criterion 5)."""
+    controls = [element for element in elements_of(tree_of(html))
+                if "note-slot" in element.classes()]
+    if len(controls) <= 1:
+        return []
+    return [f"The page shows {len(controls)} empty Analyst note controls, not one."]
+
+
+def _child_elements(element: Element) -> list[Element]:
+    """The elements directly under `element`."""
+    return [child for child in element.children if isinstance(child, Element)]
+
+
+def _elements_tagged(root: Element, tag: str) -> list[Element]:
+    return [element for element in elements_of(root) if element.tag == tag]
+
+
+def _shown_elements(root: Element) -> list[Element]:
+    """Every element under `root` but those in a `<template>`, which a page never shows by
+    itself."""
+    if root.tag == "template":
+        return []
+    found = [root]
+    for child in _child_elements(root):
+        found += _shown_elements(child)
+    return found
+
+
+def _how_we_know_labels(element: Element, parent: Element | None
+                        ) -> list[tuple[Element | None, Element]]:
+    """Each element under `element` whose text is How we know's label and none of whose
+    children's is, with its parent."""
+    found = []
+    for child in _child_elements(element):
+        found += _how_we_know_labels(child, element)
+    if not found and " ".join(text_of(element).split()) == HOW_WE_KNOW:
+        return [(parent, element)]
+    return found
 
 
 def text_outside_methods_of(text: str) -> str:

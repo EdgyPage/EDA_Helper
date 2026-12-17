@@ -16,6 +16,7 @@ import pandas as pd
 import pytest
 
 import offline_policy
+import report_checks
 from eda_helper import page
 from eda_helper.records import ArtifactData
 
@@ -47,10 +48,14 @@ def sample_page(text: str) -> str:
                          [f"packet/{text}.svg", packet_file],
                          f"<table><tr><td>{page.escaped_text(text)}</td></tr></table>",
                          f"Source: run-{text}")
+    method = page.escaped_text(f"Wilson intervals of {text}")
     sections = [
-        ("summary", f"Summary of {text}", f"<p>A claim {chip}</p>"),
-        ("data", f"Data: {text}",
-         figure + page.collapsed(f"Lineage of {text}", "<p>steps</p>")),
+        page.ArticleSection(anchor="summary", label=f"Summary of {text}",
+                            headline=f"Orders late in {text}: 19.4%",
+                            finding=f"<p>A claim {chip}</p>",
+                            how_we_know=f"<p>{method}</p>", provenance=f"Source: run-{text}"),
+        page.ArticleSection(anchor="data", label=f"Data: {text}", graph=figure,
+                            finding=page.collapsed(f"Lineage of {text}", "<p>steps</p>")),
     ]
     body = (page.article(sections)
             + page.artifact_previews([artifact])
@@ -249,8 +254,10 @@ def test_the_title_is_escaped() -> None:
 
 
 def test_the_contents_rail_links_each_section_by_its_anchor() -> None:
-    written = page.article([("summary", "Summary", "<p>a</p>"),
-                            ("data", "Data & Split", "<p>b</p>")])
+    written = page.article([page.ArticleSection(anchor="summary", label="Summary",
+                                                finding="<p>a</p>"),
+                            page.ArticleSection(anchor="data", label="Data & Split",
+                                                finding="<p>b</p>")])
     elements = elements_of(written)
     links = [attributes["href"] for tag, attributes, _ in elements.found if tag == "a"]
     anchors = [attributes["id"] for tag, attributes, _ in elements.found if tag == "section"]
@@ -258,6 +265,122 @@ def test_the_contents_rail_links_each_section_by_its_anchor() -> None:
     assert anchors == ["summary", "data"]
     assert "Data &amp; Split" in written
     assert '<nav class="contents" aria-label="Contents">' in written
+
+
+# --- A section's shape: Headline, finding, graph, How we know (D03, D05, D06) -----------------
+
+
+HEADLINE = 'Orders late: 19.4%; 95% interval 18.9% to 20.0%. See the table "Late <by> site".'
+PROVENANCE = "Source: run-explore-orders-2; data: clean-orders-3 <&>"
+
+
+def shaped_section(**changes: str) -> page.ArticleSection:
+    """A section with every part: its Headline, plain label, finding, essential graph, and
+    How we know's method and provenance; `changes` replaces any of them."""
+    graph = page.figure(graph_artifact("graph:late", "Late share by site"), "Wilson intervals",
+                        ["packet/graph-late.csv"], "<table></table>", SOURCE)
+    fields = {"anchor": "late", "label": "Late orders", "headline": HEADLINE,
+              "finding": '<p class="finding">The late share differs by site.</p>',
+              "graph": graph,
+              "how_we_know": '<p class="method-note">Wilson score intervals at 95%.</p>',
+              "provenance": PROVENANCE}
+    return page.ArticleSection(**{**fields, **changes})
+
+
+def section_of(written: str, anchor: str) -> report_checks.Element:
+    """The article's <section> at `anchor`, as a tree."""
+    (found,) = [element for element in report_checks.elements_of(report_checks.tree_of(written))
+                if element.tag == "section" and element.attributes.get("id") == anchor]
+    return found
+
+
+def child_elements(element: report_checks.Element) -> list[report_checks.Element]:
+    """The elements directly under `element`, in order."""
+    return [child for child in element.children if isinstance(child, report_checks.Element)]
+
+
+def how_we_know_of(element: report_checks.Element) -> list[report_checks.Element]:
+    """Each <details> directly under `element` whose summary reads "How we know"."""
+    return [child for child in child_elements(element) if child.tag == "details"
+            and any(part.tag == "summary"
+                    and " ".join(report_checks.text_of(part).split()) == "How we know"
+                    for part in child_elements(child))]
+
+
+def test_a_section_opens_with_its_headline_and_the_rail_names_it_by_its_label() -> None:
+    written = page.article([shaped_section()])
+    section = section_of(written, "late")
+    # Nothing comes before the Headline: no text, no element.
+    before = []
+    for child in section.children:
+        if isinstance(child, report_checks.Element):
+            break
+        before.append(child)
+    assert not "".join(before).strip()
+    opening = child_elements(section)[0]
+    assert opening.tag == "h2"
+    assert report_checks.text_of(opening) == HEADLINE
+    assert page.escaped_text(HEADLINE) in written
+    (rail,) = [element for element in report_checks.elements_of(report_checks.tree_of(written))
+               if element.tag == "nav"]
+    assert [report_checks.text_of(link) for link in report_checks.elements_of(rail)
+            if link.tag == "a"] == ["Late orders"]
+
+
+def test_a_section_with_no_single_finding_opens_with_its_plain_label() -> None:
+    written = page.article([shaped_section(headline="")])
+    opening = child_elements(section_of(written, "late"))[0]
+    assert opening.tag == "h2"
+    assert report_checks.text_of(opening) == "Late orders"
+
+
+def test_a_section_shows_its_finding_then_its_graph_then_how_we_know() -> None:
+    section = section_of(page.article([shaped_section()]), "late")
+    children = child_elements(section)
+    finding = next(index for index, child in enumerate(children)
+                   if "finding" in child.classes())
+    graph = next(index for index, child in enumerate(children) if child.tag == "figure")
+    (how,) = how_we_know_of(section)
+    assert 0 < finding < graph < children.index(how)
+
+
+def test_how_we_know_is_folded_and_holds_the_method_then_the_provenance() -> None:
+    written = page.article([shaped_section()])
+    (how,) = how_we_know_of(section_of(written, "late"))
+    assert "open" not in how.attributes
+    inside = report_checks.elements_of(how)
+    (method,) = [element for element in inside if "method-note" in element.classes()]
+    (provenance,) = [element for element in inside if "provenance" in element.classes()]
+    assert report_checks.text_of(provenance) == PROVENANCE
+    assert inside.index(method) < inside.index(provenance)
+    assert PROVENANCE not in written
+    assert page.escaped_text(PROVENANCE) in written
+
+
+def test_a_section_with_no_method_or_provenance_has_no_how_we_know() -> None:
+    written = page.article([shaped_section(how_we_know="", provenance="", graph="")])
+    assert "How we know" not in report_checks.text_of(section_of(written, "late"))
+
+
+def test_a_section_with_only_provenance_still_folds_it_under_how_we_know() -> None:
+    written = page.article([shaped_section(how_we_know="", graph="")])
+    (how,) = how_we_know_of(section_of(written, "late"))
+    assert "open" not in how.attributes
+    assert [report_checks.text_of(element) for element in report_checks.elements_of(how)
+            if "provenance" in element.classes()] == [PROVENANCE]
+
+
+def test_provenance_is_written_small_and_in_monospace() -> None:
+    rules = [(selector, body) for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}",
+                                                               page.BASE_CSS)
+             if ".provenance" in selector]
+    assert rules, "the base CSS styles the provenance"
+    declarations = ";".join(body for _, body in rules)
+    assert "monospace" in declarations
+    sizes = [float(size) for size in re.findall(r"(?:font-size:|font:)\s*(\d+(?:\.\d+)?)px",
+                                                declarations)]
+    body_size = float(re.search(r"body\{[^}]*font:(\d+)px", page.BASE_CSS).group(1))
+    assert sizes and max(sizes) < body_size
 
 
 def test_the_rail_sticks_and_the_page_is_one_column_below_about_900_px() -> None:
@@ -356,7 +479,7 @@ def test_a_collapsed_section_starts_closed() -> None:
 SOURCE = "Source: run-explore-orders-2; data: clean-orders-3 <&>"
 
 
-def test_a_figure_s_caption_carries_its_id_n_method_and_data_packet_files() -> None:
+def test_a_figure_s_caption_carries_its_id_n_and_data_packet_files() -> None:
     artifact = graph_artifact("graph:distance", "Histogram of distance_km")
     written = page.figure(artifact, "Freedman-Diaconis bins of 0.25 km",
                           ["packet/graph-distance.svg", "packet/graph-distance.csv"],
@@ -365,20 +488,32 @@ def test_a_figure_s_caption_carries_its_id_n_method_and_data_packet_files() -> N
     assert caption is not None
     assert f'id="{page.caption_id_of("graph:distance")}"' in written
     for part in ("graph:distance", "Histogram of distance_km", "n = 12,345",
-                 "Freedman-Diaconis bins of 0.25 km", 'href="packet/graph-distance.svg"',
-                 'href="packet/graph-distance.csv"', "Bars start at zero."):
+                 'href="packet/graph-distance.svg"', 'href="packet/graph-distance.csv"',
+                 "Bars start at zero."):
         assert part in caption.group(1), part
     assert artifact.svg in written
     assert re.search(r"<details[^>]*><summary>[^<]+</summary><table>", written)
 
 
-def test_a_figure_s_caption_ends_with_its_source_line_escaped() -> None:
-    written = page.figure(graph_artifact("graph:distance", "Histogram"), "bins",
-                          ["packet/graph-distance.svg"], "<table></table>", SOURCE)
+def test_a_figure_folds_its_method_and_source_line_into_how_we_know() -> None:
+    """The method and the source line are How we know, not the caption (D05): the caption keeps
+    the graph's id, title, caption, n and files; How we know is closed, its source line the
+    provenance, escaped."""
+    written = page.figure(graph_artifact("graph:distance", "Histogram"),
+                          "Freedman-Diaconis bins of 0.25 km", ["packet/graph-distance.svg"],
+                          "<table></table>", SOURCE)
     caption = re.search(r"<figcaption[^>]*>(.*?)</figcaption>", written, re.DOTALL)
     assert caption is not None
-    assert caption.group(1).endswith(
-        f'<span class="figure-source">{page.escaped_text(SOURCE)}</span>')
+    assert "Freedman-Diaconis" not in caption.group(1)
+    assert page.escaped_text(SOURCE) not in caption.group(1)
+    (graph,) = [element for element in report_checks.elements_of(report_checks.tree_of(written))
+                if element.tag == "figure"]
+    (how,) = how_we_know_of(graph)
+    assert "open" not in how.attributes
+    assert "Freedman-Diaconis bins of 0.25 km" in report_checks.text_of(how)
+    assert [report_checks.text_of(element) for element in report_checks.elements_of(how)
+            if "provenance" in element.classes()] == [SOURCE]
+    assert page.escaped_text(SOURCE) in written
 
 
 def test_a_figure_needs_its_graph() -> None:

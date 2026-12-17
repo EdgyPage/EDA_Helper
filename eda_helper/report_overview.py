@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 
-from .page import article, escaped_text, link_html
+from .page import ArticleSection, article, escaped_text, link_html
 from .paths import OVERVIEW
 from .records import Exposure
 from .report_claims import HowSure, NumberClaim, Pointer
@@ -141,7 +141,7 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
                     withheld: Set[str] = frozenset(),
                     inapplicable: Mapping[str, str] | None = None,
                     exposures: Sequence[Exposure] = (),
-                    comparisons: Sequence[tuple[str, str, str]] = ()) -> str:
+                    comparisons: Sequence[ArticleSection] = ()) -> str:
     """Build the overview alongside the Topic pages, resolving only published claims."""
     questions = {plan.key: plan.question for plan in plans}
     statuses = _unpublished(excluded, inapplicable)
@@ -177,10 +177,13 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
     sections = []
     if claims:
         summary = f'<ol>{"".join(claims)}</ol>'
-        sections.append(("findings", "Principal findings", summary))
+        sections.append(ArticleSection(anchor="findings", label="Principal findings",
+                                       finding=summary))
     if exposures:
-        sections.append(("exposure", "Prior exposure", _exposure_history(exposures)))
-    sections.append(("topics", "Topic index", f'<ul>{"".join(topics)}</ul>'))
+        sections.append(ArticleSection(anchor="exposure", label="Prior exposure",
+                                       finding=_exposure_history(exposures)))
+    sections.append(ArticleSection(anchor="topics", label="Topic index",
+                                   finding=f'<ul>{"".join(topics)}</ul>'))
     sections.extend(comparisons)
     body = f"<h1>Report overview</h1>{opening}{article(sections)}"
     return assets.render("Report overview", body)

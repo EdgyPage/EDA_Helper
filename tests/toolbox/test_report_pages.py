@@ -1,4 +1,7 @@
-"""A Topic remains readable when a reader receives only one of its pages."""
+"""A Topic remains readable when a reader receives only one of its pages, and each of its
+sections has one shape (D03, D05, D06, D41): its Headline, or a plain label where it has no
+single finding, then its finding, its essential graph and How we know, folded; a page's empty
+Analyst notes show as one control. `report_checks` holds D14's criteria 2 to 5 on any page."""
 
 import re
 import tracemalloc
@@ -7,11 +10,14 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+import report_checks
 import scaling
 
 from eda_helper import report_pages, run_file
-from eda_helper.page import data_table
+from eda_helper.notes import NOTES_FILE
+from eda_helper.page import caption_id_of, data_table, figure
 from eda_helper.records import ArtifactData
+from eda_helper.report_claims import NumberClaim, Pointer, headline_text, not_checked
 from eda_helper.report_pages import PageAssets, Section, TopicPage, render_topic
 from eda_helper.report_topics import TOPICS
 
@@ -230,3 +236,265 @@ def test_one_read_of_the_report_settings() -> None:
     readers = [name for name, source in sources.items()
                if re.search(r'section_keys"\]\["report"\]', source)]
     assert readers == ["report_pages.py"]
+
+
+# --- A section's shape (D03, D05, D06, D41) ---------------------------------------------------
+
+
+NOT_OPENED = "a Describe run doesn't open the rows set aside"
+NOTE = "The van at the south site was off the road for 14 days in March <b>."
+PROVENANCE = "Source: run-explore-orders-2; data: clean-orders-3"
+
+
+def late_claim(number: int = 0, pointer: Pointer | None = None) -> NumberClaim:
+    """A Headline's claim on planted numbers: the share of orders late at site `number`."""
+    return NumberClaim(what=f"orders late at site {number}", number=19.4,
+                       interval=(18.9, 20.0), unit="%",
+                       pointer=pointer or Pointer(table=f"Late orders at site {number}"),
+                       how_sure=not_checked(NOT_OPENED))
+
+
+def essential_graph(number: int = 0) -> str:
+    """The figure a section draws on its page: the late share at site `number`, its interval
+    drawn as a bar's whisker."""
+    artifact_id = f"graph:late-{number}"
+    svg = (f'<svg viewBox="0 0 100 50" class="chart" role="img" '
+           f'aria-labelledby="{caption_id_of(artifact_id)}">'
+           '<line class="baseline" x1="0" y1="50" x2="100" y2="50"></line>'
+           '<rect class="bar" x="10" y="20" width="20" height="30"><title>late: 19.4</title>'
+           "</rect></svg>")
+    artifact = ArtifactData(id=artifact_id, kind="graph", title=f"Late share at site {number}",
+                            caption="Bars start at zero.", n=20365,
+                            data=pd.DataFrame({"late": [19.4]}), svg=svg)
+    return figure(artifact, "Wilson score interval", [f"packet/late-{number}.csv"],
+                  "<table></table>", PROVENANCE)
+
+
+def shaped(count: int = 1, padding: int = 0, extra: int = 0, **limits: int
+           ) -> list[TopicPage]:
+    """`count` sections in the full shape, each with a Headline, a finding, its graph, How we
+    know and an empty Analyst note; `padding` bytes in each finding and `extra` more in the
+    first."""
+    sections = [
+        Section(key=f"candidate-{number}", heading=f"Modèle {number}",
+                headline=late_claim(number),
+                body=(f"<p>Result {number}</p>{'x' * padding}"
+                      f"{'y' * extra if number == 0 else ''}"),
+                graph=essential_graph(number),
+                how_we_know="<p>Wilson score intervals at 95%.</p>", provenance=PROVENANCE,
+                note_id=f"model_selection.candidate-{number}")
+        for number in range(count)
+    ]
+    return render_topic(COMPARISON, context=CONTEXT, sections=sections, **limits)
+
+
+def section_in(html: str, key: str) -> report_checks.Element:
+    """The page's <section> for `key`, as a tree."""
+    (found,) = [element for element in report_checks.elements_of(report_checks.tree_of(html))
+                if element.tag == "section" and element.attributes.get("id") == key]
+    return found
+
+
+def of_class(root: report_checks.Element, css_class: str) -> list[report_checks.Element]:
+    return [element for element in report_checks.elements_of(root)
+            if css_class in element.classes()]
+
+
+def note_controls_in(html: str) -> list[report_checks.Element]:
+    """Each empty Analyst note control of the page `html`."""
+    return of_class(report_checks.tree_of(html), "note-slot")
+
+
+def test_a_section_on_a_single_finding_opens_with_its_headline() -> None:
+    (written,) = shaped()
+    section = section_in(written.html, "candidate-0")
+    opening = next(child for child in section.children
+                   if isinstance(child, report_checks.Element))
+    assert opening.tag == "h2"
+    assert report_checks.text_of(opening) == headline_text(late_claim(0))
+    assert report_checks.sections_without_headline_in(written.html) == []
+
+
+def test_a_section_with_no_single_finding_keeps_its_plain_label() -> None:
+    (written,) = render_topic(COMPARISON, context=CONTEXT, sections=[
+        Section(key="plan", heading="The run plan", body="<p>Three models.</p>")])
+    opening = next(child for child in section_in(written.html, "plan").children
+                   if isinstance(child, report_checks.Element))
+    assert (opening.tag, report_checks.text_of(opening)) == ("h2", "The run plan")
+    assert report_checks.sections_without_headline_in(written.html) == []
+
+
+def test_a_headline_s_pointer_never_names_the_section_it_opens() -> None:
+    """Maintainer, 2026-12-17, from 01's beginner reader: a Headline points at a table or a
+    Data packet file; pointing at its own section would point to itself."""
+    with pytest.raises(ValueError, match="table|Data packet"):
+        Section(key="late", heading="Late orders", body="<p>F</p>",
+                headline=late_claim(0, Pointer(section="Late orders")))
+    Section(key="late", heading="Late orders", body="<p>F</p>",
+            headline=late_claim(0, Pointer(file="late.csv", row="north")))
+
+
+def test_a_section_shows_its_finding_its_graph_then_how_we_know_folded() -> None:
+    (written,) = shaped()
+    html = written.html
+    section = section_in(html, "candidate-0")
+    children = [child for child in section.children if isinstance(child, report_checks.Element)]
+    graph = next(index for index, child in enumerate(children) if child.tag == "figure")
+    finding = next(index for index, child in enumerate(children)
+                   if "Result 0" in report_checks.text_of(child))
+    how = [index for index, child in enumerate(children) if child.tag == "details"
+           and report_checks.text_of(child).strip().startswith("How we know")]
+    assert how, "the section's How we know"
+    assert finding < graph < how[-1]
+    assert "open" not in children[how[-1]].attributes
+    (provenance,) = of_class(children[how[-1]], "provenance")
+    assert report_checks.text_of(provenance) == PROVENANCE
+    assert report_checks.unfolded_how_we_know_in(html) == []
+    assert report_checks.topic_page_without_figure_in(html) == []
+
+
+def test_a_page_s_empty_analyst_notes_show_as_one_control() -> None:
+    (written,) = shaped(count=3)
+    (control,) = note_controls_in(written.html)
+    said = report_checks.text_of(control)
+    assert NOTES_FILE in said
+    for number in range(3):
+        assert f"model_selection.candidate-{number}" in said
+    assert report_checks.extra_note_controls_in(written.html) == []
+
+
+def test_a_written_note_shows_in_its_section_and_leaves_the_control() -> None:
+    sections = [Section(key=f"candidate-{number}", heading=f"Modèle {number}",
+                        body=f"<p>Result {number}</p>",
+                        note_id=f"model_selection.candidate-{number}",
+                        note=NOTE if number == 0 else None)
+                for number in range(2)]
+    (written,) = render_topic(COMPARISON, context=CONTEXT, sections=sections)
+    (shown,) = of_class(section_in(written.html, "candidate-0"), "analyst-note")
+    assert NOTE in report_checks.text_of(shown)
+    assert NOTE not in written.html
+    (control,) = note_controls_in(written.html)
+    said = report_checks.text_of(control)
+    assert "model_selection.candidate-1" in said
+    assert "model_selection.candidate-0" not in said
+
+
+def test_a_page_with_no_empty_note_shows_no_control() -> None:
+    sections = [Section(key="written", heading="Written", body="<p>a</p>",
+                        note_id="model_selection.written", note=NOTE),
+                Section(key="no-note", heading="Takes no note", body="<p>b</p>")]
+    (written,) = render_topic(COMPARISON, context=CONTEXT, sections=sections)
+    assert note_controls_in(written.html) == []
+
+
+def test_each_page_of_a_topic_has_one_control_for_its_own_empty_notes() -> None:
+    pages = shaped(count=3, padding=530000, preferred_page_mib=1)
+    assert len(pages) == 3
+    for number, written in enumerate(pages):
+        (control,) = note_controls_in(written.html)
+        said = report_checks.text_of(control)
+        assert f"model_selection.candidate-{number}" in said
+        others = {f"model_selection.candidate-{other}" for other in range(3)} - {
+            f"model_selection.candidate-{number}"}
+        assert not [other for other in others if other in said]
+        assert len(written.html.encode()) <= 2**20
+
+
+def test_one_extra_byte_moves_the_whole_second_section_in_its_full_shape() -> None:
+    base, = shaped(count=2)
+    padding, extra = divmod(2**20 - len(base.html.encode()), 2)
+    exact, = shaped(count=2, padding=padding, extra=extra, preferred_page_mib=1)
+    assert len(exact.html.encode()) == 2**20
+    split = shaped(count=2, padding=padding, extra=extra + 1, preferred_page_mib=1)
+    assert len(split) == 2
+    for number, written in enumerate(split):
+        assert len(written.html.encode()) <= 2**20
+        assert f'id="candidate-{number}"' in written.html
+        assert len(note_controls_in(written.html)) == 1
+
+
+# --- D14's criteria 2 to 5, each on a planted page --------------------------------------------
+
+
+def planted_page(*sections: str, before: str = "") -> str:
+    """A Topic page holding `sections` in its article, `before` between its title and it."""
+    return (f"<!doctype html><html><body><main><h1>Which models were compared?</h1>{before}"
+            '<div class="article-grid"><nav class="contents"><ol><li><a href="#a">A</a></li>'
+            f"</ol></nav><article>{''.join(sections)}</article></div></main></body></html>")
+
+
+HEADLINED = ('<section id="a"><h2>Orders late: 19.4%; 95% interval 18.9% to 20.0%.</h2>'
+             "<p>Result</p></section>")
+LABELLED = '<section id="plan"><h2>The run plan</h2><p>Three models.</p></section>'
+FIGURE = ('<figure class="figure"><svg class="chart"></svg><figcaption>Late share. '
+          '<span class="figure-n">n = 20,365</span></figcaption></figure>')
+HOW_WE_KNOW = ('<details class="how-we-know"><summary>How we know</summary><p>Wilson.</p>'
+               '<p class="provenance">Source: run-1</p></details>')
+NOTE_SLOT = '<p class="note-slot">No Analyst note yet: write one in notes.md.</p>'
+
+
+def test_a_page_whose_sections_open_with_a_headline_or_a_label_passes_criterion_2() -> None:
+    assert report_checks.sections_without_headline_in(planted_page(HEADLINED, LABELLED)) == []
+
+
+@pytest.mark.parametrize("section", [
+    '<section id="broken"><p>The finding first.</p><h2>Late orders</h2></section>',
+    '<section id="broken">Loose words<h2>Late orders</h2></section>',
+    '<section id="broken"><h2> </h2><p>Result</p></section>',
+    '<section id="broken"><div><h2>Late orders</h2></div></section>',
+    '<section id="broken"></section>',
+])
+def test_a_section_that_opens_with_anything_else_fails_criterion_2(section: str) -> None:
+    problems = report_checks.sections_without_headline_in(planted_page(HEADLINED, section))
+    assert len(problems) == 1
+    assert "broken" in problems[0]
+
+
+@pytest.mark.parametrize("planted", [
+    planted_page(HEADLINED.replace("<p>Result</p>", f"<p>Result</p>{FIGURE}")),
+    planted_page(LABELLED, before='<p class="nothing-to-draw">This Topic has nothing to '
+                                  "draw.</p>"),
+])
+def test_a_topic_page_that_draws_a_figure_or_has_nothing_to_draw_passes_criterion_3(
+        planted: str) -> None:
+    assert report_checks.topic_page_without_figure_in(planted) == []
+
+
+@pytest.mark.parametrize("planted", [
+    planted_page(HEADLINED, LABELLED),
+    # A figure in a Citation chip's preview is never drawn on the page.
+    planted_page(HEADLINED) + f'<template id="preview-graph:late">{FIGURE}</template>',
+])
+def test_a_topic_page_that_draws_no_figure_fails_criterion_3(planted: str) -> None:
+    assert len(report_checks.topic_page_without_figure_in(planted)) == 1
+
+
+@pytest.mark.parametrize("planted", [
+    planted_page(HEADLINED.replace("<p>Result</p>", f"<p>Result</p>{HOW_WE_KNOW}")),
+    planted_page(HEADLINED.replace("<p>Result</p>", f"<p>Result</p>{FIGURE}{HOW_WE_KNOW}")),
+    planted_page(LABELLED),
+])
+def test_a_page_whose_how_we_know_is_folded_passes_criterion_4(planted: str) -> None:
+    assert report_checks.unfolded_how_we_know_in(planted) == []
+
+
+@pytest.mark.parametrize("how", [
+    HOW_WE_KNOW.replace('class="how-we-know"', 'class="how-we-know" open'),
+    "<h3>How we know</h3><p>Wilson.</p>",
+    "<p><b>How we know</b></p><p>Wilson.</p>",
+])
+def test_a_how_we_know_shown_unfolded_fails_criterion_4(how: str) -> None:
+    planted = planted_page(HEADLINED.replace("<p>Result</p>", f"<p>Result</p>{how}"))
+    assert len(report_checks.unfolded_how_we_know_in(planted)) == 1
+
+
+@pytest.mark.parametrize("controls", [0, 1])
+def test_a_page_with_at_most_one_empty_note_control_passes_criterion_5(controls: int) -> None:
+    planted = planted_page(HEADLINED, LABELLED, before=NOTE_SLOT * controls)
+    assert report_checks.extra_note_controls_in(planted) == []
+
+
+def test_a_page_with_an_empty_note_box_a_section_fails_criterion_5() -> None:
+    planted = planted_page(HEADLINED.replace("</section>", f"{NOTE_SLOT}</section>"),
+                           LABELLED.replace("</section>", f"{NOTE_SLOT}</section>"))
+    assert len(report_checks.extra_note_controls_in(planted)) == 1

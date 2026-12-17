@@ -311,10 +311,14 @@ def guide_page(root: Path, models: tuple[ModelRow, ...] | None = None,
     entries = entries_in(root / GUIDE_FOLDER)
     ordered = ([entry for entry in entries if entry.kind == "Idea"]
                + [entry for entry in entries if entry.kind == "Method"])
-    sections = [(ABOUT_ANCHOR, "About this guide", ABOUT),
-                (MODEL_LIBRARY_ANCHOR, "Model library", model_library_html(models)),
-                (GRAPH_MENU_ANCHOR, "Graph menu", graph_menu_html(menu))]
-    sections += [(anchor_of(entry.name), entry.title, entry_html(entry, anchor_of(entry.name)))
+    sections = [
+        page.ArticleSection(anchor=ABOUT_ANCHOR, label="About this guide", finding=ABOUT),
+        page.ArticleSection(anchor=MODEL_LIBRARY_ANCHOR, label="Model library",
+                            finding=model_library_html(models)),
+        page.ArticleSection(anchor=GRAPH_MENU_ANCHOR, label="Graph menu",
+                            finding=graph_menu_html(menu))]
+    sections += [page.ArticleSection(anchor=anchor_of(entry.name), label=entry.title,
+                                     finding=entry_html(entry, anchor_of(entry.name)))
                  for entry in ordered]
     body = (f"<!-- guide sources: {sources_fingerprint_of(root)} -->\n"
             "<header><h1>The Statistics guide</h1><p class=\"muted\">The methods EDA Helper "

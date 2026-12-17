@@ -675,7 +675,7 @@ def test_opening_and_requested_effects_name_the_tests_they_draw(finished: Finish
     assert opening
     elements = report_checks.elements_of(report_checks.tree_of(finished.text))
     artifact = f"Artifact graph:{effects_study.TRUE_GRAPH}."
-    (source,) = [one for one in elements if "figure-source" in one.classes()
+    (source,) = [one for one in elements if "provenance" in one.classes()
                  and artifact in report_checks.text_of(one)]
     written = report_checks.text_of(source)
     assert all(f"Test ledger row {row}" in written for row in opening)
@@ -691,7 +691,7 @@ def test_opening_and_requested_effects_name_the_tests_they_draw(finished: Finish
     gallery = graph_gallery(list(pairs), packet_folder="packet", notes={})
     section, = gallery.sections["effect_estimation"]
     elements = report_checks.elements_of(report_checks.tree_of(section.body))
-    (source,) = [one for one in elements if "figure-source" in one.classes()]
+    (source,) = [one for one in elements if "provenance" in one.classes()]
     (description,) = [one for one in elements if one.tag == "desc"]
     written = report_checks.text_of(source)
     assert report_checks.text_of(description) == written

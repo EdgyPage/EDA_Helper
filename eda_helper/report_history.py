@@ -20,7 +20,7 @@ from . import page as html_page
 from . import read, report, run_file, run_summary
 from .artifacts import write_artifact
 from .checkpoints import saved_result
-from .notes import NOTES_FILE, NoteSection, attach_page_notes
+from .notes import NOTES_FILE, NoteSection, add_note_headings, read_notes
 from .paths import (OVERVIEW, PACKET_FOLDER, REBUILD_STEM, SNAPSHOTS_FOLDER, next_version_name,
                     toolbox_version)
 from .records import StepInputs, StepResult
@@ -300,12 +300,13 @@ class TopicPages:
         self.drawings[topic.key] = write_drawings(self.folder / PACKET_FOLDER, links)
         if not sections:
             raise ValueError(f"Missing required page for Topic {topic.key}")
-        identities = [NoteSection(topic=topic.key, section=s.key) for s in sections]
-        self.headings.extend(item.note_id() for item in identities)
-        slots, = attach_page_notes(self.folder / PACKET_FOLDER / NOTES_FILE, [identities])
-        annotated = []
-        for section, slot in zip(sections, slots, strict=True):
-            annotated.append(replace(section, body=f"{section.body}{slot}"))
+        note_ids = [NoteSection(topic=topic.key, section=s.key).note_id() for s in sections]
+        self.headings.extend(note_ids)
+        notes_path = self.folder / PACKET_FOLDER / NOTES_FILE
+        add_note_headings(notes_path, note_ids)
+        notes = read_notes(notes_path)
+        annotated = [replace(section, note_id=note_id, note=notes.get(note_id))
+                     for section, note_id in zip(sections, note_ids, strict=True)]
         annotated.extend(self.gallery.sections.get(topic.key, []))
         definition = replace(TOPICS[topic.key], question=topic.question)
         pages = render_topic(definition, context=self.plan.context, sections=annotated,

@@ -120,8 +120,8 @@ from urllib.parse import quote, unquote
 from uuid import uuid4
 
 from eda_helper.artifacts import ARTIFACT_ID
-from eda_helper.page import (ELEMENT_SCRIPT, article, collapsed, escaped_text, json_in_script,
-                             page as render_page)
+from eda_helper.page import (ELEMENT_SCRIPT, ArticleSection, article, collapsed, escaped_text,
+                             json_in_script, page as render_page)
 from eda_helper.run_file import RUN_FOLDER_PATTERN
 from eda_helper.report_history import published_folder
 from eda_helper.example import example_study
@@ -537,7 +537,8 @@ def mark(folder: Path, destination: Path, comments: Path | None = None) -> Path:
         links.append("</ul>")
         if packet.is_dir():
             links.append(_packet(packet, destination))
-        sections.append((group.name, _run_label(group.name), "\n".join(links)))
+        sections.append(ArticleSection(anchor=group.name, label=_run_label(group.name),
+                                       finding="\n".join(links)))
     start = destination / "index.html"
     body = _INSTRUCTIONS + article(sections) + "</main>"
     start.write_text(render_page("Review Reports", body, [_INDEX_CSS], [_FILTER]),

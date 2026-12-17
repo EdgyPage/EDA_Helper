@@ -303,7 +303,7 @@ def publish(run_folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     return entry
 
 
-def _compared_with_sections(inputs: StepInputs) -> list[tuple[str, str, str]]:
+def _compared_with_sections(inputs: StepInputs) -> list[html_page.ArticleSection]:
     """The "Compared with <run>" section, where the Run file's `compare_with` names an earlier
     run, refused unless it is a finished run of the same Workflow in the Study, with the
     paired difference the runner's loader gives (`report.PAIRED_SECTION`); none where it names
@@ -313,7 +313,9 @@ def _compared_with_sections(inputs: StepInputs) -> list[tuple[str, str, str]]:
         return []
     body = compared_with_html(inputs.study_folder, report.run_name_of(inputs), str(earlier),
                               paired_loader=inputs.run_file.get(report.PAIRED_SECTION))
-    return [(report.COMPARED_WITH, f"Compared with {earlier}", body)]
+    return [html_page.ArticleSection(anchor=report.COMPARED_WITH,
+                                     label=f"Compared with {earlier}",
+                                     finding=body)]
 
 
 def _names_json(inputs: StepInputs, links: report.ReportLinks, lineage: list[LineageEntry],

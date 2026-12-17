@@ -89,12 +89,11 @@ def test_changing_other_requests_reuses_the_saved_curve_and_its_own_note() -> No
     assert "<svg" in section.body
     assert "Rows from Validation." in section.body
     assert "Rows from Training" not in section.body
-    for text in ("Validation", line.artifact.caption, line.method, "Inspect slope."):
+    for text in ("Validation", line.artifact.caption, line.method):
         assert escaped_text(text) in section.body
-    assert "Inspect bins." not in section.body
+    assert section.note == "Inspect slope."
     histogram, = after.sections["eda"]
-    assert "Inspect bins." in histogram.body
-    assert "Inspect slope." not in histogram.body
+    assert histogram.note == "Inspect bins."
 
 
 def test_calibration_uses_the_saved_table_without_filtering_by_requested_parts() -> None:

@@ -14,7 +14,8 @@ import pytest
 
 from eda_helper import example as example_data
 from eda_helper import intervals
-from eda_helper.page import article, citation_chip, collapsed, figure, page as render_page
+from eda_helper.page import (ArticleSection, article, citation_chip, collapsed, figure,
+                             page as render_page)
 from eda_helper.records import ArtifactData
 from eda_helper.report_history import published_folder
 from eda_helper.run_file import read_run_file
@@ -373,9 +374,13 @@ def _sweep_run(study: Path, run: str, warning: str) -> None:
     (folder / "packet/graph").mkdir(parents=True)
     (folder / "packet/graph/late-share.csv").write_text("shift,late\nday,0.08\nnight,0.12\n",
                                                         encoding="utf-8")
-    overview = article([("findings", "Principal findings", _findings(warning)),
-                        ("topics", "Topic index",
-                         '<ul><li><a href="report-abcd1234/shifts.html">Shifts</a></li></ul>')])
+    overview = article([
+        ArticleSection(anchor="findings", label="Principal findings",
+                       finding=_findings(warning)),
+        ArticleSection(anchor="topics", label="Topic index",
+                       finding=('<ul><li><a href="report-abcd1234/shifts.html">Shifts</a>'
+                                '</li></ul>')),
+    ])
     (study / run / "overview.html").write_text(
         render_page("Report overview", f"<h1>Report overview</h1>{overview}", [], []),
         encoding="utf-8")
@@ -386,7 +391,8 @@ def _sweep_run(study: Path, run: str, warning: str) -> None:
     body = (f"<p>Night orders run late on 12.4% of orders {chip}.</p>{graph}"
             f'{collapsed("How we know", "<p>Shares of 400 orders by shift.</p>")}'
             "<p hidden>Draft wording for later.</p>")
-    topic = article([("late-share", "Night runs late most often", body)])
+    topic = article([ArticleSection(anchor="late-share", label="Night runs late most often",
+                                    finding=body)])
     (folder / "shifts.html").write_text(
         render_page(TOPIC_QUESTION, f"<h1>{TOPIC_QUESTION}</h1>{topic}", [], []),
         encoding="utf-8")
@@ -532,7 +538,8 @@ def _with_library(study: Path) -> None:
     in parts."""
     entries = "".join(f"<p>Entry {number}: late share of night orders by depot and week.</p>"
                       for number in range(3000))
-    library = article([("entries", "Every Artifact", entries)])
+    library = article([ArticleSection(anchor="entries", label="Every Artifact",
+                                      finding=entries)])
     (study / SWEEP_LIBRARY).write_text(
         render_page("Evidence library", f"<h1>Evidence library</h1>{library}", [], []),
         encoding="utf-8")

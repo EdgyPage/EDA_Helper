@@ -407,12 +407,15 @@ def history_page(rows: list[dict[str, str]]) -> str:
                    "counted by shard; the walk wait is the longest set-up in those jobs, a "
                    "file's first test waiting for the walks it reads.</p>")
     sections = [
-        ("trend", "The slowest job of each run",
-         f"{chart_key}{_trend_chart(runs, longest)}"),
-        ("runs", "Each run's jobs", _run_charts(runs, longest)),
-        ("holders", "What holds each shard longest", f"{holders_key}{_holders_table(rows)}"),
-        ("every-job", "Every job",
-         page.collapsed(f"runs.csv's {len(rows)} rows", _every_job_table(rows))),
+        page.ArticleSection(anchor="trend", label="The slowest job of each run",
+                            finding=f"{chart_key}{_trend_chart(runs, longest)}"),
+        page.ArticleSection(anchor="runs", label="Each run's jobs",
+                            finding=_run_charts(runs, longest)),
+        page.ArticleSection(anchor="holders", label="What holds each shard longest",
+                            finding=f"{holders_key}{_holders_table(rows)}"),
+        page.ArticleSection(anchor="every-job", label="Every job",
+                            finding=page.collapsed(f"runs.csv's {len(rows)} rows",
+                                                   _every_job_table(rows))),
     ]
     dates = ""
     if runs:

@@ -131,15 +131,17 @@ def _write_library(source: Path, folder: Path, entries: list[Evidence],
             for name in groups:
                 if name != filename:
                     links.append(f"<li>{page.link_html(name, name)}</li>")
-            sections.append(("evidence", "Evidence for the selected Topics",
-                             f'<ul>{"".join(links)}</ul>'))
+            sections.append(page.ArticleSection(
+                anchor="evidence", label="Evidence for the selected Topics",
+                finding=f'<ul>{"".join(links)}</ul>'))
         if items:
             original = (source / filename).read_text(encoding="utf-8")
             for item in items:
                 body = selected_body(original, item.key, required)
                 ledger = item.key.startswith(LEDGER_KEY_PREFIX)
                 heading = "Test ledger" if ledger else item.label
-                sections.append((item.key, heading, body))
+                sections.append(page.ArticleSection(anchor=item.key, label=heading,
+                                                    finding=body))
         content = f"<h1>Evidence library</h1>{page.article(sections)}"
         cited = {page.preview_id_of(key) for key in CITED.findall(content)}
         templates = re.finditer(r'<template id="([^"]+)">.*?</template>', original, re.DOTALL)
@@ -148,8 +150,9 @@ def _write_library(source: Path, folder: Path, entries: list[Evidence],
         html = page.page("Evidence library", content, [], scripts)
         html, warning = page_warning(html, warning_page_mib)
         (folder / filename).write_text(html, encoding="utf-8", newline="\n")
-        pages.append(TopicPage(filename=filename, section_keys=tuple(s[0] for s in sections),
-                               oversized_sections=(), warning=warning, html=""))
+        keys = tuple(section.anchor for section in sections)
+        pages.append(TopicPage(filename=filename, section_keys=keys, oversized_sections=(),
+                               warning=warning, html=""))
     return pages
 
 

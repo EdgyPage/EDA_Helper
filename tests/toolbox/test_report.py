@@ -1506,35 +1506,30 @@ def note_placeholders_in(text: str) -> list[report_checks.Element]:
     return elements_of_class(text, "note-slot")
 
 
-def assert_a_placeholder_for(placeholder: report_checks.Element, note_id: str) -> None:
-    """`placeholder` says it is one, and where a note under `note_id` goes: notes.md, under
-    the id's heading."""
-    placeholder_text = report_checks.text_of(placeholder)
-    assert "placeholder" in placeholder_text.lower(), placeholder_text
-    assert "Analyst note" in placeholder_text, placeholder_text
-    assert NOTES_FILE in placeholder_text, placeholder_text
-    assert note_id in placeholder_text, placeholder_text
+def test_a_page_s_sections_with_no_note_share_one_control_naming_their_ids_and_notes_md(
+        run_folder: Path) -> None:
+    """An empty Analyst note shows once a page, as one control, not a box a section (D05)."""
+    text = _report_text(run_folder, notes={})
+    (control,) = note_placeholders_in(text)
+    said = report_checks.text_of(control)
+    assert "Analyst note" in said, said
+    assert NOTES_FILE in said, said
+    for note_id in ("eda.distributions", "eda.relationships"):
+        assert note_id in said, said
+        assert note_placeholders_in(_section_of(text, note_id.removeprefix("eda."))) == []
+    # A placeholder is never taken for a note or a finding.
+    assert "analyst-note" not in control.attributes.get("class", "").split()
+    assert elements_of_class(text, "analyst-note") == []
 
 
-def test_each_section_with_no_note_shows_a_placeholder_naming_its_id_and_notes_md(
+def test_a_section_with_a_note_shows_it_and_the_page_s_control_leaves_it_out(
         run_folder: Path) -> None:
     text = _report_text(run_folder, notes={"eda.relationships": NOTE})
-    ids = ["distributions", "relationships"]
-    sections = {element.attributes["id"]: element
-                for element in report_checks.elements_of(report_checks.tree_of(text))
-                if element.tag == "section" and "id" in element.attributes}
-    for section_id in ids:
-        placeholders = [element for element in report_checks.elements_of(sections[section_id])
-                        if "note-slot" in element.attributes.get("class", "").split()]
-        if section_id == "relationships":
-            # A section with a note shows the note, and no placeholder.
-            assert placeholders == [], section_id
-            continue
-        assert len(placeholders) == 1, section_id
-        assert_a_placeholder_for(placeholders[0], f"eda.{section_id}")
-        # A placeholder is never taken for a note or a finding.
-        assert "analyst-note" not in placeholders[0].attributes.get("class", "").split()
-    assert len(elements_of_class(text, "analyst-note")) == 1
+    assert len(elements_of_class(_section_of(text, "relationships"), "analyst-note")) == 1
+    (control,) = note_placeholders_in(text)
+    said = report_checks.text_of(control)
+    assert "eda.distributions" in said, said
+    assert "eda.relationships" not in said, said
 
 
 def print_and_screen_css_of(text: str) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
@@ -1558,12 +1553,9 @@ def print_and_screen_css_of(text: str) -> tuple[list[tuple[str, str]], list[tupl
 def test_placeholders_show_on_screen_and_printing_leaves_them_out_not_the_notes(
         report_text: str) -> None:
     printed, screen = print_and_screen_css_of(report_text)
-    # On screen, nothing hides a placeholder, and it is boxed with a dashed edge as a note is.
+    # On screen, nothing hides the page's one note control.
     assert not [selector for selector, body in screen
                 if ".note-slot" in selector and "display:none" in body]
-    assert [selector for selector, body in screen
-            if ".note-slot" in selector.split(",") and "dashed" in body], \
-        "a placeholder is boxed as a note is, with a dashed edge"
     # Printed, the placeholders are left out and the written notes kept.
     assert [selector for selector, body in printed
             if ".note-slot" in selector.split(",") and "display:none" in body], \
@@ -1602,24 +1594,18 @@ def test_a_note_under_a_graph_request_s_id_shows_under_that_graph(run_folder: Pa
     assert section.index(f'id="eda-{box}"') < note_at < section.index(f'id="eda-{histogram}"')
 
 
-def test_a_requested_graph_with_no_note_shows_a_placeholder_naming_its_id(
+def test_a_requested_graph_with_no_note_is_named_in_the_page_s_one_note_control(
         run_folder: Path) -> None:
     box = "graph:box-minutes-by-site"
     histogram = "graph:histogram-distance_km"
     text = notes_graphs_page(run_folder, [graph_request("box", "minutes", "site"),
                                           graph_request("histogram", "distance_km")],
                              {box: NOTE})
-    section = text
-    placeholders = [report_checks.text_of(element)
-                    for element in note_placeholders_in(section)]
-    for_histogram = [placeholder for placeholder in placeholders if histogram in placeholder]
-    assert len(for_histogram) == 1, placeholders
-    assert not [placeholder for placeholder in placeholders if box in placeholder]
-    graph_placeholder = next(element for element in note_placeholders_in(section)
-                             if histogram in report_checks.text_of(element))
-    assert_a_placeholder_for(graph_placeholder, histogram)
-    # Under the graph it is for: after the histogram's figure.
-    assert section.index(f'id="eda-{histogram}"') < section.rindex('class="note-slot"')
+    (control,) = note_placeholders_in(text)
+    said = report_checks.text_of(control)
+    assert histogram in said, said
+    assert NOTES_FILE in said, said
+    assert box not in said, said
 
 
 def test_a_note_under_an_id_no_longer_requested_doesn_t_show(run_folder: Path) -> None:
