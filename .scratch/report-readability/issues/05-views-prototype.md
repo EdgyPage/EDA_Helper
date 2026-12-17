@@ -50,3 +50,7 @@ gets a `D..` entry.
 ## Answer
 
 ## Comments
+
+- From 04: start from [r0.md](../reports/r0.md)'s three views. Before round 1, the sweep's text
+  rendering puts a space after a badge and writes a link's target after its words (D28), so
+  round 1's personas don't stop on the renderer's faults.

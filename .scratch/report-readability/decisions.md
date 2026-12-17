@@ -230,6 +230,27 @@ overview and then the pages they need, so this measures finding, which is what t
 **Turned down:** leaving the Evidence library out of the briefs (it is where the analyst looks,
 and its size is itself a finding); a bigger model (the personas are meant to be low effort).
 
+### D28 - Round 0 is the bar, and finding is what it measures
+2026-12-17 · the maintainer, after round 0
+Round 0 answered all 30 tasks right ([r0.md](reports/r0.md)). The tasks stay as they are, and
+D22's rule stays (any wrong answer fails a view). Since they can't fall further, a later
+round's views are compared on what finding cost: question comments against D22's half of the
+baseline (at most 2 for the ops manager, 3 for the logistics director, 4 for the analyst), then
+pages and words opened. Before round 1, the sweep's text rendering puts a space after a
+badge and writes a link's target after its words. Round 0's comments on those (5) are about
+the measure, not the Report. The faults in the Reports the personas found, which no view
+fixes, go to the map's Left for later.
+Round 0's personas were given ticket 08's brief as a file in the round's folder, through
+general agents on Haiku. This session had loaded the `report-reader` agent before 08 changed
+it, and its first nine ran the old brief and opened no page. Their answers were discarded. A
+session started after 08 uses the agent as it is.
+**Why:** a persona who looks finds the answer in today's Reports, so a view can only show it
+is better by making the answer cheaper to find, which is what the user asked for. A
+measure that reads glued words as the Report's would credit a view for a renderer fix.
+**Turned down:** harder tasks (a task a persona fails on today's Report would test the
+Report's content, which this map leaves alone, D01); rerunning round 0 after the renderer fix
+(the question count D22 judges has no comment from either fault).
+
 ## Prototype pages
 
 Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline`, `honed`
@@ -240,3 +261,4 @@ Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline
 | `baseline/practice/run-describe-orders-1/` | 0 | evidence | baseline | The frozen describe Report every round grades, made by `study` at commit d3762c5 (`made.json`) | D08, D25, D26 |
 | `baseline/practice/run-explore-order-value-1/` | 0 | evidence | baseline | The frozen explore Report every round grades, made by `study` at commit d3762c5 (`made.json`) | D08, D25, D26 |
 | `baseline/practice/run-effects-staffing-1/` | 0 | evidence | baseline | The frozen effects Report every round grades, made by `study` at commit d3762c5 (`made.json`) | D08, D25, D26 |
+| `r0/` | 0 | evidence | baseline | The baseline with round 0's 94 persona comments marked on its pages (`mark --comments`), to read beside the user's own | D21, D28 |

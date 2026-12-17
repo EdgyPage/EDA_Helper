@@ -130,3 +130,7 @@ of 2026-12-16, D25 to D27 during the build. Commits are as rebased onto dev's `7
   pinned word for word by tests. Read it in 06, beside round 0's scorecard.
 - `eda_helper/report.py` (1,086 lines) and `report_describe.py` (674) are not split yet; 0.5
   holds them, so the build map can settle their shape first.
+- Round 0's personas found faults in the Reports that no view fixes: a caption and its flag
+  that disagree, a cut table that doesn't say so, an empty table with no reason, a Target
+  named both unknown and possible. They are listed in
+  [r0.md](reports/r0.md#faults-in-the-reports-for-later).
