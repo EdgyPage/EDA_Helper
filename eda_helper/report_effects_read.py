@@ -1,0 +1,77 @@
+"""What effects' Report reads from the steps' results, gathered once for every part: the
+Artifacts, the graphs and Targets read, the effects' and confirmation's tables, the Claims, and
+each Causal graph's version.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pandas as pd
+
+from .artifacts import artifact_id_of
+from .effects_models import effects_table_of
+from .graph import CausalGraph, read_causal_graph
+from .records import ArtifactData, Claim, StepInputs
+from .report import ReportLinks, claims_of
+from .steps_effects import CONFIRMATION_ID, GRAPHS_READ_ID, NODE_EFFECTS_ID, GRAPH_VERSION_STEM
+from .units import REACHED_THE_END
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Read:
+    """What the Report reads from the steps' results, gathered once.
+
+    - `artifacts`: every Artifact, by its id;
+    - `record`: what `graphs_and_units` read (`record:graphs-read`);
+    - `graphs`: each Causal graph the run read, in the Run file's order;
+    - `targets`: the Objective's Targets, then "reached the end" where it was estimated;
+    - `effects`: every row of node_effects' tables, one under another, each with its
+      Artifact's id in `artifact_id`; `confirmation`: the same of confirmation's;
+    - `claims`: every claim, keyed by its Test ledger ID where present, and by its Artifact
+      and text for older and untested Claims."""
+
+    artifacts: dict[str, ArtifactData]
+    record: dict[str, object]
+    graphs: list[CausalGraph]
+    targets: list[str]
+    effects: pd.DataFrame
+    confirmation: pd.DataFrame
+    claims: dict[str | tuple[str, str], Claim]
+
+
+def _read_of(inputs: StepInputs, links: ReportLinks) -> _Read:
+    """Gather the saved evidence for a Topic."""
+    artifacts = links.artifacts
+    record = artifacts[GRAPHS_READ_ID].data
+    effects = _tables_of(artifacts, NODE_EFFECTS_ID)
+    targets = list(record["targets"])
+    if REACHED_THE_END in set(effects["target"]):
+        targets.append(REACHED_THE_END)
+    claims = {}
+    for claim in claims_of(inputs):
+        claims[(claim.citations[0], claim.text)] = claim
+        if claim.ledger_id is not None:
+            claims[claim.ledger_id] = claim
+    return _Read(artifacts=artifacts, record=record,
+                 graphs=[read_causal_graph(inputs.study_folder, version)
+                         for version in record["causal_graphs"]],
+                 targets=targets, effects=effects,
+                 confirmation=_tables_of(artifacts, CONFIRMATION_ID),
+                 claims=claims)
+
+
+def _tables_of(artifacts: dict[str, ArtifactData], prefix: str) -> pd.DataFrame:
+    """Every table Artifact whose id opens with `prefix`, one under another, each row with its
+    Artifact's id in `artifact_id`; an empty table with the effects' columns where none is."""
+    tables = [artifact.data.assign(artifact_id=artifact_id)
+              for artifact_id, artifact in artifacts.items() if artifact_id.startswith(prefix)]
+    if not tables:
+        return effects_table_of([]).assign(artifact_id="", claim="", sentences="")
+    return pd.concat(tables, ignore_index=True)
+
+
+def _graph_version_id_of(prefix: str, version: str) -> str:
+    """The id of an Artifact named for the Causal graph `version`: `prefix`, `DRAWN_GRAPH_ID`
+    or `GRAPH_CHECK_ID`, then the version's number, such as "check:causal-graph-1"."""
+    return artifact_id_of(prefix, version.removeprefix(f"{GRAPH_VERSION_STEM}-"))

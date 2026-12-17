@@ -40,6 +40,12 @@ from eda_helper import (steps_explore, steps_explore_confirmation,
                         report_explore_drift, report_explore_features, report_explore_grid,
                         report_explore_models, report_explore_opening, report_explore_pruning,
                         report_explore_read, report_explore_segments, report_explore_shared)
+from eda_helper import (report_effects_checks, report_effects_read, report_effects_targets,
+                        report_explore_curves, report_explore_leaderboards,
+                        report_explore_settings, report_periods_searches,
+                        report_periods_shared, report_periods_weeks, report_prepare_cards,
+                        report_prepare_distributions, report_prepare_shared,
+                        report_prepare_types_and_split)
 from eda_helper import steps_prepare, wording, workflows
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.lineage import lineage_of, read_lineage
@@ -675,7 +681,13 @@ STEPS_AND_REPORTS = [steps_prepare, steps_explore, steps_explore_confirmation,
                      report_explore_drift, report_explore_features, report_explore_grid,
                      report_explore_models, report_explore_opening, report_explore_pruning,
                      report_explore_read, report_explore_segments, report_explore_shared,
-                     report_periods, report_effects]
+                     report_periods, report_effects, report_prepare_shared,
+                     report_prepare_cards, report_prepare_distributions,
+                     report_prepare_types_and_split,
+                     report_effects_read, report_effects_checks, report_effects_targets,
+                     report_periods_shared, report_periods_searches, report_periods_weeks,
+                     report_explore_curves, report_explore_leaderboards,
+                     report_explore_settings]
 
 
 def a_search(**changed: object) -> period_search.PeriodSearch:

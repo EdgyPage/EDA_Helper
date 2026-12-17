@@ -38,9 +38,10 @@ import pytest
 import eda_helper as eh
 import report_checks
 from eda_helper import (intervals, page, report, report_explore, report_explore_grid,
-                        report_explore_models, report_explore_segments, report_explore_shared,
-                        run_file, search, segments, steps_explore, steps_explore_model_rows,
-                        steps_explore_models, suite_models, suite_tests, text, wording)
+                        report_explore_leaderboards, report_explore_segments,
+                        report_explore_shared, run_file, search, segments, steps_explore,
+                        steps_explore_model_rows, steps_explore_models, suite_models,
+                        suite_tests, text, wording)
 from eda_helper import report_publish, workflows
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.charts_distributions import Chart
@@ -282,10 +283,11 @@ def test_report_applies_edited_winner_limits_to_the_same_confirmation_facts() ->
     after_links = report.links_of(dataclasses.replace(inputs, run_file=after), [])
 
     for links in (before_links, after_links):
-        report_explore_models._add_winner_graphs(profile, links)
-    assert report_explore_models._winner_warnings_of(
+        report_explore_leaderboards._add_winner_graphs(profile, links)
+    assert report_explore_leaderboards._winner_warnings_of(
         target, before_links, before["suite"]) == []
-    warnings = report_explore_models._winner_warnings_of(target, after_links, after["suite"])
+    warnings = report_explore_leaderboards._winner_warnings_of(target, after_links,
+                                                               after["suite"])
 
     assert len(warnings) == 1
     assert "in 60.0% of the Unit resamples on the Validation part" in warnings[0]
