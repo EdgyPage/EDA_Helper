@@ -134,8 +134,9 @@ def test_section_keys_follow_findings_through_reordering_and_removal() -> None:
     second = SavedClaim(section="overlap", claim=replace(claim, text="Tax overlaps subtotal."))
     a, b = _sections("eda", first, second)
     assert a.key != b.key
-    assert _sections("eda", second, first) == [b, a]
-    assert _sections("eda", second) == [b]
+    # The first finding under a label also explains it, so the bodies follow the order.
+    assert [found.key for found in _sections("eda", second, first)] == [b.key, a.key]
+    assert [found.key for found in _sections("eda", second)] == [b.key]
 
 
 # --- One renderer per shared Topic ---------------------------------------------------------
@@ -279,3 +280,24 @@ def test_part_of_a_section_keeps_its_key_heading_and_body() -> None:
 def test_workflows_make_a_part_of_a_section_with_part_of(module: str) -> None:
     source = (Path(eda_helper.__file__).parent / f"{module}.py").read_text(encoding="utf-8")
     assert "Part(key=section.key" not in source
+
+
+def test_each_finding_label_is_one_plain_word_pair_explained_where_it_first_appears() -> None:
+    # "Exploratory" and "Declared hypothesis" label each finding; the first finding under a
+    # label carries one line saying what it means, and the findings after it the label alone.
+    def claim(text: str, primary: bool) -> SavedClaim:
+        return SavedClaim(section="relationships", claim=Claim(
+            text=text, n=40, primary=primary, citations=["table:collinearity"]))
+
+    found = _sections("eda", claim("Wait rises with load.", False),
+                      claim("Wait rises with staff.", False),
+                      claim("Wait differs by site.", True),
+                      claim("Wait differs by shift.", True))
+    bodies = [section.body for section in found]
+    old_labels = ("Exploratory finding", "Primary finding")
+    assert not any(label in body for label in old_labels for body in bodies)
+    first, second, declared, again = bodies
+    assert "Exploratory" in first and "Exploratory" in second
+    assert "Declared hypothesis" in declared and "Declared hypothesis" in again
+    for explained, alone in [(first, second), (declared, again)]:
+        assert explained.count("<p>") == alone.count("<p>") + 1

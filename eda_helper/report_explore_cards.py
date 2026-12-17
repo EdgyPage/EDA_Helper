@@ -58,8 +58,7 @@ def cards_html(inputs: StepInputs, links: report.ReportLinks,
                      "score. When the interval includes zero, the evidence leaves it unclear "
                      "whether shuffling helps or hurts the score. The table shows tiny "
                      "changes as above −0.001 or below 0.001.</p>")
-    parts += [f'<p><a href="#card:{page.escaped_text(card.id)}">'
-              f'{page.escaped_text(card.title)}</a></p>' for card in cards]
+    parts += [f"<p>{page.link_html(f'#card:{card.id}', card.title)}</p>" for card in cards]
     shows_importances = any("importances" in card.data for card in cards)
     if shows_importances and IMPORTANCE_ENTRY in links.guide_titles:
         parts.append(f"<p>{_guide_links((IMPORTANCE_ENTRY,), links)}</p>")
@@ -83,9 +82,8 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     data = card.data
     data_file = packet_path_of(card, PACKET_FOLDER)[0]
     name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
-    parts = [f"<p><b>{page.escaped_text(name)}</b>. "
-             f'Data packet: <a href="{page.packet_link(data_file)}">'
-             f"{page.escaped_text(data_file.rsplit('/', 1)[-1])}</a></p>"]
+    packet_file = page.link_html(page.packet_href(data_file), data_file.rsplit("/", 1)[-1])
+    parts = [f"<p><b>{page.escaped_text(name)}</b>. Data packet: {packet_file}</p>"]
     if data["chosen_by_only"]:
         parts.append("<p>This model was chosen by suite.only in the Run file, which narrowed "
                      "the models fitted.</p>")

@@ -17,7 +17,8 @@ from .report_evidence import Evidence, EvidenceIndex
 from .report_history import (EVIDENCE_HASHES, TopicRecord, check_pages, links_in,
                              published_generation, publication_of, saved_evidence,
                              saved_topics, verify_pages, write_publication)
-from .report_library import selected_body
+from .report_exposure import has_historical_report
+from .report_library import LEDGER_KEY_PREFIX, LINEAGE_KEY, METHODS_KEY, selected_body
 from .report_publish import finish_overview
 from .report_overview import Finding, render_overview
 from .report_pages import (CITED, REPORT_DEFAULTS, PageAssets, TopicPage, page_pattern,
@@ -101,8 +102,8 @@ def _library_index(entries: list[Evidence], required: dict[str, Evidence], index
     for item in entries:
         filename, _, anchor = item.destination.partition("#")
         if _LIBRARY.fullmatch(filename):
-            prefix = {"methods": "guide-", "lineage": "lineage-"}.get(anchor)
-            if anchor.startswith("tests-"):
+            prefix = {METHODS_KEY: "guide-", LINEAGE_KEY: "lineage-"}.get(anchor)
+            if anchor.startswith(LEDGER_KEY_PREFIX):
                 prefix = "ledger-"
             selected = item.key in required
             if prefix:
@@ -136,7 +137,8 @@ def _write_library(source: Path, folder: Path, entries: list[Evidence],
             original = (source / filename).read_text(encoding="utf-8")
             for item in items:
                 body = selected_body(original, item.key, required)
-                heading = "Test ledger" if item.key.startswith("tests-") else item.label
+                ledger = item.key.startswith(LEDGER_KEY_PREFIX)
+                heading = "Test ledger" if ledger else item.label
                 sections.append((item.key, heading, body))
         content = f"<h1>Evidence library</h1>{page.article(sections)}"
         cited = {page.preview_id_of(key) for key in CITED.findall(content)}
@@ -156,7 +158,7 @@ def _write_overview(folder: Path, overview: dict[str, object],
                     findings: list[Finding], names: str) -> str:
     plans = [replace(TOPICS[key], question=overview["questions"][key]) for key in pages]
     exposures = [Exposure(**item) for item in overview["exposures"]]
-    opening = '<p><a href="library.html">Evidence library</a></p>'
+    opening = f"<p>{page.link_html('library.html', 'Evidence library')}</p>"
     opening += "".join(f"<p>{page.escaped_text(text)}</p>"
                        for text in overview["qualifications"])
     html = render_overview(plans, pages=pages, index=index, findings=findings,
@@ -213,6 +215,8 @@ def _select_topics(manifest: dict[str, object], selected: list[str] | None
     if EVIDENCE_HASHES not in manifest or "artifact_topics" not in manifest:
         refuse(sentence_of("report_share", "no_sharing_records"))
     saved = saved_topics(manifest)
+    if not saved:
+        refuse(sentence_of("report_share", "none_completed"))
     if selected is None:
         selected = list(saved)
     if not selected or isinstance(selected, str):
@@ -276,6 +280,8 @@ def export_topics(run_folder: Path, destination: Path, topics: list[str] | None)
     Review the notes and evidence before sending the whole destination folder.
     The returned path opens its overview.
     """
+    if has_historical_report(run_folder) and not (run_folder / OVERVIEW).is_file():
+        refuse(sentence_of("report_share", "only_report_html"))
     source = published_generation(run_folder)
     if destination.exists() or destination.is_symlink():
         refuse(sentence_of("report_share", "destination_exists", destination=destination))

@@ -1,6 +1,8 @@
 """A selected Topic and its evidence can leave the Study together."""
 
 import json
+import shutil
+from collections.abc import Callable
 from dataclasses import replace
 from itertools import count
 from pathlib import Path
@@ -239,4 +241,83 @@ def test_export_refusals_arrive_in_rules_words(tmp_path: Path,
             export_topics(folder, destination, topics)
         assert worded_in_rules(str(refused.value)), str(refused.value)
         assert destination == taken or not destination.exists()
+    assert calls.steps_called() == ["measure"]
+
+
+def _rewrite_publication(folder: Path,
+                         change: Callable[[dict[str, object]], object]) -> None:
+    """Apply `change` to the published generation's record, as an older or damaged run's."""
+    generation = published_generation(folder)
+    manifest = report_history.publication_of(generation)
+    change(manifest)
+    path = generation / report_history.PUBLICATION
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def test_an_export_naming_no_topic_says_to_name_one(
+        orders: tuple[Path, Calls], tmp_path: Path) -> None:
+    from eda_helper.report_share import export_topics
+
+    folder, _ = orders
+    with pytest.raises(Refused, match="at least one Topic") as refused:
+        export_topics(folder, tmp_path / "share", [])
+    assert worded_in_rules(str(refused.value))
+
+
+def test_a_report_with_no_completed_topic_says_there_is_nothing_to_export(
+        orders: tuple[Path, Calls], tmp_path: Path) -> None:
+    from eda_helper.report_share import export_topics
+
+    folder, _ = orders
+    _rewrite_publication(folder, lambda manifest: manifest.update(topics={}))
+    with pytest.raises(Refused) as refused:
+        export_topics(folder, tmp_path / "share", ["eda"])
+    assert str(refused.value) == (
+        "No Topic in this Report completed, so there is nothing to export.")
+    assert worded_in_rules(str(refused.value))
+
+
+def test_a_report_published_before_selective_sharing_says_a_new_run_makes_its_index(
+        orders: tuple[Path, Calls], tmp_path: Path) -> None:
+    from eda_helper.report_share import export_topics
+
+    folder, _ = orders
+    _rewrite_publication(folder, lambda manifest: manifest.pop(report_history.EVIDENCE_HASHES))
+    with pytest.raises(Refused) as refused:
+        export_topics(folder, tmp_path / "share", ["eda"])
+    message = str(refused.value)
+    assert worded_in_rules(message)
+    assert "sharing records" not in message
+    for words in ("selective sharing", "evidence index", "new run"):
+        assert words in message, words
+
+
+def test_a_report_that_cannot_be_verified_says_so_plainly_then_names_the_fault(
+        orders: tuple[Path, Calls], tmp_path: Path) -> None:
+    from eda_helper.report_share import export_topics
+
+    folder, _ = orders
+    source = published_generation(folder) / "packet/table/calibration-source.csv"
+    source.write_text("private", encoding="utf-8")
+    with pytest.raises(Refused) as refused:
+        export_topics(folder, tmp_path / "share", ["eda"])
+    message = str(refused.value)
+    assert worded_in_rules(message)
+    first, rest = message.split(". ", 1)
+    assert "verified" in first and "packet/table/calibration-source.csv" not in first
+    assert "packet/table/calibration-source.csv" in rest
+
+
+def test_a_run_with_only_report_html_is_told_to_rebuild_it_before_exporting(
+        orders: tuple[Path, Calls], tmp_path: Path) -> None:
+    from eda_helper.report_share import export_topics
+
+    folder, calls = orders
+    shutil.rmtree(published_generation(folder))
+    (folder / "overview.html").unlink()
+    (folder / "report.html").write_bytes(b"Original Report")
+    with pytest.raises(Refused, match=r"run\.rebuild_report\(\)") as refused:
+        export_topics(folder, tmp_path / "share", ["eda"])
+    assert worded_in_rules(str(refused.value))
+    assert not (tmp_path / "share").exists()
     assert calls.steps_called() == ["measure"]

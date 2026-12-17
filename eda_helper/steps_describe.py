@@ -334,7 +334,7 @@ def _add_adjusted_graph(result: StepResult, folder: Path, columns: dict[str, pd.
     """Save the adjusted associations and the information the Report needs to draw them."""
     units = _split_units_of(folder)
     fit = gaussian_graphical_model_of(
-        {name: numbers_of(columns[name]) for name in measures}, training=np.arange(len(rows)),
+        {name: numbers_of(columns[name]) for name in measures},
         unit_codes=None if units is None else units[rows], seed=SEED,
     )
     caption = (f"Sample: {sample_size_text(fit.sample)}. "
@@ -476,7 +476,6 @@ def _top_terms_artifacts(inputs: StepInputs, dataset: _CleanDataset) -> list[Art
         return []
     level = intervals.confidence_of(inputs.run_file)
     training = np.arange(len(dataset.rows))
-    confirmation = np.empty(0, dtype=int)
     units = _split_units_of(dataset.folder)
     if units is not None:
         units = units[dataset.rows]
@@ -489,8 +488,8 @@ def _top_terms_artifacts(inputs: StepInputs, dataset: _CleanDataset) -> list[Art
             groups = _column_at(dataset.folder, grouping, dataset.rows)
             if units is None:
                 units = np.arange(len(groups))
-            terms = top_terms_of(values, groups, units, training, confirmation, level=level,
-                                 stop_words=stop_words).drop(columns="confirmation_log_odds")
+            terms = top_terms_of(values, groups, units, training, level=level,
+                                 stop_words=stop_words)
             rows_read = int(min(groups.iloc[training].notna().sum(), TEXT_SAMPLE_ROWS))
             floor = (f"at least {number_text(PRIVACY_ROWS)} rows of at least "
                      f"{number_text(PRIVACY_UNITS)} Units hold it")

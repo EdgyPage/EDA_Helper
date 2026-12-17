@@ -4,6 +4,7 @@ Citation chip and its preview, and its two escapes. The tests read pages the mod
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import json
 import re
@@ -485,3 +486,18 @@ def test_report_modules_build_no_link_by_hand(module: str) -> None:
     """A link to another file is `page.link_html`'s, so its href and label are escaped."""
     source = (TOOLBOX / f"{module}.py").read_text(encoding="utf-8")
     assert '<a href="{' not in source
+
+
+@pytest.mark.parametrize("module", ["report_describe.py", "report_effects.py",
+                                    "report_experiment.py", "report_explore_cards.py",
+                                    "page.py"])
+def test_each_link_is_built_by_link_html(module: str) -> None:
+    # A link to another file or place is written by page.link_html alone, never by hand.
+    tree = ast.parse((Path(page.__file__).parent / module).read_text(encoding="utf-8"))
+    builders = [node for node in ast.walk(tree)
+                if isinstance(node, ast.FunctionDef) and node.name == "link_html"]
+    inside = {id(node) for builder in builders for node in ast.walk(builder)}
+    found = [node.lineno for node in ast.walk(tree)
+             if isinstance(node, ast.Constant) and isinstance(node.value, str)
+             and "<a href" in node.value and id(node) not in inside]
+    assert found == []

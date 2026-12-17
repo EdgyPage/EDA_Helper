@@ -21,8 +21,6 @@ ahead.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 
@@ -31,6 +29,7 @@ from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .clean_dataset import open_clean_dataset
 from .records import ArtifactData, StepInputs, StepResult
 from .refusals import refuse
+from .run_file import one_clean_dataset
 from .split import CONFIRMATION, TRAINING, VALIDATION, week_split
 from .wording import joined_as_list
 
@@ -161,18 +160,8 @@ def forecast_columns(section: dict[str, object]) -> list[str]:
 
 def _clean_dataset_of(inputs: StepInputs) -> tuple[str, dict[str, pd.Series]]:
     """The one Clean dataset the run reads: its name and its columns."""
-    name = _clean_dataset_name(inputs.run_file)
+    name = one_clean_dataset(inputs.run_file)
     return name, open_clean_dataset(inputs.study_folder / name)
-
-
-def _clean_dataset_name(run_file: dict[str, object]) -> str:
-    """The one Clean dataset the run reads. Refused without exactly one."""
-    named = run_file["inputs"]["clean_datasets"]
-    if len(named) != 1:
-        refuse(f"A forecast reads one Clean dataset; this run names {len(named)}. Name one in "
-               'the Run file\'s inputs.clean_datasets, such as ["clean-orders-3"], and call '
-               "run.go() again.")
-    return str(named[0])
 
 
 def _how_text(how: str) -> str:
@@ -243,8 +232,3 @@ def scores_of(inputs: StepInputs) -> list[dict[str, object]]:
     """Each series' scores, in the order forecast, as the Report reads them."""
     return [artifact.data for artifact in inputs.earlier["forecasts"].artifacts
             if artifact.id.startswith(SCORES_PREFIX)]
-
-
-def clean_folder_of(inputs: StepInputs) -> Path:
-    """The folder of the Clean dataset the run read."""
-    return inputs.study_folder / _clean_dataset_name(inputs.run_file)

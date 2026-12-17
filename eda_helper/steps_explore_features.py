@@ -1118,11 +1118,9 @@ def _add_top_terms(context: RoteInputs, result: _RoteResult, name: str,
     target = context.profile["target"]
     table = text_features.top_terms_of(
         context.columns[name].astype(object), context.columns[target], text_units(context),
-        np.flatnonzero(context.training), np.array([], dtype=np.int64), level=level,
-        stop_words=stop_words)
+        np.flatnonzero(context.training), level=level, stop_words=stop_words)
     if table.empty:
         return
-    table = table.drop(columns="confirmation_log_odds")
     table["group"] = table["group"].astype(str)
     result.result.artifacts.append(ArtifactData(
         id=artifact_id_of(TOP_TERMS, target, name), kind="table",

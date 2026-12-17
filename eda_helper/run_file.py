@@ -127,10 +127,12 @@ newline, so the Dashboard computes the same hash from the same content.
   to include held-out rows in Describe. Set `compare_preparation` to true to compare Raw
   and Clean data where Preparation history permits.
 - `report`: select Topic keys independently for generation (`topics`) and export
-  (`export_topics`). Each defaults to null for all applicable Topics. An empty list
-  selects none. Set `preferred_page_mib` and `warning_page_mib` in positive whole MiB
-  per page, and `memory_share` to the fraction of available working memory the Report
-  may use. These choices leave the analysis unchanged.
+  (`export_topics`). Each defaults to null for all applicable Topics. An empty
+  `topics` list selects no Topic; an empty `export_topics` list is refused, because
+  an export names at least one Topic. Set
+  `preferred_page_mib` and `warning_page_mib` in positive whole MiB per page, and
+  `memory_share` to the fraction of available working memory the Report may use. These
+  choices leave the analysis unchanged.
 - `proposals`: written by the Toolbox, never by hand: each Proposal's `id`, `step`,
   `columns`, `change`, `evidence`, `artifact_ids`, its `refuse` and `warn` checks, and
   `no_longer_made` (true when a later pass of its step no longer made it, so it is kept, as
@@ -348,6 +350,22 @@ def training_only(content: dict[str, object]) -> bool:
     """Whether this run reads eligible Training rows alone: an EDA-only Explore run, or a
     Describe run on Training."""
     return eda_only(content) or _analysis_choice(content, "describe") == "training"
+
+
+def refuse_beyond_training(content: dict[str, object], kind: str, parts: list[str]) -> None:
+    """Refuse a Graph request a run on eligible Training rows alone can't draw: a model
+    curve, or a graph of Validation."""
+    if training_only(content) and (kind == MODEL_GRAPH_KIND or "validation" in parts):
+        refuse(_sentence("graph_training_only"))
+
+
+def one_clean_dataset(content: dict[str, object]) -> str:
+    """The name of the one Clean dataset an experiment or forecast run reads; refused unless
+    its Run file names exactly one."""
+    named = content["inputs"]["clean_datasets"]
+    if len(named) != 1:
+        refuse(_sentence("one_clean_dataset", workflow=content["workflow"], count=len(named)))
+    return str(named[0])
 
 
 def population_text(whole: bool) -> str:

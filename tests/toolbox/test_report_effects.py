@@ -32,6 +32,7 @@ import build_guide
 import eda_helper as eh
 import report_checks
 from test_chart_contract import report_contract_problems_in
+from test_refusals import worded_in_rules
 from test_report import assert_claim_ledger_row, claim_blocks_of, graph_request
 import test_steps_effects as effects_study
 from eda_helper import report, report_effects, run_file, steps_effects, wording, workflows
@@ -42,6 +43,7 @@ from eda_helper.page import number_text
 from eda_helper.effects_models import EVERY_UNIT, YES_NO_UNITS, NodeEffect
 from eda_helper.graph import CausalGraph, Node, write_causal_graph
 from eda_helper.records import StepInputs, StepResult
+from eda_helper.refusals import Refused
 
 EXTRA_GRAPH = "causal-graph-3"
 GRAPHS = [effects_study.TRUE_GRAPH, effects_study.WRONG_GRAPH, EXTRA_GRAPH]
@@ -224,9 +226,10 @@ def test_requested_scenarios_need_saved_evidence(finished: Finished, tmp_path: P
             if not artifact.id.startswith(steps_effects.WHAT_IF_ID)]
     inputs = results_with(finished, "node_effects", dataclasses.replace(result, artifacts=kept))
     content = run_file.read_run_file(finished.run_folder / "run.json")
-    with pytest.raises(ValueError, match="Missing evidence for Topic what_if_analysis"):
+    with pytest.raises(Refused, match="what_if_analysis") as refused:
         publish(tmp_path, inputs, report_effects.effects_report(inputs),
                 workflows.workflow_of(content).topics, content, rebuilt=False)
+    assert worded_in_rules(str(refused.value))
 
 
 def test_every_check_passes_on_the_effects_report(finished: Finished) -> None:

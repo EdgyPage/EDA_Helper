@@ -11,6 +11,7 @@ Q117, v1-30 Q123).
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import datetime
 import html
@@ -1626,3 +1627,12 @@ def test_a_note_under_an_id_no_longer_requested_doesn_t_show(run_folder: Path) -
                              {"graph:box-minutes-by-site": NOTE})
     assert NOTE not in text
     assert elements_of_class(text, "analyst-note") == []
+
+
+def test_the_clean_dataset_s_folder_is_found_by_one_function() -> None:
+    # One clean_folder_of, which every Report that reads a Clean dataset's Lineage calls.
+    from repo.test_one_way import toolbox_trees
+
+    defined = [name for name, tree in toolbox_trees() for node in ast.walk(tree)
+               if isinstance(node, ast.FunctionDef) and node.name == "clean_folder_of"]
+    assert len(defined) == 1, defined

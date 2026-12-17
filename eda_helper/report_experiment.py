@@ -35,7 +35,6 @@ from .steps_experiment import (
     READ_ID,
     SAMPLE_RATIO_ID,
     TEST_ENTRIES,
-    clean_folder_of,
     design_and_columns_of,
     fitted_effects,
     targets_of,
@@ -105,7 +104,8 @@ def experiment_report(inputs: StepInputs) -> report.ReportPlan:
         context=context, opening=f"{context}{_declared_results(inputs, links)}{notices}",
         links=links, graphs=graphs, graph_seconds=seconds,
         qualifications=tuple(dict.fromkeys(qualifications)),
-        lineage=report.folder_lineage([clean_folder_of(inputs)]), method_entries=TEST_ENTRIES,
+        lineage=report.folder_lineage([report.clean_folder_of(inputs)]),
+        method_entries=TEST_ENTRIES,
         rows_dropped=_rows_dropped(targets, links), data_names=_data_names(read, links),
         inapplicable=inapplicable, css=CSS)
 
@@ -170,7 +170,7 @@ def _interaction_tests(inputs: StepInputs, links: report.ReportLinks, *,
                      f"{page.escaped_text(entry.note)} "
                      f"({entry.family}). Adjusted {page.escaped_text(adjusted)} "
                      f"({report.guide_link(method, links)}, n = {number_text(entry.n)}). "
-                     f'<a href="#{anchor}">Test ledger row</a>.</p>')
+                     f"{page.link_html(f'#{anchor}', 'Test ledger row')}.</p>")
     return "".join(parts)
 
 

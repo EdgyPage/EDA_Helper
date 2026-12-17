@@ -62,7 +62,7 @@ _BATCH_ROWS = 50_000
 # to stay within.
 _MEMORY_ALLOWANCE_BYTES = 600 * 2**20
 _MEBIBYTE = 2**20
-_TOP_TERMS_COLUMNS = ["group", "term", "log_odds", "lower", "upper", "confirmation_log_odds"]
+_TOP_TERMS_COLUMNS = ["group", "term", "log_odds", "lower", "upper"]
 
 
 def basic_features_of(values: pd.Series) -> pd.DataFrame:
@@ -206,16 +206,13 @@ def fit_tfidf(text: pd.Series, units: np.ndarray, training: np.ndarray, *,
 
 
 def top_terms_of(text: pd.Series, groups: pd.Series, units: np.ndarray, training: np.ndarray,
-                 confirmation: np.ndarray, *, level: float = 0.95,
-                 stop_words: tuple[str, ...] = ()) -> pd.DataFrame:
+                 *, level: float = 0.95, stop_words: tuple[str, ...] = ()) -> pd.DataFrame:
     """For each level of `groups` (a Grouping column or a yes/no Target), the words past the
     privacy floor that set its rows apart from the rest: the log-odds ratio of the rows
     holding each word, with an informative Dirichlet prior from every Training row, and its
     normal interval at `level`. They are found on a seeded random sample of the Training
     positions `training`, kept where the interval lies above 0, ranked by the ratio over its
-    standard error, at most 15 a level, and checked once on a sample of the Confirmation
-    positions `confirmation` (`confirmation_log_odds`, missing for a level no Confirmation
-    row holds)."""
+    standard error, at most 15 a level."""
     in_training = _known_sample_of(groups, training)
     counts = _counts_of(text, units, in_training, stop_words=stop_words, pairs=False,
                         least_rows=PRIVACY_ROWS, least_units=PRIVACY_UNITS)
@@ -225,43 +222,21 @@ def top_terms_of(text: pd.Series, groups: pd.Series, units: np.ndarray, training
     found = _level_counts_of(counts.matrix > 0, codes, len(levels))
     shares = found.sum(axis=0) / found.sum()
     log_odds, error = _term_log_odds_of(found, shares)
-    checked = _confirmation_log_odds_of(text, groups, confirmation, levels, shares,
-                                        terms=tuple(counts.terms), stop_words=stop_words)
     reach = normal_reach_of(level)
     return pd.concat([_level_top_terms_of(group, counts.terms, log_odds[position],
-                                          reach * error[position], error[position],
-                                          checked[position])
+                                          reach * error[position], error[position])
                       for position, group in enumerate(levels)], ignore_index=True)
 
 
-def _confirmation_log_odds_of(text: pd.Series, groups: pd.Series, confirmation: np.ndarray,
-                              levels: pd.Index, shares: np.ndarray, *, terms: tuple[str, ...],
-                              stop_words: tuple[str, ...]) -> np.ndarray:
-    """Each level's log-odds ratio of each of `terms` (levels by terms) on a seeded random
-    sample of the Confirmation positions `confirmation`, under the Training prior `shares`;
-    missing for a level no sampled Confirmation row holds."""
-    sample = _known_sample_of(groups, confirmation)
-    vectorizer = _vectorizer(stop_words, False, vocabulary=terms, binary=True)
-    present = vectorizer.transform(masked_text_of(text.iloc[sample]))
-    codes = levels.get_indexer(groups.iloc[sample])
-    checked = _level_counts_of(present[codes >= 0], codes[codes >= 0], len(levels))
-    with np.errstate(divide="ignore", invalid="ignore"):
-        log_odds, _ = _term_log_odds_of(checked, shares)
-    log_odds[checked.sum(axis=1) == 0] = np.nan
-    return log_odds
-
-
 def _level_top_terms_of(group: object, terms: np.ndarray, log_odds: np.ndarray,
-                        half: np.ndarray, error: np.ndarray,
-                        confirmation_log_odds: np.ndarray) -> pd.DataFrame:
+                        half: np.ndarray, error: np.ndarray) -> pd.DataFrame:
     """One level's top terms: those whose interval (`log_odds` plus or minus `half`) lies
     above 0, ranked by `log_odds` over its standard `error`, at most 15."""
     kept = np.flatnonzero(log_odds - half > 0)
     ranked = kept[np.argsort(-(log_odds[kept] / error[kept]), kind="stable")][:TERMS_PER_LEVEL]
     centre, reach = log_odds[ranked], half[ranked]
     return pd.DataFrame({"group": [group] * len(ranked), "term": terms[ranked],
-                         "log_odds": centre, "lower": centre - reach, "upper": centre + reach,
-                         "confirmation_log_odds": confirmation_log_odds[ranked]})
+                         "log_odds": centre, "lower": centre - reach, "upper": centre + reach})
 
 
 @dataclass(frozen=True, kw_only=True)

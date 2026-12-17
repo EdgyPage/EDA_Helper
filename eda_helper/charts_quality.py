@@ -27,12 +27,12 @@ import pandas as pd
 from scipy import stats
 
 from . import page
-from .cache import SLICE_ROWS, Histogram, histogram_of
+from .cache import SLICE_ROWS, Histogram, histogram_of, rows_per_level
 from .capability import QQ_CORRELATION_FLOOR, Capability
 from .charts_distributions import (BARS_CSS, FRAME_CSS, WIDTH, Chart, DrawnFor, Frame,
                                    axis_title_of, cut_text, groups_of, histogram_bar_marks,
                                    in_units_of, left_out_sentence, legend_marks, line_mark,
-                                   nice_range, no_values_chart, px, rows_per_level,
+                                   nice_range, no_values_chart, px,
                                    side_title, source_line_of, svg_start, text_mark, x_axis,
                                    x_of, y_axis, y_of)
 from .charts_findings import _wilson_interval

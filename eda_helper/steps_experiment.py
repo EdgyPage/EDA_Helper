@@ -34,7 +34,6 @@ import itertools
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -53,7 +52,7 @@ from .intervals import (
 )
 from .records import ArtifactData, Claim, LedgerEntry, StepInputs, StepResult
 from .refusals import refuse
-from .run_file import better_of, is_time_to_event, target_units_of
+from .run_file import better_of, is_time_to_event, one_clean_dataset, target_units_of
 from .suite_tests import ledger_id_of
 from .text import number_text
 from .wording import factor_clause_sentence, joined_as_list, level_words
@@ -301,25 +300,10 @@ def design_and_columns_of(inputs: StepInputs) -> tuple[Design, dict[str, pd.Seri
     return _design_of(inputs, columns), columns
 
 
-def clean_folder_of(inputs: StepInputs) -> Path:
-    """The folder of the Clean dataset the run read."""
-    return inputs.study_folder / _clean_dataset_name(inputs.run_file)
-
-
 def _clean_dataset_of(inputs: StepInputs) -> tuple[str, dict[str, pd.Series]]:
     """The one Clean dataset the run reads: its name and its columns."""
-    name = _clean_dataset_name(inputs.run_file)
+    name = one_clean_dataset(inputs.run_file)
     return name, open_clean_dataset(inputs.study_folder / name)
-
-
-def _clean_dataset_name(run_file: Mapping[str, object]) -> str:
-    """The one Clean dataset the run reads. Refused without exactly one."""
-    named = run_file["inputs"]["clean_datasets"]
-    if len(named) != 1:
-        refuse(f"An experiment reads one Clean dataset; this run names {len(named)}. Name one "
-               'in the Run file\'s inputs.clean_datasets, such as ["clean-trial-1"], and call '
-               "run.go() again.")
-    return str(named[0])
 
 
 def _design_of(inputs: StepInputs, columns: Mapping[str, pd.Series]) -> Design:

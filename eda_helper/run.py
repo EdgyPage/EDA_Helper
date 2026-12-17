@@ -174,7 +174,6 @@ from .suite_models import FittedModel as ModelFit
 from .text import duration_text, number_text
 from .understanding import MODEL_CURVE_ROWS, model_curve_of
 from .wording import count_of, joined_as_list
-from .workflows import RUN_FOLDER_PATTERN as RUN_FOLDER_PATTERN
 from .workflows import Step, Workflow, run_file_sections, workflow_of
 
 # The runner's own record of the run, in its folder: each piece's Run summary line, with its

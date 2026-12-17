@@ -25,7 +25,7 @@ from .cache import (BOOLEAN_LEVELS, CACHE_KIND, CODED_TYPES, NUMBER_TYPES, SLICE
                     cached_column, code_dtype_of, file_names_of, is_column_folder,
                     read_column_entry, read_column_index, read_levels, write_column_index,
                     write_levels)
-from .paths import LINEAGE_FILE, RUN_FILE, SPLIT_UNITS_FILE
+from .paths import LINEAGE_FILE, PROFILE_FILE, RUN_FILE, SPLIT_UNITS_FILE
 from .refusals import refuse
 
 CLEAN_KIND = "Clean dataset"
@@ -36,8 +36,6 @@ PART_COLUMN = "part"
 TRAINING, VALIDATION, CONFIRMATION = "training", "validation", "confirmation"
 PARTS = [TRAINING, VALIDATION, CONFIRMATION]
 LEFT_OUT_COLUMN = "split_left_out"
-# The profile a Clean dataset is saved with: its column profiles and preparation evidence.
-PROFILE_FILE = "profile.json"
 # What each kind of folder is named: its version is the number at the end.
 CLEAN_NAME = re.compile(r"clean-.+-\d+")
 DERIVED_NAME = re.compile(r"(?!clean-).+-.+-\d+")

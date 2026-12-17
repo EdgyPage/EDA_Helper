@@ -45,7 +45,7 @@ import numpy as np
 import pandas as pd
 
 from .cache import (MOST_BINS, SLICE_ROWS, Histogram, exact_quantiles, histogram_of,
-                    stated_sample)
+                    rows_per_level, stated_sample)
 from . import page
 from .page import caption_id_of, escaped_text
 from .records import ArtifactData, Sample, SourceLine, source_line_text
@@ -467,20 +467,6 @@ def _level_rows_svg(names: list[str], rows: list[int], artifact_id: str, title: 
     parts += x_axis(frame, ticks, "rows")
     parts.append("</svg>")
     return "".join(parts)
-
-
-def rows_per_level(codes: np.ndarray, level_count: int, values: np.ndarray | None
-                   ) -> np.ndarray:
-    """The rows at each level of a category, counted a slice of rows at a time: at [0] the
-    rows left out (a missing code, or a missing value of `values` where it is given), at
-    [code + 1] the rows of each level."""
-    counts = np.zeros(level_count + 1, dtype=np.int64)
-    for start in range(0, len(codes), SLICE_ROWS):
-        part = np.asarray(codes[start:start + SLICE_ROWS]).astype(np.int64) + 1
-        if values is not None:
-            part[np.isnan(np.asarray(values[start:start + SLICE_ROWS]))] = 0
-        counts += np.bincount(part, minlength=level_count + 1)
-    return counts
 
 
 def groups_of(levels: list[str], rows: np.ndarray, ordered: bool, most: int = MOST_LEVELS

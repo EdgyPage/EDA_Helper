@@ -45,7 +45,7 @@ from .period_search import OUTSIDE, period_column_from_labels
 from .read import free_memory_bytes, rows_per_chunk
 from .records import CleaningScriptRecord, LineageEntry, Proposal
 from .refusals import Refused, refuse
-from .run_file import MODEL_PREDICTOR_SETS, read_run_file
+from .run_file import MODEL_PREDICTOR_SETS, RUN_FOLDER_PATTERN, hash_of_file, read_run_file
 from .segments import SegmentCondition, rows_meeting
 from .steps_explore import MODELS_PROFILE, NOT_COMPARED_ROWS, PROFILE
 from .steps_explore_models import (
@@ -61,7 +61,6 @@ from .suite_transforms import transform_row
 from .text import number_text
 from .text_features import TfidfFit
 from .wording import count_of
-from .workflows import RUN_FOLDER_PATTERN
 
 MODELS_FOLDER = "models"
 MODELS_INDEX = "models.json"
@@ -208,8 +207,7 @@ def write_model_file(path: Path, fit: ModelFit) -> str:
         pending = Path(folder) / path.name
         with pending.open("wb") as handle:
             pickle.dump(fit, handle, protocol=5)
-        with pending.open("rb") as handle:
-            sha256 = hashlib.file_digest(handle, "sha256").hexdigest()
+        sha256 = hash_of_file(pending)
         pending.replace(path)
     return sha256
 

@@ -173,12 +173,12 @@ def test_explore_keeps_blanket_evidence_after_a_decision_moves_the_target(
     fits = []
     fit = steps_explore_dataset.gaussian_graphical_model_of
 
-    def counted(columns: dict[str, np.ndarray], *, training: np.ndarray,
-                unit_codes: np.ndarray, seed: int) -> object:
-        np.testing.assert_array_equal(training, np.arange(len(expected_rows)))
+    def counted(columns: dict[str, np.ndarray], *, unit_codes: np.ndarray,
+                seed: int) -> object:
+        assert all(len(values) == len(expected_rows) for values in columns.values())
         np.testing.assert_array_equal(unit_codes, expected_units[expected_rows])
         fits.append(set(columns))
-        return fit(columns, training=training, unit_codes=unit_codes, seed=seed)
+        return fit(columns, unit_codes=unit_codes, seed=seed)
 
     monkeypatch.setattr(steps_explore_dataset, "gaussian_graphical_model_of", counted)
     printed_by(run.go)

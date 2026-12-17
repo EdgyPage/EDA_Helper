@@ -751,6 +751,8 @@
   "sentences": {
    "budget_minutes": "suite.budget: use a positive number of minutes. In the Dashboard, type 90 minutes or clear the field for the default. In JSON, write \"90 minutes\" or use null for the default. Found {value}.",
    "number": "{label}: needs a number, such as 0.9. Found {value}.",
+   "graph_training_only": "This analysis uses eligible Training rows only. Choose Training alone for column graphs. Model curves need Validation, in an Explore run with `analysis` at \"full\".",
+   "one_clean_dataset": "This {workflow} run reads one Clean dataset, and its Run file names {count}. Name one in the Run file's inputs.clean_datasets, such as [\"clean-orders-3\"], and call run.go() again.",
    "whole_number_type": "{label}: needs a whole number. Found {value}.",
    "pin_choice": "{label}: choose one of {choices}. Found {value}.",
    "named_years": "suite.add: {name} needs four-digit years separated by commas, as in \"without_years:2019,2020\".",
@@ -9476,11 +9478,13 @@
   "sentences": {
    "destination_exists": "{destination} already exists. Choose a new folder for the shared Report.",
    "destination_inside": "{destination} is inside the published Report. Choose a folder outside it for the shared copy.",
-   "no_sharing_records": "This Report lacks sharing records. Start a new run and export Topics from its published Report. Even after a rebuild, export_topics reads the original Report.",
+   "no_sharing_records": "This Report was published before selective sharing, so it lacks the evidence index an export needs. Start a new run, which makes the index, and export Topics from its published Report. A rebuild doesn't make it: export_topics reads the original Report.",
+   "only_report_html": "This run has only report.html, from before Reports were split into Topics, so it has no Topics to export. Rebuild it first with run.rebuild_report(), which writes a separate Report from the run's Checkpoints.",
    "not_a_list": "Name at least one Topic to share in report.export_topics in run.json, as a list such as [\"eda\"], or set it to null to share every published Topic.",
+   "none_completed": "No Topic in this Report completed, so there is nothing to export.",
    "not_completed": "\"{topic}\" isn't a completed Topic of this Report. Choose from: {completed}.",
    "other_topics": "Evidence the selected Topics need ({key}) also belongs to {topics}, so it can't be shared on its own. Add {topics} to report.export_topics in run.json.",
-   "cannot_verify": "The published Report's files can't be checked for sharing: {error}. Restore the run folder from a complete copy of the published Report before sharing."
+   "cannot_verify": "The published Report could not be verified for sharing. The fault found: {error}. Restore the run folder from a complete copy of the published Report before sharing."
   }
  },
  "report_history": {

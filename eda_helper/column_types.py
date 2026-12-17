@@ -151,7 +151,8 @@ TYPE_WORDS = {"numeric": "numbers (numeric)", "integer": "whole numbers (integer
 @dataclass(frozen=True, kw_only=True)
 class ColumnProfile:
     """What the string pass read of one column, and the type it proposes: data for prepare's
-    column cards, the Types form and `profile.json`, every field a JSON value.
+    column cards, the Types form and the Clean dataset's profile (`paths.PROFILE_FILE`), every
+    field a JSON value.
 
     Counting: `rows` is every row read, and `rows_checked` the rows every other field is of,
     the distinct counts included: every row, or, for a column with more than
