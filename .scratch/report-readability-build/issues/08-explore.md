@@ -1,0 +1,30 @@
+# Explore: findings, Headlines and graphs
+
+Type: task
+Status: open
+Blocked by: 02
+
+## What to build
+
+As 07, for explore. Its row-count leads ("EDA for order_value used 20,787 eligible Training
+rows") and bare ranks ("gradient_boosting ranked first") go under How we know; a Lead found on
+Validation rows is "not checked" with its reason. Feature engineering and its other Topics
+without a graph get one.
+
+## Files
+
+- eda_helper/report_explore.py
+- eda_helper/report_explore_*.py
+- tests for each
+
+## Implements
+
+D04, D06, D41, D43 ([the decision log](../../report-readability/decisions.md), ADR 0003).
+
+## Done when
+
+- The shared check passes on explore's Reports with its expected-failure mark removed from its own Report tests.
+- The beginner reader reads the new sentences; its report is linked here.
+- The Definition of done.
+
+## Comments

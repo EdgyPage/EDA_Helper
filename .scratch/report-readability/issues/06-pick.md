@@ -1,7 +1,7 @@
 # The user's pick
 
 Type: grilling
-Status: open
+Status: resolved
 Blocked by: 12
 
 ## Question
@@ -31,5 +31,21 @@ Grill the user with 05's pages, scorecards and the decision log open. Among the 
   the check that the build kept what the prototype won.
 
 ## Answer
+
+Decided with the user on 2026-12-17, in two rounds (D36 to D43):
+
+- The Toolbox builds the three views (D36), as `a`'s Brief with pointers and `c`'s Decide and
+  Evidence, with `c`'s switching script (D40). `variants/r2/a/` and `c/` are marked chosen,
+  `b/` rejected.
+- Every finding says where its detail is (D37): round 2's largest break, in every design.
+- Headlines and findings come from templates behind the claims library's seam (D38), and each
+  Workflow picks its own findings through one shared type that a shared check holds (D43).
+- A section's essential graph shows its Headline's number (D41).
+- Copilot file 05 is rewritten to teach the views (D42).
+- No version change: the build ships within 0.4.0 (D39).
+
+[ADR 0003](../../../docs/adr/0003-report-views.md) records the views. The build map is
+[report-readability-build](../../report-readability-build/map.md), twelve tickets, starting
+after the side session fixing 12's Toolbox faults lands on dev.
 
 ## Comments

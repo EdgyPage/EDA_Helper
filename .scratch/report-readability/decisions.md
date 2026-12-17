@@ -365,6 +365,72 @@ questions that show where each design breaks, and for follow-ups a summary can't
 Every answer still sits somewhere in the Report or its packet. Find and judge stay, so round 2 still compares
 with round 1.
 
+### D36 - The Toolbox builds the three views
+2026-12-17 · 06 Q1, the user
+Each Report page holds Brief, Decide and Evidence, as tested: a toggle over the same
+sentences (D17), D18's check switching through every view.
+**Why:** the views won every round; D18's check held in every round and variant; the ops
+manager went from up to 48,000 words of round 0's Reports to 1 to 3 pages. **Turned down:**
+two views; only the shared fixes (Principal findings, Headlines, graphs, folds) without views.
+
+### D37 - Every finding says where its detail is
+2026-12-17 · 06 Q2, the user
+Every Principal finding and Headline names where its detail is: the section, the table, or
+the Data packet file and its row. The overview says once that the packet holds every table.
+**Why:** round 2's largest break, in every design: ops and the director miss the follow-up
+only the packet answers, and opened it 7 times in 54 readings. `c`'s "Where to look" led on
+follow-ups (16 of 27). The gap between personas was bigger than the gap between designs.
+
+### D38 - Templates now, behind the claims library's seam
+2026-12-17 · 06 Q3, the user
+The build writes its Headlines, Principal findings and pointers from fixed templates in each
+Workflow's renderer, held by D30, behind one seam the claims library replaces later (D34).
+**Why:** the readability ships now; the library stays its own project. **Turned down:** the
+library first; the views with today's sentences only.
+
+### D39 - The build is not a version change
+2026-12-17 · 06 Q4, the user
+The build ships within 0.4.0. **Why:** the user: "no version change, just send it".
+**Turned down:** 0.5.0 now; 0.4.1; waiting for the claims library.
+
+### D40 - Each view's design: `a`'s Brief, `c`'s Decide and Evidence
+2026-12-17 · 06 Q5, the user
+Brief is `a`'s (round 2's views) with D37's pointers; Decide is `c`'s, grouped by how sure,
+the verdict in each group's heading and a line under each finding; Evidence is `c`'s,
+question, answer, then trail, the headline keeping its interval. One switching script, `c`'s,
+keeps the reader's place across all three.
+**Why:** `a`'s Brief tied on stress with the fewest questions and the least new text, and
+D37's pointers give it what `c`'s Brief had. `c`'s Decide put the director at 10 of 11 stress
+tasks against 7. In Evidence `b` and `c` tied; `c` drew fewer questions and keeps the interval
+in sight where `b` folds it. `c`'s script landed on a stand-in 5 times in 36 switches, against
+16 for `a`. **Turned down:** `c` throughout; `b` throughout.
+
+### D41 - A section's essential graph shows its Headline's number
+2026-12-17 · 06 Q6, the user
+The graph a section draws on the page (D06) is the one that shows the number its Headline
+states, with the interval drawn where it has one. The prototypes' choices are the first draft;
+the build lists each section's choice and checks it against this rule, and the build's sweep
+checks readers find the number there.
+**Turned down:** the prototypes' graphs as they are; a list for the user to approve first.
+
+### D42 - Copilot file 05 teaches the views
+2026-12-17 · 06 Q7, the user
+`copilot/05-reading-a-report.md` is rewritten in the build, in its own ticket, to teach the
+three views and switching between them, D37's pointers and that a link keeps its view. It is
+measured with `tools/copilot_eval.py`; if it outgrows the editing limit, it is split, never
+cut.
+
+### D43 - Each Workflow picks its findings, through one shared type
+2026-12-17 · 06 Q8, the user
+Each Workflow's Report code still picks its Principal findings, now including effects,
+experiment and both prepare runs, which have none today. Every finding goes through one
+shared type that requires its number, its interval and D37's pointer; a shared check holds
+D04 for every Workflow: 3 to 5 findings or one line saying there are none, no row counts or
+bare ranks. The words come from D38's templates.
+**Why:** only the Workflow knows which of its results answer its question. **Turned down:**
+one ranker over every Workflow's results, which would have to know every Workflow; that is
+the claims library's place later.
+
 ## Prototype pages
 
 Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline`, `honed`
@@ -387,7 +453,7 @@ Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline
 | `variants/r1/b/` | 1 | all | honed | Brief cards, a Decide table, Evidence that opens with the claim; 554 of 558 find and judge tasks right across all variants, but it lost a switching reader's place 54 times of 108 (re-measured), so r2 reworked it | D32, D33, D34 |
 | `variants/r1/c/` | 1 | all | honed | A Brief paragraph with Where to look, Decide grouped by how sure, Evidence as question, answer, trail; the fewest questions, 36 stand-in landings, so r2 reworked it | D32, D33, D34 |
 | `variants/r1/review-{a,b,c}/` | 1 | all | honed | Round 1 of the designs, each variant's comments marked on its own copy ([v1.md](reports/v1.md)) | D21 |
-| `variants/r2/a/` | 2 | all | chosen for 06 | Round 2's views unchanged, the fixed point; stress 74 of 99, last on follow-ups ([v2.md](reports/v2.md)) | D32, D35 |
-| `variants/r2/b/` | 2 | all | chosen for 06 | r1's `b` with place-keeping (7 stand-ins) and claim lines in Evidence; stress 78 of 99, the most hand-written text (229 keys) | D33, D34, D35 |
-| `variants/r2/c/` | 2 | all | chosen for 06 | r1's `c` with place-keeping (5 stand-ins) and a line under each Decide finding; stress 79 of 99, its director 10 of 11 in Decide; one wrong hand-written Effects headline to fix before 06 shows it | D33, D34, D35 |
+| `variants/r2/a/` | 2 | all | chosen: Brief (D40) | Round 2's views unchanged, the fixed point; stress 74 of 99, last on follow-ups ([v2.md](reports/v2.md)) | D32, D35 |
+| `variants/r2/b/` | 2 | all | rejected (D40) | r1's `b` with place-keeping (7 stand-ins) and claim lines in Evidence; stress 78 of 99, the most hand-written text (229 keys) | D33, D34, D35 |
+| `variants/r2/c/` | 2 | all | chosen: Decide, Evidence, the switching script (D40) | r1's `c` with place-keeping (5 stand-ins) and a line under each Decide finding; stress 79 of 99, its director 10 of 11 in Decide; one wrong hand-written Effects headline to fix before 06 shows it | D33, D34, D35 |
 | `variants/r2/review-{a,b,c}/` | 2 | all | chosen for 06 | Round 2 of the designs, each variant's comments marked on its own copy ([v2.md](reports/v2.md), [v-tradeoffs.md](reports/v-tradeoffs.md)) | D21, D35 |
