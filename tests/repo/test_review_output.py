@@ -1,16 +1,23 @@
 """Review a Study offline without changing a publication or losing comments."""
 
+import copy
 import json
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
+from eda_helper import example as example_data
+from eda_helper import intervals
 from eda_helper.page import article, citation_chip, collapsed, figure, page as render_page
 from eda_helper.records import ArtifactData
+from eda_helper.report_history import published_folder
+from eda_helper.run_file import read_run_file
 from tools import code_audit, offline_policy, review_output
+from tools.export_main import git
 from tools.review_output import AUTHORS, collect, main, mark
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -19,6 +26,10 @@ OVERLAY_DATA = re.compile(r'<script type="application/json" id="mk-data">(.*?)</
 PAGE = "run-explore-first-1/report-abcd1234/errors.html"
 OTHER = "run-explore-first-1/report-abcd1234/library.html"
 POINTER = re.compile(r"eda_helper/\w+\.py:\d+")
+
+sys.path.insert(0, str(ROOT / "tests" / "toolbox"))
+
+import explore_walks  # noqa: E402  (tests/toolbox, put on the path above)
 
 
 def _files(folder: Path) -> dict[Path, bytes]:
@@ -569,3 +580,62 @@ def test_the_report_reader_brief_names_three_personas_on_haiku() -> None:
         assert budget in part.lower() and question in part.lower(), persona
     for rule in ["found at:", "## comments", "not found", "once"]:
         assert rule in words, rule
+
+
+# The baseline's runs but its explore run, which the full walks cover, by run folder: each with
+# the Run file edit the end-to-end walks give it, which `study` reads from the same place.
+BASELINE_BUT_EXPLORE = {
+    "run-prepare-orders-1": explore_walks.name_the_orders,
+    "run-prepare-staffing-1": explore_walks.name_the_staffing,
+    "run-describe-orders-1": explore_walks.name_described_orders,
+    "run-effects-staffing-1": explore_walks.estimate_staffing,
+}
+
+
+def test_study_makes_the_baseline_runs_with_the_walks_settings_marks_and_records_them(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A small Study: a tenth of the example's orders, the bootstraps at the walks' resamples,
+    # and no explore run.
+    monkeypatch.setattr(example_data, "QUIET_DAY_ORDERS",
+                        {site: orders / 10
+                         for site, orders in example_data.QUIET_DAY_ORDERS.items()})
+    monkeypatch.setattr(intervals, "RESAMPLES", explore_walks.RESAMPLES)
+    folder = tmp_path / "baseline"
+    made = review_output.study(folder, explore=False)
+
+    assert made == folder / "made.json"
+    record = json.loads(made.read_text(encoding="utf-8"))
+    head = git(ROOT, "rev-parse", "HEAD")
+    assert record["commit"] == head
+    datetime.fromisoformat(record["date"])
+    runs = [Path(folder, run) for run in record["runs"]]
+    assert sorted(run.name for run in runs) == sorted(BASELINE_BUT_EXPLORE)
+    review = folder / "review"
+    assert (review / "index.html").is_file()
+    for run in runs:
+        overview = run / "overview.html"
+        report = published_folder(overview)
+        assert report != run, f"{run.name} has no Report"
+        pages = sorted(page.name for page in report.glob("*.html"))
+        assert pages, f"{run.name}'s Report has no pages"
+        marked = review / run.name
+        assert (marked / "overview.html").is_file(), run.name
+        assert sorted(page.name for page in (marked / report.name).glob("*.html")) == pages
+        content = read_run_file(run / "run.json")
+        edited = copy.deepcopy(content)
+        BASELINE_BUT_EXPLORE[run.name](edited)
+        assert edited == content, f"{run.name} was not made with the walks' settings"
+
+
+def test_study_runs_from_the_command_line(tmp_path: Path,
+                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    called = []
+
+    def made(folder: Path, **settings: object) -> Path:
+        called.append((folder, settings))
+        return folder / "made.json"
+
+    monkeypatch.setattr(review_output, "study", made)
+    monkeypatch.setattr(sys, "argv", ["review_output", "study", str(tmp_path / "baseline")])
+    main()
+    assert called == [(tmp_path / "baseline", {})]

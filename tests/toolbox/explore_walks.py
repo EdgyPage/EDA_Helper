@@ -648,6 +648,16 @@ def tutorial_run_file(section: str) -> dict[str, dict[str, object]]:
     return block
 
 
+# The name the tutorial gives its explore run (its step 14).
+TUTORIAL_EXPLORE_RUN = "order-value"
+
+
+def tutorial_edit(section: str) -> Callable[[dict[str, object]], None]:
+    """The tutorial's JSON block that writes the Run file's `section`, as a hand edit."""
+    block = tutorial_run_file(section)
+    return lambda content: write_sections(block, content)
+
+
 def notebook_of(code: str) -> str:
     """The notebook a Python block runs in, from its first line."""
     match = NOTEBOOK_LINE.match(code)
@@ -781,16 +791,22 @@ def edit_is_applied_next(blocks: list[tuple[str, str]], number: int) -> bool:
     return bool(later) and "apply_edit" in calls_in(later[0])
 
 
+def write_sections(edit: dict[str, object], content: dict[str, object]) -> None:
+    """Write a JSON block's sections into the Run file's `content`: a section that is a dict
+    is merged into the section already there, any other value replaces it."""
+    for section, value in copy.deepcopy(edit).items():
+        if isinstance(value, dict):
+            content[section].update(value)
+        else:
+            content[section] = value
+
+
 def write_run_file(edit: dict[str, object], run_folder: Path, as_an_edit: bool) -> None:
     """Write a JSON block's sections into the run's Run file, as a text editor would, or save
     them as the Dashboard's `run.edit.json` in the run's folder."""
     current = run_file.read_run_file(run_folder / "run.json")
     proposed = json.loads(json.dumps(current))
-    for section, value in edit.items():
-        if isinstance(value, dict):
-            proposed[section].update(value)
-        else:
-            proposed[section] = value
+    write_sections(edit, proposed)
     if as_an_edit:
         text = json.dumps({"base_hash": run_file.hash_of(current), "run_file": proposed},
                           indent=2)
@@ -887,11 +903,13 @@ TUTORIAL_TARGETS = tuple(entry["target"] for entry
 TUTORIAL_HYPOTHESES = tutorial_run_file("objective")["objective"]["hypotheses"]
 
 
-def prepared_staffing(study: Path) -> None:
-    """The example's staffing files prepared in `study` and the README's Causal graph drawn."""
+def prepared_staffing(study: Path,
+                      go: Callable[[Run], object] = go_after_report_interruption) -> None:
+    """The example's staffing files prepared in `study`, its run gone to its end by `go`, and
+    the README's Causal graph drawn."""
     staffing = new_run(study, "prepare", "staffing")
     edit_run_file(staffing._folder, name_the_staffing)
-    go_after_report_interruption(staffing)
+    go(staffing)
     write_causal_graph(staffing_graph(), study)
 
 

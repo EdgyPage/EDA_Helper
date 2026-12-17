@@ -46,6 +46,15 @@ tasks file, then its pages as text (render). It prints one line per agent to spa
 writes an answers file. collect-answers turns the round's answers into a comments file for mark
 --comments; score grades the tasks and writes .scratch/report-readability/reports/ROUND.md.
 
+The baseline every round reads is made once, in a new folder, in about 90 minutes:
+
+    .venv/Scripts/python -m tools.review_output study FOLDER
+
+study makes the example Study in FOLDER/practice/ and runs it to each Report as the end-to-end
+walks do, at the Toolbox's normal settings: prepare on the orders and on the staffing, describe,
+the README tutorial's explore run and effects. It marks the Study into FOLDER/review/ and
+records the commit, the date and each run's folder in FOLDER/made.json.
+
 A Report's tasks file is tools/report_tasks/<name>.toml, named for the group mark lists its
 pages under (a Study's run folder), and holds [[task]] tables of
 
@@ -62,12 +71,15 @@ pages under (a Study's run folder), and holds [[task]] tables of
 
 import argparse
 import ast
+import dataclasses
 import json
 import re
 import shutil
+import sys
 import tomllib
 from collections import Counter
 from datetime import datetime
+from functools import partial
 from html import unescape
 from html.parser import HTMLParser
 from itertools import chain
@@ -81,8 +93,16 @@ from eda_helper.page import (ELEMENT_SCRIPT, article, collapsed, escaped_text, j
                              page as render_page)
 from eda_helper.run_file import RUN_FOLDER_PATTERN
 from eda_helper.report_history import published_folder
+from eda_helper.example import example_study
 
 ROOT = Path(__file__).resolve().parents[1]
+# The folders `study` puts on Python's path to import the end-to-end walks, which import
+# their neighbours from them as they do under pytest: tools/, tests/ and tests/toolbox/.
+WALK_FOLDERS = [ROOT / "tools", ROOT / "tests", ROOT / "tests" / "toolbox"]
+# What `study` writes beside the Study it makes: the record of what made it, and the folder
+# of the Study's marked copy.
+MADE = "made.json"
+REVIEW_FOLDER = "review"
 OVERLAY = Path(__file__).with_name("review_overlay.html")
 IDENTIFIERS = re.compile(r'<(?:section|h[123]|div)[^>]* id="([^"]+)"'
                          r'|data-artifact="([^"]+)"|<b>([\w-]+:[\w.-]+)</b>')
@@ -1188,6 +1208,41 @@ def score(root: Path, round_number: int) -> Path:
     return card
 
 
+def study(folder: Path, *, explore: bool = True) -> Path:
+    """Make the baseline in the new folder `folder`: the example Study, its runs at the
+    Toolbox's settings answered as the end-to-end walks answer them (tests/toolbox/
+    explore_walks.py), each to its Report: prepare on the orders, then on the staffing with
+    the README's Causal graph drawn, describe on the orders, the README tutorial's explore run
+    (unless `explore` is False) and effects on the staffing. Mark the Study into
+    `folder/review/`, and record the commit, the date and each run's folder, from `folder`, in
+    `folder/made.json`; return its path."""
+    sys.path[:0] = [str(place) for place in WALK_FOLDERS if str(place) not in sys.path]
+    import explore_walks as walks
+    from export_main import git
+
+    folder.mkdir(parents=True)
+    practice = folder / walks.PRACTICE
+    example_study(practice)
+    go = partial(walks.go_to_the_end, decide=walks.decide_the_dates)
+    prepared = walks.OrdersRun("prepare", "orders", walks.name_the_orders)
+    walks.orders_run_walked(practice, prepared, go)
+    walks.prepared_staffing(practice, go)
+    explored = walks.OrdersRun("explore", walks.TUTORIAL_EXPLORE_RUN,
+                               walks.tutorial_edit("objective"))
+    for orders_run in [walks.ORDERS_RUNS["example-describe"], *([explored] if explore else []),
+                       walks.ORDERS_RUNS["example-effects"]]:
+        # At the Toolbox's resamples, the staffing already prepared above.
+        walks.orders_run_walked(
+            practice, dataclasses.replace(orders_run, fewer_resamples=False, before=None), go)
+    mark(practice, folder / REVIEW_FOLDER)
+    runs = [run.relative_to(folder).as_posix() for run in sorted(practice.iterdir())
+            if RUN_FOLDER_PATTERN.fullmatch(run.name)]
+    record = {"commit": git(ROOT, "rev-parse", "HEAD"),
+              "date": datetime.now().isoformat(timespec="seconds"), "runs": runs}
+    (folder / MADE).write_text(json.dumps(record, indent=2), encoding="utf-8")
+    return folder / MADE
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1204,6 +1259,7 @@ def main() -> None:
     briefing.add_argument("folder", type=Path)
     commands.add_parser("collect-answers").add_argument("round", type=int)
     commands.add_parser("score").add_argument("round", type=int)
+    commands.add_parser("study").add_argument("folder", type=Path)
     args = parser.parse_args()
     if args.command == "mark":
         print(mark(args.folder, args.destination, args.comments))
@@ -1213,6 +1269,8 @@ def main() -> None:
         print("\n".join(brief(ROOT, args.round, args.folder)))
     elif args.command == "collect-answers":
         print(collect_answers(ROOT, args.round))
+    elif args.command == "study":
+        print(study(args.folder))
     else:
         print(score(ROOT, args.round))
 
