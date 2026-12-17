@@ -51,3 +51,6 @@ that chunking keeps memory flat, and which therefore can't bound these steps at 
 - Module size: `report.py` (1,086 lines) and `report_describe.py` (674) stay past the largest
   `report_explore_*` sibling after the Report consolidation's ticket 09; split each along its
   section dividers once the Report readability map has settled them.
+- Reproducibility: a Model card's pickle (`priority-ordered_logit-full`) hashes differently on
+  each run, because the pickled model holds scipy's unseeded global random state. Found by the
+  Report consolidation's byte check, 2026-12-17.
