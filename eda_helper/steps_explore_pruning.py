@@ -10,7 +10,7 @@ from .artifacts import artifact_id_of
 from .collinearity import condition_indices, pruning_proposals, vif_table
 from .records import ArtifactData, StepInputs, StepResult
 from .run_summary import gathered_sizes
-from .run_file import eda_only
+from .run_file import fits_models
 from .steps_explore import _analysis_columns, _profile_of, _targets_of
 
 
@@ -47,7 +47,7 @@ def collinearity_and_pruning(inputs: StepInputs) -> StepResult:
                          title=f"{target}'s Predictors: combinations that nearly cancel out",
                          caption=CONDITION_CAPTION, n=len(columns[predictors[0]]),
                          data=condition_indices(columns, predictors))])
-        if eda_only(inputs.run_file):
+        if not fits_models(inputs.run_file):
             continue
         for proposal in pruning_proposals(columns, predictors, [], vif_id):
             result.proposals.append(replace(

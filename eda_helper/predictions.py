@@ -23,7 +23,7 @@ import pandas as pd
 
 from .artifacts import artifact_id_of, citation_file_of
 from .cache import read_column_index, typed_column
-from .clean_dataset import open_clean_dataset
+from .clean_dataset import open_clean_dataset, read_profile
 from .cleaning import _name_without_ending, cleaned_raw_chunks
 from .column_types import ColumnProfile
 from .comparing import (
@@ -843,7 +843,7 @@ def _recipes_of(clean_folder: Path, prepare: dict[str, object], profile: dict[st
         if transform.name in needed:
             needed.update(transform.proposal.columns)
     try:
-        data = json.loads((clean_folder / "profile.json").read_text(encoding="utf-8"))
+        data = read_profile(clean_folder)
         profiles = [ColumnProfile(**fields) for fields in data["profiles"]]
     except (OSError, ValueError, KeyError, TypeError):
         refuse(f"Cannot read the preparation profile for {clean_folder.name}. Re-export that "

@@ -16,7 +16,7 @@ import pandas as pd
 from . import intervals, segments_survival, survival
 from .artifacts import artifact_id_of, artifact_of
 from .cache import read_column_index
-from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset
+from .clean_dataset import PART_COLUMN, PARTS, VALIDATION, open_clean_dataset
 from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
 from .records import ArtifactData, Sample, StepInputs, StepResult
 from .run_file import smallest_difference_of
@@ -31,7 +31,7 @@ from .segments import (
 )
 from .steps_explore import (
     MEASURE_TYPES, MODELS_PROFILE, NOT_COMPARED_ROWS, SEED, SEGMENTS_PROFILE,
-    UNUSUAL_ROWS_ID, VALIDATION, WITH_INTERACTIONS, YEARS_TO_TEST_PERSISTENCE, _opened_columns,
+    UNUSUAL_ROWS_ID, WITH_INTERACTIONS, YEARS_TO_TEST_PERSISTENCE, _opened_columns,
     _event_words_of, _for_each_target, _profile_of, _table_artifact, _whose_of,
 )
 from .steps_explore_dataset import _persistence_profile

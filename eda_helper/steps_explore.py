@@ -112,7 +112,7 @@ import pandas as pd
 from . import data_quality, drift
 from .artifacts import artifact_id_of, artifact_of, json_number_of, packet_files_of
 from .cache import read_column_index
-from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, eligible_part_rows,
+from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, TRAINING, eligible_part_rows,
                             open_clean_dataset, read_split_units)
 from .collinearity import pruning_proposals
 from .features import PLACE_TYPES, TEXT_TYPE
@@ -122,7 +122,7 @@ from .outliers import UnusualRows, unusual_rows_of
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
 from .records import ArtifactData, Decision, LineageEntry, Proposal, StepInputs, StepResult
 from .refusals import Refused, refuse
-from .run_file import is_time_to_event, suite_add_name_problems, target_name
+from .run_file import is_time_to_event, population_text, suite_add_name_problems, target_name
 from .run_plan import LEAVE_OUT_PREFIX, add_result, column_types_of
 from .run_summary import DRIFT_READ_ID, gathered_sizes
 from .split import unit_codes_for
@@ -148,8 +148,6 @@ SEARCH_PATH = "table:search-path"
 SEARCH_PROFILE = "profile:search"
 # A Target's Grouping columns, which segments_and_leads writes for confirmation.
 SEGMENTS_PROFILE = "profile:segments"
-# The parts of the Split, as the Clean dataset's `part` column names them.
-TRAINING, VALIDATION, CONFIRMATION = "training", "validation", "confirmation"
 BOX_QUANTILES = [0.0, 0.25, 0.5, 0.75, 1.0]
 BOX_NAMES = ["minimum", "lower quartile", "median", "upper quartile", "maximum"]
 # The types each kind of column is read as.
@@ -341,9 +339,11 @@ ADVERSARIAL_ID = "table:adversarial-validation"
 def add_unusual_row_findings(
     result: StepResult, columns: dict[str, pd.Series], predictors: list[str],
     training: np.ndarray, method: str, *, dataset: str = "", part: np.ndarray | None = None,
-    positions: np.ndarray | None = None, population: str = "eligible Training rows",
+    positions: np.ndarray | None = None, whole_population: bool = False,
 ) -> None:
-    """Save original Clean dataset row numbers and comparisons with other scored rows."""
+    """Save original Clean dataset row numbers and comparisons with other scored rows, of the
+    whole eligible population where `whole_population`, else of the eligible Training rows."""
+    population = population_text(whole_population)
     table = pd.DataFrame({name: columns[name] for name in predictors},
                          index=pd.RangeIndex(len(training)), copy=False)
     compare = None if part is None else (part >= 0) & ~training

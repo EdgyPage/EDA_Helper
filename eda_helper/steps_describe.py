@@ -48,8 +48,8 @@ from .associations import MATRIX_COLUMNS, association_matrix
 from .capability import Capability, capability_of
 from .cache import MEASURE_TYPES, read_column_index, stated_sample
 from .charts_distributions import left_out_sentence
-from .clean_dataset import (PART_COLUMN, PARTS, eligible_part_rows, open_clean_dataset,
-                            read_split_units)
+from .clean_dataset import (PART_COLUMN, open_clean_dataset, population_parts,
+                            read_split_units, rows_in_parts)
 from .collinearity import condition_indices, pruning_proposals, vif_table
 from .graphical_models import gaussian_graphical_model_of
 from .missing_data import missing_patterns
@@ -57,11 +57,11 @@ from .lineage import read_lineage
 from .records import ArtifactData, Claim, StepInputs, StepResult
 from .refusals import refuse
 from .report import TRANSFORM_PROPOSAL_PREFIX
-from .run_file import capability_limits
+from .run_file import capability_limits, population_text, whole_population
 from .run_summary import weeks_of
 from .segments import cluster_segments_of, row_group_contrasts_of
 from .steps_explore import (
-    CATEGORY_TYPES, DATE_TYPES, PREDICTOR_TYPES, TRAINING, YES_NO_TYPES,
+    CATEGORY_TYPES, DATE_TYPES, PREDICTOR_TYPES, YES_NO_TYPES,
     add_drift_findings, add_unusual_row_findings,
 )
 from .steps_prepare import LEFT_OUT_COLUMN, TEXT_TYPE, WEIGHT_COLUMN
@@ -315,8 +315,8 @@ def unusual_rows_and_drift(inputs: StepInputs) -> StepResult:
     named_methods = inputs.run_file.get("suite", {}).get("add", [])
     method = "mahalanobis" if "mahalanobis" in named_methods else "isolation_forest"
     add_unusual_row_findings(result, columns, predictors, training, method,
-                             positions=rows, population=dataset.population)
-    if dataset.population == "whole eligible population":
+                             positions=rows, whole_population=dataset.whole_population)
+    if dataset.whole_population:
         dates = _names_of(dataset, DATE_TYPES)
         date = dates[0] if dates else None
         if date is not None:
@@ -404,7 +404,7 @@ def _capability_reading_of(folder: Path, request: dict[str, object], level: floa
     capability against its limits at confidence `level`: by weeks of its date where it names
     one, its share outside spec resampling the Split's Units where it has them. The one
     reading of capability, the step's and the Report's graph's."""
-    rows = _population_rows(folder, request["population"])
+    rows = _population_rows(folder, request["parts"])
     values = numbers_of(_column_at(folder, str(request["column"]), rows))
     days = None
     if request["date"] is not None:
@@ -429,7 +429,7 @@ def _capability_artifacts(dataset: _CleanDataset, name: str, date: str | None,
                f"take {name} out of the Run file's suite.add, and call run.go() again.")
     lower, upper, target = capability_limits(name)
     request = {"column": column, "date": date, "lower": lower, "upper": upper,
-               "target": target, "population": dataset.population}
+               "target": target, "parts": dataset.parts}
     _, reading = _capability_reading_of(dataset.folder, request, level)
     rows_read = "selected rows with a value."
     if date is not None:
@@ -511,18 +511,29 @@ def _top_terms_artifacts(inputs: StepInputs, dataset: _CleanDataset) -> list[Art
 
 @dataclass(frozen=True, kw_only=True)
 class _CleanDataset:
-    """The Clean dataset a describe run reads: its folder; each column's type, by name, every
+    """The Clean dataset a describe run reads: its folder; whether it reads the whole eligible
+    population or the eligible Training rows, and those rows; each column's type, by name, every
     column but the Split's part and exclusion flag, in its order, and the
     columns prepare made by transforming another, such as `distance_km_log`, and to mark
     where another is missing, such as `distance_km_was_missing`."""
 
     folder: Path
-    population: str
+    whole_population: bool
     rows: np.ndarray
     types: dict[str, str]
     transformed: set[str]
     indicators: set[str]
     derived: set[str]
+
+    @property
+    def population(self) -> str:
+        """The rows read, in words."""
+        return population_text(self.whole_population)
+
+    @property
+    def parts(self) -> list[str]:
+        """The Split's parts whose eligible rows are read."""
+        return population_parts(self.whole_population)
 
 
 def _clean_dataset_of(inputs: StepInputs) -> _CleanDataset:
@@ -545,12 +556,10 @@ def _clean_dataset_of(inputs: StepInputs) -> _CleanDataset:
                if entry.decision_id is not None}
     types = {entry["name"]: entry["type"] for entry in read_column_index(folder)["columns"]
              if entry["name"] not in (PART_COLUMN, LEFT_OUT_COLUMN)}
-    population = "eligible Training rows"
-    if inputs.run_file.get("analysis", {}).get("describe") == "whole_population":
-        population = "whole eligible population"
-    rows = _population_rows(folder, population)
+    whole = whole_population(inputs.run_file)
+    rows = _population_rows(folder, population_parts(whole))
     return _CleanDataset(
-        rows=rows, population=population,
+        rows=rows, whole_population=whole,
         folder=folder, types=types,
         transformed={column for column, decision in decided.items()
                      if decision.startswith(TRANSFORM_PROPOSAL_PREFIX)},
@@ -565,12 +574,10 @@ def _names_of(dataset: _CleanDataset, kinds: tuple[str, ...]) -> list[str]:
     return [name for name, kind in dataset.types.items() if kind in kinds]
 
 
-def _population_rows(folder: Path, population: str) -> np.ndarray:
-    """Original positions of eligible rows in the requested population."""
+def _population_rows(folder: Path, parts: list[str]) -> np.ndarray:
+    """Original positions of the eligible rows of the Split's `parts`."""
     split = open_clean_dataset(folder, [PART_COLUMN, LEFT_OUT_COLUMN])
-    parts = PARTS if population == "whole eligible population" else [TRAINING]
-    return np.flatnonzero(np.logical_or.reduce([eligible_part_rows(split, part)
-                                               for part in parts]))
+    return np.flatnonzero(rows_in_parts(split, parts))
 
 
 def _split_units_of(folder: Path) -> np.ndarray | None:

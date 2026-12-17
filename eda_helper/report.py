@@ -23,7 +23,7 @@ from . import page
 from .artifacts import packet_path_of
 from .cache import read_column_index
 from .charts_distributions import Chart, DrawnFor
-from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, eligible_part_rows, open_clean_dataset
+from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset, rows_in_parts
 from .effect_sizes import TWO_SIDED, bound_text, direction_of
 from .graph_menu import (
     REQUEST_ID_TABLE_PREFIX,
@@ -42,7 +42,7 @@ from .records import ExposureScope
 from .report_overview import Finding
 from .report_pages import PageAssets, Section, page_filename
 from .refusals import Refused, refuse
-from .run_file import LATER_KEYS, MODEL_GRAPH_KIND, MOST_GRAPHS, eda_only, target_units_of
+from .run_file import LATER_KEYS, MODEL_GRAPH_KIND, MOST_GRAPHS, target_units_of, training_only
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .rules import sentence_of
 from .suite_tests import STANDARD_TESTS, TESTS, ledger_id_of, ledger_note_of
@@ -927,11 +927,8 @@ def _requested_chart(request: GraphRequest, inputs: StepInputs, links: ReportLin
                      drawn_for: DrawnFor) -> Chart:
     """The graph `request` asks for, drawn from the run table it names or the columns it
     names; refused where it can't be drawn."""
-    analysis = inputs.run_file.get("analysis", {})
-    training = eda_only(inputs.run_file) or (
-        inputs.run_file.get("workflow", "describe") == "describe"
-        and analysis.get("describe") == "training")
-    if training and (request.kind == MODEL_GRAPH_KIND or "validation" in request.parts):
+    if training_only(inputs.run_file) and (request.kind == MODEL_GRAPH_KIND
+                                           or "validation" in request.parts):
         refuse("This analysis uses eligible Training rows only. Choose Training alone "
                "for column graphs. Model curves need Validation in full Explore.")
     if request.kind == MODEL_GRAPH_KIND:
@@ -993,7 +990,7 @@ def _request_columns(request: GraphRequest, inputs: StepInputs) -> dict[str, pd.
                            columns=", ".join(held_names)))
     if "analysis" in inputs.run_file:
         split = open_clean_dataset(folders[0], [PART_COLUMN, LEFT_OUT_COLUMN])
-        keep = np.logical_or.reduce([eligible_part_rows(split, part) for part in request.parts])
+        keep = rows_in_parts(split, request.parts)
     else:
         part = open_clean_dataset(folders[0], [PART_COLUMN])[PART_COLUMN]
         keep = part.isin(request.parts).to_numpy()

@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .clean_dataset import eligible_part_rows
+from .clean_dataset import CONFIRMATION, VALIDATION, rows_in_parts
 from .lineage import raw_columns_of
 from .paths import OVERVIEW, REPORT_FILE, next_version_name
 from .records import Exposure, ExposureScope
@@ -46,8 +46,7 @@ def _identity_hashes(row_ids: list[str | None] | pd.Series | None, held_out_rows
 
 
 def _held_out_rows_of(scope: ExposureScope, working_bytes: int) -> _HeldOutRows:
-    held_out_rows = (eligible_part_rows(scope.columns, "validation")
-                     | eligible_part_rows(scope.columns, "confirmation"))
+    held_out_rows = rows_in_parts(scope.columns, [VALIDATION, CONFIRMATION])
     variables = []
     if scope.lineage is not None and scope.target is not None:
         roots = raw_columns_of(scope.lineage, scope.target)

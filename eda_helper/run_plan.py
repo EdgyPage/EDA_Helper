@@ -100,6 +100,8 @@ from .cache import DATE_TYPES, MEASURE_TYPES, is_column_folder, read_column_inde
 from .clean_dataset import (
     LEFT_OUT_COLUMN,
     PART_COLUMN,
+    TRAINING,
+    VALIDATION,
     eligible_part_rows,
     open_clean_dataset,
     read_split_units,
@@ -121,7 +123,7 @@ from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
 from .costs import model_cost_of, settings_to_lower
 from .halving import RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS
-from .run_file import (OUT, eda_only, is_time_to_event, models_fitted_by, read_run_file,
+from .run_file import (OUT, fits_models, is_time_to_event, models_fitted_by, read_run_file,
                        target_name)
 from .run_file import RUN_PLAN_ID as PROPOSAL_ID
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
@@ -159,9 +161,9 @@ MODELS_STAGE = "models"
 EARLIER_RUNS = 3
 # The part where a group meets the Segment floors (`segments.FLOOR_ROWS` and `FLOOR_UNITS`)
 # to get models of its own: the Validation part, where models are ranked.
-FLOOR_PART = "validation"
+FLOOR_PART = VALIDATION
 # The part the leakage audit fits on, beside FLOOR_PART, where it scores.
-TRAINING_PART = "training"
+TRAINING_PART = TRAINING
 # The start of each leakage Proposal's id, `leave_out:revenue:revenue_echo`, and the Workflows
 # whose plan proposes leaving a Predictor out, or refuses one, for giving its Target away.
 LEAVE_OUT_PREFIX = "leave_out:"
@@ -300,7 +302,7 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
         refuse("The Run plan counts from the Clean datasets the Run file names, which are in "
                "the Study's folder, and no folder was given. Run the Workflow from its Run, "
                "which knows its Study.")
-    if workflow == "explore" and eda_only(inputs.run_file):
+    if workflow == "explore" and not fits_models(inputs.run_file):
         return _eda_plan(roles, inputs.study_folder)
     return _plan_with_estimates(inputs, workflow, roles)
 

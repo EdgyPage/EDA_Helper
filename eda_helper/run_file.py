@@ -318,10 +318,42 @@ HOLIDAY_FILE_PATTERN = re.compile(RUN_FILE_RULES["holiday_file_pattern"])
 HISTORY_FOLDER = "history"
 
 
+def _analysis_choice(content: dict[str, object], workflow: str) -> object:
+    """The Run file's `analysis` choice for `workflow`; None where `content` is another
+    Workflow's Run file or holds no `analysis`. A step's view of a Run file names no Workflow,
+    so it reads the choice of its own."""
+    if "analysis" not in content or content.get("workflow") not in (None, workflow):
+        return None
+    return content["analysis"].get(workflow)
+
+
 def eda_only(content: dict[str, object]) -> bool:
     """Whether this Explore run stops after observed-data analysis."""
-    return content.get("workflow", "explore") == "explore" and (
-        content.get("analysis", {}).get("explore") == "eda")
+    return _analysis_choice(content, "explore") == "eda"
+
+
+def fits_models(content: dict[str, object]) -> bool:
+    """Whether this run fits models: a full Explore run, or a step's view of one that reads
+    no `analysis`."""
+    return content.get("workflow", "explore") == "explore" and not eda_only(content)
+
+
+def whole_population(content: dict[str, object]) -> bool:
+    """Whether this Describe run reads the whole eligible population, every part of the Split,
+    rather than its eligible Training rows."""
+    return _analysis_choice(content, "describe") == "whole_population"
+
+
+def training_only(content: dict[str, object]) -> bool:
+    """Whether this run reads eligible Training rows alone: an EDA-only Explore run, or a
+    Describe run on Training."""
+    return eda_only(content) or _analysis_choice(content, "describe") == "training"
+
+
+def population_text(whole: bool) -> str:
+    """The rows a run reads, in words: the whole eligible population where `whole`, else its
+    eligible Training rows."""
+    return "whole eligible population" if whole else "eligible Training rows"
 
 
 # A run's folder in its Study, with its Workflow name, run name and version.

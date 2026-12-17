@@ -12,11 +12,11 @@ import numpy as np
 import pandas as pd
 
 from . import bayesian_network
-from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PARTS, open_clean_dataset
+from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PARTS, VALIDATION, open_clean_dataset
 from .graph import CausalGraph
 from .refusals import Refused
 from .run_plan import BASELINE_ROW
-from .steps_explore import SEED, VALIDATION, _every_predictor_in, _opened_columns
+from .steps_explore import SEED, _every_predictor_in, _opened_columns
 from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import (
     FittedModel, ModelFits, ModelRows, fitted_models_of, model_row, model_rows_of, rows_for,

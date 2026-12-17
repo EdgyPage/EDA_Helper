@@ -17,14 +17,14 @@ import pandas as pd
 from .artifacts import artifact_id_of
 from .capability import Capability, capability_of
 from .charts_distributions import left_out_sentence
-from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, eligible_part_rows,
+from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, TRAINING, eligible_part_rows,
                             open_clean_dataset, read_split_units)
 from .records import ArtifactData
 from .refusals import refuse
 from .run_file import capability_limits
 from .steps_describe import _capability_table_of
 from .steps_explore import (
-    MEASURE_TYPES, SEED, TRAINING, YES_NO_TYPES, _arguments_of,
+    MEASURE_TYPES, SEED, YES_NO_TYPES, _arguments_of,
 )
 from .suite_control_charts import RUN_RULES, ControlChart, chart_table_of, weekly_chart_of
 from .suite_transforms import numbers_of

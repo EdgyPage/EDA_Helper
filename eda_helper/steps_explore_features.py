@@ -34,7 +34,8 @@ import pandas as pd
 
 from . import encodings, features, group_features, intervals, locations, text_features
 from .artifacts import artifact_id_of, json_number_of
-from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PARTS
+from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, PARTS, TRAINING,
+                            VALIDATION, read_profile)
 from .collinearity import PRUNE_VIF
 from .leakage import after_outcome_findings
 from .lineage import decision_in, stands
@@ -49,8 +50,8 @@ from .refusals import Refused, refuse
 from .run_file import read_run_file
 from .run_plan import may_have_kept_copies, prepared_split_unit
 from .steps_explore import (
-    CATEGORY_TYPES, CONFIRMATION, DATE_TYPES, MEASURE_TYPES, MODELS_PROFILE, SEED, TRAINING,
-    VALIDATION, YES_NO_TYPES,
+    CATEGORY_TYPES, DATE_TYPES, MEASURE_TYPES, MODELS_PROFILE, SEED,
+    YES_NO_TYPES,
     _every_predictor_in, _feature_origins, _left_out_of, _opened_columns, _rote_unit_codes,
 )
 from .steps_explore_model_rows import (_left_out_column_of, _model_rows_from,
@@ -474,7 +475,7 @@ def _add_history_features(study_folder: Path, context: RoteInputs, result: _Rote
                          "the Clean dataset's Split.")
         return
     folder = study_folder / context.profile["dataset"]
-    saved = json.loads((folder / "profile.json").read_text(encoding="utf-8"))
+    saved = read_profile(folder)
     cuts = _history_cuts(context, saved, date)
     if cuts is None:
         _feature_warning(context, result, "History needs the calendar cuts from the original "

@@ -53,14 +53,14 @@ import pandas as pd
 
 from .artifacts import packet_files_of
 from .cache import MEASURE_TYPES, is_column_folder, read_column_index
-from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, eligible_part_rows,
-                            open_clean_dataset)
+from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, TRAINING, VALIDATION,
+                            open_clean_dataset, population_parts, rows_in_parts)
 from .costs import COSTS, StatedCost, big_o_of, method_cost_of, step_cost_of
 from .intervals import confidence_of, resamples_of
 from .paths import OVERVIEW, PACKET_FOLDER, toolbox_version
 from .period_search import MISSING_DAY, days_of, mondays_of
 from .records import ArtifactData, RunSummaryRow
-from .run_file import RUN_PLAN_ID, runs_of
+from .run_file import RUN_PLAN_ID, runs_of, whole_population
 from .search import SECONDS_IN_A_MINUTE, budget_text, past_budget_warning
 from .segments import Segment
 from .suite_models import QUANTILE_ROWS, FittedModel, ModelRows
@@ -86,7 +86,7 @@ UTC_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 COLUMNS = ["step", "title", *[field.name for field in dataclasses.fields(RunSummaryRow)
                               if field.name != "step"]]
 # Each part of the Split, by the size that counts its rows.
-PART_SIZES = {"training": "n_tr", "validation": "n_v", "confirmation": "n_c"}
+PART_SIZES = {TRAINING: "n_tr", VALIDATION: "n_v", CONFIRMATION: "n_c"}
 # The libraries whose versions the Run summary shows, by the names pip installs them by.
 LIBRARIES = ("numpy", "pandas", "scipy", "statsmodels", "scikit-learn")
 NO_STATED_COST = "no stated cost"
@@ -362,13 +362,10 @@ def dataset_sizes_of(run_file: dict[str, object], study_folder: Path | None, *,
         split = open_clean_dataset(folder, [PART_COLUMN, LEFT_OUT_COLUMN])
         parts = split[PART_COLUMN].value_counts()
         dataset_sizes = {}
-        analysis = run_file.get("analysis", {})
-        if run_file.get("workflow") in ("describe", "explore") or "explore" in analysis:
-            whole = (run_file.get("workflow") == "describe"
-                     and analysis.get("describe") == "whole_population")
-            selected = PARTS if whole else ["training"]
-            dataset_sizes["n_selected"] = sum(int(eligible_part_rows(split, part).sum())
-                                              for part in selected)
+        if (run_file.get("workflow") in ("describe", "explore")
+                or ("analysis" in run_file and "explore" in run_file["analysis"])):
+            selected = rows_in_parts(split, population_parts(whole_population(run_file)))
+            dataset_sizes["n_selected"] = int(selected.sum())
         dataset_sizes |= {size: int(parts.get(part, 0)) for part, size in PART_SIZES.items()}
         dataset_sizes["n_tv"] = dataset_sizes["n_tr"] + dataset_sizes["n_v"]
         for size, value in dataset_sizes.items():

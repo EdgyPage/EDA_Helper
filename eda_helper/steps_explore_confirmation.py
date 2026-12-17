@@ -18,7 +18,7 @@ from . import bayesian_network, intervals
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .cache import exact_quantiles
 from .charts_winner import prediction_points_of
-from .clean_dataset import PARTS
+from .clean_dataset import CONFIRMATION, PARTS, VALIDATION
 from .conformal import coverage_by_segment
 from .leads import leads_of
 from .model_cards import card_id_of
@@ -31,7 +31,7 @@ from .segments import (
     rows_meeting, segment_table_of, segment_tests_of,
 )
 from .steps_explore import (
-    CONFIRMATION, MODELS_PROFILE, NOT_COMPARED_ROWS, SEED, SEGMENTS_PROFILE, VALIDATION,
+    MODELS_PROFILE, NOT_COMPARED_ROWS, SEED, SEGMENTS_PROFILE,
     YEARS_TO_TEST_PERSISTENCE, _for_each_target, _interval_of, _profile_of, _table_artifact,
     _whose_of,
 )

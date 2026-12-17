@@ -32,8 +32,12 @@ CLEAN_KIND = "Clean dataset"
 DERIVED_KIND = "Derived set"
 # The Split's column, and its parts in code order.
 PART_COLUMN = "part"
-PARTS = ["training", "validation", "confirmation"]
+# The parts of the Split, as the `part` column names them.
+TRAINING, VALIDATION, CONFIRMATION = "training", "validation", "confirmation"
+PARTS = [TRAINING, VALIDATION, CONFIRMATION]
 LEFT_OUT_COLUMN = "split_left_out"
+# The profile a Clean dataset is saved with: its column profiles and preparation evidence.
+PROFILE_FILE = "profile.json"
 # What each kind of folder is named: its version is the number at the end.
 CLEAN_NAME = re.compile(r"clean-.+-\d+")
 DERIVED_NAME = re.compile(r"(?!clean-).+-.+-\d+")
@@ -47,6 +51,22 @@ def eligible_part_rows(columns: dict[str, pd.Series], part: str) -> np.ndarray:
     if LEFT_OUT_COLUMN in columns:
         return eligible & ~columns[LEFT_OUT_COLUMN].isin([True]).to_numpy()
     return eligible
+
+
+def rows_in_parts(columns: dict[str, pd.Series], parts: list[str]) -> np.ndarray:
+    """Mark rows eligible for fitting or scoring in any of these Split parts."""
+    return np.logical_or.reduce([eligible_part_rows(columns, part) for part in parts])
+
+
+def population_parts(whole_population: bool) -> list[str]:
+    """The Split's parts a run reads: every part for the whole eligible population, else
+    Training."""
+    return PARTS if whole_population else [TRAINING]
+
+
+def read_profile(folder: Path) -> dict[str, object]:
+    """Read the profile saved with the Clean dataset in this folder."""
+    return json.loads((folder / PROFILE_FILE).read_text(encoding="utf-8"))
 
 
 def to_csv(clean_folder: str | Path, csv_path: str | Path) -> None:
@@ -147,8 +167,8 @@ def write_clean_dataset(folder: Path, *, cache_folder: Path, cached_columns: lis
     write_column_index(partial, {"kind": CLEAN_KIND, "rows": rows, "columns": entries})
     (partial / LINEAGE_FILE).write_text(json.dumps(lineage, ensure_ascii=False, indent=1),
                                         encoding="utf-8", newline="\n")
-    (partial / "profile.json").write_text(json.dumps(profile, ensure_ascii=False, indent=1),
-                                          encoding="utf-8", newline="\n")
+    (partial / PROFILE_FILE).write_text(json.dumps(profile, ensure_ascii=False, indent=1),
+                                       encoding="utf-8", newline="\n")
     shutil.copyfile(run_file, partial / RUN_FILE)
     partial.rename(folder)
 
@@ -156,10 +176,12 @@ def write_clean_dataset(folder: Path, *, cache_folder: Path, cached_columns: lis
 def read_preparation_evidence(folder: Path) -> dict[str, object] | None:
     """Read the preparation counts and Training summaries saved with a Clean dataset.
 
-    Older profiles have no such evidence. Never reopen the original Raw data.
+    A folder with no profile, and an older profile, have no such evidence. Never reopen the
+    original Raw data.
     """
-    profile = json.loads((folder / "profile.json").read_text(encoding="utf-8"))
-    return profile.get("preparation")
+    if not (folder / PROFILE_FILE).is_file():
+        return None
+    return read_profile(folder).get("preparation")
 
 
 def read_split_units(folder: Path, rows: int) -> np.ndarray | None:

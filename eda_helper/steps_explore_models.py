@@ -25,7 +25,8 @@ from .augmentation import (
 )
 from .cache import read_column_index
 from .checkpoints import keep_models_saved_under
-from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset
+from .clean_dataset import (CONFIRMATION, PART_COLUMN, PARTS, TRAINING, VALIDATION,
+                            open_clean_dataset)
 from .conformal import (
     MIN_LEVEL_VALIDATION_ROWS, ConformalIntervals, ConformalSets, QuantileEnds,
     calibrate_intervals, calibrate_sets, quantile_ends_of,
@@ -51,8 +52,8 @@ from .run_plan import BASELINE_ROW, BEST, add_result, best_of_latest_run, column
 from .run_summary import model_sizes_of
 from .segments import leaderboard_of, leaderboard_slots_of, ranking_measures_of, ranking_rule_of
 from .steps_explore import (
-    CONFIRMATION, MODELS_PROFILE, NOT_COMPARED_ROWS, SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS,
-    SEARCH_STAGES, SEED, TIME_TO_EVENT_TYPE, TRAINING, VALIDATION,
+    MODELS_PROFILE, NOT_COMPARED_ROWS, SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS,
+    SEARCH_STAGES, SEED, TIME_TO_EVENT_TYPE,
     WITH_INTERACTIONS, _check_suite_names, _opened_columns, _every_predictor_in, _interval_of,
     _predictor_sets_of, _profile_of,
     _table_artifact, _targets_of, _whose_of,
