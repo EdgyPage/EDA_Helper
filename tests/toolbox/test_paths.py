@@ -69,3 +69,16 @@ def test_the_next_version_follows_the_highest_folder_or_file(tmp_path: Path) -> 
     assert paths.next_version_name(tmp_path, "clean-orders-eu") == "clean-orders-eu-8"
     assert paths.next_version_name(tmp_path, "causal-graph") == "causal-graph-12"
     assert paths.next_version_name(tmp_path, "periods-weekly") == "periods-weekly-1"
+
+
+def test_fixed_report_names_live_only_in_paths() -> None:
+    assert paths.REPORT_FILE == "report.html"
+    names = {"REPORT_FILE", "SNAPSHOTS_FOLDER", "REBUILD_STEM"}
+    defined = set()
+    for path in Path(paths.__file__).parent.glob("*.py"):
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                defined.update((path.name, target.id) for target in targets
+                               if isinstance(target, ast.Name) and target.id in names)
+    assert defined == {("paths.py", name) for name in names}

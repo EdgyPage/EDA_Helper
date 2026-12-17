@@ -15,7 +15,6 @@ from time import perf_counter
 from . import page as html_page
 from . import read, report, run_file, run_summary
 from .artifacts import write_artifact
-from .checkpoints import _sha256_of_file
 from .comparing import compared_with_html
 from .notes import NOTES_FILE, NoteSection, add_note_headings, attach_page_notes, read_notes
 from .paths import OVERVIEW, PACKET_FOLDER, toolbox_version
@@ -27,14 +26,16 @@ from .report_exposure import has_report, prior_exposure, record_exposure
 from .report_gallery import GraphGallery, graph_gallery
 from .report_library import library_pages
 from .report_overview import render_overview
-from .report_pages import PageAssets, TopicPage, page_warning, render_topic
+from .report_pages import (CITED, PageAssets, TopicPage, page_filename, page_pattern,
+                           page_warning, render_topic)
 from .report_topics import TOPICS, Contribution, PlannedTopic, Topic, planned_topics
+from .run_file import hash_of_file
 from .text import number_text
 
 
 _SPACE = 1024
 _SUMMARY = "<p>Report generation</p>".ljust(_SPACE)
-_LIBRARY_LINK = re.compile(r'href="(?:library(?:-\d+)?\.html)?#([^"]+)"')
+_LIBRARY_LINK = re.compile(rf'href="(?:{page_pattern("library")})?#([^"]+)"')
 
 
 class _Links(HTMLParser):
@@ -186,7 +187,7 @@ class _Topics:
         for path in sorted((self.folder / PACKET_FOLDER).rglob("*")):
             if path.is_file() and path.name != NOTES_FILE:
                 digest.update(path.relative_to(self.folder).as_posix().encode())
-                digest.update(_sha256_of_file(path).encode())
+                digest.update(hash_of_file(path).encode())
         return digest.hexdigest()
 
     def build(self, plans: tuple[PlannedTopic, ...], dependencies: dict[str, tuple[str, ...]],
@@ -241,7 +242,7 @@ class _Topics:
 
     def _metadata(self, key: str) -> dict[str, object]:
         drawings = self.drawings.get(key, [])
-        hashes = {name: _sha256_of_file(self.folder / name)
+        hashes = {name: hash_of_file(self.folder / name)
                   for name in _drawing_files(drawings)}
         return {
             "headings": [h for h in self.headings if h.startswith(f"{key}.")],
@@ -259,16 +260,15 @@ def _drawing_files(drawings: list[Evidence]) -> list[str]:
 
 def check_pages(folder: Path, key: str, metadata: dict[str, object]) -> bool:
     for number, saved in enumerate(metadata["pages"], start=1):
-        suffix = "" if number == 1 else f"-{number}"
-        name = f"{key}{suffix}.html"
+        name = page_filename(key, number)
         if saved["filename"] != name or not (folder / name).is_file():
             return False
-        if metadata["hashes"].get(name) != _sha256_of_file(folder / name):
+        if metadata["hashes"].get(name) != hash_of_file(folder / name):
             return False
     drawings = [Evidence(**item) for item in metadata.get("drawings", [])]
     for name in _drawing_files(drawings):
         if not (folder / name).is_file() or (
-                metadata["drawing_hashes"].get(name) != _sha256_of_file(folder / name)):
+                metadata["drawing_hashes"].get(name) != hash_of_file(folder / name)):
             return False
     return bool(metadata["pages"])
 
@@ -502,7 +502,7 @@ def _measure(topics: _Topics, artifacts: set[str], applicable: int, links: repor
         used = {graph for graph, places in topics.gallery.placements.items() if key in places}
         for page in pages:
             html = (folder / page.filename).read_text(encoding="utf-8")
-            used.update(report.CITED.findall(html))
+            used.update(CITED.findall(html))
         shared.update(seen & used)
         seen.update(used)
     rows = columns = 0
@@ -581,7 +581,7 @@ def _show_metrics(folder: Path, metrics: dict[str, object]) -> None:
 def evidence_hashes(folder: Path) -> dict[str, str]:
     """Record the final bytes, including library metrics and Analyst notes."""
     files = [*folder.glob("library*.html"), *(folder / PACKET_FOLDER).rglob("*")]
-    return {file.relative_to(folder).as_posix(): _sha256_of_file(file)
+    return {file.relative_to(folder).as_posix(): hash_of_file(file)
             for file in files if file.is_file()}
 
 
@@ -603,7 +603,7 @@ def _save_index(topics: _Topics, saved: dict[str, dict[str, object]],
         saved[key]["pages"] = [asdict(page) for page in pages]
         links = topics.declared[key] + tuple(sorted(references))
         saved[key]["fingerprint"] = fingerprint_of(replace(topics.jobs[key], links=links))
-        saved[key]["hashes"] = {p.filename: _sha256_of_file(folder / p.filename) for p in pages}
+        saved[key]["hashes"] = {p.filename: hash_of_file(folder / p.filename) for p in pages}
     manifest = {"generation": folder.name, "run": folder.parent.name, "topics": saved,
                 "overview": topics.overview,
                 "hashes": evidence_hashes(folder),
@@ -622,7 +622,7 @@ def _refresh_packet(folder: Path) -> None:
         if source.is_file():
             destination = working / source.relative_to(current)
             destination.parent.mkdir(parents=True, exist_ok=True)
-            if _sha256_of_file(destination) != _sha256_of_file(source):
+            if hash_of_file(destination) != hash_of_file(source):
                 shutil.copyfile(source, destination)
     for old in folder.parent.iterdir():
         manifest = run_summary.publication_of(old)

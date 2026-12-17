@@ -1,5 +1,6 @@
 """Read the overview that the publisher will place alongside the Topic pages."""
 
+import inspect
 import re
 from functools import partial
 from html import unescape
@@ -56,10 +57,9 @@ def test_excluded_detail_stays_private_but_the_affected_finding_keeps_its_warnin
                       targets=("Revenue", "Volume"))
     private = Finding(topic="data_stability", text="Private branch totals", evidence="private")
     html = render_overview(
-        plans("eda", "data_stability", "model_selection"), pages={"eda": pages("eda")},
+        plans("eda", "data_stability"), pages={"eda": pages("eda")},
         index=evidence("eda"), findings=[private, finding], excluded={"data_stability"},
-        inapplicable={"confirmation": "No Confirmation rows"},
-        failed={"model_selection": "Fit did not converge"})
+        inapplicable={"confirmation": "No Confirmation rows"})
     assert "Private branch totals" not in html
     assert html.count("Orders rose") == 1
     text = unescape(re.sub("<[^>]+>", " ", html))
@@ -69,9 +69,9 @@ def test_excluded_detail_stays_private_but_the_affected_finding_keeps_its_warnin
     assert "Only two weeks" in text[start:question]
     for target in ("Revenue", "Volume"):
         assert target in text[question:]
-    for status in ("completed", "excluded", "failed", "inapplicable"):
+    for status in ("completed", "excluded", "inapplicable"):
         assert status in text[question:].lower()
-    assert "No Confirmation rows" in text and "Fit did not converge" in text
+    assert "No Confirmation rows" in text
     assert 'href="eda.html#rates"' in html[:html.index(TOPICS["eda"].question)]
     for key in ("data_stability", "confirmation", "model_selection"):
         assert f"{key}.html" not in html
@@ -142,3 +142,8 @@ def test_uncertain_history_is_visible_alongside_possible_prior_exposure() -> Non
                            findings=[], exposures=exposures)
     for word in ("legacy", "unknown", "recent", "orders-v2", "Returns", "possible", "exposure"):
         assert word.lower() in html.lower()
+
+
+def test_render_overview_takes_no_failed_topics() -> None:
+    """`ReportPlan.failed` is gone, so the overview is not told of failed Topics."""
+    assert "failed" not in inspect.signature(render_overview).parameters

@@ -81,7 +81,7 @@ def _card_sections(links: report.ReportLinks) -> list[Section]:
 
 def _dependencies(section: Section, links: report.ReportLinks) -> tuple[str, ...]:
     """Include the linked packet files and shared explanations in selective exports."""
-    requires = report.CITED.findall(section.body)
+    requires = report_pages.CITED.findall(section.body)
     if section.key.startswith("card:"):
         requires.append(section.key.removeprefix("card:"))
     if section.key == "run-summary":
@@ -192,7 +192,7 @@ def _indexed_pages(topic: Topic, sections: list[Section], links: report.ReportLi
 def library_pages(inputs: StepInputs, links: report.ReportLinks, *,
                   method_entries: dict[str, str], preferred_page_mib: int,
                   assets: report_pages.PageAssets = report_pages.PageAssets(),
-                  warning_page_mib: int = report_pages._DEFAULTS["warning_page_mib"],
+                  warning_page_mib: int = report_pages.REPORT_DEFAULTS["warning_page_mib"],
                   lineage: list[LineageEntry] | None = None,
                   rows_dropped: list[tuple[str, int, int, str]] | None = None,
                   generation_html: str = "",

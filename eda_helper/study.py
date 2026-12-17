@@ -32,9 +32,8 @@ from .notebooks import notebook_text
 from .paths import (CLEANING_FOLDER, CLEANING_TEMPLATE, DASHBOARD, RAW_FOLDER, RUN_FILE,
                     RUN_PREFIX, TOOLBOX_FOLDER, next_version_name)
 from .refusals import refuse
-from .run import (Run, RunFolder, runs_of, step_fingerprints_of, take_away_name,
-                  write_overview, write_take_away)
-from .run_file import read_run_file, starting_run_file, write_run_file
+from .run import Run, step_fingerprints_of, take_away_name, write_overview, write_take_away
+from .run_file import RunFolder, read_run_file, runs_of, starting_run_file, write_run_file
 from .wording import joined_as_list
 from .workflows import WORKFLOWS
 

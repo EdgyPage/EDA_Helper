@@ -130,7 +130,7 @@ def effects_report(inputs: StepInputs) -> ReportPlan:
 
 
 def _target_parts(bodies: list[tuple[str, str]]) -> list[Part]:
-    return [Part(key=section.key, heading=section.heading, body=section.body)
+    return [Part.of(section)
             for section in target_sections(bodies)]
 
 

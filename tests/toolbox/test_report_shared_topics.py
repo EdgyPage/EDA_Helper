@@ -266,3 +266,16 @@ def test_shared_section_growth() -> None:
     print(cost.observed_range, median(cost.ratios), small.peak_bytes, large.peak_bytes)
     assert median(cost.ratios) <= allowed_growth()
     assert large.peak_bytes <= allowed_growth() * small.peak_bytes
+
+
+def test_part_of_a_section_keeps_its_key_heading_and_body() -> None:
+    section = Section(key="fit", heading="The fit", body="<p>Fit</p>", detail="<p>More</p>",
+                      detail_href="packet/fit.csv")
+    assert report_shared_topics.Part.of(section) == report_shared_topics.Part(
+        key="fit", heading="The fit", body="<p>Fit</p>")
+
+
+@pytest.mark.parametrize("module", ["report_effects", "report_explore"])
+def test_workflows_make_a_part_of_a_section_with_part_of(module: str) -> None:
+    source = (Path(eda_helper.__file__).parent / f"{module}.py").read_text(encoding="utf-8")
+    assert "Part(key=section.key" not in source

@@ -255,6 +255,12 @@ def escaped_text(text: str) -> str:
     return html.escape(text, quote=True)
 
 
+def link_html(href: str, label: str) -> str:
+    """A link to `href` that reads `label`, both escaped as `escaped_text` escapes them. The
+    one builder of a link to another file or place."""
+    return f'<a href="{escaped_text(href)}">{escaped_text(label)}</a>'
+
+
 def json_in_script(value: object) -> str:
     """`value`, any JSON value, written as JSON that is safe inside a page's `<script>`: each
     < > and & written as its code, so no text in it can end the script, and each line or
@@ -449,7 +455,7 @@ def figure(artifact: ArtifactData, method: str, packet_files: list[str], data_ta
     links = []
     for packet_file in packet_files:
         name = PurePosixPath(packet_file).name
-        links.append(f'<a href="{packet_link(packet_file)}">{escaped_text(name)}</a>')
+        links.append(link_html(packet_href(packet_file), name))
     caption = (f'<figcaption id="{escaped_text(caption_id_of(artifact.id))}">'
                f'<b>{escaped_text(artifact.id)}</b> {escaped_text(artifact.title)}. '
                f"{escaped_text(artifact.caption)} "
@@ -463,14 +469,20 @@ def figure(artifact: ArtifactData, method: str, packet_files: list[str], data_ta
             f"{data_table}</details></figure>")
 
 
-def packet_link(packet_file: str) -> str:
-    """`packet_file`, a path to a file in the Data packet from the page's folder, escaped to
-    be a link's href. A path that would leave that folder (a scheme such as `javascript:`,
-    a drive, or a path from the top, `/`) is a ValueError: a Data packet file sits beside
-    its page, and a first folder or file name with a colon would read as a scheme."""
+def packet_href(packet_file: str) -> str:
+    """`packet_file`, a path to a file in the Data packet from the page's folder, checked to
+    be a link's href, for `link_html` to escape. A path that would leave that folder (a scheme
+    such as `javascript:`, a drive, or a path from the top, `/`) is a ValueError: a Data packet
+    file sits beside its page, and a first folder or file name with a colon would read as a
+    scheme."""
     if LEAVES_THE_FOLDER.match(packet_file):
         raise ValueError(f"{packet_file} isn't a path from the page's folder.")
-    return escaped_text(packet_file)
+    return packet_file
+
+
+def packet_link(packet_file: str) -> str:
+    """`packet_file`, checked as `packet_href` checks it, escaped to be a link's href."""
+    return escaped_text(packet_href(packet_file))
 
 
 def citation_chip(artifact: ArtifactData, packet_file: str) -> str:

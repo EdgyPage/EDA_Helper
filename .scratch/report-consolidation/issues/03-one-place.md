@@ -1,7 +1,7 @@
 # One link, one page name, one settings read, one home for constants
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 02
 
 ## What to build
@@ -48,3 +48,27 @@ Blocked by: 02
 - From 02's build (maintainer, 2026-12-16): remove `report_overview.render_overview`'s `failed`
   parameter, dead since 02 removed `ReportPlan.failed`. Add `Part.of(section)` in
   `report_shared_topics.py`, so Describe, Effects and Explore stop copying a `Section` into a `Part`.
+- Tests phase (2026-12-16): `test_page.py` (`page.link_html`; no `<a href="{` in report,
+  report_overview/gallery/pages/share), `test_report_pages.py` (`report_pages.page_filename`,
+  `page_pattern`, `REPORT_DEFAULTS`; one page-name builder, one `["report"]` settings read),
+  `test_paths.py` (`paths.REPORT_FILE`, the three names defined only in paths),
+  `test_report_exposure.py` (`report_exposure.has_historical_report`, one `REPORT_FILE).is_file()`,
+  no `_Evidence`), `test_run_file.py` (`run_file.hash_of_file`; `runs_of`/`RunFolder`/hash/`CITED`
+  imported only from their homes, no `_sha256_of_file`, standards row), `test_report_shared_topics.py`
+  (`Part.of`; effects and explore use it), `test_report_overview.py` (`render_overview` has no `failed`).
+  Seams: each module's public names plus source scans of `eda_helper/`.
+- Implement phase (2026-12-16): `page.link_html` builds every scanned link; `page.packet_href` (new)
+  checks a Data packet path for it, `packet_link` now escapes `packet_href`'s result. `report_pages`
+  holds `page_filename(key, number)`, `page_pattern(key)` and `REPORT_DEFAULTS` (read by report_build,
+  report_library, report_share); `paths.REPORT_FILE`; `report_exposure.has_historical_report` (used by
+  `has_report` and `run._go`), `_Evidence` renamed `_HeldOutRows`; `run_file.hash_of_file` replaces
+  `checkpoints._sha256_of_file`; `Part.of` per 02's comment (report_effects.py, report_explore.py and
+  report_shared_topics.py edited, outside Files, at that comment's request); dashboard reads
+  `run_file.RUN_FOLDER_PATTERN`. Callers updated outside Files: tests test_report_describe/effects/
+  explore_control_charts (`report.CITED` to `report_pages.CITED`), test_run (`RunFolder` from run_file),
+  tests/repo/test_copilot_files (`REPORT_FILE` from paths); test_report_overview's excluded-detail test
+  loses its `failed` argument and assertions, now gone. Left open: `RUN_FOLDER_PATTERN` re-exports in
+  workflows/run (predictions imports it from workflows), not named by the ticket.
+- Fixer: regenerated eda_helper/guide.html with tools/build_guide.py (outside Files); merged a nested if in test_run_file for ruff SIM102; test_rendering_twice_as_many_sections (2.53x vs 2.5x) passed on rerun, no cost change in report_pages.
+- Review fixes (2026-12-16): standards.md gains rows for `page.link_html`, `run_file.hash_of_file`, `report_pages.page_filename`/`page_pattern`, `REPORT_DEFAULTS` and `report_exposure.has_historical_report`; report.py's ledger, Target-index and two `library.html#inputs` links now go through `link_html` (the library one names its page with `page_filename`), byte-identical since their anchors and labels hold nothing to escape; `hash_of_file` imports sorted in report_publish/report_share; `report_exposure._evidence_of` renamed `_held_out_rows_of` and its continuation lines realigned. test_exposure_scales[rows] went 2.71x once, passed on rerun (timing, no cost change).
+- Declined: `predictions.py:212`'s own `file_digest` is outside Files, left for the maintainer (it could call `run_file.hash_of_file`). `hash_of_file`'s None return stays, since checkpoints, report_publish and report_share compare it against a missing file's hash; the one `.encode()` caller (report_publish:190) is guarded by `is_file()`. `hash_of_file` stays in run_file, where the ticket placed it ("beside `run_file.hash_of`"). `page.packet_link` is not dead (page.cite, report_describe, report_explore_cards call it). report.py's `predictor_link` (needs a class) and guide link (its label is a Guide title already in HTML) stay hand-built, since `link_html` takes no class and would escape the title twice. The links in report_describe, report_effects, report_experiment, report_explore_cards and page's table of contents are outside Files, left for the maintainer. No byte comparison of the small walks' Reports was run in this phase.

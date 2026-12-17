@@ -4,14 +4,15 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from .page import CITATION_SCRIPT, article, artifact_previews, escaped_text, extra_styles, page
+from .page import (CITATION_SCRIPT, article, artifact_previews, escaped_text, extra_styles,
+                   link_html, page)
 from .records import ArtifactData
 from .report_topics import Topic
 from .rules import RULES
 from .text import number_text
 
 
-_DEFAULTS = RULES["run_file"]["later_keys"]["section_keys"]["report"]
+REPORT_DEFAULTS = RULES["run_file"]["later_keys"]["section_keys"]["report"]
 CITED = re.compile(r'data-artifact="([^"]+)"')
 
 
@@ -57,7 +58,7 @@ class Section:
     def content(self, compact: bool) -> tuple[str, str, str]:
         link = ""
         if self.detail_href:
-            link = f'<p><a href="{escaped_text(self.detail_href)}">Detailed evidence</a></p>'
+            link = f"<p>{link_html(self.detail_href, 'Detailed evidence')}</p>"
         detail = "" if compact and link else self.detail
         return self.key, self.heading, "".join((self.body, detail, link))
 
@@ -71,9 +72,17 @@ class TopicPage:
     warning: bool
 
 
-def _filename(topic: Topic, number: int) -> str:
+def page_filename(key: str, number: int) -> str:
+    """The file name of page `number` of the Topic or library `key`: `key.html` for the
+    first, `key-2.html` for the second, and so on. The one builder of a page's file name."""
     suffix = "" if number == 1 else f"-{number}"
-    return f"{topic.key}{suffix}.html"
+    return f"{key}{suffix}.html"
+
+
+def page_pattern(key: str) -> str:
+    """A regular expression matching the file name of every page of `key`, as
+    `page_filename` names them."""
+    return rf"{re.escape(key)}(?:-\d+)?\.html"
 
 
 def _navigation(topic: Topic, number: int, more: bool) -> str:
@@ -81,12 +90,10 @@ def _navigation(topic: Topic, number: int, more: bool) -> str:
         return ""
     links = []
     if number > 1:
-        previous = escaped_text(_filename(topic, number - 1))
-        links.append(f'<a href="{previous}">Previous page</a>')
+        links.append(link_html(page_filename(topic.key, number - 1), "Previous page"))
     links.append(f"Page {number}")
     if more:
-        following = escaped_text(_filename(topic, number + 1))
-        links.append(f'<a href="{following}">Next page</a>')
+        links.append(link_html(page_filename(topic.key, number + 1), "Next page"))
     return f'<nav aria-label="Topic pages">{" · ".join(links)}</nav>'
 
 
@@ -143,8 +150,9 @@ def page_warning(html: str, warning_page_mib: int, *, size: int | None = None,
 
 def render_topic(topic: Topic, *, context: str, sections: list[Section],
                  assets: PageAssets = PageAssets(),
-                 preferred_page_mib: int = _DEFAULTS["preferred_page_mib"],
-                 warning_page_mib: int = _DEFAULTS["warning_page_mib"]) -> list[TopicPage]:
+                 preferred_page_mib: int = REPORT_DEFAULTS["preferred_page_mib"],
+                 warning_page_mib: int = REPORT_DEFAULTS["warning_page_mib"]
+                 ) -> list[TopicPage]:
     """Repeat the question and context HTML on every page of the Topic."""
     _check_section_keys(topic, sections)
     preferred = preferred_page_mib * 2**20
@@ -158,7 +166,7 @@ def render_topic(topic: Topic, *, context: str, sections: list[Section],
         size = len(html.encode())
         html, warning = page_warning(html, warning_page_mib, size=size)
         keys = tuple(key for key, _, _ in group)
-        pages.append(TopicPage(filename=_filename(topic, number), html=html,
+        pages.append(TopicPage(filename=page_filename(topic.key, number), html=html,
                                section_keys=keys,
                                oversized_sections=keys if size > preferred else (),
                                warning=warning))

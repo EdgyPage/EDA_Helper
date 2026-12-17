@@ -82,7 +82,7 @@ from . import workflows
 from .forecasting import TOP_LEVELS
 from .paths import DASHBOARD, PACKET_FOLDER, TOOLBOX_FOLDER
 from .records import StepInputs
-from .run import RUN_FOLDER_PATTERN, TAKE_AWAY_INPUTS_ID
+from .run import TAKE_AWAY_INPUTS_ID
 
 TITLE = "The Dashboard"
 PAGE_PATH = TOOLBOX_FOLDER / DASHBOARD
@@ -6607,7 +6607,7 @@ def dashboard_data() -> dict[str, object]:
     patterns = {
         # JavaScript names a group (?<name>...), where Python writes (?P<name>...).
         "artifact_id": artifacts.ARTIFACT_ID.pattern.replace("(?P<", "(?<"),
-        "run_folder": RUN_FOLDER_PATTERN.pattern,
+        "run_folder": run_file.RUN_FOLDER_PATTERN.pattern,
         "table_prefix": run_file.TABLE_PREFIX,
     }
     return {"rules": rules.RULES, "record_keys": record_keys, "patterns": patterns,

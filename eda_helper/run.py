@@ -70,8 +70,8 @@ changes a column by putting it in the `columns` it was given, with its change re
 columns live in memory only, so a step done before that made some runs again when a later
 step runs.
 
-**Shared with the Study.** `step_fingerprints_of`, `runs_of` (each run's folder in a Study)
-and `write_overview` (the Study's overview page) are called by `study.py` too. They are here
+**Shared with the Study.** `step_fingerprints_of` and `write_overview` (the Study's overview
+page) are called by `study.py` too. They are here
 so that the Study imports the Run and nothing here imports the Study.
 """
 
@@ -95,7 +95,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import page, report_history, report_publish, report_share, run_plan
-from .report_exposure import REPORT_FILE
+from .report_exposure import has_historical_report
 from .report import (
     MODEL_CURVE_SECTION,
     NOTES_SECTION,
@@ -161,6 +161,7 @@ from .run_file import (
     models_fitted_by,
     read_edit,
     read_run_file,
+    runs_of,
     target_name,
     warnings_in_run_file,
     write_run_file,
@@ -172,8 +173,7 @@ from .text import duration_text, number_text
 from .understanding import MODEL_CURVE_ROWS, model_curve_of
 from .wording import count_of, joined_as_list
 from .workflows import RUN_FOLDER_PATTERN as RUN_FOLDER_PATTERN
-from .workflows import RunFolder as RunFolder
-from .workflows import Step, Workflow, run_file_sections, runs_of, workflow_of
+from .workflows import Step, Workflow, run_file_sections, workflow_of
 
 # The runner's own record of the run, in its folder: each piece's Run summary line, with its
 # step's title, and each opening of the Confirmation part.
@@ -420,7 +420,7 @@ def _go(run_folder: Path) -> None:
     content = read_run_file(run_path)
     workflow = workflow_of(content)
     report_path = run_folder / OVERVIEW
-    if (run_folder / REPORT_FILE).is_file():
+    if has_historical_report(run_folder):
         refuse("This run has a historical report.html. Use run.rebuild_report() for a "
                "separate Report or start a new run to repeat the analysis.")
     retired = _retire_model_proposals(content)

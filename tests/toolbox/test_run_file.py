@@ -6,6 +6,7 @@ Every Run file here is made by the test, from a new run's starting Run file.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import re
@@ -2101,3 +2102,34 @@ def test_a_lower_limit_above_the_upper_warns_and_still_runs() -> None:
     written["suite"]["add"] = ["capability:width:10.5:9.5"]
     assert run_file.problems_in_run_file(written) == []
     assert warnings_naming(written, "suite.add", "capability:width:10.5:9.5")
+
+
+def test_hash_of_file_hashes_a_files_bytes_or_none_when_gone(tmp_path: Path) -> None:
+    path = tmp_path / "arrays.npz"
+    path.write_bytes(b"x" * 100_000)
+    assert run_file.hash_of_file(path) == hashlib.sha256(b"x" * 100_000).hexdigest()
+    assert run_file.hash_of_file(tmp_path / "gone.npz") is None
+
+
+def test_shared_names_have_one_import_route() -> None:
+    """`runs_of`, `RunFolder` and the file hash come from run_file, `CITED` from report_pages,
+    and no module re-exports them."""
+    homes = {"runs_of": "run_file", "RunFolder": "run_file", "hash_of_file": "run_file",
+             "CITED": "report_pages"}
+    folder = Path(run_file.__file__).parent
+    routes = set()
+    for path in folder.glob("*.py"):
+        source = path.read_text(encoding="utf-8")
+        assert "_sha256_of_file" not in source, path.name
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.ImportFrom):
+                routes.update((path.name, node.module, alias.name, alias.asname)
+                              for alias in node.names if alias.name in homes)
+            if (isinstance(node, ast.Attribute) and node.attr in homes
+                    and isinstance(node.value, ast.Name)
+                    and node.value.id != homes[node.attr]):
+                routes.add((path.name, node.value.id, node.attr, None))
+    stray = {route for route in routes if route[1] != homes[route[2]] or route[3] is not None}
+    assert not stray
+    standards = (folder.parent / "docs" / "agents" / "standards.md").read_text(encoding="utf-8")
+    assert "`run.runs_of`" not in standards

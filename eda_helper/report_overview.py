@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 
-from .page import article, escaped_text
+from .page import article, escaped_text, link_html
 from .paths import OVERVIEW
 from .records import Exposure
 from .report_evidence import EvidenceIndex
@@ -44,12 +44,8 @@ def _exposure_history(exposures: Sequence[Exposure]) -> str:
         f'<ul>{"".join(items)}</ul>')
 
 
-def _link(destination: str, label: str) -> str:
-    return f'<a href="{escaped_text(destination)}">{escaped_text(label)}</a>'
-
-
 def _finding_html(entries: list[Finding], destination: str) -> str:
-    parts = [f'<p>{escaped_text(entries[0].text)} {_link(destination, "See evidence")}</p>']
+    parts = [f'<p>{escaped_text(entries[0].text)} {link_html(destination, "See evidence")}</p>']
     warnings = {}
     limitations = {}
     for entry in entries:
@@ -85,19 +81,17 @@ def _routes(results: list[tuple[Finding, str, int]]) -> str:
                     title = label
                     if len(destinations) > 1:
                         title = f"{label} — finding {number_text(number)}"
-                    links.append(_link(path, title))
+                    links.append(link_html(path, title))
             rows.append(f'<p>{heading} — {" / ".join(links)}</p>')
     return "".join(rows)
 
 
-def _unpublished(excluded: Set[str], inapplicable: Mapping[str, str] | None,
-                 failed: Mapping[str, str] | None) -> dict[str, str]:
+def _unpublished(excluded: Set[str], inapplicable: Mapping[str, str] | None
+                 ) -> dict[str, str]:
     statuses = dict.fromkeys(sorted(excluded), "Excluded")
-    for status, reasons in (("Inapplicable", inapplicable), ("Failed", failed)):
-        if reasons is not None:
-            for key, reason in reasons.items():
-                if key not in excluded:
-                    statuses[key] = f"{status} — {reason}"
+    for key, reason in (inapplicable or {}).items():
+        if key not in excluded:
+            statuses[key] = f"Inapplicable — {reason}"
     return statuses
 
 
@@ -108,12 +102,11 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
                     excluded: Set[str] = frozenset(),
                     withheld: Set[str] = frozenset(),
                     inapplicable: Mapping[str, str] | None = None,
-                    failed: Mapping[str, str] | None = None,
                     exposures: Sequence[Exposure] = (),
                     comparisons: Sequence[tuple[str, str, str]] = ()) -> str:
     """Build the overview alongside the Topic pages, resolving only published claims."""
     questions = {plan.key: plan.question for plan in plans}
-    statuses = _unpublished(excluded, inapplicable, failed)
+    statuses = _unpublished(excluded, inapplicable)
     statuses.update(dict.fromkeys(sorted(withheld), "Excluded from this shared copy"))
     for key in statuses:
         questions.setdefault(key, TOPICS[key].question)
@@ -139,7 +132,7 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
             continue
         if not pages.get(key):
             raise ValueError(f"Missing required page for Topic {key}")
-        link = _link(pages[key][0].filename, question)
+        link = link_html(pages[key][0].filename, question)
         routes = _routes(published.get(key, []))
         topics.append(f"<li>{link} — Completed{routes}</li>")
 

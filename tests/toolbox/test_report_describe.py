@@ -38,6 +38,7 @@ import build_guide
 import report_checks
 import eda_helper as eh
 from eda_helper import charts_quality, report, report_describe, run_file, workflows
+from eda_helper.report_pages import CITED
 from eda_helper.artifacts import artifact_id_of, packet_path_of
 from eda_helper.records import ArtifactData, StepInputs, StepResult
 from eda_helper.report_publish import publish
@@ -180,7 +181,7 @@ def shown(text: str) -> str:
 
 def cited(text: str) -> set[str]:
     """The Artifact ids `text` cites."""
-    return set(report.CITED.findall(text))
+    return set(CITED.findall(text))
 
 
 def artifacts_of(inputs: StepInputs, prefix: str) -> list[ArtifactData]:

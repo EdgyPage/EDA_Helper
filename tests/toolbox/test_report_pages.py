@@ -1,12 +1,15 @@
 """A Topic remains readable when a reader receives only one of its pages."""
 
+import re
 import tracemalloc
 from collections.abc import Callable
+from pathlib import Path
 
 import pandas as pd
 import pytest
 import scaling
 
+from eda_helper import report_pages, run_file
 from eda_helper.page import data_table
 from eda_helper.records import ArtifactData
 from eda_helper.report_pages import PageAssets, Section, TopicPage, render_topic
@@ -187,3 +190,43 @@ def test_rendering_twice_as_many_sections() -> None:
               f"{peak} peak bytes, {peak - retained} bytes above retained")
         peaks.append(peak)
     assert peaks[1] <= scaling.allowed_growth() * peaks[0]
+
+
+def _toolbox_sources() -> dict[str, str]:
+    folder = Path(report_pages.__file__).parent
+    return {path.name: path.read_text(encoding="utf-8") for path in folder.glob("*.py")}
+
+
+def test_page_filename_numbers_every_page_after_the_first() -> None:
+    assert [report_pages.page_filename("library", number) for number in (1, 2, 10)] == [
+        "library.html", "library-2.html", "library-10.html"]
+
+
+def test_page_pattern_matches_only_its_keys_pages() -> None:
+    pattern = re.compile(report_pages.page_pattern("library"))
+    assert all(pattern.fullmatch(name)
+               for name in ("library.html", "library-2.html", "library-10.html"))
+    assert not any(pattern.fullmatch(name)
+                   for name in ("library-.html", "library-x.html", "gallery.html",
+                                "my-library.html", "library.htm"))
+
+
+def test_one_function_names_a_page() -> None:
+    """`page_filename` and `page_pattern` are the only builders of a page's file name."""
+    sources = _toolbox_sources()
+    numbered = [name for name, source in sources.items()
+                if 'else f"-{number}"' in source]
+    assert numbered == ["report_pages.py"]
+    assert not [name for name, source in sources.items()
+                if re.search(r"library\((?:\?:)?-\\d", source)]
+
+
+def test_report_defaults_are_the_run_files_report_section() -> None:
+    assert report_pages.REPORT_DEFAULTS == run_file.LATER_KEYS["section_keys"]["report"]
+
+
+def test_one_read_of_the_report_settings() -> None:
+    sources = _toolbox_sources()
+    readers = [name for name, source in sources.items()
+               if re.search(r'section_keys"\]\["report"\]', source)]
+    assert readers == ["report_pages.py"]

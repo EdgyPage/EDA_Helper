@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from eda_helper import report, report_explore
+from eda_helper.report_pages import CITED
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import StepInputs, StepResult
 
@@ -53,7 +54,7 @@ def capability_title(column: str) -> str:
 def test_the_target_s_capability_is_drawn_beside_its_control_chart(part: str) -> None:
     chart = part.index("<b>graph:control-chart-fill_time</b>")
     assert chart < part.index(capability_title(TARGET))
-    assert artifact_id_of("table:capability", TARGET) in report.CITED.findall(part)
+    assert artifact_id_of("table:capability", TARGET) in CITED.findall(part)
     assert 'href="#guide-process-capability"' in part
 
 
@@ -74,7 +75,7 @@ def test_the_section_warns_where_the_i_mr_chart_flags_weeks(part: str) -> None:
 
 def test_a_measured_predictor_s_capability_shows_too(part: str) -> None:
     assert capability_title(MEASURE) in part
-    assert artifact_id_of("table:capability", TARGET, MEASURE) in report.CITED.findall(part)
+    assert artifact_id_of("table:capability", TARGET, MEASURE) in CITED.findall(part)
 
 
 def test_with_no_date_the_section_shows_pp_and_ppk_and_says_why(

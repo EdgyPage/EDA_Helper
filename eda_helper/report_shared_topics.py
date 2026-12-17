@@ -28,6 +28,11 @@ class Part:
     heading: str
     body: str
 
+    @classmethod
+    def of(cls, section: Section) -> "Part":
+        """`section`'s key, heading and body as a Workflow's part of a shared Topic."""
+        return cls(key=section.key, heading=section.heading, body=section.body)
+
     def section(self) -> Section:
         """This evidence as a Report section."""
         return Section(key=self.key, heading=self.heading, body=self.body)

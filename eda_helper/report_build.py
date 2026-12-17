@@ -5,10 +5,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
-from .rules import RULES
-
-
-_DEFAULTS = RULES["run_file"]["later_keys"]["section_keys"]["report"]
+from .report_pages import REPORT_DEFAULTS
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -72,7 +69,8 @@ def _affected_pages(jobs: list[PageJob], fingerprints: dict[str, str],
 
 
 def build_batches(jobs: list[PageJob], *, previous: dict[str, str], available_bytes: int,
-                  memory_share: float = _DEFAULTS["memory_share"]) -> Iterator[list[BuiltPage]]:
+                  memory_share: float = REPORT_DEFAULTS["memory_share"]
+                  ) -> Iterator[list[BuiltPage]]:
     """Supply fingerprints for available files only. Release each batch before the next."""
     if not 0 < memory_share <= 1 or available_bytes < 0:
         raise ValueError("Invalid Report memory budget")

@@ -151,7 +151,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A Segment's error measures on a batch of Unit resamples, for a caller that measures more on them | `segments.error_statistics_of` (62) |
 | Each row's predicted class, its most likely one | `suite_models.predicted_classes_of` (62) |
 | The Toolbox version read from version.txt | `paths.toolbox_version` (01) |
-| Each run folder in a Study | `run.runs_of` (01) |
+| Each run folder in a Study | `run_file.runs_of` (01) |
 | Run file sections and keys read by a step or Report | `workflows.run_file_sections` (11) |
 | Warnings on a valid Run file | `run_file.warnings_in_run_file` (11) |
 | The Study's Causal graph files, in version order | `graph.causal_graph_files` (22) |
@@ -191,6 +191,11 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The steps' results without the runner's record | `report.results_of` (report-consolidation 02) |
 | The Lineage a Report shows: its folders', its steps', or the run's as the runner writes it | `report.folder_lineage`, `report.steps_lineage`, `report.decided_lineage` (report-consolidation 02) |
 | Each Decision's reason, among the names a page shows | `report.reasons_of` (report-consolidation 02) |
+| A link in a page, its href and label escaped | `page.link_html` (report-consolidation 03) |
+| A file's hash, block by block | `run_file.hash_of_file` (report-consolidation 03) |
+| A Topic or library page's file name, and the pattern matching every page of one | `report_pages.page_filename`, `report_pages.page_pattern` (report-consolidation 03) |
+| The Report settings | `report_pages.REPORT_DEFAULTS` (report-consolidation 03) |
+| Whether an older run folder holds a Report | `report_exposure.has_historical_report` (report-consolidation 03) |
 | A table cell given as HTML, with its class | `page.HtmlCell` (07, 10) |
 | The run's confidence level, from its Run file | `intervals.confidence_of` (13) |
 | An interval's two end shares at a level | `intervals.interval_ends_of` (13) |
