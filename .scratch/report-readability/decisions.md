@@ -267,6 +267,29 @@ without running a browser. **Turned down:** a script that rewrites the page for 
 sweep would need a browser to read it); a separate file per view (three copies to keep
 honest).
 
+### D30 - A Headline claims no more than its interval
+2026-12-17 · the maintainer, after round 1
+Round 1's only wrong comments were on two sentences written for the prototype: a Headline saying
+late orders rose "within every site" where one site's interval reached below zero, and
+"Priority matters most" where the ranked table put another Predictor first. From round 2,
+every hand-written Headline and Principal finding is checked against its page's numbers and
+intervals before a persona reads it.
+**Why:** a short Headline is where a view is most likely to say more than the Report knows, and
+only the analyst's check of Brief and Decide caught these. 06 carries this into how the Toolbox
+would write Headlines.
+
+### D31 - The views end at round 2
+2026-12-17 · the maintainer, after round 2
+Decide met D22 in rounds 1 and 2 (3 questions against 3) and Evidence met it in round 2 (2
+against 4): both end. Brief's questions went 5, 4, 5 against a bar of 2: its score stopped
+improving, so by D21 it ends too, with no third round. Round 2's pages go to 06 as the three
+views' latest. No second design of the toggle was made: the first passed the cross-check in
+every round, and the user has not rejected it (D21). [r2.md](reports/r2.md) lists Brief's five
+questions: two ask what "late" means, which the data doesn't say; three are fixable.
+**Why:** D21 set three ways a view ends, and each view has met one. One agent a Report and view
+makes a question count move by one or two from round to round. A third round on Brief alone
+would spend a round on that noise, where 06 can weigh its three fixable questions directly.
+
 ## Prototype pages
 
 Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline`, `honed`
@@ -278,3 +301,11 @@ Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline
 | `baseline/practice/run-explore-order-value-1/` | 0 | evidence | baseline | The frozen explore Report every round grades, made by `study` at commit d3762c5 (`made.json`) | D08, D25, D26 |
 | `baseline/practice/run-effects-staffing-1/` | 0 | evidence | baseline | The frozen effects Report every round grades, made by `study` at commit d3762c5 (`made.json`) | D08, D25, D26 |
 | `r0/` | 0 | evidence | baseline | The baseline with round 0's 94 persona comments marked on its pages (`mark --comments`), to read beside the user's own | D21, D28 |
+| `views/r1/practice/` (Brief) | 1 | brief | honed | Principal findings in floor words, tables and intervals folded; the ops manager read 1 to 2 pages; 4 questions against a bar of 2 | D17, D29 |
+| `views/r1/practice/` (Decide) | 1 | decide | honed | Each finding with its interval, rows and Confirmation result, the failed one first; meets D22 (3 questions, bar 3); changed in r2 only by shared fixes | D17, D22 |
+| `views/r1/practice/` (Evidence) | 1 | evidence | honed | Everything shown, How we know folded, a glossary per page; 6 questions against a bar of 4 | D17, D29 |
+| `views/r1/review/` | 1 | all | honed | Round 1's pages with its 106 persona comments marked | D21 |
+| `views/r2/practice/` (Brief) | 2 | brief | chosen for 06 | Round 1's Brief with the overclaims fixed, a line saying the Report names where to look, and plain words for late, Exploratory and worst; 5 questions (bar 2), so it stopped improving | D21, D31 |
+| `views/r2/practice/` (Decide) | 2 | decide | chosen for 06 | Round 1's Decide with the shared fixes; 3 questions (bar 3), still meets D22 | D22, D31 |
+| `views/r2/practice/` (Evidence) | 2 | evidence | chosen for 06 | Round 1's Evidence with the row gap, cut table, Unit against row and ranking rules explained; 2 questions (bar 4) | D22, D31 |
+| `views/r2/review/` | 2 | all | chosen for 06 | Round 2's pages with its 100 persona comments marked | D21 |

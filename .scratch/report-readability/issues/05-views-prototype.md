@@ -1,7 +1,7 @@
 # The Report views prototype
 
 Type: prototype
-Status: open
+Status: resolved
 Blocked by: 04
 
 ## Question
@@ -49,7 +49,33 @@ gets a `D..` entry.
 
 ## Answer
 
+Yes. One page with three views let each persona find every answer, and no view lost anything
+the Report must show. Over two rounds, all 45 task answers a round were right, including the
+analyst's checks of Brief and Decide. The cross-check passed in every Report view, and every
+page held D14's six criteria.
+
+- **Decide** met D22 in both rounds (3 questions, bar 3).
+- **Evidence** met it in round 2 (2, bar 4).
+- **Brief** went from 5 to 4 to 5 questions against a bar of 2, so it ended by D21 when its
+  score stopped improving (D31). Two of its five questions ask what "late" means, which the data
+  doesn't say.
+
+Finding got cheap: the ops manager opens 1 to 3 pages a Report, where round 0 cost it 5,550 to
+47,855 words. Round 1's only wrong comments were overclaiming Headlines the prototype wrote
+itself (D30).
+
+The start page for 06 is `Prototype/report-readability/index.html` (git-ignored). It links the
+latest views, the baseline, each round's marked comments, the scorecards and the log. No design
+was rejected. The rounds: [r1.md](../reports/r1.md), [r2.md](../reports/r2.md).
+
 ## Comments
+
+- 09 split off the sweep's view reading (D29) so it could be built and tested apart from the
+  throwaway pages. The pages were built by `views/build_views.py` from the baseline's HTML,
+  keeping every sentence, id, chip and warning, rather than from `publication.json` alone:
+  that keeps D17's "same sentences" checkable against today's Report.
+- Rounds 1 and 2 ran as general agents on Haiku given the report-reader brief as `brief.md` in
+  the round's folder, as round 0 did (D28).
 
 - From 04: start from [r0.md](../reports/r0.md)'s three views. Before round 1, the sweep's text
   rendering puts a space after a badge and writes a link's target after its words (D28), so
