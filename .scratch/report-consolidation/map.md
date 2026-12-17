@@ -45,7 +45,8 @@ stage never share a file; a later ticket changes an earlier one's file only when
 - **Stage 4**: 04 refusals where a person can act; 06 scope decided once.
 - **Stage 5**: 05 `report_publish` split along its jobs; 07 the Describe memory regression.
 - **Stage 6**: 08 dead code and small tidying.
-- **Stage 7**: 09 the oversized modules split.
+- **Stage 7**: 10 08's remainder.
+- **Stage 8**: 09 the oversized modules split.
 
 ## Tickets
 
@@ -59,6 +60,7 @@ stage never share a file; a later ticket changes an earlier one's file only when
 | [06 Scope decided once](issues/06-scope.md) | 03 |
 | [07 The Describe memory regression](issues/07-describe-memory.md) | 06 |
 | [08 Dead code and small tidying](issues/08-tidy.md) | 05, 07 |
-| [09 The oversized modules split](issues/09-splits.md) | 08 |
+| [10 08's remainder](issues/10-tidy-remainder.md) | 08 |
+| [09 The oversized modules split](issues/09-splits.md) | 10 |
 
 ## Decisions so far
