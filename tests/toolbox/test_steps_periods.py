@@ -282,7 +282,7 @@ def test_the_run_plan_is_the_first_stop(tmp_path: Path) -> None:
     with stub_report_in_place():
         printed = printed_by(run.go)
     assert "Step 1 of 6" in printed and "Step 2 of 6" not in printed
-    assert list(proposals_of(run, "run_plan_proposal")) == [run_plan.PROPOSAL_ID]
+    assert list(proposals_of(run, "run_plan_proposal")) == [run_file.RUN_PLAN_ID]
 
 
 # --- Planted Periods are found, kept and proposed ---------------------------------------------

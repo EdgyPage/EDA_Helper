@@ -24,6 +24,7 @@ import pytest
 import eda_helper as eh
 import offline_policy
 from test_report_prepare import decide_billing_date, edit_run_file, printed_by
+from test_run_file import what_the_run_reads
 from eda_helper import artifacts, cache, costs, dashboard, forecasting, graph, graph_menu, page
 from eda_helper import rules, run_file, run_plan, wording, workflows
 from eda_helper.paths import PACKET_FOLDER
@@ -381,7 +382,7 @@ def test_describe_reopens_the_dashboard_edit_even_with_no_topics(tmp_path: Path)
     chosen = run_file.read_run_file(run_path)
     assert run_file.hash_of(chosen) == base_hash
     chosen["analysis"].update(describe="whole_population", compare_preparation=True)
-    inputs = run_file.analytical_inputs(chosen)
+    inputs = what_the_run_reads(chosen)
     chosen["report"] = {"topics": [], "export_topics": ["eda"], "preferred_page_mib": 2,
                         "warning_page_mib": 7, "memory_share": 0.5}
     edit_path = tmp_path / "run.edit.json"
@@ -390,7 +391,7 @@ def test_describe_reopens_the_dashboard_edit_even_with_no_topics(tmp_path: Path)
     run_file.write_run_file(run_file.read_edit(edit_path, run_path), run_path)
     reopened = run_file.read_run_file(run_path)
     assert reopened == chosen
-    assert run_file.analytical_inputs(reopened) == inputs
+    assert what_the_run_reads(reopened) == inputs
     assert run_file.hash_of(reopened) == (
         "1f2da9ab7af02231bec9404e4be06d11daa32ac5501f6aa59df5cb3472a16c20")
 

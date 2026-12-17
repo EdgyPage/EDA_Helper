@@ -152,6 +152,7 @@ from .run_file import (
     HISTORY_FOLDER,
     INPUT_KEYS,
     MODEL_GRAPH_KIND,
+    RUN_PLAN_ID,
     causal_graphs_of_edit,
     changes_between,
     fits_models,
@@ -817,12 +818,12 @@ def _is_waiting_at(label: str, result: StepResult, content: dict[str, object],
             _check_decision(proposal, decision)
     if open_proposals:
         print(_open_proposals_text(label, open_proposals))
-        if any(proposal.id == run_plan.PROPOSAL_ID for proposal in open_proposals):
+        if any(proposal.id == RUN_PLAN_ID for proposal in open_proposals):
             print(run_plan.comparison_at_decision(run_folder, content))
         return True
     for proposal in result.proposals:
         decision = decision_in(content["decisions"], proposal.id)
-        if proposal.id == run_plan.PROPOSAL_ID and decision.answer == "reject":
+        if proposal.id == RUN_PLAN_ID and decision.answer == "reject":
             because = ""
             if decision.reason.strip():
                 because = f' ("{decision.reason}")'
@@ -874,7 +875,7 @@ def _check_decision(proposal: Proposal, decision: Decision) -> None:
     without a reason. Rejecting a Proposal that refuses is allowed. The Run plan's Decision
     is checked by its own rule, `run_plan.check_run_plan_decision`, which says so in the
     Run plan's words."""
-    if proposal.id == run_plan.PROPOSAL_ID:
+    if proposal.id == RUN_PLAN_ID:
         run_plan.check_run_plan_decision(proposal, decision)
         return
     if proposal.id.startswith("interaction:") and decision.answer == "change":
@@ -981,7 +982,7 @@ def _run_lineage_of(workflow: Workflow, results: dict[str, StepResult],
                 _check_accepted(step, record, content)
             in_order[name] = results[name]
     return run_lineage_of(in_order, content["decisions"],
-                          changing_no_column=(run_plan.PROPOSAL_ID,))
+                          changing_no_column=(RUN_PLAN_ID,))
 
 
 # --- The Study items a step made --------------------------------------------------------------
@@ -1175,7 +1176,7 @@ def _run_plan_warning_entries(content: dict[str, object]) -> list[LedgerEntry]:
     entries = []
     for entry in content["proposals"]:
         decision = decision_in(content["decisions"], entry["id"])
-        if entry["id"] == run_plan.PROPOSAL_ID and decision is not None:
+        if entry["id"] == RUN_PLAN_ID and decision is not None:
             entries += run_plan.warning_ledger_entries(Proposal(**entry), decision)
     return entries
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import inspect
 import json
 import math
 import platform
@@ -149,6 +150,23 @@ def test_the_sizes_are_read_from_the_clean_dataset_s_split_and_the_run_file(
     # make 3 pairs for the interaction screen.
     assert sizes == {"n": 4, "n_tr": 2, "n_v": 1, "n_c": 1, "n_tv": 3, "c": 7, "targets": 1,
                      "p": 3, "p_m": 2, "g": 1, "graphs": 1, "interaction_pairs": 3}
+
+
+def test_a_pending_plan_reads_only_the_clean_dataset_s_dimensions(tmp_path: Path) -> None:
+    """Rows and columns beside the Split's, summed over the datasets, read from their column
+    index alone: no Split part, no column type. `dataset_sizes_of` reads the rest."""
+    write_example(tmp_path)
+    targets = [{"target": "late", "predictors": ["price"], "notes": ""}]
+    run_file = run_file_reading("clean-orders-1", targets)
+    assert run_summary.dataset_dimensions_of(run_file, tmp_path) == {"n": 4, "c": 7}
+    assert run_summary.dataset_dimensions_of(run_file_reading("clean-none-1", targets),
+                                             tmp_path) == {}
+    assert "dimensions_only" not in inspect.signature(run_summary.dataset_sizes_of).parameters
+
+
+def test_run_summary_names_its_intervals_as_written_with_no_alias() -> None:
+    """Standards' "Type hints" bans type aliases: an interval is `tuple[float, float]`."""
+    assert not hasattr(run_summary, "Interval")
 
 
 def test_each_piece_reads_its_own_targets_beside_the_datasets_read_once(tmp_path: Path
@@ -320,7 +338,7 @@ def test_zero_counted_work_with_projected_work_and_an_earlier_rate(tmp_path: Pat
     step = "unusual_rows_and_drift"
     plant_finished_run(tmp_path, 1, 0.01, {step: 100})
     estimate = run_plan._estimate_artifact(
-        {"n_tr": 600_000, "p": 39}, tmp_path, "explore", {}).data
+        {"n_tr": 600_000, "p": 39}, tmp_path, "explore", {})[0].data
     unusual = estimate.set_index("step").loc[step]
     assert unusual["operations"] == 0
     assert "480 million operations per fit" in unusual["projected_work"]

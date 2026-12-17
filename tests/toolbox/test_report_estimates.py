@@ -1,5 +1,6 @@
 """Report generation and Workflow estimates from comparable measurements."""
 
+import inspect
 import json
 from functools import partial
 from pathlib import Path
@@ -130,9 +131,9 @@ LARGER = {"analysis": (0, 12), "graphs": (4, 16), "assembly": (16, 17),
 
 def test_estimate_weights_the_observed_time_once_per_workload() -> None:
     # 10 and 21 seconds of elapsed work. Adding the components gives 12 and 29.
-    estimate = runtime_growth.compare_components(
+    estimate = run_summary.compare_components(
         baseline=BASELINE, name="orders-1", workload="Explore, two histograms",
-        proposed_workload="Explore, two histograms", samples=[LARGER, BASELINE, LARGER])
+        samples=[LARGER, BASELINE, LARGER])
     assert estimate.ratios == {"analysis": 2, "graphs": 3, "assembly": 1, "verification": 4}
     assert estimate.total_ratio == pytest.approx(2.1)
     assert estimate.total_range == pytest.approx((1, 2.1))
@@ -146,9 +147,8 @@ def test_estimate_scales_with_comparable_history() -> None:
     jobs = []
     for count in (24_576, 49_152):
         samples = [BASELINE, LARGER] * (count // 2)
-        compare = partial(runtime_growth.compare_components, baseline=BASELINE,
-                          name="orders-1", workload="Explore", proposed_workload="Explore",
-                          samples=samples)
+        compare = partial(run_summary.compare_components, baseline=BASELINE,
+                          name="orders-1", workload="Explore", samples=samples)
         estimate = compare()
         assert estimate.total_range == pytest.approx((1, 2.1))
         assert estimate.total_ratio == pytest.approx(1.55)
@@ -164,19 +164,25 @@ def test_estimate_scales_with_comparable_history() -> None:
 def test_estimate_keeps_supported_components_without_a_total() -> None:
     partial = dict(LARGER)
     del partial["verification"]
-    estimate = runtime_growth.compare_components(
-        baseline=BASELINE, name="orders-1", workload="Explore",
-        proposed_workload="Explore", samples=[partial])
+    estimate = run_summary.compare_components(
+        baseline=BASELINE, name="orders-1", workload="Explore", samples=[partial])
     assert estimate.ratios == {"analysis": 2, "graphs": 3, "assembly": 1}
     assert estimate.total_ratio is None
     assert "verification" in estimate.reason.lower()
 
 
-@pytest.mark.parametrize("workload, samples", [("Explore", []), ("Describe", [LARGER])])
-def test_missing_or_incomparable_history_yields_no_ratio(workload, samples) -> None:
-    estimate = runtime_growth.compare_components(
-        baseline=BASELINE, name="orders-1", workload="Explore",
-        proposed_workload=workload, samples=samples)
+def test_components_are_compared_from_run_summary_alone() -> None:
+    """One home for the comparison: `runtime_growth` doesn't re-export it, and it compares
+    one workload, so it takes no second one to check against."""
+    assert not hasattr(runtime_growth, "compare_components")
+    parameters = inspect.signature(run_summary.compare_components).parameters
+    assert "proposed_workload" not in parameters
+
+
+@pytest.mark.parametrize("name, samples", [("orders-1", []), ("", [LARGER])])
+def test_missing_history_or_baseline_yields_no_ratio(name, samples) -> None:
+    estimate = run_summary.compare_components(
+        baseline=BASELINE, name=name, workload="Explore", samples=samples)
     assert not estimate.ratios
     assert estimate.total_ratio is None
     assert estimate.reason

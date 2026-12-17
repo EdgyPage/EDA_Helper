@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from eda_helper import run_file, suite_models
+from eda_helper import run_file, suite_models, workflows
 from eda_helper.records import Proposal
 from eda_helper.refusals import Refused
 from eda_helper.text import number_text
@@ -1099,20 +1099,34 @@ def test_a_run_file_written_before_the_later_keys_reads_with_each_at_its_default
     assert run_file.warnings_in_run_file(earlier) == []
 
 
+def what_the_run_reads(content: dict[str, object]) -> list[dict[str, object]]:
+    """What each step of the run `content`, and then its Report, sees of it: the inputs each
+    Checkpoint keeps (`workflows.run_file_sections`)."""
+    workflow = workflows.workflow_of(content)
+    return [workflows.run_file_sections(reads, content)
+            for reads in (*(step.reads for step in workflow.steps), workflow.report_reads)]
+
+
+def test_run_file_keeps_no_copy_of_the_analytical_inputs_reader() -> None:
+    """The steps' and the Report's reads are the one record of what a Checkpoint keeps."""
+    assert not hasattr(run_file, "analytical_inputs")
+
+
 @pytest.mark.parametrize(("workflow", "choice", "value"), [
     ("explore", "explore", "eda"), ("describe", "describe", "whole_population"),
     ("explore", "compare_preparation", True),
 ])
-def test_analysis_choices_change_analytical_inputs(
+def test_analysis_choices_change_what_the_run_reads(
         workflow: str, choice: str, value: object) -> None:
     starting = run_file.starting_run_file(workflow)
     changed = run_file.starting_run_file(workflow)
     changed["analysis"][choice] = value
     assert run_file.problems_in_run_file(changed) == []
-    assert run_file.analytical_inputs(changed) != run_file.analytical_inputs(starting)
+    assert what_the_run_reads(changed) != what_the_run_reads(starting)
 
 
-def test_report_selection_and_export_leave_analytical_inputs_unchanged(tmp_path: Path) -> None:
+def test_report_selection_and_export_leave_what_the_run_reads_unchanged(
+        tmp_path: Path) -> None:
     changed = a_run_file()
     changed["report"] = {"topics": ["eda", "model_selection"], "export_topics": ["eda"],
                          "preferred_page_mib": 1, "warning_page_mib": 1, "memory_share": 1}
@@ -1121,7 +1135,7 @@ def test_report_selection_and_export_leave_analytical_inputs_unchanged(tmp_path:
     saved = run_file.read_run_file(path)
     assert saved == changed
     assert run_file.hash_of(saved) != run_file.hash_of(a_run_file())
-    assert run_file.analytical_inputs(saved) == run_file.analytical_inputs(a_run_file())
+    assert what_the_run_reads(saved) == what_the_run_reads(a_run_file())
 
 
 @pytest.mark.parametrize(("workflow", "section", "key", "value"), [

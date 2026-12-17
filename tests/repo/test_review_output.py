@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from tools import offline_policy
+from tools.review_output import collect, mark
 
 
 def _files(folder: Path) -> dict[Path, bytes]:
@@ -14,8 +15,6 @@ def _files(folder: Path) -> dict[Path, bytes]:
 
 
 def test_mark_links_copies_of_both_runs_and_keeps_notes_and_evidence(tmp_path: Path) -> None:
-    from tools.review_output import mark
-
     study = tmp_path / "study"
     review = tmp_path / "review"
     runs = ["run-explore-first-1", "run-explore-second-1"]
@@ -63,8 +62,6 @@ def test_mark_links_copies_of_both_runs_and_keeps_notes_and_evidence(tmp_path: P
 
 
 def test_collect_keeps_latest_save_per_page_with_reused_comment_ids(tmp_path: Path) -> None:
-    from tools.review_output import collect
-
     first = "run-explore-first-1/report-1/errors.html"
     library = "run-explore-first-1/report-1/library.html"
     second = "run-explore-second-1/report-1/errors.html"

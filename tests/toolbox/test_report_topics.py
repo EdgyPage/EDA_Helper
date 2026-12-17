@@ -92,14 +92,22 @@ def test_more_targets_and_candidates_keep_one_model_comparison() -> None:
     assert keys.count("model_selection") == 1
 
 
-def test_duplicate_topic_and_section_identities_are_refused() -> None:
+def test_each_topic_has_one_identity_and_distinct_sections() -> None:
+    """What the import-time registry checked, held here: each Topic is filed under its own
+    key, once, and names each of its sections once."""
     from eda_helper import report_topics
 
-    eda = report_topics.TOPICS["eda"]
-    with pytest.raises(ValueError, match="eda"):
-        report_topics.topic_registry((eda, eda))
-    with pytest.raises(ValueError, match="section"):
-        report_topics.topic_registry((replace(eda, sections=("patterns", "patterns")),))
+    assert not hasattr(report_topics, "topic_registry")
+    for key, topic in report_topics.TOPICS.items():
+        assert topic.key == key
+        assert len(set(topic.sections)) == len(topic.sections), key
+
+
+def test_the_confirmation_topic_asks_about_rows_set_aside_for_checking() -> None:
+    from eda_helper import report_topics
+
+    assert report_topics.TOPICS["confirmation"].question == (
+        "Which findings held up on rows set aside for checking?")
 
 
 def test_ambiguous_or_unbound_workflow_contributions_are_refused() -> None:

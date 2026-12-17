@@ -6647,7 +6647,7 @@ def run_plan_data() -> dict[str, object]:
     # file alone shows, so it is read from run_plan.py's own function for it.
     counted_captions = {workflow: run_plan.counted_caption(workflow)
                         for workflow in run_plan.WORKFLOWS}
-    return {"proposal_id": run_plan.PROPOSAL_ID, "table_id": run_plan.PLAN_ARTIFACT_ID,
+    return {"proposal_id": run_file.RUN_PLAN_ID, "table_id": run_plan.PLAN_ARTIFACT_ID,
             "table_columns": list(table.data.columns),
             "shape_caption": table.caption, "counted_captions": counted_captions,
             "identifier_name_patterns": IDENTIFIER_NAME_PATTERNS,
