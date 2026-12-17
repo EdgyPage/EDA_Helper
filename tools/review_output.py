@@ -47,7 +47,8 @@ message file per persona, Report and view the persona reads: its own view of a R
 views, the analyst all three, and Evidence of one without; with --every-view, every persona
 reads every view of a Report with views. Each message is the persona's tasks from the
 Report's tasks files, then the Report's page index, each page's text file, title, path, length
-in words and headings with their ids. It prints one line per agent to spawn. Each agent opens
+in words and headings with their ids, then the files of its Data packet, copied beside the
+pages, to open when no page answers. It prints one line per agent to spawn. Each agent opens
 the pages it needs and writes an answers file, listing the pages it opened. collect-answers
 turns the round's answers into a comments file for mark --comments; score grades the tasks and
 writes .scratch/report-readability/reports/ROUND.md.
@@ -87,6 +88,8 @@ together, unmarked; the scorecard counts each set apart. Each file holds [[task]
 - switch_to, optional: a view the task's answer is in, deeper than the persona's own. Its
   message then gives the Report's page index in that view under the task, and the scorecard
   counts the task apart, with the pages opened in each view.
+- also, optional: a list of other Reports of the same folder, by name, that the task compares
+  this one with. Its persona's messages on this Report then index those Reports' pages too.
 
 The scorecard also lists, for each page and pair of views, what breaks a switch between them:
 an id one view shows and the other leaves out, a link into a part the other view leaves out, a
@@ -219,7 +222,7 @@ class Group(NamedTuple):
 class Task(NamedTuple):
     """A persona's task on one Report, as its tasks file gives it; `source` is its `from`,
     `switch_to` the view its answer is in, if it gives one, and `task_set` the set its file
-    holds."""
+    holds; `also` the other Reports it compares this one with."""
     id: str
     persona: str
     request: str
@@ -229,6 +232,7 @@ class Task(NamedTuple):
     source: str
     switch_to: str | None = None
     task_set: str = FIND
+    also: tuple[str, ...] = ()
 
 
 class Answers(NamedTuple):
@@ -243,8 +247,9 @@ class Answers(NamedTuple):
 
 class Agent(NamedTuple):
     """One agent of a round: the persona, the Report and view it reads, the Report's pages, the
-    persona's tasks on it, its message and answers files in the round's folder, and the design
-    variant it reads, empty in a round of one folder."""
+    persona's tasks on it, its message and answers files in the round's folder, the design
+    variant it reads, empty in a round of one folder, and the Data packet folders it is
+    offered."""
     persona: str
     report: str
     view: str
@@ -253,6 +258,7 @@ class Agent(NamedTuple):
     message_file: str
     answers_file: str
     variant: str = ""
+    packets: tuple[str, ...] = ()
 
 
 class Answered(NamedTuple):
@@ -842,9 +848,9 @@ def _task(entry: dict[str, object], path: Path, task_set: str) -> Task:
     keys = set(TASK_KEYS)
     if grade != "number":
         keys.discard("tolerance")
-    if set(entry) - {"switch_to"} != keys:
+    if set(entry) - {"switch_to", "also"} != keys:
         raise ValueError(f"{where} holds {sorted(entry)}; a {grade} task holds {sorted(keys)}, "
-                         "and may give switch_to.")
+                         "and may give switch_to and also.")
     if entry["persona"] not in PERSONAS:
         raise ValueError(f"{where}: persona is {entry['persona']!r}; choose one of "
                          f"{', '.join(PERSONAS)}.")
@@ -858,9 +864,13 @@ def _task(entry: dict[str, object], path: Path, task_set: str) -> Task:
     if switch_to is not None and switch_to not in VIEWS:
         raise ValueError(f"{where}: switch_to is {switch_to!r}; choose a view: "
                          f"{', '.join(VIEWS)}.")
+    also = entry.get("also", [])
+    if not (isinstance(also, list) and all(isinstance(name, str) and name.strip()
+                                           for name in also)):
+        raise ValueError(f"{where}: write also as a list of Report names.")
     _check_answer(entry, grade, where)
     return Task(entry["id"], entry["persona"], entry["request"], entry["answer"], grade,
-                entry.get("tolerance"), entry["from"], switch_to, task_set)
+                entry.get("tolerance"), entry["from"], switch_to, task_set, tuple(also))
 
 
 def _check_answer(entry: dict[str, object], grade: str, where: str) -> None:
@@ -1028,7 +1038,23 @@ def _message(place: Path, agent: Agent) -> str:
             "headings, each with the id in braces that names its section. To say where you "
             "found something, write the page's path, `#` and that id, such as "
             "`<path>#findings`. The Report overview comes first, as a reader opens it first."
-            f"\n\n{_index_of(place, agent, agent.view)}")
+            f"\n\n{_index_of(place, agent, agent.view)}\n{_packet_index(place, agent)}")
+
+
+def _packet_index(place: Path, agent: Agent) -> str:
+    """The message's index of the Data packet files behind the agent's pages, copied into the
+    round's folder: what a reader opens when no page answers a task."""
+    files = []
+    for packet in agent.packets:
+        files.extend(path for path in sorted(_copy(place, agent.variant, packet).glob("*/*"))
+                     if path.is_file())
+    if not files:
+        return ""
+    listed = "".join(f"- `{path}`\n" for path in files)
+    return ("## The Report's Data packet\n\n"
+            "Behind the pages are the data files the Report cites, by the Artifact id each "
+            "holds. Open one only when no page answers a task, and to say where you found "
+            "something, write the file's name.\n\n" + listed)
 
 
 def _persona_views(place: Path, variant: str, group: Group, every_view: bool
@@ -1045,10 +1071,11 @@ def _persona_views(place: Path, variant: str, group: Group, every_view: bool
 
 
 def _brief_report(place: Path, variant: str, group: Group, tasks: list[Task],
-                  every_view: bool) -> list[Agent]:
+                  every_view: bool, groups: dict[str, Group]) -> list[Agent]:
     """Write each page of the Report `group`, of the variant `variant`, as its text file in
     each view an agent reads it in, then a message file for each persona with tasks on the
-    Report, in each of its views (`_persona_views`), and return each agent."""
+    Report, in each of its views (`_persona_views`), and return each agent. A persona whose
+    tasks compare Reports (`also`) reads those Reports' pages too, from `groups`."""
     views_of = _persona_views(place, variant, group, every_view)
     tasked = {task.persona for task in tasks}
     agents = []
@@ -1059,13 +1086,20 @@ def _brief_report(place: Path, variant: str, group: Group, tasks: list[Task],
             theirs = [task for task in tasks if task.persona == persona]
             stem = ".".join(name for name in (variant, group.name.replace("/", "-"), persona,
                                               view) if name)
-            agents.append(Agent(persona, group.name, view, group.pages, theirs,
-                                f"{stem}.message.md", f"{stem}.answers.md", variant))
-    views = dict.fromkeys(chain.from_iterable(_views_read(agent) for agent in agents))
-    for view in views:
-        for page in group.pages:
-            (place / _page_file(page, view, variant)).write_text(
-                render(_copy(place, variant, page), view), encoding="utf-8")
+            compared = dict.fromkeys(chain.from_iterable(task.also for task in theirs))
+            pages = [*group.pages, *chain.from_iterable(groups[name].pages
+                                                        for name in compared)]
+            packets = (group.packet, *(groups[name].packet for name in compared))
+            agents.append(Agent(persona, group.name, view, pages, theirs,
+                                f"{stem}.message.md", f"{stem}.answers.md", variant, packets))
+    written = set()
+    for agent in agents:
+        for view in _views_read(agent):
+            for page in agent.pages:
+                if (page, view) not in written:
+                    written.add((page, view))
+                    (place / _page_file(page, view, variant)).write_text(
+                        render(_copy(place, variant, page), view), encoding="utf-8")
     for agent in agents:
         (place / agent.message_file).write_text(_message(place, agent), encoding="utf-8")
     return agents
@@ -1076,17 +1110,30 @@ def _brief_variant(root: Path, place: Path, variant: str, folder: Path,
     """Copy the pages of each Report of `folder`, the variant `variant`, that has tasks, into
     the round's folder `place`, brief each (`_brief_report`) and return its agents."""
     copies, groups = _review(folder)
+    by_name = {group.name: group for group in groups}
     tasked = [(group, _tasks_of(root, group.name)) for group in groups]
     tasked = [(group, tasks) for group, tasks in tasked if tasks]
     if not tasked:
         raise ValueError(f"No Report of {folder} has a tasks file in {TASKS}/.")
-    for group, _ in tasked:
-        for page in group.pages:
+    read = dict.fromkeys(group.name for group, _ in tasked)
+    for _, tasks in tasked:
+        for task in tasks:
+            for name in task.also:
+                if name not in by_name:
+                    raise ValueError(f"Task {task.id} compares {name}, which is not a Report "
+                                     f"of {folder}.")
+                read[name] = None
+    for name in read:
+        for page in by_name[name].pages:
             _copy(place, variant, page).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(_source_of(page, copies), _copy(place, variant, page))
+        packet = _source_of(by_name[name].packet, copies)
+        if packet.is_dir():
+            shutil.copytree(packet, _copy(place, variant, by_name[name].packet),
+                            dirs_exist_ok=True)
     agents = []
     for group, tasks in tasked:
-        agents.extend(_brief_report(place, variant, group, tasks, every_view))
+        agents.extend(_brief_report(place, variant, group, tasks, every_view, by_name))
     return agents
 
 

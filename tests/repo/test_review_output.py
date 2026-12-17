@@ -991,20 +991,25 @@ JUDGE = "judge"
 JUDGE_KINDS = ("held or not", "how sure", "contradiction", "two pages", "trap", "next step",
                "switch")
 KIND_LINE = re.compile(rf"# (?P<kind>{'|'.join(JUDGE_KINDS)}):")
+STRESS = "stress"
+STRESS_KINDS = ("decide", "combine", "beyond", "conflict", "cold", "follow-up", "deep",
+                "across")
+# The stress kinds whose answer a reader works out from two places, which no one page holds.
+WORKED_OUT = ("combine", "across")
 
 
-def _judge_file(report: str) -> Path:
-    """The judge set's tasks file of the baseline Report `report`, which it must have."""
-    path = ROOT / review_output.TASKS / f"{report}.{JUDGE}.toml"
-    assert path.is_file(), f"{report} has no judge set"
+def _judge_file(report: str, task_set: str = JUDGE) -> Path:
+    """The tasks file of the set `task_set` of the baseline Report `report`, which it must
+    have."""
+    path = ROOT / review_output.TASKS / f"{report}.{task_set}.toml"
+    assert path.is_file(), f"{report} has no {task_set} set"
     return path
 
 
 def _baseline_tasks(report: str) -> list[review_output.Task]:
-    """Both sets of the baseline Report `report`'s tasks, as a message lists them."""
-    _judge_file(report)
+    """Every set of the baseline Report `report`'s tasks, as a message lists them."""
     tasks = review_output._tasks_of(ROOT, report)
-    assert {task.task_set for task in tasks} == {review_output.FIND, JUDGE}, report
+    assert {task.task_set for task in tasks} == {review_output.FIND, JUDGE, STRESS}, report
     return tasks
 
 
@@ -1016,7 +1021,7 @@ def _answer_text(task: review_output.Task, pages: list[Path], packet: str,
     return f"{seen}\n{packet}" if task.persona == "analyst" else seen
 
 
-def _kinds_named(path: Path) -> list[str | None]:
+def _kinds_named(path: Path, kind_line: re.Pattern = KIND_LINE) -> list[str | None]:
     """The kind each [[task]] of the tasks file `path` names, in order, from the first line of
     the comments right above it; None where those comments name no kind."""
     kinds: list[str | None] = []
@@ -1024,7 +1029,7 @@ def _kinds_named(path: Path) -> list[str | None]:
     for line in path.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
         if stripped == "[[task]]":
-            found = KIND_LINE.match(first_comment) if first_comment else None
+            found = kind_line.match(first_comment) if first_comment else None
             kinds.append(found["kind"] if found else None)
         if not stripped.startswith("#"):
             first_comment = None
@@ -1064,10 +1069,12 @@ def test_each_baseline_report_has_judge_tasks_of_four_kinds_for_every_persona() 
 
 @needs_the_baseline
 def test_every_baseline_task_grades_right_against_its_frozen_run() -> None:
-    """Each task of both sets, find and judge, has its `from` resolve on a reader's page, and
-    each number or name answer is on the pages its `from` sits on (for the analyst, or in the
-    packet), graded as a reader's answer is. A yes-no answer is the reader's judgement, which
-    no text holds: only its `from` is checked."""
+    """Each task of every set, find, judge and stress, has its `from` resolve on a reader's
+    page, of its Report or of one it compares with, and each number or name answer is on the
+    pages its `from` sits on (for the analyst, or in the packet), graded as a reader's answer
+    is; a follow-up's, which may sit in the packet alone, for any persona. A yes-no answer is
+    the reader's judgement, which no text holds, and a stress answer worked out from two places
+    is on no one page: of those, only the `from` is checked."""
     baseline = _baseline_folder()
     made = json.loads((baseline / review_output.MADE).read_text(encoding="utf-8"))
     for row in _baseline_rows():
@@ -1076,19 +1083,25 @@ def test_every_baseline_task_grades_right_against_its_frozen_run() -> None:
     for report in BASELINE_REPORTS:
         frozen = _FrozenRun.of(baseline / "practice" / report)
         packet = frozen.packet_text()
+        kinds = _stress_kinds(report)
         unfigured = False
         for task in _baseline_tasks(report):
             where = f"{report}, {task.task_set} task {task.id}"
             key = _publication_key(task)
             if key is not None:
                 assert _publication_has(frozen.publication, key), where
-            pages = frozen.pages_of(task)
+            runs = [frozen, *(_FrozenRun.of(baseline / "practice" / name)
+                              for name in task.also)]
+            pages = _pages_of_any(runs, task)
             assert pages, f"{where}: its from is on none of the Report's pages"
             unfigured |= any("<figure" not in page.read_text(encoding="utf-8")
                              for page in pages)
-            if task.grade == "yes-no":
+            kind = kinds.get(task.id) if task.task_set == STRESS else None
+            if task.grade == "yes-no" or kind in WORKED_OUT:
                 continue
             seen = _answer_text(task, pages, packet)
+            if kind == "follow-up":
+                seen = f"{seen}\n{packet}"
             assert review_output._verdict_of(task, seen) == "right", (
                 f"{where}: the pages its from sits on do not hold its answer")
         assert unfigured, f"{report}: no task sits on a page that draws no figure"
@@ -1099,21 +1112,58 @@ def _round_two_pages() -> Path:
     return _baseline_folder().parent / "views" / "r2" / "practice"
 
 
+def _stress_kinds(report: str) -> dict[str, str]:
+    """The kind of each stress task of the baseline Report `report`, by the task's id."""
+    path = _judge_file(report, STRESS)
+    return {task.id: kind for task, kind in zip(review_output.read_tasks(path, STRESS),
+                                                _kinds_named(path, STRESS_KIND_LINE))
+            if kind is not None}
+
+
+def _pages_of_any(runs: list["_FrozenRun"], task: review_output.Task) -> list[Path]:
+    """The pages its `from` sits on, in the first of the runs `runs` it sits on at all."""
+    return next((pages for run in runs if (pages := run.pages_of(task))), [])
+
+
+def _assert_a_follow_up(task: review_output.Task, pages: list[Path], packet: str,
+                        where: str) -> None:
+    """D35: a follow-up's answer is not in its persona's own view of the pages its `from` sits
+    on, and is in the Evidence view of them or in the packet: the Report holds it, past what
+    the persona's view summarises."""
+    own = review_output.PERSONA_VIEWS[task.persona]
+    seen = "\n".join(review_output.render(page, view) for page in pages for view in own)
+    assert review_output._verdict_of(task, seen) != "right", (
+        f"{where}: a follow-up its persona's own view already answers")
+    deeper = "\n".join(review_output.render(page, "evidence") for page in pages)
+    assert review_output._verdict_of(task, f"{deeper}\n{packet}") == "right", (
+        f"{where}: neither the Evidence view nor the packet holds its answer")
+
+
 @pytest.mark.skipif(not _round_two_pages().is_dir(),
                     reason="round 2's pages are git-ignored: only the computer that made them "
                            "holds them")
-def test_every_judge_answer_stays_reachable_in_the_round_two_views() -> None:
-    """Each judge task's `from` sits on a round-2 page, and each number or name answer is in
-    the view the persona finds it in: the one its switch_to names, else the persona's own (the
-    analyst's three, with the packet)."""
+def test_every_judge_and_stress_answer_stays_reachable_in_the_round_two_views() -> None:
+    """Each judge and stress task's `from` sits on a round-2 page, of its Report or of one it
+    compares with, and each number or name answer is in the view the persona finds it in: the
+    one its switch_to names, else the persona's own (the analyst's three, with the packet). A
+    follow-up's is past its persona's own view (`_assert_a_follow_up`); an answer worked out
+    from two places is on no one page, so only its `from` is checked."""
     for report in BASELINE_REPORTS:
         run = _FrozenRun.of(_round_two_pages() / report)
         packet = run.packet_text()
-        for task in review_output.read_tasks(_judge_file(report), JUDGE):
+        kinds = _stress_kinds(report)
+        for task in [task for task_set in (JUDGE, STRESS)
+                     for task in review_output.read_tasks(_judge_file(report, task_set),
+                                                          task_set)]:
             where = f"{report}, task {task.id}"
-            pages = run.pages_of(task)
+            kind = kinds.get(task.id) if task.task_set == STRESS else None
+            runs = [run, *(_FrozenRun.of(_round_two_pages() / name) for name in task.also)]
+            pages = _pages_of_any(runs, task)
             assert pages, f"{where}: its from is on none of round 2's pages"
-            if task.grade == "yes-no":
+            if task.grade == "yes-no" or kind in WORKED_OUT:
+                continue
+            if kind == "follow-up":
+                _assert_a_follow_up(task, pages, packet, where)
                 continue
             views = ((task.switch_to,) if task.switch_to
                      else review_output.PERSONA_VIEWS[task.persona])
@@ -1142,7 +1192,8 @@ def test_the_report_reader_brief_opens_pages_from_the_index_one_at_a_time() -> N
     brief = (ROOT / ".claude/agents/report-reader.md").read_text(encoding="utf-8")
     words = " ".join(brief.lower().split())
     for rule in ["message file first", "index", "offset", "limit", "round's folder",
-                 "run nothing", "## pages opened", "in order, once"]:
+                 "run nothing", "## pages opened", "in order, once", "data packet",
+                 "only when no page answers"]:
         assert rule in words, rule
     for gone in ["no other file", "=== page", "read the message file, once"]:
         assert gone not in words, gone
@@ -1595,3 +1646,110 @@ def test_a_transition_names_a_long_folds_first_ids_and_counts_the_rest(
     assert lines, part
     for line in lines:
         assert "#entry-12" not in line and "9 more" in line, line
+
+
+STRESS_KIND_LINE = re.compile(rf"# (?P<kind>{'|'.join(STRESS_KINDS)}):")
+LINK_IN_REQUEST = re.compile(r"[\w./-]+\.html#[\w:-]+")
+
+
+def test_each_baseline_report_has_stress_tasks_that_name_their_kind_for_every_persona() -> None:
+    """D35: two to four stress tasks for each persona on each Report, each naming one of the
+    eight kinds; a persona's together use four kinds or more, a follow-up and an across among
+    them. A beyond task asks after a claim the Report doesn't make, so its answer is no; a cold
+    task starts the reader at a page and id its request names; an across task, and only one,
+    names the other baseline Reports it compares with; and no stress task repeats a find or
+    judge task's request."""
+    kinds_of: dict[str, set[str]] = {persona: set() for persona in review_output.PERSONAS}
+    for report in BASELINE_REPORTS:
+        path = _judge_file(report, STRESS)
+        tasks = review_output.read_tasks(path, STRESS)
+        kinds = _kinds_named(path, STRESS_KIND_LINE)
+        assert len(kinds) == len(tasks), path
+        others = {task.request for task in review_output._tasks_of(ROOT, report)
+                  if task.task_set != STRESS}
+        counts = Counter(task.persona for task in tasks)
+        for task, kind in zip(tasks, kinds):
+            where = f"{path.name}, task {task.id}"
+            assert kind is not None, f"{where}: its comment line names none of {STRESS_KINDS}"
+            kinds_of[task.persona].add(kind)
+            assert task.request not in others, f"{where}: repeats another set's task"
+            if kind == "beyond":
+                assert (task.grade, task.answer) == ("yes-no", "no"), where
+            if kind == "cold":
+                assert LINK_IN_REQUEST.search(task.request), f"{where}: names no page and id"
+            assert (kind == "across") == bool(task.also), (
+                f"{where}: an across task, and only an across task, gives also")
+            assert set(task.also) <= set(BASELINE_REPORTS) - {report}, where
+        for persona in review_output.PERSONAS:
+            assert 2 <= counts[persona] <= 4, (report, persona, counts[persona])
+    for persona, kinds in kinds_of.items():
+        assert len(kinds) >= 4, (persona, sorted(kinds))
+        assert "follow-up" in kinds and "across" in kinds, (persona, sorted(kinds))
+
+
+# D35: a stress task may compare Reports; its reader's index lists the other Report's pages too.
+OTHER_RUN = "run-describe-orders-2"
+ACROSS_TASK = f"""
+[[task]]
+id = "ops-across"
+persona = "ops-manager"
+request = "Does the other Report find the same night share of late orders as this one?"
+answer = "yes"
+grade = "yes-no"
+from = "graph:late-share"
+also = ["{OTHER_RUN}"]
+"""
+
+
+def test_a_task_that_compares_reports_lists_the_other_reports_pages_for_its_reader(
+        tmp_path: Path) -> None:
+    root, study = _sweep_study(tmp_path)
+    _sweep_run(study, OTHER_RUN, "<p><strong>Warning</strong> — Few orders on Mondays.</p>")
+    (root / f"tools/report_tasks/{SWEEP_RUN}.stress.toml").write_text(ACROSS_TASK,
+                                                                      encoding="utf-8")
+    tasks = review_output._tasks_of(root, SWEEP_RUN)
+    across = next(task for task in tasks if task.id == "ops-across")
+    assert across.also == (OTHER_RUN,)
+    assert all(task.also == () for task in tasks if task is not across)
+    place = root / ".eval-local/report-readability/0"
+    agents = _agents(review_output.brief(root, 0, study))
+    ops_message = agents["ops-manager", "evidence"][0].read_text(encoding="utf-8")
+    named = [str(path) for path in _named_files(ops_message)]
+    assert any(OTHER_RUN in name for name in named), ops_message
+    for name in named:
+        assert (place / name).is_file(), name
+    analyst = agents["analyst", "evidence"][0].read_text(encoding="utf-8")
+    assert not any(OTHER_RUN in str(path) for path in _named_files(analyst)), analyst
+
+    missing = tmp_path / "missing.toml"
+    missing.write_text(ACROSS_TASK.replace(OTHER_RUN, "run-nowhere-1"), encoding="utf-8")
+    (root / f"tools/report_tasks/{SWEEP_RUN}.stress.toml").write_text(
+        missing.read_text(encoding="utf-8"), encoding="utf-8")
+    with pytest.raises(ValueError, match="run-nowhere-1"):
+        review_output.brief(root, 1, study)
+
+
+PACKET_FILE = re.compile(r"`([^`\n]+?\.(?:csv|json))`")
+
+
+def test_every_reader_is_offered_its_reports_data_packet_after_its_pages(
+        tmp_path: Path) -> None:
+    """D35: a follow-up's answer may sit only in the Data packet, so every message lists the
+    packet's files, copied into the round's folder, after the page index; a reader comparing
+    Reports is offered the other Report's packet too."""
+    root, study = _sweep_study(tmp_path)
+    _sweep_run(study, OTHER_RUN, "<p><strong>Warning</strong> — Few orders on Mondays.</p>")
+    (root / f"tools/report_tasks/{SWEEP_RUN}.stress.toml").write_text(ACROSS_TASK,
+                                                                      encoding="utf-8")
+    agents = _agents(review_output.brief(root, 0, study))
+    for (persona, _), (message_file, _) in agents.items():
+        message = message_file.read_text(encoding="utf-8")
+        files = [Path(name) for name in PACKET_FILE.findall(message)]
+        assert files, (persona, message)
+        assert message.index("Data packet") > message.index("The Report's pages"), persona
+        for file in files:
+            assert file.is_file(), file
+            assert file.read_text(encoding="utf-8").startswith("shift,late"), file
+        assert any(SWEEP_RUN in str(file) for file in files), persona
+        assert any(OTHER_RUN in str(file) for file in files) == (persona == "ops-manager"), (
+            persona)

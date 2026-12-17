@@ -1,0 +1,111 @@
+# The stress set on the baseline's explore Report, run-explore-order-value-1 (D35): tasks that
+# look for where each page design breaks, graded as the find set is. The comment line above each
+# task names its kind and why it is hard. Each answer is in this Report, its Data packet, or a
+# Report an across task names in also.
+
+# follow-up: the Brief gives harbour's 90th-percentile miss (414.6); its median miss, 84.17
+# against 44.49 overall, is only in the packet's segments CSV.
+[[task]]
+id = "ops-harbour-typical-miss"
+persona = "ops-manager"
+request = "The Brief says 1 harbour order in 10 is off by 414.6 or more. What about a typical harbour order: what is harbour's median miss of order value?"
+answer = 84.17
+grade = "number"
+tolerance = 0.5
+from = "graph:segments-order_value-gradient_boosting-with-interactions"
+
+# conflict: the overview gives the late model's AUC three ways (0.6963 on Validation, 0.6959
+# overall beside central, 0.6813 on the rows set aside); for new orders, trust the last.
+[[task]]
+id = "ops-late-auc-new-orders"
+persona = "ops-manager"
+request = "The overview gives the late model's AUC as 0.6963, then 0.6959 overall beside central, then another figure. Which AUC best says how it will do on orders it has never seen, the one on rows set aside?"
+answer = 0.6813
+grade = "number"
+tolerance = 0.0005
+from = "table:confirmation-scores-late"
+
+# combine: half the High less Low gap (96.48 / 2 = 48.24, Hypothesis tests) against the best
+# models' median misses on the rows set aside (49.17 to 49.86, Confirmation), worked out by hand.
+[[task]]
+id = "ops-miss-vs-priority-gap"
+persona = "ops-manager"
+request = "Is the best order-value model's typical (median) miss on the rows set aside larger than half the average gap between High and Low priority orders?"
+answer = "yes"
+grade = "yes-no"
+from = "table:confirmation-scores-order_value"
+
+# across: Explore's models miss harbour most; Describe's site counts give harbour the fewest
+# orders, 2,785.
+[[task]]
+id = "ops-across-harbour-smallest"
+persona = "ops-manager"
+request = "Models miss order value most at harbour. In the Describe Report's count of orders by site, does harbour take the fewest orders of the six sites?"
+answer = "yes"
+grade = "yes-no"
+from = "graph:pareto-site"
+also = ["run-describe-orders-1"]
+
+# follow-up: Decide never says how much of the Report was checked; the overview's Evidence line
+# counts 641 claims, 22 checked on the Confirmation part.
+[[task]]
+id = "director-claims-checked"
+persona = "logistics-director"
+request = "How many of this Report's claims were checked on the rows set aside for checking?"
+answer = 22
+grade = "number"
+tolerance = 0
+from = "publication.json: overview.findings"
+
+# cold: the link lands on the harbour Leads, scored on Validation rows; the chosen model's
+# Confirmation median miss is on Confirmation and the overview.
+[[task]]
+id = "director-cold-set-aside-miss"
+persona = "logistics-director"
+request = "You land on run-explore-order-value-1/report-sf5fdvnq/segments_and_leads.html#target-order_5f_value-leads from a link. These misses are on Validation rows. On the rows set aside for checking, what is the median miss of order value for the model chosen on the Validation part?"
+answer = 49.86
+grade = "number"
+tolerance = 0.05
+from = "table:confirmation-scores-order_value"
+
+# beyond: harbour is a Lead for qualitative research: no column checked explains the gap and
+# the data checks are clean; the Report names no cause.
+[[task]]
+id = "director-harbour-cause"
+persona = "logistics-director"
+request = "Does the Report identify what causes the models to miss harbour's orders by so much?"
+answer = "no"
+grade = "yes-no"
+from = "table:leads-order_value"
+
+# follow-up: the overview calls the two best order-value models tied; the share of resamples
+# each wins is only in the packet's winner-stability-order_value.csv (0.5525 on Confirmation).
+[[task]]
+id = "analyst-tie-resample-share"
+persona = "analyst"
+request = "The overview calls the two best order-value models tied on the rows set aside. In what share of the Confirmation part's resamples did gradient_boosting (with interactions) come out ahead? Give it as a share from 0 to 1."
+answer = 0.5525
+grade = "number"
+tolerance = 0.0005
+from = "table:confirmation-scores-order_value"
+
+# deep: the last table on Confirmation (~22,000 words), folded, per model and site; harbour's
+# 88.4% has no warning since its interval reaches 90.1.
+[[task]]
+id = "analyst-harbour-set-coverage"
+persona = "analyst"
+request = "On the rows set aside, what share of harbour's rows did the chosen late model's (gradient_boosting (searched 1)) prediction sets cover, in percent?"
+answer = 88.4
+grade = "number"
+tolerance = 0.05
+from = "table:confirmation-scores-late"
+
+# decide: at its default cut the chosen late model predicts no order late on the rows set aside
+# (2,415 late, 0 predicted yes); its accuracy equals always saying on time.
+[[task]]
+id = "analyst-late-model-default-cut"
+persona = "analyst"
+request = "As it stands, at its default cut, is the chosen late model fit to replace always saying on time for flagging late orders?"
+answer = "no"
+grade = "yes-no"
+from = "table:confirmation-scores-late"

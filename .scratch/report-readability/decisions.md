@@ -327,6 +327,44 @@ spec, drawn from sentences that real readers were tested on. Round 1's only wron
 came from hand-written Headlines that overclaimed (D30), which is the problem the library
 solves.
 
+### D35 - Round 2 adds a stress set, to find where each design breaks
+2026-12-17 · the user
+12's round 2 reads all three task sets: find, judge, and a new stress set,
+`tools/report_tasks/<run>.stress.toml`. Each stress task is of one of seven kinds, named in a
+comment above it:
+- **decide:** a yes or no that the intervals and held-up results settle, such as whether to
+  fund;
+- **combine:** a number from two Topic pages put together;
+- **beyond:** a claim the Report doesn't make, answered no;
+- **conflict:** two places that disagree, where a careful reader trusts one;
+- **cold:** a start from a deep link and not from the overview;
+- **follow-up:** the next question a persona who wants more numbers would ask, which its own
+  view's summary doesn't answer but the Report's Evidence view or its packet does. Missing it
+  is a design constraint of the persona's view, not a missing fact;
+- **deep:** an answer far into a long page;
+- **across:** a comparison with another Report. The task names that Report in `also`, and
+  the reader's page index lists its pages too.
+Graded as the other sets, without a model.
+Every reader's message now lists the Report's Data packet after its pages, the files copied
+into the round's folder, to open only when no page answers. Until now, no reader could reach
+the packet at all. A follow-up whose answer sits in the packet alone is still answerable, but
+only by a reader who digs that far.
+The sweep has a limit here. Readers read text, and a folded part's text stays in it under
+`[folded: ...]`. So a view hides from a text reader only what its `data-show` leaves out, not
+what it folds. Round 2's Brief and Decide leave out few numbers, so most follow-ups reach past
+the views into the packet. A person who never opens a fold would miss more than a text reader
+does.
+A failure here is not a fix for the persona's view. One view can't change the Report's
+defaults for one reader. Each failure is a constraint for 06 and later design decisions: what
+the median reader's view leaves out, and the workaround that reaches it, such as a switch, a
+link, or the packet. A design that suits everyone at once wasn't tested hard enough; a design
+that fails some edge readers may still be the right trade for the median one.
+**Why:** round 1 put every variant near full marks: 643 of 648 tasks right, and all 54 switch
+tasks. A design that never fails hasn't been tested. The user asked for higher-level
+questions that show where each design breaks, and for follow-ups a summary can't carry.
+Every answer still sits somewhere in the Report or its packet. Find and judge stay, so round 2 still compares
+with round 1.
+
 ## Prototype pages
 
 Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline`, `honed`

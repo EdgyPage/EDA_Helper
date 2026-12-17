@@ -1,0 +1,125 @@
+# The stress set on the baseline's effects Report, run-effects-staffing-1 (D35): tasks that look
+# for where each page design breaks, graded as the find set is. The comment line above each
+# task names its kind and why it is hard. Each answer is in this Report, its Data packet, or a
+# Report an across task names in also.
+
+# follow-up: the Brief says only that west's interval can't tell; its p-value, 0.086, is on the
+# Effect line the Brief leaves out.
+[[task]]
+id = "ops-west-p-value"
+persona = "ops-manager"
+request = "The Brief says that at west the interval can't tell whether more staff changes late orders. How close did west come to a clear result: what is its p-value?"
+answer = 0.086
+grade = "number"
+tolerance = 0.0005
+from = "table:node-effects-late"
+
+# cold: the link lands on Confirmation, which gives only the overall fall; the sites, and their
+# rise, are on Effect estimation and the overview.
+[[task]]
+id = "ops-cold-north-late"
+persona = "ops-manager"
+request = "You open run-effects-staffing-1/report-viyl1wbf/confirmation.html#target-late from an email: late orders fell 1.9 points with more staff on the rows set aside. At north, did more staff on shift go with more or fewer late orders, and by how many percentage points (negative for a fall)?"
+answer = 8.4
+grade = "number"
+tolerance = 0.05
+from = "table:node-effects-late"
+
+# decide: within harbour more staff went with 6.3 points more late (2.0 to 10.6), and the
+# Report says neither the whole nor the sites alone say what adding staff at one site would do.
+[[task]]
+id = "ops-add-staff-harbour"
+persona = "ops-manager"
+request = "Harbour's late orders are my worry. Do this Report's results back adding staff on shift at harbour to cut its late orders?"
+answer = "no"
+grade = "yes-no"
+from = "table:node-effects-late"
+
+# follow-up: the order-value estimate on the rows set aside has a robustness value of 15.6%,
+# below the earlier 17.9%; only the packet's confirmation-order_value.csv gives it.
+[[task]]
+id = "director-set-aside-robustness"
+persona = "logistics-director"
+request = "Decide gives order value's earlier estimate a robustness value of 17.9%. What robustness value does the estimate made again on the rows set aside (48.2) have, in percent?"
+answer = 15.6
+grade = "number"
+tolerance = 0.1
+from = "table:confirmation-order_value"
+
+# combine: 55.2 from Effect estimation against 48.2 from Confirmation: −7.0 (the overview's
+# −7, the packet's −6.95), worked out by hand.
+[[task]]
+id = "director-value-shrink"
+persona = "logistics-director"
+request = "Put Effect estimation's order-value estimate beside Confirmation's: by how much did the change in order value with 4 to 6 staff move on the rows set aside? Give it with its sign, negative for a fall."
+answer = -6.95
+grade = "number"
+tolerance = 0.1
+from = "table:confirmation-order_value"
+
+# decide: late held on the rows set aside (−1.9, −3.0 to −0.7) and its first interval (−1.6
+# to −0.3) is below zero too; the graph caveat stays.
+[[task]]
+id = "director-late-business-case"
+persona = "logistics-director"
+request = "For the business case, with the caveat that the drawn graph must be right: did the overall fall in late orders with more staff hold on the rows set aside, with both its intervals below zero?"
+answer = "yes"
+grade = "yes-no"
+from = "table:confirmation-late"
+
+# across: Effects' Graph checks find the data link items to order value, which its drawn graph
+# lacks; Explore ranks items first among order value's Predictors.
+[[task]]
+id = "director-across-order-value-driver"
+persona = "logistics-director"
+request = "Graph checks here say the data link items to order value, a link the drawn graph leaves out. Before funding staff to lift order value: which column does the Explore Report find goes with order value most?"
+answer = "items"
+grade = "name"
+from = "test:grid-order_value-items-correlation"
+also = ["run-explore-order-value-1"]
+
+# follow-up: Confirmation's late estimate has an E-value of 1.384, which no page gives; only the
+# packet's confirmation-late.csv holds it.
+[[task]]
+id = "analyst-set-aside-late-evalue"
+persona = "analyst"
+request = "Robustness gives the late estimate an E-value of 1.27 over every Unit. What is the E-value of the late estimate made again on the rows set aside?"
+answer = 1.384
+grade = "number"
+tolerance = 0.001
+from = "table:confirmation-late"
+
+# conflict: the late graph's source line says "none left out"; the data behind it gives 625
+# rows left out of the every-Unit estimate.
+[[task]]
+id = "analyst-late-rows-left-out"
+persona = "analyst"
+request = "Effect estimation's late graph says it was drawn from 30,146 rows with none left out, yet the data behind it has a rows_left_out column. How many rows did the every-Unit estimate on late leave out?"
+answer = 625
+grade = "number"
+tolerance = 0
+from = "graph:effects-late"
+
+# combine: Robustness's smallest E-value among the sites whose interval clears 0 is harbour's
+# (1.774; west's 1.588 spans 0); harbour's late change on Effect estimation is +6.3, worked out
+# by hand.
+[[task]]
+id = "analyst-weakest-clear-site"
+persona = "analyst"
+request = "Among the sites whose late interval on Effect estimation stays clear of zero, take the one whose estimate Robustness finds easiest to explain away (the smallest E-value). What change in late, in percentage points, went with 4 to 6 staff there?"
+answer = 6.325
+grade = "number"
+tolerance = 0.03
+from = "table:robustness"
+
+# across: Effects' late estimate on the rows set aside read 10,577 Units; Explore scored late on
+# 10,330 Confirmation rows: 247 more, worked out by hand.
+[[task]]
+id = "analyst-across-set-aside-rows"
+persona = "analyst"
+request = "This Report re-made the late estimate on 10,577 Units of the rows set aside. The Explore Report scored its late models on the rows it set aside: how many more Units did this Report read there than Explore's rows?"
+answer = 247
+grade = "number"
+tolerance = 0
+from = "table:confirmation-scores-late"
+also = ["run-explore-order-value-1"]

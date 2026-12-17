@@ -17,15 +17,17 @@ answers. Your prompt names your persona, a message file and an answers file.
    three.
 2. **Read the message file first.** It holds your tasks, then the Report's page index: for
    each page, its text file, its title, its path, its length in words and its headings, each
-   with its id. The Report overview's page comes first. Go on when you know your tasks and
-   the pages there are.
+   with its id. The Report overview's page comes first. Last, it may list the Report's Data
+   packet: the data files behind the pages. Go on when you know your tasks and the pages
+   there are.
 3. **Open pages from the index, one at a time.** Open only the pages your tasks need, as your
    persona would: the overview first, then a page whose title or headings speak to a task.
    Open each with Read, by the file the index gives. Read a long page in parts, with Read's
    offset and limit, as a reader scrolls: a few hundred lines at a time, stopping when you
    have what you came for. Read nothing outside the round's folder and run nothing: the
-   measure holds only if all you find comes from the Report. Keep a list of each page file
-   you open, in the order you first open it.
+   measure holds only if all you find comes from the Report. Open a Data packet file only
+   when no page answers a task and your persona would dig that far. Keep a list of each page
+   or packet file you open, in the order you first open it.
 4. **Do each task.** Look for the answer where your persona would look first, in the time your
    persona has. If you find it, note the answer and where: the page's path and the id in
    braces nearest before it, such as `{#late-share}`. If you don't find it in that time, the
@@ -73,7 +75,8 @@ Write, for each task, its id as a heading, then two lines, then any comments on 
 - `Answer:` your answer in a few words: a number, a name, or yes or no, as the task asks; or
   `not found`.
 - `Found at:` the page's path as the index gives it, then `#` and the id, as in
-  `run-explore-orders-1/overview.html#findings`; or `not found`.
+  `run-explore-orders-1/overview.html#findings`; for a Data packet file, its name, such as
+  `late-share.csv`; or `not found`.
 - A comment line, as many as you have: `- [<kind>] #<id>: <text>`, where kind is one of
   wording (a word or sentence is hard to read), wrong (something looks false), missing (you
   needed something that isn't there), question (you don't know what something means) or praise
@@ -113,11 +116,11 @@ An answer not found, then the closing comments and the pages opened:
 
 - Every task in the message has its `## <task id>` heading, an `Answer:` line and a
   `Found at:` line.
-- Each `Found at:` names a page path from the index and an id that page shows, or says
-  `not found`.
+- Each `Found at:` names a page path from the index and an id that page shows, a Data packet
+  file's name, or says `not found`.
 - Each comment line starts `- [` with one of the five kinds and names an id a page you opened
   shows.
 - `## Comments` follows the last task, and the file ends with `## Pages opened`, listing each
   page file you opened, in order, once.
-- You read only the message file and the page files the index gives, in the round's folder,
-  and ran nothing.
+- You read only the message file and the page and packet files it lists, in the round's
+  folder, and ran nothing.

@@ -1,0 +1,131 @@
+# The stress set on the baseline's describe Report, run-describe-orders-1 (D35): tasks that look
+# for where each page design breaks, graded as the find set is. The comment line above each
+# task names its kind and why it is hard. Each answer is in this Report, its Data packet, or a
+# Report an across task names in also. Describe opens no Confirmation part.
+
+# follow-up: the Brief draws the 19 largest suppliers (the 19th takes 198) and sums the other
+# 131 into Other; only the packet's levels.csv shows the largest of those, supplier-020, at 173.
+[[task]]
+id = "ops-supplier-inside-other"
+persona = "ops-manager"
+request = "The supplier chart draws the 19 largest suppliers and lumps the other 131 into one Other bar. I plan receiving dock slots by supplier: does any single supplier inside that Other bar handle more than 170 orders?"
+answer = "yes"
+grade = "yes-no"
+from = "graph:pareto-supplier"
+
+# beyond: late goes with site (Cramér's V 0.12), but Describe gives no site's late share.
+[[task]]
+id = "ops-site-most-late"
+persona = "ops-manager"
+request = "Late orders go with site. Does this Report show which site's orders run late most often, so I know which floor to visit first?"
+answer = "no"
+grade = "yes-no"
+from = "table:associations"
+
+# deep: the late chart sits past six other weekly charts; its worst week is in a fold under it.
+[[task]]
+id = "ops-worst-late-week"
+persona = "ops-manager"
+request = "On the weekly control chart of late orders, what was the highest share of late orders in any one week? Give it as a share from 0 to 1."
+answer = 0.3792
+grade = "number"
+tolerance = 0.0005
+from = "graph:control-chart-late"
+
+# across: Describe can't name the worst site (see ops-site-most-late); Explore's ranking of
+# late's Predictors can: east is late 12.91 points more often than central.
+[[task]]
+id = "ops-across-site-most-late"
+persona = "ops-manager"
+request = "This Report can't tell me which site runs late most often. The Explore Report reads the same orders: which site does it find runs late most often?"
+answer = "east"
+grade = "name"
+from = "test:grid-late-site-chi_square"
+also = ["run-explore-order-value-1"]
+
+# follow-up: Decide says the 1% most unusual orders are long, costly trips but never counts
+# them; 1% of 19,665 scored rows rounded up is 197, the packet's unusual-rows.csv lists 197.
+[[task]]
+id = "director-unusual-count"
+persona = "logistics-director"
+request = "Decide says the 1% most unusual orders are long, costly trips. Is that more than 200 orders?"
+answer = "no"
+grade = "yes-no"
+from = "table:unusual-rows"
+
+# decide: late (422, 1.9% to 2.2%) and distance_km (399, 1.7% to 2.1%) overlap; the Report says
+# on other rows they could swap.
+[[task]]
+id = "director-fund-late-entry-fix"
+persona = "logistics-director"
+request = "Do the intervals settle that late, and not distance_km, is the field most often left blank, firmly enough to fund a data-entry fix for late ahead of distance_km?"
+answer = "no"
+grade = "yes-no"
+from = "table:missing-by-column"
+
+# conflict: the weekly late chart's centre line is 0.1743, the mean of weekly shares; the share
+# of orders that are late is 19.4%, which the overview and Patterns give.
+[[task]]
+id = "director-late-share-vs-centre"
+persona = "logistics-director"
+request = "The overview says about one order in five is late, but the weekly late chart's centre line sits at 0.1743. What share of the orders that record late are late, in percent?"
+answer = 19.4
+grade = "number"
+tolerance = 0.05
+from = "graph:pareto-late"
+
+# across: Describe's 19.4% is of Training rows; Explore's late confusion matrices on the
+# Confirmation part count 2,415 late of 10,330: 23.4%, worked out by hand.
+[[task]]
+id = "director-across-late-share-set-aside"
+persona = "logistics-director"
+request = "Describe's 19.4% late share comes from the Training rows. On the rows the Explore Report set aside for checking, what share of orders were late? Give it in percent."
+answer = 23.4
+grade = "number"
+tolerance = 0.1
+from = "table:confirmation-confusion-late-gradient_boosting-searched-1"
+also = ["run-explore-order-value-1"]
+
+# follow-up: the Statistics guide warns the graphical lasso's penalty can hide links; the
+# penalty the fit chose, 0.0001693, is only in the packet's gaussian-graphical-model.json.
+[[task]]
+id = "analyst-graphical-penalty"
+persona = "analyst"
+request = "The graphical model finds items and order value go together most once the other numbers are held fixed (0.70), and its penalty can hide weaker links. What penalty did the fit settle on?"
+answer = 0.0001693
+grade = "number"
+tolerance = 0.0000005
+from = "graph:gaussian-graphical-model"
+
+# cold: the link lands on Research opportunities, whose Questions 2 to 4 pair distance_km,
+# travel_minutes and fuel_cost; their overlap is on Patterns and relationships.
+[[task]]
+id = "analyst-cold-distance-vif"
+persona = "analyst"
+request = "A colleague sends you straight to run-describe-orders-1/report-obtzqnza/research_opportunities.html#candidate_targets. Questions 2 to 4 would put distance_km, travel_minutes and fuel_cost in one explore run. What is distance_km's variance inflation factor (VIF) in this Report?"
+answer = 284.4
+grade = "number"
+tolerance = 0.05
+from = "table:collinearity"
+
+# conflict: supplier against billing date gives eta 0.08735 with a 95% interval of 0.1097 to
+# 0.1328, which leaves out its own estimate.
+[[task]]
+id = "analyst-eta-outside-interval"
+persona = "analyst"
+request = "Patterns and relationships gives supplier against billing_date_days_since_first as a correlation ratio eta of 0.08735 with its 95% interval. Does that interval hold its own estimate?"
+answer = "no"
+grade = "yes-no"
+from = "table:associations"
+
+# across: Describe's partial correlation of items with order value (0.70) against the strength
+# Effects' Graph checks give the same link on its Validation part, 0.6894.
+[[task]]
+id = "analyst-across-items-order-value"
+persona = "analyst"
+request = "This Report finds items and order value go together most once the other numbers are held fixed (partial correlation 0.70). What strength does the Effects Report's Graph checks give the link between items and order value on its Validation part?"
+answer = 0.6894
+grade = "number"
+tolerance = 0.0005
+from = "record:markov-blankets"
+also = ["run-effects-staffing-1"]
