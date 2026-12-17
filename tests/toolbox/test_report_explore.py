@@ -616,6 +616,17 @@ def test_each_confirmation_part_states_prediction_interval_coverage_per_segment(
     assert "Validation" in read and "new rows" in read
 
 
+@pytest.mark.parametrize("target", TARGETS)
+def test_each_coverage_table_carries_an_id_a_link_or_comment_can_name(
+        example: Written, target: str) -> None:
+    part = part_of(example.text, target, "confirmation")
+    headed = re.compile(r"<table><thead><tr><th>Model</th><th>Segment</th>")
+    tables = headed.findall(part)
+    assert tables
+    anchored = re.findall(r'<div class="table-scroll" id="[^"]+">' + headed.pattern, part)
+    assert len(anchored) == len(tables)
+
+
 def test_each_declared_direction_shows_its_one_sided_claim_warning_or_other_way(
         example: Written) -> None:
     declared = shown(section_of(example.text, "declared"))
@@ -792,6 +803,13 @@ def test_the_associations_are_drawn_and_collinearity_shows_its_pruning_decision(
     features = part_of(example.text, "order_value", "features")
     assert 'id="proposal-prune_3a_order_5f_value' in features
     assert "table:condition-indices-order_value" in collinearity
+
+
+def test_the_vif_caption_names_both_flags_its_table_writes(example: Written) -> None:
+    # A VIF over 5 is flagged "over 5", and one of 10 or more is flagged "10 or more" (the
+    # Statistics guide's VIF entry): the caption beside the flag column says both.
+    caption = artifact_of(example.inputs, "table:collinearity-order_value").caption
+    assert '"over 5"' in caption and '"10 or more"' in caption
 
 
 # --- Models -----------------------------------------------------------------------------------

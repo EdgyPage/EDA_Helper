@@ -34,7 +34,7 @@ from eda_helper.artifacts import artifact_id_of
 from eda_helper.checkpoints import CHECKPOINTS_FOLDER
 from eda_helper.clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset
 from eda_helper.collinearity import vif_table
-from eda_helper.missing_data import missing_patterns
+from eda_helper.missing_data import MOST_PATTERNS, missing_patterns
 from eda_helper.records import ArtifactData, StepInputs, StepResult
 from eda_helper.suite_models import MOST_LEVELS
 from eda_helper.text import number_text
@@ -487,6 +487,12 @@ def test_the_patterns_of_columns_missing_together_are_every_column_s_on_training
     assert any("distance_km" in text for text in patterns["columns missing"])
 
 
+def test_the_patterns_caption_says_how_many_sets_it_lists(described: Described) -> None:
+    caption = artifact_in(described.results["missingness"], "table:missing-patterns").caption
+    assert caption.startswith(
+        f"The most common sets of columns missing together, at most {MOST_PATTERNS}")
+
+
 def test_each_column_s_missing_values_are_counted_on_training_rows(
         described: Described) -> None:
     counted = artifact_in(described.results["missingness"], "table:missing-by-column").data
@@ -572,6 +578,13 @@ def test_each_column_s_vif_is_measured_on_the_training_rows(described: Described
     expected = vif_table(part_columns(described, predictors, "training"), predictors)
     pd.testing.assert_frame_equal(vifs.reset_index(drop=True), expected, check_dtype=False)
     artifact_in(described.results["collinearity"], "table:condition-indices")
+
+
+def test_the_vif_caption_names_both_flags_its_table_writes(described: Described) -> None:
+    # A VIF over 5 is flagged "over 5", and one of 10 or more is flagged "10 or more" (the
+    # Statistics guide's VIF entry): the caption beside the flag column says both.
+    caption = artifact_in(described.results["collinearity"], "table:collinearity").caption
+    assert '"over 5"' in caption and '"10 or more"' in caption
 
 
 def test_the_collinear_clusters_group_the_columns_that_overlap(described: Described) -> None:

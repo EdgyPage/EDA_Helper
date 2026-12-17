@@ -436,10 +436,13 @@ def effects_chart(effects: pd.DataFrame, target: str, unit: str, artifact_id: st
     with the columns `graph` (its version), `node`, `exposure`, `contrast` (how the exposure
     moves, such as "from 8 to 14 staff, its 25th to 75th percentile"), `estimate`, `low` and
     `high` (the Target's change across the contrast, in `unit`, and its interval), `n`
-    (the rows the model was fitted on), and optionally `note` (such as why an effect couldn't
-    be estimated, its estimate NaN). Each graph is a column and every column takes one axis,
-    so each exposure's estimate compares across the graphs; a dashed line marks 0."""
-    needed = ["graph", "node", "exposure", "contrast", "estimate", "low", "high", "n"]
+    (the rows the model was fitted on), `rows_left_out` (the rows of its table it couldn't
+    use), and optionally `note` (such as why an effect couldn't be estimated, its estimate
+    NaN). Each graph is a column and every column takes one axis, so each exposure's estimate
+    compares across the graphs; a dashed line marks 0. The Source line counts the rows of the
+    model that used the most, and those it left out."""
+    needed = ["graph", "node", "exposure", "contrast", "estimate", "low", "high", "n",
+              "rows_left_out"]
     missing = [column for column in needed if column not in effects.columns]
     if missing:
         raise ValueError(f"The effects table lacks the columns {', '.join(missing)}.")
@@ -450,8 +453,11 @@ def effects_chart(effects: pd.DataFrame, target: str, unit: str, artifact_id: st
                       hollow=[False] * len(keys), panels=panels)
     title = f"Change in {target} by Node's exposure, by Causal graph"
     exposures = list(dict.fromkeys(effects["exposure"]))
-    source = source_line_of(drawn_for, [target, *exposures], int(effects["n"].max()), 0,
-                            artifact_id)
+    widest = effects.loc[effects["n"].idxmax()]
+    source = source_line_of(drawn_for, [target, *exposures], int(widest["n"]),
+                            int(widest["rows_left_out"]), artifact_id,
+                            left_out_because=(f"by the model that used the most, missing "
+                                              f"{target} or another value it reads"))
     claim = (f"each dot is how much {target} would change, in {unit}, as a Node's exposure "
              "moves across its contrast (for a number, from its 25th to its 75th "
              f"percentile), and its line is the {level_words(drawn_for.level, 'interval')}")

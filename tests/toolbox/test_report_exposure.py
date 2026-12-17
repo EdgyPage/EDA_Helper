@@ -66,6 +66,29 @@ def test_missing_publication_metadata_leaves_a_gap(tmp_path: Path, missing: int)
         "possible", "unknown"]
 
 
+def test_an_earlier_record_checked_against_each_dataset_is_listed_once_at_its_worst(
+        tmp_path: Path) -> None:
+    # An effects run reads two datasets. The earlier orders Report shares rows with the
+    # orders scope (possible); against the staffing scope its overlap can't be ruled out
+    # (unknown). The overview lists that record once, as possible.
+    study = tmp_path / "orders"
+    run = published_run(study)
+    record_exposure(run, [scope(ids=["x", "y", "z"])])
+    findings = report_exposure.prior_exposure_of(
+        study, [scope(dataset="clean-staffing-1"), scope(ids=["x", "y", "z"])])
+    assert [(item.run, item.dataset, item.target, item.status) for item in findings] == [
+        (run.name, "clean-orders-1", "cost", "possible")]
+
+
+def test_records_of_different_targets_stay_apart(tmp_path: Path) -> None:
+    study = tmp_path / "orders"
+    run = published_run(study)
+    record_exposure(run, [scope(), scope(target="weight")])
+    findings = report_exposure.prior_exposure_of(study, [scope(), scope(target="weight")])
+    assert sorted((item.target, item.status) for item in findings) == [
+        ("cost", "possible"), ("weight", "possible")]
+
+
 @pytest.mark.parametrize(("ids", "expected"), [
     (["w", "z", "x"], "possible"),
     (["z", "x", "w"], "disjoint"),

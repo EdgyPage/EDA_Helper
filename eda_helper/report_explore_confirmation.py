@@ -128,7 +128,8 @@ def _coverage_html(coverage: ArtifactData, profile: dict[str, object],
     """How often each model's prediction interval or set held the outcome on the
     Confirmation part. First what such an interval is and the coverage target it was
     calibrated to; then each model's coverage over all rows, and in each Segment, with each
-    warning. A long Segment table is collapsed behind a line that opens it."""
+    warning, each table under an id of its own beside the Target's anchor. A long Segment
+    table is collapsed behind a line that opens it."""
     data = coverage.data
     kind = _interval_kind(str(profile["target_type"]))
     entry = ("conformal-prediction-intervals" if kind == "interval" else "prediction-sets",)
@@ -161,16 +162,17 @@ def _coverage_html(coverage: ArtifactData, profile: dict[str, object],
         f"Prediction {kind} coverage": data["sentence"],
         "Warning": _coverage_warnings(data)})
     overall = data["segment"] == "All rows"
-    shown = [intro, f'<div class="table-scroll">{page.data_table(table[overall])}</div>']
+    anchor = f"{report.target_anchor_of(str(profile['target']))}-coverage"
+    shown = [intro, f'<div class="table-scroll" id="{anchor}">'
+                    f"{page.data_table(table[overall])}</div>"]
     by_segment = table[~overall]
     if not by_segment.empty:
-        segments = page.data_table(by_segment)
+        segments = (f'<div class="table-scroll" id="{anchor}-by-segment">'
+                    f"{page.data_table(by_segment)}</div>")
         summary = f"Prediction {kind} coverage in each Segment"
         if len(by_segment) > LONG_TABLE_ROWS:
-            shown.append(page.collapsed(f"{summary}: open to read",
-                                        f'<div class="table-scroll">{segments}</div>'))
-        else:
-            shown.append(f'<div class="table-scroll">{segments}</div>')
+            segments = page.collapsed(f"{summary}: open to read", segments)
+        shown.append(segments)
     return "\n".join(shown)
 
 

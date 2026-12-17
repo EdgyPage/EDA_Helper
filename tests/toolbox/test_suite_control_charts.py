@@ -403,6 +403,25 @@ def test_each_week_s_mean_of_many_rows_is_one_value_on_the_i_mr_chart() -> None:
         chart.panels[0].upper - chart.panels[0].lower).min()
 
 
+def test_the_centre_line_of_means_says_it_is_their_mean_not_every_row_s() -> None:
+    # Three weeks of 4, 1 and 2 rows: shares of yes 1, 0 and 0.5. The centre line is their
+    # mean, 0.5, each week counting once; over all 7 rows the share of yes is 5 / 7, 0.7143.
+    weeks = np.array([0, 0, 0, 0, 1, 2, 2])
+    values = np.array([1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 0.0])
+    chart = charts.i_mr_chart_of_means(values, weeks, rules=[])
+    assert chart.panels[0].center == pytest.approx([0.5] * 3)
+    said = " ".join(chart.notes)
+    assert "The centre line, 0.5, is the mean of the 3 points" in said
+    assert "Over all 7 rows" in said and "the mean is 0.7143" in said
+
+
+def test_a_centre_line_of_equal_subgroups_needs_no_word_on_its_rows() -> None:
+    weeks = np.repeat(np.arange(3), 2)
+    values = np.array([1.0, 0.0, 1.0, 1.0, 0.0, 0.0])
+    chart = charts.i_mr_chart_of_means(values, weeks, rules=[])
+    assert not any("centre line" in note for note in chart.notes)
+
+
 def test_a_chart_with_no_spread_is_refused() -> None:
     with pytest.raises(Refused, match="no spread"):
         charts.xbar_r_chart(np.full(12, 3.0), np.repeat(np.arange(4), 3), rules=[])

@@ -127,6 +127,18 @@ def missing_patterns(columns: Mapping[str, pd.Series]) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=PATTERN_COLUMNS).astype({"rows": np.int64})
 
 
+def unlisted_rows_sentence(patterns: pd.DataFrame, rows_missing: int) -> str:
+    """How many of the `rows_missing` rows that miss a value sit in sets past those
+    `missing_patterns` listed in `patterns`, as the sentence beside its table, such as "3 more
+    rows miss values in rarer sets, past the 10 listed."; "" when every such row is
+    listed."""
+    unlisted = rows_missing - int(patterns["rows"].sum())
+    if unlisted <= 0:
+        return ""
+    return (f"{number_text(unlisted)} more {'row misses' if unlisted == 1 else 'rows miss'} "
+            f"values in rarer sets, past the {MOST_PATTERNS} listed.")
+
+
 def missing_differences(columns: Mapping[str, pd.Series], target: str, predictors: list[str],
                         row_units: np.ndarray, *, yes_no: bool, seed: int,
                         level: float) -> list[MissingDifference]:

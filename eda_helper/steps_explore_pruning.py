@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .artifacts import artifact_id_of
-from .collinearity import condition_indices, pruning_proposals, vif_table
+from .collinearity import FLAGS_SENTENCE, condition_indices, pruning_proposals, vif_table
 from .records import ArtifactData, StepInputs, StepResult
 from .run_summary import gathered_sizes
 from .run_file import fits_models
@@ -17,7 +17,7 @@ from .steps_explore import _analysis_columns, _profile_of, _targets_of
 # The captions of the collinearity tables.
 VIF_CAPTION = ("Each Predictor's variance inflation factor (VIF), from eligible "
                "Training rows: how much its coefficient's variance grows because the other "
-               "Predictors overlap it. Over 5 is worth a look.")
+               f"Predictors overlap it. {FLAGS_SENTENCE}")
 CONDITION_CAPTION = ("The condition indices of the Predictors' correlations: over 30, one "
                      "Predictor is nearly a weighted sum of others, so their coefficients are "
                      "imprecise and hard to tell apart.")

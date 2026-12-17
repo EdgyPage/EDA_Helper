@@ -51,6 +51,10 @@ FLAG_VIF = 5
 PRUNE_VIF = 10
 THRESHOLD_SOURCE = ("the rule of thumb in James, Witten, Hastie and Tibshirani, An "
                     "Introduction to Statistical Learning, 2nd ed. (2021), section 3.3.3")
+# The VIF table's flags, as its caption says them: the one statement of both thresholds
+# beside the table.
+FLAGS_SENTENCE = (f'The flag reads the VIF column: "over {FLAG_VIF}" is worth a look, and '
+                  f'"{PRUNE_VIF} or more" is serious.')
 # A near-dependency is a condition index over 30 with two or more coefficients holding over
 # half their variance on it (Belsley, Kuh and Welsch 1980).
 NEAR_DEPENDENCY_INDEX = 30

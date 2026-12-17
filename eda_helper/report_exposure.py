@@ -14,6 +14,9 @@ from .records import Exposure, ExposureScope
 from .run_file import runs_of
 
 _WORKING_BYTES = 8 * 1024 * 1024
+# The statuses of an earlier record, weakest first: one record checked against several of this
+# run's scopes keeps its strongest.
+_STATUS_ORDER = ("disjoint", "unknown", "possible")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -166,3 +169,20 @@ def prior_exposure(study_folder: Path, scope: ExposureScope, *,
             except (OSError, ValueError, TypeError, KeyError, EOFError):
                 findings.append(Exposure(run=folder.name))
     return findings
+
+
+def prior_exposure_of(study_folder: Path, scopes: list[ExposureScope], *,
+                      working_bytes: int = _WORKING_BYTES) -> list[Exposure]:
+    """Each earlier record's overlap with any of `scopes`, the held-out rows of each dataset
+    this run reads: one finding a record, in the order first found, at the strongest status any
+    scope gives it (possible over unknown over disjoint), since a record that overlaps one
+    dataset's rows has shown results for rows this run uses."""
+    strongest: dict[tuple[str, str | None, str | None], Exposure] = {}
+    for scope in scopes:
+        for finding in prior_exposure(study_folder, scope, working_bytes=working_bytes):
+            key = (finding.run, finding.dataset, finding.target)
+            kept = strongest.get(key)
+            if kept is None or (_STATUS_ORDER.index(finding.status)
+                                > _STATUS_ORDER.index(kept.status)):
+                strongest[key] = finding
+    return list(strongest.values())

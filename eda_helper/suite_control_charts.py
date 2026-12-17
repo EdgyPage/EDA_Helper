@@ -272,11 +272,22 @@ def i_mr_chart_of_means(values: np.ndarray, subgroups: np.ndarray,
     `i_mr_chart`), not from the spread within them, which an X-bar chart divides by the square
     root of the subgroup's rows, so narrow with hundreds of rows a week that most weeks would
     fall beyond them. It takes what every chart function takes; `sizes` are the rows behind
-    each mean, `n` the rows charted and `rows_missing` those with no value, left out."""
+    each mean, `n` the rows charted and `rows_missing` those with no value, left out. Its
+    centre line is the mean of the subgroups' means, each counting once whatever its rows;
+    where that reads otherwise than the mean over every row, a note gives both."""
     grouped = _subgroups_of(values, subgroups)
     chart = i_mr_chart(grouped.means, grouped.labels, rules)
+    notes = list(chart.notes)
+    centre = number_text(float(grouped.means.mean()))
+    every_row = number_text(float(grouped.values.mean()))
+    if centre != every_row:
+        notes.append(f"The centre line, {centre}, is the mean of the "
+                     f"{number_text(len(grouped.labels))} points, each subgroup weighing the "
+                     f"same however many rows it holds. Over all "
+                     f"{number_text(len(grouped.values))} rows, where a subgroup of more rows "
+                     f"weighs more, the mean is {every_row}.")
     return replace(chart, sizes=grouped.sizes, n=len(grouped.values),
-                   rows_missing=grouped.rows_missing)
+                   rows_missing=grouped.rows_missing, notes=notes)
 
 
 def xbar_r_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) -> ControlChart:

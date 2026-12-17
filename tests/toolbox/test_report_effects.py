@@ -468,6 +468,24 @@ def test_each_graph_s_check_is_shown_with_each_pair(finished: Finished) -> None:
     assert "table:graph-checks" in section
 
 
+def test_a_check_with_no_pair_to_measure_places_no_empty_table(
+        finished: Finished, tmp_path: Path) -> None:
+    # Every graph joins every pair of its Nodes: nothing to check, so no table of 0 rows.
+    result = finished.inputs.earlier["graph_checks"]
+    artifacts = [dataclasses.replace(artifact, data=artifact.data.iloc[:0], n=0)
+                 if artifact.id == steps_effects.GRAPH_CHECKS_ID else artifact
+                 for artifact in result.artifacts]
+    inputs = results_with(finished, "graph_checks",
+                          dataclasses.replace(result, artifacts=artifacts))
+    content = run_file.read_run_file(finished.run_folder / "run.json")
+    publish(tmp_path, inputs, report_effects.effects_report(inputs),
+            workflows.workflow_of(content).topics, content, rebuilt=False)
+    checks = report_checks.topic_path(tmp_path, "graph_evaluation").read_text(encoding="utf-8")
+    section = section_of(checks, report_effects.CHECKS[0])
+    assert f"<b>{steps_effects.GRAPH_CHECKS_ID}</b>" not in section
+    assert "<table" not in section
+
+
 def test_the_search_s_graph_is_proposed_with_its_found_edges_and_depth(
         finished: Finished) -> None:
     section = section_of(finished.text, report_effects.SEARCH[0])

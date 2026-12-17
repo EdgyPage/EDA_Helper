@@ -50,9 +50,9 @@ from .cache import MEASURE_TYPES, count_levels, read_column_index, stated_sample
 from .charts_distributions import left_out_sentence
 from .clean_dataset import (PART_COLUMN, open_clean_dataset, population_parts,
                             read_split_units, rows_in_parts)
-from .collinearity import condition_indices, pruning_proposals, vif_table
+from .collinearity import FLAGS_SENTENCE, condition_indices, pruning_proposals, vif_table
 from .graphical_models import gaussian_graphical_model_of
-from .missing_data import missing_patterns
+from .missing_data import MOST_PATTERNS, missing_patterns, unlisted_rows_sentence
 from .lineage import read_lineage
 from .records import ArtifactData, Claim, StepInputs, StepResult
 from .refusals import refuse
@@ -151,12 +151,15 @@ def missingness(inputs: StepInputs) -> StepResult:
     # Each column as a byte a row, missing where it is, which is all `missing_patterns` reads
     # of it: every column is held at once, so never whole.
     marks = {}
+    missing_a_value = np.zeros(len(rows), dtype=bool)
     for name in dataset.types:
         missing = _column_at(dataset.folder, name, rows).isna().to_numpy()
+        missing_a_value |= missing
         counts.append({"column": name, "missing": int(missing.sum()),
                        "share": int(missing.sum()) / max(len(missing), 1)})
         marks[name] = pd.Series(pd.Categorical.from_codes(-missing.astype(np.int8),
                                                           categories=["present"]))
+    patterns = missing_patterns(marks)
     return StepResult(artifacts=[
         ArtifactData(
             id="table:missing-by-column", kind="table", title="Missing values in each column",
@@ -165,10 +168,11 @@ def missingness(inputs: StepInputs) -> StepResult:
         ArtifactData(
             id="table:missing-patterns", kind="table",
             title="Which columns go missing together",
-            caption=("The most common sets of columns missing together, most rows first, on "
-                     "the selected rows: a row is counted once, in the set of every column it "
-                     "misses."),
-            n=len(rows), data=missing_patterns(marks))])
+            caption=(f"The most common sets of columns missing together, at most "
+                     f"{MOST_PATTERNS}, most rows first, on the selected rows: a row is counted "
+                     "once, in the one set made of all the columns it misses. "
+                     f"{unlisted_rows_sentence(patterns, int(missing_a_value.sum()))}").strip(),
+            n=len(rows), data=patterns)])
 
 
 def associations(inputs: StepInputs) -> StepResult:
@@ -243,7 +247,7 @@ def collinearity(inputs: StepInputs) -> StepResult:
             id=VIF_ID, kind="table", title="Each column's variance inflation factor (VIF)",
             caption=("How many times each column's overlap with the other number and category "
                      "columns multiplies the variance of its estimated effect, on the selected "
-                     "rows that have every one: over 5 is flagged."),
+                     f"rows that have every one. {FLAGS_SENTENCE}"),
             n=used, data=vifs),
         ArtifactData(
             id="table:condition-indices", kind="table", title="The condition indices",

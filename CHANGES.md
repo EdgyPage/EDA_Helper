@@ -191,6 +191,12 @@ comes first. The version is the one `eda_helper/version.txt` names.
   pairs, its interval above its own estimate. Eta, omega and epsilon squared's bootstrap
   intervals are now centred on their estimates, so Explore's effect sizes for many small
   groups move too.
+- **Report fixes.** Effects' graph of estimates counts the rows its model left out, not "none".
+  Effects lists each earlier run once under Prior exposure, and no longer shows an empty
+  table of graph checks. The VIF captions name both flags, "over 5" and "10 or more". A weekly
+  chart says when its centre line, the mean of the weeks, differs from the mean over all rows.
+  Describe's missing-patterns caption says it lists at most 10 sets, and how many rows it
+  leaves out. Explore's Confirmation coverage tables each have an id.
 - **Performance.** Explore reuses the quantile fits during Segments and Confirmation, reuses
   the order of values for rank resampling, and keeps the Models checkpoint when optional
   model and fill Proposals are declined.

@@ -422,7 +422,8 @@ def effects_table() -> pd.DataFrame:
         "estimate": [-4.2, 1.5, 6.0, -3.1, 1.4, math.nan],
         "low": [-6.0, -0.5, 4.0, -5.5, -0.2, math.nan],
         "high": [-2.4, 3.5, 8.0, -0.7, 3.0, math.nan],
-        "n": [5_000] * 6,
+        "n": [5_000, 4_900, 4_800, 5_000, 4_900, 0],
+        "rows_left_out": [200, 300, 400, 200, 300, 5_200],
         "note": ["", "", "", "", "", "Orders can't be estimated: its adjustment set needs "
                  "Market, which can't be measured."]})
 
@@ -453,6 +454,16 @@ def test_effects_sit_side_by_side_per_graph_on_one_axis_in_business_units() -> N
     # One axis for both graphs: the same scale, so a Node's effect compares across them.
     assert slopes[0] == pytest.approx(slopes[1], rel=1e-4)
     check_no_bars(chart)
+
+
+def test_the_effects_source_line_counts_the_rows_its_widest_model_left_out() -> None:
+    # The Source line is drawn from the model that used the most rows, 5,000, which left
+    # 200 of the table's rows out, missing a value it needs.
+    chart = charts.effects_chart(effects_table(), "minutes", "minutes", "graph:effects",
+                                 drawn_for=DRAWN_FOR)
+    assert ("drawn from 5,000 rows; 200 left out (by the model that used the most, missing "
+            "minutes or another value it reads)") in chart.source_line
+    assert "none left out" not in chart.source_line
 
 
 def test_effects_chart_formats_p_values_in_its_table_and_keeps_packet_numbers() -> None:

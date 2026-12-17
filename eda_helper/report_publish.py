@@ -20,7 +20,7 @@ from .paths import OVERVIEW, PACKET_FOLDER
 from .records import LineageEntry, StepInputs
 from .refusals import refuse
 from .report_evidence import Evidence, EvidenceIndex, artifact_evidence
-from .report_exposure import has_report, prior_exposure, record_exposure
+from .report_exposure import has_report, prior_exposure_of, record_exposure
 from .report_gallery import GraphGallery, graph_gallery
 from .report_history import (METRICS_SLOT, TopicPages, comparable_baseline, generation_metrics,
                              links_in, publication_of, saved_evidence, show_metrics,
@@ -139,10 +139,7 @@ def _build_overview(topics: TopicPages, plans: tuple[PlannedTopic, ...],
                                  assets=topics.assets, **topics.sizes):
             pages.append(write_page(topics.folder, page))
         navigation += '<p><a href="gallery.html">Graph gallery</a></p>'
-    exposures = []
-    for scope in topics.plan.previews:
-        exposures.extend(prior_exposure(topics.inputs.study_folder, scope))
-    exposures = list(dict.fromkeys(exposures))
+    exposures = prior_exposure_of(topics.inputs.study_folder, list(topics.plan.previews))
     overview_record = {
         "warning_page_mib": topics.sizes["warning_page_mib"],
         "qualifications": topics.plan.qualifications,

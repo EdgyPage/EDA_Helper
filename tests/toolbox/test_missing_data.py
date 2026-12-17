@@ -84,6 +84,23 @@ def test_only_the_ten_most_common_patterns_are_kept() -> None:
     assert pattern_rows(table) == [(f"c{number:02d}", 12 - number) for number in range(10)]
 
 
+def test_the_rows_in_sets_past_the_ten_listed_are_counted_beside_them() -> None:
+    # Twelve columns, each missing alone on 12 down to 1 rows: 78 rows miss a value, and the
+    # ten sets listed hold 75 of them, so 3 sit in sets past the ten.
+    rows = 200
+    columns = {}
+    start = 0
+    for number in range(12):
+        count = 12 - number
+        columns[f"c{number:02d}"] = pd.Series(
+            np.where(missing_at(rows, range(start, start + count)), np.nan, 0.0))
+        start += count
+    table = missing_data.missing_patterns(columns)
+    assert missing_data.unlisted_rows_sentence(table, 78) == (
+        "3 more rows miss values in rarer sets, past the 10 listed.")
+    assert missing_data.unlisted_rows_sentence(table, 75) == ""
+
+
 def test_data_with_nothing_missing_has_no_pattern() -> None:
     table = missing_data.missing_patterns({"a": pd.Series([1.0, 2.0]),
                                            "b": pd.Series(["x", "y"], dtype=object)})

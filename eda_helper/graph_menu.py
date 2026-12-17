@@ -64,7 +64,7 @@ from .suite_transforms import numbers_of
 
 # The columns of a table of effects that its dot plot draws, as `effects_chart` takes them.
 EFFECTS_COLUMNS = ("graph", "node", "exposure", "contrast", "estimate", "low", "high", "n",
-                   "note")
+                   "rows_left_out", "note")
 
 
 @dataclass(frozen=True, kw_only=True)

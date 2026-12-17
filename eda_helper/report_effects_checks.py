@@ -57,8 +57,8 @@ def _check_sentence_html(read: _Read, version: str, links: ReportLinks) -> str:
 
 def _checks_html(read: _Read, inputs: StepInputs, links: ReportLinks) -> str:
     """Each graph's check on the Validation part: its sentence, each pair of Nodes it leaves
-    unjoined, and each it couldn't test; the table of every pair; each Calendar Node
-    Proposal."""
+    unjoined, and each it couldn't test; the table of every pair, where there is one; each
+    Calendar Node Proposal."""
     shown = [f'<p>Each graph says some pairs of Nodes are unrelated once the Nodes drawn into '
              f"them are held fixed; the check measures each such pair on the Validation part. "
              f'<span class="method">Method: {guide_link(GRAPH_CHECK_ENTRY, links)}, '
@@ -71,7 +71,9 @@ def _checks_html(read: _Read, inputs: StepInputs, links: ReportLinks) -> str:
                      f"<p>{_check_sentence_html(read, graph.version, links)}</p>")
         if pairs:
             shown.append(f"<ul>{pairs}</ul>")
-    shown.append(artifact_table_html(read.artifacts[GRAPH_CHECKS_ID]))
+    checks = read.artifacts[GRAPH_CHECKS_ID]
+    if not checks.data.empty:
+        shown.append(artifact_table_html(checks))
     shown += _proposals_html(inputs, "graph_checks", links)
     return "\n".join(shown)
 
