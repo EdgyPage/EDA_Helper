@@ -68,6 +68,7 @@ any item is open.
 - [x] D51 (a4daeb7) | 1dcf3ad | standing-docs | docs/agents/standards.md line 177 directs writers to the removed report._note_html. Point to notes.note_html for rendering Analyst notes.
 - [x] D52 (a4daeb7) | 5b58f2d | standing-docs | docs/agents/standards.md line 178 names the removed report.section_ids_of. Describe how report_pages.Section.content supplies the key that page.article uses for the contents link and section id.
 - [x] D53 (a4daeb7) | 5b58f2d | standing-docs | docs/agents/standards.md lines 612–620 still place the Report shell in report.py. Identify report_publish.publish as the shared publisher, report_overview and report_pages as the page builders, and report.py as the shared content module.
+- [x] D54 | a23ce94 | copilot | `copilot/05-reading-a-report.md` still names the Report's finding badge "Primary" (line 14 "**Primary**: about a hypothesis declared...", R3 on line 72 "Keep each claim's badge (Primary, Exploratory, Checked on Confirmation)", and the example on lines 118 and 126 "Primary. order_value by items..." / "It is a Primary claim"); a23ce94 made `report_shared_topics._status` write "Declared hypothesis" (with "Exploratory" for the rest), each explained once in the Report. Change those lines, and any `tools/copilot_tasks/05-reading-a-report.toml` text expecting "Primary", to say the badge reads "Declared hypothesis". Fixed in 98e861e.
 
 ## Reviewed commits
 
@@ -684,3 +685,40 @@ any item is open.
 - a4daeb7: clean
 - 60cb727: clean
 - 2d00eac: clean
+- 1960bc2: clean
+- ec8f775: clean
+- ad7438f: clean
+- f991f78: clean
+- 9ba0757: clean
+- deb2a18: clean
+- 3b46826: clean
+- 8d2a860: clean
+- b32bc77: clean
+- 8ff824c: clean
+- 7f3f14f: clean
+- d1f1b83: clean
+- 70a5e3c: clean
+- 56e3e81: clean
+- 74e8fa6: clean
+- eb86d78: clean
+- f5ab7d6: clean
+- 8496261: clean
+- 05b43d4: clean
+- ccd41f6: clean
+- 87e02fe: clean
+- bed42c0: clean
+- 9fddfe3: clean
+- 97266ad: clean
+- 361c3e6: clean
+- a23ce94: D54
+- 899b1cb: clean
+- 4db6370: clean
+- f6e6630: clean
+- fdd8dce: clean
+- e5738f6: clean
+- 6ce0085: clean
+- ceb28ab: clean
+- 7d385fc: clean
+- e76f954: clean
+- 3d11fd6: clean
+- 0fc253d: clean
