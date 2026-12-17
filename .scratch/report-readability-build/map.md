@@ -46,6 +46,12 @@ stage never share a file; a later ticket changes an earlier one's file only when
 **Checks.** Every ticket changes what a user sees, so the beginner reader runs on each. Each
 changes whole Workflows' Reports: run the end-to-end tests near the change with `--full`.
 
+**Run sizes** (the user, 2026-12-17: "mechanically sufficient eg 10k rows over 1m"). A check
+shows the mechanism, not size: the tests' small fixtures and the example Study (about 50,000
+orders), never a larger one. 12's sweep remakes the same example Study, so round 2's task keys
+still hold. A ticket that changes a step's cost runs only that step's scaling test, at its
+250,000 to 500,000 rows; no ticket runs the whole `scaling` level or a million-row run.
+
 ## Stages
 
 - **Stage 1**: 01 the finding and its templates.
