@@ -1582,6 +1582,28 @@ def _rote_feature_inputs(folder: Path, table: pd.DataFrame, predictors: list[str
     })
 
 
+def test_the_number_graph_holds_each_column_on_the_training_rows_alone(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The graph reads only sampled Training rows, so a column it is given as long as the whole
+    # Clean dataset holds every other part's slots for nothing (standards.md, "Memory at
+    # size").
+    lengths: list[int] = []
+    fit = steps_explore_dataset.gaussian_graphical_model_of
+
+    def measured(columns: dict[str, np.ndarray], **options: object) -> object:
+        lengths.extend(len(values) for values in columns.values())
+        return fit(columns, **options)
+
+    monkeypatch.setattr(steps_explore_dataset, "gaussian_graphical_model_of", measured)
+    rows_per_part = 240
+    inputs = _rote_feature_inputs(tmp_path, _rote_feature_rows(rows_per_part, 2),
+                                  ["amount", "reading_0", "reading_1"])
+    (graph,) = [item for item in inputs.earlier[steps_explore.STEP_TWO].artifacts
+                if item.id.startswith(steps_explore_dataset.NUMBER_GRAPH_FIT)]
+    assert graph.data["columns"]
+    assert lengths and set(lengths) == {rows_per_part}
+
+
 def _rote_model_result(inputs: StepInputs, *decisions: tuple[Proposal, str]) -> StepResult:
     content = dict(inputs.run_file)
     content["decisions"] = {proposal.id: dict(ACCEPTED, answer=answer)

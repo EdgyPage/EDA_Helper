@@ -36,6 +36,7 @@ from eda_helper.clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, open_clean_da
 from eda_helper.collinearity import vif_table
 from eda_helper.missing_data import missing_patterns
 from eda_helper.records import ArtifactData, StepInputs, StepResult
+from eda_helper.suite_models import MOST_LEVELS
 from eda_helper.text import number_text
 
 import scaling
@@ -697,9 +698,12 @@ def test_whole_population_pairs_use_all_eligible_rows_at_the_run_s_level(
 
 
 def write_numbers(folder: Path, rows: int, measures: int, seed: int = 31, *,
-                  categories: int = 0) -> StepInputs:
-    """Write associated number columns and optional categorical columns. Of every 20 rows,
-    18 are Training, one Validation and one Confirmation. Return the pairs step's inputs."""
+                  categories: int = 0, wide_levels: int = 0,
+                  step: Callable[[StepInputs], StepResult] = steps_describe.associations
+                  ) -> StepInputs:
+    """Write associated number columns and optional categorical columns, with a categorical
+    `wide` of `wide_levels` levels where given, each level in every part. Of every 20 rows,
+    18 are Training, one Validation and one Confirmation. Return `step`'s inputs."""
     folder.mkdir(parents=True)
     cache_folder = folder / "typed-columns-numbers"
     generator = np.random.default_rng(seed)
@@ -709,6 +713,9 @@ def write_numbers(folder: Path, rows: int, measures: int, seed: int = 31, *,
         name = f"category{position}"
         cached[name] = generator.choice(["east", "north", "west"], size=rows)
         types[name] = {"type": "categorical"}
+    if wide_levels:
+        cached["wide"] = np.char.add("level", (np.arange(rows) // 20 % wide_levels).astype(str))
+        types["wide"] = {"type": "categorical"}
     cache.write_column_cache([pd.DataFrame(cached)], types, cache_folder)
     base = generator.normal(size=rows)
     numbers = {"x0": pd.Series(base)}
@@ -726,10 +733,52 @@ def write_numbers(folder: Path, rows: int, measures: int, seed: int = 31, *,
         lineage={"entries": [], "cleaning_scripts": []}, profile={}, run_file=prepare_path)
     content = run_file.starting_run_file("describe")
     content["inputs"]["clean_datasets"] = ["clean-numbers-1"]
-    (step,) = [step for step in workflows.WORKFLOWS["describe"].steps
-               if step.function is steps_describe.associations]
-    return StepInputs(run_file=workflows.run_file_sections(step.reads, content),
+    (reads,) = [item.reads for item in workflows.WORKFLOWS["describe"].steps
+                if item.function is step]
+    return StepInputs(run_file=workflows.run_file_sections(reads, content),
                       study_folder=folder)
+
+
+@contextlib.contextmanager
+def columns_opened(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
+    """Each column a describe step opens from its Clean dataset, once for each time."""
+    opened: list[str] = []
+
+    def recorded(folder: Path, names: list[str] | None = None) -> dict[str, pd.Series]:
+        opened.extend(names or [])
+        return open_clean_dataset(folder, names)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(steps_describe, "open_clean_dataset", recorded)
+        yield opened
+
+
+def test_collinearity_leaves_out_a_category_of_too_many_levels_without_opening_it(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A category past MOST_LEVELS is left out of the design: counting its levels must not
+    # load the whole column only to throw it away (standards.md, "Memory at size").
+    inputs = write_numbers(tmp_path / "study", rows=20 * (MOST_LEVELS + 5), measures=2,
+                           categories=1, wide_levels=MOST_LEVELS + 5,
+                           step=steps_describe.collinearity)
+    with columns_opened(monkeypatch) as opened:
+        result = steps_describe.collinearity(inputs)
+    assert "wide" not in opened
+    vifs = artifact_in(result, "table:collinearity").data
+    assert "wide" not in set(vifs["predictor"])
+    assert {"x0", "x1", "category0"} <= set(vifs["predictor"])
+
+
+def test_associations_counts_its_widest_category_without_opening_a_column_to_count_it(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Every column here is in the same pairs, so each is opened as often as the pairs need
+    # it: a category opened once more is one loaded whole only to count its levels.
+    inputs = write_numbers(tmp_path / "study", rows=20 * (MOST_LEVELS + 5), measures=2,
+                           categories=1, wide_levels=MOST_LEVELS + 5)
+    with columns_opened(monkeypatch) as opened, fewer_resamples():
+        result = steps_describe.associations(inputs)
+    counts = {name: opened.count(name) for name in ("x0", "x1", "category0", "wide")}
+    assert len(set(counts.values())) == 1, counts
+    assert result.sizes["k"] == MOST_LEVELS + 5
 
 
 def test_a_gaussian_graph_fits_the_training_number_columns(tmp_path: Path) -> None:
