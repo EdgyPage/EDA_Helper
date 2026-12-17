@@ -36,3 +36,6 @@ D03, D05, D06, D41; D14 criteria 2 to 5 ([the decision log](../../report-readabi
 - The Definition of done.
 
 ## Comments
+
+- 2026-12-17, maintainer, from 01's beginner reader (stop 6): a Headline's pointer names a
+  table or a Data packet file, never the section it opens, which would point to itself.

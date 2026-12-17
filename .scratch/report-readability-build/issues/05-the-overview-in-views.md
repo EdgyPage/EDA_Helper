@@ -31,3 +31,7 @@ D37, D40 ([the decision log](../../report-readability/decisions.md), ADR 0003).
 - The Definition of done.
 
 ## Comments
+
+- 2026-12-17, maintainer, from 01's beginner reader (stop 4): today's overview line ends in
+  "... See the section Weekly rates. See evidence": the finding's pointer and the old link
+  both. Keep one route per finding.

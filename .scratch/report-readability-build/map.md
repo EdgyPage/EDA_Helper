@@ -35,8 +35,8 @@ to 10 rewrite.
 
 **Who owns which file.** Each ticket's `## Files` lists what it changes. Two tickets of one
 stage never share a file; a later ticket changes an earlier one's file only when blocked by it.
-- `tests/toolbox/report_checks.py`: 01, 02, 04, in that order. The expected-failure marks
-  01 sets sit in each Workflow's own Report tests, which 07 to 10 each own.
+- `tests/toolbox/report_checks.py`: 01, 02, 04, in that order. Each Workflow's own Report
+  tests run its check once it passes: 07 to 10 each add it to theirs.
 - `eda_helper/report_pages.py`: 02, 03, 04, 06, in that order.
 - `eda_helper/report_overview.py`: 01, 03, 05, in that order.
 - `eda_helper/page.py`: 02, 04.

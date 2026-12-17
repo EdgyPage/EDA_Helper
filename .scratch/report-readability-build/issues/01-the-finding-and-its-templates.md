@@ -57,3 +57,26 @@ D04, D30, D37, D38, D43; D14 criterion 1 ([the decision log](../../report-readab
 - Declined, Spec, `TEST_STATISTIC` matching a lone "H =" or "W <": a single letter set against a value is how a test statistic is written, which the check refuses; the non-word guard keeps units such as "kW" out.
 - 2026-12-17, wording phase: the beginner reader's report is [reports/01-beginner-reader.md](../reports/01-beginner-reader.md) (saved verbatim but for its closing Files line, whose absolute paths are written from `<user folder>`, since no tracked file may hold one). Fixed its wording stops: 5 and 6 (`pointer_text` quotes the section, table and row names: `See the "overall" row of effects.csv, in the Data packet.`), 7 and 8 (`difference_text` and `NumberClaim` docstrings say "one group's number minus another's" and that a lower difference reads turned positive), 9 (`unit` "such as"), 13 (`NO_FINDINGS`: "none of its results came with both a number and its interval"), 14 (the reason refusal says to give a reason only with `not_checked(reason)`), 15 (the non-finite refusal names which value is wrong), 17 and 18 (`Finding` and `WrittenFinding` docstrings name the qualifications and drop the lowercase "principal result"). Left for the user, as they change what a sentence claims or shows: 1, 2, 3, 4, 10, 11, 12, 16 and the "claim more than their numbers show" list.
 - Still open, for the maintainer: the per-Workflow strict xfails calling `principal_findings_problems_in` (Done when) are in `test_report_{describe,prepare,explore,effects,experiment,forecast,periods}.py`, outside Files; the ticket's Files and its Done when disagree, and the maintainer decides which wins.
+
+- 2026-12-17, maintainer, after the build, before landing (the fix commit after `323aaab`):
+  - Fixed, test-first, the reader's three costliest stops and stop 16, which were correctness
+    and D40's design, not taste:
+    - `check_estimate` refuses an estimate outside its own interval (stop 16; the eta fault
+      the faults fix found was this).
+    - An interval is written with enough places to show its width: "12.0 (95% interval 11.6
+      to 12.4)", never "12 to 12" (stop 2).
+    - `ranked_text` states the rank with its score, "Region ranks first by importance, at
+      0.31; Priority is next, at 0.22", and says it is a Headline, never a Principal finding
+      (stop 3, which the new check refused).
+    - `HowSure` for held, did not hold and measured carries what the rows set aside gave, as
+      `c`'s Decide lines do (D40): "Held up on the rows set aside for checking: -1.9 points
+      (95% interval -3.0 to -0.7)". `HELD`, `DID_NOT_HOLD` and `MEASURED` become `held`,
+      `did_not_hold` and `measured`, each taking that number and interval (stop 1).
+  - The per-Workflow expected-failure marks: dropped. The planning slip was mine (Files and
+    Done when disagreed). No Workflow's tests run the check until its Workflow passes it: each
+    of 07 to 10 adds its Workflow's check, passing, in its own Report tests, which their Files
+    now list.
+  - The other stops: 4 (the overview line ending in "See evidence") is 05's overview rewrite; 6
+    (a Headline pointing to its own section) is 02's; 10 (units differ between callers) is each
+    caller's choice, 07 to 10's; 11 and 12 keep the wording round 2's readers were tested on;
+    the rest are docstring rereads, left as they are.

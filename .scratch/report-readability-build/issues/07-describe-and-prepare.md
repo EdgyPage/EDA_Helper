@@ -20,7 +20,8 @@ Lists each section's graph choice in the Comments, against D41's rule.
 - eda_helper/report_prepare.py
 - eda_helper/report_prepare_cards.py
 - eda_helper/report_shared_topics.py
-- tests for each
+- tests for each, its Workflow's Report tests among them (`tests/toolbox/test_report_<workflow>.py`), where it adds
+  `report_checks.principal_findings_problems_in` on its overview, passing
 
 ## Implements
 
@@ -28,7 +29,7 @@ D04, D06, D41, D43 ([the decision log](../../report-readability/decisions.md), A
 
 ## Done when
 
-- The shared check passes on describe's and prepare's Reports with its expected-failure mark removed from its own Report tests.
+- The shared check passes on describe's and prepare's Reports, in a test this ticket adds to its own Report tests.
 - The beginner reader reads the new sentences; its report is linked here.
 - The Definition of done.
 
