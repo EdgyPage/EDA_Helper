@@ -62,6 +62,9 @@ Blocked by: 05, 07
   training positions are now always `arange`: drop the parameter if nothing else passes one.
 - From 05's build (maintainer, 2026-12-16): the generation metrics stay in `report_history` with
   the publication record they are written into; no module of their own.
+- From 05's build (maintainer, 2026-12-16): `standards.md`'s one-place table gains the rows 05's
+  Comments list: `publication_of`, `published_folder`, `report_metrics`, `write_publication`,
+  `TopicRecord`'s reader and writer, `saved_topics` and `saved_evidence`.
 
 ## The user's wording decisions (2026-12-16, "All as you said")
 
