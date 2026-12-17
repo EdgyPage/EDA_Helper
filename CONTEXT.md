@@ -378,9 +378,15 @@ The findings of one run, organized into Topics. Every claim cites an Artifact.
 _Avoid_: notebook output, dashboard (that word means the Dashboard)
 
 **Report overview**:
-The run's `overview.html`, with findings, warnings and an index of questions.
-Each question links to a completed Topic or explains its status. The Study's
-`overview.html` lists runs.
+The run's `overview.html`. It opens with the Principal findings and warnings, then an index
+of Topics by name. Each entry links to a completed Topic or explains its status. The
+Study's `overview.html` lists runs.
+
+**Principal finding**:
+A claim about the data, in plain words, with one number and its interval, that a Report
+overview leads with. A run leads with three to five; a run with nothing to claim says so.
+Row counts, test statistics and a model's rank alone are not findings.
+_Avoid_: key finding, highlight
 
 **Analytical scope**:
 The work a researcher chooses to run, such as EDA alone or a full explore run.
@@ -400,7 +406,25 @@ kept across revisions. A separate rebuild leaves the publication unchanged.
 **Topic**:
 A part of a Report that answers a distinct question a reader can investigate on its own.
 It includes the context, methods, limitations and evidence needed to understand the answer.
-Comparing the models a search tried is one Topic, even when it spans several pages.
+Comparing the models a search tried is one Topic, even when it spans several pages. A Topic
+is found by its short name, such as Causal structure; its question says what it is for.
+
+**Headline**:
+The sentence that opens a section of a Topic and states what the section found. A section
+with no single finding, such as the Run plan, keeps a plain label instead.
+_Avoid_: title, takeaway
+
+**How we know**:
+The part of a section that holds its method, provenance and caveats, folded beneath its
+findings so a reader opens it only to check them.
+_Avoid_: fine print
+
+**Report view**:
+One of the ways a Report page is shown, by how deep the reader goes: Brief, Decide or
+Evidence. A view chooses what is shown, folded and in what order; every view holds the same
+Principal findings, and every warning beside each finding it shows. A link can name the view
+it opens in.
+_Avoid_: persona
 
 **Preparation impact**:
 The Topic that compares the original population with the population retained after

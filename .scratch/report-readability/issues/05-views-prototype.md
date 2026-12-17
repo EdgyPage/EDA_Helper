@@ -1,0 +1,52 @@
+# The Report views prototype
+
+Type: prototype
+Status: open
+Blocked by: 04
+
+## Question
+
+Does one page with three Report views, Brief, Decide and Evidence, let each persona find its
+answers without losing anything the Report must show?
+
+## What to make
+
+Throwaway pages in `Prototype/report-readability/views/r<N>/`, rebuilt from the three frozen
+runs' `publication.json` and `packet/` by a script that also lives there (git-ignored). No
+Toolbox code ([D09](../decisions.md#d09---prototypes-are-throwaway-pages)).
+
+- **The page** follows D02 to D06: Topic names in the rail and index, the question as a
+  subtitle, a Headline per section, three to five Principal findings leading the overview,
+  the three voices marked, How we know folded, one essential graph per section drawn from
+  `packet/graph/`. The Headlines and Principal findings are written for the prototype from
+  the run's own numbers; 06 decides how the Toolbox would write them.
+- **The toggle** ([D17](../decisions.md#d17---one-page-three-report-views) to
+  [D20](../decisions.md#d20---the-opening-view-and-sharing)): Brief, Decide, Evidence, from
+  the same sentences; the page opens in Evidence; `#view=brief` opens Brief; printing prints
+  the view on screen. Each view's choices start from its persona's round-0 recommendations.
+- **The loop** ([D21](../decisions.md#d21---the-design-loop),
+  [D22](../decisions.md#d22---the-criteria-an-agent-scores)): each round, `render` the views,
+  `brief` each persona on its own view only, with fresh agents; `collect`; `score`, with the
+  cross-check. Change a view from its persona's comments; stop a view when it meets D22, its
+  score stops improving, or after three rounds. The analyst also reads Brief and Decide once,
+  for anything lost.
+- **A second design** of the toggle (at most a third) only if the first fails the cross-check
+  or the user rejects it at a checkpoint.
+
+## Saved as it goes
+
+Every round's pages stay in their `r<N>/` folder, never overwritten. Each saved page gets a
+row in the log's Prototype pages table: `honed` when a later round changes it, `rejected`
+(with why) when dropped, and the last round's marked for 06. A design decision a round makes
+gets a `D..` entry.
+
+## Outputs
+
+- The pages, marked up with every round's comments (`mark --comments`).
+- `.scratch/report-readability/reports/r<N>.md` per round.
+- For 06: one page the user opens first, linking the views' latest pages, the baseline, the
+  scorecards and the rejected designs.
+
+## Answer
+
+## Comments

@@ -1,0 +1,203 @@
+# Report readability: the decision log
+
+Every decision this map makes, in the order it was made, so the user can inspect it later.
+Each entry has an id (`D01`), its date, what was decided, why, what was turned down, and where
+it was made. Tickets cite decisions by id.
+
+**How to keep it.** Append only. A decision that changes is never edited: a new entry says
+what it supersedes, and the old entry gets one line, `Superseded by D..`. A ticket that
+decides something appends its entry when it resolves. A prototype page that is honed, rejected
+or chosen gets a row in the Prototype pages table at the bottom.
+
+## Decisions
+
+### D01 - The map changes the Report's presentation, not its analysis
+2026-12-16 · grilling Q6
+The Topics, their pages, the Data packet, the Citations and the honesty rules in
+`tests/toolbox/report_checks.py` stay. What changes: the overview's lead, the headings, the
+voices, what is folded, and the graphs on the page.
+**Why:** the user liked the modular structure; regrouping Topics would reopen ADR 0002 and
+the shared-Topic renderers report-consolidation builds. **Turned down:** regrouping or
+renaming Topics in this map. A Topic split the sweep shows is wrong becomes a finding for a
+later map.
+
+### D02 - The Report is layered for its readers
+2026-12-16 · grilling Q1, made concrete by D17
+A business reader acts on the answers; the analyst's evidence is one click below them.
+**Why:** the Report today is written for an auditor: every assumption comes before any
+answer. **Turned down:** the analyst's working record alone; a business-reader page alone.
+
+### D03 - A Topic is found by its answer
+2026-12-16 · grilling Q2
+Each Topic gets a short name (Causal structure) for the rail and the index; its question
+becomes a one-line subtitle. Each section opens with a Headline stating its finding; a section
+with no single finding keeps its plain label.
+**Why:** in the 2026-12-16 Review copy the question is the page's title and its index entry,
+and nothing says what was found until deep in the prose. **Turned down:** keeping questions as
+titles; dropping the questions.
+
+### D04 - What a Principal finding is
+2026-12-16 · grilling Q3
+Every Workflow's overview leads with three to five Principal findings: a claim about the data
+in plain words, with one number and its interval. Test statistics, row counts and a rank with
+no score go under How we know. A run with nothing to claim says so in one line.
+**Why:** in the Review copy effects, experiment and both prepare runs had no lead at all, and
+three of explore's five lead entries were row counts or a rank with no score. ADR 0002 already
+says the overview "opens with the principal findings".
+
+### D05 - Three voices, marked
+2026-12-16 · grilling Q4
+Every page shows a Finding (Headline, numbers, Citation chips), How we know (method,
+provenance, caveats; folded; provenance in small monospace) and the Analyst note, which looks
+like the analyst's. An empty note shows once per page as one control, not a dashed box per
+section.
+**Why:** the user could not tell what the Toolbox wrote from what a person or a model wrote.
+No model writes any of the Report: the walls of text are the provenance printed under each
+figure and the method paragraphs, beside up to ten empty note placeholders a page.
+
+### D06 - Each section opens with its essential graph
+2026-12-16 · grilling Q5
+The section's renderer chooses one graph to draw on the page; the rest stay behind Citation
+chips and in the Evidence library.
+**Why:** 18 of the Review copy's 37 Topic pages draw no figure, among them Preparation impact
+(the Raw and Clean comparison), Feature engineering, Data stability and all four forecast
+Topics. ADR 0002 already says "each Topic embeds its essential graphs": this enforces the ADR,
+not amends it.
+
+### D07 - One overlay, for people and agents
+2026-12-16 · grilling Q7
+`Prototype/feedback/markup.py` merges into the committed, dev-only `tools/review_output.py`:
+its comment kinds and its code pointers come along. One comment schema carries an `author`
+(the user, or a persona), so the user's and the agents' comments show in one side panel,
+filtered by author. `Prototype/feedback/` is then deleted.
+**Why:** two overlays did the same job. **Turned down:** keeping the prototype's.
+
+### D08 - The baseline Reports
+2026-12-16 · grilling Q8
+describe on orders (no Target), the full explore run on order_value and late, and effects on
+staffing, regenerated from the example Study after report-consolidation merges and frozen as
+every round's input.
+**Why:** the user asked for one purely exploratory Report and one full analysis against a
+Target; effects is the one that lost the user in the demo, and it had no lead.
+
+### D09 - Prototypes are throwaway pages
+2026-12-16 · grilling Q9
+Rebuilt by an agent from a frozen run's `publication.json` and `packet/`, in `Prototype/`
+(git-ignored); no Toolbox code changes before the user picks. The user asked for up to three
+meaningfully different variants, each from fresh agents' usability recommendations; D17 and
+D21 make the variants the Report views.
+
+### D10 - The personas
+2026-12-16 · grilling Q10
+Ops manager (runs the shift, 5 minutes: what do I change on the floor?), logistics director
+(sets policy across sites, 15 minutes: what is reliable enough to fund?), analyst (an hour:
+check the evidence, decide what to run next). One brief, `.claude/agents/report-reader.md`,
+on Haiku, the persona its parameter. The beginner-reader keeps its Definition-of-done role
+and is not a persona.
+
+### D11 - Personas do tasks, not open review
+2026-12-16 · grilling Q11
+Three or four tasks per persona per Report, written for the role. The agent answers each with
+the page and element where it found the answer, then comments on what slowed it. Each task's
+answer comes from the run's `publication.json` or packet, so it is graded without a model:
+right, wrong, or not found.
+**Turned down:** "review this Report and comment", which gives opinions, not a score.
+
+### D12 - What the agent reads
+2026-12-16 · grilling Q12
+A text rendering of each page, made once per view, keeping every element's id (so each
+comment anchors in the overlay) and writing each figure as `[graph: title, caption]`. The
+agent sees only its message file, never the repo.
+**Turned down:** raw HTML (noise); screenshots (too costly for every cell).
+
+### D13 - The sweep is part of the overlay's tool
+2026-12-16 · grilling Q13
+`tools/review_output.py` gains the sweep's steps, as `tools/copilot_eval.py` has them: brief
+(one message file per persona, Report and view), collect (answers into overlay comments
+tagged by author), score (tasks graded, comments counted by kind, one scorecard a round).
+
+### D14 - The structural design criteria
+2026-12-16 · grilling Q14
+1. Every overview leads with 3 to 5 Principal findings, each with a number and its interval,
+   or one line saying there are none.
+2. Every section opens with a Headline or a plain label.
+3. Every completed Topic page draws at least one figure, unless its Topic is marked as having
+   nothing to draw.
+4. How we know is folded by default.
+5. At most one empty Analyst note control a page.
+6. In Brief and Decide, at most about 60 words before the first Headline.
+`score` checks them on the prototypes in this map; the build map makes them tests in
+`tests/toolbox/report_checks.py`, since today's Reports fail them.
+
+### D15 - The map ends at the user's pick
+2026-12-16 · grilling Q15
+It delivers the overlay, the sweep, the baseline scorecard, the views with their scorecards,
+this log, and the build map's tickets. The Toolbox build is the next map.
+**Why:** nothing in the Toolbox changes before the user has seen the views; one explore
+ticket keeps within the cap of 2 or 3 explore tickets at a time.
+
+### D16 - Where things live
+2026-12-16 · grilling Q16
+Committed: the overlay, the sweep, the persona brief and tasks, each round's scorecard and
+this log, under `.scratch/report-readability/`, all from synthetic data. Git-ignored: the
+generated Reports, the prototype pages and the agents' raw answers, in
+`Prototype/report-readability/` and `.eval-local/report-readability/`.
+
+### D17 - One page, three Report views
+2026-12-16 · the user, after round 2; grilling Q17
+One view per persona, layered on one page as a toggle. A view chooses what is shown, folded
+and in what order, from the same sentences.
+**Why:** the user: "This tightens the design loop": each persona tests only its own view.
+**Turned down:** a view rewording the page (three templates a sentence, three times the
+wording to keep honest). Wording that folding can't fix gets a plainer shared Headline.
+
+### D18 - What no view may hide
+2026-12-16 · grilling Q18
+Every view shows every Principal finding, every warning or limitation beside each finding it
+shows, and the Citation chip on every claim. A view may fold but never remove. A check
+switches through every view and holds this.
+
+### D19 - The views are named by depth
+2026-12-16 · grilling Q19
+Brief, Decide, Evidence. **Why:** the personas are our test stand-ins; the people on the work
+computer won't have those titles. **Turned down:** naming views by job title.
+
+### D20 - The opening view and sharing
+2026-12-16 · grilling Q20
+A page opens in Evidence, since the analyst who ran it reads it first. The link keeps the view
+(`#view=brief`), so a link sent on opens where the sender chose. An export of Topics may set
+its pages' opening view. Printing prints the view on screen, folded parts folded.
+
+### D21 - The design loop
+2026-12-16 · grilling Q21
+Round 0: all three personas on the baseline (9 agents). Then each persona's comments shape
+its own view, and a fresh agent of that persona tests only that view. The Analyst also checks
+that Brief and Decide lost nothing, beside D18's check. A second design of the toggle, at most
+a third, only if the first fails the cross-check or the user rejects it.
+
+### D22 - The criteria an agent scores
+2026-12-16 · grilling Q22
+For each view, judged by its persona: every task right from inside the view, without
+switching; any wrong answer fails the view (a view that misleads is worse than one where
+something is hard to find); question-kind comments (what does this mean, who wrote this) at
+most half the baseline's; in Evidence, each answer traced to its Artifact through a Citation
+chip. A view is done when it meets these, or its score stops improving, or after three rounds.
+
+### D23 - The tickets
+2026-12-16 · grilling Q23
+01 the overlay, 02 the sweep, 03 the baseline, 04 round 0, 05 the views, 06 the user's pick;
+each blocked by the one before, all after report-consolidation merges.
+
+### D24 - This log
+2026-12-16 · the user
+Decisions are kept here, append-only, for the user to inspect; prototype pages are saved as
+they are honed or rejected, in `Prototype/report-readability/` (git-ignored), each with a row
+below.
+
+## Prototype pages
+
+Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline`, `honed`
+(kept and changed in a later round), `rejected`, or `chosen`.
+
+| Saved page | Round | View | Status | Why | Decision |
+|---|---|---|---|---|---|

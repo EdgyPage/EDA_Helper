@@ -1,0 +1,111 @@
+# Report readability: the Report's content made easy to find
+
+Label: wayfinder:map
+
+Charted 2026-12-16 from the user's demo of the 2026-12-16 Review copy
+(`Prototype/Report-Review-2026-12-16/`, git-ignored: eight runs of the example Study, 37 Topic
+pages, made by `tools/review_output.py mark`). The user, at the demo: the content is there,
+but they could not find it, could not tell what the Toolbox wrote from what anyone else wrote,
+and saw none of the distributions, engineered features or Raw and Clean comparisons they
+expected. Every decision is in [the decision log](decisions.md).
+
+Starts after [report-consolidation](../report-consolidation/map.md) merges. Not a version
+change.
+
+## Destination
+
+The user picks how a Report should read, from page prototypes three personas have tested, and
+the build map's tickets are written for it. On the way: one review overlay for people and
+agents, a repeatable persona sweep, a scorecard of today's Reports, and the three Report views
+(Brief, Decide, Evidence) on one page, each honed by its own persona. No Toolbox code changes
+in this map ([D15](decisions.md#d15---the-map-ends-at-the-users-pick)).
+
+## What the Review copy showed
+
+As of `05b43d4`; the build map re-reads it.
+
+- **Leads.** Only describe, explore, forecast and periods have Principal findings; effects,
+  experiment and both prepare runs open on Prior exposure and the question index. Three of
+  explore's five lead entries are row counts ("EDA for order_value used 20,787 eligible
+  Training rows") or a rank with no score ("gradient_boosting ranked first").
+- **Graphs.** 18 of 37 Topic pages draw no `<figure>`: Preparation impact in both prepare runs,
+  Feature engineering, Data stability, Diagnostics, all four forecast Topics, and others. The
+  graphs exist, as Citation-chip previews and in `packet/graph/`.
+- **Headings.** A Topic's question is its page's `<h1>` and its index entry
+  (`report_pages.py`, `report_overview.py`; the questions in `report_topics.TOPICS`, six
+  overridden in `workflows.py`). Section headings are already plain labels.
+- **Voices.** No model writes any of the Report; every sentence is a Toolbox template. The
+  provenance block under each figure ("Source: ...; data: ...; columns: ...") and the method
+  paragraphs are printed in full; an empty Analyst note placeholder appears up to ten times on
+  a page.
+- **Overlays.** Two: the committed `tools/review_output.py` + `review_overlay.html`, which made
+  the copy, and the git-ignored `Prototype/feedback/markup.py` + `overlay.html`, with comment
+  kinds, code pointers and save-to-file.
+
+## Notes
+
+**Read first, every ticket.** `AGENTS.md`; `CONTEXT.md`'s Principal finding, Headline, How
+we know and Report view; ADR 0002's "Portability and size"; [the decision log](decisions.md).
+
+**The decision log.** A ticket that decides something appends a `D..` entry to
+`decisions.md` when it resolves, and cites it in its Answer. Append only: a changed decision
+is a new entry that says what it supersedes.
+
+**Prototype pages.** Saved under `Prototype/report-readability/` (git-ignored) as they are
+made, honed and rejected, never overwritten: `baseline/`, then `views/r<N>/` for each round.
+Each saved page gets a row in the log's Prototype pages table, with its status and why.
+Agents' raw answers go to `.eval-local/report-readability/<round>/` (git-ignored). Each
+round's scorecard is committed at `.scratch/report-readability/reports/<round>.md`.
+
+**Dev only.** Nothing here ships to `main`: `tools/`, `.claude/agents/` and `.scratch/` are
+outside the export. The overlay and every prototype page still load nothing from outside
+their own files (the offline policy reads `tools/` too). Synthetic data only: the example
+Study.
+
+**The agents.** `report-reader` runs on Haiku and, like `copilot-proxy`, reads only its
+message file and writes only its answers file. Spawn one agent per line `brief` prints.
+
+**Explore cost.** Only 03 regenerates Reports (one explore run, the longest step). Every
+later ticket reads the frozen copies.
+
+**Who owns which file.** Every ticket runs alone, in order, so none share a stage.
+- `tools/review_output.py`, `tools/review_overlay.html`, `tests/repo/test_review_output.py`:
+  01, 02, 03.
+- `.claude/agents/report-reader.md`, `tools/report_tasks/`: 02, 03.
+
+## Stages
+
+- **Stage 1**: 01 one overlay.
+- **Stage 2**: 02 the persona sweep.
+- **Stage 3**: 03 the baseline Reports and their tasks.
+- **Stage 4**: 04 round 0.
+- **Stage 5**: 05 the Report views prototype.
+- **Stage 6**: 06 the user's pick.
+
+## Tickets
+
+| Ticket | Type | Blocked by |
+|---|---|---|
+| [01 One overlay, for people and agents](issues/01-one-overlay.md) | task | report-consolidation |
+| [02 The persona sweep](issues/02-persona-sweep.md) | task | 01 |
+| [03 The baseline Reports and their tasks](issues/03-baseline.md) | task | 02 |
+| [04 Round 0: the personas on today's Reports](issues/04-round-0.md) | research | 03 |
+| [05 The Report views prototype](issues/05-views-prototype.md) | prototype | 04 |
+| [06 The user's pick](issues/06-pick.md) | grilling | 05 |
+
+## Expected outputs
+
+- `tools/review_output.py`: one overlay that marks up any Study's Reports, and the sweep's
+  `render`, `brief`, `collect` and `score`.
+- `.claude/agents/report-reader.md` and `tools/report_tasks/`: the persona brief and the
+  graded tasks.
+- `.scratch/report-readability/reports/r0.md` and one scorecard per later round.
+- `Prototype/report-readability/`: the frozen baseline, and every views prototype, honed or
+  rejected.
+- `decisions.md`: every decision, with the pages it rests on.
+- The build map: its tickets, and an ADR if the views are chosen.
+
+## Decisions so far
+
+Every decision is in [the decision log](decisions.md); D01 to D24 were made in the grilling
+of 2026-12-16.
