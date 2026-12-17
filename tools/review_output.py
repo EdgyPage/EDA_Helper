@@ -51,9 +51,11 @@ The baseline every round reads is made once, in a new folder, in about 90 minute
     .venv/Scripts/python -m tools.review_output study FOLDER
 
 study makes the example Study in FOLDER/practice/ and runs it to each Report as the end-to-end
-walks do, at the Toolbox's normal settings: prepare on the orders and on the staffing, describe,
-the README tutorial's explore run and effects. It marks the Study into FOLDER/review/ and
-records the commit, the date and each run's folder in FOLDER/made.json.
+walks do, at the Toolbox's normal settings: prepare on the orders (the README tutorial's Split,
+its seed fixed, so the baseline is the same each time) and on the staffing, describe, the
+tutorial's explore run and effects. It marks the Study into FOLDER/review/ and records the
+commit, the date and each run's folder in FOLDER/made.json. `study --every-workflow FOLDER` adds
+periods, experiment and forecast, for a review of every Workflow.
 
 A Report's tasks file is tools/report_tasks/<name>.toml, named for the group mark lists its
 pages under (a Study's run folder), and holds [[task]] tables of
@@ -1208,12 +1210,21 @@ def score(root: Path, round_number: int) -> Path:
     return card
 
 
-def study(folder: Path, *, explore: bool = True) -> Path:
+# The full walks on the prepared orders that `study` runs: the baseline's, and with
+# `every_workflow` the rest, so one Study holds a run of every Workflow.
+BASELINE_WORKFLOW = ("example-describe", "example-effects")
+EVERY_WORKFLOW = (*BASELINE_WORKFLOW, "example-periods", "example-experiment",
+                  "example-forecast")
+
+
+def study(folder: Path, *, explore: bool = True, every_workflow: bool = False) -> Path:
     """Make the baseline in the new folder `folder`: the example Study, its runs at the
     Toolbox's settings answered as the end-to-end walks answer them (tests/toolbox/
-    explore_walks.py), each to its Report: prepare on the orders, then on the staffing with
-    the README's Causal graph drawn, describe on the orders, the README tutorial's explore run
-    (unless `explore` is False) and effects on the staffing. Mark the Study into
+    explore_walks.py), each to its Report: prepare on the orders as the README tutorial
+    prepares them (its Split's seed fixed, so the baseline is the same each time), then on the
+    staffing with the README's Causal graph drawn, describe on the orders, the tutorial's
+    explore run (unless `explore` is False) and effects on the staffing; with
+    `every_workflow`, periods, experiment and forecast too. Mark the Study into
     `folder/review/`, and record the commit, the date and each run's folder, from `folder`, in
     `folder/made.json`; return its path."""
     sys.path[:0] = [str(place) for place in WALK_FOLDERS if str(place) not in sys.path]
@@ -1224,13 +1235,14 @@ def study(folder: Path, *, explore: bool = True) -> Path:
     practice = folder / walks.PRACTICE
     example_study(practice)
     go = partial(walks.go_to_the_end, decide=walks.decide_the_dates)
-    prepared = walks.OrdersRun("prepare", "orders", walks.name_the_orders)
+    prepared = walks.OrdersRun("prepare", "orders", walks.tutorial_edit("split"))
     walks.orders_run_walked(practice, prepared, go)
     walks.prepared_staffing(practice, go)
     explored = walks.OrdersRun("explore", walks.TUTORIAL_EXPLORE_RUN,
                                walks.tutorial_edit("objective"))
-    for orders_run in [walks.ORDERS_RUNS["example-describe"], *([explored] if explore else []),
-                       walks.ORDERS_RUNS["example-effects"]]:
+    walked = EVERY_WORKFLOW if every_workflow else BASELINE_WORKFLOW
+    for orders_run in [*([explored] if explore else []),
+                       *(walks.ORDERS_RUNS[name] for name in walked)]:
         # At the Toolbox's resamples, the staffing already prepared above.
         walks.orders_run_walked(
             practice, dataclasses.replace(orders_run, fewer_resamples=False, before=None), go)
@@ -1259,7 +1271,10 @@ def main() -> None:
     briefing.add_argument("folder", type=Path)
     commands.add_parser("collect-answers").add_argument("round", type=int)
     commands.add_parser("score").add_argument("round", type=int)
-    commands.add_parser("study").add_argument("folder", type=Path)
+    making = commands.add_parser("study")
+    making.add_argument("--every-workflow", action="store_true",
+                        help="also run periods, experiment and forecast")
+    making.add_argument("folder", type=Path)
     args = parser.parse_args()
     if args.command == "mark":
         print(mark(args.folder, args.destination, args.comments))
@@ -1270,7 +1285,7 @@ def main() -> None:
     elif args.command == "collect-answers":
         print(collect_answers(ROOT, args.round))
     elif args.command == "study":
-        print(study(args.folder))
+        print(study(args.folder, every_workflow=args.every_workflow))
     else:
         print(score(ROOT, args.round))
 

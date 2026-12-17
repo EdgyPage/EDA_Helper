@@ -206,6 +206,18 @@ settings it imported moved to `tests/toolbox/explore_walks.py`.
 **Turned down:** fixing the git-ignored prototype script by hand, which would leave the
 baseline made by code no one reviews.
 
+### D26 - One way to make a review Study; the baseline's Split is the tutorial's
+2026-12-17 · the maintainer, after 03
+`tools/review_study.py`, which made the 2026-12-16 Review copy, is folded into
+`review_output.py study` and deleted: `study --every-workflow` runs periods, experiment and
+forecast too. Prepare on the orders takes the README tutorial's Split block (seed 2024), not
+`name_the_orders` (seed drawn by the Toolbox).
+**Why:** two tools made review Studies; and with a drawn seed, `study` run again at the same
+commit gives other numbers, so 07's task answers would stop matching a rebuilt baseline, the
+build map's check among them. The fixed seed also matches the copy the user demoed.
+**Turned down:** keeping `review_study.py`'s `--resume` (each run is fresh, and the baseline is
+made once).
+
 ## Prototype pages
 
 Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline`, `honed`

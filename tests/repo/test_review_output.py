@@ -583,9 +583,11 @@ def test_the_report_reader_brief_names_three_personas_on_haiku() -> None:
 
 
 # The baseline's runs but its explore run, which the full walks cover, by run folder: each with
-# the Run file edit the end-to-end walks give it, which `study` reads from the same place.
+# the Run file edit the end-to-end walks give it, which `study` reads from the same place. The
+# orders are prepared as the README tutorial prepares them, its Split's seed fixed, so the
+# baseline is the same each time it is made.
 BASELINE_BUT_EXPLORE = {
-    "run-prepare-orders-1": explore_walks.name_the_orders,
+    "run-prepare-orders-1": explore_walks.tutorial_edit("split"),
     "run-prepare-staffing-1": explore_walks.name_the_staffing,
     "run-describe-orders-1": explore_walks.name_described_orders,
     "run-effects-staffing-1": explore_walks.estimate_staffing,
@@ -638,4 +640,14 @@ def test_study_runs_from_the_command_line(tmp_path: Path,
     monkeypatch.setattr(review_output, "study", made)
     monkeypatch.setattr(sys, "argv", ["review_output", "study", str(tmp_path / "baseline")])
     main()
-    assert called == [(tmp_path / "baseline", {})]
+    monkeypatch.setattr(sys, "argv", ["review_output", "study", "--every-workflow",
+                                      str(tmp_path / "every")])
+    main()
+    assert called == [(tmp_path / "baseline", {"every_workflow": False}),
+                      (tmp_path / "every", {"every_workflow": True})]
+
+
+def test_study_is_the_one_way_to_make_a_review_study() -> None:
+    assert not (ROOT / "tools" / "review_study.py").exists()
+    # Every full walk on the prepared orders is one `study --every-workflow` can run.
+    assert set(review_output.EVERY_WORKFLOW) == set(explore_walks.ORDERS_RUNS)
