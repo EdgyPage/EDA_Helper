@@ -46,7 +46,7 @@ from . import intervals
 from .artifacts import artifact_id_of, artifact_of
 from .associations import MATRIX_COLUMNS, association_matrix
 from .capability import Capability, capability_of
-from .cache import MEASURE_TYPES, read_column_index, stated_sample
+from .cache import MEASURE_TYPES, count_levels, read_column_index, stated_sample
 from .charts_distributions import left_out_sentence
 from .clean_dataset import (PART_COLUMN, open_clean_dataset, population_parts,
                             read_split_units, rows_in_parts)
@@ -193,7 +193,7 @@ def associations(inputs: StepInputs) -> StepResult:
     table = estimates.merge(measured[[*PAIR_KEYS, *INTERVAL_COLUMNS]], on=PAIR_KEYS,
                             how="left")[MATRIX_COLUMNS]
     table["interval method"] = table["interval method"].fillna("")
-    widest = max((_column_at(dataset.folder, name, rows).nunique() for name in paired
+    widest = max((count_levels(dataset.folder, name, rows) for name in paired
                   if dataset.types[name] in CATEGORY_TYPES), default=0)
     return StepResult(
         artifacts=[ArtifactData(
@@ -227,9 +227,10 @@ def collinearity(inputs: StepInputs) -> StepResult:
     for name in _names_of(dataset, PREDICTOR_TYPES):
         if name in dataset.indicators:
             continue
-        values = _column_at(dataset.folder, name, rows)
-        if dataset.types[name] not in CATEGORY_TYPES or values.nunique() <= MOST_LEVELS:
-            columns[name] = values
+        if (dataset.types[name] in CATEGORY_TYPES
+                and count_levels(dataset.folder, name, rows) > MOST_LEVELS):
+            continue
+        columns[name] = _column_at(dataset.folder, name, rows)
     overlapping = list(columns)
     vifs = vif_table(columns, overlapping)
     clusters = []

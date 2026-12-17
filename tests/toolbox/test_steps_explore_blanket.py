@@ -175,8 +175,8 @@ def test_explore_keeps_blanket_evidence_after_a_decision_moves_the_target(
 
     def counted(columns: dict[str, np.ndarray], *, training: np.ndarray,
                 unit_codes: np.ndarray, seed: int) -> object:
-        np.testing.assert_array_equal(training, expected_rows)
-        np.testing.assert_array_equal(unit_codes, expected_units)
+        np.testing.assert_array_equal(training, np.arange(len(expected_rows)))
+        np.testing.assert_array_equal(unit_codes, expected_units[expected_rows])
         fits.append(set(columns))
         return fit(columns, training=training, unit_codes=unit_codes, seed=seed)
 

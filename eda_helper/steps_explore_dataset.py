@@ -103,14 +103,10 @@ def _number_graph_fit(study_folder: Path, profiles: list[dict[str, object]]) -> 
                                     "save them."))
     else:
         columns = _opened_columns(study_folder, profile, list(sources), training)
-        # The graph takes original row positions. Fill only the eligible slots.
-        aligned = {}
-        for name in sources:
-            values = np.full(len(units), np.nan)
-            values[training] = numbers_of(columns.pop(name))
-            aligned[name] = values
+        # Each column on the eligible Training rows alone, numbered from 0, with their Units.
+        numbers = {name: numbers_of(columns.pop(name)) for name in sources}
         fit = gaussian_graphical_model_of(
-            aligned, training=training, unit_codes=units, seed=SEED)
+            numbers, training=np.arange(len(training)), unit_codes=units[training], seed=SEED)
         rows = fit.rows
         data.update(columns=fit.columns, edges=[asdict(edge) for edge in fit.edges],
                     penalty=fit.penalty, unsampled=fit.sample.population - fit.sample.size,

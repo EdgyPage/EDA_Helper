@@ -253,6 +253,21 @@ def read_levels(folder: Path, column: str) -> list[str]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def count_levels(folder: Path, column: str, rows: np.ndarray) -> int:
+    """How many of the coded `column`'s levels in the column folder `folder` occur on the rows
+    at positions `rows`, read `SLICE_ROWS` codes at a time, so never the column whole. A
+    missing code (below 0) is no level. It reads codes at chosen positions, where
+    `charts_distributions.rows_per_level` tallies a run of codes already in hand, and the
+    cache, which every step reads, can't import a chart module."""
+    codes = cached_column(folder, column)
+    level_count = len(read_levels(folder, column))
+    rows_at = np.zeros(level_count + 1, dtype=np.int64)
+    for start in range(0, len(rows), SLICE_ROWS):
+        part = np.asarray(codes[rows[start:start + SLICE_ROWS]]).astype(np.int64) + 1
+        rows_at += np.bincount(part, minlength=level_count + 1)
+    return int((rows_at[1:] > 0).sum())
+
+
 def is_column_folder(folder: Path) -> bool:
     """Whether `folder` is a written column folder: the column cache, a Clean dataset or a
     Derived set, holding its `columns.json`. The one check of whether one is there."""
