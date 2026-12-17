@@ -284,10 +284,9 @@ def article(sections: list[tuple[str, str, str]]) -> str:
     links = []
     shown = []
     for anchor, heading, body in sections:
-        anchor_html = escaped_text(anchor)
-        heading_html = escaped_text(heading)
-        links.append(f'<li><a href="#{anchor_html}">{heading_html}</a></li>')
-        shown.append(f'<section id="{anchor_html}"><h2>{heading_html}</h2>\n{body}\n</section>')
+        links.append(f"<li>{link_html(f'#{anchor}', heading)}</li>")
+        shown.append(f'<section id="{escaped_text(anchor)}"><h2>{escaped_text(heading)}</h2>\n'
+                     f"{body}\n</section>")
     rail = "".join(links)
     sections_html = "\n".join(shown)
     return ('<div class="article-grid"><nav class="contents" aria-label="Contents">'

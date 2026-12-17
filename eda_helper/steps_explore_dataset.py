@@ -105,8 +105,7 @@ def _number_graph_fit(study_folder: Path, profiles: list[dict[str, object]]) -> 
         columns = _opened_columns(study_folder, profile, list(sources), training)
         # Each column on the eligible Training rows alone, numbered from 0, with their Units.
         numbers = {name: numbers_of(columns.pop(name)) for name in sources}
-        fit = gaussian_graphical_model_of(
-            numbers, training=np.arange(len(training)), unit_codes=units[training], seed=SEED)
+        fit = gaussian_graphical_model_of(numbers, unit_codes=units[training], seed=SEED)
         rows = fit.rows
         data.update(columns=fit.columns, edges=[asdict(edge) for edge in fit.edges],
                     penalty=fit.penalty, unsampled=fit.sample.population - fit.sample.size,

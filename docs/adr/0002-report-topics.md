@@ -94,7 +94,7 @@ default. Selecting fewer Topics changes presentation only and preserves the resu
 | Model selection | Which candidates were compared and why was one chosen? |
 | Model evaluation | How well does the chosen model perform and where does it make errors? |
 | Segments and leads | Which groups are poorly served and what might be missing? |
-| Confirmation | What held up when checked on independent data? |
+| Confirmation | Which findings held up on rows set aside for checking? |
 
 Confirmation distinguishes declared hypotheses from exploratory findings checked
 on held-out rows. Checking a model chosen by the run does not make its score a
@@ -131,7 +131,7 @@ candidate Targets and hypotheses to the exploratory evidence that suggested them
 | Effect estimation | If the graph is right, how much might changing a Node affect the Target? |
 | Robustness and sensitivity | How do estimates depend on the assumptions examined? |
 | What-if analysis | What outcomes and uncertainty accompany each requested scenario? |
-| Confirmation | Which estimates held up on independent data? |
+| Confirmation | Which findings held up on rows set aside for checking? |
 
 A graph can pass the checks without establishing causation. Keep the assumptions
 visible alongside scenario estimates. Reuse Robustness and sensitivity wherever
@@ -174,7 +174,7 @@ repeat relevant warnings beside the findings they affect.
 | Temporal structure | Which historical patterns inform the forecast? |
 | Model selection | How did the methods compare on Validation weeks? |
 | Forecast results | What values and ranges should we plan for in each future week? |
-| Confirmation | How accurately did the selected method predict unseen weeks? |
+| Confirmation | Which findings held up on rows set aside for checking? |
 
 Keep prediction intervals beside each forecast so a reader sees the uncertainty
 when using the estimate. When series are grouped, let readers start with either

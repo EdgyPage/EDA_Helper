@@ -70,7 +70,6 @@ from .records import StepInputs, StepResult
 from .refusals import refuse
 from .report import ReportPlan
 from .report_topics import Contribution
-from .run_file import RUN_FOLDER_PATTERN as RUN_FOLDER_PATTERN
 from .run_file import eda_only
 
 
@@ -342,8 +341,7 @@ EFFECTS = Workflow(
                      required=("node_effects", "graphs_and_units", "graph_checks")),
         Contribution(key="confirmation", renderer=report_effects.confirmation,
                      required=("confirmation", "graphs_and_units"),
-                     optional=("node_effects",),
-                     question="Which estimates held up on independent data?"),
+                     optional=("node_effects",)),
     ),
     report_reads=("objective", "inputs", "effects.what_if", "graphs", "compare_with",
                   "decisions"),
@@ -537,8 +535,7 @@ FORECAST = Workflow(
                      optional=("weekly_series",)),
         Contribution(key="confirmation", renderer=report_forecast.confirmation,
                      required=("forecasts",),
-                     optional=("weekly_series",),
-                     question="How accurately did the selected method predict unseen weeks?"),
+                     optional=("weekly_series",)),
     ),
     report_reads=("objective", "inputs", "forecast", "compare_with", "decisions"),
 )

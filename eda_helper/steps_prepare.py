@@ -55,13 +55,14 @@ from .cache import (
     typed_column,
 )
 from .checkpoints import fingerprint_of
-from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PROFILE_FILE, open_clean_dataset
+from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset
 from .cleaning import cleaned_raw_chunks, cleaning_script_records
 from .column_types import TYPE_WORDS, UNIT_KEY_PREFIX, ColumnProfile, column_profiles
 from .features import FEATURE_CATALOG, TEXT_TYPE
 from .intervals import confidence_of
 from .missing_data import MOST_PATTERNS, missing_patterns
-from .paths import CLEANING_FOLDER, RAW_FOLDER, next_version_name, toolbox_version
+from .paths import (CLEANING_FOLDER, PROFILE_FILE, RAW_FOLDER, next_version_name,
+                    toolbox_version)
 from .read import raw_chunks
 from .lineage import GOING_AHEAD, decision_in
 from .records import (

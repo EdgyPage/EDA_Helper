@@ -364,3 +364,16 @@ def test_a_column_folder_is_written_once_its_columns_json_is_there(tmp_path: Pat
     assert cache.is_column_folder(folder)
     (folder / "columns.json").unlink()
     assert not cache.is_column_folder(folder)
+
+
+def test_the_one_level_counter_tallies_each_level_and_the_rows_left_out() -> None:
+    # One level counter, in the cache beside count_levels, for every step and chart.
+    from eda_helper import charts_distributions
+
+    codes = np.array([0, 1, 1, -1, 2, 2, 2] * cache.SLICE_ROWS)
+    values = np.array([1.0, np.nan, 2.0, 3.0, 4.0, 5.0, np.nan] * cache.SLICE_ROWS)
+    rows = cache.SLICE_ROWS
+    assert cache.rows_per_level(codes, 3, None).tolist() == [rows, rows, 2 * rows, 3 * rows]
+    assert cache.rows_per_level(codes, 3, values).tolist() == [3 * rows, rows, rows, 2 * rows]
+    assert "rows_per_level" not in vars(charts_distributions) or (
+        charts_distributions.rows_per_level is cache.rows_per_level)

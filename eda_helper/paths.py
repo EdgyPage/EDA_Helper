@@ -35,6 +35,8 @@ RUN_PREFIX = "run"
 # Derived set's folder holds a Lineage and a copy of the Run file that made it too.
 RUN_FILE = "run.json"
 LINEAGE_FILE = "lineage.json"
+# The profile a Clean dataset is saved with: its column profiles and preparation evidence.
+PROFILE_FILE = "profile.json"
 PACKET_FOLDER = "packet"
 SNAPSHOTS_FOLDER = "snapshots"
 REBUILD_STEM = "rebuilt"

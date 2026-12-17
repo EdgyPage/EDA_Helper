@@ -130,3 +130,24 @@ def test_circular_topic_dependencies_are_refused() -> None:
     cycle = (replace(first, depends_on=(second.key,)), replace(second, depends_on=(first.key,)))
     with pytest.raises(ValueError, match="(?i)cycl"):
         report_topics.planned_topics(cycle, {}, run_file=DECLARED)
+
+
+def test_the_confirmation_question_is_written_the_same_wherever_it_appears() -> None:
+    # A Workflow's Confirmation Topic and the docs that quote its question ask it in the
+    # Topic's own words.
+    from pathlib import Path
+
+    from eda_helper import report_topics
+
+    question = report_topics.TOPICS["confirmation"].question
+    for workflow in workflows.WORKFLOWS.values():
+        for contribution in workflow.topics:
+            if contribution.key == "confirmation":
+                assert contribution.question in ("", question), workflow
+    repo = Path(workflows.__file__).parents[1]
+    adr = (repo / "docs/adr/0002-report-topics.md").read_text(encoding="utf-8")
+    rows = [line for line in adr.splitlines() if line.startswith("| Confirmation |")]
+    assert rows and all(row == f"| Confirmation | {question} |" for row in rows), rows
+    readme = " ".join((repo / "docs/main-readme.md").read_text(encoding="utf-8").split())
+    assert "question about independent data" not in readme
+    assert "rows set aside for checking" in readme

@@ -199,8 +199,7 @@ def _graph_link_html(chart: Chart) -> str:
     svg_file = packet_path_of(chart.artifact, PACKET_FOLDER)[0]
     return (f'<p class="graph-link"><b>{page.escaped_text(chart.artifact.id)}</b> '
             f"{page.escaped_text(chart.artifact.title)}. Open the graph: "
-            f'<a href="{page.packet_link(svg_file)}">'
-            f"{page.escaped_text(svg_file.rsplit('/', 1)[-1])}</a>"
+            f"{page.link_html(page.packet_href(svg_file), svg_file.rsplit('/', 1)[-1])}"
             f'<span class="figure-source">{page.escaped_text(chart.source_line)}</span></p>')
 
 

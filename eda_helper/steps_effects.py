@@ -60,7 +60,8 @@ import pandas as pd
 from . import bayesian_network, graph_data, intervals, suite_models
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .cache import DATE_TYPES, read_column_index, read_levels
-from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset
+from .clean_dataset import (CONFIRMATION, PART_COLUMN, PARTS, TRAINING, VALIDATION,
+                            open_clean_dataset)
 from .effects_models import (
     EVERY_UNIT,
     SENSITIVITY_FORMULAS_CHECKED,
@@ -151,10 +152,6 @@ NO_PATH_CAPTION = ("Where a graph draws no path from a Node to the Target, the e
 # node_effects' every-Unit estimates, as the confirmation step reads them: each row a dict of
 # its columns, by its graph, Node, exposure and Target.
 EarlierEstimates = dict[tuple[str, str, str, str], dict[str, object]]
-# The Split's parts, as a Clean dataset's `part` column names them, and as sentences do.
-TRAINING = "training"
-VALIDATION = "validation"
-CONFIRMATION = "confirmation"
 # A Unit whose row at its last Node was left out of the Split (a buffer row) is in no part.
 LEFT_OUT_PART = "left out"
 # How a graph the search found opens its notes (graph_data's Proposal writes them so).

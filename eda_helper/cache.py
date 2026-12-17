@@ -257,8 +257,7 @@ def count_levels(folder: Path, column: str, rows: np.ndarray) -> int:
     """How many of the coded `column`'s levels in the column folder `folder` occur on the rows
     at positions `rows`, read `SLICE_ROWS` codes at a time, so never the column whole. A
     missing code (below 0) is no level. It reads codes at chosen positions, where
-    `charts_distributions.rows_per_level` tallies a run of codes already in hand, and the
-    cache, which every step reads, can't import a chart module."""
+    `rows_per_level` tallies a run of codes already in hand."""
     codes = cached_column(folder, column)
     level_count = len(read_levels(folder, column))
     rows_at = np.zeros(level_count + 1, dtype=np.int64)
@@ -266,6 +265,20 @@ def count_levels(folder: Path, column: str, rows: np.ndarray) -> int:
         part = np.asarray(codes[rows[start:start + SLICE_ROWS]]).astype(np.int64) + 1
         rows_at += np.bincount(part, minlength=level_count + 1)
     return int((rows_at[1:] > 0).sum())
+
+
+def rows_per_level(codes: np.ndarray, level_count: int, values: np.ndarray | None
+                   ) -> np.ndarray:
+    """The rows at each level of a category, counted a slice of rows at a time: at [0] the
+    rows left out (a missing code, or a missing value of `values` where it is given), at
+    [code + 1] the rows of each level."""
+    counts = np.zeros(level_count + 1, dtype=np.int64)
+    for start in range(0, len(codes), SLICE_ROWS):
+        part = np.asarray(codes[start:start + SLICE_ROWS]).astype(np.int64) + 1
+        if values is not None:
+            part[np.isnan(np.asarray(values[start:start + SLICE_ROWS]))] = 0
+        counts += np.bincount(part, minlength=level_count + 1)
+    return counts
 
 
 def is_column_folder(folder: Path) -> bool:

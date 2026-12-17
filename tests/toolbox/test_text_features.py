@@ -20,6 +20,7 @@ held flat as rows double and as `terms` doubles. See the ratios with
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable
 from pathlib import Path
 
@@ -124,7 +125,7 @@ def bag_of(table: pd.DataFrame, **settings: object) -> text_features.BagOfWords:
 def top_terms(table: pd.DataFrame, groups: pd.Series | None = None) -> pd.DataFrame:
     return text_features.top_terms_of(
         table["comment"], table["group"] if groups is None else groups,
-        table["unit"].to_numpy(), training_of(table), confirmation_of(table))
+        table["unit"].to_numpy(), training_of(table))
 
 
 def shown_strings(*frames: pd.DataFrame) -> set[str]:
@@ -312,13 +313,20 @@ def test_at_most_15_terms_are_shown_for_each_level(ranked: pd.DataFrame) -> None
     assert ranked.groupby("group").size().max() <= 15
 
 
-def test_each_term_has_its_interval_and_its_confirmation_measure(ranked: pd.DataFrame) -> None:
+def test_each_term_has_its_interval(ranked: pd.DataFrame) -> None:
     assert (ranked["lower"] < ranked["log_odds"]).all()
     assert (ranked["log_odds"] < ranked["upper"]).all()
     for group, planted in PLANTED.items():
         rows = ranked[(ranked["group"] == group) & ranked["term"].isin(planted)]
         assert (rows["lower"] > 0).all()
-        assert (rows["confirmation_log_odds"] > 0).all()
+
+
+def test_the_top_terms_are_read_on_training_rows_with_no_confirmation_check(
+        ranked: pd.DataFrame) -> None:
+    # Both of its callers keep Confirmation for later, so the terms carry no Confirmation
+    # measure and the function takes no Confirmation positions.
+    assert list(ranked.columns) == ["group", "term", "log_odds", "lower", "upper"]
+    assert "confirmation" not in inspect.signature(text_features.top_terms_of).parameters
 
 
 def test_a_yes_no_target_is_ranked_as_a_group(table: pd.DataFrame) -> None:

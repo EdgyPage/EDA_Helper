@@ -193,6 +193,15 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Each Decision's reason, among the names a page shows | `report.reasons_of` (report-consolidation 02) |
 | A link in a page, its href and label escaped | `page.link_html` (report-consolidation 03) |
 | A file's hash, block by block | `run_file.hash_of_file` (report-consolidation 03) |
+| A published generation's record, and the generation the overview links | `report_history.publication_of`, `report_history.published_folder` (25) |
+| The published Report's measurements | `report_history.report_metrics` (25) |
+| Writing a generation's record once its pages and packet are final | `report_history.write_publication` (report-consolidation 05) |
+| A Topic's saved pages and hashes, read from and written to a generation's record | `TopicRecord.read`, `TopicRecord.written` (report-consolidation 05) |
+| The Topics and the Evidence a generation's record holds | `report_history.saved_topics`, `report_history.saved_evidence` (report-consolidation 05) |
+| The rows eligible in any of some parts of the Split | `clean_dataset.rows_in_parts` (report-consolidation 06) |
+| The profile saved with a Clean dataset | `clean_dataset.read_profile` (report-consolidation 06) |
+| The folder of the one Clean dataset a Report's Lineage reads | `report.clean_folder_of` (report-consolidation 10) |
+| The one Clean dataset an experiment or forecast run reads, refused otherwise | `run_file.one_clean_dataset` (report-consolidation 10) |
 | A Topic or library page's file name, and the pattern matching every page of one | `report_pages.page_filename`, `report_pages.page_pattern` (report-consolidation 03) |
 | The Report settings | `report_pages.REPORT_DEFAULTS` (report-consolidation 03) |
 | Whether an older run folder holds a Report | `report_exposure.has_historical_report` (report-consolidation 03) |
@@ -233,7 +242,8 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The lowest count of each shade of a count scale, from its fullest mark's count | `charts_distributions.count_steps` (23, 33) |
 | The scale's steps for some number of shades, spread as far apart as it allows | `charts_distributions.spread_steps` (23, 33) |
 | About five round numbers inside a range, for an axis's labels | `charts_distributions.ticks_of` (23, 33) |
-| The rows at each level of a category and the rows left out, counted a slice at a time | `charts_distributions.rows_per_level` (23, 33) |
+| The rows at each level of a category and the rows left out, counted a slice at a time | `cache.rows_per_level` (23, 33; moved by report-consolidation 10) |
+| How many of a coded column's levels occur on chosen rows, read a slice at a time | `cache.count_levels` (report-consolidation 07) |
 | A histogram's bars, drawn in a frame from its zero line | `charts_distributions.histogram_bar_marks` (23, 33) |
 | SciPy's frozen distribution of a distributions-suite `Fit` | `suite_distributions.shape_of` (18) |
 | The Wilson score interval of a share of yes | `charts_findings._wilson_interval` (24, 33) |

@@ -42,7 +42,8 @@ from .records import ExposureScope
 from .report_overview import Finding
 from .report_pages import PageAssets, Section, page_filename
 from .refusals import Refused, refuse
-from .run_file import LATER_KEYS, MODEL_GRAPH_KIND, MOST_GRAPHS, target_units_of, training_only
+from .run_file import (LATER_KEYS, MODEL_GRAPH_KIND, MOST_GRAPHS, one_clean_dataset,
+                       refuse_beyond_training, target_units_of)
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .rules import sentence_of
 from .suite_tests import STANDARD_TESTS, TESTS, ledger_id_of, ledger_note_of
@@ -326,6 +327,12 @@ def decided_lineage(inputs: StepInputs, *, changing_no_column: tuple[str, ...] =
     lineage, _ = run_lineage_of(results_of(inputs), inputs.run_file.get("decisions", {}),
                                 changing_no_column=changing_no_column)
     return lineage
+
+
+def clean_folder_of(inputs: StepInputs) -> Path:
+    """The folder of the one Clean dataset an experiment or forecast run read, as
+    `folder_lineage` takes it."""
+    return inputs.study_folder / one_clean_dataset(inputs.run_file)
 
 
 def folder_lineage(folders: Iterable[Path]) -> list[LineageEntry]:
@@ -927,10 +934,7 @@ def _requested_chart(request: GraphRequest, inputs: StepInputs, links: ReportLin
                      drawn_for: DrawnFor) -> Chart:
     """The graph `request` asks for, drawn from the run table it names or the columns it
     names; refused where it can't be drawn."""
-    if training_only(inputs.run_file) and (request.kind == MODEL_GRAPH_KIND
-                                           or "validation" in request.parts):
-        refuse("This analysis uses eligible Training rows only. Choose Training alone "
-               "for column graphs. Model curves need Validation in full Explore.")
+    refuse_beyond_training(inputs.run_file, request.kind, request.parts)
     if request.kind == MODEL_GRAPH_KIND:
         load = inputs.run_file.get(MODEL_CURVE_SECTION)
         if not callable(load):

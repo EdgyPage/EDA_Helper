@@ -106,6 +106,17 @@ class SavedClaim:
     warnings: tuple[str, ...] = ()
 
 
+# Each finding's label, and the one line that explains it where it first appears.
+EXPLORATORY = "Exploratory"
+DECLARED = "Declared hypothesis"
+LABEL_MEANINGS = {
+    EXPLORATORY: "Exploratory: the run found this by looking through the data, so treat it "
+                 "as a lead to check, not a settled answer.",
+    DECLARED: "Declared hypothesis: a claim about a Target written in the Objective before "
+              "the run saw its results. This finding is the run's test of it.",
+}
+
+
 def _status(claim: Claim) -> str:
     if claim.checked_on_confirmation:
         if claim.primary:
@@ -113,8 +124,8 @@ def _status(claim: Claim) -> str:
         return ("Checked on Confirmation. The run measured the score again on held-out rows "
                 "that played no part in selection.")
     if claim.primary:
-        return "Primary finding for a declared hypothesis"
-    return "Exploratory finding"
+        return DECLARED
+    return EXPLORATORY
 
 
 def _evidence(claim: Claim, links: report.ReportLinks) -> str:
@@ -148,7 +159,9 @@ def _context(saved: SavedClaim) -> str:
     return "".join(parts)
 
 
-def _body(saved: SavedClaim, population: str, links: report.ReportLinks) -> str:
+def _body(saved: SavedClaim, population: str, links: report.ReportLinks,
+          meaning: str = "") -> str:
+    """The finding's block; `meaning`, where given, explains its label under it."""
     claim = saved.claim
     numbers = report.claim_numbers(claim, links.level, "")
     reason = ""
@@ -157,8 +170,9 @@ def _body(saved: SavedClaim, population: str, links: report.ReportLinks) -> str:
         style += " greyed muted"
         reason = (f"<p>Do not draw a conclusion from this result. "
                   f"{escaped_text(claim.greyed_reason)}</p>")
+    meaning_html = f"<p>{escaped_text(meaning)}</p>" if meaning else ""
     return (f'<div class="{style}"><p>{escaped_text(population)} · {_status(claim)}</p>'
-            f'<p>{escaped_text(claim.text)}</p><p>{numbers}</p>'
+            f"{meaning_html}<p>{escaped_text(claim.text)}</p><p>{numbers}</p>"
             f"{report.assumptions_html(claim.assumptions)}{reason}"
             f"{_context(saved)}{_evidence(claim, links)}</div>")
 
@@ -173,9 +187,11 @@ def _section_key(topic: Topic, saved: SavedClaim, population: str) -> str:
 def shared_sections(topic: Topic, claims: list[SavedClaim], *, population: str,
                     links: report.ReportLinks) -> list[Section]:
     """Keep each distinct saved Claim once in contribution order, with its Citations and its
-    numbers at the run's confidence level (`links.level`)."""
+    numbers at the run's confidence level (`links.level`). The first finding under each
+    label explains it in one line."""
     sections = []
     seen = set()
+    explained = set()
     for saved in claims:
         section = saved.section
         if section not in topic.sections:
@@ -192,6 +208,10 @@ def shared_sections(topic: Topic, claims: list[SavedClaim], *, population: str,
         if (heading, body) in seen:
             continue
         seen.add((heading, body))
+        label = _status(claim)
+        if label in LABEL_MEANINGS and label not in explained:
+            explained.add(label)
+            body = _body(saved, population, links, LABEL_MEANINGS[label])
         key = _section_key(topic, saved, population)
         sections.append(Section(key=key, heading=heading, body=body))
     return sections

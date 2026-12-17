@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from . import page, report
+from . import clean_dataset, page, report
 from .charts_distributions import Chart
 from .records import ArtifactData, StepInputs
 from .text import number_text
@@ -20,7 +20,8 @@ from .wording import count_of
 DISTRIBUTIONS = "distributions"
 TESTED = "predictors_against_targets"
 MODELS = "models"
-CONFIRMATION = "confirmation"
+# The step that checks on the Confirmation part, named for the part it reads.
+CONFIRMATION = clean_dataset.CONFIRMATION
 RUN_PLAN_STEP = "run_plan_proposal"
 # The Target types (as prepare names them) whose models are chosen for each class against
 # the rest, and those read as a yes/no.

@@ -16,7 +16,8 @@ TOOLBOX = Path(eh.__file__).parent
 FIXED_NAMES = {"RUN_FILE": "run.json", "LINEAGE_FILE": "lineage.json",
                "PACKET_FOLDER": "packet", "VERSION_FILE": "version.txt",
                "DASHBOARD": "dashboard.html", "GUIDE_PAGE": "guide.html",
-               "CLEANING_TEMPLATE": "cleaning_template.py", "OVERVIEW": "overview.html"}
+               "CLEANING_TEMPLATE": "cleaning_template.py", "OVERVIEW": "overview.html",
+               "PROFILE_FILE": "profile.json"}
 
 
 def test_the_toolbox_s_folder_is_the_one_its_files_are_in() -> None:

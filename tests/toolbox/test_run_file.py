@@ -2221,3 +2221,23 @@ def test_eda_only_is_read_in_one_place_beside_the_run_file() -> None:
                and name != "run_file.py"}
 
     assert len(callers) <= 1, sorted(callers)
+
+
+def test_the_run_folder_pattern_and_a_file_s_hash_are_each_read_from_run_file_alone() -> None:
+    # No module passes RUN_FOLDER_PATTERN on as its own name, and no other module hashes a
+    # file's bytes: each reader imports them from run_file.
+    from eda_helper import run
+
+    assert not hasattr(workflows, "RUN_FOLDER_PATTERN")
+    assert not hasattr(run, "RUN_FOLDER_PATTERN")
+    trees = dict(toolbox_trees())
+    hashing = [node.lineno for node in ast.walk(trees["predictions.py"])
+               if isinstance(node, ast.Attribute) and node.attr == "file_digest"]
+    assert hashing == []
+
+
+def test_the_run_file_s_help_says_export_topics_names_at_least_one_topic() -> None:
+    # An empty list of Topics to export is refused, so the help never says it selects none.
+    help_text = " ".join(run_file.__doc__.split())
+    assert "An empty list selects none" not in help_text
+    assert "at least one Topic" in help_text

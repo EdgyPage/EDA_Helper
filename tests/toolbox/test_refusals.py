@@ -32,7 +32,8 @@ def test_a_refusal_is_not_one_of_python_s_own_errors() -> None:
 # The Report's modules that publish, share and keep a Report: a person-fixable stop in them is
 # a refusal worded in rules.json, and a ValueError is left only for a bug in the Toolbox.
 REPORT_MODULES = [Path(refusals.__file__).parent / f"report_{name}.py" for name in
-                  ("publish", "share", "exposure", "history", "pages", "library")]
+                  ("publish", "share", "exposure", "history", "pages", "library",
+                   "effects")]
 # Words that tell a person what to do, which a bug's ValueError never needs.
 ADVICE = ("run.go()", "Choose ", "Include ")
 
@@ -83,3 +84,12 @@ def test_no_report_value_error_tells_a_person_what_to_do(module: Path) -> None:
         assert not any(advice in words for advice in ADVICE), (
             f"{module.name}:{node.lineno} raises ValueError for what a person can fix: "
             f"{words!r}")
+
+
+def test_a_requested_graph_s_training_only_refusal_takes_its_sentence_from_rules() -> None:
+    # A Graph request this analysis can't draw on Training alone is refused in rules.json's
+    # words, as report.py's other refusals are.
+    source = (Path(refusals.__file__).parent / "report.py").read_text(encoding="utf-8")
+    assert "eligible Training rows only" not in source
+    assert any("eligible Training rows only" in sentence for section in RULES.values()
+               for sentence in section.get("sentences", {}).values())

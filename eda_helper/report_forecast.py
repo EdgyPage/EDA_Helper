@@ -18,7 +18,6 @@ from .steps_forecast import (
     READ_ID,
     SCORES_PREFIX,
     WEEKS_PREFIX,
-    clean_folder_of,
     forecast_columns,
     scores_of,
 )
@@ -60,7 +59,7 @@ def forecast_report(inputs: StepInputs) -> report.ReportPlan:
         inputs, links, scope, notices, graph_seconds=seconds, graphs=graphs,
         findings=tuple(findings),
         previews=report.exposure_scopes(inputs, {dataset: list(read["measure"])}),
-        lineage=report.folder_lineage([clean_folder_of(inputs)]),
+        lineage=report.folder_lineage([report.clean_folder_of(inputs)]),
         rows_dropped=_rows_dropped(links), data_names=_data_names(links, scores))
 
 

@@ -70,9 +70,8 @@ class BlanketComparison:
 class GaussianGraphicalModel:
     """The columns fitted, their visible edges, and the Training sample the fit reads.
 
-    `sample.rows` gives zero-based positions in the `training` array. Use
-    `training[sample.rows]` to get the original column positions before dropping rows
-    with missing or non-finite values. `rows` counts the complete sampled rows.
+    `sample.rows` gives zero-based positions in the Training rows the fit was given, before
+    dropping rows with missing or non-finite values. `rows` counts the complete sampled rows.
     `penalty` is the chosen penalty, or None when the fit could not run.
     `penalties_tried` counts the positive penalty entries on the cross-validation score
     grid. The zero-penalty empirical covariance reference uses a different estimator.
@@ -267,21 +266,23 @@ def _extra_link_text(name: str, measured: PartialCorrelation) -> str:
             f"{weak_on_validation}")
 
 
-def gaussian_graphical_model_of(columns: dict[str, np.ndarray], *, training: np.ndarray,
+def gaussian_graphical_model_of(columns: dict[str, np.ndarray], *,
                                 unit_codes: np.ndarray | None, seed: int
                                 ) -> GaussianGraphicalModel:
-    """Fit a Gaussian graphical model on number columns from the sampled Training positions.
+    """Fit a Gaussian graphical model on number columns from a sample of their rows.
 
-    Supply number arrays in original row order. For example, pass `columns={"delay": delay,
-    "staff": staff}`, `training=training_rows` with the original row positions for Training,
-    and a fixed `seed`. Pass one `unit_codes` entry per original row, aligned with the column
-    arrays. With `unit_codes=None`, each row is its own Unit.
+    Pass only the Training rows' number arrays, in row order: the function does not check
+    which rows they are. For example, pass
+    `columns={"delay": delay, "staff": staff}` and a fixed `seed`. Pass one `unit_codes`
+    entry per row, aligned with the column arrays. With `unit_codes=None`, each row is its
+    own Unit.
 
     Choose the penalty on five folds of whole Units. An edge shows a fitted association
     between two columns after adjusting for the other fitted columns.
     """
-    sample = stated_sample(len(training), GRAPHICAL_LASSO_ROWS, seed)
-    positions = _complete_number_rows(columns, training[sample.rows])
+    row_count = max((len(values) for values in columns.values()), default=0)
+    sample = stated_sample(row_count, GRAPHICAL_LASSO_ROWS, seed)
+    positions = _complete_number_rows(columns, sample.rows)
     names, scores = _normal_score_sample(columns, positions)
     rows = len(positions)
     if len(names) < 2:

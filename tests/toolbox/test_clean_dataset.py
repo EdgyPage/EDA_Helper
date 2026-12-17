@@ -282,7 +282,8 @@ def test_read_profile_reads_the_profile_saved_with_a_clean_dataset(tmp_path: Pat
 
 def test_only_clean_dataset_reads_rows_in_parts_and_the_profile() -> None:
     """Which parts' rows a step reads, and `profile.json`, are each read in one place:
-    no other Toolbox file joins `eligible_part_rows` over parts or names `profile.json`."""
+    no other Toolbox file joins `eligible_part_rows` over parts, and only `paths` names
+    `profile.json`."""
     found = []
     for name, tree in toolbox_trees():
         if name == "clean_dataset.py":
@@ -297,7 +298,27 @@ def test_only_clean_dataset_reads_rows_in_parts_and_the_profile() -> None:
                                     for side in (node.left, node.right)))
             if joins_parts:
                 found.append((name, node.lineno, "rows in parts"))
+        # paths.py names the file, as it names every fixed name a Study holds.
         found += [(name, node.lineno, "profile.json") for node in code_strings_of(tree)
-                  if "profile.json" in node.value]
+                  if "profile.json" in node.value and name != "paths.py"]
 
+    assert found == []
+
+
+@pytest.mark.parametrize("module", ["steps_effects.py", "report_explore_shared.py",
+                                    "report_explore_drift.py"])
+def test_the_split_s_part_names_come_from_the_clean_dataset(module: str) -> None:
+    # A module that names the Split's parts takes them from clean_dataset, never writing
+    # "training", "validation" or "confirmation" as its own constant or list of parts.
+    tree = dict(toolbox_trees())[module]
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and node in tree.body:
+            values = [node.value]
+        elif isinstance(node, (ast.Tuple, ast.List)):
+            values = node.elts
+        else:
+            continue
+        found += [(module, value.lineno) for value in values
+                  if isinstance(value, ast.Constant) and value.value in clean_dataset.PARTS]
     assert found == []

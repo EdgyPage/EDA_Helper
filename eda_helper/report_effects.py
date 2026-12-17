@@ -19,6 +19,7 @@ from .graph import CausalGraph, Node, columns_of, read_causal_graph
 from .graph_data import FLOORS_IN_A_THRESHOLD, THRESHOLD
 from .intervals import level_text
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs
+from .refusals import refuse
 from .report import (
     ReportLinks,
     ReportPlan,
@@ -40,6 +41,7 @@ from .report import (
 )
 from .report_pages import Section
 from .report_shared_topics import Part
+from .rules import sentence_of
 from .steps_effects import (
     ADJUSTMENT_SETS_ID,
     BEST_LEVEL_ENTRY,
@@ -174,10 +176,8 @@ def what_if_analysis(inputs: StepInputs, links: ReportLinks) -> list[Section]:
             shown += _network_html(version, target, links)
             questions = links.artifacts.get(artifact_id_of(WHAT_IF_ID, version, target))
             if questions is None:
-                raise ValueError(
-                    f"Missing evidence for Topic what_if_analysis. The scenario table for "
-                    f"{target} under {version} is missing. Check the node_effects results "
-                    "and call run.go() again. Any previous Report remains available.")
+                refuse(sentence_of("report_publish", "missing_evidence",
+                                   topic="what_if_analysis", steps='"node_effects"'))
             shown += _what_if_html(questions, target, links)
         bodies.append((target, "".join(shown)))
     return target_sections(bodies)
@@ -744,7 +744,7 @@ def _blanket_comparison_html(blanket: dict[str, object], version: str,
     sentence = page.escaped_text(compared["sentence"])
     return [f"<p>{guide}. The drawn blanket includes columns from the Target Node's "
             "parents, children and the children's other parents. See this Target's shared "
-            f'<a href="#{measurement_anchor}">Validation measurements</a>. '
+            f"{page.link_html(f'#{measurement_anchor}', 'Validation measurements')}. "
             f"{citation}</p><ul>{members}</ul><p>{sentence}</p>"]
 
 

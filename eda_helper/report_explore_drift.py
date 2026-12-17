@@ -12,6 +12,7 @@ import numpy as np
 
 from . import page, report
 from .artifacts import artifact_id_of
+from .clean_dataset import PARTS
 from .drift import ADVERSARIAL_AUC, ADVERSARIAL_PREDICTORS, STABILITY_INDEX_BOUNDS
 from .records import ArtifactData
 from .report_shared_topics import Part
@@ -37,7 +38,7 @@ def unusual_rows_html(links: report.ReportLinks, dataset: str = "") -> str:
     if "part" in rows.data and rows.n:
         counts = rows.data["part"].value_counts()
         marks = ", ".join(f"{number_text(counts.get(part, 0))} in {part.title()}"
-                          for part in ("training", "validation", "confirmation"))
+                          for part in PARTS)
         shown += (f"<p>Rows marked unusual: {marks}. "
                   "The Data packet lists their row numbers.</p>")
     differences = links.artifacts.get(artifact_id_of(UNUSUAL_DIFFERENCES_ID, dataset))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import re
 from functools import partial
 
@@ -296,16 +297,23 @@ def _sparse_number_columns(rows: int, width: int = 4) -> dict[str, np.ndarray]:
     return columns
 
 
+def test_the_gaussian_graph_takes_its_rows_as_given_with_no_training_positions() -> None:
+    # Every caller passes the Training rows' values alone, so the fit takes no positions.
+    parameters = inspect.signature(graphical_models.gaussian_graphical_model_of).parameters
+    assert "training" not in parameters
+
+
 def test_the_gaussian_graph_keeps_signed_direct_links_on_training_normal_scores() -> None:
+    # The caller passes the Training rows alone, so rows past them never reach the fit.
     columns = _sparse_number_columns(32_000)
     training = np.arange(16_000)
     unit_codes = np.arange(32_000) // 4
-    fit = partial(graphical_models.gaussian_graphical_model_of, training=training,
-                  unit_codes=unit_codes, seed=15)
-    first = fit(columns)
+    fit = partial(graphical_models.gaussian_graphical_model_of,
+                  unit_codes=unit_codes[training], seed=15)
+    first = fit({name: values[training] for name, values in columns.items()})
     perturbed = {name: values.copy() for name, values in columns.items()}
     perturbed["last"][16_000:] = 50_000 * perturbed["first"][16_000:]
-    second = fit(perturbed)
+    second = fit({name: values[training] for name, values in perturbed.items()})
 
     assert first.edges == second.edges
     assert all(isinstance(edge, UndirectedEdge) for edge in first.edges)
@@ -345,7 +353,8 @@ def test_the_penalty_is_chosen_on_a_capped_training_sample_with_five_unit_folds(
 
     monkeypatch.setattr(GraphicalLassoCV, "fit", inspect_fit)
     result = graphical_models.gaussian_graphical_model_of(
-        columns, training=training, unit_codes=unit_codes, seed=15,
+        {name: values[training] for name, values in columns.items()},
+        unit_codes=unit_codes[training], seed=15,
     )
 
     assert result.sample.population == 250_000
@@ -375,7 +384,7 @@ def test_the_gaussian_fit_keeps_reported_work_separate_from_the_iteration_limit(
 
     monkeypatch.setattr(GraphicalLassoCV, "fit", measured)
     result = graphical_models.gaussian_graphical_model_of(
-        _sparse_number_columns(800), training=np.arange(800), unit_codes=None, seed=25)
+        _sparse_number_columns(800), unit_codes=None, seed=25)
 
     estimator, = seen
     grid = estimator.cv_results_["alphas"]
@@ -399,7 +408,7 @@ def _blanket_job_at(rows: int, width: int) -> partial:
 def _gaussian_job_at(rows: int, width: int = 4) -> partial:
     return partial(
         graphical_models.gaussian_graphical_model_of, _sparse_number_columns(rows, width),
-        training=np.arange(rows), unit_codes=np.arange(rows) // 4, seed=15,
+        unit_codes=np.arange(rows) // 4, seed=15,
     )
 
 
@@ -439,7 +448,7 @@ def test_the_gaussian_graph_skips_when_a_fit_fold_has_constant_columns() -> None
     # One fold holds every row with variation. The fit on its other four Units has
     # zero variance in both columns, so no penalty can be scored on all five folds.
     result = graphical_models.gaussian_graphical_model_of(
-        {"first": first, "second": second}, training=np.arange(200),
+        {"first": first, "second": second},
         unit_codes=np.repeat(np.arange(5), 40), seed=15,
     )
 
