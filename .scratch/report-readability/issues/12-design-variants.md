@@ -41,6 +41,23 @@ No Toolbox code (D09).
   where switching to or from it breaks, with counts and quotes.
   Name the balance each variant strikes and leave the pick to 06.
 
+- **Hand-written sentences are marked** ([D34](../decisions.md#d34---the-prototypes-hand-written-sentences-are-an-inventory)).
+  Any sentence the Toolbox doesn't write today (a Headline, a Principal finding, an aside, a
+  card's one line) carries `data-written="<key>"`. The build script also writes
+  `variants/r<N>/written.json`, with one entry per key:
+  - `text`: the sentence as shown;
+  - `states`: what it claims, in one of these words: estimate, comparison, direction, held,
+    did not hold, tie, count, rank, caution, pointer (where to look);
+  - `rests_on`: the Citation ids or packet files its numbers come from, and each number with
+    its interval, if it has one;
+  - `strength`: the verb or qualifier the interval allows, such as "lower", "may be lower" or
+    "no clear difference" (D30);
+  - `views` and `variants`: where it shows.
+  A sentence used in several variants keeps one key. A test in the script refuses a marked
+  sentence with no entry, and a number in the text that its `rests_on` doesn't hold. Each
+  `v<N>.md` counts the marked sentences per variant and view, so 06 sees how much text each
+  design needs that the Toolbox can't write yet.
+
 ## Saved as it goes
 
 Each round's pages stay in their folder, never overwritten, with a row each in the log's
@@ -52,6 +69,7 @@ a round makes gets a `D..` entry.
 - The pages, each round's comments marked on them.
 - `reports/v<N>.md` per round, and `v-tradeoffs.md`: per view, the variants' trade-offs side
   by side.
+- `variants/r<N>/written.json`, the inventory of hand-written sentences (D34).
 - 06's start page, `Prototype/report-readability/index.html`, updated to link the variants
   beside round 2's views.
 

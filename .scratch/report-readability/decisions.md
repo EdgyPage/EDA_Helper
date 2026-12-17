@@ -314,6 +314,19 @@ differently. Each variant is also checked in a browser for keeping the reader's 
 **Why:** the user: "I want to understand when the design breaks to smooth transitions between
 views." A view tested alone can't show what a reader loses on the way to the next one.
 
+### D34 - The prototypes' hand-written sentences are an inventory
+2026-12-17 · the user
+12 marks every sentence the Toolbox can't write today. It lists what each claims, the numbers
+and Citations it rests on, and the strength its interval allows. The list is kept in
+`written.json` beside each round's pages. A design is then measured by the reader's results
+and also by how much new text it needs.
+**Why:** a small library that compiles logically consistent claims into statistically
+justified English is a likely focus of 0.5, and not a reason to stop this map. 06's pick will
+probably need sentences only such a library can write. The inventory is that library's first
+spec, drawn from sentences that real readers were tested on. Round 1's only wrong comments
+came from hand-written Headlines that overclaimed (D30), which is the problem the library
+solves.
+
 ## Prototype pages
 
 Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline`, `honed`
