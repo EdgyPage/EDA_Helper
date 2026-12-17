@@ -118,7 +118,7 @@ the longest step, D25). Every later ticket reads the frozen copies.
 ## Decisions so far
 
 Every decision is in [the decision log](decisions.md); D01 to D24 were made in the grilling
-of 2026-12-16, D25 to D33 during the build. Commits are as rebased onto dev's `7f66886`.
+of 2026-12-16, D25 to D34 during the build. Commits are as rebased onto dev's `7f66886`.
 
 - [01 One overlay](issues/01-one-overlay.md): one overlay and one comment schema, `mark --comments` (`a1f9724`).
 - [02 The persona sweep](issues/02-persona-sweep.md): the reader brief, the task format, `render`, `brief`, `collect-answers`, `score` (`10ca6e6`).
