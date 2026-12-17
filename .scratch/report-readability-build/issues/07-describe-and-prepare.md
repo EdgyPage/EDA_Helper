@@ -1,7 +1,7 @@
 # Describe and prepare: findings, Headlines and graphs
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 02
 
 ## What to build
