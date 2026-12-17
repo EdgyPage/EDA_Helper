@@ -58,3 +58,23 @@ a round makes gets a `D..` entry.
 ## Answer
 
 ## Comments
+
+- **Round 2's pages, probed in the browser before this ticket (2026-12-17).** The views nest:
+  Brief's parts are all in Decide, Decide's all in Evidence; no sentence is worded twice, and no
+  link points to a part its view hides. Switching kept the reading line in place, to the pixel,
+  on a long Topic page (explore's Model selection) and wherever the line sat in a part both
+  views show. It broke in three places, all on the overviews:
+  - **the line's part is hidden in the new view:** on effects, from Prior exposure (Decide and
+    Evidence only) to Brief, the page jumped about 800 px with nothing saying where the part went;
+  - **parts appear or fold above the line:** from Decide to Evidence or Brief, the line moved
+    500 to 760 px, once off the screen;
+  - **a finding moves:** effects' Decide lists "did not hold up" first (`data-first`), so from
+    Brief the findings change order under the reader (a 612 px move).
+  The place is kept by the browser's own scroll anchoring, not by the page. Some browsers
+  don't anchor, and anchoring gives up when the line's own part changes. Each variant should
+  keep the place itself: on a switch, scroll back to the line's part, or to the nearest part
+  still shown. Where a view hides a whole section, it should leave a one-line stub naming the
+  view that shows it. Two more breaks: the bar's link replaces a section's `#id` in the
+  address, so a copied link loses its place; and the Back button steps through view switches.
+  Brief also keeps about two thirds of a long Topic page's height (10,415 px against 15,819),
+  which makes its switches smooth but leaves it barely shorter.

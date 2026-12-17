@@ -28,7 +28,8 @@ sweep must brief that, and set the designs' costs side by side. All of it is in
   - an element with an id shown in one view and left out (not folded) of the other;
   - a link in one view to an id the other leaves out;
   - a list `data-first` reorders, so its items' numbers differ between the views;
-  - a Principal finding, Headline or warning whose words differ between the views.
+  - a Principal finding, Headline or warning whose words differ between the views;
+  - a fold open in one view and closed in the other, around a part with an id.
   A page with none of these is listed as smooth.
 - **The scorecard** adds the variant to every per-agent row, and adds a part, "Variants side by
   side". For each Report and view, it gives one row per variant and persona: right, wrong and
