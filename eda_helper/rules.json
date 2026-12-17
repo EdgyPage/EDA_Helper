@@ -9465,5 +9465,32 @@
    "group_not_category": "The group {group} is a {column_type} column, but a group splits the graph by its levels, so it must be a category column.",
    "too_few_values": "The {kind} graph of {column} needs at least {least} values, but it has {count}."
   }
+ },
+ "report_publish": {
+  "sentences": {
+   "no_published_report": "Restore overview.html and the Report folder it links to (its name starts with report-) in the run folder. If this run only has report.html, start a new run to publish a Report you can save or share. A rebuild leaves the original unchanged.",
+   "missing_evidence": "Topic \"{topic}\" needs results these steps didn't leave: {steps}. Check that these steps finished, then call run.go() again. Any previous Report remains available.",
+   "notes_changed": "The Analyst notes in the run folder's {notes} changed while the Report was being published, so this Report wasn't published. Call run.go() again to publish the notes as they now stand. Any previous Report remains available."
+  }
+ },
+ "report_share": {
+  "sentences": {
+   "destination_exists": "{destination} already exists. Choose a new folder for the shared Report.",
+   "destination_inside": "{destination} is inside the published Report. Choose a folder outside it for the shared copy.",
+   "no_sharing_records": "This Report lacks sharing records. Start a new run and export Topics from its published Report. Even after a rebuild, export_topics reads the original Report.",
+   "not_a_list": "Name at least one Topic to share in report.export_topics in run.json, as a list such as [\"eda\"], or set it to null to share every published Topic.",
+   "not_completed": "\"{topic}\" isn't a completed Topic of this Report. Choose from: {completed}.",
+   "other_topics": "Evidence the selected Topics need ({key}) also belongs to {topics}, so it can't be shared on its own. Add {topics} to report.export_topics in run.json.",
+   "cannot_verify": "The published Report's files can't be checked for sharing: {error}. Restore the run folder from a complete copy of the published Report before sharing."
+  }
+ },
+ "report_history": {
+  "sentences": {
+   "snapshot_name": "\"{name}\" can't name a snapshot. Give the name as text, such as \"baseline\", start it with a letter or digit, and use only A-Z, a-z, 0-9, spaces, underscores and hyphens.",
+   "trailing_space": "\"{name}\" ends with a space. Remove the trailing space from the snapshot name.",
+   "snapshot_exists": "Snapshot \"{name}\" already exists. Choose another name.",
+   "incomplete_copy": "The Report copy is incomplete. Restore the run folder from a complete copy, or publish again with run.go(), before saving a snapshot.",
+   "missing_saved_evidence": "Missing, unreadable or incompatible saved evidence for step \"{step}\". Keep the original Report or restore the complete run folder. No steps ran."
+  }
  }
 }

@@ -10,6 +10,7 @@ import pytest
 import report_checks
 from scaling import allowed_growth, report_cost
 from test_report import METHOD_ENTRIES, _ledger, calibration_table, graph_request
+from test_refusals import worded_in_rules
 from test_report_gallery import DRAWN_FOR
 from test_run import Calls, edit_run_file, publication_run, write_note
 
@@ -214,7 +215,28 @@ def test_refuse_incomplete_or_unrelated_evidence(
         path = generation / run_summary.PUBLICATION
         path.write_text(json.dumps(manifest), encoding="utf-8")
     destination = tmp_path / "share"
-    with pytest.raises(Refused, match="library" if fault == "ledger" else "source"):
+    with pytest.raises(Refused, match="library" if fault == "ledger" else "source") as refused:
         export_topics(folder, destination, ["eda"])
+    assert worded_in_rules(str(refused.value))
     assert not destination.exists()
+    assert calls.steps_called() == ["measure"]
+
+
+def test_export_refusals_arrive_in_rules_words(tmp_path: Path,
+                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    # A refusal from inside the export reaches the person word for word, not reworded as a
+    # failed verification.
+    from eda_helper.report_share import export_topics
+
+    folder, calls = _publish(tmp_path, monkeypatch, graph=True, mixed=True)
+    taken = tmp_path / "taken"
+    taken.mkdir()
+    for destination, topics in [(tmp_path / "text", "eda"), (tmp_path / "none", []),
+                                (tmp_path / "unknown", ["eda", "orders"]),
+                                (tmp_path / "partial", ["eda"]), (taken, ["eda"]),
+                                (folder / "inside", ["eda"])]:
+        with pytest.raises(Refused) as refused:
+            export_topics(folder, destination, topics)
+        assert worded_in_rules(str(refused.value)), str(refused.value)
+        assert destination == taken or not destination.exists()
     assert calls.steps_called() == ["measure"]

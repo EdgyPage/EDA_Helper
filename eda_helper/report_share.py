@@ -20,6 +20,7 @@ from .report_overview import Finding, render_overview
 from .report_pages import (CITED, REPORT_DEFAULTS, PageAssets, TopicPage, page_pattern,
                            page_warning)
 from .report_topics import TOPICS
+from .rules import sentence_of
 from .run_file import hash_of_file
 
 
@@ -207,17 +208,16 @@ def _select_topics(manifest: dict[str, object], selected: list[str] | None
                    ) -> dict[str, dict[str, object]]:
     """Restrict the overview and the pages to the same completed Topics."""
     if "hashes" not in manifest or "artifact_topics" not in manifest:
-        refuse("This Report lacks sharing records. Start a new run and export Topics "
-               "from its published Report. Even after a rebuild, export_topics reads "
-               "the original Report.")
+        refuse(sentence_of("report_share", "no_sharing_records"))
     saved = manifest["topics"]
     if selected is None:
         selected = list(saved)
     if not selected or isinstance(selected, str):
-        raise ValueError("Choose a list of completed Topics.")
+        refuse(sentence_of("report_share", "not_a_list"))
     for key in selected:
         if key not in TOPICS or key not in saved:
-            raise ValueError(f"Missing completed Topic {key!r}")
+            refuse(sentence_of("report_share", "not_completed", topic=key,
+                               completed=", ".join(f'"{name}"' for name in saved)))
     topics = {key: data for key, data in saved.items() if key in selected}
     overview = manifest["overview"]
     overview["withheld"] = sorted(set(overview.get("withheld", ())) | (saved.keys() - topics))
@@ -248,8 +248,8 @@ def _export(source: Path, candidate: Path, selected: list[str] | None) -> None:
             scopes[key] = manifest["artifact_topics"][key]
             missing = set(scopes[key]) - topics.keys()
             if missing:
-                raise ValueError(f"{key} contains evidence for other Topics. "
-                                 f"Include {', '.join(sorted(missing))} to share it.")
+                others = ", ".join(f'"{name}"' for name in sorted(missing))
+                refuse(sentence_of("report_share", "other_topics", key=key, topics=others))
     _verify_sources(source, manifest, files)
     _copy_packet(source, folder, entries, required, files)
     if manifest["notes"]:
@@ -277,15 +277,15 @@ def export_topics(run_folder: Path, destination: Path, topics: list[str] | None)
     """
     source = report_publish.published_generation(run_folder)
     if destination.exists() or destination.is_symlink():
-        refuse("Choose a new folder for the shared Report. The destination already exists.")
+        refuse(sentence_of("report_share", "destination_exists", destination=destination))
     if destination.resolve().is_relative_to(source.resolve()):
-        refuse("Choose a folder outside the published Report for the shared copy.")
+        refuse(sentence_of("report_share", "destination_inside", destination=destination))
     try:
         with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
             candidate = Path(temporary) / destination.name
             _export(source, candidate, topics)
             candidate.rename(destination)
     except (OSError, KeyError, TypeError, ValueError) as error:
-        refuse(f"Cannot verify the selected Topics. {error} "
-               "Check the selection and restore the complete published Report before sharing.")
+        refuse(sentence_of("report_share", "cannot_verify",
+                           error=str(error).rstrip(". ")))
     return destination / OVERVIEW

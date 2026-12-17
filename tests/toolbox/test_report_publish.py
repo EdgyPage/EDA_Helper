@@ -8,17 +8,20 @@ import pandas as pd
 import pytest
 import report_checks
 from scaling import FLAT_PEAK_GROWTH, allowed_growth, check_time_scales, report_cost
+from test_refusals import worded_in_rules
 
 from eda_helper import read, report, run_summary
 from eda_helper.charts_distributions import Chart
 from eda_helper.records import ArtifactData, StepInputs
+from eda_helper.refusals import Refused
 from eda_helper.report_pages import Section
 from eda_helper.report_publish import publish
 from eda_helper.report_topics import TOPICS, Contribution
 from eda_helper.run_file import starting_run_file
 
 
-def publication(folder: Path, count: int, *, body: str = "") -> Callable[[], Path]:
+def publication(folder: Path, count: int, *, body: str = "",
+                required: tuple[str, ...] = ()) -> Callable[[], Path]:
     folder.mkdir()
     content = starting_run_file("explore")
     content["report"].update(preferred_page_mib=1, warning_page_mib=2, memory_share=0.25)
@@ -30,7 +33,7 @@ def publication(folder: Path, count: int, *, body: str = "") -> Callable[[], Pat
     for topic in topics:
         section = Section(key=topic.sections[0], heading=topic.question,
                           body=body or "<p>" + "Orders " * 100_000 + "</p>")
-        contributions.append(Contribution(key=topic.key, required=(),
+        contributions.append(Contribution(key=topic.key, required=required,
                                           renderer=lambda inputs, links, item=section: [item]))
 
     def run() -> Path:
@@ -166,3 +169,25 @@ def test_publication_scales_with_topic_count(
         assert pages == set(list(TOPICS)[:sample.operations]) | {"library"}
     assert median(cost.ratios) <= allowed_growth()
     assert large.peak_bytes <= FLAT_PEAK_GROWTH * small.peak_bytes
+
+
+def test_missing_evidence_is_refused_in_rules_words(tmp_path: Path) -> None:
+    # A step that left no results is the person's to rerun, so publication refuses.
+    folder = tmp_path / "orders"
+    with pytest.raises(Refused) as refused:
+        publication(folder, 1, body="<p>Orders</p>", required=("measure",))()
+    assert "measure" in str(refused.value)
+    assert worded_in_rules(str(refused.value))
+    assert not list(folder.glob("report-*"))
+
+
+def test_notes_changed_while_publishing_are_refused_in_rules_words(tmp_path: Path) -> None:
+    # The Run file's notes were read before publication; a notes file that says otherwise was
+    # edited meanwhile, which another run.go() takes in.
+    folder = tmp_path / "orders"
+    run = publication(folder, 1, body="<p>Orders</p>")
+    (folder / "notes.md").write_text(f"## {next(iter(TOPICS))}.edited\nWritten meanwhile\n",
+                                     encoding="utf-8")
+    with pytest.raises(Refused) as refused:
+        run()
+    assert worded_in_rules(str(refused.value))

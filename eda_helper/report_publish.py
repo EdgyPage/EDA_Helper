@@ -29,6 +29,7 @@ from .report_overview import render_overview
 from .report_pages import (CITED, PageAssets, TopicPage, page_filename, page_pattern,
                            page_warning, render_topic)
 from .report_topics import TOPICS, Contribution, PlannedTopic, Topic, planned_topics
+from .rules import sentence_of
 from .run_file import hash_of_file
 from .text import number_text
 
@@ -96,9 +97,7 @@ def published_generation(run_folder: Path) -> Path:
     """Locate the generation linked from the overview, ignoring unfinished candidates."""
     folder, _ = _read_previous(run_folder / OVERVIEW)
     if folder == run_folder:
-        refuse("Restore overview.html and the report-… folder it links to in the run "
-               "folder. If this run only has report.html, start a new run to publish "
-               "a Report you can save or share. A rebuild leaves the original unchanged.")
+        refuse(sentence_of("report_publish", "no_published_report"))
     return folder
 
 
@@ -424,11 +423,9 @@ def _selection(inputs: StepInputs, plan: report.ReportPlan,
     plans = tuple(item for item in applicable if item.key not in omitted)
     for item in plans:
         if item.missing_evidence:
-            missing = ", ".join(item.missing_evidence)
-            raise ValueError(
-                f"Missing evidence for Topic {item.key}. Check that these steps finished "
-                f"and call run.go() again once they succeed. Steps missing results include "
-                f"{missing}. Any previous Report remains available.")
+            missing = ", ".join(f'"{step}"' for step in item.missing_evidence)
+            refuse(sentence_of("report_publish", "missing_evidence", topic=item.key,
+                               steps=missing))
     gallery = graph_gallery(list(plan.graphs), packet_folder=PACKET_FOLDER,
                             notes=inputs.run_file[report.NOTES_SECTION],
                             extra_topics=plan.extra_topics)
@@ -482,7 +479,7 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     add_note_headings(notes, topics.headings)
     if notes.is_file():
         if read_notes(notes) != inputs.run_file[report.NOTES_SECTION]:
-            raise ValueError("Analyst notes changed during publication. Call run.go() again.")
+            refuse(sentence_of("report_publish", "notes_changed", notes=NOTES_FILE))
         shutil.copyfile(notes, folder / PACKET_FOLDER / NOTES_FILE)
     metrics = _measure(topics, artifacts, applicable, links, content, rebuilt)
     metrics["verification_seconds"] = verification
