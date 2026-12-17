@@ -23,10 +23,10 @@ TOOLBOX = Path(rules.__file__).parent
 RULES_PATH = TOOLBOX / "rules.json"
 # The modules that read their data from rules.json, one for each section in its order: those
 # whose rules the Dashboard restates, costs.py, whose stated costs it will fill in,
-# suite_models.py, whose Model library rows the Statistics guide lists, and graph_menu.py,
-# whose Graph menu the Dashboard offers.
+# suite_models.py, whose Model library rows the Statistics guide lists, graph_menu.py, whose
+# Graph menu the Dashboard offers, and the Report modules whose refusals a person can act on.
 READERS = ("run_file.py", "graph.py", "run_plan.py", "costs.py", "suite_models.py",
-           "graph_menu.py")
+           "graph_menu.py", "report_publish.py", "report_share.py", "report_history.py")
 # What a sentence's braces may be: a placeholder filled from a value, or a brace written twice
 # to stand for one.
 PLACEHOLDER_OR_BRACE = re.compile(r"\{\w+\}|\{\{|\}\}")

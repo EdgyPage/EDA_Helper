@@ -262,7 +262,7 @@ class Run:
         """Save the latest published Report, including its notes and evidence.
 
         Use a new name such as "baseline". Open the returned overview in a browser.
-        Changes since publication appear only after you publish again with go().
+        Changes since publication appear only after you publish again with run.go().
         """
         return report_history.snapshot(self._folder, name)
 

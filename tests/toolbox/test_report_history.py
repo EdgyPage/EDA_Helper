@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 import scaling
+from test_refusals import worded_in_rules
 from test_run import Calls, notes_text, publication_run, published_orders, write_note
 
 import eda_helper as eh
@@ -34,8 +35,9 @@ def test_snapshot_keeps_the_published_pages_notes_and_evidence_after_replacement
     current = published_orders(folder, 4)
     assert "Added December" in current.read_text(encoding="utf-8")
     assert not previous.parent.exists()
-    with pytest.raises(Refused, match="baseline"):
+    with pytest.raises(Refused, match="baseline") as refused:
         run.snapshot_report("baseline")
+    assert worded_in_rules(str(refused.value))
     saved = published_orders(entry.parent, 3)
     page = saved.read_text(encoding="utf-8")
     assert "Check backorders" in page and "Added December" not in page
@@ -48,11 +50,16 @@ def test_snapshot_refuses_an_incomplete_copy(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str) -> None:
     run, folder = publication_run(tmp_path, monkeypatch, "explore", Calls(), [], [])
     run.go()
-    with pytest.raises(Refused, match="trailing"):
+    with pytest.raises(Refused, match="trailing") as refused:
         run.snapshot_report("baseline ")
+    assert worded_in_rules(str(refused.value))
+    with pytest.raises(Refused) as refused:
+        run.snapshot_report("-baseline")
+    assert worded_in_rules(str(refused.value))
     (published_orders(folder, 3).parent / missing).unlink()
-    with pytest.raises(Refused, match="incomplete"):
+    with pytest.raises(Refused, match="incomplete") as refused:
         run.snapshot_report("baseline")
+    assert worded_in_rules(str(refused.value))
     assert not list(folder.rglob("baseline"))
 
 
@@ -97,12 +104,14 @@ def test_moved_historical_run_only_rebuilds_on_request_from_saved_results(
     reopened = eh.open_study(moved).open_run("orders")
     with pytest.raises(Refused, match="rebuild_report"):
         reopened.go()
-    with pytest.raises(Refused, match="overview.html"):
+    with pytest.raises(Refused, match="overview.html") as refused:
         reopened.snapshot_report("baseline")
+    assert worded_in_rules(str(refused.value))
     assert not list(folder.rglob("overview.html"))
     if missing:
-        with pytest.raises(Refused, match="measure"):
+        with pytest.raises(Refused, match="measure") as refused:
             reopened.rebuild_report()
+        assert worded_in_rules(str(refused.value))
         assert not list(folder.rglob("overview.html"))
     else:
         entry = reopened.rebuild_report()
