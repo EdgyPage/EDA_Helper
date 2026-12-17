@@ -91,6 +91,17 @@ def test_the_bootstrap_resamples_each_group_within_itself_at_its_own_size() -> N
     assert 8.0 <= low <= high <= 19.0
 
 
+def test_a_centred_interval_moves_the_percentiles_by_the_resamples_bias() -> None:
+    # Resamples 1 to 100: at 95% the percentiles are 1 + 0.025 x 99 = 3.475 and
+    # 1 + 0.975 x 99 = 97.525. Their mean, 50.5, sits 10 above the estimate, 40.5, so both
+    # ends move down 10.
+    replicates = np.arange(1.0, 101.0)
+    assert intervals.centred_interval_of(replicates, 40.5, 0.95) == pytest.approx(
+        (-6.525, 87.525))
+    replicates[3] = np.nan
+    assert all(np.isnan(intervals.centred_interval_of(replicates, 40.5, 0.95)))
+
+
 def test_the_same_seed_gives_the_same_bootstrap_interval() -> None:
     values = [np.random.default_rng(5).exponential(2.0, 30)]
     first = intervals.bootstrap_interval(values, _mean_of_first, seed=7, level=0.95)

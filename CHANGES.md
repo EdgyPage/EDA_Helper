@@ -184,6 +184,13 @@ comes first. The version is the one `eda_helper/version.txt` names.
   evidence from when it was made and a line saying the step no longer made it. Its Decision
   stands until you change it with `run.decide`. A Proposal whose Decision is stale is still
   dropped, since no step would ask it again.
+- **The correlation ratio, corrected for chance.** Describe's and Explore's correlation ratio
+  is now "correlation ratio eta, bias-corrected": the square root of omega squared, as
+  Cramér's V is already corrected. Uncorrected, a category of many small levels, such as 150
+  suppliers, read as linked to every number by chance alone and ranked among the strongest
+  pairs, its interval above its own estimate. Eta, omega and epsilon squared's bootstrap
+  intervals are now centred on their estimates, so Explore's effect sizes for many small
+  groups move too.
 - **Performance.** Explore reuses the quantile fits during Segments and Confirmation, reuses
   the order of values for rank resampling, and keeps the Models checkpoint when optional
   model and fill Proposals are declined.

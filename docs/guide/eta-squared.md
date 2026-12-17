@@ -23,8 +23,8 @@ Its interval comes from the F distribution, the one the ANOVA's F-test uses, and
 groups varying about alike (not checked for this measure) and on each group's mean being close
 to normal. When a group has fewer than 30 rows, or is too skewed for its size by Cochran's rule
 (more than 25 times its squared skew in rows, a rule made for means, borrowed here), the Toolbox
-uses the percentile bootstrap interval instead and says so. It refuses groups that hold no
-spread within them.
+uses the percentile bootstrap interval instead, centred on the estimate (see "The bootstrap
+interval"), and says so. It refuses groups that hold no spread within them.
 
 ## Its effect size, and how to read it
 

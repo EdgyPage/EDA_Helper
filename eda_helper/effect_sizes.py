@@ -32,8 +32,9 @@ from scipy.stats import contingency
 from statsmodels.stats.nonparametric import rank_compare_2indep
 from statsmodels.stats.proportion import confint_proportions_2indep
 
-from .intervals import (LEVEL_PLACES, bootstrap_interval, interval_ends_of, level_text,
-                        normal_reach_of, resamples_of, significance_level_of)
+from .intervals import (LEVEL_PLACES, bootstrap_interval, bootstrap_replicates,
+                        centred_interval_of, interval_ends_of, level_text, normal_reach_of,
+                        resamples_of, significance_level_of)
 from .refusals import refuse
 from .text import number_text
 
@@ -138,46 +139,65 @@ def hedges_g(first: np.ndarray, second: np.ndarray, seed: int, level: float) -> 
 def eta_squared(groups: list[np.ndarray], seed: int, level: float | None) -> Effect:
     """Eta squared: the share of the Target's sum of squares that lies between the groups,
     with Steiger's (2004) noncentral F interval at confidence `level` for the population's
-    share, or the bootstrap's when a group is small or skewed for its size. With
-    `level=None`, both interval bounds are NaN and `interval_method` is empty."""
+    share, or the bootstrap's centred on the estimate when a group is small or skewed for its
+    size. With `level=None`, both interval bounds are NaN and `interval_method` is empty."""
+    return _share_between_groups("eta squared", groups, _eta_squared_of, seed, level)
+
+
+def omega_squared(groups: list[np.ndarray], seed: int, level: float | None) -> Effect:
+    """Omega squared: eta squared with Hays' correction for the share chance alone puts
+    between groups, (SS between - (k - 1) MS within) / (SS total + MS within), with
+    Steiger's (2004) noncentral F interval at confidence `level` for the population's share,
+    or the bootstrap's centred on the estimate when a group is small or skewed for its size.
+    As is conventional, an
+    estimate that would fall below 0, because the groups differ less than chance would make
+    them, is 0. With `level=None`, as for eta squared."""
+    return _share_between_groups("omega squared", groups, _omega_squared_of, seed, level)
+
+
+def _share_between_groups(measure: str, groups: list[np.ndarray],
+                          statistic: Callable[[list[np.ndarray]], float], seed: int,
+                          level: float | None) -> Effect:
+    """A share of the Target's spread between the groups, `statistic` over `groups`, with
+    Steiger's (2004) noncentral F interval at confidence `level`, or, when a group is small
+    or skewed for its size, the bootstrap's centred on the estimate
+    (`_share_with_bootstrap_interval`). With `level=None`, both interval bounds are NaN and
+    `interval_method` is empty."""
     _check_groups(groups)
     _check_spread_within(groups)
     if level is not None and is_small_or_skewed(groups):
-        return _effect_with_bootstrap_interval("eta squared", groups, _eta_squared_of, seed,
-                                               level, standardized=True,
-                                               reason=SMALL_OR_SKEWED)
+        return _share_with_bootstrap_interval(measure, groups, statistic(groups),
+                                              bootstrap_replicates(groups, statistic, seed,
+                                                                   level),
+                                              seed, level, SMALL_OR_SKEWED)
     interval, method = (math.nan, math.nan), ""
     if level is not None:
         interval = _noncentral_f_interval(groups, level)
         method = "noncentral F (Steiger 2004)"
-    return Effect(measure="eta squared", estimate=_eta_squared_of(groups),
-                  interval=interval, interval_method=method, standardized=True,
-                  n=_rows_in(groups))
+    return Effect(measure=measure, estimate=statistic(groups), interval=interval,
+                  interval_method=method, standardized=True, n=_rows_in(groups))
 
 
-def omega_squared(groups: list[np.ndarray], seed: int, level: float) -> Effect:
-    """Omega squared: eta squared with Hays' correction for the share chance alone puts
-    between groups, (SS between - (k - 1) MS within) / (SS total + MS within), with
-    Steiger's (2004) noncentral F interval at confidence `level` for the population's share,
-    or the bootstrap's when a group is small or skewed for its size. As is conventional, an
-    estimate that would fall below 0, because the groups differ less than chance would make
-    them, is 0."""
-    _check_groups(groups)
-    _check_spread_within(groups)
-    if is_small_or_skewed(groups):
-        return _effect_with_bootstrap_interval("omega squared", groups, _omega_squared_of,
-                                               seed, level, standardized=True,
-                                               reason=SMALL_OR_SKEWED)
-    return Effect(measure="omega squared", estimate=_omega_squared_of(groups),
-                  interval=_noncentral_f_interval(groups, level),
-                  interval_method="noncentral F (Steiger 2004)", standardized=True,
-                  n=_rows_in(groups))
+def _share_with_bootstrap_interval(measure: str, groups: list[np.ndarray], estimate: float,
+                                   replicates: np.ndarray, seed: int, level: float,
+                                   reason: str) -> Effect:
+    """A share, from 0 to 1, with the bootstrap's interval from its `replicates` centred on
+    its `estimate` (`intervals.centred_interval_of`) and kept within 0 to 1. Resampling
+    groups puts chance's spread between their means a second time, so with many small groups
+    the plain percentile interval can sit wholly above the estimate."""
+    low, high = centred_interval_of(replicates, estimate, level)
+    if not math.isnan(low):
+        low, high = max(low, 0.0), min(high, 1.0)
+    return Effect(measure=measure, estimate=estimate, interval=(low, high),
+                  interval_method=_bootstrap_method_of(seed, level, reason, centred=True),
+                  standardized=True, n=_rows_in(groups))
 
 
 def epsilon_squared(groups: list[np.ndarray], seed: int, level: float) -> Effect:
     """Epsilon squared, the effect size of the Kruskal-Wallis test: H / (n - 1), the share of
     the ranks' spread that lies between the groups (Tomczak and Tomczak 2014), with the
-    bootstrap's interval at confidence `level`, since no analytic one exists."""
+    bootstrap's interval at confidence `level` centred on the estimate, since no analytic
+    one exists."""
     _check_groups(groups)
     if any(group.dtype.kind == "O" for group in groups):
         # Dense ranks preserve ties and order without rounding the original values to floats.
@@ -189,11 +209,9 @@ def epsilon_squared(groups: list[np.ndarray], seed: int, level: float) -> Effect
         group_ends = np.cumsum([len(group) for group in groups])[:-1]
         groups = np.split(ranks, group_ends)
     _check_spread_across(groups)
-    return Effect(measure="epsilon squared (Kruskal-Wallis)",
-                  estimate=_epsilon_squared_of(groups),
-                  interval=_epsilon_squared_interval(groups, seed, level),
-                  interval_method=_bootstrap_method_of(seed, level, NO_ANALYTIC),
-                  standardized=True, n=_rows_in(groups))
+    return _share_with_bootstrap_interval(
+        "epsilon squared (Kruskal-Wallis)", groups, _epsilon_squared_of(groups),
+        _epsilon_squared_replicates(groups, seed, level), seed, level, NO_ANALYTIC)
 
 
 def rank_biserial(first: np.ndarray, second: np.ndarray, level: float) -> Effect:
@@ -366,9 +384,11 @@ def _effect_with_bootstrap_interval(measure: str, groups: list[np.ndarray],
                   standardized=standardized, n=_rows_in(groups))
 
 
-def _bootstrap_method_of(seed: int, level: float, reason: str) -> str:
-    """The percentile bootstrap's resample count, seed and reason in the Report."""
-    return (f"percentile bootstrap, {number_text(resamples_of(level))} resamples, "
+def _bootstrap_method_of(seed: int, level: float, reason: str, centred: bool = False) -> str:
+    """The percentile bootstrap's resample count, seed and reason in the Report, and, for a
+    share's, that it is centred on the estimate."""
+    centring = " centred on the estimate" if centred else ""
+    return (f"percentile bootstrap{centring}, {number_text(resamples_of(level))} resamples, "
             f"seed {seed}, {reason}")
 
 
@@ -520,12 +540,12 @@ def _noncentrality_where(f_value: float, between_df: int, within_df: int,
     return float(optimize.brentq(gap, 0.0, upper))
 
 
-def _epsilon_squared_interval(groups: list[np.ndarray], seed: int,
-                              level: float) -> tuple[float, float]:
+def _epsilon_squared_replicates(groups: list[np.ndarray], seed: int,
+                                level: float) -> np.ndarray:
     """Bootstrap the same group draws with ranks calculated from value counts."""
     joined = np.concatenate(groups)
     if joined.dtype.kind not in "biuf" or not np.isfinite(joined).all():
-        return bootstrap_interval(groups, _epsilon_squared_of, seed, level)
+        return bootstrap_replicates(groups, _epsilon_squared_of, seed, level)
     values, codes = np.unique(joined, return_inverse=True)
     n = len(codes)
     size = np.float64(n)
@@ -550,7 +570,7 @@ def _epsilon_squared_interval(groups: list[np.ndarray], seed: int,
         h = rank_factor * rank_squares - 3 * (n + 1)
         return float(h / tie_correction / (n - 1))
 
-    return bootstrap_interval(groups_by_value, estimate, seed, level)
+    return bootstrap_replicates(groups_by_value, estimate, seed, level)
 
 
 def _epsilon_squared_of(groups: list[np.ndarray]) -> float:

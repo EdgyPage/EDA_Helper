@@ -22,7 +22,8 @@ epsilon squared with it.
 
 Ranks need nothing of the values' shape, so skew and outliers don't trouble it. No analytic
 interval exists, so its interval is always the percentile bootstrap's, each group resampled
-within itself. It refuses groups whose values are all one value.
+within itself and the interval centred on the estimate (see "The bootstrap interval"). It
+refuses groups whose values are all one value.
 
 ## Its effect size, and how to read it
 

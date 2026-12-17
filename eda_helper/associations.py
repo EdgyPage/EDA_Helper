@@ -6,8 +6,9 @@ are not on one scale and each cell names its own:
 
 - two numbers: Pearson's r (a straight-line association) and Spearman's rho (one that only
   rises or falls), each with Fisher's z interval;
-- a number and a category: the correlation ratio eta, the square root of the share of the
-  number's spread that goes with the category, with eta squared's interval;
+- a number and a category: the correlation ratio eta, bias-corrected, the square root of
+  omega squared, the share of the number's spread that goes with the category less what
+  chance alone puts between its levels, with omega squared's interval;
 - a number and a yes/no column: the point-biserial r, Pearson's r of the number against 0 for
   no and 1 for yes;
 - two categories, or a category and a yes/no or ordered column: Cramér's V with Bergsma's
@@ -34,7 +35,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from .effect_sizes import eta_squared
+from .effect_sizes import omega_squared
 from .intervals import normal_reach_of, percentile_interval_of, resamples_of
 from .refusals import refuse
 from .suite_transforms import is_number_dtype, numbers_of
@@ -49,6 +50,8 @@ SPEARMAN_VARIANCE = 1.06
 MATRIX_COLUMNS = ["first", "second", "measure", "estimate", "low", "high", "interval method",
                   "n", "note"]
 NO_INTERVAL = (math.nan, math.nan)
+# The correlation ratio's name in the matrix, corrected for chance as Cramér's V is.
+CORRELATION_RATIO = "correlation ratio eta, bias-corrected"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -105,15 +108,17 @@ def point_biserial(yes_no: pd.Series, number: pd.Series, level: float | None) ->
 
 def correlation_ratio(category: pd.Series, number: pd.Series, seed: int,
                       level: float | None) -> Association:
-    """The correlation ratio eta between a category column and a number column: the square
-    root of eta squared, the share of the number's sum of squares that lies between the
-    category's levels. Its interval is the square root of eta squared's at confidence `level`
-    (`effect_sizes.eta_squared`), seeded for when that is a bootstrap one. Use `level=None`
+    """The correlation ratio eta, bias-corrected, between a category column and a number
+    column: the square root of omega squared, the share of the number's sum of squares that
+    lies between the category's levels less what chance alone puts there, as Cramér's V takes
+    out Bergsma's correction. Uncorrected, a category of many small levels reads as linked to
+    any number. Its interval is the square root of omega squared's at confidence `level`
+    (`effect_sizes.omega_squared`), seeded for when that is a bootstrap one. Use `level=None`
     for the estimate alone. A category level with one row is left out, and the note says so."""
     codes, values = _values_both_have(category, number)
     reason = _why_unmeasurable(category.name, codes, number.name, values)
     if reason is not None:
-        return _unmeasurable_association(category, number, "correlation ratio eta",
+        return _unmeasurable_association(category, number, CORRELATION_RATIO,
                                          len(codes), reason)
     groups = _groups_of(codes, values)
     kept = [group for group in groups if len(group) >= 2]
@@ -123,12 +128,12 @@ def correlation_ratio(category: pd.Series, number: pd.Series, seed: int,
     if len(kept) < 2 or all(np.ptp(group) == 0 for group in kept):
         reason = (f"{number.name} doesn't vary within the levels of {category.name} that "
                   "have two or more rows, so eta would be 1 but no interval can be made.")
-        return _unmeasurable_association(category, number, "correlation ratio eta",
+        return _unmeasurable_association(category, number, CORRELATION_RATIO,
                                          len(codes), reason)
-    share = eta_squared(kept, seed, level)
+    share = omega_squared(kept, seed, level)
     low, high = share.interval
     return Association(first=category.name, second=number.name,
-                       measure="correlation ratio eta", estimate=math.sqrt(share.estimate),
+                       measure=CORRELATION_RATIO, estimate=math.sqrt(share.estimate),
                        interval=(math.sqrt(low), math.sqrt(high)),
                        interval_method=share.interval_method, n=share.n, note=note)
 

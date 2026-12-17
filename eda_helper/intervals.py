@@ -10,7 +10,8 @@ level (`significance_level_of`), so for a test and its own interval, "its interv
 p-value beside another measure's interval, or an adjusted p-value beside any interval, may
 not. Every interval here is a percentile interval from `resamples_of(level)` resamples,
 seeded, so the Report states the seed and the count beside it; the block bootstrap also gives
-the block length it chose. Each resample is drawn and
+the block length it chose. `centred_interval_of` centres one on its estimate, for a measure
+whose resamples sit well to one side of it. Each resample is drawn and
 measured one at a time, so memory stays at one resample's rows however many resamples there
 are; `unit_resampled_intervals_of` measures the same Unit resamples a batch at a time, as
 weights, its memory held to `WEIGHT_CELLS`, and `estimates_with_unit_intervals_of` gives
@@ -125,12 +126,36 @@ def bootstrap_interval(groups: list[np.ndarray], statistic: Callable[[list[np.nd
     `resamples_of(level)` resamples (Efron and Tibshirani 1993, ch. 13). It is `(nan, nan)`
     when `statistic` gives no finite value on some resample, such as a group too small to
     vary."""
+    return percentile_interval_of(bootstrap_replicates(groups, statistic, seed, level), level)
+
+
+def bootstrap_replicates(groups: list[np.ndarray],
+                         statistic: Callable[[list[np.ndarray]], float], seed: int,
+                         level: float) -> np.ndarray:
+    """`statistic` over each of the `resamples_of(level)` resamples `bootstrap_interval`
+    draws from `groups`, seeded, in the order drawn: the one place those resamples are
+    drawn."""
     rng = np.random.default_rng(seed)
     replicates = np.empty(resamples_of(level))
     for resample in range(len(replicates)):
         drawn = [group[rng.integers(0, len(group), len(group))] for group in groups]
         replicates[resample] = statistic(drawn)
-    return percentile_interval_of(replicates, level)
+    return replicates
+
+
+def centred_interval_of(replicates: np.ndarray, estimate: float,
+                        level: float) -> tuple[float, float]:
+    """The percentile interval of a bootstrap's `replicates` at confidence `level`, moved by
+    the bootstrap's own bias, their mean less `estimate`, so that it is centred on the
+    estimate: for a measure whose resamples carry a bias the sample doesn't, as a share
+    between many small groups' means gains chance's spread a second time when they are
+    resampled, and a percentile interval carries any bias of its resamples. `(nan, nan)`
+    where `percentile_interval_of` gives it."""
+    low, high = percentile_interval_of(replicates, level)
+    if math.isnan(low):
+        return (low, high)
+    bias = float(replicates.mean()) - estimate
+    return (low - bias, high - bias)
 
 
 def percentile_interval_of(replicates: np.ndarray, level: float) -> tuple[float, float]:

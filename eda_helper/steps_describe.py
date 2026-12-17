@@ -111,7 +111,7 @@ WAS_MISSING_PREFIX = "was_missing:"
 # Each association measure's Statistics guide entry.
 MEASURE_ENTRIES = {"Pearson r": "pearson-r", "Spearman rho": "spearman-rho",
                    "point-biserial r": "point-biserial",
-                   "correlation ratio eta": "correlation-ratio",
+                   "correlation ratio eta, bias-corrected": "correlation-ratio",
                    "Cramér's V, bias-corrected": "cramers-v"}
 EXPLORATORY_SENTENCE = ("Exploratory: found by ranking every pair, it says the two columns go "
                         "together, not that either one sets the other.")

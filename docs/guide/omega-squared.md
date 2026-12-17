@@ -22,7 +22,7 @@ Predictor, after the business-unit differences between the groups' means.
 The same as eta squared: groups that vary about alike, and, for its analytic interval, each
 group's mean close to normal. When a group has fewer than 30 rows, or is too skewed for its size
 by Cochran's rule (more than 25 times its squared skew in rows), the Toolbox uses the percentile
-bootstrap interval instead and says so.
+bootstrap interval instead, centred on the estimate (see "The bootstrap interval"), and says so.
 
 ## Its effect size, and how to read it
 

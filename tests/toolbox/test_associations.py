@@ -74,16 +74,21 @@ def test_the_point_biserial_r_is_scipy_s() -> None:
     assert association.interval == pytest.approx((interval.low, interval.high))
 
 
-def test_the_correlation_ratio_is_the_root_of_the_anova_s_r_squared() -> None:
+def test_the_correlation_ratio_is_the_root_of_the_anova_s_share_corrected_for_chance() -> None:
+    # Hays' omega squared from the one-way ANOVA: (SS between - (k - 1) MS within) /
+    # (SS total + MS within), the share eta squared gives less what chance alone puts between
+    # the levels, as Cramér's V takes out Bergsma's correction.
     lifted = SPEND + SITE.map({"north": 0.0, "south": 6.0, "east": 12.0}).astype(float)
     lifted.name = "spend"
     association = associations.correlation_ratio(SITE, lifted, seed=3, level=0.95)
     frame = pd.DataFrame({"spend": lifted, "site": SITE.astype(str)})
-    r_squared = smf.ols("spend ~ C(site)", data=frame).fit().rsquared
-    assert association.measure == "correlation ratio eta"
-    assert association.estimate == pytest.approx(math.sqrt(r_squared))
+    fit = smf.ols("spend ~ C(site)", data=frame).fit()
+    between, within = fit.ess, fit.ssr
+    omega_squared = (between - 2 * fit.mse_resid) / (between + within + fit.mse_resid)
+    assert association.measure == "correlation ratio eta, bias-corrected"
+    assert association.estimate == pytest.approx(math.sqrt(omega_squared))
     groups = [lifted[SITE == level].to_numpy() for level in SITE.cat.categories]
-    share = effect_sizes.eta_squared(groups, seed=3, level=0.95)
+    share = effect_sizes.omega_squared(groups, seed=3, level=0.95)
     assert association.interval == pytest.approx(
         (math.sqrt(share.interval[0]), math.sqrt(share.interval[1])))
     assert association.interval_method == share.interval_method
@@ -97,13 +102,28 @@ def test_the_correlation_ratio_can_skip_the_bootstrap_and_keep_the_estimate(
     assert with_interval.interval_method.startswith("percentile bootstrap")
     assert all(math.isfinite(bound) for bound in with_interval.interval)
 
-    monkeypatch.setattr(effect_sizes, "bootstrap_interval",
+    monkeypatch.setattr(effect_sizes, "bootstrap_replicates",
                         lambda *_: pytest.fail("An estimate alone needs no bootstrap"))
     estimate_only = associations.correlation_ratio(site, spend, seed=3, level=None)
     assert all(math.isnan(bound) for bound in estimate_only.interval)
     assert estimate_only.interval_method == ""
     assert dataclasses.replace(estimate_only, interval=with_interval.interval,
                                interval_method=with_interval.interval_method) == with_interval
+
+
+def test_a_category_of_many_small_levels_and_no_real_link_gives_eta_near_0_in_its_interval(
+        ) -> None:
+    # 60 levels of 12 rows, the number the same normal in each: chance alone gave the
+    # uncorrected eta 0.25, an interval above it (0.32 to 0.43), and a rank among the
+    # strongest pairs. Corrected, it is 0, inside its interval.
+    rng = np.random.default_rng(41)
+    level = pd.Series(pd.Categorical(np.repeat([f"s{number}" for number in range(60)], 12)),
+                      name="supplier")
+    number = pd.Series(rng.normal(50.0, 8.0, 720), name="minutes")
+    association = associations.correlation_ratio(level, number, seed=41, level=0.95)
+    low, high = association.interval
+    assert association.estimate < 0.1
+    assert low <= association.estimate <= high
 
 
 def test_cramer_s_v_takes_bergsma_s_correction_worked_by_hand() -> None:
@@ -190,10 +210,10 @@ def test_the_matrix_labels_each_cell_with_the_measure_its_types_call_for() -> No
         measures[(row.first, row.second)].append(row.measure)
     assert measures == {
         ("spend", "visits"): ["Pearson r", "Spearman rho"],
-        ("spend", "site"): ["correlation ratio eta"],
+        ("spend", "site"): ["correlation ratio eta, bias-corrected"],
         ("spend", "returned"): ["point-biserial r"],
         ("spend", "size"): ["Spearman rho"],
-        ("visits", "site"): ["correlation ratio eta"],
+        ("visits", "site"): ["correlation ratio eta, bias-corrected"],
         ("visits", "returned"): ["point-biserial r"],
         ("visits", "size"): ["Spearman rho"],
         ("site", "returned"): ["Cramér's V, bias-corrected"],

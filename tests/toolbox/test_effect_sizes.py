@@ -151,6 +151,38 @@ def test_groups_no_further_apart_than_chance_give_an_interval_from_zero() -> Non
     assert effect.interval[0] == 0.0 and effect.estimate < effect.interval[1] < 0.2
 
 
+def _centred_share_interval(groups: list[np.ndarray],
+                            statistic: Callable[[list[np.ndarray]], float], seed: int,
+                            level: float) -> tuple[float, float]:
+    """A share's bootstrap interval as the Toolbox makes it, from the plain resamples: their
+    percentile interval moved by their mean less the estimate, kept within 0 to 1."""
+    replicates = intervals.bootstrap_replicates(groups, statistic, seed, level)
+    low, high = intervals.percentile_interval_of(replicates, level)
+    bias = replicates.mean() - statistic(groups)
+    return (max(low - bias, 0.0), min(high - bias, 1.0))
+
+
+def _many_small_groups_of_one_spread() -> list[np.ndarray]:
+    """60 groups of 12 rows drawn from one normal: no real difference between them, but chance
+    alone puts spread between 60 small groups' means."""
+    rng = np.random.default_rng(41)
+    return [rng.normal(50.0, 8.0, 12) for _ in range(60)]
+
+
+@pytest.mark.parametrize("measure", [effect_sizes.eta_squared, effect_sizes.omega_squared,
+                                     effect_sizes.epsilon_squared])
+def test_a_share_s_bootstrap_interval_is_centred_on_its_estimate(
+        measure: Callable[..., effect_sizes.Effect]) -> None:
+    # Resampling small groups puts chance's spread between their means a second time, so the
+    # plain percentile interval sat wholly above the estimate (eta squared 0.062 beside
+    # 0.103 to 0.181). Centred, it runs either side of the estimate and stays a share.
+    effect = measure(_many_small_groups_of_one_spread(), seed=41, level=0.95)
+    low, high = effect.interval
+    assert 0 <= low <= effect.estimate <= high <= 1
+    assert effect.interval_method.startswith(
+        "percentile bootstrap centred on the estimate, 2,000 resamples, seed 41")
+
+
 def test_epsilon_squared_is_kruskal_wallis_h_over_n_less_one() -> None:
     # Tomczak and Tomczak (2014): epsilon squared = H / ((n^2 - 1) / (n + 1)) = H / (n - 1).
     # Worked by hand: ranks 1-3 against 4-6 give H = 12 / 42 * (36 + 225) / 3 - 21 = 27 / 7.
@@ -178,7 +210,7 @@ def test_epsilon_squared_reuses_the_value_order_across_seeded_resamples(
         groups = [np.round(group, 0) for group in groups]
     kruskal = stats.kruskal
     n = sum(map(len, groups))
-    expected = intervals.bootstrap_interval(
+    expected = _centred_share_interval(
         groups, lambda draw: kruskal(*draw).statistic / (n - 1), 12, 0.95)
     calls = []
 
@@ -191,13 +223,16 @@ def test_epsilon_squared_reuses_the_value_order_across_seeded_resamples(
     np.testing.assert_allclose(outcome.interval, expected, rtol=1e-11, atol=1e-13)
     assert calls == [len(groups)]
 
-def test_epsilon_squared_preserves_a_tied_bootstrap_limit_just_above_zero() -> None:
+def test_epsilon_squared_s_tied_resamples_match_scipy_s_to_the_last_bit() -> None:
+    # Every value tied: the resamples' own arithmetic must match SciPy's exactly, or a limit
+    # near zero lands on the other side of it.
     groups = [np.repeat([0.0, 1.0], 10), np.repeat([0.0, 1.0], 10)]
-    expected = intervals.bootstrap_interval(
+    replicates = intervals.bootstrap_replicates(
         groups, lambda draw: stats.kruskal(*draw).statistic / 39, 12, 0.95)
-    assert expected[0] > 0
+    assert intervals.percentile_interval_of(replicates, 0.95)[0] > 0
     result = effect_sizes.epsilon_squared(groups, seed=12, level=0.95)
-    np.testing.assert_array_equal(result.interval, expected)
+    np.testing.assert_array_equal(result.interval, _centred_share_interval(
+        groups, lambda draw: stats.kruskal(*draw).statistic / 39, 12, 0.95))
 
 
 def test_epsilon_squared_interval_is_undefined_if_a_large_draw_is_all_tied(
