@@ -106,3 +106,6 @@ tests\repo\test_review_output.py ...                                     [100%]
     `open` for the finish phase. No analyst-only task: every answer is on a page, as allowed.
   - Spec (a), presence anywhere on the pages: tightened; a number or name answer must now be on
     the pages its `from` sits on (plus the packet for the analyst), not anywhere in the Report.
+- Maintainer, after the build (2026-12-17): `review_output.NUMBER` now reads the Report's
+  U+2212 minus as a minus, so `ops-staff-late` asks for the change (negative for a fall) and
+  its answer is -0.9, as the effects page writes it; the grader no longer reads a fall as a rise.

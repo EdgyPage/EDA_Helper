@@ -808,3 +808,13 @@ def test_study_is_the_one_way_to_make_a_review_study() -> None:
     assert not (ROOT / "tools" / "review_study.py").exists()
     # Every full walk on the prepared orders is one `study --every-workflow` can run.
     assert set(review_output.EVERY_WORKFLOW) == set(explore_walks.ORDERS_RUNS)
+
+
+def test_a_number_answer_reads_the_pages_minus_sign_as_a_minus() -> None:
+    # The Report writes a negative number with U+2212, as in "−0.9"; read as 0.9 it would
+    # grade a fall as a rise.
+    task = review_output.Task(id="t", persona="analyst", request="", answer=-0.9,
+                              grade="number", tolerance=0.05, source="graph:g")
+    assert review_output._verdict_of(task, "\u22120.9 percentage points") == "right"
+    assert review_output._verdict_of(task, "-0.9") == "right"
+    assert review_output._verdict_of(task, "0.9") == "wrong"

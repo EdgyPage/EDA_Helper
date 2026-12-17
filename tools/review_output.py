@@ -157,7 +157,8 @@ PUBLICATION_KEY = re.compile(r"publication\.json: \S+")
 # How the sweep reads an answers file, a numeric answer and a page's HTML.
 ANSWER_HEADING = re.compile(r"^##[ \t]+(.+?)[ \t]*$", re.MULTILINE)
 COMMENT_LINE = re.compile(r"- \[(?P<kind>[\w ]+)\] #(?P<key>\S+?): (?P<text>.+)")
-NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
+# A number as an answer or a page writes it, its minus a hyphen or the Report's U+2212.
+NUMBER = re.compile(r"[-\u2212]?\d[\d,]*(?:\.\d+)?")
 INTERVAL = re.compile(r"\d[\d.,]*%?\s*(?:to|–)\s*-?\d")
 FINDINGS = re.compile(r'<section\b[^>]*\bid="findings"[^>]*>(.*?)</section>', re.DOTALL)
 FIRST_SECTION = re.compile(r'<section\b[^>]*\bid="([^"]+)"')
@@ -942,7 +943,8 @@ def _verdict_of(task: Task, answer: str) -> str:
     if not answer or answer.strip(" .").lower() == "not found":
         return "not found"
     if task.grade == "number":
-        numbers = [float(number.replace(",", "")) for number in NUMBER.findall(answer)]
+        numbers = [float(number.replace(",", "").replace("\u2212", "-"))
+                   for number in NUMBER.findall(answer)]
         is_right = any(abs(number - task.answer) <= task.tolerance for number in numbers)
     elif task.grade == "name":
         name = re.compile(rf"(?<![\w-]){re.escape(task.answer)}(?![\w-])", re.IGNORECASE)

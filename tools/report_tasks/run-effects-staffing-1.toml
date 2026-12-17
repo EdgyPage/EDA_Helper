@@ -4,8 +4,8 @@
 [[task]]
 id = "ops-staff-late"
 persona = "ops-manager"
-request = "Does more staff on shift mean fewer late orders, and by about how much? Give the fall in the share of late orders, in percentage points, when staff on shift goes from 4 to 6."
-answer = 0.9
+request = "Does more staff on shift mean fewer late orders, and by about how much? Give the change in the share of late orders, in percentage points (negative for a fall), when staff on shift goes from 4 to 6."
+answer = -0.9
 grade = "number"
 tolerance = 0.3
 from = "graph:effects-late"
