@@ -110,8 +110,22 @@ the longest step, D25). Every later ticket reads the frozen copies.
 ## Decisions so far
 
 Every decision is in [the decision log](decisions.md); D01 to D24 were made in the grilling
-of 2026-12-16, D25 during the build.
+of 2026-12-16, D25 and D26 during the build. Commits are as rebased onto dev's `7f66886`.
 
-- [01 One overlay](issues/01-one-overlay.md): one overlay and one comment schema, `mark --comments` (`9051c24`).
-- [02 The persona sweep](issues/02-persona-sweep.md): the reader brief, the task format, `render`, `brief`, `collect-answers`, `score` (`a5b8c1e`).
+- [01 One overlay](issues/01-one-overlay.md): one overlay and one comment schema, `mark --comments` (`a1f9724`).
+- [02 The persona sweep](issues/02-persona-sweep.md): the reader brief, the task format, `render`, `brief`, `collect-answers`, `score` (`10ca6e6`).
 - 03 split in two, the baseline made between them ([D25](decisions.md#d25---the-baseline-is-made-between-two-tickets)).
+- [03 The baseline's study command](issues/03-baseline.md): `review_output.py study` (`a9388d2`); then `tools/review_study.py` folded into it and the baseline's Split fixed ([D26](decisions.md#d26---one-way-to-make-a-review-study-the-baselines-split-is-the-tutorials), `3a3babc`).
+- The baseline was made on 2026-12-17 into the main checkout's git-ignored
+  `Prototype/report-readability/baseline/`, at `d3762c5`: the same commit as `3a3babc` before the
+  rebase, with dev's Toolbox of `899b1cb`, before report-consolidation's 09 and 11. Its Reports
+  carry that Toolbox's wording; the build map makes its baseline again at its own commit.
+- [07 The baseline's tasks](issues/07-baseline-tasks.md): 30 persona tasks, each graded right against the frozen runs (`943a50d`); the grader then reads the Report's minus sign (`86efe3d`).
+
+## Left for later
+
+- report-consolidation passed on its beginner reader's leftover points for this map:
+  `.scratch/report-consolidation/reports/11-beginner-reader.md`. Several of its sentences are
+  pinned word for word by tests. Read it in 06, beside round 0's scorecard.
+- `eda_helper/report.py` (1,086 lines) and `report_describe.py` (674) are not split yet; 0.5
+  holds them, so the build map can settle their shape first.
