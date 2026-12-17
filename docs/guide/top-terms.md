@@ -16,12 +16,12 @@ south's.
 ## When the Toolbox runs or proposes it
 
 It runs for a free-text column beside a Grouping column or a yes/no Target. The terms are
-found on Training and checked once on Confirmation.
+found on Training alone.
 
 The words are read as in the bag of words: lower-cased, with digits, emails and web addresses
 replaced by the tokens `_number_`, `_email_` and `_web_address_`, and without English stop
 words or those in the Study's `stop-words.txt`. Each term counts once a row, however often the
-text repeats it. Both parts are read from a seeded random sample of at most 200,000 rows.
+text repeats it. Training is read from a seeded random sample of at most 200,000 rows.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -32,8 +32,8 @@ least 5 Units hold it, the same floor as TF-IDF's.
 It assumes a word shown names no one. A word below that floor is never shown, nor kept in
 the Data packet or the Dashboard, and no text value itself appears in a Report.
 
-Many words are compared at once, so a few reach a list by chance. That is why each one is
-checked on Confirmation, which played no part in finding it.
+Many words are compared at once, so a few reach a list by chance. The run found them by
+looking through the data, so each list is Exploratory: a lead to check, not a settled answer.
 
 ## Its effect size, and how to read it
 
@@ -43,9 +43,7 @@ other levels'. A log-odds ratio of 0 means the level's rows hold the word as oft
 rest; each step of 0.7 doubles the odds.
 
 For example: "frostbite" has a log-odds ratio of 2.1 for the north site (95% interval 1.9 to
-2.3), so a north row's odds of holding it are about 8 times the other sites'. On
-Confirmation its log-odds ratio is 2.0, which repeats the Training finding. On Confirmation, a
-term passes where its log-odds ratio there is above 0, as on Training. A term is listed
+2.3), so a north row's odds of holding it are about 8 times the other sites'. A term is listed
 only when its whole interval lies above 0, and the list is ranked by the ratio over its
 standard error.
 
@@ -56,8 +54,9 @@ A word that sets a group apart describes what those rows' text says, not why the
 processes.
 
 A word left off a list may still matter: it may be rare, held by few Units, or used as often
-in every group. A Confirmation ratio near 0, or with the opposite sign, means the Training
-finding didn't repeat; read that term as chance.
+in every group. A list can't tell a real difference from chance either: before acting on a
+term, check that it repeats on rows the run didn't see, such as a later batch of the same
+text, in a new run.
 
 ## Going further
 

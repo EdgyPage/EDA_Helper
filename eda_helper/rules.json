@@ -751,7 +751,7 @@
   "sentences": {
    "budget_minutes": "suite.budget: use a positive number of minutes. In the Dashboard, type 90 minutes or clear the field for the default. In JSON, write \"90 minutes\" or use null for the default. Found {value}.",
    "number": "{label}: needs a number, such as 0.9. Found {value}.",
-   "graph_training_only": "This analysis uses eligible Training rows only. Choose Training alone for column graphs. Model curves need Validation, in an Explore run with `analysis` at \"full\".",
+   "graph_training_only": "This analysis uses eligible Training rows only. Choose Training alone for column graphs. Model curves need Validation, in an Explore run with `analysis.explore` at \"full\", not \"eda\" (EDA-only).",
    "one_clean_dataset": "This {workflow} run reads one Clean dataset, and its Run file names {count}. Name one in the Run file's inputs.clean_datasets, such as [\"clean-orders-3\"], and call run.go() again.",
    "whole_number_type": "{label}: needs a whole number. Found {value}.",
    "pin_choice": "{label}: choose one of {choices}. Found {value}.",
@@ -2190,13 +2190,6 @@
     "meaning": "Training rows a text column's terms are found on",
     "least_of": [
      "n_tr",
-     "text_sample_rows"
-    ]
-   },
-   "m_tc": {
-    "meaning": "Confirmation rows the top terms are checked on",
-    "least_of": [
-     "n_c",
      "text_sample_rows"
     ]
    },
@@ -7035,18 +7028,12 @@
     "source": "the sample's counts weighted by TfidfTransformer and reduced by scikit-learn's randomized TruncatedSVD (a few passes of the sample by the components), then every row's components; own count"
    },
    "top_terms": {
-    "big_o": "O(100·m_t) + O(100·m_tc) + O(n_tr) + O(k·terms_per_level)",
+    "big_o": "O(100·m_t) + O(n_tr) + O(k·terms_per_level)",
     "time": [
      {
       "coefficient": 100,
       "powers": {
        "m_t": 1
-      }
-     },
-     {
-      "coefficient": 100,
-      "powers": {
-       "m_tc": 1
       }
      },
      {
@@ -7071,12 +7058,6 @@
       }
      },
      {
-      "coefficient": 200,
-      "powers": {
-       "m_tc": 1
-      }
-     },
-     {
       "coefficient": 64,
       "powers": {
        "k": 1,
@@ -7084,7 +7065,7 @@
       }
      }
     ],
-    "source": "the words of a sample of Training rows counted by level, each level's log-odds ratio with an informative Dirichlet prior (Monroe, Colaresi and Quinn 2008), checked on a sample of Confirmation rows; own count"
+    "source": "the words of a sample of Training rows counted by level, each level's log-odds ratio with an informative Dirichlet prior (Monroe, Colaresi and Quinn 2008); own count"
    },
    "nearest_site": {
     "big_o": "O(4·n·log sites) + O(sites·log sites) + O(20·n)",
@@ -9479,12 +9460,16 @@
    "destination_exists": "{destination} already exists. Choose a new folder for the shared Report.",
    "destination_inside": "{destination} is inside the published Report. Choose a folder outside it for the shared copy.",
    "no_sharing_records": "This Report was published before selective sharing, so it lacks the evidence index an export needs. Start a new run, which makes the index, and export Topics from its published Report. A rebuild doesn't make it: export_topics reads the original Report.",
-   "only_report_html": "This run has only report.html, from before Reports were split into Topics, so it has no Topics to export. Rebuild it first with run.rebuild_report(), which writes a separate Report from the run's Checkpoints.",
+   "only_report_html": "This run's Report predates selective sharing, so it can't be exported. Start a new run to publish a Report you can export Topics from.",
    "not_a_list": "Name at least one Topic to share in report.export_topics in run.json, as a list such as [\"eda\"], or set it to null to share every published Topic.",
-   "none_completed": "No Topic in this Report completed, so there is nothing to export.",
+   "none_completed": "No Topic in this Report completed, so there is nothing to export. Check that report.topics in run.json names the Topics to publish, or set it to null for every Topic, then call run.go() again.",
    "not_completed": "\"{topic}\" isn't a completed Topic of this Report. Choose from: {completed}.",
    "other_topics": "Evidence the selected Topics need ({key}) also belongs to {topics}, so it can't be shared on its own. Add {topics} to report.export_topics in run.json.",
-   "cannot_verify": "The published Report could not be verified for sharing. The fault found: {error}. Restore the run folder from a complete copy of the published Report before sharing."
+   "cannot_verify": "The published Report could not be verified for sharing. The fault found: {error}. Restore the run folder from a complete copy of the published Report before sharing.",
+   "cannot_write": "The shared Report couldn't be saved as {destination}. Check that its parent folder exists and that you can save files there, then export again.",
+   "fault_unreadable": "{name} could not be read",
+   "fault_missing_entry": "its publication record (publication.json) has no \"{entry}\" entry",
+   "fault_wrong_kind": "its publication record (publication.json) holds an entry of the wrong kind"
   }
  },
  "report_history": {

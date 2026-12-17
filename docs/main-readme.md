@@ -730,7 +730,7 @@ question open.
 - Open "Were the statistical assumptions reasonable?" for "Model checks".
 - A **Lead** is a Segment where every model misses by more than it does overall.
   Open the question about where every model performs worse for "Segments" and "Leads".
-- Open "Which findings held up on rows set aside for checking?" for "The Confirmation part".
+- Open "How did the selected results score on rows set aside for checking?" for "The Confirmation part".
   **Checked on Confirmation** tells you which rows the Toolbox used to score
   the model. If the run picked the model after comparing results, treat its
   score as exploratory. Read the separate test of a Declared hypothesis for
@@ -817,8 +817,8 @@ Done when the guide is open; go to step 23.
   Set `report.topics` to the keys you want, such as `["eda"]`. This leaves
   the analysis unchanged. To limit sharing, set `report.export_topics` separately
   to published keys. Each defaults to `null` for all available Topics.
-  An empty `report.topics` list selects no Topic; an empty `report.export_topics`
-  list is refused, because an export names at least one Topic.
+  An empty `report.topics` list publishes no Topic pages. An empty
+  `report.export_topics` list is refused: name at least one Topic to export.
   Apply Dashboard edits as in step 16 and check `run.json`.
 - To edit elsewhere, take the **Take-away Dashboard**, the run's own Dashboard
   with its inputs embedded, such as `dashboard-run-explore-order-value-1.html`.

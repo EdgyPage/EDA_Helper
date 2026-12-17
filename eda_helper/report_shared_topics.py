@@ -113,7 +113,9 @@ LABEL_MEANINGS = {
     EXPLORATORY: "Exploratory: the run found this by looking through the data, so treat it "
                  "as a lead to check, not a settled answer.",
     DECLARED: "Declared hypothesis: a claim about a Target written in the Objective before "
-              "the run saw its results. This finding is the run's test of it.",
+              "the run saw its results. Because the run set out to test it rather than finding "
+              "it by looking, it can be a primary finding. When the run set rows aside as a "
+              "Confirmation part, its check of the claim on them is in the Confirmation Topic.",
 }
 
 
@@ -160,9 +162,17 @@ def _context(saved: SavedClaim) -> str:
 
 
 def _body(saved: SavedClaim, population: str, links: report.ReportLinks,
-          meaning: str = "") -> str:
-    """The finding's block; `meaning`, where given, explains its label under it."""
+          explain: bool = False) -> str:
+    """The finding's block. Its label explains itself under it where `explain` is set, and
+    otherwise in the label's hover text, for a reader who jumps to a later finding."""
     claim = saved.claim
+    label = _status(claim)
+    meaning = LABEL_MEANINGS.get(label, "")
+    label_html, meaning_html = label, ""
+    if meaning and explain:
+        meaning_html = f"<p>{escaped_text(meaning)}</p>"
+    elif meaning:
+        label_html = f'<span title="{escaped_text(meaning)}">{label}</span>'
     numbers = report.claim_numbers(claim, links.level, "")
     reason = ""
     style = "claim numbers"
@@ -170,8 +180,7 @@ def _body(saved: SavedClaim, population: str, links: report.ReportLinks,
         style += " greyed muted"
         reason = (f"<p>Do not draw a conclusion from this result. "
                   f"{escaped_text(claim.greyed_reason)}</p>")
-    meaning_html = f"<p>{escaped_text(meaning)}</p>" if meaning else ""
-    return (f'<div class="{style}"><p>{escaped_text(population)} · {_status(claim)}</p>'
+    return (f'<div class="{style}"><p>{escaped_text(population)} · {label_html}</p>'
             f"{meaning_html}<p>{escaped_text(claim.text)}</p><p>{numbers}</p>"
             f"{report.assumptions_html(claim.assumptions)}{reason}"
             f"{_context(saved)}{_evidence(claim, links)}</div>")
@@ -211,7 +220,7 @@ def shared_sections(topic: Topic, claims: list[SavedClaim], *, population: str,
         label = _status(claim)
         if label in LABEL_MEANINGS and label not in explained:
             explained.add(label)
-            body = _body(saved, population, links, LABEL_MEANINGS[label])
+            body = _body(saved, population, links, explain=True)
         key = _section_key(topic, saved, population)
         sections.append(Section(key=key, heading=heading, body=body))
     return sections

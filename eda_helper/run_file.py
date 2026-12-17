@@ -128,8 +128,8 @@ newline, so the Dashboard computes the same hash from the same content.
   and Clean data where Preparation history permits.
 - `report`: select Topic keys independently for generation (`topics`) and export
   (`export_topics`). Each defaults to null for all applicable Topics. An empty
-  `topics` list selects no Topic; an empty `export_topics` list is refused, because
-  an export names at least one Topic. Set
+  `topics` list publishes no Topic pages. An empty `export_topics` list is refused:
+  name at least one Topic to export. Set
   `preferred_page_mib` and `warning_page_mib` in positive whole MiB per page, and
   `memory_share` to the fraction of available working memory the Report may use. These
   choices leave the analysis unchanged.

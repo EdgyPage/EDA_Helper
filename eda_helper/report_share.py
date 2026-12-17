@@ -290,9 +290,39 @@ def export_topics(run_folder: Path, destination: Path, topics: list[str] | None)
     try:
         with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
             candidate = Path(temporary) / destination.name
-            _export(source, candidate, topics)
+            _verified_export(source, candidate, topics)
             candidate.rename(destination)
-    except (OSError, KeyError, TypeError, ValueError) as error:
-        refuse(sentence_of("report_share", "cannot_verify",
-                           error=str(error).rstrip(". ")))
+    except OSError:
+        refuse(sentence_of("report_share", "cannot_write", destination=destination))
     return destination / OVERVIEW
+
+
+def _verified_export(source: Path, candidate: Path, selected: list[str] | None) -> None:
+    """Export into `candidate`, naming a fault of the published Report in words.
+
+    A failure writing into `candidate`'s own temporary folder passes on as the destination's
+    fault.
+    """
+    try:
+        _export(source, candidate, selected)
+        return
+    except OSError as error:
+        if _is_destination_fault(error, candidate):
+            raise
+        fault = sentence_of("report_share", "fault_unreadable", name=Path(error.filename).name)
+    except KeyError as error:
+        fault = sentence_of("report_share", "fault_missing_entry", entry=error.args[0])
+    except TypeError:
+        fault = sentence_of("report_share", "fault_wrong_kind")
+    except ValueError as error:
+        fault = str(error).rstrip(". ")
+    refuse(sentence_of("report_share", "cannot_verify", error=fault))
+
+
+def _is_destination_fault(error: OSError, candidate: Path) -> bool:
+    """Whether `error` came from writing the shared copy, not from reading the Report.
+
+    `candidate.parent` is the temporary folder made for this export alone, so only a write
+    into it, or an error naming no file, is the destination's.
+    """
+    return not error.filename or Path(error.filename).is_relative_to(candidate.parent)

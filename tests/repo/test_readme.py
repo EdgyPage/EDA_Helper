@@ -507,3 +507,12 @@ def test_what_main_ships_is_named_in_one_list() -> None:
     assert "MIT No Attribution" in holds
     assert text.count("## What this download holds") == 1
     assert text.count(export_main.VERSION_MARKER) == 1
+
+
+def test_the_tutorial_says_what_empty_topic_lists_do() -> None:
+    # Ticket 11, stop 3: an empty `report.topics` publishes no Topic pages; an empty
+    # `report.export_topics` is refused.
+    text = " ".join(explore_walks.tutorial_text().split())
+    assert re.search(r"empty `report\.topics` list publishes no Topic pages", text)
+    assert re.search(r"empty `report\.export_topics` list is refused", text)
+    assert "selects no Topic" not in text
