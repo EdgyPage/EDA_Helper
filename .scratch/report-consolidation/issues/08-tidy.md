@@ -42,3 +42,8 @@ Blocked by: 05, 07
 
 - From 02's build (maintainer, 2026-12-16): `clean_folder_of` is written twice, in `steps_forecast`
   and `steps_experiment`. Make it one helper, which `report.folder_lineage` then uses too.
+- From 03's build (maintainer, 2026-12-16): drop the `RUN_FOLDER_PATTERN` re-exports in
+  `workflows.py` and `run.py` (`predictions.py` imports it from `run_file`); `predictions.py:212`'s
+  `file_digest` calls `run_file.hash_of_file`; the links still built by hand in
+  `report_describe`, `report_effects`, `report_experiment`, `report_explore_cards` and `page`'s
+  table of contents go through `page.link_html`.
