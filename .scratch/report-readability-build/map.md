@@ -65,7 +65,9 @@ still hold. A ticket that changes a step's cost runs only that step's scaling te
   `report_claims`' precision, whose strings their tests hold).
 - **Stage 5**: 05 the overview and 06 Topic pages, beside each other and 15 03, 09 and 10's
   leftovers (after 14).
-- **Stage 6**: 11 Copilot file 05, beside 12 the build's sweep.
+- **Stage 5b**: 16 05 and 06's leftovers, after 15 (both change `report_overview.py`), beside
+  11 Copilot file 05.
+- **Stage 6**: 12 the build's sweep.
 
 ## Tickets
 
@@ -82,10 +84,11 @@ still hold. A ticket that changes a step's cost runs only that step's scaling te
 | [09 Effects and experiment: findings, Headlines and graphs](issues/09-effects-and-experiment.md) | task | 02 |
 | [10 Forecast and periods: findings, Headlines and graphs](issues/10-forecast-and-periods.md) | task | 02 |
 | [11 Copilot file 05 teaches the views](issues/11-copilot-reading-a-report.md) | task | 05, 06 |
-| [12 The build's sweep and the change notes](issues/12-the-build-s-sweep.md) | task | 05, 06, 07, 08, 09, 10, 14, 15 |
+| [12 The build's sweep and the change notes](issues/12-the-build-s-sweep.md) | task | 05, 06, 07, 08, 09, 10, 14, 15, 16 |
 | [13 02's leftovers: the note control and How we know's words](issues/13-the-note-control-and-how-we-know-words.md) | task | 02 |
 | [14 07 and 08's leftovers: which findings lead, how sure a Lead is, the reader's words](issues/14-describe-and-explore-leftovers.md) | task | 07, 08, 09, 10 |
 | [15 03, 09 and 10's leftovers: names, which findings lead, each Workflow's words](issues/15-effects-forecast-and-names-leftovers.md) | task | 14 |
+| [16 05 and 06's leftovers: the views' polish](issues/16-the-views-polish.md) | task | 05, 06, 15 |
 
 ## Decisions so far
 
