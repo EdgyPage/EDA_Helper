@@ -34,6 +34,8 @@ within D17 to D20, D37, D40 and D41:
 - eda_helper/report_claims.py, report_overview.py, report_pages.py, page.py
 - the Workflow Report file that writes each overclaim the readers quote
 - CONTEXT.md (the held-up entry)
+- copilot/05-reading-a-report.md and the file it splits into, copilot/00-start-here.md,
+  tools/test_registry.py (COPILOT_FILES), docs/copilot-eval.md
 - tests for each
 
 ## Done when
@@ -43,3 +45,13 @@ within D17 to D20, D37, D40 and D41:
 - Brief and Decide differ on every Workflow's example pages; the shared check holds it.
 
 ## Comments
+
+- 2026-12-18, maintainer, from 11's build and its measured round (13 of 14 dev tasks pass):
+  also take 11's leftovers here.
+  - Split Copilot file 05 (it is at the 9,000-character limit; split, never cut): the
+    index and count in `copilot/00`, and `COPILOT_FILES` in `tools/test_registry.py`.
+  - In the room that gives: R6 quotes a detectable difference only where the Report gives
+    one (T0502 failed on "it gives no detectable difference"); a worked view answer (11's
+    Standards 2); 11's reader stops 3, 6, 7 and 13 and the overclaims it found in T0524 and
+    T0526 ([its report](../reports/11-beginner-reader.md)).
+  - Done when adds: a dev round of the changed files passes, as `docs/copilot-eval.md` says.
