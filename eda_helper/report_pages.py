@@ -3,19 +3,28 @@
 Every section has one shape: its Headline, from `report_claims`, or a
 plain label where it has no single finding; its finding; its essential graph, the one showing
 the number its Headline states; How we know, folded; and its Analyst note, if written. A
-page's sections with no note yet share one control, after its content, listing each by its
-label beside its notes.md heading. Every page is read in the three Report views, each
-section in the views its `show` lists."""
+Headline states its claim with its interval; under it come how sure the claim is and its
+pointer, a link to where its detail is. A page's sections with no note yet share one
+control, after its content, listing each by its label beside its notes.md heading.
+
+Every page is read in the three Report views, which `page` names and says what each shows:
+each section in the views its `show` lists, and in a finding, each table folded in Brief, the
+line of numbers under a claim from Decide on, and a method, with the punctuation around it,
+in Evidence alone. Evidence alone opens with the trail of the page's sections, after the
+Topic's question. A page printed in a view that can leave parts out says Evidence holds
+them."""
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 
+from .artifacts import packet_path_of
 from .notes import EmptyNote, note_control, note_control_growth, note_html
-from .page import (CITATION_SCRIPT, VIEWS, ArticleSection, article, artifact_previews,
-                   escaped_text, extra_styles, link_html, page)
+from .page import (CITATION_SCRIPT, OPENING_VIEW, VIEW_SHOWS, VIEWS, ArticleSection, article,
+                   artifact_previews, escaped_text, extra_styles, link_html, packet_href, page)
+from .paths import PACKET_FOLDER
 from .records import ArtifactData
-from .report_claims import NumberClaim, headline_text
+from .report_claims import NumberClaim, Pointer, headline_text, how_sure_text, pointer_text
 from .report_topics import Topic
 from .rules import RULES
 from .text import number_text
@@ -23,6 +32,15 @@ from .text import number_text
 
 REPORT_DEFAULTS = RULES["run_file"]["later_keys"]["section_keys"]["report"]
 CITED = re.compile(r'data-artifact="([^"]+)"')
+
+# A page printed in a view that can leave parts out says so under the view's name, which the
+# Report views' CSS prints first, and above the page's heading.
+_LEAVES_PARTS_OUT = ",".join(f"html[data-view={view}] h1::before" for view in VIEWS
+                             if view != OPENING_VIEW)
+_LEFT_OUT_NOTICE = (f"content:'This view can leave parts out: the {OPENING_VIEW.title()} "
+                    f"view shows {VIEW_SHOWS[OPENING_VIEW]}.';display:block;margin:0 0 12px;"
+                    "font-size:13px;font-weight:400;color:var(--text-muted)")
+PRINT_CSS = "@media print{" + _LEAVES_PARTS_OUT + "{" + _LEFT_OUT_NOTICE + "}}"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -41,8 +59,61 @@ class PageAssets:
         previews = artifact_previews(list(self.citations(body).values()))
         if previews:
             body = f"{body}\n{previews}"
-        return page(title, f"{body}{self.names}", self.css,
+        return page(title, f"{body}{self.names}", [*self.css, PRINT_CSS],
                     [CITATION_SCRIPT] if self.artifacts else [], views=True)
+
+
+# Each part of a finding a view leaves out, by its opening tag less its ">", and the first
+# view that shows it: a view shows it from there on, as each view shows all the one before
+# it does.
+SHOWN_FROM = {'<p class="claim-numbers"': "decide", '<span class="method"': "evidence",
+              '<p class="method"': "evidence"}
+# A method's span with the punctuation that is there for it, which the span takes in so a
+# view hiding the span leaves no stray mark: the "; " or ": " leading into it, else the "."
+# closing it.
+METHOD_SPAN = re.compile(
+    r'(?P<lead>[;:] )?<span class="method">(?P<text>.*?)</span>(?P<close>\.?)', re.DOTALL)
+# A finding's table in its scroll box, unless a fold already holds it: Brief folds it.
+TABLE = re.compile(r'(?<!</summary>)(<div class="table-scroll"[^>]*>.*?</table></div>)',
+                   re.DOTALL)
+# The fold Brief shows a table in, the table being the match's one group.
+TABLE_FOLD = (f'<details class="collapsed" data-open="{" ".join(VIEWS[1:])}" open>'
+              r"<summary>The table</summary>\1</details>")
+
+
+def _method_with_its_punctuation(match: re.Match[str]) -> str:
+    """The method's span holding the punctuation `METHOD_SPAN` found around it."""
+    if match["lead"]:
+        return f'<span class="method">{match["lead"]}{match["text"]}</span>{match["close"]}'
+    return f'<span class="method">{match["text"]}{match["close"]}</span>'
+
+
+def _in_views(finding: str) -> str:
+    """The finding's HTML as the Report views show it: each table folded in Brief, the line
+    of numbers under a claim from Decide on, and a method, with its punctuation, in Evidence
+    alone."""
+    finding = METHOD_SPAN.sub(_method_with_its_punctuation, finding)
+    for tag, first in SHOWN_FROM.items():
+        shown = " ".join(VIEWS[VIEWS.index(first):])
+        finding = finding.replace(f"{tag}>", f'{tag} data-show="{shown}">')
+    return TABLE.sub(TABLE_FOLD, finding)
+
+
+def _headline_claim(claim: NumberClaim) -> str:
+    """The claim a Headline states, with its number and interval, as a sentence: its
+    `headline_text` with the pointer cut off, the page showing the pointer as a link."""
+    return headline_text(claim).removesuffix(f" {pointer_text(claim.pointer)}")
+
+
+def _pointer_href(pointer: Pointer, key: str, artifacts: Mapping[str, ArtifactData]) -> str:
+    """Where a Headline's pointer links: its Data packet file; for a table, the table's file in
+    the Data packet where it is an Artifact, else the section `key` that holds it."""
+    if pointer.file:
+        return packet_href(pointer.file)
+    if pointer.table in artifacts:
+        # A table's one file in the Data packet is its data, which comes last.
+        return packet_path_of(artifacts[pointer.table], PACKET_FOLDER)[-1]
+    return f"#{key}"
 
 
 def _preview_bytes(cited: dict[str, ArtifactData], seen: set[str]) -> int:
@@ -56,7 +127,8 @@ class Section:
     """One section of a Topic page.
 
     - `label`: the plain label the page shows for it and the contents rail names it by.
-    - `headline`: the claim its Headline states, where it has a single finding.
+    - `headline`: the claim its Headline states, where it has a single finding; how sure
+      the claim is and its pointer, as a link, show under it.
     - `finding`: its finding's HTML, with its summary, warnings and Citation chips.
     - `graph`: its essential graph's figure.
     - `how_we_know`: the HTML of its method and caveats, shown folded.
@@ -91,15 +163,26 @@ class Section:
                 "at a table or a Data packet file, never at a section. Report this "
                 "to the Toolbox maintainer.")
 
-    def content(self, compact: bool) -> ArticleSection:
+    def content(self, compact: bool, artifacts: Mapping[str, ArtifactData]
+                ) -> ArticleSection:
+        """The section as the page shows it, its pointer's link found in `artifacts`."""
         link = ""
         if self.detail_href:
             link = f"<p>{link_html(self.detail_href, 'Detailed evidence')}</p>"
         detail = "" if compact and link else self.detail
-        headline = "" if self.headline is None else headline_text(self.headline)
+        finding = _in_views("".join((self.finding, detail, link)))
+        headline = ""
+        if self.headline is not None:
+            claim = self.headline
+            headline = _headline_claim(claim)
+            how_sure = how_sure_text(claim.how_sure, claim.unit, level=claim.level)
+            href = _pointer_href(claim.pointer, self.key, artifacts)
+            finding = (f'<p class="how-sure">{escaped_text(how_sure)}</p>'
+                       f'<p class="pointer">{link_html(href, pointer_text(claim.pointer))}</p>'
+                       f"{finding}")
         note = "" if self.note is None else note_html(self.note)
         return ArticleSection(anchor=self.key, label=self.label, headline=headline,
-                              finding="".join((self.finding, detail, link)), graph=self.graph,
+                              finding=finding, graph=self.graph,
                               how_we_know=self.how_we_know, source_line=self.source_line,
                               note=note, show=self.show)
 
@@ -160,9 +243,10 @@ def _detail_fits(sections: list[Section], remaining: int, styles: list[str],
     for section in sections:
         if not section.detail_href or not section.detail:
             continue
-        if len(section.detail) > remaining:
+        shown = _in_views(section.detail)
+        if len(shown) > remaining:
             return False
-        remaining -= len(section.detail.encode())
+        remaining -= len(shown.encode())
         cited = assets.citations(section.detail)
         remaining -= _preview_bytes(cited, seen)
         seen.update(cited)
@@ -172,6 +256,27 @@ def _detail_fits(sections: list[Section], remaining: int, styles: list[str],
         if remaining < 0:
             return False
     return True
+
+
+TRAIL_START = ('<div class="trail" data-show="evidence"><p><b>'
+               "Each part's Headline, where it has one, and where its evidence is:</b></p><ol>")
+TRAIL_END = "</ol></div>"
+
+
+def _trail_item(section: ArticleSection) -> str:
+    """The section's line in the page's trail: its Headline's claim, where it has one, and a
+    link to it by its label."""
+    claim = f"{escaped_text(section.headline)} " if section.headline else ""
+    return f"<li>{claim}{link_html(f'#{section.anchor}', section.label)}</li>"
+
+
+def _trail(topic: Topic, sections: list[ArticleSection]) -> str:
+    """The page's answer to the Topic's question and the trail of its evidence, which Evidence
+    alone opens with after the question: each section's line, in the page's order. Nothing on
+    a page that answers no question, like the library."""
+    if not topic.question:
+        return ""
+    return f"{TRAIL_START}{''.join(_trail_item(section) for section in sections)}{TRAIL_END}"
 
 
 def _check_section_keys(topic: Topic, sections: list[Section]) -> None:
@@ -235,8 +340,8 @@ def render_topic(topic: Topic, *, context: str, sections: list[Section],
 
     groups = _page_groups(topic, title, opening, sections, assets, preferred)
     for number, (group, empty_notes, more) in enumerate(groups, start=1):
-        body = (f"{opening}{_navigation(topic, number, more)}{article(group)}"
-                f"{note_control(empty_notes)}")
+        body = (f"{opening}{_trail(topic, group)}{_navigation(topic, number, more)}"
+                f"{article(group)}{note_control(empty_notes)}")
         html = assets.render(title, body)
         size = len(html.encode())
         html, warning = page_warning(html, warning_page_mib, size=size)
@@ -248,6 +353,15 @@ def render_topic(topic: Topic, *, context: str, sections: list[Section],
     return pages
 
 
+def _section_bytes(topic: Topic, item: ArticleSection) -> tuple[str, int]:
+    """The section's article fragment and the bytes it adds to a page: its fragment less the
+    empty article's, and its line in the page's trail."""
+    fragment = article([item])
+    added = (len(fragment.encode()) - len(article([]).encode())
+             + len(_trail(topic, [item]).encode()) - len(_trail(topic, []).encode()))
+    return fragment, added
+
+
 def _page_groups(topic: Topic, title: str, opening: str, sections: list[Section],
                  assets: PageAssets, preferred: int
                  ) -> Iterator[tuple[list[ArticleSection], list[EmptyNote], bool]]:
@@ -255,8 +369,7 @@ def _page_groups(topic: Topic, title: str, opening: str, sections: list[Section]
     number = 1
     # Count each contribution once, including its contents link. The shared layout
     # separates adjacent sections with one newline and adds numeric table CSS once.
-    empty_size = len(article([]).encode())
-    fixed = len(assets.render(title, f"{opening}{article([])}").encode())
+    fixed = len(assets.render(title, f"{opening}{_trail(topic, [])}{article([])}").encode())
     initial = set(assets.citations(opening))
     seen = initial.copy()
     context_styles = extra_styles(opening)
@@ -265,10 +378,9 @@ def _page_groups(topic: Topic, title: str, opening: str, sections: list[Section]
     size = fixed
     styles = context_styles
     for index, section in enumerate(sections):
-        item = section.content(compact=True)
+        item = section.content(compact=True, artifacts=assets.artifacts)
         empty_note = section.empty_note()
-        fragment = article([item])
-        contribution = len(fragment.encode()) - empty_size
+        fragment, contribution = _section_bytes(topic, item)
         item_styles = extra_styles(fragment)
         style_size = _style_bytes(item_styles)
         more = index + 1 < len(sections)
@@ -298,5 +410,6 @@ def _page_groups(topic: Topic, title: str, opening: str, sections: list[Section]
             styles = item_styles
 
     if number == 1 and _detail_fits(sections, preferred - size, styles, assets, seen):
-        group = [section.content(compact=False) for section in sections]
+        group = [section.content(compact=False, artifacts=assets.artifacts)
+                 for section in sections]
     yield group, empty_notes, False

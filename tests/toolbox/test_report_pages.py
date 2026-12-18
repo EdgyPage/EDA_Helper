@@ -6,6 +6,7 @@ Analyst notes show as one control. `report_checks` holds D14's criteria 2 to 5 o
 import dataclasses
 import re
 import tracemalloc
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
@@ -14,12 +15,13 @@ import pytest
 import report_checks
 import scaling
 
-from eda_helper import notes, report_pages, run_file
+from eda_helper import notes, report_claims, report_pages, run_file
 from eda_helper import page as page_module
 from eda_helper.notes import NOTES_FILE
 from eda_helper.page import ArticleSection, caption_id_of, data_table, figure
 from eda_helper.records import ArtifactData
-from eda_helper.report_claims import NumberClaim, Pointer, headline_text, not_checked
+from eda_helper.report_claims import (NumberClaim, Pointer, headline_text, held,
+                                         how_sure_text, not_checked, pointer_text)
 from eda_helper.report_pages import PageAssets, Section, TopicPage, render_topic
 from eda_helper.report_topics import TOPICS
 
@@ -313,7 +315,8 @@ def test_a_section_on_a_single_finding_opens_with_its_headline() -> None:
     opening = next(child for child in section.children
                    if isinstance(child, report_checks.Element))
     assert opening.tag == "h2"
-    assert report_checks.text_of(opening) == headline_text(late_claim(0))
+    # 06: the heading states the claim; its pointer is a line of its own under it.
+    assert report_checks.text_of(opening).rstrip(".") == stated(late_claim(0))
     assert report_checks.sections_without_headline_in(written.html) == []
 
 
@@ -774,3 +777,245 @@ def test_a_section_with_nothing_to_draw_says_why_through_the_pages_one_note() ->
     assert note.startswith('<p class="nothing-to-draw">')
     assert "No graph: &lt;b&gt; &amp;" in note
     assert report_pages.nothing_to_draw_note.__module__ == report_pages.__name__
+
+
+# --- Topic pages in three views (D40) ---------------------------------------------------------
+# Brief is round 2's `a`: each section's Headline and finding with its pointer, How we know and
+# the tables folded. Decide is `c`'s: the line under each finding with its numbers. Evidence is
+# `c`'s: the Topic as its question, its answer, then the trail of its evidence.
+
+
+LATE_TABLE = ('<div class="table-scroll">'
+              + data_table(pd.DataFrame({"Site": ["north", "south"],
+                                         "Late orders": [412, 388]}))
+              + "</div>")
+NUMBERS_LINE = ("Difference: 1.2 percentage points (95% interval 0.4 to 2.0 percentage points, "
+                "n = 20,365).")
+METHOD = "Method: Wilson score interval"
+CARD = ('<div class="claim"><p class="claim-text">North is later than south.</p>'
+        f'<p class="claim-numbers">{NUMBERS_LINE}</p>'
+        f'<p class="claim-links"><span class="method">{METHOD}</span>. Evidence: {CHIP}</p>'
+        "</div>")
+
+
+def stated(claim: NumberClaim) -> str:
+    """The claim a Headline states, its number and interval, without the pointer."""
+    return headline_text(claim).removesuffix(f" {pointer_text(claim.pointer)}").rstrip(".")
+
+
+def said(element: report_checks.Element) -> str:
+    return " ".join(report_checks.text_of(element).split())
+
+
+def in_views(*claims: NumberClaim) -> TopicPage:
+    """One page: a section in the full shape per claim, its finding holding a claim's card
+    and a table, then a section with no single finding."""
+    sections = [
+        Section(key=f"late-{number}", label=f"Late orders {number}", headline=claim,
+                finding=f"<p>Result {number}</p>{CARD}{LATE_TABLE}",
+                graph=essential_graph(number),
+                how_we_know="<p>Wilson score intervals at 95%.</p>", source_line=SOURCE_LINE)
+        for number, claim in enumerate(claims or (late_claim(0),))]
+    sections.append(Section(key="plan", label="The run plan", finding="<p>Three models.</p>"))
+    (written,) = render_topic(COMPARISON, context=CONTEXT, sections=sections)
+    return written
+
+
+def section_of(root: report_checks.Element, key: str) -> report_checks.Element:
+    (found,) = [element for element in report_checks.elements_of(root)
+                if element.tag == "section" and element.attributes.get("id") == key]
+    return found
+
+
+def under_headline(root: report_checks.Element, key: str) -> list[report_checks.Element]:
+    """The parts of the section `key` between its Headline, which must open it, and its
+    finding."""
+    children = [child for child in section_of(root, key).children
+                if isinstance(child, report_checks.Element)]
+    assert children[0].tag == "h2"
+    parts = []
+    for child in children[1:]:
+        if said(child).startswith("Result"):
+            return parts
+        parts.append(child)
+    raise AssertionError(f"The section {key!r} shows no finding.")
+
+
+@pytest.mark.parametrize("pointer", [Pointer(table="Late orders at site 0"),
+                                     Pointer(file="late-0.csv", row="north")])
+def test_a_headline_states_its_claim_and_its_pointer_is_a_link_on_its_own_line(
+        pointer: Pointer) -> None:
+    """02's beginner reader, stop 13: a heading reading "See the table ..." with no link. The
+    Headline's claim is the heading, its interval in sight, and its pointer a link under it,
+    in every view."""
+    claim = late_claim(0, pointer)
+    html = in_views(claim).html
+    for view in page_module.VIEWS:
+        shown = report_checks.in_view(html, view)
+        heading = [child for child in section_of(shown, "late-0").children
+                   if isinstance(child, report_checks.Element)][0]
+        assert said(heading).rstrip(".") == stated(claim), view
+        assert "95% interval 18.9% to 20.0%" in said(heading), view
+        assert "See the" not in said(heading), view
+        pointers = [part for part in under_headline(shown, "late-0")
+                    if said(part) == pointer_text(pointer)]
+        assert len(pointers) == 1, (view,
+                                    [said(part) for part in under_headline(shown, "late-0")])
+        assert any(element.tag == "a" and element.attributes.get("href")
+                   for element in report_checks.elements_of(pointers[0])), view
+
+
+@pytest.mark.parametrize("how_sure", [not_checked(NOT_OPENED), held(19.1, (18.2, 20.0))])
+def test_a_section_s_how_sure_line_is_right_under_its_headline_in_every_view(
+        how_sure: report_claims.HowSure) -> None:
+    """02's beginner reader, stop 13: a reader of the Headline alone gets its number with as
+    much doubt as the finding has."""
+    claim = dataclasses.replace(late_claim(0), how_sure=how_sure)
+    expected = how_sure_text(how_sure, claim.unit, level=claim.level)
+    html = in_views(claim).html
+    for view in page_module.VIEWS:
+        lines = [said(part) for part in under_headline(report_checks.in_view(html, view),
+                                                        "late-0")]
+        assert expected in lines, (view, lines)
+
+
+def test_brief_shows_each_headline_and_finding_and_folds_how_we_know_and_the_tables() -> None:
+    html = in_views(late_claim(0), late_claim(1)).html
+    for view in page_module.VIEWS:
+        shown = report_checks.in_view(html, view)
+        for number in range(2):
+            section = section_of(shown, f"late-{number}")
+            assert said(section).count(f"Result {number}") == 1, view
+            assert said(section).count("North is later than south.") == 1, view
+            folds = folded_tables_in(section)
+            assert len(folds) == 1, (view, folds)
+            assert all(open_ is (view != "brief") for open_ in folds), (view, folds)
+            how = [element for element in report_checks.elements_of(section)
+                   if element.tag == "details" and said(element).startswith("How we know")]
+            assert how and not any("open" in element.attributes for element in how), view
+    assert report_checks.hidden_by_a_view_in(html) == []
+
+
+def folded_tables_in(root: report_checks.Element) -> list[bool]:
+    """For each planted table (the one naming north and south) under `root`, whether it shows
+    open: True where no folded `<details>` holds it."""
+    found = []
+
+    def walk(element: report_checks.Element, closed: bool) -> None:
+        closed = closed or (element.tag == "details" and "open" not in element.attributes)
+        if element.tag == "table" and "north" in said(element):
+            found.append(not closed)
+            return
+        for child in element.children:
+            if isinstance(child, report_checks.Element):
+                walk(child, closed)
+
+    walk(root, False)
+    return found
+
+
+def test_decide_adds_the_line_under_each_finding_and_evidence_its_method() -> None:
+    html = in_views().html
+    texts = {view: said(section_of(report_checks.in_view(html, view), "late-0"))
+             for view in page_module.VIEWS}
+    assert NUMBERS_LINE not in texts["brief"]
+    assert NUMBERS_LINE in texts["decide"] and NUMBERS_LINE in texts["evidence"]
+    assert METHOD not in texts["brief"] and METHOD not in texts["decide"]
+    assert METHOD in texts["evidence"]
+    # A view leaves out the line and the method, never the Citation chip beside them.
+    assert report_checks.hidden_by_a_view_in(html) == []
+
+
+def opening_of(root: report_checks.Element) -> list[report_checks.Element]:
+    """The parts of the page `root` after its heading and before its sections, the view bar
+    left out."""
+    (holder,) = [element for element in report_checks.elements_of(root)
+                 if any(isinstance(child, report_checks.Element)
+                        and "article-grid" in child.classes() for child in element.children)]
+    parts = []
+    for child in holder.children:
+        if not isinstance(child, report_checks.Element):
+            continue
+        if "article-grid" in child.classes():
+            return parts
+        if child.tag != "h1" and "view-bar" not in child.classes():
+            parts.append(child)
+    return parts
+
+
+def trail_of(root: report_checks.Element) -> list[str]:
+    """The sections the page's opening links, by their ids, in order."""
+    return [element.attributes["href"].rsplit("#", 1)[1]
+            for part in opening_of(root) for element in report_checks.elements_of(part)
+            if element.tag == "a" and "#" in element.attributes.get("href", "")]
+
+
+def test_evidence_opens_with_the_question_its_answer_then_the_trail_of_evidence() -> None:
+    claims = (late_claim(0), late_claim(1))
+    written = in_views(*claims)
+    evidence = report_checks.in_view(written.html, "evidence")
+    opening = " ".join(said(part) for part in opening_of(evidence))
+    assert COMPARISON.question in opening
+    assert trail_of(evidence) == ["late-0", "late-1", "plan"]
+    for claim in claims:
+        assert stated(claim) in opening, opening
+    assert opening.index(COMPARISON.question) < opening.index(stated(claims[0]))
+    for view in ("brief", "decide"):
+        shown = report_checks.in_view(written.html, view)
+        assert trail_of(shown) == [], view
+        brief_opening = " ".join(said(part) for part in opening_of(shown))
+        assert not any(stated(claim) in brief_opening for claim in claims), view
+    assert report_checks.words_before_headline_in(written.html) == []
+
+
+def test_each_page_of_a_long_topic_trails_its_own_sections() -> None:
+    pages = shaped(count=20, padding=60000, preferred_page_mib=1)
+    assert len(pages) > 1
+    for written in pages:
+        evidence = report_checks.in_view(written.html, "evidence")
+        assert trail_of(evidence) == list(written.section_keys), written.filename
+
+
+PRINT_CONTENT = re.compile(r"([^{}]+)\{content:'([^']*)'")
+
+
+def printed_lines_of(html: str, view: str) -> list[str]:
+    """What the page `html` prints above itself in the view `view`: each print rule's
+    `content` whose selector names the view."""
+    lines = []
+    for block in html.split("@media print")[1:]:
+        block = block.split("</style>", 1)[0]
+        for selectors, content in PRINT_CONTENT.findall(block):
+            if any(selector.strip().startswith(f"html[data-view={view}]")
+                   for selector in selectors.split(",")):
+                lines.append(content)
+    return lines
+
+
+@pytest.mark.parametrize("view", ["brief", "decide"])
+def test_a_page_printed_in_brief_or_decide_says_evidence_holds_what_it_left_out(
+        view: str) -> None:
+    """04's beginner reader, second pass, point 7: under the view's name, a printed page says
+    it left parts out and that Evidence holds them."""
+    lines = printed_lines_of(in_views().html, view)
+    assert lines, view
+    assert any("Evidence" in line for line in lines), lines
+
+
+def test_the_views_of_a_topic_page_nest_and_differ() -> None:
+    """Each view shows every part the shorter one does, and more: Brief's text is all in
+    Decide, Decide's all in Evidence (12's probe of round 2's pages)."""
+    html = in_views(late_claim(0), late_claim(1)).html
+
+    def texts(view: str) -> Counter[str]:
+        return Counter(" ".join(child.split())
+                       for element in report_checks.elements_of(
+                           report_checks.in_view(html, view))
+                       if element.tag not in report_checks.NOT_SHOWN_TAGS
+                       for child in element.children
+                       if isinstance(child, str) and child.strip())
+
+    brief, decide, evidence = (texts(view) for view in page_module.VIEWS)
+    assert not brief - decide, brief - decide
+    assert not decide - evidence, decide - evidence
+    assert decide - brief and evidence - decide
