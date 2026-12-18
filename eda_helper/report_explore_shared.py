@@ -7,11 +7,16 @@ the Confirmation part was opened.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from . import clean_dataset, page, report
-from .charts_distributions import Chart
+from .artifacts import packet_path_of
+from .charts_distributions import Chart, level_counts_chart_of_counts
+from .paths import PACKET_FOLDER
 from .records import ArtifactData, StepInputs
+from .report_claims import Pointer, check_estimate
+from .segments import ranking_measures_of
 from .text import number_text
 from .wording import count_of
 
@@ -49,6 +54,11 @@ class _View:
     label: str
     whose: str
     yes_no: bool
+
+    @property
+    def leading_measure(self) -> str:
+        """The measure the view's leaderboard ranks by first."""
+        return ranking_measures_of(self.yes_no)[0]
 
 
 def _evidence(artifact_ids: list[str], links: report.ReportLinks) -> str:
@@ -132,6 +142,21 @@ def _figure_drawn_from(chart: Chart, source: ArtifactData, links: report.ReportL
     return report.add_figure(chart, links, sources=[source], caption=caption)
 
 
+def _counts_figure(links: report.ReportLinks, counts: list[int], levels: list[str],
+                   title: str, graph: str, source: ArtifactData, *, counted: str,
+                   ordered: bool = False) -> str:
+    """The rows at each of `levels`, `counts` of them counted from the Artifact `source`,
+    drawn as bars titled `title` under the id `graph`, as a figure whose caption is `counted`,
+    saying what each bar counts, and where the counts were read, linking the graph's own
+    files and then `source`'s file in the Data packet."""
+    chart = level_counts_chart_of_counts(
+        counts, levels, 0, title, graph, drawn_for=report.drawn_from(links, source.id),
+        ordered=ordered)
+    caption = (f"{counted} Counted from {source.id}, whose file is linked here after the "
+               "graph's.")
+    return report.add_figure(chart, links, sources=[source], caption=caption)
+
+
 def _with_columns_as_code(text: str, columns: list[str]) -> str:
     """`text` escaped, each of `columns` named in it set as code, the longest name first."""
     shown = page.escaped_text(text)
@@ -145,3 +170,43 @@ def _with_columns_as_code(text: str, columns: list[str]) -> str:
 def _number_of(value: object) -> str:
     """A number from a table as the page writes it (`text.number_text`)."""
     return number_text(float(value))
+
+
+# --- What a claim states ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class _StatedEstimate:
+    """An estimate a claim can state: its `number` with its `interval` (low, high)."""
+
+    number: float
+    interval: tuple[float, float]
+
+
+def _stated_estimate_of(number: object, low: object, high: object) -> _StatedEstimate | None:
+    """`number` with its interval (`low`, `high`) as a claim states it; None where one is
+    missing, or `report_claims.check_estimate` refuses them, so no claim can state it."""
+    if any(value is None for value in (number, low, high)):
+        return None
+    stated = _StatedEstimate(number=float(number), interval=(float(low), float(high)))
+    try:
+        check_estimate(stated.number, stated.interval)
+    except ValueError:
+        return None
+    return stated
+
+
+def _row_estimate_of(row: Mapping[str, object], measure: str) -> _StatedEstimate | None:
+    """A table row's `measure` with its interval, from its `<measure>_low` and
+    `<measure>_high` columns (`_stated_estimate_of`); None where the row has no such
+    columns."""
+    names = (measure, f"{measure}_low", f"{measure}_high")
+    if not all(name in row for name in names):
+        return None
+    return _stated_estimate_of(*(row[name] for name in names))
+
+
+def _packet_pointer(artifact: ArtifactData, row: str) -> Pointer:
+    """Where a claim's detail is: the row `row` of `artifact`'s data file in the Data
+    packet."""
+    return Pointer(file=packet_path_of(artifact, PACKET_FOLDER)[-1], row=row)

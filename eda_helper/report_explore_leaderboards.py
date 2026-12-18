@@ -11,12 +11,14 @@ import pandas as pd
 
 from . import page, report, search
 from .artifacts import artifact_id_of
+from .charts_distributions import Chart
 from .charts_models import search_path_chart
 from .charts_winner import charts_from_tables
 from .records import ArtifactData, SearchPath, StepInputs
+from .report_claims import ranked_text
 from .report_explore_settings import _with_setting_links
 from .report_explore_shared import _View, _figure_drawn_from, _guide_links, _table_html
-from .segments import leaderboard_slots_of, ranking_measures_of, ranking_rule_of
+from .segments import leaderboard_slots_of, ranking_rule_of
 from .steps_explore import SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS, SEARCH_STAGES
 from .text import number_text
 from .winner_checks import WarningFacts, warnings_of
@@ -96,18 +98,81 @@ def _search_path_figure(links: report.ReportLinks, target: str) -> str:
     return _figure_drawn_from(chart, source, links)
 
 
-def _add_winner_graphs(profile: dict[str, object], links: report.ReportLinks) -> None:
-    """Put the winner's graphs in the packet when publishing the comparison."""
+# A ranking measure's words, where a sentence doesn't write it as its column's name.
+MEASURE_WORDS = {"auc": "AUC"}
+
+
+def _measure_words(measure: str) -> str:
+    """A ranking measure as a sentence names it: "median error", "AUC"."""
+    return MEASURE_WORDS.get(measure, measure.replace("_", " "))
+
+
+def _firsts_on_validation_html(links: report.ReportLinks, target: str,
+                               views: list[_View]) -> str:
+    """A paragraph for each view, saying which model its leaderboard puts first on the
+    Validation part, with its score and the next one's (`report_claims.ranked_text`); none for
+    a view whose run wrote no leaderboard, or none scored by the view's leading measure. A
+    number Target's scores are in its units."""
+    firsts = []
+    for view in views:
+        board = links.artifacts.get(artifact_id_of("table:leaderboard", target, view.label))
+        measure = view.leading_measure
+        if board is None or board.data.empty or measure not in board.data:
+            continue
+        ranking = list(zip(board.data["model"].astype(str),
+                           board.data[measure].astype(float), strict=True))
+        unit = "" if view.yes_no else links.units.get(target, "")
+        words = _measure_words(measure) + (f" in {unit}" if unit else "")
+        first = (f"For {view.whose}, on the Validation part, "
+                 f"{ranked_text(ranking[0][0], ranking, words)}")
+        firsts.append(f"<p>{page.escaped_text(first)}</p>")
+    return "".join(firsts)
+
+
+def _winner_charts(profile: dict[str, object], links: report.ReportLinks) -> list[Chart]:
+    """The winner's graphs, drawn from the tables the Confirmation step saved: where it leads
+    the runner-up, how often each model ranks first, and its predictions against the actual
+    values; none where the step saved none."""
     target = str(profile["target"])
     lead = links.artifacts.get(artifact_id_of("table:winner-lead", target))
     if lead is None:
-        return
+        return []
     stability = links.artifacts[artifact_id_of("table:winner-stability", target)]
     prediction = links.artifacts[artifact_id_of("table:winner-predictions", target)]
-    for chart in charts_from_tables(lead.data, stability.data, prediction.data, target,
-                                    target_type=profile["target_type"], rows=lead.n,
-                                    drawn_for=report.drawn_from(links, lead.id)):
-        report.add_packet_figure(chart, links)
+    return charts_from_tables(lead.data, stability.data, prediction.data, target,
+                              target_type=profile["target_type"], rows=lead.n,
+                              drawn_for=report.drawn_from(links, lead.id))
+
+
+def _add_winner_graphs(profile: dict[str, object], links: report.ReportLinks) -> None:
+    """Put the winner's graphs in the packet when publishing the comparison, but the
+    predictions graph where the Diagnostics page draws it: a graph is drawn by one Topic."""
+    diagnosed = _diagnosed_predictions_id(profile, links)
+    for chart in _winner_charts(profile, links):
+        if chart.artifact.id != diagnosed:
+            report.add_packet_figure(chart, links)
+
+
+def _diagnosed_predictions_id(profile: dict[str, object], links: report.ReportLinks
+                              ) -> str | None:
+    """The id of the winner's predictions graph where the Diagnostics page shows it, beside
+    the Target's model checks; None where the run checked none of its models."""
+    target = str(profile["target"])
+    if artifact_id_of("table:model-checks", target) not in links.artifacts:
+        return None
+    return artifact_id_of("graph:winner-predictions", target)
+
+
+def _winner_predictions_figure(profile: dict[str, object], links: report.ReportLinks) -> str:
+    """The winner's predictions against the actual values, as a figure, for the Diagnostics
+    page; empty where it shows no model checks of the Target or the step saved no graph."""
+    shown = _diagnosed_predictions_id(profile, links)
+    if shown is None:
+        return ""
+    charts = [chart for chart in _winner_charts(profile, links) if chart.artifact.id == shown]
+    if not charts:
+        return ""
+    return report.add_figure(charts[0], links)
 
 
 def _winner_warnings_of(target: str, links: report.ReportLinks,
@@ -150,7 +215,7 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
     model whose settings changed carries a mark linking to its line (`marks`)."""
     table = board.data
     top = table[table["slot"] <= size]
-    leading = ranking_measures_of(view.yes_no)[0]
+    leading = view.leading_measure
     cited = (f"The leaderboard of {view.whose}: the top {number_text(len(top))} of "
              f"{count_of(len(table), 'compared model')}, best first by "
              f"{ranking_rule_of(view.yes_no)}, each with its "

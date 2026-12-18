@@ -17,25 +17,27 @@ from .charts_models import CSS as MODEL_CSS
 from .lineage import add_lineage_entry
 from .records import Claim, LineageEntry, StepInputs
 from .report_explore_cards import cards_html
-from .report_explore_confirmation import _confirmation_html
+from .report_explore_confirmation import _chosen_score, _confirmation_html
 from .report_explore_distributions import _distributions_html
 from .report_explore_drift import _unusual_and_drift_parts
 from .report_explore_features import _locations_html, _text_html
 from .report_explore_grid import (
-    _associations_html, _blanket_html, _ranked_html, _time_to_event_html,
+    _associations_figure, _associations_html, _blanket_html, _effects_figure, _ranked_html,
+    _test_finding, _time_to_event_html,
 )
 from .report_explore_leaderboards import (
-    _search_path_html, _winner_warnings_html, _winner_warnings_of,
+    _firsts_on_validation_html, _search_path_html, _winner_predictions_figure,
+    _winner_warnings_html, _winner_warnings_of,
 )
 from .report_explore_models import _checks_html, _design_html, _evaluation_html, _models_html
 from .report_explore_opening import _opening_html, _run_plan_html
 from .report_explore_pruning import _collinearity_html, _overlap_html
-from .report_explore_read import _read_html
-from .report_explore_segments import _leads_html, _segments_html
+from .report_explore_read import _eligible_html, _read_html
+from .report_explore_segments import _lead_findings, _leads_html, _segments_html
 from .report_explore_settings import _interaction_guide
 from .report_explore_shared import (
     CLASS_TYPES, CONFIRMATION, MODELS, RUN_PLAN_STEP, TESTED, YES_NO_TYPES, _View,
-    _openings_count_of, _openings_sentence, _partners_of,
+    _counts_figure, _openings_count_of, _openings_sentence, _partners_of,
 )
 from .run_plan import BLANKET_SOURCE
 from .segments import SEGMENT_TEST_METHOD
@@ -56,6 +58,11 @@ TIME_TO_EVENT_LEADS = ("<p>A Lead is a Segment where every model misses by more 
                        "A time-to-event Target's models rank how soon each Unit has the event "
                        "rather than missing by an amount, so the Target has no Leads: "
                        "its Segments say how long until the event happens in each.</p>")
+# How many Principal findings the overview leads with, and how many of them may be declared
+# tests, leaving room for the chosen models' scores and a Lead.
+FEWEST_FINDINGS = 3
+MOST_FINDINGS = 5
+MOST_DECLARED = 2
 # The Report's own CSS, after the shell's and the graphs'.
 EXPLORE_CSS = """\
 .lead{margin:10px 0;padding:8px 12px;background:var(--surface);\
@@ -129,37 +136,44 @@ def _preparation_topics(inputs: StepInputs, links: report.ReportLinks,
 
 
 def _findings(inputs: StepInputs, profiles: list[dict[str, object]], links: report.ReportLinks,
-              full: bool) -> list[report.WrittenFinding]:
-    """Link the overview to declared tests, eligible populations and Validation winners."""
-    findings = []
-    for claim in inputs.earlier[TESTED].claims:
-        if claim.primary and claim.citations:
-            findings.append(report.WrittenFinding(
-                topic="hypothesis_testing", text=claim.text, evidence=claim.citations[0],
-                targets=(str(claim.target),), limitations=("Eligible Training rows only.",)))
-    for profile in profiles:
-        target = str(profile["target"])
-        eligible = profile.get("eligible_training")
-        if eligible is None:
-            summary = ("This run did not record how many Training rows were eligible "
-                       f"for {target}.")
-        else:
-            summary = f"EDA for {target} used {count_of(eligible, 'eligible Training row')}."
-        findings.append(report.WrittenFinding(
-            topic="eda", evidence=artifact_id_of("profile:explore", target),
-            text=summary, targets=(target,)))
-        if full:
-            for view in _views_of(links, profile):
-                board = links.artifacts.get(artifact_id_of("table:leaderboard", target,
-                                                          view.label))
-                if board is None or board.data.empty:
-                    continue
-                winner = board.data.iloc[0]["model"]
-                findings.append(report.WrittenFinding(
-                    topic="model_selection", evidence=board.id, targets=(target,),
-                    text=f"{winner} ranked first for {view.whose} on Validation.",
-                    limitations=("Selection can make this score optimistic.",)))
+              full: bool) -> list[report.Finding]:
+    """The Principal findings, at most MOST_FINDINGS, each a number with its interval: the
+    declared tests' effects (MOST_DECLARED at most), each Target's chosen model's score on the
+    Validation part with what the Confirmation part measured, and the first Lead, found on
+    the Validation rows; where those are fewer than FEWEST_FINDINGS, each Target's first
+    exploratory effect makes up the rest. How many rows EDA read, and which model ranked
+    first, are said under How we know."""
+    claims = inputs.earlier[TESTED].claims
+    declared = _stated([_test_finding(inputs, claim, links.level) for claim in claims
+                        if claim.primary])
+    scores, first_lead = [], []
+    if full:
+        for profile in profiles:
+            views = _views_of(links, profile)
+            chosen = _chosen_score(links, profile, views)
+            if chosen is not None:
+                scores.append(chosen.finding)
+            if not first_lead:
+                first_lead = _lead_findings(links, profile, views)[:1]
+    findings = declared[:MOST_DECLARED]
+    room_for_scores = MOST_FINDINGS - len(findings) - len(first_lead)
+    findings += scores[:room_for_scores] + first_lead
+    filled = set()
+    for claim in claims:
+        if len(findings) >= FEWEST_FINDINGS:
+            break
+        if claim.primary or claim.target in filled:
+            continue
+        finding = _test_finding(inputs, claim, links.level)
+        if finding is not None:
+            filled.add(claim.target)
+            findings.append(finding)
     return findings
+
+
+def _stated(findings: list[report.Finding | None]) -> list[report.Finding]:
+    """`findings` but those None, which have no number with its interval to state."""
+    return [finding for finding in findings if finding is not None]
 
 
 def _part(name: str, key: str, heading: str, body: str) -> Part:
@@ -179,16 +193,30 @@ def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]
             body = (f"<p>Before the Split, Prepare checked {count_of(quality['rows'], 'row')}, "
                     f"found {count_of(quality['duplicate_rows'], 'duplicate row')} and "
                     f"left out {count_of(quality['rows_left_out'], 'row')}. "
-                    f"{report.citation_chips([key], links)}</p>")
+                    f"{report.citation_chips([key], links)}</p>"
+                    f"{_quality_figure(links, key, dataset)}")
         parts.append(_part(dataset, "quality", "Data quality at preparation", body))
     parts.append(Part(key="run-plan", heading="The Run plan",
                       body=_run_plan_html(inputs, links)))
     return report_shared_topics.data_quality(parts)
 
 
+def _quality_figure(links: report.ReportLinks, key: str, dataset: str) -> str:
+    """The rows Prepare's check kept and left out of `dataset`, from its saved preparation
+    history `key`, drawn as bars."""
+    quality = links.artifacts[key].data["quality"]
+    left_out = int(quality["rows_left_out"])
+    return _counts_figure(links, [int(quality["rows"]) - left_out, left_out],
+                          ["kept", "left out"], "Prepare's check",
+                          artifact_id_of("graph:prepare-check", dataset), links.artifacts[key],
+                          counted="Each bar counts the rows Prepare's check kept or left out; "
+                                  "a bar with no rows isn't drawn.")
+
+
 def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     """Share Training summaries only for the same dataset, source and coding."""
     parts = []
+    added_fields = {}
     seen = set()
     compared = set()
     for profile in _profiles_of(inputs):
@@ -202,8 +230,9 @@ def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
                 evidence = None
             parts.append(_part(dataset, "impact", "Raw and Clean comparison",
                                report_prepare.impact_html(links, evidence)))
-        parts.append(_part(target, "read", "What explore read",
-                           _read_html(links, profile)))
+        read = _part(target, "read", "What explore read", _read_html(links, profile))
+        parts.append(read)
+        added_fields[read.key] = {"how_we_know": _eligible_html(profile)}
         parts.append(_part(target, "distributions", "Distributions",
                            _distributions_html(inputs, links, profile, seen)))
         parts.append(_part(target, "ranked", "Predictors ranked by effect size",
@@ -215,7 +244,7 @@ def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
         if profile["time_to_event"] is not None:
             parts.append(_part(target, "time_to_event", "Time to event",
                                _time_to_event_html(links, profile)))
-    return report_shared_topics.eda(parts)
+    return _completed(report_shared_topics.eda(parts), added_fields)
 
 
 def hypothesis_testing(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -228,7 +257,24 @@ def hypothesis_testing(inputs: StepInputs, links: report.ReportLinks) -> list[Se
     else:
         body += ("<p>The run recorded no result for the declared hypotheses. "
                  "Check the Test ledger for skipped tests.</p>")
-    return [Section(key="declared", label="Declared hypotheses", finding=body)]
+    stated = _stated([_test_finding(inputs, claim, links.level) for claim in claims])
+    headline = stated[0] if stated else None
+    graph = "".join(_declared_figure(inputs, links, profile)
+                    for profile in _profiles_of(inputs))
+    return [Section(key="declared", label="Declared hypotheses", finding=body,
+                    headline=headline, graph=graph)]
+
+
+def _declared_figure(inputs: StepInputs, links: report.ReportLinks,
+                     profile: dict[str, object]) -> str:
+    """The effect sizes of the declared hypotheses about the profile's Target, with their
+    intervals (`_effects_figure`); empty where none names it."""
+    ranking = links.artifacts.get(artifact_id_of("table:tests-ranked", str(profile["target"]),
+                                                 "declared"))
+    if ranking is None:
+        return ""
+    return _effects_figure(inputs, links, [ranking], profile,
+                           graph="graph:declared-effect-sizes")
 
 
 def data_stability(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -255,8 +301,13 @@ def feature_engineering(inputs: StepInputs, links: report.ReportLinks) -> list[S
         if MODELS in inputs.earlier and profile["time_to_event"] is None:
             shown += _design_html(inputs, links, target)
             shown += [_text_html(links, target), _locations_html(links, target)]
-        sections.append(report.section("features", "Features and pruning", "\n".join(shown),
-                                       of=target))
+        section = report.section("features", "Features and pruning", "\n".join(shown),
+                                 of=target)
+        overlap = _associations_figure(
+            links, target, graph="graph:predictor-overlap",
+            added_caption="The same graph as EDA's Associations part, shown again beside the "
+                          "variance inflation factors pruning reads.")
+        sections.append(replace(section, graph=overlap))
     return sections
 
 
@@ -264,15 +315,20 @@ def model_selection(inputs: StepInputs, links: report.ReportLinks) -> list[Secti
     profiles = _profiles_of(inputs)
     lineage = _read_and_steps_lineage(inputs, profiles)
     parts = []
+    added_fields = {}
     for profile in profiles:
         target = str(profile["target"])
-        body = _models_html(inputs, links, lineage, profile, _views_of(links, profile))
-        parts.append(_part(target, "models", "Candidate comparison",
-                           body + cards_html(inputs, links, profile)))
+        views = _views_of(links, profile)
+        body = _models_html(inputs, links, lineage, profile, views)
+        models = _part(target, "models", "Candidate comparison",
+                       body + cards_html(inputs, links, profile))
+        parts.append(models)
+        firsts = _firsts_on_validation_html(links, target, views)
+        added_fields[models.key] = {"how_we_know": firsts}
         search = _search_path_html(links, target)
         if search:
             parts.append(_part(target, "search", "The search's path", search))
-    return report_shared_topics.model_selection(parts)
+    return _completed(report_shared_topics.model_selection(parts), added_fields)
 
 
 def model_evaluation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -288,8 +344,9 @@ def diagnostics(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     for profile in _profiles_of(inputs):
         checks = _checks_html(inputs, links, profile)
         if checks:
-            sections.append(report.section("checks", "Model checks", "\n".join(checks),
-                                           of=str(profile["target"])))
+            target = str(profile["target"])
+            section = report.section("checks", "Model checks", "\n".join(checks), of=target)
+            sections.append(replace(section, graph=_winner_predictions_figure(profile, links)))
     return sections
 
 
@@ -310,10 +367,25 @@ def segments_and_leads(inputs: StepInputs, links: report.ReportLinks) -> list[Se
 def confirmation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     inputs = _with_openings_said(inputs, links)
     claims = _claims_by_table(inputs.earlier[CONFIRMATION].claims)
-    return report_shared_topics.confirmation(
-        _part(str(p["target"]), "confirmation", "The Confirmation part",
-              _confirmation_html(inputs, links, p, _views_of(links, p), claims))
-        for p in _profiles_of(inputs))
+    parts = []
+    added_fields = {}
+    for profile in _profiles_of(inputs):
+        views = _views_of(links, profile)
+        part = _part(str(profile["target"]), "confirmation", "The Confirmation part",
+                     _confirmation_html(inputs, links, profile, views, claims))
+        parts.append(part)
+        chosen = _chosen_score(links, profile, views)
+        if chosen is not None:
+            added_fields[part.key] = {"headline": chosen.headline}
+    return _completed(report_shared_topics.confirmation(parts), added_fields)
+
+
+def _completed(sections: list[Section], added_fields: dict[str, dict[str, object]]
+               ) -> list[Section]:
+    """`sections`, from a shared Topic's renderer, each given the Headline, graph or How we
+    know `added_fields` holds under its key: a Part carries a section's key, heading and body
+    alone."""
+    return [replace(section, **added_fields.get(section.key, {})) for section in sections]
 
 
 def _method_entries(links: report.ReportLinks) -> dict[str, str]:

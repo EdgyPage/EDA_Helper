@@ -142,7 +142,8 @@ def fewer_resamples() -> Iterator[None]:
 def stub_report_in_place(results: list[dict[str, StepResult]], *,
                          winner_charts: bool = False) -> Iterator[None]:
     """The prepare and explore Workflows with a stub Report, which keeps the results it is
-    given in `results`. When requested, it registers just the winner graphs in the packet."""
+    given in `results`. When requested, it registers just the winner graphs in the packet, the
+    predictions graph among them, which the Diagnostics page draws."""
 
     def stub_report(inputs: StepInputs) -> report.ReportPlan:
         results.append(inputs.earlier)
@@ -151,6 +152,7 @@ def stub_report_in_place(results: list[dict[str, StepResult]], *,
             links = report.links_of(inputs, [])
             for profile in report_explore._profiles_of(inputs):
                 report_explore_leaderboards._add_winner_graphs(profile, links)
+                report_explore_leaderboards._winner_predictions_figure(profile, links)
         return report_checks.stub_report(inputs, links=links)
 
     with pytest.MonkeyPatch.context() as patch:

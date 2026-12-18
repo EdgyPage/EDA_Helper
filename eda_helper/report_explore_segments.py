@@ -14,8 +14,10 @@ from .artifacts import artifact_id_of
 from .charts_distributions import Chart
 from .charts_findings import segment_gaps_chart
 from .records import ArtifactData, Claim
+from .report_claims import not_checked
 from .report_explore_shared import (
-    VALIDATION_PART, _View, _figure_drawn_from, _guide_links, _number_of, _table_html,
+    VALIDATION_PART, _View, _figure_drawn_from, _guide_links, _number_of,
+    _packet_pointer, _row_estimate_of, _table_html,
 )
 from .segments import (BEST_MODELS_PREFIX, FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS,
                        UNUSUAL_SEGMENT, found_note_of, reading_lines_of)
@@ -29,6 +31,12 @@ from .wording import count_of, joined_as_list
 # 90th-percentile and median miss, or a yes/no view's AUC and calibration.
 NUMBER_MEASURES = ["p90_error", "median_error"]
 YES_NO_MEASURES = ["auc", "calibration"]
+# Why a Lead isn't checked on the Confirmation part, and the warning beside it, as a finding
+# says them.
+LEAD_NOT_CHECKED = ("a Lead is found by searching the Validation rows for large misses: a "
+                    "place to look, not a result the Confirmation part was opened to check")
+LEAD_WARNING = ("A Lead is a place to look, not a checked finding: the worst of many Segments "
+                "looks worse partly by chance.")
 # The Statistics guide's entries this part links.
 SEGMENT_ENTRIES = ("segment-error-measures", "tree-on-errors-and-scan", "segment-clusters",
                    "unit-resampled-interval", "benjamini-hochberg")
@@ -249,6 +257,36 @@ def _leads_html(links: report.ReportLinks, profile: dict[str, object],
         shown += [_lead_html(row, segments, leads, links)
                   for row in leads.data.to_dict("records")]
     return "\n".join(shown)
+
+
+def _lead_findings(links: report.ReportLinks, profile: dict[str, object],
+                   views: list[_View]) -> list[report.Finding]:
+    """Each view's first Lead as a Principal finding: the 90th-percentile miss of the best
+    model overall in its Segment, with its interval, from that model's Segment table, not
+    checked on the rows set aside. A view with no Lead, or no such miss (a yes/no view's
+    models give chances), gives none."""
+    target = str(profile["target"])
+    found = []
+    for view in views:
+        leads = links.artifacts.get(artifact_id_of("table:leads", target, view.label))
+        best = links.artifacts.get(artifact_id_of(BEST_MODELS_PREFIX, target, view.label))
+        if leads is None or best is None or len(leads.data) == 0:
+            continue
+        model = _overall_best_of(best)
+        table = links.artifacts[artifact_id_of("table:segments", target, view.label, model)]
+        segment = str(leads.data["segment"].iloc[0])
+        rows = table.data[table.data["segment"] == segment].to_dict("records")
+        stated = _row_estimate_of(rows[0], "p90_error") if rows else None
+        if stated is None:
+            continue
+        found.append(report.Finding(
+            topic="segments_and_leads", evidence=leads.id, targets=(target,),
+            what=(f"90th-percentile miss of {model} for {view.whose} at {segment}, where every "
+                  "model misses by more than it does on all the Validation rows"),
+            number=stated.number, interval=stated.interval, unit=links.units.get(target, ""),
+            level=links.level, pointer=_packet_pointer(table, segment),
+            how_sure=not_checked(LEAD_NOT_CHECKED), warnings=(LEAD_WARNING,)))
+    return found
 
 
 def _interaction_leads_html(links: report.ReportLinks, target: str, label: str) -> list[str]:

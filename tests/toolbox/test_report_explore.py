@@ -37,9 +37,10 @@ import pytest
 
 import eda_helper as eh
 import report_checks
-from eda_helper import (intervals, page, report, report_explore, report_explore_grid,
-                        report_explore_leaderboards, report_explore_segments,
-                        report_explore_shared, run_file, search, segments, steps_explore,
+from eda_helper import (intervals, page, report, report_claims, report_explore,
+                        report_explore_grid, report_explore_leaderboards,
+                        report_explore_segments, report_explore_shared, report_pages, run_file,
+                        search, segments, steps_explore,
                         steps_explore_model_rows, steps_explore_models, suite_models,
                         suite_tests, text, wording)
 from eda_helper import report_publish, workflows
@@ -182,8 +183,7 @@ def test_separate_distributions_for_distinct_or_unknown_populations(
         assert other not in shown(part_of(result.text, "order_value", "read"))
     else:
         assert "did not record how many" in read
-        assert "did not record how many Training rows were eligible for late" in shown(
-            overview(result.text))
+        assert "did not record how many Training rows were eligible for late" in read
 
 
 def written_again(example: Written, inputs: StepInputs, name: str) -> Written:
@@ -1786,3 +1786,182 @@ def test_the_report_names_the_one_model_given_interaction_fits(tmp_path: Path) -
                for sentence in sentences), "the Report names the model given interaction fits"
     assert others
     assert "not tried with interactions" in read
+
+
+# --- Principal findings, Headlines and each section's essential graph -------------------------
+
+
+def findings_section_of(overview_html: str) -> str:
+    """The words of the overview's Principal findings section, its spaces made one."""
+    root = report_checks.tree_of(overview_html)
+    found = [element for element in report_checks.elements_of(root)
+             if element.tag == "section" and element.attributes.get("id") == "findings"]
+    assert found, "The overview has no Principal findings section."
+    return " ".join(report_checks.text_of(found[0]).split())
+
+
+def topic_pages_of(written: Written) -> dict[str, list[Path]]:
+    """Each Topic explore published, by its key, with every page of it."""
+    folder = report_checks.publication_folder(written.report_file.parent)
+    pages = {}
+    for contribution in workflows.EXPLORE.topics:
+        found = sorted(path for path in folder.glob("*.html")
+                       if re.fullmatch(report_pages.page_pattern(contribution.key), path.name))
+        if found:
+            pages[contribution.key] = found
+    return pages
+
+
+def shown_elements_of(element: report_checks.Element) -> list[report_checks.Element]:
+    """`element` and every element under it a page shows: none inside a `<template>`, such as
+    a Citation chip's preview."""
+    if element.tag == "template":
+        return []
+    found = [element]
+    for child in element.children:
+        if isinstance(child, report_checks.Element):
+            found += shown_elements_of(child)
+    return found
+
+
+def draws_a_figure(element: report_checks.Element) -> bool:
+    """Whether `element` shows a figure of its own, not one in a Citation chip's preview."""
+    return any(shown.tag == "figure" for shown in shown_elements_of(element))
+
+
+def how_we_know_texts_of(page_html: str) -> list[str]:
+    """The words of each How we know fold on the page `page_html`, its spaces made one."""
+    texts = []
+    for element in report_checks.elements_of(report_checks.tree_of(page_html)):
+        summaries = [child for child in element.children
+                     if isinstance(child, report_checks.Element) and child.tag == "summary"]
+        if (element.tag == "details" and summaries
+                and report_checks.text_of(summaries[0]).strip() == report_checks.HOW_WE_KNOW):
+            texts.append(" ".join(report_checks.text_of(element).split()))
+    return texts
+
+
+def headlined_sections_of(page_html: str) -> list[report_checks.Element]:
+    """Each section of the page `page_html`'s article that opens with a Headline stating a
+    number and its 95% interval."""
+    found = []
+    for article in report_checks.elements_of(report_checks.tree_of(page_html)):
+        if article.tag != "article":
+            continue
+        for section in article.children:
+            if not isinstance(section, report_checks.Element) or section.tag != "section":
+                continue
+            heading = next((child for child in section.children
+                            if isinstance(child, report_checks.Element) and child.tag == "h2"),
+                           None)
+            words = "" if heading is None else " ".join(report_checks.text_of(heading).split())
+            if report_checks.FINDING_INTERVAL.search(words):
+                found.append(section)
+    return found
+
+
+def assert_the_overview_leads_with_principal_findings(written: Written) -> None:
+    """The overview leads with 3 to 5 Principal findings passing the shared check, never the
+    line saying there are none: explore has results with their intervals."""
+    overview_html = written.report_file.read_text(encoding="utf-8")
+    assert report_checks.principal_findings_problems_in(overview_html) == []
+    assert report_claims.NO_FINDINGS not in findings_section_of(overview_html)
+
+
+def assert_each_topic_draws_its_essential_graph(written: Written) -> None:
+    """Every page of every Topic explore published passes the shared figure check, and each
+    Topic's first page draws a figure of its own: none says it has nothing to draw."""
+    pages = topic_pages_of(written)
+    assert "feature_engineering" in pages
+    for key, paths in pages.items():
+        for path in paths:
+            assert report_checks.topic_page_without_figure_in(
+                path.read_text(encoding="utf-8")) == [], path.name
+        first = report_checks.topic_path(written.report_file.parent, key)
+        assert draws_a_figure(report_checks.tree_of(first.read_text(encoding="utf-8"))), key
+
+
+def lead_findings_of(written: Written) -> list[report.Finding | report.WrittenFinding]:
+    """The Principal findings explore's Report states about a Lead, found on Validation rows."""
+    plan = workflows.EXPLORE.report(written.inputs)
+    return [finding for finding in plan.findings
+            if finding.topic == "segments_and_leads" and "leads" in finding.evidence]
+
+
+def assert_each_lead_finding_is_not_checked(written: Written) -> None:
+    """Each Principal finding about a Lead says it was not checked on the rows set aside, with
+    its reason naming the Validation rows it was found on."""
+    findings = findings_section_of(written.report_file.read_text(encoding="utf-8"))
+    for finding in lead_findings_of(written):
+        assert isinstance(finding, report.Finding), finding
+        assert finding.how_sure.kind == "not checked"
+        assert "Validation" in finding.how_sure.reason
+        assert " ".join(finding.text.split()) in findings
+
+
+def test_the_overview_leads_with_principal_findings_passing_the_shared_check(
+        example: Written) -> None:
+    assert_the_overview_leads_with_principal_findings(example)
+
+
+def test_every_principal_finding_is_a_number_claim(example: Written) -> None:
+    # Each finding goes through the one shared type: its number, its 95% interval, how sure it
+    # is and where its detail is, in report_claims' words; none is written by explore itself.
+    plan = workflows.EXPLORE.report(example.inputs)
+    assert plan.findings
+    for finding in plan.findings:
+        assert isinstance(finding, report.Finding), finding
+        assert finding.text == report_claims.finding_text(finding)
+
+
+def test_each_target_s_eligible_rows_are_said_under_how_we_know_not_as_a_finding(
+        example: Written) -> None:
+    findings = findings_section_of(example.report_file.read_text(encoding="utf-8"))
+    eda = "".join(path.read_text(encoding="utf-8") for path in topic_pages_of(example)["eda"])
+    folds = how_we_know_texts_of(eda)
+    for target in TARGETS:
+        profile = artifact_of(example.inputs, artifact_id_of("profile:explore", target)).data
+        count = text.number_text(profile["eligible_training"])
+        assert f"EDA for {target} used" not in findings
+        assert not re.search(rf"{re.escape(count)} eligible", findings), target
+        assert any(count in fold and "eligible" in fold for fold in folds), target
+
+
+def test_each_view_s_first_model_is_said_under_how_we_know_not_as_a_finding(
+        example: Written) -> None:
+    findings = findings_section_of(example.report_file.read_text(encoding="utf-8"))
+    assert not report_checks.RANK.search(findings)
+    selection = "".join(path.read_text(encoding="utf-8")
+                        for path in topic_pages_of(example)["model_selection"])
+    sentences = [sentence for fold in how_we_know_texts_of(selection)
+                 for sentence in re.split(r"(?<=\.)\s+", fold)]
+    for target, label in LEADERBOARD_VIEWS:
+        board = artifact_of(example.inputs, artifact_id_of("table:leaderboard", target, label))
+        winner = str(board.data["model"].iloc[0])
+        assert any(winner in sentence and "first" in sentence and "Validation" in sentence
+                   for sentence in sentences), (target, label, winner)
+
+
+def test_a_lead_found_on_validation_rows_is_a_finding_not_checked_with_its_reason(
+        example: Written) -> None:
+    # The example's order_value has a Lead (test_each_lead_reads_in_ticket_21_s_wording_...).
+    assert lead_findings_of(example)
+    assert_each_lead_finding_is_not_checked(example)
+
+
+def test_each_topic_draws_its_essential_graph(example: Written) -> None:
+    assert_each_topic_draws_its_essential_graph(example)
+
+
+def test_a_section_whose_headline_states_a_number_draws_the_graph_beside_it(
+        example: Written) -> None:
+    headlined = {}
+    for key, paths in topic_pages_of(example).items():
+        for path in paths:
+            for section in headlined_sections_of(path.read_text(encoding="utf-8")):
+                headlined.setdefault(key, []).append(section.attributes.get("id", ""))
+                assert draws_a_figure(section), (path.name, section.attributes.get("id"))
+    # The declared test and each Target's score on the Confirmation part each state their
+    # number and interval in their Headline, as the prototypes do.
+    assert "hypothesis_testing" in headlined, headlined
+    assert len(headlined.get("confirmation", [])) >= len(TARGETS), headlined

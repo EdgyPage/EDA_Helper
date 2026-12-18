@@ -20,13 +20,17 @@ from eda_helper.records import (Decision)
 from eda_helper.run_plan import warning_ledger_entries
 from explore_walks import (read_content, TUTORIAL_HYPOTHESES, TUTORIAL_TARGETS, Written,
                            written_example)
-from test_report_explore import (artifact_of, assert_each_table_marks_the_changed_model,
+from test_report_explore import (artifact_of, assert_each_lead_finding_is_not_checked,
+                                 assert_each_table_marks_the_changed_model,
+                                 assert_each_topic_draws_its_essential_graph,
                                  assert_path_graph, assert_rung_rows,
+                                 assert_the_overview_leads_with_principal_findings,
                                  assert_topic_order,
                                  assert_the_models_part_opens_with_each_changed_setting,
                                  DEPTH_LINE,
                                  assert_stage_tables, part_of, path_part,
-                                 ledger_of, section_of, shown, WINNERS_CURSE, written_again)
+                                 lead_findings_of, ledger_of, section_of, shown,
+                                 WINNERS_CURSE, written_again)
 from test_steps_explore_search import RUNGS_TABLE, SEARCH_PROFILE, STAGES_TABLE
 
 
@@ -42,6 +46,24 @@ def example_full(tmp_path_factory: pytest.TempPathFactory) -> Written:
 
 def test_topics_keep_the_targets_in_order(example_full: Written) -> None:
     assert_topic_order(example_full, TUTORIAL_TARGETS)
+
+
+def test_the_overview_leads_with_principal_findings_passing_the_shared_check(
+        example_full: Written) -> None:
+    assert_the_overview_leads_with_principal_findings(example_full)
+
+
+def test_the_lead_at_harbour_is_a_finding_not_checked_with_its_reason(
+        example_full: Written) -> None:
+    # The prototypes' third finding: order_value's models miss most at harbour, a Lead found
+    # on the Validation part, which the Confirmation part did not check.
+    leads = lead_findings_of(example_full)
+    assert any("harbour" in finding.text for finding in leads), [f.text for f in leads]
+    assert_each_lead_finding_is_not_checked(example_full)
+
+
+def test_each_topic_draws_its_essential_graph(example_full: Written) -> None:
+    assert_each_topic_draws_its_essential_graph(example_full)
 
 
 # --- What explore read, and the Run plan ------------------------------------------------------

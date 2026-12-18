@@ -6,13 +6,17 @@ stated costs checked there, and the found Segments scored again.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
 
 from . import intervals, page, report
 from .artifacts import artifact_id_of
 from .records import ArtifactData, Claim, StepInputs
+from .report_claims import NumberClaim, measured
 from .report_explore_curves import _cost_decision_html
+from .report_explore_leaderboards import _measure_words
 from .report_explore_models import _chosen_models_of, _errors_figure, _score_details_html
 from .report_explore_segments import (
     _gaps_chart, _segment_comparisons_html, _time_to_event_segments_html,
@@ -22,15 +26,67 @@ from .text import number_text
 from .wording import level_words
 from .report_explore_shared import (
     CONFIRMATION, CONFIRMATION_PART, LONG_TABLE_ROWS, _View, _artifacts_from,
-    _available_guide_links, _figure_drawn_from, _openings_count_of, _openings_sentence,
-    _table_html,
+    _available_guide_links, _figure_drawn_from, _openings_count_of,
+    _openings_sentence, _packet_pointer, _row_estimate_of, _table_html,
 )
 from .steps_explore_models import _interval_kind
 from .text import percent_text
 from .steps_explore_models import CONFIRMATION_COST_CONFUSION, CONFIRMATION_COST_DECISION
 
+# What a finding on the chosen model's Validation score says beside it.
+SELECTION_LIMITATION = ("Choosing the best of several models on the Validation part can make "
+                        "its score there optimistic.")
+
 
 # --- The Confirmation part --------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class _ChosenScore:
+    """The score of the model a Target's first view chose, by its leading measure with its
+    interval: as a Principal finding (`finding`), its score on the Validation part, where it
+    was chosen, with what the Confirmation part measured; and as the Headline of the
+    Target's Confirmation part (`headline`), its score there."""
+
+    finding: report.Finding
+    headline: NumberClaim
+
+
+def _chosen_score(links: report.ReportLinks, profile: dict[str, object],
+                  views: list[_View]) -> _ChosenScore | None:
+    """The score of the model the first view's leaderboard puts first (`_ChosenScore`);
+    None where either part gives no such score."""
+    target = str(profile["target"])
+    view = views[0] if views else _View(label="", whose=target, yes_no=False)
+    board = links.artifacts.get(artifact_id_of("table:leaderboard", target, view.label))
+    scores = links.artifacts.get(artifact_id_of("table:confirmation-scores", target))
+    if board is None or scores is None or board.data.empty:
+        return None
+    measure = view.leading_measure
+    winner = str(board.data["model"].iloc[0])
+    confirmation_rows = scores.data[(scores.data["model"].astype(str) == winner)
+                                    & (scores.data["class"].astype(str) == view.label)]
+    if confirmation_rows.empty:
+        return None
+    validation_estimate = _row_estimate_of(board.data.iloc[0].to_dict(), measure)
+    confirmation_estimate = _row_estimate_of(confirmation_rows.iloc[0].to_dict(), measure)
+    if validation_estimate is None or confirmation_estimate is None:
+        return None
+    unit = "" if view.yes_no else links.units.get(target, "")
+    words = f"{_measure_words(measure)} of {winner} for {view.whose}"
+    confirmation_check = measured(confirmation_estimate.number, confirmation_estimate.interval)
+    finding = report.Finding(
+        topic="model_selection", evidence=board.id, targets=(target,),
+        what=f"{words} on the Validation part", number=validation_estimate.number,
+        interval=validation_estimate.interval, unit=unit, level=links.level,
+        pointer=_packet_pointer(board, winner), how_sure=confirmation_check,
+        limitations=(SELECTION_LIMITATION,))
+    headline = NumberClaim(
+        what=f"{words} on the Confirmation part", number=confirmation_estimate.number,
+        interval=confirmation_estimate.interval,
+        unit=unit, level=links.level, pointer=_packet_pointer(scores, winner),
+        how_sure=confirmation_check)
+    return _ChosenScore(finding=finding, headline=headline)
 
 
 def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,

@@ -9,7 +9,7 @@ from . import page, report
 from .artifacts import artifact_id_of
 from .report_explore_shared import TYPE_WORDS
 from .text import duration_text, number_text
-from .wording import joined_as_list
+from .wording import count_of, joined_as_list
 
 
 def _read_html(links: report.ReportLinks, profile: dict[str, object]) -> str:
@@ -54,6 +54,18 @@ def _read_html(links: report.ReportLinks, profile: dict[str, object]) -> str:
     if by_part is not None:
         shown.append(report.artifact_table_html(by_part))
     return "\n".join(shown)
+
+
+def _eligible_html(profile: dict[str, object]) -> str:
+    """How many eligible Training rows EDA read for the profile's Target, or that the run
+    did not record it: the *What explore read* part's How we know."""
+    target = page.escaped_text(str(profile["target"]))
+    eligible = profile.get("eligible_training")
+    if eligible is None:
+        return ("<p>This run did not record how many Training rows were eligible for "
+                f"{target}.</p>")
+    return (f"<p>EDA for {target} used {count_of(eligible, 'eligible Training row')}: "
+            "the Training rows Prepare's check didn't leave out.</p>")
 
 
 def _transforms_html(profile: dict[str, object]) -> str:

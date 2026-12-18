@@ -21,8 +21,10 @@ from .charts_findings import effect_sizes_chart, undirected_graph_chart
 from .charts_time import kaplan_meier_chart
 from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
 from .records import ArtifactData, Claim, StepInputs, UndirectedEdge
+from .report_claims import Pointer, not_checked
 from .report_explore_shared import (
-    TESTED, YES_NO_TYPES, _figure_drawn_from, _guide_links, _number_of, _table_html,
+    TESTED, YES_NO_TYPES, _figure_drawn_from, _guide_links, _number_of,
+    _stated_estimate_of, _table_html,
 )
 from .run_plan import BLANKET_SOURCE, BLANKET_TABLE
 from .steps_explore import _event_words_of
@@ -43,6 +45,16 @@ ODDS_INTERVAL_SENTENCE = (
     f"{number_text(FEWEST_ROWS_FOR_WOOLF)} yes or under {number_text(FEWEST_ROWS_FOR_WOOLF)} "
     "no, else Woolf's log interval, which is close to the exact one there and quick at any "
     "size; each claim says which. ")
+# Why a test of a Predictor isn't checked on the Confirmation part, as a finding says it:
+# an exploratory test, and a declared one, which is primary all the same.
+TESTS_NOT_CHECKED = ("explore runs each test once, on the eligible Training rows; the "
+                     "Confirmation part, set aside for checking, scores the chosen models, "
+                     "not the tests")
+DECLARED_NOT_CHECKED = ("a declared test is primary on the eligible Training rows, where "
+                        "explore runs it once; the Confirmation part, set aside for checking, "
+                        "scores the chosen models, not the tests")
+# Where a finding about a test points: the Test ledger holds every test's row.
+TEST_LEDGER = Pointer(table="Test ledger")
 
 
 # --- Predictors ranked by effect size, and associations ---------------------------------------
@@ -202,13 +214,14 @@ def _is_number(value: object) -> bool:
 
 
 def _effects_figure(inputs: StepInputs, links: report.ReportLinks,
-                    rankings: list[ArtifactData], profile: dict[str, object]) -> str:
+                    rankings: list[ArtifactData], profile: dict[str, object], *,
+                    graph: str = "graph:effect-sizes") -> str:
     """Each ranked Predictor's effect sizes with their intervals, in the Target's units (as the
     Run file names them, days for a time-to-event Target, or "<Target>'s units" where it
     names none) and standardized, drawn with
-    `charts_findings`' effect sizes from each ranked test's Artifact; empty where no test gave
-    one. A measure comparing two levels names them beside its Predictor, so Predictors of one
-    measure share an axis."""
+    `charts_findings`' effect sizes from each ranked test's Artifact, under the id `graph`
+    and the Target; empty where no test gave one. A measure comparing two levels names them
+    beside its Predictor, so Predictors of one measure share an axis."""
     target = str(profile["target"])
     unit, scale = f"{target}'s units", 1.0
     if profile["units"] != "":
@@ -236,8 +249,7 @@ def _effects_figure(inputs: StepInputs, links: report.ReportLinks,
         return ""
     sources = list({test.id: test for test in tests}.values())
     drawn_for = report.drawn_from(links, tests[0].id, ledger_ids=[test.id for test in sources])
-    chart = effect_sizes_chart(labels, effects, unit, artifact_id_of("graph:effect-sizes",
-                                                                    target),
+    chart = effect_sizes_chart(labels, effects, unit, artifact_id_of(graph, target),
                                drawn_for=drawn_for)
     caption = (f"{chart.artifact.caption} Drawn from each ranked test's Artifact, whose files "
                f"are linked here after the graph's own. "
@@ -280,17 +292,32 @@ def _associations_html(links: report.ReportLinks, target: str, dataset: str) -> 
     if matrix is None:
         shown.append("<p>No association matrix was made for this Target.</p>")
     else:
-        chart = association_heatmap_chart(
-            matrix.data, artifact_id_of("graph:associations", target),
-            drawn_for=report.drawn_from(links, matrix.id))
         entries = ("pearson-r", "spearman-rho", "correlation-ratio", "cramers-v")
         guide = _guide_links(entries, links)
         shown.append(f"<p>{page.escaped_text(matrix.caption)} {guide}</p>")
-        shown.append(_figure_drawn_from(chart, matrix, links))
+        shown.append(_associations_figure(links, target))
     graph = links.artifacts.get(artifact_id_of(NUMBER_GRAPH_FIT, dataset))
     if graph is not None and graph.data["first_target"] == target:
         shown.append(_number_graph_html(graph, links))
     return "\n".join(shown)
+
+
+def _associations_figure(links: report.ReportLinks, target: str, *,
+                         graph: str = "graph:associations", added_caption: str = "") -> str:
+    """How strongly each pair of `target`'s Predictors goes together, drawn as a heatmap from
+    the association matrix under the id `graph` and the Target, `added_caption` ending its
+    caption; empty where the run made none. The Associations part draws it, and Feature
+    engineering draws it under an id of its own, as the overlap pruning acts on: a graph is
+    shown on one page."""
+    matrix = links.artifacts.get(artifact_id_of("table:associations", target))
+    if matrix is None:
+        return ""
+    chart = association_heatmap_chart(matrix.data, artifact_id_of(graph, target),
+                                      drawn_for=report.drawn_from(links, matrix.id))
+    if added_caption:
+        chart = replace(chart, artifact=replace(
+            chart.artifact, caption=f"{chart.artifact.caption} {added_caption}"))
+    return _figure_drawn_from(chart, matrix, links)
 
 
 def _blanket_html(links: report.ReportLinks, target: str) -> str:
@@ -469,3 +496,54 @@ def _medians_sentence(rows: list[dict[str, object]], event: str) -> str:
     return (f"The median days to {event}, estimated from each level's Kaplan-Meier curve: "
             f"{joined_as_list(medians)}. Not reached means the curve stays above half to the "
             "last day followed.")
+
+
+# --- A test as a Principal finding ------------------------------------------------------------
+
+
+def _test_finding(inputs: StepInputs, claim: Claim, level: float) -> report.Finding | None:
+    """`claim`, a test of one Predictor against its Target, as a Principal finding: its effect
+    in the Target's units, or standardized where it has none, with its interval, under
+    Hypothesis testing where a declared hypothesis names it, else under EDA, at the run's
+    confidence `level`; None where it gives no number with an interval on both sides."""
+    test = _predictor_test_of(inputs, claim)
+    if test is None or claim.interval is None:
+        return None
+    stated = _stated_estimate_of(claim.estimate, *claim.interval)
+    if stated is None:
+        return None
+    return report.Finding(
+        topic="hypothesis_testing" if claim.primary else "eda", evidence=test.id,
+        targets=(str(claim.target),), what=_test_what(claim, test.data),
+        number=stated.number, interval=stated.interval, unit=claim.units, level=level,
+        pointer=TEST_LEDGER,
+        how_sure=not_checked(DECLARED_NOT_CHECKED if claim.primary else TESTS_NOT_CHECKED))
+
+
+def _predictor_test_of(inputs: StepInputs, claim: Claim) -> ArtifactData | None:
+    """The test `claim` cites first, where it is a test of one Predictor against the Target;
+    None where it cites none, or one of anything else."""
+    tests = {artifact.id: artifact for artifact in inputs.earlier[TESTED].artifacts}
+    test = tests.get(claim.citations[0]) if claim.citations else None
+    if test is None or not isinstance(test.data, dict) or "predictor" not in test.data:
+        return None
+    return test
+
+
+def _test_what(claim: Claim, test: dict[str, object]) -> str:
+    """What `claim`'s number measures, of its Target by the test's Predictor: the effect in
+    the Target's units, which a test's claim states wherever it has one, else standardized;
+    a difference between two levels names them. A yes/no Target's shares are "of yes for"
+    it, not "of yes of" it."""
+    stated_effect = test.get("in units" if claim.effect_in_units is not None
+                             else "standardized")
+    measure = claim.standardized_measure
+    if isinstance(stated_effect, dict):
+        measure = stated_effect["measure"]
+    target, predictor = str(claim.target), test["predictor"]
+    compared = COMPARED_LEVELS.match(measure)
+    measured = measure if compared is None else compared[1]
+    of = "for" if measured.endswith(" of yes") else "of"
+    if compared is None:
+        return f"{measure} {of} {target} by {predictor}"
+    return f"{compared[1]} {of} {target} by {predictor} ({compared[2]})"
