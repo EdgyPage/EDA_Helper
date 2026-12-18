@@ -1,7 +1,7 @@
 # 03, 09 and 10's leftovers: names, which findings lead, and each Workflow's words
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 14
 
 ## What to build
