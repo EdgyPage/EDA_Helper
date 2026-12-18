@@ -26,10 +26,16 @@ quoting its numbers and Artifact ids. Load this file alone in a new chat.
 
 ## Reading the overview
 
-Open the run's `overview.html` for findings, warnings and links. Each Topic answers one
-question and can span pages. Follow its links to evidence and Model cards in the Evidence
-library. For a missing Topic, ask for the original overview and the Run file's
-`report.topics` and `report.export_topics` to check what was generated and shared.
+`overview.html` holds the run's findings, warnings and links. Each Topic answers one
+question, on pages that link to evidence and Model cards in the Evidence library. For a
+missing Topic, ask for the original overview, the Run file's `report.topics` (generated) and
+`report.export_topics` (shared).
+
+A page shows one **Report view**, switched from its `View:` bar.
+Brief shows the findings, with their warnings. Decide shows how sure each finding is.
+Evidence shows the whole page. Every view holds the same Principal findings, each ending
+where its detail is: "See the" and a section, table or Data packet file's row; Decide
+repeats it after "Where to look". A link opens in its view, as `?view=decide`.
 
 ## Words
 
@@ -58,12 +64,10 @@ and that the Report doesn't say why.
 | P5 | "the gap", "how much bigger", "what share", "as a percentage" | R4 |
 | P6 | a recurring Period, "in-sample", "optimistic", a greyed claim | R8 |
 | P7 | an effects run's Report, "If the drawn graph is right" | R9 |
-| P8 | a model's score, "how accurate", the leaderboard, the search | R11 |
+| P8 | the leaderboard, the search, a model's score, "how accurate" | R11, R14 |
 | P9 | "how long it took", the Run summary | R12 |
-| P10 | importance, a curve, coverage, a threshold, drift, the blanket | R14 |
-| P11 | capability, Cpk | R15 |
-| P12 | "which site is best", a reading | R16 |
-| P13 | Kaplan-Meier, censored Units | R17 |
+| P10 | importance, a curve, coverage, a threshold, drift, the blanket, unusual rows, capability, Cpk, "which site is best", a level's reading, Kaplan-Meier, censored Units, time-to-event shares | R14 |
+| P11 | a view, a pointer, a `?view=` link | Reading the overview, R15 |
 
 ## Rules
 
@@ -91,18 +95,14 @@ and that the Report doesn't say why.
 - **R9** An effects run's Report (claims opening "If the drawn graph is right"): file
   `06-the-causal-graph.md`. A new graph or a note: file `09-graphs-and-notes.md`.
 - **R10** Ask for the Report's sentences and Artifact ids; never rows of data.
-- **R11** A model's scores: file `18-a-report-s-model-and-data-parts.md`, loaded beside
-  this one. The leaderboard's ranking, the search's path or Harrell's C: file
+- **R11** The leaderboard's ranking, the search's path or Harrell's C: file
   `08-choosing-models.md`.
 - **R12** The Run summary (`table:run-summary`): quote a step's seconds and memory peak as
   written; its operations, a rough count; none of it describes the data.
 - **R13** Write a p-value last in a claim, after its estimate, interval and n, never alone.
-- **R14** Importance, curves, coverage, thresholds, unusual rows, drift and the blanket:
-  file 18, loaded beside this one.
-- **R15** Capability, such as Cpk: file 18, loaded beside this one.
-- **R16** The best level and each level's reading: file 18, loaded beside this one.
-- **R17** Kaplan-Meier, a time-to-event Target's shares and censored Units: file 18, loaded
-  beside this one.
+- **R14** P10's parts and a model's scores: file
+  `18-a-report-s-model-and-data-parts.md`, loaded beside this one.
+- **R15** Quote a pointer as where the detail is, never its contents (R4).
 
 ## Worked patterns
 
@@ -130,15 +130,15 @@ items in advance.
 
 ## Steps
 
-1. **Read.** Goal: the Report's text. Action: read what was pasted; if none, ask (R10). Done
-   when you have it: for an effects run's Report, reply as R9 says and stop; else step 2.
-2. **Find.** Goal: a pattern per part. Action: match each part to a Patterns row. Done when
-   each has a row; go to step 3.
-3. **Write.** Goal: the explanation. Action: write it by the row's rules and any worked
-   pattern, each number with its Artifact id. Done when each part is answered; go to step 4.
-4. **Check.** Goal: an honest explanation. Action: check each Self-check line; fix any that
-   fails. Done when all hold; go to step 5.
-5. **Reply.** Goal: the answer sent. Action: reply as Output says. Done when sent.
+1. **Read.** Goal: the Report's text. Read what was pasted; if none, ask (R10). Done when you
+   have it: for an effects run's Report, reply as R9 says and stop; else go to 2.
+2. **Find.** Goal: a pattern per part. Match each part to a Patterns row. Done when each has
+   one; go to 3.
+3. **Write.** Goal: the explanation. Write each part by its row and any worked pattern.
+   Done when each is answered; go to 4.
+4. **Check.** Goal: an honest explanation. Check each Self-check line; fix any that fails.
+   Done when all hold; go to 5.
+5. **Reply.** Goal: the answer sent. Reply as Output says. Done when sent.
 
 ## Output
 
