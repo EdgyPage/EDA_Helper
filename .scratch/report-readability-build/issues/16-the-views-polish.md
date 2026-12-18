@@ -55,3 +55,9 @@ within D17 to D20, D37, D40 and D41:
     Standards 2); 11's reader stops 3, 6, 7 and 13 and the overclaims it found in T0524 and
     T0526 ([its report](../reports/11-beginner-reader.md)).
   - Done when adds: a dev round of the changed files passes, as `docs/copilot-eval.md` says.
+
+- 2026-12-18, maintainer, from 15's build: also take here the overview's line for the
+  declared tests it leaves out (explore leaves them out), through a field of the Report's
+  plan that `report_publish` and `report_share` carry; and 15's reader stops its Comments
+  leave open ([first](../reports/15-beginner-reader-first.md),
+  [second](../reports/15-beginner-reader.md)), within these Files or the file each names.
