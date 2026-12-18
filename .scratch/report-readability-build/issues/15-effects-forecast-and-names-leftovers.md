@@ -44,6 +44,8 @@ reports whether readers miss them.
 
 - eda_helper/report_effects*.py, report_experiment.py, report_forecast.py, report_periods.py
 - eda_helper/report_gallery.py, report.py, report_describe.py (the heading only)
+- eda_helper/report_periods_searches.py, report_prepare_distributions.py (the caption line),
+  report_overview.py (the declared-tests line only)
 - eda_helper/charts_experiment.py, charts_findings.py, charts_models.py
 - eda_helper/steps_forecast.py (the ahead line only), steps_experiment.py (the term rule
   only), designs.py (the warning's words only)
@@ -60,3 +62,12 @@ reports whether readers miss them.
 ## Comments
 
 - 2026-12-18, maintainer, from 04's reader (second pass, point 3): `docs/main-readme.md's Report steps say each page has the Brief, Decide and Evidence bar, what each view shows, and that Evidence shows everything.
+
+- 2026-12-18, maintainer, from 14's build: also fix here
+  - 14's reader stops 1, 3, 7 to 15 and 17's first point
+    ([its report](../reports/14-beginner-reader.md)), each within this ticket's Files or the
+    file the stop names;
+  - "linked here after the graph's own" in `report_periods_searches.py` and
+    `report_prepare_distributions.py`, worded as explore now words it;
+  - the overview's line for declared tests it leaves out, in `report_overview.py` (after 05
+    lands; 05 owns that file until then).
