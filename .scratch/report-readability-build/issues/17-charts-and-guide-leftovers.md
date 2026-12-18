@@ -1,7 +1,7 @@
 # 15's leftovers outside the Report files: two refactors and the reader's stops
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 15
 
 ## What to build
