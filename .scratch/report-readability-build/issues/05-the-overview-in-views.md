@@ -1,7 +1,7 @@
 # The overview in three views
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 04
 
 ## What to build
