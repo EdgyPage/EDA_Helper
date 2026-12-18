@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from .page import ArticleSection, article, escaped_text, link_html
 from .paths import OVERVIEW
 from .records import Exposure
-from .report_claims import NO_FINDINGS, HowSure, NumberClaim, Pointer
+from .report_claims import (FEWEST_FINDINGS, NO_FINDINGS, HowSure, NumberClaim, Pointer,
+                            few_findings_text)
 from .report_evidence import EvidenceIndex
 from .report_pages import PageAssets, TopicPage
 from .report_topics import TOPICS, PlannedTopic, Topic
@@ -125,12 +126,15 @@ def _routes(results: list[tuple[Finding | WrittenFinding, str, int]]) -> str:
 
 def _findings_section(claims: list[str], findings: Sequence[Finding | WrittenFinding]
                       ) -> list[ArticleSection]:
-    """The overview's Principal findings, its `claims` as `_finding_html` writes them; or,
-    where the run has no finding, the line saying so; or nothing, where its findings are all
-    on pages this copy leaves out."""
+    """The overview's Principal findings, its `claims` as `_finding_html` writes them, with
+    the line saying why where there are only 1 or 2 (D44); or, where the run has no finding,
+    the line saying so; or nothing, where its findings are all on pages this copy leaves
+    out."""
     if claims:
+        few = (f"<p>{escaped_text(few_findings_text(len(claims)))}</p>"
+               if len(claims) < FEWEST_FINDINGS else "")
         return [ArticleSection(anchor="findings", label="Principal findings",
-                               finding=f'<ol>{"".join(claims)}</ol>')]
+                               finding=f'<ol>{"".join(claims)}</ol>{few}')]
     if not findings:
         return [ArticleSection(anchor="findings", label="Principal findings",
                                finding=f"<p>{escaped_text(NO_FINDINGS)}</p>")]

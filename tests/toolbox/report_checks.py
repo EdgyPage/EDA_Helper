@@ -27,7 +27,7 @@ it found:
 says it has nothing to draw. It is not yet part of `problems_in_report`, since each Workflow's
 Topics meet it only once that Workflow chooses its sections' essential graphs.
 
-`principal_findings_problems_in` reads an overview's Principal findings: 3 to 5, each with a
+`principal_findings_problems_in` reads an overview's Principal findings: 1 to 5, each with a
 number and its interval, or the one line saying there are none, with no row counts, test
 statistics or bare ranks. It is not yet part of `problems_in_report`, since each Workflow's
 Report meets it only once that Workflow states its findings through `report_claims`.
@@ -71,7 +71,8 @@ import offline_policy
 from eda_helper import page, report, report_history, run
 from eda_helper.model_cards import CARD_PREFIX
 from eda_helper.paths import OVERVIEW
-from eda_helper.report_claims import NO_FINDINGS
+from eda_helper.report_claims import (FEWEST_FINDINGS, MOST_FINDINGS, NO_FINDINGS,
+                                      few_findings_text)
 from eda_helper.records import StepInputs
 from eda_helper.text import number_text
 from eda_helper.wording import banned_phrases_in
@@ -120,8 +121,6 @@ FINDING_INTERVAL = re.compile(
 ROW_COUNT = re.compile(r"\d[\d,]*\s+(?:[A-Za-z]+\s+){0,3}rows?\b", re.IGNORECASE)
 TEST_STATISTIC = re.compile(r"(?<![\w.])(?:[nNtzFpUHW]|χ²|chi-square)\s*[=<>≤≥]")
 RANK = re.compile(r"\brank(?:s|ed|ing)?\b", re.IGNORECASE)
-FEWEST_FINDINGS = 3
-MOST_FINDINGS = 5
 # How far, in px, a bar's end may sit from its zero line, for coordinates rounded in writing.
 ON_THE_LINE = 0.05
 # The lie factor's limits: drawn proportions against the data's (v1-08, v1-13 Q52).
@@ -495,9 +494,9 @@ def banned_wording_in(text: str, *, is_effects: bool) -> list[str]:
 
 def principal_findings_problems_in(overview_html: str) -> list[str]:
     """Each way the overview page `overview_html` breaks what its Principal findings must be:
-    3 to 5 findings, each with a number and its 95% interval and none leading with a row
-    count, a test statistic or a rank with no score; or, in their place, the one line saying
-    there are none (`report_claims.NO_FINDINGS`)."""
+    1 to 5 findings, with the line saying why under 1 or 2 (D44), each with a number and its
+    interval and none leading with a row count, a test statistic or a rank with no score; or,
+    in their place, the one line saying there are none (`report_claims.NO_FINDINGS`)."""
     sections = [element for element in elements_of(tree_of(overview_html))
                 if element.tag == "section" and element.attributes.get("id") == "findings"]
     if not sections:
@@ -509,9 +508,13 @@ def principal_findings_problems_in(overview_html: str) -> list[str]:
         return ["The Principal findings section holds no finding, nor the line saying there "
                 "are none."]
     problems = []
-    if not FEWEST_FINDINGS <= len(items) <= MOST_FINDINGS:
-        problems.append(f"The overview leads with {len(items)} Principal findings, not "
-                        f"{FEWEST_FINDINGS} to {MOST_FINDINGS}.")
+    if not 0 < len(items) <= MOST_FINDINGS:
+        problems.append(f"The overview leads with {len(items)} Principal findings, more than "
+                        f"{MOST_FINDINGS}.")
+    elif (len(items) < FEWEST_FINDINGS
+          and few_findings_text(len(items)) not in " ".join(text_of(sections[0]).split())):
+        problems.append(f"The overview leads with {len(items)} Principal findings and no line "
+                        "saying only that many came with an interval.")
     for item in items:
         problems += _finding_problems_in(" ".join(text_of(item).split()))
     return problems

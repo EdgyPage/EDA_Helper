@@ -384,7 +384,8 @@ Study's `overview.html` lists runs.
 
 **Principal finding**:
 A claim about the data, in plain words, with one number and its interval, that a Report
-overview leads with. A run leads with three to five; a run with nothing to claim says so.
+overview leads with. A run leads with three to five; one with only one or two shows them and
+says why so few; a run with nothing to claim says so.
 Row counts, test statistics and a model's rank alone are not findings.
 _Avoid_: key finding, highlight
 

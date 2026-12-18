@@ -41,6 +41,15 @@ Workflow's Report code, and each claims no more than its interval allows. They s
 seam, so a later library that compiles claims into statistically justified English can
 replace the templates without changing the views.
 
+## What leads is one seam
+
+Which results lead a Report is a judgement the Toolbox makes for its reader, so it sits at one
+seam that a later change edits in three places, and nowhere else: how many Principal findings
+lead (`report_claims.FEWEST_FINDINGS` and `MOST_FINDINGS`: 3 to 5, or 1 or 2 with a line saying
+why, or the line saying there are none); which findings lead (each Workflow's
+`_principal_findings`); and whether a section opens with a Headline (its `Section`'s
+`headline`; none gives a plain label).
+
 ## Considered and rejected
 
 - **Only the shared fixes, with no views.** Findings first, Headlines, one graph a section

@@ -24,8 +24,28 @@ def interval_words(level: float) -> str:
     """How a Report names an interval at confidence `level`: "95% interval", "99% interval"."""
     return f"{level_text(level)} interval"
 # The one line an overview shows where a run has no Principal finding to state.
+# How many Principal findings an overview leads with (D04, D44): the usual 3 to 5, and 1 or 2
+# only with the line saying only that many came with an interval. This and each Workflow's
+# `_principal_findings` are the seam where what leads a Report is chosen (D45).
+FEWEST_FINDINGS = 3
+MOST_FINDINGS = 5
 NO_FINDINGS = ("This run has no Principal finding: none of its results came with both a number "
                "and its interval.")
+
+
+def few_findings_text(count: int) -> str:
+    """The line under an overview's 1 or 2 Principal findings, fewer than the usual
+    `FEWEST_FINDINGS`: only that many of the run's results came with a number and its
+    interval (D44)."""
+    if not 0 < count < FEWEST_FINDINGS:
+        raise ValueError(f"The line on few findings is for 1 to {FEWEST_FINDINGS - 1}, not "
+                         f"{count}.")
+    findings = "finding" if count == 1 else "findings"
+    return (f"Only {count} of this run's results came with both a number and its interval, "
+            f"so it has {count} Principal {findings}, not the usual {FEWEST_FINDINGS} to "
+            f"{MOST_FINDINGS}.")
+
+
 # A unit written against its number with no space, and on each end of its interval.
 ATTACHED_UNITS = ("%",)
 

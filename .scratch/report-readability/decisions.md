@@ -431,6 +431,26 @@ bare ranks. The words come from D38's templates.
 one ranker over every Workflow's results, which would have to know every Workflow; that is
 the claims library's place later.
 
+### D44 - One or two findings are shown, with a line saying why so few
+2026-12-17 · 08's build, the user
+An overview with only 1 or 2 results that carry a number and its interval shows them, with a
+line under them saying only that many came with an interval and that 3 to 5 is usual. D04
+becomes 1 to 5 findings, the line under 1 or 2, or the one line saying there are none.
+**Why:** padding to 3 adds a finding with no interval; saying none hides the ones the run
+has. **Turned down:** padding, and the none line for 1 or 2.
+
+### D45 - What leads a Report is a seam
+2026-12-17 · the user, after D44
+The user is wary of required findings and Headlines, since it is hard to say one result
+matters more than another. They stay as D04, D41 and D44 have them for now, and the choice of
+what leads is one explicit seam, so a later change is one edit at each of three places:
+how many findings lead (`report_claims.FEWEST_FINDINGS` and `MOST_FINDINGS`, read by the
+overview and the shared check); which findings lead (one `_principal_findings` function in
+each Workflow's Report code); and whether a section leads with a number (its `Section`'s
+`headline`, where none gives a plain label). **Why:** the ranking is a judgement the Toolbox
+makes for the reader, and the user may want it relaxed or moved later. **Turned down:**
+changing it now.
+
 ## Prototype pages
 
 Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline`, `honed`

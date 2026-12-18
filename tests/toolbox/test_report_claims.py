@@ -4,7 +4,8 @@ Report's overview is held to (D04, D30, D37, D38, D43; D14 criterion 1).
 `report_overview.Finding` can't be made without its number, interval, unit, pointer and how
 sure it is; `report_claims` writes every Headline, Principal finding, pointer and how-sure line,
 claiming no more than each interval allows; `report_checks.principal_findings_problems_in`
-reads an overview's HTML for 3 to 5 findings, each with a number and its interval, or the one
+reads an overview's HTML for 1 to 5 findings (the line saying why under 3), each with a number
+and its interval, or the one
 line saying there are none, with no row counts, test statistics or bare ranks."""
 
 import math
@@ -269,13 +270,32 @@ def test_three_to_five_findings_each_with_a_number_and_interval_pass(count: int)
     assert report_checks.principal_findings_problems_in(listed(*GOOD[:count])) == []
 
 
+@pytest.mark.parametrize("count", [1, 2])
+def test_one_or_two_findings_pass_with_the_line_saying_only_that_many_held_a_number(
+        count: int) -> None:
+    """D44: a run with only 1 or 2 numbers with intervals shows them, and says so."""
+    line = f"<p>{report_claims.few_findings_text(count)}</p>"
+    assert report_checks.principal_findings_problems_in(
+        listed(*GOOD[:count]).replace("</ol>", f"</ol>{line}")) == []
+
+
+def test_the_few_findings_line_says_how_many_and_why() -> None:
+    assert report_claims.few_findings_text(1) == (
+        "Only 1 of this run's results came with both a number and its interval, so it has "
+        "1 Principal finding, not the usual 3 to 5.")
+    assert "2 Principal findings" in report_claims.few_findings_text(2)
+    for count in (0, 3):
+        with pytest.raises(ValueError):
+            report_claims.few_findings_text(count)
+
+
 def test_the_one_line_saying_there_are_none_passes() -> None:
     assert report_checks.principal_findings_problems_in(overview(f"<p>{NO_FINDINGS}</p>")) == []
 
 
 @pytest.mark.parametrize("page", [
     pytest.param(overview(None), id="no findings section"),
-    pytest.param(listed(*GOOD[:2]), id="two findings"),
+    pytest.param(listed(*GOOD[:2]), id="two findings with no line saying why"),
     pytest.param(listed(*GOOD, "Orders cancelled: 2.0% (95% interval 1.9% to 2.2%)"),
                  id="six findings"),
     pytest.param(listed(*GOOD[:2], "Orders late rose"), id="no number"),

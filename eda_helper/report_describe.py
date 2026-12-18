@@ -91,10 +91,8 @@ LEVELS_SHOWN = 10
 CHARTS_DRAWN = 20
 ADJUSTED_GRAPH_COLUMNS_SHOWN = 40
 ADJUSTED_GRAPH_EDGES_SHOWN = 200
-# The most strongest pairs the overview leads with as its Principal findings, and the fewest:
-# with fewer, it says it has none (D04).
+# The most strongest pairs the overview leads with as its Principal findings (D04, D44).
 MOST_PAIR_FINDINGS = 5
-FEWEST_PAIR_FINDINGS = 3
 # A pair's measure (a correlation, Cramer's V) has no unit.
 PAIR_UNIT = ""
 # What each pair's finding is shown with.
@@ -375,10 +373,10 @@ def _pairs_part(inputs: StepInputs, links: report.ReportLinks) -> Part:
 
 
 def _principal_findings(inputs: StepInputs, links: report.ReportLinks) -> list[report.Finding]:
-    """The overview's Principal findings, the leading pairs' (`_leading_pairs`); none where
-    there are fewer than `FEWEST_PAIR_FINDINGS`."""
-    findings = _pair_findings(inputs, links, _leading_pairs(links))
-    return findings if len(findings) >= FEWEST_PAIR_FINDINGS else []
+    """The overview's Principal findings, the leading pairs' (`_leading_pairs`), however few:
+    the overview says so under 1 or 2 (D44). This is describe's side of the seam where what
+    leads a Report is chosen (D45)."""
+    return _pair_findings(inputs, links, _leading_pairs(links))
 
 
 def _leading_pairs(links: report.ReportLinks) -> pd.DataFrame:

@@ -56,3 +56,9 @@ point 7, D37): the pointer says where the number's detail is, the link where its
 - The shared check passes on describe, prepare and explore's Reports.
 
 ## Comments
+
+- 2026-12-17, maintainer: D45 makes what leads a Report one seam. Pick this Workflow's
+  Principal findings in one function named `_principal_findings` in its Report code, and read
+  the count rule from `report_claims.FEWEST_FINDINGS` and `MOST_FINDINGS`, never a number of
+  its own. D44: 1 or 2 findings are shown; the overview writes the line saying why.
+  Rename explore's `_findings` to `_principal_findings` (08 named it before D45).

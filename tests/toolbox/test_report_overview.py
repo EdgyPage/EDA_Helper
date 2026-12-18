@@ -10,6 +10,7 @@ import pytest
 from scaling import allowed_growth, report_cost
 
 from eda_helper.records import Exposure
+from eda_helper.report_claims import NO_FINDINGS, few_findings_text
 from eda_helper.report_evidence import Evidence, EvidenceIndex
 from eda_helper.report_overview import WrittenFinding, render_overview
 from eda_helper.report_pages import Section, TopicPage, render_topic
@@ -93,6 +94,17 @@ def test_shared_result_keeps_each_targets_routes_and_qualifications_once() -> No
         assert html.count(phrase) == 1
     for target in ("Revenue", "Volume"):
         assert html.count(f'href="eda.html#rates">{target}</a>') == 1
+
+
+def test_one_or_two_findings_are_shown_with_the_line_saying_only_that_many() -> None:
+    """D44: fewer than 3 findings are shown, never dropped for the line saying there are none,
+    with the line saying only that many came with a number and its interval."""
+    finding = WrittenFinding(topic="eda", text="Orders rose", evidence="orders")
+    html = render_overview(plans("eda"), pages={"eda": pages("eda")}, index=evidence("eda"),
+                           findings=[finding])
+    assert "Orders rose" in html
+    assert few_findings_text(1) in unescape(html)
+    assert NO_FINDINGS not in unescape(html)
 
 
 def test_a_completed_topic_without_a_page_stops_publication() -> None:
