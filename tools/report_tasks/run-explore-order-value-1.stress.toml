@@ -62,7 +62,7 @@ from = "publication.json: overview.findings"
 [[task]]
 id = "director-cold-set-aside-miss"
 persona = "logistics-director"
-request = "You land on run-explore-order-value-1/report-sf5fdvnq/segments_and_leads.html#target-order_5f_value-leads from a link. These misses are on Validation rows. On the rows set aside for checking, what is the median miss of order value for the model chosen on the Validation part?"
+request = "You land on segments_and_leads.html#target-order_5f_value-leads in run-explore-order-value-1's Report from a link. These misses are on Validation rows. On the rows set aside for checking, what is the median miss of order value for the model chosen on the Validation part?"
 answer = 49.86
 grade = "number"
 tolerance = 0.05
@@ -78,12 +78,13 @@ answer = "no"
 grade = "yes-no"
 from = "table:leads-order_value"
 
-# follow-up: the overview calls the two best order-value models tied; the share of resamples
-# each wins is only in the packet's winner-stability-order_value.csv (0.5525 on Confirmation).
+# follow-up: the two best order-value models score close on the rows set aside; the share of
+# resamples each wins is only in the packet's winner-stability-order_value.csv (0.5525 on
+# Confirmation).
 [[task]]
 id = "analyst-tie-resample-share"
 persona = "analyst"
-request = "The overview calls the two best order-value models tied on the rows set aside. In what share of the Confirmation part's resamples did gradient_boosting (with interactions) come out ahead? Give it as a share from 0 to 1."
+request = "On the rows set aside, gradient_boosting (with interactions) and the next order-value model score close. In what share of the Confirmation part's resamples did gradient_boosting (with interactions) come out ahead? Give it as a share from 0 to 1."
 answer = 0.5525
 grade = "number"
 tolerance = 0.0005

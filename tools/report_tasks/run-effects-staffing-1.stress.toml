@@ -19,7 +19,7 @@ from = "table:node-effects-late"
 [[task]]
 id = "ops-cold-north-late"
 persona = "ops-manager"
-request = "You open run-effects-staffing-1/report-viyl1wbf/confirmation.html#target-late from an email: late orders fell 1.9 points with more staff on the rows set aside. At north, did more staff on shift go with more or fewer late orders, and by how many percentage points (negative for a fall)?"
+request = "You open confirmation.html#target-late in run-effects-staffing-1's Report from an email: late orders fell 1.9 points with more staff on the rows set aside. At north, did more staff on shift go with more or fewer late orders, and by how many percentage points (negative for a fall)?"
 answer = 8.4
 grade = "number"
 tolerance = 0.05
@@ -89,12 +89,12 @@ grade = "number"
 tolerance = 0.005
 from = "table:confirmation-late"
 
-# conflict: the late graph's source line says "none left out"; the data behind it gives 625
-# rows left out of the every-Unit estimate.
+# follow-up: the late graph's caption gives n = 30,146; its source line and the data behind it
+# give the 625 rows the every-Unit estimate left out (the line said "none left out" before).
 [[task]]
 id = "analyst-late-rows-left-out"
 persona = "analyst"
-request = "Effect estimation's late graph says it was drawn from 30,146 rows with none left out, yet the data behind it has a rows_left_out column. How many rows did the every-Unit estimate on late leave out?"
+request = "Effect estimation's late graph says it was drawn from 30,146 rows, and the data behind it has a rows_left_out column. How many rows did the every-Unit estimate on late leave out?"
 answer = 625
 grade = "number"
 tolerance = 0

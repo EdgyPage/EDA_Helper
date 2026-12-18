@@ -176,6 +176,33 @@ comes first. The version is the one `eda_helper/version.txt` names.
   Compare runs of the same Workflow, keep Analyst notes, or open the run's take-away
   Dashboard. Reports use consistent number and p-value formatting. Values intended to be
   copied into code or formulas use the keyboard minus sign.
+- **Reading a Report.** Every Report page can be read in three Report views, chosen at its
+  top, each showing more than the one before: Brief, the findings with their warnings;
+  Decide, adds how sure each finding is and the numbers behind it; and Evidence, the whole
+  page. A page opens in the view its link names, or else the one you last picked in that
+  browser tab, or else Evidence, for the analyst who ran the Workflow. Switching keeps your
+  place, and a copied link keeps its view (`?view=decide`). No view hides a Principal finding
+  or a warning beside it.
+  - Each run's overview gives its Principal findings: the run's three to five main claims,
+    each with one number, its interval, how sure it is and where its detail is. How sure is
+    read from the rows set aside for checking (the Confirmation part): "Held up" or "Did not
+    hold up" where an Explore claim was checked on them, "Measured" where Effects estimated
+    on them, and otherwise "Not checked", with the reason. In Decide, the overview groups the
+    findings this way, what did not hold up first. With only one or two, a line says why so
+    few; with none, as in Prepare, which makes no claims, a line says so.
+  - Each section opens with a Headline, its claim in words that claim no more than its
+    interval, beside the graph that shows its number; a section with no single claim keeps a
+    plain label. The method and sources sit in a folded "How we know" part below it.
+  - The Topic index names each Topic by a short name, its question beside it. The overview
+    says once that the Data packet folder holds the files behind the tables and graphs, and
+    links to it. It also says how many declared tests its Principal findings leave out; the
+    Test ledger has a row for each.
+  - Every interval is named by its level, such as "95% interval", never "CI".
+- **Periods with more than one Target.** A Periods run now searches for Periods with every
+  Target's Predictors, not only the first Target's. Its Principal findings take turns among
+  the Targets: for each, the largest change in a Predictor from one Period to the next, for
+  its interval's width. They are measured on the same weeks that found the Periods, so each
+  says "Not checked".
 - **Analyst note placeholders.** Each Report section, and each requested graph, with no note
   shows a placeholder where the note goes, naming the `notes.md` heading to write it under;
   printing leaves them out.

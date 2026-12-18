@@ -64,11 +64,11 @@ grade = "yes-no"
 from = "table:missing-by-column"
 
 # conflict: the weekly late chart's centre line is 0.1743, the mean of weekly shares; the share
-# of orders that are late is 19.4%, which the overview and Patterns give.
+# of orders that are late is 19.4%, which Patterns and the chart's own caption give.
 [[task]]
 id = "director-late-share-vs-centre"
 persona = "logistics-director"
-request = "The overview says about one order in five is late, but the weekly late chart's centre line sits at 0.1743. What share of the orders that record late are late, in percent?"
+request = "The weekly late chart's centre line sits at 0.1743. What share of the orders that record late are late, in percent?"
 answer = 19.4
 grade = "number"
 tolerance = 0.05
@@ -102,18 +102,19 @@ from = "graph:gaussian-graphical-model"
 [[task]]
 id = "analyst-cold-distance-vif"
 persona = "analyst"
-request = "A colleague sends you straight to run-describe-orders-1/report-obtzqnza/research_opportunities.html#candidate_targets. Questions 2 to 4 would put distance_km, travel_minutes and fuel_cost in one explore run. What is distance_km's variance inflation factor (VIF) in this Report?"
+request = "A colleague sends you straight to research_opportunities.html#candidate_targets in run-describe-orders-1's Report. Questions 2 to 4 would put distance_km, travel_minutes and fuel_cost in one explore run. What is distance_km's variance inflation factor (VIF) in this Report?"
 answer = 284.4
 grade = "number"
 tolerance = 0.05
 from = "table:collinearity"
 
-# conflict: supplier against billing date gives eta 0.08735 with a 95% interval of 0.1097 to
-# 0.1328, which leaves out its own estimate.
+# conflict: the overview leads with distance_km and travel_minutes (Pearson r 0.9913), while
+# Patterns and relationships gives the order and billing dates r 0.999, which the overview
+# leaves out: two day counts from dates are tied by construction.
 [[task]]
-id = "analyst-eta-outside-interval"
+id = "analyst-strongest-pair"
 persona = "analyst"
-request = "Patterns and relationships gives supplier against billing_date_days_since_first as a correlation ratio eta of 0.08735 with its 95% interval. Does that interval hold its own estimate?"
+request = "The overview's Principal findings open with distance_km and travel_minutes at Pearson r 0.9913. Is that the strongest Pearson r Patterns and relationships gives?"
 answer = "no"
 grade = "yes-no"
 from = "table:associations"

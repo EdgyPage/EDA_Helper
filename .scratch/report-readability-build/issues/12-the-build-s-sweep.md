@@ -52,3 +52,50 @@ D36 to D43 ([the decision log](../../report-readability/decisions.md), ADR 0003)
     "lower by"), 6 (Hsu's `tied_for_best` column and the guide's "tied for best"; 102.4
     beside 103.6), 12 ("Order_value" capitalised by `wording.sentence_start`)
     ([report](../reports/16-beginner-reader.md)).
+
+- 2026-12-18, maintainer: the sweep's task changes, each to make a request or key true of the
+  build's Reports (the full list and why is in [the comparison](../reports/12-sweep.md#task-changes)):
+  three cold tasks' links to round 4's folders; the eta conflict, fixed by correcting eta for
+  chance, replaced by `analyst-strongest-pair`; the overview's "one in five" and "tied", which
+  it no longer says; Evidence's new wording for central; the collinearity task, reworded so
+  the table settles it; the rows left out, whose source line now gives 625. `score` copies a
+  reader's "Pages opened" line as written, and some readers wrote absolute paths there: the
+  committed scorecards have them replaced with `<user folder>`.
+
+## Answer
+
+81 readers read the build's Reports in three rounds of 27, one per persona, Report and view:
+scorecards [5](../reports/sweep-5.md), [6](../reports/sweep-6.md) and
+[7](../reports/sweep-7.md), compared in [12-sweep](../reports/12-sweep.md). Round 5 ran on
+seven tasks the build had made untrue; rounds 6 and 7, on the fixed tasks, are the comparison.
+
+Right answers out of 95, rounds 6 and 7's mean against round 4's chosen design (D40):
+
+| View | Round 4 | Build |
+| --- | --- | --- |
+| Brief (`a`) | 86 | 83.5 |
+| Decide (`c`) | 88 | 84.5 |
+| Evidence (`c`) | 89 | 90.0 |
+
+Evidence holds its prototype. Two cells score below theirs, findings for the user and not a
+reason to reopen D40:
+
+- Brief on explore, 24 against 29: the ops manager runs out of time on `segments_and_leads`
+  (about 35,000 words) before the Leads, and the generated Headline calls central "the worst
+  of 56 ranked Segments" without its measure, where the prototype named it in words.
+- Decide on describe, 24 against 28 (21 and 27 in the two rounds, within the noise): the
+  overview leads with correlations only, so the floor reader has no figure to start from.
+  That is D45's seam.
+
+Faults readers found on the build's pages, each a Report change outside this ticket: the
+Effects Headline's unsigned interval under "lower by"; the unusual-row count, never stated, so
+five of six readers worked out 208 for 197; explore's 221-word overview block before its first
+Headline; "first on Confirmation" holding only among six models; and figures only in folded
+tables or the packet. The routed reader stops: 16's third-pass stop 5, 17's stop 6, 16's
+third-pass stop 3 and, in part, 16's stop 14 are confirmed; the rest are dropped. Every view
+passes D18's check.
+
+`CHANGES.md` gains "Reading a Report" and "Periods with more than one Target" in 0.4.0. The
+beginner reader read the first draft ([report](../reports/12-beginner-reader.md)): it found
+four claims untrue of the Toolbox (every interval "95%", Prepare's findings, every section a
+Headline, Periods' "Target change") and ten other stops; the entry is rewritten for each.

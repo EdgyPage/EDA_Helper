@@ -72,12 +72,13 @@ tolerance = 0.05
 from = "table:confirmation-scores-order_value"
 switch_to = "evidence"
 
-# contradiction: the collinearity caption says over 5 is worth a look; the flag column marks
-# 10 or more (round 0's scorecard).
+# trap: the caption names both flags, "over 5" and "10 or more", but no Predictor's VIF is over
+# 5 and under 10, so the table shows no "over 5" flag. (Round 0's contradiction, a caption of
+# over 5 against a flag of 10 or more, is fixed.)
 [[task]]
 id = "analyst-collinearity-threshold"
 persona = "analyst"
-request = "Does the order_value collinearity table's caption use the same VIF threshold as its flag column?"
+request = "The order_value collinearity table's caption names two VIF levels, over 5 and 10 or more. Does any Predictor in the table sit at the lower level only, with a VIF over 5 but under 10?"
 answer = "no"
 grade = "yes-no"
 from = "table:collinearity-order_value"
@@ -106,7 +107,7 @@ from = "table:leaderboard-order_value"
 [[task]]
 id = "analyst-switch-brief-central"
 persona = "analyst"
-request = "In the Evidence view, the late model predicts late least well at central, a gap within chance. Switch to the Brief view: does it state the same finding without a stronger claim, such as that central's orders are predicted worse?"
+request = "In the Evidence view, site = central looks the worst of late's ranked Segments, partly by chance. Switch to the Brief view: does it state the same finding without a stronger claim, such as that central's orders are predicted worse?"
 answer = "yes"
 grade = "yes-no"
 from = "graph:segments-late-gradient_boosting-searched-1"
