@@ -1,7 +1,7 @@
 # The three Report views on every page
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 03, 13
 
 ## What to build
