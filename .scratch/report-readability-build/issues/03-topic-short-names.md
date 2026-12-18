@@ -1,7 +1,7 @@
 # Topic short names, the question as subtitle
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 02, 13
 
 ## What to build
