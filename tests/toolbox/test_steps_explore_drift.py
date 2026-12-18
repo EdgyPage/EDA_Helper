@@ -16,6 +16,7 @@ from eda_helper import (steps_explore, steps_explore_dataset,
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.clean_dataset import open_clean_dataset, write_derived_set
 from eda_helper.lineage import lineage_json_of
+from eda_helper.text import number_text
 from eda_helper.records import (
     LineageEntry,
     StepInputs,
@@ -47,6 +48,12 @@ def test_explore_compares_the_split_and_years_using_only_offered_predictors(
     assert all("reading_0" in names for names in compared["predictors"])
     unusual = evidence["table:unusual-rows-clean-orders-1"].data
     assert len(unusual.loc[unusual["part"].eq("training")]) == 5
+    # 18's beginner reader: the caption's count is the Training rows', and it counts the
+    # later rows marked too, so it agrees with the table it captions.
+    caption = evidence["table:unusual-rows-clean-orders-1"].caption
+    later = int((~unusual["part"].eq("training")).sum())
+    assert "rounded up: 5 rows." in caption
+    assert f", {number_text(later)} of them marked and listed here too" in caption
     assert unusual["row number"].between(1, 1440).all()
     assert "table:unusual-row-differences-clean-orders-1" in evidence
     assert result.proposals == []

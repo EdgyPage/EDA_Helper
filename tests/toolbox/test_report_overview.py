@@ -404,6 +404,18 @@ def test_brief_and_decide_reach_the_first_headline_within_about_60_words() -> No
             assert warning in evidence
 
 
+def test_the_run_s_opening_has_an_id_a_reader_can_cite() -> None:
+    """12's sweep: "About this run" held the claim counts and the ranking rule with no id a
+    reader could cite. It keeps its place before the Principal findings, since its notices
+    (a Confirmation part opened more than once, Proposals still open) qualify them (18's
+    beginner reader), and gets an id."""
+    html = viewed_overview(LONG_OPENING)
+    about = html[html.index('id="about"'):]
+    assert about.index("About this run") < about.index("618 are exploratory")
+    assert html.index('id="about"') < html.index("Principal findings")
+    assert report_checks.words_before_headline_in(html) == []
+
+
 # --- 05 and 06's leftovers: the views' polish (build ticket 16) ------------------------------
 
 # The run's order, unlike the order of the kinds of how sure: not checked, did not hold, held,

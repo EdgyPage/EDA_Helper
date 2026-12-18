@@ -234,8 +234,10 @@ def test_a_winner_warning_is_written_once_in_its_targets_model_section(
     sentence = ("Winner <priority> comes first on the Validation part and runner on the "
                 "Confirmation part, by the smallest median error, then the smallest "
                 "90th-percentile error, among Winner <priority> and runner. A model scored on "
-                "the Confirmation part only as a Segment's best is not ranked here. The winner "
-                "stays the one chosen on the Validation part.")
+                "the Confirmation part for another reason, such as a Segment's best, is not "
+                "ranked here; the compared_for_first column of the Confirmation Topic's table "
+                "of chosen models marks those that are. The winner stays the one chosen on "
+                "the Validation part.")
     warning = ArtifactData(
         id="test:winner-check-facts-order_value", kind="test result", title="Winner checks",
         caption="", n=100, data={"winner": "Winner <priority>", "runner_up": "runner",

@@ -129,6 +129,7 @@ from .split import unit_codes_for
 from .steps_prepare import DATA_QUALITY_ID, TYPED_COLUMNS
 from .suite_models import TARGET_TYPES
 from .text import number_text
+from .wording import count_of
 
 
 # The seed of every sample, bootstrap and model fit explore makes, stated with each.
@@ -380,11 +381,14 @@ def _unusual_rows_artifact(found: UnusualRows, method: str, dataset: str,
     named = ("Robust Mahalanobis distance" if method == "mahalanobis" else "Isolation forest")
     caption = found.note
     if not found.note:
+        # The 1% is of the rows scored, not of those and the rows left out together, so the
+        # caption says so and how many rows that marks.
         caption = (
-            f"{named} marked the highest-scoring 1% of the {population}, rounded up. "
-            f"It scored {number_text(found.scored_rows)} rows and left out "
-            f"{number_text(found.left_out_rows)} with unusable values. The row numbers "
-            "count from 1 in the Clean dataset. All rows remain in that dataset."
+            f"{named} scored {number_text(found.scored_rows)} of the {population}, leaving "
+            f"out {number_text(found.left_out_rows)} with unusable values, and marked the "
+            "highest-scoring 1% of the rows it scored, rounded up: "
+            f"{count_of(len(found.rows), 'row')}. The row numbers count from 1 in the Clean "
+            "dataset. All rows remain in that dataset."
         )
     marked = found.rows if original is None else original[found.rows]
     shown = pd.DataFrame({"row number": marked + 1})
@@ -396,7 +400,9 @@ def _unusual_rows_artifact(found: UnusualRows, method: str, dataset: str,
                               "part": np.asarray(PARTS)[part[positions]]})
         title = f"Unusual rows in {dataset}"
         if found.scored_rows:
-            caption += (f" It scored {number_text(found.compared_rows)} later rows. "
+            later = 0 if found.later_rows is None else len(found.later_rows)
+            caption += (f" The scorer also scored {count_of(found.compared_rows, 'later row')}"
+                        f", {number_text(later)} of them marked and listed here too. "
                         "Validation and Confirmation marks use the same scorer and the "
                         "Training score cutoff. A later row at the cutoff is marked if that "
                         "score is above the lowest Training score. The description below "

@@ -248,24 +248,15 @@ def _direction_of(interval: tuple[float, float]) -> str:
     return ""
 
 
-def _size_text(number: float, interval: tuple[float, float], unit: str, direction: str, *,
-               level: float) -> str:
-    """A difference's size with its interval, read in its `direction`: a "lower" one is
-    written as how much lower, its number and interval turned positive."""
-    if direction == "lower":
-        low, high = interval
-        number, interval = -number, (-high, -low)
-    return estimate_text(number, interval, unit, level=level)
-
-
 def _difference_phrase(number: float, interval: tuple[float, float], unit: str, *,
                        level: float) -> str:
-    """A difference after its subject: "higher by 96.48 (95% interval 85.77 to 107.20)",
-    "lower by 0.9 percentage points (95% interval 0.3 to 1.6)", or, where its interval holds
-    zero, the number and interval as they are, with no direction."""
+    """A difference after its subject: "higher, at 96.48 (95% interval 85.77 to 107.20)",
+    "lower, at −0.9 percentage points (95% interval −1.6 to −0.3)", or, where its interval
+    holds zero, the number and interval with no direction. The number and interval keep their
+    signs, as every table and how-sure line gives them."""
     direction = _direction_of(interval)
     if direction:
-        return f"{direction} by {_size_text(number, interval, unit, direction, level=level)}"
+        return f"{direction}, at {estimate_text(number, interval, unit, level=level)}"
     return (f"{estimate_text(number, interval, unit, level=level)}, an interval that holds "
             "zero, so no "
             "direction is clear")
@@ -274,8 +265,8 @@ def _difference_phrase(number: float, interval: tuple[float, float], unit: str, 
 def difference_text(what: str, number: float, interval: tuple[float, float], unit: str, *,
                     level: float) -> str:
     """A difference of `what` (one group's number minus another's, such as "late share, 6 staff
-    minus 4 staff"), naming the direction only where its interval leaves out zero: a negative
-    difference reads as how much lower, its number and interval turned positive."""
+    minus 4 staff"), naming the direction only where its interval leaves out zero, its number
+    and interval with their signs."""
     return f"{sentence_start(what)}: {_difference_phrase(number, interval, unit, level=level)}"
 
 
@@ -290,7 +281,7 @@ def within_groups_text(what: str, groups: Mapping[str, tuple[float, tuple[float,
     directions = {_direction_of(interval) for _, interval in groups.values()}
     if len(directions) == 1 and "" not in directions:
         direction = directions.pop()
-        parts = [f"{name} by {_size_text(number, interval, unit, direction, level=level)}"
+        parts = [f"{name} at {estimate_text(number, interval, unit, level=level)}"
                  for name, (number, interval) in groups.items()]
         return (f"{sentence_start(what)}: {direction} within every {group_word}: "
                 f"{'; '.join(parts)}")

@@ -287,5 +287,7 @@ def _overturn_of(facts: WarningFacts) -> str:
     ranked = joined_as_list(list(facts.distinct_predictions))
     return (f"{facts.winner} comes first on the Validation part and "
             f"{facts.confirmation_winner} on the Confirmation part, by {rule}, among {ranked}. "
-            "A model scored on the Confirmation part only as a Segment's best is not ranked "
-            "here. The winner stays the one chosen on the Validation part.")
+            "A model scored on the Confirmation part for another reason, such as a Segment's "
+            "best, is not ranked here; the compared_for_first column of the Confirmation "
+            "Topic's table of chosen models marks those that are. The winner stays the one "
+            "chosen on the Validation part.")

@@ -153,7 +153,8 @@ def test_missing_confirmation_parents_do_not_choose_the_validation_models() -> N
     assert set(scores.predictions) == {baseline.name}
     assert len(scores.positions) == 8
     result = steps_explore_confirmation._confirmation_scores_result(
-        "target", held_out, scores, [name], False, unavailable=unavailable)
+        "target", held_out, scores, [name], False, ranked=set(),
+        unavailable=unavailable)
     assert "Confirmation score is unavailable" in result.artifacts[0].caption
 
 

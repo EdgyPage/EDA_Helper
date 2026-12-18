@@ -99,7 +99,32 @@ def test_a_headline_is_the_claim_alone_with_its_number_and_interval() -> None:
     lower = report_claims.headline_text(finding(
         what="late share, 6 staff less 4", number=-0.9, interval=(-1.6, -0.3),
         unit="percentage points", difference=True))
-    assert "lower by 0.9 percentage points (95% interval 0.3 to 1.6)" in lower
+    assert (f"lower, at {MINUS}0.9 percentage points (95% interval {MINUS}1.6 to {MINUS}0.3)"
+            in lower)
+
+
+def test_a_difference_keeps_its_sign_beside_its_direction() -> None:
+    """12's sweep: "lower by 0.9279 (95% interval 0.2546 to 1.6013)" printed the interval
+    unsigned beside the signed Effect line and how-sure line (−1.601 to −0.2546), and readers
+    in every view stopped on it; 16's reader stopped on a signed number under "lower by". A
+    difference names its direction, then gives its number and interval with their signs."""
+    lower = report_claims.difference_text("late share, 6 staff less 4", -0.9, (-1.6, -0.3),
+                                          "percentage points", level=0.95)
+    assert lower == (f"Late share, 6 staff less 4: lower, at {MINUS}0.9 percentage points "
+                     f"(95% interval {MINUS}1.6 to {MINUS}0.3)")
+    higher = report_claims.difference_text("order value, High less Low", 96.48, (85.77, 107.2),
+                                           "", level=0.95)
+    assert higher == ("Order value, High less Low: higher, at 96.48 "
+                      "(95% interval 85.77 to 107.20)")
+    within = report_claims.within_groups_text(
+        "late share, 6 staff less 4", {"north": (-1.2, (-2.0, -0.4)),
+                                       "harbour": (-6.3, (-10.6, -2.0))},
+        "percentage points", "site", level=0.95)
+    assert (f"north at {MINUS}1.2 percentage points (95% interval {MINUS}2.0 to {MINUS}0.4)"
+            in within)
+    assert f"harbour at {MINUS}6.3" in within and "lower within every site" in within
+    for text in (lower, within):
+        assert " by " not in text, text
 
 
 # --- How sure ---------------------------------------------------------------------------------

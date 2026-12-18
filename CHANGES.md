@@ -197,7 +197,12 @@ comes first. The version is the one `eda_helper/version.txt` names.
     says once that the Data packet folder holds the files behind the tables and graphs, and
     links to it. It also says how many declared tests its Principal findings leave out; the
     Test ledger has a row for each.
-  - Every interval is named by its level, such as "95% interval", never "CI".
+  - Every interval is named by its level, such as "95% interval", never "CI". A difference
+    keeps its sign, as the tables give it, and names its direction where its interval leaves
+    out zero: "lower, at −0.93 percentage points (95% interval −1.60 to −0.25)".
+  - The unusual-rows table's caption says how many rows it marked. In Explore's Confirmation
+    Topic, the table of chosen models marks, in a `compared_for_first` column, the models
+    compared for first place on each part.
 - **Periods with more than one Target.** A Periods run now searches for Periods with every
   Target's Predictors, not only the first Target's. Its Principal findings take turns among
   the Targets: for each, the largest change in a Predictor from one Period to the next, for

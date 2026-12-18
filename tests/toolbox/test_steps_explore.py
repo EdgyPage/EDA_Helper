@@ -831,6 +831,24 @@ def test_confirmation_scores_its_candidates_together_in_one_call_per_target(
         assert all(claim.checked_on_confirmation and not claim.primary for claim in here)
 
 
+@pytest.mark.parametrize("target", ["order_value", "late"])
+def test_the_confirmation_table_marks_the_models_first_is_ranked_among(
+        explored: Explored, target: str) -> None:
+    """12's sweep: the overview's "comes first on the Confirmation part" ranks each
+    leaderboard's picks and the baseline, while the Confirmation table beside it also lists
+    models scored there only as a Segment's best, some with smaller errors; every director
+    reader stopped on it. The table marks the rows compared for first place, and its caption
+    says so."""
+    scored = artifact(explored, artifact_id_of("table:confirmation-scores", target))
+    ranked = set(scored.data.loc[scored.data["compared_for_first"].astype(bool), "model"])
+    expected = set(scored.data.loc[scored.data["row"] == "baseline", "model"])
+    for label in [label for name, label in LEADERBOARD_VIEWS if name == target]:
+        board = leaderboard(explored, target, label)
+        expected |= set(board.loc[board["checked_on_confirmation"].astype(bool), "model"])
+    assert ranked == expected
+    assert steps_explore_confirmation.RANKED_SENTENCE in scored.caption
+
+
 def assert_confirmation_checks_the_winner_and_each_family_s_best(
         explored: Explored, target: str, label: str) -> None:
     """Confirmation checks one view's winner and each other family's best among the top

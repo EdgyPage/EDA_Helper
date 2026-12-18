@@ -17,7 +17,7 @@ and where do I find the detail?
 report = """
 View: Brief Decide Evidence
 Held up on the rows set aside for checking.
-1. Delivery days, harbour less the other sites: higher by 1.1 days (95% interval 0.8 to 1.4
+1. Delivery days, harbour less the other sites: higher, at 1.1 days (95% interval 0.8 to 1.4
 days). Held up on the rows set aside for checking: 0.9 days (95% interval 0.6 to 1.2 days).
 See the table "Delivery days by site". [table:delivery-days-by-site]
 Estimate, held up: 1.1 days (95% interval 0.8 to 1.4 days) · The rows set aside gave: 0.9
@@ -65,7 +65,7 @@ My manager reads the Brief view and I read Evidence. Do we see different finding
 this one for her and say where its detail is.
 """
 report = """
-Fill minutes, night shift less day shift: higher by 14 minutes (95% interval 11 to 17
+Fill minutes, night shift less day shift: higher, at 14 minutes (95% interval 11 to 17
 minutes, n = 2,304 orders). See the section "Fill minutes by shift".
 [table:fill_minutes-by-shift]
 """

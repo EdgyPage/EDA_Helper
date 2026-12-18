@@ -338,8 +338,9 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
                                            f'<ul>{"".join(topics)}</ul>'))
     sections.extend(comparisons)
     # The opening, open in Evidence, is folded in Brief and Decide, which reach the first
-    # Headline within about 60 words (D14's criterion 6).
-    folded = (f'<details class="collapsed" data-open="evidence" open><summary>About this run'
-              f"</summary>{opening}</details>" if opening else "")
+    # Headline within about 60 words (D14's criterion 6). It stays before the findings, since
+    # its notices qualify them, under an id a reader can cite.
+    folded = (f'<details id="about" class="collapsed" data-open="evidence" open><summary>'
+              f"About this run</summary>{opening}</details>" if opening else "")
     body = f"<h1>Report overview</h1>{folded}{article(sections)}"
     return replace(assets, css=[*assets.css, DECIDE_ORDER_CSS]).render("Report overview", body)

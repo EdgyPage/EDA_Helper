@@ -38,6 +38,7 @@ from eda_helper.missing_data import MOST_PATTERNS, missing_patterns
 from eda_helper.records import ArtifactData, StepInputs, StepResult
 from eda_helper.suite_models import MOST_LEVELS
 from eda_helper.text import number_text
+from eda_helper.wording import count_of
 
 import scaling
 from test_run_summary import recorded_lines, stated_work_not_counted
@@ -208,6 +209,19 @@ def test_unusual_rows_are_ranked_among_complete_training_rows(described: Describ
     assert eligible[positions].all()
     assert differences.data["description"].str.len().gt(0).any()
     assert result.proposals == []
+
+
+def test_the_unusual_rows_caption_counts_the_rows_it_marked(described: Described) -> None:
+    """12's sweep: the caption gave the 1% rule, the rows scored and the rows left out, but no
+    count, and five of six readers took 1% of scored and left out together (208, for 197).
+    It says the 1% is of the rows scored and how many rows that marks."""
+    unusual = artifact_in(described.results["unusual_rows_and_drift"], "table:unusual-rows")
+    marked = len(unusual.data)
+    caption = unusual.caption
+    counted = f"1% of the rows it scored, rounded up: {count_of(marked, 'row')}."
+    assert counted in caption, caption
+    scored = int(re.search(r"scored ([\d,]+) ", caption)[1].replace(",", ""))
+    assert marked == math.ceil(scored * 0.01)
 
 
 def test_drift_compares_the_parts_and_years_using_only_predictors(

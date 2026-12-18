@@ -70,6 +70,14 @@ LEAD_PREDICTOR_BINS = 5
 OPENINGS_SENTENCE = ("The Confirmation part is meant to be opened once, after every choice is "
                      "made on the Validation part; the runner counts each opening, and the "
                      "Report says how many there were.")
+# Which rows are compared for first place: the table also holds models scored only as a
+# Segment's best or for the Leads, some with smaller errors.
+RANKED_SENTENCE = ("The compared_for_first column marks the models compared for first place "
+                   "on each part: each leaderboard's winner, the best of each other family in "
+                   "its top slots, the best plain fit where a guided search ran, and the "
+                   "baseline. Where the two parts' winners differ, the sentence saying which "
+                   "comes first ranks these. A model scored here for another reason, such as a "
+                   "Segment's best, is not compared for first place.")
 # The Statistics guide entries of a Confirmation score's claim.
 CONFIRMATION_ENTRIES = ["skill-against-baseline", "unit-resampled-interval"]
 
@@ -121,6 +129,7 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     held_out, scored, unavailable = _confirmation_scope(rows, scored)
     scores = confirmation_scores_of(fits.fits, scored, held_out, SEED, keep_ranking_draws=True)
     result = _confirmation_scores_result(target, held_out, scores, chosen, persistence,
+                                          ranked=_mapped_model_names_of(scores, boards),
                                           unavailable=unavailable)
     result.artifacts.extend(_search_gain_artifacts(held_out, scores, boards))
     met = [{"chosen_fits": len(scored), "K": max(1, len(rows.classes))}]
@@ -441,12 +450,14 @@ def _later_views_of(rows: ModelRows, scores: ModelScores) -> list[_View]:
 
 
 def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScores,
-                                chosen: list[str], every_model: bool, *,
+                                chosen: list[str], every_model: bool, *, ranked: set[str],
                                 unavailable: bool = False) -> StepResult:
     """The Confirmation part's scores as an Artifact, its calibration curves, its confusion
     matrices or error distributions, and a claim for each chosen model, marked as checked on
     the Confirmation part: exploratory, never primary, since the run chose the model itself.
-    `every_model` says every compared model was scored, for the Leads' persistence."""
+    `every_model` says every compared model was scored, for the Leads' persistence. The
+    table's `compared_for_first` column marks the `ranked` models, those compared for first
+    place on each part, where any model was checked."""
     scores_id = artifact_id_of("table:confirmation-scores", target)
     checked = [name for name in chosen if name in scores.predictions]
     scoring = f"The models checked from the Validation part ({', '.join(checked)}): each "
@@ -464,12 +475,17 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
         sentences.append("The Bayesian network shares no complete Confirmation rows with the "
                          "other models, so its Confirmation score is unavailable.")
     elif every_model:
-        sentences.append("Every compared model is scored here, since three years of history "
+        sentences.append("Every model fitted is scored here, since three years of history "
                          "let the Confirmation part test whether each Lead's gap persisted.")
+    table = scores.table
+    if checked:
+        sentences.append(RANKED_SENTENCE)
+        table = table.copy()
+        table.insert(1, "compared_for_first", table["model"].isin(ranked))
     caption = " ".join(sentence for sentence in sentences if sentence)
     result = StepResult(artifacts=[_table_artifact(
             scores_id, f"{target}'s chosen models on the "
-            "Confirmation part", scores.table, caption)])
+            "Confirmation part", table, caption)])
     result.artifacts.extend(_score_details_of(rows, scores))
     for name, curve in scores.calibration.items():
         result.artifacts.append(_table_artifact(

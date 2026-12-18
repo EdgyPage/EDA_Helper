@@ -90,6 +90,7 @@ still hold. A ticket that changes a step's cost runs only that step's scaling te
 | [15 03, 09 and 10's leftovers: names, which findings lead, each Workflow's words](issues/15-effects-forecast-and-names-leftovers.md) | task | 14 |
 | [16 05 and 06's leftovers: the views' polish](issues/16-the-views-polish.md) | task | 05, 06, 15 |
 | [17 15's leftovers outside the Report files](issues/17-charts-and-guide-leftovers.md) | task | 15 |
+| [18 The sweep's four faults](issues/18-the-sweep-s-four-faults.md) | task | 12 |
 
 ## Decisions so far
 

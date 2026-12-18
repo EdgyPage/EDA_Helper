@@ -120,8 +120,9 @@ def test_an_overturn_says_what_first_ranks_by_and_over_which_models(
         "gradient_boosting (with interactions) comes first on the Validation part and "
         f"gradient_boosting (full) on the Confirmation part, by {rule}, among baseline (full), "
         "gradient_boosting (with interactions) and gradient_boosting (full). A model scored "
-        "on the Confirmation part only as a Segment's best is not ranked here. The winner "
-        "stays the one chosen on the Validation part."]
+        "on the Confirmation part for another reason, such as a Segment's best, is not ranked "
+        "here; the compared_for_first column of the Confirmation Topic's table of chosen "
+        "models marks those that are. The winner stays the one chosen on the Validation part."]
 
 
 def test_fewer_than_five_distinct_predictions_warns_at_the_default_threshold() -> None:
