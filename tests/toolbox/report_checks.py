@@ -71,7 +71,7 @@ import offline_policy
 from eda_helper import page, report, report_history, run
 from eda_helper.model_cards import CARD_PREFIX
 from eda_helper.paths import OVERVIEW
-from eda_helper.report_claims import INTERVAL_WORDS, NO_FINDINGS
+from eda_helper.report_claims import NO_FINDINGS
 from eda_helper.records import StepInputs
 from eda_helper.text import number_text
 from eda_helper.wording import banned_phrases_in
@@ -116,7 +116,7 @@ QUOTED_MENTION = re.compile(r"[\"“](?:[^\"”\s]+\s?){1,4}[\"”]")
 # lead with: a row count, a test statistic (or "n ="), or a rank.
 FINDING_NUMBER = r"[−-]?\d[\d,]*(?:\.\d+)?"
 FINDING_INTERVAL = re.compile(
-    rf"{INTERVAL_WORDS} {FINDING_NUMBER}%? to {FINDING_NUMBER}%?")
+    rf"\d+(?:\.\d+)?% interval {FINDING_NUMBER}%? to {FINDING_NUMBER}%?")
 ROW_COUNT = re.compile(r"\d[\d,]*\s+(?:[A-Za-z]+\s+){0,3}rows?\b", re.IGNORECASE)
 TEST_STATISTIC = re.compile(r"(?<![\w.])(?:[nNtzFpUHW]|χ²|chi-square)\s*[=<>≤≥]")
 RANK = re.compile(r"\brank(?:s|ed|ing)?\b", re.IGNORECASE)
@@ -522,7 +522,7 @@ def _finding_problems_in(text: str) -> list[str]:
     it, a row count, a test statistic or "n =", or a rank."""
     problems = []
     if not FINDING_INTERVAL.search(text):
-        problems.append(f"A Principal finding with no {INTERVAL_WORDS}: {_short(text)}")
+        problems.append(f"A Principal finding with no interval: {_short(text)}")
     elif not re.search(FINDING_NUMBER, FINDING_INTERVAL.sub("", text)):
         problems.append(f"A Principal finding with an interval and no number: {_short(text)}")
     for pattern, what in ((ROW_COUNT, "a row count"), (TEST_STATISTIC, "a test statistic"),

@@ -249,7 +249,7 @@ SOURCE_LINE = "Source: run-explore-orders-2; data: clean-orders-3"
 
 def late_claim(number: int = 0, pointer: Pointer | None = None) -> NumberClaim:
     """A Headline's claim on planted numbers: the share of orders late at site `number`."""
-    return NumberClaim(what=f"orders late at site {number}", number=19.4,
+    return NumberClaim(what=f"orders late at site {number}", number=19.4, level=0.95,
                        interval=(18.9, 20.0), unit="%",
                        pointer=pointer or Pointer(table=f"Late orders at site {number}"),
                        how_sure=not_checked(NOT_OPENED))

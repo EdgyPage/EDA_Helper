@@ -33,7 +33,7 @@ def planted() -> dict[str, object]:
     """A Principal finding's fields on planted numbers: the share of orders late, 19.4% (18.9%
     to 20.0%), pointing at its section, not checked on the rows set aside."""
     return {"topic": "eda", "evidence": "orders", "what": "orders late", "number": 19.4,
-            "interval": (18.9, 20.0), "unit": "%",
+            "interval": (18.9, 20.0), "unit": "%", "level": 0.95,
             "pointer": Pointer(section="Patterns and relationships"),
             "how_sure": not_checked(NOT_OPENED)}
 
@@ -99,16 +99,16 @@ def test_a_headline_states_the_number_its_interval_and_where_its_detail_is() -> 
 
 
 def test_each_how_sure_line_says_what_the_rows_set_aside_found_with_its_number() -> None:
-    assert (report_claims.how_sure_text(HELD, "points")
+    assert (report_claims.how_sure_text(HELD, "points", level=0.95)
             == f"Held up on the rows set aside for checking: {MINUS}1.9 points "
                f"(95% interval {MINUS}3.0 to {MINUS}0.7).")
-    assert (report_claims.how_sure_text(DID_NOT_HOLD, "")
+    assert (report_claims.how_sure_text(DID_NOT_HOLD, "", level=0.95)
             == "Did not hold up on the rows set aside for checking: 48.2 "
                "(95% interval 43.3 to 53.1).")
-    assert (report_claims.how_sure_text(MEASURED, "%")
+    assert (report_claims.how_sure_text(MEASURED, "%", level=0.95)
             == f"Measured on the rows set aside for checking: {MINUS}0.8% "
                f"(95% interval {MINUS}1.5% to {MINUS}0.1%).")
-    unchecked = report_claims.how_sure_text(not_checked(NOT_OPENED), "%").lower()
+    unchecked = report_claims.how_sure_text(not_checked(NOT_OPENED), "%", level=0.95).lower()
     assert "not checked" in unchecked and NOT_OPENED.lower() in unchecked
 
 
@@ -148,16 +148,34 @@ def test_a_pointer_that_names_nowhere_cannot_be_made(fields: dict[str, str]) -> 
 
 
 def test_an_estimate_is_written_with_its_unit_and_interval_at_one_precision() -> None:
-    assert (report_claims.estimate_text(19.4, (18.9, 20.0), "%")
+    assert (report_claims.estimate_text(19.4, (18.9, 20.0), "%", level=0.95)
             == "19.4% (95% interval 18.9% to 20.0%)")
-    assert (report_claims.estimate_text(-0.9, (-1.6, -0.3), "percentage points")
+    assert (report_claims.estimate_text(-0.9, (-1.6, -0.3), "percentage points", level=0.95)
             == f"{MINUS}0.9 percentage points (95% interval {MINUS}1.6 to {MINUS}0.3)")
 
 
+def test_a_claim_states_its_own_level_never_a_fixed_95() -> None:
+    assert (report_claims.estimate_text(19.4, (18.6, 20.2), "%", level=0.99)
+            == "19.4% (99% interval 18.6% to 20.2%)")
+    at_90 = finding(level=0.9, interval=(19.0, 19.8))
+    assert "90% interval 19.0% to 19.8%" in report_claims.finding_text(at_90)
+    assert "95%" not in report_claims.finding_text(at_90)
+    held_at_90 = finding(level=0.9, how_sure=held(-1.9, (-2.8, -0.9)), unit="points",
+                         number=-1.0, interval=(-1.5, -0.5))
+    assert "90% interval" in report_claims.finding_text(held_at_90)
+    assert "95%" not in report_claims.finding_text(held_at_90)
+
+
+@pytest.mark.parametrize("level", [0, 1, 1.5, -0.1])
+def test_a_claims_level_is_a_proportion_between_0_and_1(level: float) -> None:
+    with pytest.raises(ValueError):
+        finding(level=level)
+
+
 def test_an_interval_is_written_with_enough_places_to_show_its_width() -> None:
-    twelve = report_claims.estimate_text(12, (11.6, 12.4), "")
+    twelve = report_claims.estimate_text(12, (11.6, 12.4), "", level=0.95)
     assert twelve == "12.0 (95% interval 11.6 to 12.4)"
-    assert report_claims.estimate_text(3, (3, 3), "") == "3 (95% interval 3 to 3)"
+    assert report_claims.estimate_text(3, (3, 3), "", level=0.95) == "3 (95% interval 3 to 3)"
 
 
 def test_an_estimate_outside_its_own_interval_is_refused() -> None:
@@ -169,13 +187,14 @@ def test_an_estimate_outside_its_own_interval_is_refused() -> None:
 
 def test_a_difference_names_its_direction_only_where_the_interval_clears_zero() -> None:
     higher = report_claims.difference_text("mean order value, High less Low", 96.48,
-                                           (85.77, 107.2), "").lower()
+                                           (85.77, 107.2), "", level=0.95).lower()
     assert "higher" in higher and "lower" not in higher and "96.48" in higher
     lower = report_claims.difference_text("late share, 6 staff less 4", -0.9, (-1.6, -0.3),
-                                          "percentage points").lower()
+                                          "percentage points", level=0.95).lower()
     assert "lower" in lower and "higher" not in lower and "0.9" in lower
     unclear = report_claims.difference_text("late share at west, 6 staff less 4", 3.5,
-                                            (-0.5, 7.6), "percentage points").lower()
+                                            (-0.5, 7.6), "percentage points",
+                                            level=0.95).lower()
     assert "higher" not in unclear and "lower" not in unclear
     assert "3.5" in unclear and "7.6" in unclear
 
@@ -184,18 +203,18 @@ def test_within_every_group_only_where_no_groups_interval_holds_zero() -> None:
     every = report_claims.within_groups_text(
         "late share, 6 staff less 4",
         {"north": (8.4, (6.5, 10.3)), "west": (3.6, (0.4, 7.6))},
-        "percentage points", "site").lower()
+        "percentage points", "site", level=0.95).lower()
     assert "within every site" in every
     one_holds_zero = report_claims.within_groups_text(
         "late share, 6 staff less 4",
         {"north": (8.4, (6.5, 10.3)), "west": (3.5, (-0.5, 7.6))},
-        "percentage points", "site").lower()
+        "percentage points", "site", level=0.95).lower()
     assert "every" not in one_holds_zero
     assert "west" in one_holds_zero
     opposite = report_claims.within_groups_text(
         "late share, 6 staff less 4",
         {"north": (8.4, (6.5, 10.3)), "south": (-2.1, (-3.0, -1.2))},
-        "percentage points", "site").lower()
+        "percentage points", "site", level=0.95).lower()
     assert "every" not in opposite
 
 
