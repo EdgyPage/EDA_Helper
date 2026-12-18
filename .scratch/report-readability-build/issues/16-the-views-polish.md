@@ -1,7 +1,7 @@
 # 05 and 06's leftovers: the views' polish
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 05, 06, 15
 
 ## What to build
