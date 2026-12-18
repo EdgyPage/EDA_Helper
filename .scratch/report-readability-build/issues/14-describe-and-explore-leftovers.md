@@ -1,7 +1,7 @@
 # 07 and 08's leftovers: which findings lead, how sure a Lead is, and the reader's words
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 07, 08, 09, 10
 
 ## What to build
