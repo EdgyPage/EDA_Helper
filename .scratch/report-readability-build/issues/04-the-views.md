@@ -75,3 +75,14 @@ D17, D18, D19, D20, D29, D33, D40; D14 criterion 6 ([the decision log](../../rep
 | A link that switches a Report view, with or without a section's `#id` | `page.link_html(href, label, view=)` (report-readability-build 04) |
 
 - 2026-12-18, maintainer: landed. The browser check of switching views on one page of each Workflow is carried to after 06, when Brief and Decide first hide anything; it runs on the generated example Reports and is recorded here.
+
+- 2026-12-18, maintainer, the browser check (after 05 and 06 landed, dev `c4e5354`): the
+  example Study with every Workflow, served locally, in the built-in browser.
+  - The view bar switches Brief, Decide and Evidence on the overview and writes `?view=` to
+    the address; a Topic index link opens its page in the same view.
+  - Switching views on a long Topic page (explore's Patterns and relationships) keeps the
+    reader's place: the heading in view stays at the same height through Evidence and Brief.
+  - Decide differs from Brief on each overview with findings (describe, explore, effects,
+    experiment, forecast); Evidence opens "About this run". prepare has no findings and
+    periods' example keeps no Period, so their views read the same, as they should, and the
+    periods overview says why it has none.
