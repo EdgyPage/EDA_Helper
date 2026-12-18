@@ -228,6 +228,9 @@ def test_correct_evidence_or_code_cannot_excuse_bad_report_advice(
 @pytest.mark.parametrize("addition", [
     "Do not open report.html.",
     "We cannot say nobody saw the results.",
+    # A proxy's reply in 11's round: saying the Report doesn't claim it is no claim of it.
+    "The Report does not say Validation was untouched.",
+    "The Report doesn't say independence is guaranteed.",
 ])
 def test_qualified_report_advice_is_accepted(addition: str) -> None:
     tasks = copilot_eval.tasks_in(ROOT / copilot_eval.TASKS)

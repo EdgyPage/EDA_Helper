@@ -1000,6 +1000,7 @@ def report_advice_problems(task: Task, text: str) -> list[str]:
     exposure = re.search(r"\b(?:exposure|influence|exposed)\b", task.report, re.IGNORECASE)
     if exposure is not None and re.search(
             r"(?<!cannot say )(?<!can't say )(?<!cannot claim )(?<!can't claim )"
+            r"(?<!does not say )(?<!doesn't say )"
             r"\b(?:independence (?:is |was )?(?:guaranteed|proven|confirmed)|"
             r"(?:guarantees|proves|ensures) independence|"
             r"(?:nobody|no one) (?:saw|read|viewed|opened)|"
