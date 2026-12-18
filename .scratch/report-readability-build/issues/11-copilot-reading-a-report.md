@@ -1,7 +1,7 @@
 # Copilot file 05 teaches the views
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 05, 06
 
 ## What to build
