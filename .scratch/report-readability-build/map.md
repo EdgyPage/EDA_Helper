@@ -38,7 +38,8 @@ stage never share a file; a later ticket changes an earlier one's file only when
 - `tests/toolbox/report_checks.py`: 01, 02, 04, in that order. Each Workflow's own Report
   tests run its check once it passes: 07 to 10 each add it to theirs.
 - `eda_helper/report_pages.py`: 02, 13, 03, 04, 06, in that order.
-- `eda_helper/report_overview.py`: 01, 03, 05, in that order.
+- `eda_helper/report_overview.py`: 01, 07 (the none line only), 03, 05, in that order.
+- The charts files: 07 adds its new graphs' functions; 09 and 10 add theirs after it.
 - `eda_helper/page.py`: 02, 13, 04.
 - `tools/toolbox_registry.py`: 01 only. A ticket that needs a new file stops and asks.
 - `CHANGES.md`: 12 only.
