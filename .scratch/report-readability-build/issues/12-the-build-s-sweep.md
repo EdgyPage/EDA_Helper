@@ -47,3 +47,8 @@ D36 to D43 ([the decision log](../../report-readability/decisions.md), ADR 0003)
     rows) and stop 11 ([report](../reports/17-beginner-reader.md)).
   - For `CHANGES.md`: every interval is now named "95% interval", never "95% CI" (17); the
     forecast graph's title and the ahead line are reworded; Periods runs every Target (15).
+  - 16's third reader pass: stop 2 (the explore grid's "Test ledger" link never reaches the
+    library's Test ledger), 3 ("held up" defined only in CONTEXT), 5 (a signed estimate under
+    "lower by"), 6 (Hsu's `tied_for_best` column and the guide's "tied for best"; 102.4
+    beside 103.6), 12 ("Order_value" capitalised by `wording.sentence_start`)
+    ([report](../reports/16-beginner-reader.md)).
