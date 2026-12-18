@@ -10,10 +10,13 @@ import pytest
 import report_checks
 from scaling import allowed_growth, report_cost
 
+from eda_helper.page import VIEWS
+from eda_helper.paths import PACKET_FOLDER
 from eda_helper.records import Exposure
-from eda_helper.report_claims import NO_FINDINGS, few_findings_text
+from eda_helper.report_claims import (NO_FINDINGS, Pointer, did_not_hold, few_findings_text,
+                                      held, measured, not_checked, pointer_text)
 from eda_helper.report_evidence import Evidence, EvidenceIndex
-from eda_helper.report_overview import WrittenFinding, render_overview
+from eda_helper.report_overview import Finding, WrittenFinding, render_overview
 from eda_helper.report_pages import Section, TopicPage, render_topic
 from eda_helper.report_topics import TOPICS, Contribution, PlannedTopic, planned_topics
 
@@ -207,3 +210,193 @@ def test_the_topic_index_keeps_a_workflow_s_own_question_beside_the_topic_s_name
     assert report_checks.text_of(link).strip() == "Confirmation"
     assert own in " ".join(report_checks.text_of(entry).split())
     assert TOPICS["confirmation"].question not in html
+
+
+# --- The overview in three views (D37, D40) ---------------------------------------------------
+
+# One Principal finding of each kind of how sure, each pointing to a different kind of place.
+VIEWED_FINDINGS = (
+    Finding(topic="eda", evidence="rates", what="the weekly order rate", number=42.5,
+            interval=(40.5, 44.5), unit="orders", level=0.95,
+            pointer=Pointer(section="Weekly rates"), how_sure=held(41.5, (39.5, 43.5)),
+            warnings=("Eligible Training rows only.",)),
+    Finding(topic="eda", evidence="late", what="the late share", number=12.5,
+            interval=(10.5, 14.5), unit="%", level=0.95,
+            pointer=Pointer(table="Late orders by site"), how_sure=measured(11.5, (9.5, 13.5))),
+    Finding(topic="eda", evidence="gap", what="the gap between High and Low orders",
+            number=96.5, interval=(85.5, 107.5), unit="", level=0.95, difference=True,
+            pointer=Pointer(file=f"{PACKET_FOLDER}/test/grid.json", row="priority"),
+            how_sure=not_checked("a Describe run doesn't open the rows set aside")),
+    Finding(topic="eda", evidence="returns", what="the returns share", number=3.5,
+            interval=(2.5, 4.5), unit="%", level=0.95, pointer=Pointer(section="Returns"),
+            how_sure=did_not_hold(6.5, (5.5, 7.5))),
+)
+# The verdict each Decide group's heading opens with, by how sure its findings are.
+VERDICTS = {"held": "held up", "did not hold": "did not hold up", "measured": "measured",
+            "not checked": "not checked"}
+LONG_OPENING = ("<p>This explore run read the Clean dataset clean-orders-1 for 2 Targets, each "
+                "with its own section: order_value, a number, and late, a yes or no. EDA used "
+                "the eligible Training rows. The last step opened the Confirmation part to "
+                "score the models chosen on the Validation part, once for each Target, the "
+                "once it is meant for. Of its 641 claims, 1 is primary, on a declared "
+                "hypothesis; 22 were checked on the Confirmation part; and 618 are "
+                "exploratory, to be checked on fresh data before anyone acts on them.</p>"
+                '<p class="notice">Two Targets share one model.</p>')
+
+
+def viewed_overview(opening: str = "") -> str:
+    index = EvidenceIndex([Evidence(key=finding.evidence,
+                                    destination=f"eda.html#{finding.evidence}")
+                           for finding in VIEWED_FINDINGS])
+    return render_overview(plans("eda"), pages={"eda": pages("eda")}, index=index,
+                           findings=VIEWED_FINDINGS, opening=opening)
+
+
+def seen_text(element: report_checks.Element | str) -> str:
+    """The text a reader sees of `element`: the inside of a folded `<details>` but its
+    summary, the page's `<head>`, scripts and styles left out."""
+    if isinstance(element, str):
+        return element
+    if element.tag in {"head", "script", "style", "template"}:
+        return ""
+    folded = element.tag == "details" and "open" not in element.attributes
+    children = [child for child in element.children
+                if not (folded and isinstance(child, report_checks.Element)
+                        and child.tag != "summary")]
+    return " ".join("".join(seen_text(child) for child in children).split())
+
+
+def findings_in(root: report_checks.Element) -> report_checks.Element:
+    section, = [element for element in report_checks.elements_of(root)
+                if element.tag == "section" and element.attributes.get("id") == "findings"]
+    return section
+
+
+def item_of(root: report_checks.Element, finding: Finding) -> report_checks.Element:
+    """The Principal findings' list item stating `finding`, found by what it measures."""
+    item, = [element for element in report_checks.elements_of(findings_in(root))
+             if element.tag == "li"
+             and finding.what.lower() in report_checks.text_of(element).lower()]
+    return item
+
+
+def numbers_in(text: str) -> set[float]:
+    return {float(number) for number in re.findall(r"\d+(?:\.\d+)?", text.replace(",", ""))}
+
+
+def states_its_number(text: str, finding: Finding) -> bool:
+    """Whether `text` gives the finding's number and both ends of its interval."""
+    return {finding.number, *finding.interval} <= numbers_in(text)
+
+
+def place_of(pointer: Pointer) -> str:
+    return pointer.section or pointer.table or pointer.file
+
+
+def test_brief_states_each_finding_in_order_with_its_pointer_and_warnings_open() -> None:
+    """D40: Brief is round 2's `a`: each Principal finding in plain words, in the run's order,
+    with its number, interval and warnings in sight and where its detail is (D37); no group
+    headings, which are Decide's."""
+    brief = report_checks.in_view(viewed_overview(), "brief")
+    items = [element for element in report_checks.elements_of(findings_in(brief))
+             if element.tag == "li"]
+    assert len(items) == len(VIEWED_FINDINGS)
+    for item, finding in zip(items, VIEWED_FINDINGS, strict=True):
+        text = seen_text(item)
+        assert finding.what.lower() in text.lower()
+        assert states_its_number(text, finding), text
+        assert pointer_text(finding.pointer) in text, text
+        for warning in finding.warnings:
+            assert warning in text
+    assert not [element for element in report_checks.elements_of(findings_in(brief))
+                if element.tag == "h3"]
+
+
+def test_decide_groups_the_findings_by_how_sure_under_a_heading_naming_the_verdict() -> None:
+    """D40: Decide is round 2's `c`: the findings grouped by how sure they are, each group's
+    heading opening with its verdict, every finding under the heading of its own kind."""
+    decide = findings_in(report_checks.in_view(viewed_overview(), "decide"))
+    heading_of: dict[str, str] = {}
+    heading = None
+    for element in report_checks.elements_of(decide):
+        if element.tag == "h3":
+            heading = seen_text(element).lower()
+        elif element.tag == "li":
+            assert heading is not None, "A Decide finding comes before any group heading."
+            heading_of[seen_text(element).lower()] = heading
+    for finding in VIEWED_FINDINGS:
+        found = [heading for text, heading in heading_of.items()
+                 if finding.what.lower() in text]
+        assert len(found) == 1, finding.what
+        assert found[0].startswith(VERDICTS[finding.how_sure.kind]), found[0]
+    headings = [seen_text(element) for element in report_checks.elements_of(decide)
+                if element.tag == "h3"]
+    assert len(headings) == len(set(headings)) == len(VERDICTS)
+
+
+def test_decide_puts_a_line_under_each_finding_with_its_number_interval_and_place() -> None:
+    """D40: under each finding Decide adds a line Brief doesn't show: the finding's number,
+    its interval and where to look."""
+    html = viewed_overview()
+    brief = report_checks.in_view(html, "brief")
+    decide = report_checks.in_view(html, "decide")
+    for finding in VIEWED_FINDINGS:
+        brief_item = item_of(brief, finding)
+        brief_texts = {seen_text(element) for element in report_checks.elements_of(brief_item)}
+        sentence = min((text for text in brief_texts if states_its_number(text, finding)),
+                       key=len)
+        decide_item = item_of(decide, finding)
+        lines = [text for element in report_checks.elements_of(decide_item)[1:]
+                 if (text := seen_text(element)) not in brief_texts
+                 and sentence not in text and states_its_number(text, finding)
+                 and place_of(finding.pointer) in text]
+        assert lines, f"No line under {finding.what} in Decide."
+
+
+def test_each_finding_keeps_one_route_to_its_detail_in_every_view() -> None:
+    """D37, and 01's beginner reader: a finding's pointer is its one route to its detail, not
+    the pointer and a "See evidence" link both."""
+    html = viewed_overview()
+    for view in VIEWS:
+        root = report_checks.in_view(html, view)
+        for finding in VIEWED_FINDINGS:
+            item = item_of(root, finding)
+            links = [element.attributes.get("href") for element
+                     in report_checks.elements_of(item) if element.tag == "a"]
+            assert links == [f"eda.html#{finding.evidence}"], (view, finding.what, links)
+            assert "See evidence" not in seen_text(item), (view, finding.what)
+
+
+def test_the_overview_says_once_in_every_view_that_the_data_packet_holds_every_table() -> None:
+    """D37: the overview says once, in sight in every view, that the Data packet holds every
+    table, and names where it is: its folder."""
+    html = viewed_overview()
+    for view in VIEWS:
+        root = report_checks.in_view(html, view)
+        assert seen_text(root).lower().count("every table") == 1, view
+        smallest = min((element for element in report_checks.elements_of(root)
+                        if "every table" in seen_text(element).lower()),
+                       key=lambda element: len(seen_text(element)))
+        said = seen_text(smallest)
+        assert "data packet" in said.lower(), said
+        hrefs = [element.attributes.get("href", "")
+                 for element in report_checks.elements_of(smallest) if element.tag == "a"]
+        named = re.search(rf"\b{PACKET_FOLDER}\b", re.sub("(?i)data packet", "", said))
+        assert named or any(href.startswith(PACKET_FOLDER) for href in hrefs), said
+
+
+def test_brief_and_decide_reach_the_first_headline_within_about_60_words() -> None:
+    """D14's criterion 6 on the overview: a long opening doesn't stand before the Principal
+    findings in Brief or Decide, while Evidence shows all of it and no view hides a finding,
+    a warning or a notice (D18)."""
+    html = viewed_overview(LONG_OPENING)
+    assert report_checks.words_before_headline_in(html) == []
+    assert report_checks.hidden_by_a_view_in(html) == []
+    assert report_checks.page_without_views_in(html) == []
+    evidence = seen_text(report_checks.in_view(html, "evidence"))
+    assert "618 are exploratory" in evidence
+    assert "Two Targets share one model." in evidence
+    for finding in VIEWED_FINDINGS:
+        assert finding.text in evidence
+        for warning in finding.warnings:
+            assert warning in evidence

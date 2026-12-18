@@ -241,7 +241,7 @@ def _broken_links(paths: list[Path], folder: Path) -> list[str]:
 
 def problems_in_report(report_file: Path, *, is_effects: bool) -> list[str]:
     """Every problem in the Report at `report_file`, its Data packet beside it: each check
-    here, those on a page in every Report view among them, but criterion 6 on the overview;
+    here, those on a page in every Report view among them, criterion 6 on every page;
     then the page rules (`page.problems_in_page`) and the offline rule
     (`offline_policy.external_references`). `is_effects` says it is an effects run's Report,
     where causal words are allowed inside "If the drawn graph is right"."""
@@ -259,7 +259,7 @@ def problems_in_report(report_file: Path, *, is_effects: bool) -> list[str]:
             *sections_without_headline_in(html), *unfolded_how_we_know_in(html),
             *extra_note_controls_in(html), *page_without_views_in(html),
             *hidden_by_a_view_in(html),
-            *(words_before_headline_in(html) if path != report_file else ())))
+            *words_before_headline_in(html)))
         problems.extend(f"Loads from outside its file: {found}"
                         for found in offline_policy.external_references(html))
     return [*problems, *unresolved_citations_in(text, folder),

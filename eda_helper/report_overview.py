@@ -1,13 +1,17 @@
-"""The Report's opening findings and routes into published Topics."""
+"""The Report's opening findings and routes into published Topics, read in the three Report
+views. Brief states each Principal finding with where its detail is. Decide groups them by how
+sure, the verdict in each group's heading, with a line under each finding giving its number,
+interval and where to look. Evidence shows everything, the run's opening among it; Brief and
+Decide fold the opening."""
 
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 
 from .page import ArticleSection, article, escaped_text, link_html
-from .paths import OVERVIEW
+from .paths import OVERVIEW, PACKET_FOLDER
 from .records import Exposure
 from .report_claims import (FEWEST_FINDINGS, NO_FINDINGS, HowSure, NumberClaim, Pointer,
-                            few_findings_text)
+                            estimate_text, few_findings_text, pointer_text)
 from .report_evidence import EvidenceIndex
 from .report_pages import PageAssets, TopicPage
 from .report_topics import TOPICS, PlannedTopic, Topic
@@ -46,6 +50,23 @@ class WrittenFinding:
     group: str = ""
 
 
+# Decide's headings over the findings of each kind of how sure, each opening with its verdict,
+# in the order the overview lists the kinds; a finding a Workflow wrote in its own words
+# (`WrittenFinding`) has no how sure and comes after them all, under no heading.
+HOW_SURE_HEADINGS = {
+    "held": "Held up on the rows set aside for checking.",
+    "measured": "Measured on the rows set aside for checking, with no test of whether it held.",
+    "not checked": "Not checked on the rows set aside for checking.",
+    "did not hold": "Did not hold up on the rows set aside for checking.",
+}
+# The kind of how sure whose findings Decide brings first, wherever the other views list
+# them: what didn't hold up.
+DECIDE_FIRST_KIND = "did not hold"
+# The one line saying where the Data packet is and that it holds every table (D37).
+PACKET_LINE = (f"The Data packet holds every table in this Report, each as a file: it is the "
+               f"folder named {PACKET_FOLDER}, beside this page.")
+
+
 def finding_of(record: Mapping[str, object]) -> Finding | WrittenFinding:
     """The finding a publication saved as `record`, its fields as JSON holds them."""
     fields = {**record}
@@ -82,8 +103,36 @@ def _exposure_history(exposures: Sequence[Exposure]) -> str:
         f'<ul>{"".join(items)}</ul>')
 
 
+def _kind_of(finding: Finding | WrittenFinding) -> str:
+    """How sure `finding` is, its kind, or "" for one in its Workflow's words."""
+    return finding.how_sure.kind if isinstance(finding, Finding) else ""
+
+
+def _how_sure_rank(finding: Finding | WrittenFinding) -> int:
+    """Where `finding`'s kind of how sure comes in the overview: in HOW_SURE_HEADINGS's
+    order, and one in its Workflow's words after them all."""
+    kind = _kind_of(finding)
+    return list(HOW_SURE_HEADINGS).index(kind) if kind else len(HOW_SURE_HEADINGS)
+
+
+def _stated_html(finding: Finding | WrittenFinding, destination: str) -> str:
+    """The finding's words with its one route to its detail as a link. A `WrittenFinding`'s
+    link is "See evidence"; a `Finding`'s is the pointer sentence its words end with
+    (`report_claims.finding_text`), and under them is the line Decide shows: its number and
+    interval, and where to look."""
+    if isinstance(finding, WrittenFinding):
+        return f'<p>{escaped_text(finding.text)} {link_html(destination, "See evidence")}</p>'
+    pointer = pointer_text(finding.pointer)
+    stated = finding.text.removesuffix(pointer)
+    estimate = estimate_text(finding.number, finding.interval, finding.unit,
+                             level=finding.level)
+    return (f"<p>{escaped_text(stated)}{link_html(destination, pointer)}</p>"
+            f'<div class="finding-line" data-show="decide"><b>Estimate:</b> '
+            f"{escaped_text(estimate)} · <b>Where to look:</b> {escaped_text(pointer)}</div>")
+
+
 def _finding_html(entries: list[Finding | WrittenFinding], destination: str) -> str:
-    parts = [f'<p>{escaped_text(entries[0].text)} {link_html(destination, "See evidence")}</p>']
+    parts = [_stated_html(entries[0], destination)]
     warnings = {}
     limitations = {}
     for entry in entries:
@@ -124,9 +173,31 @@ def _routes(results: list[tuple[Finding | WrittenFinding, str, int]]) -> str:
     return "".join(rows)
 
 
-def _findings_section(claims: list[str], findings: Sequence[Finding | WrittenFinding]
-                      ) -> list[ArticleSection]:
-    """The overview's Principal findings, its `claims` as `_finding_html` writes them, with
+def _grouped_html(claims: list[tuple[str, str]]) -> str:
+    """The Principal findings' numbered list, in the order of their kinds. Each of `claims`
+    is a pair: a finding's kind of how sure, and its list item as `_finding_html` writes it.
+    Where any has a kind, the findings of each kind are a part of their own under its heading,
+    which only Decide shows, numbered on from the part before, and Decide brings
+    DECIDE_FIRST_KIND's part first."""
+    if not any(kind for kind, _ in claims):
+        return f'<ol>{"".join(item for _, item in claims)}</ol>'
+    items_by_kind: dict[str, list[str]] = {}
+    for kind, item in claims:
+        items_by_kind.setdefault(kind, []).append(item)
+    html, start = [], 1
+    for kind, items in items_by_kind.items():
+        first = ' data-first="decide"' if kind == DECIDE_FIRST_KIND else ""
+        heading = (f'<h3 data-show="decide">{escaped_text(HOW_SURE_HEADINGS[kind])}</h3>'
+                   if kind else "")
+        html.append(f'<div class="how-sure"{first}>{heading}'
+                    f'<ol start="{start}">{"".join(items)}</ol></div>')
+        start += len(items)
+    return f'<div class="view-order">{"".join(html)}</div>'
+
+
+def _findings_section(claims: list[tuple[str, str]],
+                      findings: Sequence[Finding | WrittenFinding]) -> list[ArticleSection]:
+    """The overview's Principal findings, its `claims` as `_grouped_html` lists them, with
     the line saying why where there are only 1 or 2 (D44); or, where the run has no finding,
     the line saying so; or nothing, where its findings are all on pages this copy leaves
     out."""
@@ -134,7 +205,7 @@ def _findings_section(claims: list[str], findings: Sequence[Finding | WrittenFin
         few = (f"<p>{escaped_text(few_findings_text(len(claims)))}</p>"
                if len(claims) < FEWEST_FINDINGS else "")
         return [ArticleSection(anchor="findings", label="Principal findings",
-                               finding=f'<ol>{"".join(claims)}</ol>{few}')]
+                               finding=f"{_grouped_html(claims)}{few}")]
     if not findings:
         return [ArticleSection(anchor="findings", label="Principal findings",
                                finding=f"<p>{escaped_text(NO_FINDINGS)}</p>")]
@@ -175,9 +246,12 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
 
     published: dict[str, list[tuple[Finding | WrittenFinding, str, int]]] = {}
     claims = []
-    for (topic, evidence, _), entries in shared.items():
+    # The findings of each kind of how sure in the run's order, the kinds in
+    # HOW_SURE_HEADINGS's.
+    for (topic, evidence, _), entries in sorted(shared.items(),
+                                                key=lambda item: _how_sure_rank(item[1][0])):
         destination = index.href(OVERVIEW, evidence)
-        claims.append(_finding_html(entries, destination))
+        claims.append((_kind_of(entries[0]), _finding_html(entries, destination)))
         published.setdefault(topic, []).extend(
             (entry, destination, len(claims)) for entry in entries)
 
@@ -199,7 +273,12 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
         sections.append(ArticleSection(anchor="exposure", label="Prior exposure",
                                        finding=_exposure_history(exposures)))
     sections.append(ArticleSection(anchor="topics", label="Topic index",
-                                   finding=f'<ul>{"".join(topics)}</ul>'))
+                                   finding=f'<p>{escaped_text(PACKET_LINE)}</p>'
+                                           f'<ul>{"".join(topics)}</ul>'))
     sections.extend(comparisons)
-    body = f"<h1>Report overview</h1>{opening}{article(sections)}"
+    # The opening, open in Evidence, is folded in Brief and Decide, which reach the first
+    # Headline within about 60 words (D14's criterion 6).
+    folded = (f'<details class="collapsed" data-open="evidence" open><summary>About this run'
+              f"</summary>{opening}</details>" if opening else "")
+    body = f"<h1>Report overview</h1>{folded}{article(sections)}"
     return assets.render("Report overview", body)
