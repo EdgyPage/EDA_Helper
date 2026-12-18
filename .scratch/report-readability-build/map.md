@@ -97,3 +97,7 @@ The user's, in report-readability's 06: D36 the three views; D37 every finding s
 detail is; D38 templates behind the claims library's seam; D39 no version change; D40 `a`'s
 Brief and `c`'s Decide and Evidence; D41 the essential graph shows the Headline's number; D42
 Copilot file 05 teaches the views; D43 each Workflow picks its findings through one type.
+
+[12 The build's sweep](issues/12-the-build-s-sweep.md): 81 readers on the build; Evidence holds
+its prototype, Brief and Decide score below theirs in explore's Brief and describe's Decide,
+findings for the user.

@@ -177,8 +177,8 @@ comes first. The version is the one `eda_helper/version.txt` names.
   Dashboard. Reports use consistent number and p-value formatting. Values intended to be
   copied into code or formulas use the keyboard minus sign.
 - **Reading a Report.** Every Report page can be read in three Report views, chosen at its
-  top, each showing more than the one before: Brief, the findings with their warnings;
-  Decide, adds how sure each finding is and the numbers behind it; and Evidence, the whole
+  top, each showing more than the one before. Brief shows the findings with their warnings.
+  Decide adds how sure each finding is and the numbers behind it. Evidence shows the whole
   page. A page opens in the view its link names, or else the one you last picked in that
   browser tab, or else Evidence, for the analyst who ran the Workflow. Switching keeps your
   place, and a copied link keeps its view (`?view=decide`). No view hides a Principal finding

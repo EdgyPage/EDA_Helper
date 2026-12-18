@@ -1,7 +1,7 @@
 # The build's sweep and the change notes
 
 Type: task
-Status: claimed
+Status: resolved
 Blocked by: 05, 06, 07, 08, 09, 10, 14, 15, 16, 17
 
 ## What to build
@@ -54,13 +54,28 @@ D36 to D43 ([the decision log](../../report-readability/decisions.md), ADR 0003)
     ([report](../reports/16-beginner-reader.md)).
 
 - 2026-12-18, maintainer: the sweep's task changes, each to make a request or key true of the
-  build's Reports (the full list and why is in [the comparison](../reports/12-sweep.md#task-changes)):
+  build's Reports (the full list and why is in
+  [the comparison](../reports/12-sweep.md#task-changes)):
   three cold tasks' links to round 4's folders; the eta conflict, fixed by correcting eta for
   chance, replaced by `analyst-strongest-pair`; the overview's "one in five" and "tied", which
   it no longer says; Evidence's new wording for central; the collinearity task, reworded so
   the table settles it; the rows left out, whose source line now gives 625. `score` copies a
   reader's "Pages opened" line as written, and some readers wrote absolute paths there: the
   committed scorecards have them replaced with `<user folder>`.
+
+- 2026-12-18, maintainer: the code review's findings and answers.
+  - Standards: a 100-character ticket line and a 97-character comparison line, rewrapped; the
+    CHANGES sentence's semicolon chain, split into three sentences. The old id
+    `analyst-eta-outside-interval` is left only in past rounds' scorecards.
+  - Spec: the baseline's commit is now named in the comparison (`study` at dev `13a8dd0`).
+    The task files no longer match rounds 6 and 7 word for word: each round's tasks and keys
+    are frozen in its `round.json` when it is briefed, and its scorecard is scored from there.
+    The two requests reworded after round 7 kept their keys. The Answer now says Brief and
+    Decide each score below their prototype, and names D18's cross-check and D14's failing
+    criteria apart. Left for the user: the Files line allows "only a task whose key the
+    build's honest numbers changed"; most changes here fix a request's premise or link that
+    the build made untrue, with the key unchanged. The comparison lists each with why.
+  - The drift review runs over the push, before the user pushes dev.
 
 ## Answer
 
@@ -77,8 +92,8 @@ Right answers out of 95, rounds 6 and 7's mean against round 4's chosen design (
 | Decide (`c`) | 88 | 84.5 |
 | Evidence (`c`) | 89 | 90.0 |
 
-Evidence holds its prototype. Two cells score below theirs, findings for the user and not a
-reason to reopen D40:
+Evidence holds its prototype. Brief and Decide score below theirs, 2.5 and 3.5 answers in 95,
+findings for the user and not a reason to reopen D40. Each gap sits in one cell:
 
 - Brief on explore, 24 against 29: the ops manager runs out of time on `segments_and_leads`
   (about 35,000 words) before the Leads, and the generated Headline calls central "the worst
@@ -93,7 +108,9 @@ five of six readers worked out 208 for 197; explore's 221-word overview block be
 Headline; "first on Confirmation" holding only among six models; and figures only in folded
 tables or the packet. The routed reader stops: 16's third-pass stop 5, 17's stop 6, 16's
 third-pass stop 3 and, in part, 16's stop 14 are confirmed; the rest are dropped. Every view
-passes D18's check.
+passes D18's cross-check (no view hides a Principal finding, a warning beside it or a Citation
+chip). Two of D14's structural criteria fail: seven pages draw no figure and are not marked as
+having none (3), and explore's overview has 221 words before its first Headline (6).
 
 `CHANGES.md` gains "Reading a Report" and "Periods with more than one Target" in 0.4.0. The
 beginner reader read the first draft ([report](../reports/12-beginner-reader.md)): it found

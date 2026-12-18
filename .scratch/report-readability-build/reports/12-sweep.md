@@ -1,16 +1,17 @@
 # 12: the build's sweep against the prototypes
 
 The build's Reports were read by 81 readers in three rounds of 27, one per persona, Report
-and view (Haiku, `report-reader`), on today's Study: describe `report-7hqgfsts`, effects
+and view (Haiku, `report-reader`), on the Study `tools/review_output.py study` made at dev
+`13a8dd0`, the build's last commit: describe `report-7hqgfsts`, effects
 `report-ayopnx3_`, explore `report-ts_atnn7`. Scorecards: [round 5](sweep-5.md),
 [round 6](sweep-6.md), [round 7](sweep-7.md). Each is compared with
 [round 4](../../report-readability/reports/4.md), the prototype round, where each view is
 read in the design D40 chose for it: Brief in `a`, Decide and Evidence in `c`.
 
 A round's tasks and keys are written to its `round.json` when it is briefed, and scored from
-there. Round 5 ran on the task files as they stood. Seven tasks had a premise or a link the build
-had made untrue (listed under "Task changes" below). Those were fixed, and rounds 6 and 7 ran
-on the fixed tasks. So rounds 6 and 7 are the comparison; round 5 shows what the stale tasks
+there. Round 5 ran on the task files as they stood. Seven tasks had a premise or a link the
+build had made untrue (listed under "Task changes" below). Those were fixed, and rounds 6 and 7
+ran on the fixed tasks. So rounds 6 and 7 are the comparison; round 5 shows what the stale tasks
 cost. Two more requests were reworded after round 7, the collinearity task and the rows left
 out; neither key changed, so neither round's score moves.
 
