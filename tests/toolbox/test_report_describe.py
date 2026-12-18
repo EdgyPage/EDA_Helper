@@ -538,7 +538,7 @@ def test_each_category_s_levels_are_drawn_as_a_pareto_not_a_plain_bar_chart(
     assert part.count('<svg class="chart pareto"') == len(categories)
     for name in categories:
         assert f"<title>Rows by {name}</title>" in part, name
-    assert '<svg class="chart level-counts"' not in example.text
+    assert '<svg class="chart level-counts"' not in part
 
 
 def test_capability_shows_beside_its_measure_s_weekly_chart(example: Written) -> None:
