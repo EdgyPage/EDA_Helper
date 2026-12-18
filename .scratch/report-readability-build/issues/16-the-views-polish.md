@@ -36,6 +36,8 @@ within D17 to D20, D37, D40 and D41:
 - CONTEXT.md (the held-up entry)
 - copilot/05-reading-a-report.md and the file it splits into, copilot/00-start-here.md,
   tools/test_registry.py (COPILOT_FILES), docs/copilot-eval.md
+- eda_helper/report_publish.py, report_share.py and where the Report's plan is held (the
+  declared-tests line only)
 - tests for each
 
 ## Done when
