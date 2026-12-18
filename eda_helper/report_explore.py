@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import pandas as pd
 
@@ -102,12 +102,14 @@ def explore_report(inputs: StepInputs) -> report.ReportPlan:
             qualifications.extend(warnings)
             opening += "".join(_winner_warnings_html(warnings, links))
     opening += report.topic_notices(inputs, links) + notices
-    findings = _principal_findings(inputs, profiles, links, full)
+    principal = _principal_findings(inputs, profiles, links, full)
     return report.ReportPlan(
         graph_seconds=seconds,
         qualifications=tuple(qualifications), artifact_topics=artifact_topics,
         context=context,
-        findings=tuple(findings), opening=opening, links=links, graphs=graphs,
+        findings=tuple(principal.findings),
+        declared_tests_left_out=principal.declared_tests_left_out,
+        opening=opening, links=links, graphs=graphs,
         previews=report.exposure_scopes(inputs, datasets) if full else (),
         inapplicable=inapplicable, lineage=_read_and_steps_lineage(inputs, profiles),
         rows_dropped=_rows_dropped(links, profiles), method_entries=_method_entries(links),
@@ -134,17 +136,25 @@ def _preparation_topics(inputs: StepInputs, links: report.ReportLinks,
     return artifact_topics
 
 
+@dataclass(frozen=True, kw_only=True)
+class _Principal:
+    """Explore's Principal findings, and how many of its declared tests they leave out."""
+
+    findings: list[report.Finding]
+    declared_tests_left_out: int
+
+
 def _principal_findings(inputs: StepInputs, profiles: list[dict[str, object]],
-                        links: report.ReportLinks, full: bool) -> list[report.Finding]:
+                        links: report.ReportLinks, full: bool) -> _Principal:
     """The Principal findings, at most MOST_FINDINGS, each a number with its interval: the
     declared tests' effects (MOST_DECLARED at most), each Target's chosen model's score on the
     Validation part with what the Confirmation part measured, and the first Lead, found on
     the Validation rows; where those are fewer than FEWEST_FINDINGS, each Target's first
-    exploratory effect makes up the rest. How many rows EDA read, and which model ranked
-    first, are said under How we know."""
+    exploratory effect makes up the rest. Then how many declared tests they leave out. How
+    many rows EDA read, and which model ranked first, are said under How we know."""
     claims = inputs.earlier[TESTED].claims
-    declared = _stated([_test_finding(inputs, claim, links.level) for claim in claims
-                        if claim.primary])
+    primary = [claim for claim in claims if claim.primary]
+    declared = _stated([_test_finding(inputs, claim, links.level) for claim in primary])
     scores, first_lead = [], []
     if full:
         for profile in profiles:
@@ -167,7 +177,8 @@ def _principal_findings(inputs: StepInputs, profiles: list[dict[str, object]],
         if finding is not None:
             filled.add(claim.target)
             findings.append(finding)
-    return findings
+    return _Principal(findings=findings,
+                      declared_tests_left_out=len(primary) - len(declared[:MOST_DECLARED]))
 
 
 def _stated(findings: list[report.Finding | None]) -> list[report.Finding]:

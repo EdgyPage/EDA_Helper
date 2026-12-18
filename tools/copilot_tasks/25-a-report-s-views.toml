@@ -1,0 +1,78 @@
+# The Copilot evaluation's tasks for copilot/25-a-report-s-views.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Report-readability build ticket 11 wrote these as T0524 to T0526, on the Report views, a
+# finding's pointer to its detail and a link that keeps its view, the held-out one before the
+# file was tuned; build ticket 16 moved them here with the views' teaching, as T2501 to T2503,
+# T2501's Report in the overview's new Decide line and T2503's with the interval it lacked.
+
+[[task]]
+id = "T2501"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["05"]
+prompt = """
+A colleague sent me overview.html?view=decide and I pasted the finding I see. How sure is it,
+and where do I find the detail?
+"""
+report = """
+View: Brief Decide Evidence
+Held up on the rows set aside for checking.
+1. Delivery days, harbour less the other sites: higher by 1.1 days (95% interval 0.8 to 1.4
+days). Held up on the rows set aside for checking: 0.9 days (95% interval 0.6 to 1.2 days).
+See the table "Delivery days by site". [table:delivery-days-by-site]
+Estimate, held up: 1.1 days (95% interval 0.8 to 1.4 days) · The rows set aside gave: 0.9
+days (95% interval 0.6 to 1.2 days) · Where to look: Delivery days by site
+"""
+must_cite = ["table:delivery-days-by-site"]
+good_answer = """
+Your colleague's link opens the overview in the Decide view, which shows how sure each finding
+is. This finding held up on the rows set aside for checking: delivery days at the harbour
+site are higher than at the other sites by 1.1 days (95% interval 0.8 to 1.4 days), and the
+rows set aside gave 0.9 days (95% interval 0.6 to 1.2 days) (table:delivery-days-by-site).
+The detail is in the table "Delivery days by site", where the finding points.
+"""
+
+[[task]]
+id = "T2502"
+split = "dev"
+kind = "report_explanation"
+loads_with = ["05"]
+prompt = """
+I'm reading the Brief view. Where would I see the numbers behind this finding?
+"""
+report = """
+Principal findings
+Orders with more items have a higher order value: 18.4 dollars more from the 25th to the
+75th percentile of items (95% interval 15.9 to 20.9 dollars, n = 7,215). See the
+"order_value by items" row of tests.csv, in the Data packet.
+[test:order_value-items-spearman]
+"""
+must_cite = ["test:order_value-items-spearman"]
+good_answer = """
+The Brief view gives the finding with its warnings: from the 25th to the 75th percentile of
+items, order value is 18.4 dollars higher (95% interval 15.9 to 20.9 dollars, n = 7,215;
+test:order_value-items-spearman). Its pointer says the detail is in the "order_value by
+items" row of tests.csv, in the Data packet.
+"""
+
+[[task]]
+id = "T2503"
+split = "held_out"
+kind = "report_explanation"
+loads_with = ["05"]
+prompt = """
+My manager reads the Brief view and I read Evidence. Do we see different findings? Explain
+this one for her and say where its detail is.
+"""
+report = """
+Fill minutes, night shift less day shift: higher by 14 minutes (95% interval 11 to 17
+minutes, n = 2,304 orders). See the section "Fill minutes by shift".
+[table:fill_minutes-by-shift]
+"""
+must_cite = ["table:fill_minutes-by-shift"]
+good_answer = """
+Every view holds the same Principal findings; Brief shows each with its warnings, and
+Evidence shows the whole page. This one gives fill minutes 14 minutes higher on the night
+shift than on the day shift (95% interval 11 to 17 minutes, n = 2,304 orders;
+table:fill_minutes-by-shift). The detail is in the section "Fill minutes by shift".
+"""

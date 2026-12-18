@@ -155,6 +155,11 @@ def problems_but_wording(report_file: Path) -> list[str]:
             *report_checks.methods_without_guide_links_in(text),
             *report_checks.predictors_without_lineage_links_in(text),
             *(problem for content in pages for problem in page.problems_in_page(content)),
+            *(problem for content in pages for problem in (
+                *report_checks.headlines_with_pointers_in(content),
+                *report_checks.interval_names_in(content))),
+            *(problem for path in folder.glob("*.html") for problem in
+              report_checks.views_alike_in(path.read_text(encoding="utf-8"))),
             *offline_policy.external_references(text)]
 
 
@@ -289,6 +294,37 @@ def test_each_factor_s_best_level_is_named_inside_its_clause(factorial: Experime
     for factor in FACTORS:
         assert any(sentence.startswith(factor_clause(factor))
                    and re.search(r"\bbest\b", sentence) for sentence in sentences), factor
+
+
+# Hsu's method by its own name, which holds "best" as a name, not as a verdict on a level.
+HSU_METHOD = "multiple comparisons with the best"
+
+
+def test_no_sentence_on_hsu_s_comparison_calls_a_level_best(factorial: Experimented) -> None:
+    """06's beginner reader: "compared with its best level by Hsu's ..." sat over tables whose
+    captions say no level is called best. A sentence on Hsu's comparison calls no level best,
+    its method's name aside."""
+    page_html = report_checks.topic_path(factorial.run_folder, "effect_estimation").read_text(
+        encoding="utf-8")
+    paragraphs = [" ".join(report_checks.text_of(element).split())
+                  for element in report_checks.elements_of(report_checks.tree_of(page_html))
+                  if element.tag == "p" and "Hsu" in report_checks.text_of(element)]
+    named = [sentence for paragraph in paragraphs
+             for sentence in wording.SENTENCE_END.split(paragraph) if "Hsu" in sentence]
+    assert named
+    for sentence in named:
+        assert not re.search(r"\bbest\b", sentence.replace(HSU_METHOD, "")), sentence
+
+
+@pytest.mark.parametrize("key", ["effect_estimation", "hypothesis_testing"])
+def test_brief_states_no_effect_as_changed(factorial: Experimented, key: str) -> None:
+    """06's beginner reader: Brief showed "moving priority from Low to High changed order_value
+    by 78.07" on a page that says the rows can't establish random assignment. Brief, which
+    shows the finding without its method, says no Factor "changed" a Target."""
+    path = report_checks.topic_path(factorial.run_folder, key)
+    brief = report_checks.seen_text_of(
+        report_checks.in_view(path.read_text(encoding="utf-8"), "brief"))
+    assert not re.search(r"\bchanged\b", brief), re.findall(r"[^.]*\bchanged\b[^.]*", brief)
 
 
 # --- Declared and exploratory -----------------------------------------------------------------

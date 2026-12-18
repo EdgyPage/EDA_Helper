@@ -527,8 +527,9 @@ def test_every_data_packet_link_names_a_file_beside_the_report(example: Written)
 def test_a_figure_links_its_own_files_then_the_table_it_was_drawn_from(
         example: Written) -> None:
     distributions = part_of(example.text, "order_value", "distributions")
-    figure = re.search(r"<figcaption[^>]*><b>graph:levels-order_value-site</b>.*?"
-                       r"</figcaption>", distributions, re.DOTALL)
+    figure = re.search(r"<figcaption[^>]*>(?:<details[^>]*><summary>)?"
+                       r"<b>graph:levels-order_value-site</b>.*?</figcaption>",
+                       distributions, re.DOTALL)
     assert figure is not None
     files = re.findall(r'href="(packet/[^"]+)"', figure.group(0))
     assert files == ["packet/graph/levels-order_value-site.svg",

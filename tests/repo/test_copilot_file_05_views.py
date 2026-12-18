@@ -141,3 +141,38 @@ def test_tasks_explain_a_finding_s_pointer_to_its_detail() -> None:
 
 def test_a_task_asks_about_a_link_to_a_view() -> None:
     assert explanations_where(lambda text: VIEW_LINK in text)
+
+
+# Build ticket 16 (11's leftovers): file 05, at the editing limit, split to make room.
+
+# A Rule's line, by its id, to the next Rule or the end of its list.
+RULE = r"^- \*\*{rule}\*\*(.*?)(?=^- \*\*|^\s*$|\Z)"
+# A worked pattern: its heading and what follows, to the next heading.
+WORKED = re.compile(r"^### W\d+:(.*?)(?=^#|\Z)", re.MULTILINE | re.DOTALL)
+
+
+def rule_text(rule: str) -> str:
+    found = re.search(RULE.format(rule=rule), teaching_text(), re.MULTILINE | re.DOTALL)
+    assert found is not None, rule
+    return " ".join(found.group(1).split())
+
+
+def test_file_05_names_a_file_it_splits_into_beside_its_old_routes() -> None:
+    added = numbers_named(text_of(READING_A_REPORT)) - {"05", *ROUTES}
+    assert added, "File 05 names no file beside its old routes to load with it."
+
+
+def test_r6_quotes_a_detectable_difference_only_where_the_report_gives_one() -> None:
+    """T0502 failed on "it gives no detectable difference": R6 told the reply to quote one
+    whether or not the Report gives it."""
+    text = rule_text("R6")
+    assert "detectable difference" in text, text
+    assert re.search(r"\b(?:only )?(?:where|if|when) the Report (?:gives|states|shows)\b[^.]*"
+                     r"detectable difference|detectable difference[^.]*\b(?:only )?"
+                     r"(?:where|if|when) the Report (?:gives|states|shows)", text), text
+
+
+def test_a_worked_pattern_answers_from_a_named_view() -> None:
+    """11's Standards 2: a worked answer to a question about a Report view."""
+    worked = WORKED.findall(teaching_text())
+    assert any(names_a_view(text) for text in worked), [text[:60] for text in worked]

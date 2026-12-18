@@ -15,7 +15,7 @@ import pytest
 import report_checks
 import scaling
 
-from eda_helper import notes, report_claims, report_pages, run_file
+from eda_helper import notes, report, report_claims, report_pages, run_file
 from eda_helper import page as page_module
 from eda_helper.notes import NOTES_FILE
 from eda_helper.page import ArticleSection, caption_id_of, data_table, figure
@@ -422,6 +422,28 @@ def test_one_extra_byte_moves_the_whole_second_section_in_its_full_shape() -> No
         assert len(written.html.encode()) <= 2**20
         assert f'id="candidate-{number}"' in written.html
         assert len(note_controls_in(written.html)) == 1
+
+
+def headed_second(padding: int = 0, extra: int = 0, **limits: int) -> list[TopicPage]:
+    """Two sections, the first without a Headline and the second with one, so the page's
+    trail lists both; `padding` bytes in each finding and `extra` more in the first."""
+    sections = [Section(key="candidate-0", label="Modèle 0",
+                        finding=f"<p>Result 0</p>{'x' * padding}{'y' * extra}"),
+                Section(key="candidate-1", label="Modèle 1", headline=late_claim(1),
+                        finding=f"<p>Result 1</p>{'x' * padding}")]
+    return render_topic(COMPARISON, context=CONTEXT, sections=sections, **limits)
+
+
+def test_a_trailed_page_counts_the_trail_line_of_a_section_without_a_headline() -> None:
+    """The trail lists every section once one has a Headline, so a page counts the line of an
+    earlier section that has none: the page fits its preferred size to the byte."""
+    base, = headed_second()
+    evidence = report_checks.in_view(base.html, "evidence")
+    assert trail_of(evidence) == ["candidate-0", "candidate-1"]
+    padding, extra = divmod(2**20 - len(base.html.encode()), 2)
+    exact, = headed_second(padding, extra, preferred_page_mib=1)
+    assert len(exact.html.encode()) == 2**20
+    assert len(headed_second(padding, extra + 1, preferred_page_mib=1)) == 2
 
 
 def test_the_note_control_lists_each_empty_note_by_its_label_beside_its_exact_heading(
@@ -1019,3 +1041,145 @@ def test_the_views_of_a_topic_page_nest_and_differ() -> None:
     assert not brief - decide, brief - decide
     assert not decide - evidence, decide - evidence
     assert decide - brief and evidence - decide
+
+
+# --- 05 and 06's leftovers: the views' polish (build ticket 16) ------------------------------
+
+LATE_ARTIFACT = ArtifactData(id="table:late-orders", kind="table", title="Late orders by site",
+                             caption="Each site's late orders, planted.", n=800,
+                             data=pd.DataFrame({"Site": ["north", "south"],
+                                                "Late orders": [412, 388]}))
+
+
+def plain_page() -> TopicPage:
+    """A Topic page whose sections have no Headline and nothing a view leaves out."""
+    sections = [Section(key="rates", label="Weekly rates", finding="<p>42 orders a week.</p>"),
+                Section(key="plan", label="The run plan", finding="<p>Three models.</p>")]
+    (written,) = render_topic(COMPARISON, context=CONTEXT, sections=sections)
+    return written
+
+
+def test_no_headline_holds_its_pointer_on_a_page() -> None:
+    """A Headline's `<h2>` is its claim alone: `headline_text` gives no pointer, so the page
+    cuts none off, and the shared check finds none."""
+    for pointer in (Pointer(table="Late orders at site 0"),
+                    Pointer(file="late-0.csv", row="north")):
+        html = in_views(late_claim(0, pointer)).html
+        assert report_checks.headlines_with_pointers_in(html) == []
+        claim = late_claim(0, pointer)
+        assert headline_text(claim).rstrip(".") == stated(claim)
+
+
+def test_the_shared_check_finds_a_headline_holding_its_pointer() -> None:
+    section = ArticleSection(anchor="late", label="Late orders",
+                             headline='Orders late: 19.4%. See the table "Late orders".')
+    html = page_module.page("Late", page_module.article([section]), [], [], views=True)
+    assert report_checks.headlines_with_pointers_in(html)
+
+
+def test_a_pointer_to_a_table_names_the_file_its_link_opens() -> None:
+    """06's beginner reader, stop 6: 'See the table "table:associations".' opened
+    packet/table/associations.csv. A pointer's link names what it opens."""
+    claim = late_claim(0, Pointer(table=LATE_ARTIFACT.id))
+    section = Section(key="late-0", label="Late orders 0", headline=claim,
+                      finding="<p>Result 0</p>", graph=essential_graph(0))
+    (written,) = render_topic(COMPARISON, context=CONTEXT, sections=[section],
+                              assets=PageAssets(artifacts={LATE_ARTIFACT.id: LATE_ARTIFACT}))
+    links = [element for element in report_checks.elements_of(
+                 section_of(report_checks.tree_of(written.html), "late-0"))
+             if element.tag == "a" and said(element).startswith("See the")]
+    assert links
+    for link in links:
+        href = link.attributes.get("href", "")
+        if not href.startswith("#"):
+            assert href.rsplit("/", 1)[-1] in said(link), (said(link), href)
+
+
+def caption_folds_of(root: report_checks.Element, caption: str) -> list[bool]:
+    """For each smallest element under `root` holding `caption`, whether a folded `<details>`
+    holds it."""
+    found = []
+
+    def walk(element: report_checks.Element, closed: bool) -> None:
+        closed = closed or (element.tag == "details" and "open" not in element.attributes)
+        inner = [child for child in element.children if isinstance(child, report_checks.Element)
+                 and caption in said(child)]
+        if caption in said(element) and not inner:
+            found.append(closed)
+            return
+        for child in inner:
+            walk(child, closed)
+
+    walk(root, False)
+    return found
+
+
+def test_a_table_s_caption_sits_inside_its_fold() -> None:
+    """06's beginner reader, stop 7: in Brief a table's caption stayed outside the fold that
+    holds its table."""
+    section = Section(key="late", label="Late orders",
+                      finding=f"<p>Result 0</p>{report.artifact_table_html(LATE_ARTIFACT)}")
+    (written,) = render_topic(COMPARISON, context=CONTEXT, sections=[section])
+    brief = report_checks.in_view(written.html, "brief")
+    assert folded_tables_in(brief) == [False]
+    folds = caption_folds_of(section_of(brief, "late"), LATE_ARTIFACT.caption)
+    assert folds == [True], folds
+
+
+def test_a_graph_s_caption_from_page_figure_folds_in_brief_and_opens_in_decide() -> None:
+    """Brief folds a graph's caption past its Artifact id and title by the markup
+    `page.figure` writes, which Decide opens, so the two views differ: a change to that
+    markup that stops the fold fails here."""
+    section = Section(key="late", label="Late orders",
+                      finding=f"<p>Result 0</p>{essential_graph(0)}")
+    (written,) = render_topic(COMPARISON, context=CONTEXT, sections=[section])
+    folds = {view: caption_folds_of(section_of(report_checks.in_view(written.html, view),
+                                               "late"), "Bars start at zero.")
+             for view in ("brief", "decide")}
+    assert folds == {"brief": [True], "decide": [False]}, folds
+
+
+def test_evidence_leaves_out_the_section_list_where_no_section_has_a_headline() -> None:
+    """06's beginner reader, stop 2: on a page with no Headline the trail only repeated
+    Contents."""
+    evidence = report_checks.in_view(plain_page().html, "evidence")
+    opening = " ".join(said(part) for part in opening_of(evidence))
+    assert COMPARISON.question in opening
+    assert trail_of(evidence) == [], opening
+
+
+@pytest.mark.parametrize("view", ["brief", "decide"])
+def test_a_page_no_view_shortens_prints_no_notice_of_parts_left_out(view: str) -> None:
+    """06's beginner reader, stop 8: a page printed in Brief or Decide said it left parts out
+    where it had left nothing out."""
+    html = plain_page().html
+    shown = report_checks.seen_text_of(report_checks.in_view(html, view))
+    assert shown == report_checks.seen_text_of(report_checks.in_view(html, "evidence"))
+    lines = printed_lines_of(html, view)
+    assert not [line for line in lines if "leave" in line.lower()], lines
+
+
+def test_the_shared_check_finds_brief_and_decide_alike_where_evidence_shows_more() -> None:
+    """The view bar promises each view goes deeper: on a page holding a finding, Decide shows
+    more than Brief wherever Evidence does. A page with no finding, such as one of Proposals
+    only, has nothing for Decide to add (the maintainer's narrowing)."""
+    finding = f'<p>North is later. <span class="method">{METHOD}</span>.</p>'
+    method_only = Section(key="late", label="Late orders", headline=late_claim(0),
+                          finding=finding)
+    (alike,) = render_topic(COMPARISON, context=CONTEXT, sections=[method_only])
+    assert report_checks.views_alike_in(alike.html)
+    no_finding = Section(key="late", label="Late orders", finding=finding)
+    (unclaimed,) = render_topic(COMPARISON, context=CONTEXT, sections=[no_finding])
+    assert report_checks.views_alike_in(unclaimed.html) == []
+    assert report_checks.views_alike_in(in_views(late_claim(0)).html) == []
+    assert report_checks.views_alike_in(plain_page().html) == []
+
+
+def test_the_shared_check_finds_an_interval_named_two_ways() -> None:
+    """06's beginner reader, stop 10: "95% CI" sat on the line above "95% interval"."""
+    both = Section(key="late", label="Late orders",
+                   finding="<p>Late share 19.4% (95% CI 18.9% to 20.0%).</p>"
+                           "<p>Effect: 19.4% (95% interval 18.9% to 20.0%, n = 800).</p>")
+    (written,) = render_topic(COMPARISON, context=CONTEXT, sections=[both])
+    assert report_checks.interval_names_in(written.html)
+    assert report_checks.interval_names_in(in_views(late_claim(0)).html) == []

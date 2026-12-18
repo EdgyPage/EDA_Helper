@@ -32,7 +32,7 @@ def orders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Calls
 
 def _publish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *,
              graph: bool = False, mixed: bool = False, names: int = 0,
-             detail: str = "") -> tuple[Path, Calls]:
+             detail: str = "", declared: int = 0) -> tuple[Path, Calls]:
     calls = Calls()
     study = tmp_path / "study"
     study.mkdir()
@@ -68,7 +68,8 @@ def _publish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *,
                        data_names=["width", *(f"column-{i}" for i in range(names))],
                        qualifications=("Validation < 20 orders." + detail,),
                        artifact_topics={source: ("eda", "data_quality")} if mixed else {},
-                       method_entries=METHOD_ENTRIES, findings=findings)
+                       method_entries=METHOD_ENTRIES, findings=findings,
+                       **({"declared_tests_left_out": declared} if declared else {}))
 
     monkeypatch.setitem(workflows.WORKFLOWS, "explore", replace(workflow, report=plan))
     run.go()
@@ -136,6 +137,29 @@ def test_selected_topic_travels_with_only_its_evidence(
             assert b"Private source" not in path.read_bytes()
     assert not report_checks.problems_in_report(entry, is_effects=False)
     assert calls.steps_called() == ["measure"]
+
+
+def declared_line_in(overview: Path) -> list[str]:
+    """Each sentence of the overview's Principal findings that names the declared tests."""
+    root = report_checks.tree_of(overview.read_text(encoding="utf-8"))
+    section, = [element for element in report_checks.elements_of(root)
+                if element.tag == "section" and element.attributes.get("id") == "findings"]
+    text = " ".join(report_checks.text_of(section).split())
+    return [sentence for sentence in text.split(". ") if "declared" in sentence.lower()]
+
+
+def test_the_line_on_declared_tests_left_out_travels_with_the_overview(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """15's leftover: the Report's plan says how many declared tests its Principal findings
+    leave out; the published overview says so, and a shared copy's re-rendered overview
+    keeps it."""
+    from eda_helper.report_share import export_topics
+
+    folder, _ = _publish(tmp_path, monkeypatch, declared=3)
+    published, = declared_line_in(folder / "overview.html")
+    assert "3" in published.split()
+    shared = export_topics(folder, tmp_path / "share", ["eda", "data_quality"])
+    assert declared_line_in(shared) == [published]
 
 
 def test_graph_carries_its_table(orders: tuple[Path, Calls], tmp_path: Path) -> None:

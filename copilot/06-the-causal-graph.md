@@ -115,12 +115,12 @@ columns, then follow steps 8 to 10.
 ### W3: an estimate
 
 Report: "If the drawn graph is right and complete, moving staff_hours from 4 to 8 (its 25th
-and 75th percentiles), with order_volume held fixed, changes delivery_days by −0.35 (95% CI
-−0.52 to −0.18; n = 3,600 Units). [table:node-effects-delivery_days]"
+and 75th percentiles), with order_volume held fixed, changes delivery_days by −0.35
+(95% interval −0.52 to −0.18; n = 3,600 Units). [table:node-effects-delivery_days]"
 
 Reply: If the drawn graph is right and complete, moving staff_hours from 4 to 8, with
-order_volume held fixed, changes delivery_days by −0.35, with a 95% CI from −0.52 to −0.18,
-from 3,600 Units (table:node-effects-delivery_days). It rests on the drawn graph, which
+order_volume held fixed, changes delivery_days by −0.35, with a 95% interval from −0.52 to
+−0.18, from 3,600 Units (table:node-effects-delivery_days). It rests on the drawn graph, which
 the run did not test.
 
 ## Steps

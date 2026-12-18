@@ -179,7 +179,8 @@ def effect_estimation(inputs: StepInputs, links: _ExperimentLinks) -> list[Secti
     parts = [_target_part(target, columns, design, claims, links, headlines.get(target))
              for target in targets]
     if "best_levels" in inputs.earlier:
-        parts.append(Part(key="best-levels", heading="Exploratory best levels",
+        parts.append(Part(key="best-levels",
+                          heading="Exploratory: each level against a reference",
                           body=_best_html(targets, design, claims, links)))
     return report_shared_topics.effect_estimation(parts)
 
@@ -498,9 +499,12 @@ def _effect_finding(entry: LedgerEntry, row: pd.Series, links: report.ReportLink
     else:
         (factor,) = factors_of(entry.note, design_factors)
         levels = [str(level) for level in read["levels"][factor]]
-        # A Factor of more levels names its row "dose: 20 less 0": its level is "20".
-        level = term.partition(": ")[2].partition(" less ")[0] or levels[1]
-        what = f"{target}, {factor} {level} minus {factor} {levels[0]}"
+        # A Factor of more levels names its term "<factor>: <level> less <first level>";
+        # a 2-level Factor's term is the Factor alone, its second level less its first.
+        _, separator, compared = term.partition(": ")
+        if not separator:
+            compared = f"{levels[1]} less {levels[0]}"
+        what = f"{target}, {factor} {compared}"
     limitations = [line for line in read["alias_lines"]
                    if term in aliased_terms(str(line))]
     if fit_table["intent_to_treat"]:
@@ -524,23 +528,25 @@ def _assignment_warnings(links: report.ReportLinks) -> tuple[str, ...]:
                                          *checks["balance_warnings"]] if warning)
 
 
-# --- The best levels --------------------------------------------------------------------------
+# --- Each level against a reference level -----------------------------------------------------
 
 
 def _best_html(targets: list[str], design: Design, claims: list[Claim],
                links: report.ReportLinks) -> str:
-    """Each Factor's levels against the best level, for each Target, each with what its claim
-    says."""
+    """Each Factor's levels against its reference level, for each Target, each with what its
+    claim says."""
     tables = [links.artifacts[artifact_id_of(BEST_PREFIX, target, factor)]
               for target, factor in itertools.product(targets, design.factors)]
     found = "".join(_claims_html(claims, table.id, links) for table in tables)
     shown = "".join(report.artifact_table_html(table) for table in tables)
-    return ("<p>Each Factor's levels compared with its best level by Hsu's multiple "
-            "comparisons with the best. A tie means the interval reaches zero. The level "
-            "could still perform worse than the observed best. "
-            "Each level's spread is read raw and with the other Factors held fixed (each row "
-            "less its combination's mean, plus its level's), so another Factor's pull doesn't "
-            f"widen it.</p>{found}{shown}"
+    return ("<p>Each Factor's levels compared, by Hsu's multiple comparisons with the best, "
+            "with one reference level, which each table's caption names: where the Objective "
+            "says which way is better, the level with the highest observed mean, or the lowest "
+            "where lower is better; else the level with the most rows. A tie means the "
+            "interval of a level's difference from the reference reaches zero, so the rows "
+            "can't tell the two apart. Each level's spread is read raw and with the other "
+            "Factors held fixed (each row less its combination's mean, plus its level's), so "
+            f"another Factor's pull doesn't widen it.</p>{found}{shown}"
             f'<p class="method">Method: {report.guide_link("comparison-with-the-best", links)}'
             ".</p>")
 

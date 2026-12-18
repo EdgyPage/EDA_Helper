@@ -10,11 +10,13 @@ import pytest
 import report_checks
 from scaling import allowed_growth, report_cost
 
+from eda_helper import report_claims
 from eda_helper.page import VIEWS
 from eda_helper.paths import PACKET_FOLDER
 from eda_helper.records import Exposure
-from eda_helper.report_claims import (NO_FINDINGS, Pointer, did_not_hold, few_findings_text,
-                                      held, measured, not_checked, pointer_text)
+from eda_helper.report_claims import (NO_FINDINGS, Pointer, did_not_hold, estimate_text,
+                                      few_findings_text, held, how_sure_text, measured,
+                                      not_checked, pointer_text)
 from eda_helper.report_evidence import Evidence, EvidenceIndex
 from eda_helper.report_overview import Finding, WrittenFinding, render_overview
 from eda_helper.report_pages import Section, TopicPage, render_topic
@@ -400,3 +402,163 @@ def test_brief_and_decide_reach_the_first_headline_within_about_60_words() -> No
         assert finding.text in evidence
         for warning in finding.warnings:
             assert warning in evidence
+
+
+# --- 05 and 06's leftovers: the views' polish (build ticket 16) ------------------------------
+
+# The run's order, unlike the order of the kinds of how sure: not checked, did not hold, held,
+# measured.
+RUN_ORDER = (VIEWED_FINDINGS[2], VIEWED_FINDINGS[3], VIEWED_FINDINGS[0], VIEWED_FINDINGS[1])
+# A file a link's words name: a path or a file name with its extension.
+NAMED_FILE = re.compile(r"[\w./-]+\.(?:csv|json|svg|html)\b")
+
+
+def overview_of(findings: tuple[Finding, ...], **options: object) -> str:
+    index = EvidenceIndex([Evidence(key=finding.evidence,
+                                    destination=f"eda.html#{finding.evidence}")
+                           for finding in findings])
+    return render_overview(plans("eda"), pages={"eda": pages("eda")}, index=index,
+                           findings=findings, **options)
+
+
+def numbered_items(root: report_checks.Element) -> list[tuple[int, report_checks.Element]]:
+    """Each list item under `root` with the number a browser gives it: its `value`, else one
+    on from the item before it in its list, the first its list's `start`, else 1."""
+    numbered = []
+    for element in report_checks.elements_of(root):
+        if element.tag != "ol":
+            continue
+        number = int(element.attributes.get("start") or 1)
+        for item in element.children:
+            if isinstance(item, report_checks.Element) and item.tag == "li":
+                number = int(item.attributes.get("value") or number)
+                numbered.append((number, item))
+                number += 1
+    return numbered
+
+
+def number_of(root: report_checks.Element, finding: Finding) -> int:
+    found = [number for number, item in numbered_items(findings_in(root))
+             if finding.what.lower() in report_checks.text_of(item).lower()]
+    assert len(found) == 1, (finding.what, found)
+    return found[0]
+
+
+def decide_line_of(html: str, finding: Finding) -> str:
+    """The line Decide shows under `finding` and Brief doesn't: the shortest part of its item
+    Brief doesn't show that gives the finding's number and interval."""
+    brief_texts = {seen_text(element) for element in report_checks.elements_of(
+        item_of(report_checks.in_view(html, "brief"), finding))}
+    decide_item = item_of(report_checks.in_view(html, "decide"), finding)
+    lines = [text for element in report_checks.elements_of(decide_item)[1:]
+             if (text := seen_text(element)) not in brief_texts
+             and states_its_number(text, finding)]
+    assert lines, f"No line under {finding.what} in Decide."
+    return min(lines, key=len)
+
+
+def test_findings_keep_the_run_s_numbers_in_every_view() -> None:
+    """05's beginner reader, stops 5 and 6: Decide read 4, 1, 2, 3 and every view had sorted
+    the findings by how sure. Each finding keeps its number in the run's order in every view,
+    while Decide brings what did not hold up first."""
+    html = overview_of(RUN_ORDER)
+    for view in VIEWS:
+        root = report_checks.in_view(html, view)
+        for place, finding in enumerate(RUN_ORDER, start=1):
+            assert number_of(root, finding) == place, (view, finding.what)
+    decide = report_checks.in_view(html, "decide")
+    first = [item for _, item in numbered_items(findings_in(decide))][0]
+    assert "returns share" in report_checks.text_of(first).lower()
+
+
+def test_decide_s_headings_read_the_how_sure_lines_words() -> None:
+    """One set of how-sure words: each Decide group's heading opens with the words its
+    findings' how-sure lines open with, from `report_claims.HOW_SURE_WORDS`."""
+    decide = findings_in(report_checks.in_view(viewed_overview(), "decide"))
+    headings = [seen_text(element) for element in report_checks.elements_of(decide)
+                if element.tag == "h3"]
+    for finding in VIEWED_FINDINGS:
+        words = report_claims.HOW_SURE_WORDS[finding.how_sure.kind]
+        line = how_sure_text(finding.how_sure, finding.unit, level=finding.level,
+                             claimed=finding.interval)
+        assert line.startswith(words), line
+        assert [heading for heading in headings if heading.startswith(words)], (words,
+                                                                                headings)
+
+
+@pytest.mark.parametrize("finding", [finding for finding in VIEWED_FINDINGS
+                                     if finding.how_sure.kind != "not checked"],
+                         ids=lambda finding: finding.how_sure.kind)
+def test_decide_s_line_gives_the_checking_number_beside_the_claim_s(finding: Finding) -> None:
+    """05's beginner reader, stops 2 and 3: Decide's line repeated the sentence above it and
+    called a number that did not hold up "Estimate", leaving out the number the rows set aside
+    gave. The line gives that number beside the claim's, and doesn't repeat the how-sure
+    sentence."""
+    line = decide_line_of(viewed_overview(), finding)
+    checked = estimate_text(finding.how_sure.number, finding.how_sure.interval, finding.unit,
+                            level=finding.level)
+    assert checked in line, line
+    said = how_sure_text(finding.how_sure, finding.unit, level=finding.level,
+                         claimed=finding.interval)
+    assert said not in line, line
+
+
+def test_decide_s_line_calls_a_number_that_did_not_hold_up_what_it_is() -> None:
+    finding = VIEWED_FINDINGS[3]
+    assert finding.how_sure.kind == "did not hold"
+    line = decide_line_of(viewed_overview(), finding)
+    claimed = estimate_text(finding.number, finding.interval, finding.unit, level=finding.level)
+    assert claimed in line, line
+    assert "did not hold" in line[:line.index(claimed)].lower(), line
+
+
+def test_a_pointer_names_what_its_link_opens() -> None:
+    """05's beginner reader, stop 8: 'See the "priority" row of packet/test/grid.json' linked
+    to eda.html#gap. A link whose words name a file opens that file."""
+    html = viewed_overview()
+    for view in VIEWS:
+        root = report_checks.in_view(html, view)
+        for finding in VIEWED_FINDINGS:
+            for link in report_checks.elements_of(item_of(root, finding)):
+                if link.tag != "a":
+                    continue
+                opened = link.attributes.get("href", "").split("#")[0].rsplit("/", 1)[-1]
+                for named in NAMED_FILE.findall(seen_text(link)):
+                    assert named.rsplit("/", 1)[-1] == opened, (view, seen_text(link),
+                                                                 link.attributes.get("href"))
+
+
+def test_the_packet_line_links_the_data_packet_s_folder() -> None:
+    """05's beginner reader, stop 9: the line under the Topic index named the Data packet's
+    folder but didn't link it."""
+    html = viewed_overview()
+    for view in VIEWS:
+        root = report_checks.in_view(html, view)
+        topics, = [element for element in report_checks.elements_of(root)
+                   if element.tag == "section" and element.attributes.get("id") == "topics"]
+        line = min((element for element in report_checks.elements_of(topics)
+                    if "data packet" in seen_text(element).lower()),
+                   key=lambda element: len(seen_text(element)))
+        hrefs = [element.attributes.get("href", "") for element
+                 in report_checks.elements_of(line) if element.tag == "a"]
+        assert any(href.rstrip("/") == PACKET_FOLDER or href.startswith(f"{PACKET_FOLDER}/")
+                   for href in hrefs), (view, seen_text(line), hrefs)
+
+
+def declared_lines_in(html: str, view: str) -> list[str]:
+    """Each sentence of the Principal findings, as the view `view` shows them, that names the
+    declared tests."""
+    text = seen_text(findings_in(report_checks.in_view(html, view)))
+    return [sentence for sentence in re.split(r"(?<=\.) ", text)
+            if "declared" in sentence.lower()]
+
+
+def test_the_overview_says_how_many_declared_tests_its_findings_leave_out() -> None:
+    """15's leftover: a run that declares more tests than lead its overview (explore's) says
+    so under its Principal findings, with how many, from the Report's plan."""
+    html = overview_of(VIEWED_FINDINGS, declared_tests_left_out=2)
+    for view in VIEWS:
+        lines = declared_lines_in(html, view)
+        assert len(lines) == 1, (view, lines)
+        assert re.search(r"\b2\b", lines[0]), lines[0]
+    assert all(declared_lines_in(viewed_overview(), view) == [] for view in VIEWS)

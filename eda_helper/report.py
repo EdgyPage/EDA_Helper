@@ -167,7 +167,9 @@ class ReportPlan:
     Supply drawings alongside their requests for the gallery. Use links for other
     drawings and to share the Workflow's Predictor names with the Evidence library.
     Keep material qualifications in plain text for selective sharing. Record the
-    Topics represented together in a single Artifact in artifact_topics.
+    Topics represented together in a single Artifact in artifact_topics. Where the
+    findings leave out some of the run's declared tests, `declared_tests_left_out` says how
+    many, for the overview to say so.
     """
 
     context: str
@@ -186,6 +188,7 @@ class ReportPlan:
     lineage: list[LineageEntry] | None = None
     qualifications: tuple[str, ...] = ()
     artifact_topics: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    declared_tests_left_out: int = 0
 
 
 # The confidence level of a Report not handed the Objective (a prepare run's), whose page

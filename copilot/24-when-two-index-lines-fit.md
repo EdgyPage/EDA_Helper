@@ -83,6 +83,7 @@ choose the file to load.
   search by group too; 02 beside it only for a section 22 doesn't write.
 - **R22** Carrying a describe run's "Questions worth asking" into an explore run:
   23, not 02 or 11.
+- **R23** A Report view, how sure a finding is, its pointer or a `?view=` link: 05 with 25.
 
 ## Steps
 

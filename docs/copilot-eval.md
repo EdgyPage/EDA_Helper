@@ -221,7 +221,7 @@ The repo holds 210 tasks, by task file (keep these counts as tasks are added):
 | `02-writing-a-run-file` | 15 |
 | `03-a-cleaning-script` | 6 |
 | `04-answering-proposals` | 7 |
-| `05-reading-a-report` | 25 |
+| `05-reading-a-report` | 22 |
 | `06-the-causal-graph` | 9 |
 | `07-fixing-a-refusal` | 11 |
 | `08-choosing-models` | 10 |
@@ -241,6 +241,7 @@ The repo holds 210 tasks, by task file (keep these counts as tasks are added):
 | `22-a-periods-run-file` | 3 |
 | `23-questions-worth-asking` | 2 |
 | `24-when-two-index-lines-fit` | 4 |
+| `25-a-report-s-views` | 3 |
 
 - Put a task in the task file of the Copilot file it measures; its id is `T`, that file's two
   digits and two of its own (`T0203`).

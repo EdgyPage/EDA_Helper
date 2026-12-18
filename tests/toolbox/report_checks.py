@@ -26,7 +26,14 @@ it found:
 - `hidden_by_a_view_in` (D18's cross-check): no view leaves out a Principal finding, a warning
   or a Citation chip; a view may fold one, never remove it;
 - `words_before_headline_in` (criterion 6): in Brief and Decide, at most about 60 words come
-  before the page's first Headline.
+  before the page's first Headline;
+- `headlines_with_pointers_in`: a Headline is its claim alone, its pointer a link under it;
+- `views_alike_in`: on a page holding a finding, Decide shows more than Brief wherever
+  Evidence does, as the view bar promises each view goes deeper (on every page but the
+  overview, whose Decide adds its groups' headings and lines only where its findings say how
+  sure they are);
+- `interval_names_in`: a page names an interval one way, "95% interval", never "95% CI"
+  beside it.
 
 `problems_in_report` runs `words_before_headline_in` on every page but the overview, which
 meets it only once the overview is laid out in views.
@@ -233,6 +240,8 @@ def _broken_links(paths: list[Path], folder: Path) -> list[str]:
             if target in ids:
                 if anchor and anchor not in ids[target]:
                     problems.append(f"{path.name} links to a missing anchor: {link}")
+            elif target == folder / PACKET_FOLDER and target.is_dir():
+                continue  # The overview's packet line links the Data packet's folder.
             elif (".." in target.parts or not target.is_relative_to(folder / PACKET_FOLDER)
                   or not target.is_file()):
                 problems.append(f"{path.name} links outside the published files: {link}")
@@ -259,7 +268,9 @@ def problems_in_report(report_file: Path, *, is_effects: bool) -> list[str]:
             *sections_without_headline_in(html), *unfolded_how_we_know_in(html),
             *extra_note_controls_in(html), *page_without_views_in(html),
             *hidden_by_a_view_in(html),
-            *words_before_headline_in(html)))
+            *words_before_headline_in(html), *headlines_with_pointers_in(html),
+            *interval_names_in(html),
+            *(views_alike_in(html) if path.name != OVERVIEW else ())))
         problems.extend(f"Loads from outside its file: {found}"
                         for found in offline_policy.external_references(html))
     return [*problems, *unresolved_citations_in(text, folder),
@@ -463,7 +474,8 @@ def unresolved_citations_in(text: str, report_folder: Path) -> list[str]:
                     or not (report_folder / link).is_file()):
                 problems.append(f"A Citation opens no file in the Data packet: {link}")
         elif (element.tag == "a" and link.startswith(f"{PACKET_FOLDER}/")
-              and not (report_folder / link).is_file()):
+              and not (report_folder / link).is_file()
+              and not (link == f"{PACKET_FOLDER}/" and (report_folder / link).is_dir())):
                 problems.append(f"A link names no file in the Data packet: {link}")
     return problems
 
@@ -775,6 +787,70 @@ def _text_before_headline(element: Element) -> tuple[list[str], bool]:
         if reached:
             return texts, True
     return texts, False
+
+
+# How a pointer's sentence opens (`report_claims.pointer_text`).
+POINTER_OPENING = "See the "
+# An interval named at its level, as "95% interval" or "95% CI".
+INTERVAL_NAMED = re.compile(r"\d% interval\b")
+CI_NAMED = re.compile(r"\d% CI\b")
+
+
+def headlines_with_pointers_in(html: str) -> list[str]:
+    """Each Headline on the page `html`, a section's `<h2>`, that holds a pointer's sentence:
+    a Headline is its claim alone, and its pointer is a link under it."""
+    problems = []
+    for article in _elements_tagged(tree_of(html), "article"):
+        for section in _child_elements(article):
+            for heading in _child_elements(section):
+                said = " ".join(text_of(heading).split())
+                if heading.tag == "h2" and POINTER_OPENING in said:
+                    problems.append(f"A Headline holds its pointer: {_short(said)}")
+    return problems
+
+
+# The marks a page writes for a finding: a Headline's how-sure line, and a claim's card.
+FINDING_MARKS = ('<p class="how-sure"', '<div class="claim"')
+
+
+def views_alike_in(html: str) -> list[str]:
+    """The problem, if any, with the page `html` holding a finding (FINDING_MARKS) and
+    showing the same in Decide as in Brief while Evidence shows more: the view bar promises
+    each view goes deeper (`page.VIEW_SHOWS`). Decide adds how sure each finding is, so a
+    page with no finding, such as one of Proposals only, has nothing for it to add and isn't
+    read. The inside of a folded part isn't shown."""
+    if not any(mark in html for mark in FINDING_MARKS):
+        return []
+    brief = seen_text_of(in_view(html, "brief"))
+    decide = seen_text_of(in_view(html, "decide"))
+    evidence = seen_text_of(in_view(html, "evidence"))
+    if brief == decide != evidence:
+        return ["Brief and Decide show the same page, though Evidence shows more."]
+    return []
+
+
+def seen_text_of(element: Element) -> str:
+    """The text a reader sees under `element`, its spaces made single: the page's `<head>`,
+    scripts, styles, previews and the inside of a folded `<details>` but its summary left
+    out."""
+    if element.tag in {"head", "template", *NOT_SHOWN_TAGS}:
+        return ""
+    folded = element.tag == "details" and "open" not in element.attributes
+    parts = [child if isinstance(child, str) else seen_text_of(child)
+             for child in element.children
+             if isinstance(child, str) or not folded or child.tag == "summary"]
+    return " ".join(" ".join(parts).split())
+
+
+def interval_names_in(html: str) -> list[str]:
+    """The problem, if any, with the page `html` naming an interval two ways: "95% interval"
+    (`report_claims.interval_words`) and "95% CI" beside it."""
+    text = " ".join(text_of(tree_of(html)).split())
+    found = CI_NAMED.search(text)
+    if found and INTERVAL_NAMED.search(text):
+        return [f"The page names an interval as a CI beside an interval: "
+                f"{_short(text[max(0, found.start() - 40):found.end() + 40])}"]
+    return []
 
 
 def text_outside_methods_of(text: str) -> str:

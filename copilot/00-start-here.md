@@ -7,7 +7,7 @@ load, load this file and file 24 together; Copilot then follows the Output secti
 
 ## Terms
 
-- **Copilot file**: one of the twenty-five files here; each teaches one task. Every word these
+- **Copilot file**: one of the twenty-six files here; each teaches one task. Every word these
   files use, such as Study, Proposal, Guided search or Model card, is defined in
   `17-what-a-word-means.md`.
 - **Workflow**: an ordered list of steps to one goal: prepare, explore, effects, periods,
@@ -48,6 +48,7 @@ load, load this file and file 24 together; Copilot then follows the Output secti
   run.
 - `24-when-two-index-lines-fit.md`: the Rules choosing between two Index lines, loaded with
   this file; never a request's own file.
+- `25-a-report-s-views.md`: a Report view, how sure a finding is, or a pointer; with 05.
 
 ## Index: when you would type X, load Y
 
@@ -76,6 +77,7 @@ load, load this file and file 24 together; Copilot then follows the Output secti
 | P21 | "as a CSV file", "for a colleague", `eh.to_csv` | 21 |
 | P22 | writing a periods Run file, "Periods along", "day by day", `periods.grain`. To start the run and leave its settings for later, use 01 | 22 |
 | P23 | "Questions worth asking", a "Question 1:" block, "ask this question" in an explore run | 23 |
+| P24 | Brief, Decide or Evidence, "how sure", "held up", "See the", "Where to look", `?view=` | 05, 25 |
 
 ## Rules every request keeps
 

@@ -389,6 +389,22 @@ says why so few; a run with nothing to claim says so.
 Row counts, test statistics and a model's rank alone are not findings.
 _Avoid_: key finding, highlight
 
+**Held up**:
+One of the four words, with did not hold up, measured and not checked, for how sure a
+Principal finding is, from the rows set aside for checking: the Split's Confirmation part,
+which none of the run's choices were made on. A finding held up where its Workflow's test on
+those rows agreed with its claim, and did not hold up where the test went against it. An
+effect's estimate, made again on those rows, agrees where the interval of the two estimates'
+difference holds zero, and goes against it where that interval leaves zero out. A Lead's
+Segment is scored again with the model that was best overall: it agrees where the interval of
+that model's 90th-percentile error on the Segment's rows set aside lies wholly above its
+90th-percentile error on all the rows set aside, and goes against it where the interval lies
+wholly below. Measured means those rows gave a number for the finding, but no such test
+said whether it agreed; not checked means the run didn't read those rows for it, and says why.
+A how-sure line opens with these words, except where the claim's interval and the check's both
+hold zero: it then says only what those rows gave. Decide groups the findings under them.
+_Avoid_: confirmed finding, verified finding
+
 **Analytical scope**:
 The work a researcher chooses to run, such as EDA alone or a full explore run.
 

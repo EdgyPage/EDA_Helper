@@ -31,11 +31,8 @@ question, on pages that link to evidence and Model cards in the Evidence library
 missing Topic, ask for the original overview, the Run file's `report.topics` (generated) and
 `report.export_topics` (shared).
 
-A page shows one **Report view**, switched from its `View:` bar.
-Brief shows the findings, with their warnings. Decide shows how sure each finding is.
-Evidence shows the whole page. Every view holds the same Principal findings, each ending
-where its detail is: "See the" and a section, table or Data packet file's row; Decide
-repeats it after "Where to look". A link opens in its view, as `?view=decide`.
+A page shows one **Report view**: Brief, Decide or Evidence. For a view, how sure a finding
+is, its pointer ("See the", "Where to look") or a `?view=` link, see R15.
 
 ## Words
 
@@ -67,7 +64,7 @@ and that the Report doesn't say why.
 | P8 | the leaderboard, the search, a model's score, "how accurate" | R11, R14 |
 | P9 | "how long it took", the Run summary | R12 |
 | P10 | importance, a curve, coverage, a threshold, drift, the blanket, unusual rows, capability, Cpk, "which site is best", a level's reading, Kaplan-Meier, censored Units, time-to-event shares | R14 |
-| P11 | a view, a pointer, a `?view=` link | Reading the overview, R15 |
+| P11 | a view, "how sure", "held up", a pointer, a `?view=` link | R15 |
 
 ## Rules
 
@@ -84,7 +81,8 @@ and that the Report doesn't say why.
   the Report's verdict words; the yes or no is the person's.
 - **R6** "Not detected": say "the Report did not detect a difference in <measure> between
   <A> and <B>", with its estimate and interval: the data are consistent with any value in
-  it. Quote any detectable difference: what its rows would have detected 80% of the time.
+  it. Quote a detectable difference only where the Report gives one: what its rows would
+  have detected 80% of the time.
   Call groups "alike" only where the Report says any difference is smaller than the smallest
   that matters.
 - **R7** A Lead or a Segment: file `15-a-lead.md`, loaded beside this one.
@@ -102,7 +100,8 @@ and that the Report doesn't say why.
 - **R13** Write a p-value last in a claim, after its estimate, interval and n, never alone.
 - **R14** P10's parts and a model's scores: file
   `18-a-report-s-model-and-data-parts.md`, loaded beside this one.
-- **R15** Quote a pointer as where the detail is, never its contents (R4).
+- **R15** A Report view, a pointer or a `?view=` link: file `25-a-report-s-views.md`,
+  loaded beside this one.
 
 ## Worked patterns
 

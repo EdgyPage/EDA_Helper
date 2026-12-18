@@ -9,8 +9,8 @@ its own interval is refused.
 
 `NumberClaim` is what a finding states: what it measures, its number and interval at the
 run's level, its unit, where its detail is (`Pointer`) and how sure it is (`HowSure`).
-`finding_text` writes it as one line, a Principal finding; `headline_text` writes it as the
-Headline that opens its section.
+`finding_text` writes it as one line, a Principal finding; `headline_text` writes the claim
+alone, the Headline that opens its section.
 """
 
 import math
@@ -51,6 +51,16 @@ def few_findings_text(count: int) -> str:
 ATTACHED_UNITS = ("%",)
 
 HOW_SURE_KINDS = ("held", "did not hold", "measured", "not checked")
+# The words each kind of how sure is said in, which each how-sure line opens with and Decide's
+# group headings read too: one set of words. "Held up" and "Did not hold up" need a test on
+# the rows set aside; "Measured" is a number from those rows with no test of whether it held.
+HOW_SURE_WORDS = {"held": "Held up", "did not hold": "Did not hold up", "measured": "Measured",
+                  "not checked": "Not checked"}
+# Where a claim is checked, which a how-sure line and Decide's group headings name after
+# their kind's words; a claim not checked names the rows alone, since "not checked ... for
+# checking" reads as a contradiction.
+SET_ASIDE = "on the rows set aside"
+CHECKED_ON = f"{SET_ASIDE} for checking"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -327,22 +337,43 @@ def pointer_text(pointer: Pointer) -> str:
     return f'See the "{pointer.row}" row of {pointer.file}, in the Data packet.'
 
 
+def pointer_place(pointer: Pointer) -> str:
+    """The place a claim's detail is, as a name to look for: the section, the table, or the
+    row of the Data packet file."""
+    if pointer.section:
+        return pointer.section
+    if pointer.table:
+        return pointer.table
+    return f'the "{pointer.row}" row of {pointer.file}'
+
+
 def how_sure_text(how_sure: HowSure, unit: str, *, level: float,
                   claimed: tuple[float, float] | None = None) -> str:
-    """How sure a claim is, as a sentence: what the rows set aside for checking gave, in the
-    claim's `unit` and at its `level`, or why they weren't read. Where the claim's own
-    interval, `claimed`, and the check's both hold zero, neither shows a direction to hold up,
-    so it says what the check gave, never that the claim held up or didn't, which a reader
-    would read as a direction confirmed or refuted."""
+    """How sure a claim is, as a sentence opening with its kind's `HOW_SURE_WORDS`: what the
+    rows set aside for checking gave, in the claim's `unit` and at its `level`, or that it was
+    not checked on them and why. Where the claim's own interval, `claimed`, and the check's
+    both hold zero, neither shows a direction to hold up, so it says what the check gave,
+    never that the claim held up or didn't, which a reader would read as a direction
+    confirmed or refuted."""
+    words = how_sure_words(how_sure, claimed)
     if how_sure.kind == "not checked":
-        return f"Not checked: {how_sure.reason.rstrip('.')}."
+        return f"{words} {SET_ASIDE}: {how_sure.reason.rstrip('.')}."
     gave = estimate_text(how_sure.number, how_sure.interval, unit, level=level)
-    if claimed is not None and _holds_zero(claimed) and _holds_zero(how_sure.interval):
+    if words is None:
         return (f"The rows set aside for checking gave {gave}, an interval that holds zero "
                 "too, so neither shows a direction.")
-    verdict = {"held": "Held up", "did not hold": "Did not hold up",
-               "measured": "Measured"}[how_sure.kind]
-    return f"{verdict} on the rows set aside for checking: {gave}."
+    return f"{words} {CHECKED_ON}: {gave}."
+
+
+def how_sure_words(how_sure: HowSure, claimed: tuple[float, float] | None = None
+                   ) -> str | None:
+    """The words a how-sure line opens with: its kind's `HOW_SURE_WORDS`, or None where the
+    claim's own interval, `claimed`, and the check's both hold zero, so neither shows a
+    direction to hold up."""
+    if (how_sure.interval is not None and claimed is not None and _holds_zero(claimed)
+            and _holds_zero(how_sure.interval)):
+        return None
+    return HOW_SURE_WORDS[how_sure.kind]
 
 
 def _holds_zero(interval: tuple[float, float]) -> bool:
@@ -362,9 +393,9 @@ def _stated_text(claim: NumberClaim) -> str:
 
 
 def headline_text(claim: NumberClaim) -> str:
-    """The Headline that opens a section on `claim`: what it measures with its number and
-    interval, and where its detail is. How sure it is stays with the Principal finding."""
-    return f"{_stated_text(claim)}. {pointer_text(claim.pointer)}"
+    """The Headline that opens a section on `claim`: the claim alone, what it measures with
+    its number and interval. Its pointer and how sure it is go under it, on the page."""
+    return f"{_stated_text(claim)}."
 
 
 def finding_text(claim: NumberClaim) -> str:

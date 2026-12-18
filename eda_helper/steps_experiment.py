@@ -555,8 +555,10 @@ def _effect_claim(effect: _FactorEffect, entry: LedgerEntry, design: Design,
     if math.isfinite(low) and math.isfinite(high):
         interval = (f" ({level_words(level, 'interval')} {number_text(low)} to "
                     f"{number_text(high)})")
-    text = (f"moving {factor} from {levels[0]} to {compared} changed {result.target} by "
-            f"{number_text(size)}{in_units}{interval}")
+    # The difference between the levels, in words that claim no change: the Factor clause
+    # says what lets it be read as the Factor's.
+    text = (f"{result.target} at {factor} {compared} minus {result.target} at {factor} "
+            f"{levels[0]} is {number_text(size)}{in_units}{interval}")
     entries = [TEST_ENTRIES[effect.test.method], "factorial-designs",
                "holm" if effect.primary else "benjamini-hochberg"]
     return Claim(
@@ -617,10 +619,11 @@ def _best_level_artifact(comparison: BestLevelComparison, table_id: str, factor:
         notes += f" {comparison.spread_note}"
     return ArtifactData(
         id=table_id, kind="table",
-        title=f"Each level of {factor} against the best, for {target}",
-        caption=("Each level's mean (a rate for a yes/no Target) against the best level's, by "
-                 "Hsu's multiple comparisons with the best, with its spread raw and with the "
-                 f"other Factors held fixed. {notes}").strip(),
+        title=f"Each level of {factor} against the reference level, for {target}",
+        caption=("Each level's mean (a rate for a yes/no Target) against that of the "
+                 f"reference level, {comparison.reference}, by Hsu's multiple comparisons "
+                 "with the best, with its spread raw "
+                 f"and with the other Factors held fixed. {notes}").strip(),
         n=n, data=table)
 
 

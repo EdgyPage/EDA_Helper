@@ -123,11 +123,11 @@ got_new_layout says if a store switched."
 
 Report: "The sample ratio check found the groups' sizes in line with the plan (p = 0.410,
 n = 2,400). [table:sample-ratio] Since oven was assigned at random, moving oven from A to B
-changed cycle_time by -1.2 minutes (95% CI -1.6 to -0.8). [table:experiment-effects-cycle_time]"
+changed cycle_time by -1.2 minutes (95% interval -1.6 to -0.8). [table:experiment-effects-cycle_time]"
 
 Reply: "The groups' sizes were in line with the plan (p = 0.410, n = 2,400) [table:sample-ratio]. Since
-oven was assigned at random, moving from A to B changed cycle_time by -1.2 minutes, 95% CI
--1.6 to -0.8 [table:experiment-effects-cycle_time]."
+oven was assigned at random, moving from A to B changed cycle_time by -1.2 minutes,
+95% interval -1.6 to -0.8 [table:experiment-effects-cycle_time]."
 
 ## Steps
 

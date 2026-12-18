@@ -86,10 +86,15 @@ def test_a_finding_carries_how_sure_it_is(kind: object) -> None:
     assert finding(how_sure=kind).how_sure == kind
 
 
-def test_a_headline_states_the_number_its_interval_and_where_its_detail_is() -> None:
-    headline = report_claims.headline_text(finding())
+def test_a_headline_is_the_claim_alone_with_its_number_and_interval() -> None:
+    """05 and 06's beginner readers: a Headline is the claim alone, its number and interval;
+    its pointer is the page's link under it, never part of the Headline's text."""
+    made = finding()
+    headline = report_claims.headline_text(made)
     assert "19.4% (95% interval 18.9% to 20.0%)" in headline
-    assert "Patterns and relationships" in headline
+    assert headline.rstrip(".").endswith("20.0%)"), headline
+    assert report_claims.pointer_text(made.pointer) not in headline
+    assert "See the" not in headline and "Patterns and relationships" not in headline
     assert "not checked" not in headline.lower()
     lower = report_claims.headline_text(finding(
         what="late share, 6 staff less 4", number=-0.9, interval=(-1.6, -0.3),
@@ -112,6 +117,31 @@ def test_each_how_sure_line_says_what_the_rows_set_aside_found_with_its_number()
                f"(95% interval {MINUS}1.5% to {MINUS}0.1%).")
     unchecked = report_claims.how_sure_text(not_checked(NOT_OPENED), "%", level=0.95).lower()
     assert "not checked" in unchecked and NOT_OPENED.lower() in unchecked
+
+
+def test_not_checked_says_what_was_not_checked_before_its_reason() -> None:
+    """06's beginner reader, stop 5: "Not checked: ..." under a number read as "this wasn't
+    verified". The line says it was not checked on the rows set aside before it says why."""
+    reason = "an experiment reads every eligible row and sets none aside to check a result on"
+    line = report_claims.how_sure_text(not_checked(reason), "%", level=0.95)
+    assert reason in line
+    assert "rows set aside" in line[:line.index(reason)], line
+
+
+@pytest.mark.parametrize("kind", report_claims.HOW_SURE_KINDS)
+def test_each_how_sure_line_opens_with_its_kind_s_words(kind: str) -> None:
+    """One set of how-sure words: each line opens with its kind's words from the one name
+    Decide's group headings read them from too."""
+    how_sure = {"held": HELD, "did not hold": DID_NOT_HOLD, "measured": MEASURED,
+                "not checked": not_checked(NOT_OPENED)}[kind]
+    words = report_claims.HOW_SURE_WORDS[kind]
+    assert report_claims.how_sure_text(how_sure, "%", level=0.95).startswith(words), kind
+
+
+def test_the_how_sure_words_say_held_up_and_did_not_hold_up() -> None:
+    assert set(report_claims.HOW_SURE_WORDS) == set(report_claims.HOW_SURE_KINDS)
+    assert report_claims.HOW_SURE_WORDS["held"] == "Held up"
+    assert report_claims.HOW_SURE_WORDS["did not hold"] == "Did not hold up"
 
 
 @pytest.mark.parametrize("kind", ["held", "did not hold", "measured"])

@@ -150,6 +150,7 @@ def _build_overview(topics: TopicPages, plans: tuple[PlannedTopic, ...],
         "excluded": sorted(excluded),
         "inapplicable": topics.plan.inapplicable,
         "exposures": [asdict(exposure) for exposure in exposures],
+        "declared_tests_left_out": topics.plan.declared_tests_left_out,
         "findings": [asdict(item) for item in topics.plan.findings
                      if item.topic in topics.pages]}
     html = render_overview(plans, pages=topics.pages, index=index, excluded=excluded,
@@ -157,7 +158,8 @@ def _build_overview(topics: TopicPages, plans: tuple[PlannedTopic, ...],
                            inapplicable=topics.plan.inapplicable,
                            findings=topics.plan.findings,
                            exposures=exposures,
-                           comparisons=_compared_with_sections(topics.inputs))
+                           comparisons=_compared_with_sections(topics.inputs),
+                           declared_tests_left_out=topics.plan.declared_tests_left_out)
     html = html.replace("</h1>", f"</h1>{navigation}", 1)
     html = finish_overview(topics.folder, html, topics.sizes["warning_page_mib"])
     return html, overview_record

@@ -225,6 +225,13 @@ def verify_pages(folder: Path, pages: list[TopicPage], overview: str) -> None:
             if own is None:
                 own = href
             paths.add(own)
+    # The overview's packet line links the Data packet's folder, the one folder a page links.
+    if f"{PACKET_FOLDER}/" in paths:
+        paths.remove(f"{PACKET_FOLDER}/")
+        if not (folder / PACKET_FOLDER).is_dir():
+            raise ValueError(
+                f"The overview links the Data packet's folder, {PACKET_FOLDER}/, but {folder} "
+                "holds no such folder: publish the Report again to write it.")
     entries = [Evidence(key=path, destination=path) for path in paths]
     EvidenceIndex(entries).verify(folder, list(paths))
 

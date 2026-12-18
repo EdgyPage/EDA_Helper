@@ -223,7 +223,7 @@ COPILOT_FILES = (
     "17-what-a-word-means.md", "18-a-report-s-model-and-data-parts.md", "19-a-model-card.md",
     "20-the-guided-search.md", "21-a-clean-dataset-as-a-csv-file.md",
     "22-a-periods-run-file.md", "23-questions-worth-asking.md",
-    "24-when-two-index-lines-fit.md")
+    "24-when-two-index-lines-fit.md", "25-a-report-s-views.md")
 # Each release's Copilot index: the files it added or changed, which 00-start-here.md points
 # to.
 COPILOT_INDEXES: dict[str, tuple[str, ...]] = {
