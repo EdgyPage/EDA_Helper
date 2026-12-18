@@ -734,7 +734,8 @@ open.
 - **Model checks** is the Topic on whether the model's statistical assumptions hold. Open
   "Model checks"; its one section is called "Model checks" too.
 - A **Lead** is a Segment where every model misses by more than it does overall.
-  Open "Segments where models miss" for "Segments" and "Leads".
+  **Segments where models miss** is the Topic that shows the Segments the run found and the
+  Leads among them. Open it for "Segments" and "Leads".
 - Open "Confirmation" for "The Confirmation part".
   **Checked on Confirmation** tells you which rows the Toolbox used to score
   the model. If the run picked the model after comparing results, treat its
