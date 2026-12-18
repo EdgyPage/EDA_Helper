@@ -1,7 +1,7 @@
 # The build's sweep and the change notes
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 05, 06, 07, 08, 09, 10, 14, 15, 16, 17
 
 ## What to build
