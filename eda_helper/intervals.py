@@ -568,8 +568,8 @@ def is_alike(interval: tuple[float, float], smallest_difference: float) -> bool:
     """Whether a difference's 90% `interval` sits wholly inside plus or minus the stated
     `smallest_difference`, the two one-sided tests (TOST) at 5% read from the interval: the
     only way a Report says groups are alike. The interval must be made at 90% (1 minus twice
-    the 5%), not the Report's 95% CI, which would make the test stricter; this function can't
-    tell which level it was given."""
+    the 5%), not the Report's 95% interval, which would make the test stricter; this function
+    can't tell which level it was given."""
     _check_smallest_difference(smallest_difference)
     low, high = interval
     return bool(-smallest_difference < low and high < smallest_difference)
