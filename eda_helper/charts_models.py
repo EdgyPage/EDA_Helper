@@ -11,9 +11,9 @@ import pandas as pd
 
 from . import page
 from .charts_distributions import (
-    FRAME_CSS, WIDTH, Chart, DrawnFor, Frame, axis_title_of, in_units_of, legend_marks,
-    line_mark, nice_range, no_values_chart, px, source_line_of, svg_start, x_axis, x_of,
-    y_axis, y_of,
+    BARS_CSS, FRAME_CSS, WIDTH, Chart, DrawnFor, Frame, axis_title_of, in_units_of,
+    label_width, legend_marks, line_mark, nice_range, no_values_chart, px, row_label,
+    side_title, source_line_of, svg_start, x_axis, x_of, y_axis, y_of,
 )
 from .records import ArtifactData, CostCurve, LearningCurve, ModelCurve, SearchPath
 from .text import number_text
@@ -29,7 +29,8 @@ MODEL_CHART_CSS = """\
 .model-chart .band{fill:var(--band)}
 .model-chart .interval{stroke:var(--reference);stroke-width:1.5}
 .model-chart .chosen{stroke:var(--series-2);stroke-width:2}
-.model-chart .half{stroke:var(--reference);stroke-width:1.5;stroke-dasharray:5 4}"""
+.model-chart .half{stroke:var(--reference);stroke-width:1.5;stroke-dasharray:5 4}
+.model-chart .kept{fill:var(--series-2)}"""
 CSS = [MODEL_CHART_CSS]
 _MEAN_PREDICTION = "Mean prediction"
 _INDIVIDUAL = "Individual predictions"
@@ -183,6 +184,55 @@ def cost_curve_chart(curve: CostCurve, artifact_id: str, *, drawn_for: DrawnFor)
                   len(data), data, [*thresholds, curve.chosen_threshold, 0.5],
                   [*costs, *lows, *highs], marks, series=[_EXPECTED_COST],
                   legend=entries)
+
+
+def method_scores_chart(methods: pd.DataFrame, kept: str, measure: str, artifact_id: str, *,
+                        drawn_for: DrawnFor) -> Chart:
+    """Each forecasting method's MAE on the Validation weeks as a bar, smallest first, the
+    kept method's in its own shade: `methods` holds a row per method, its `method`, `mae`
+    and `mase`, as forecast saved them; the MAE is in the units of `measure`. A method with
+    no MAE is listed and not drawn."""
+    data = methods[["method", "mae", "mase"]].astype({"mae": float, "mase": float})
+    data = data.sort_values("mae", na_position="last", kind="stable").reset_index(drop=True)
+    names = [f"{method} (kept)" if method == kept else str(method)
+             for method in data["method"]]
+    x_title = in_units_of("MAE on the Validation weeks", measure, drawn_for)
+    left = 40 + label_width(names)
+    _, high, ticks = nice_range(0.0, float(data["mae"].max(skipna=True)))
+    frame = Frame(left=left, top=16, width=WIDTH - left - 24, height=22.0 * len(data),
+                  x_low=0.0, x_high=high, y_low=0.0, y_high=1.0)
+    parts = [line_mark("grid", x_of(frame, tick), frame.top, x_of(frame, tick),
+                       frame.top + frame.height) for tick in ticks]
+    for place, (name, row) in enumerate(zip(names, data.to_dict("records"), strict=True)):
+        top = frame.top + 22.0 * place
+        parts.append(row_label(name, frame.left - 8, top + 15))
+        if not isfinite(row["mae"]):
+            continue
+        shade = "bar kept" if row["method"] == kept else "bar"
+        tip = f"{name}, MASE {number_text(row['mase'])}; MAE: {number_text(row['mae'])}"
+        parts.append(f'<rect class="{shade}" x="{px(frame.left)}" y="{px(top + 4)}" '
+                     f'width="{px(x_of(frame, row["mae"]) - frame.left)}" height="14">'
+                     f"<title>{page.escaped_text(tip)}</title></rect>")
+    parts.append(line_mark("baseline", frame.left, frame.top, frame.left,
+                           frame.top + frame.height))
+    parts.append(side_title(16, frame.top + frame.height / 2, "method",
+                            max(frame.height, 40.0)))
+    parts += x_axis(frame, ticks, x_title)
+    title = f"MAE on the Validation weeks by forecasting method, {measure}"
+    source = _summary_source(drawn_for, data, artifact_id)
+    height = frame.top + frame.height + 48
+    caption = (f"Each bar is one method's mean absolute error (MAE) forecasting {measure} on "
+               "the Validation weeks, smallest first: a shorter bar missed by less. The kept "
+               f"method, {kept}, is in its own shade; it alone was scored on the Confirmation "
+               "weeks. Each MASE is in the data table and the tooltip.")
+    artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
+                            n=len(data), data=data,
+                            svg="".join([svg_start("model-chart", WIDTH, height, artifact_id,
+                                                   title, source), *parts, "</svg>"]))
+    return Chart(artifact=artifact, method="Each method's MAE over the same Validation weeks",
+                 data_table=page.data_table(data), css=[FRAME_CSS, BARS_CSS, *CSS],
+                 x_title=x_title, y_title="method", series=["MAE"], legend=[],
+                 source_line=source)
 
 
 def search_path_chart(path: SearchPath, artifact_id: str, *, drawn_for: DrawnFor,

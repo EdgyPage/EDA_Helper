@@ -111,25 +111,29 @@ def _interaction() -> Chart:
 
 
 def _pareto_unreplicated() -> Chart:
-    return charts_experiment.effects_pareto_chart(unreplicated()[2], "graph:effects-pareto",
-                                                  drawn_for=DRAWN_FOR)
+    return charts_experiment.effects_pareto_chart(
+        charts_experiment.term_effects_of(unreplicated()[2]), "graph:effects-pareto",
+        drawn_for=DRAWN_FOR)
 
 
 def _pareto_replicated() -> Chart:
-    return charts_experiment.effects_pareto_chart(replicated()[2], "graph:effects-pareto",
-                                                  drawn_for=DRAWN_FOR)
+    return charts_experiment.effects_pareto_chart(
+        charts_experiment.term_effects_of(replicated()[2]), "graph:effects-pareto",
+        drawn_for=DRAWN_FOR)
 
 
 def _pareto_yes_no() -> Chart:
     rows = ab_n_rows()
     result = designs.effects_of(rows, designs.design_of(rows, ["arm"]), "late")
-    return charts_experiment.effects_pareto_chart(result, "graph:effects-pareto-late",
-                                                  drawn_for=DRAWN_FOR)
+    return charts_experiment.effects_pareto_chart(
+        charts_experiment.term_effects_of(result), "graph:effects-pareto-late",
+        drawn_for=DRAWN_FOR)
 
 
 def _half_normal() -> Chart:
-    return charts_experiment.half_normal_chart(unreplicated()[2], "graph:half-normal",
-                                               drawn_for=DRAWN_FOR)
+    return charts_experiment.half_normal_chart(
+        charts_experiment.term_effects_of(unreplicated()[2]), "graph:half-normal",
+        drawn_for=DRAWN_FOR)
 
 
 def _residuals_qq() -> Chart:
@@ -358,8 +362,9 @@ def test_half_normal_names_the_effects_past_lenth_s_margin_and_states_the_pse() 
 
 def test_half_normal_refuses_a_replicated_design() -> None:
     with pytest.raises(Refused, match="unreplicated"):
-        charts_experiment.half_normal_chart(replicated()[2], "graph:half-normal",
-                                            drawn_for=DRAWN_FOR)
+        charts_experiment.half_normal_chart(
+            charts_experiment.term_effects_of(replicated()[2]), "graph:half-normal",
+            drawn_for=DRAWN_FOR)
 
 
 # --- The user's answers of 2026-12-09 (Q22, Q23) ----------------------------------------------

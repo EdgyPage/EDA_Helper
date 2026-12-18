@@ -929,3 +929,10 @@ def test_impact_traces_saved_changes_to_the_packet(tmp_path: Path, example: Writ
     assert "Preparation decisions" in impact and "Keep &lt;city&gt;" in impact
     assert "Cleaning scripts" in impact and "fix&lt;city&gt;.py" in impact
     assert "orders.csv" in impact and "columns changed" in impact
+
+
+def test_a_caption_names_where_its_source_file_is_as_explore_does(example: Written) -> None:
+    # 14's build: "linked here after the graph's own" is worded as explore words it now
+    # (`report.source_sentence`).
+    text = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", example.text)).split())
+    assert "linked here after the graph's own" not in text

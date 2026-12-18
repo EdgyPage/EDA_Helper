@@ -33,7 +33,7 @@ from .graph_menu import (
     request_of,
 )
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of
-from .intervals import confidence_of
+from .intervals import confidence_of, level_text
 from .lineage import decision_in, read_lineage, run_lineage_of
 from .paths import PACKET_FOLDER
 from .records import GRAPH_REQUEST, ArtifactData, Claim, Decision, GraphRequest, LedgerEntry
@@ -242,14 +242,16 @@ def links_of(inputs: StepInputs, predictors: list[str]) -> ReportLinks:
 
 
 def plan_of(inputs: StepInputs, links: ReportLinks, scope: str, notices: str,
-            **fields: object) -> ReportPlan:
+            levels: tuple[int, ...] = (), **fields: object) -> ReportPlan:
     """A Workflow's ReportPlan whose context is its `scope`, a paragraph of plain text that is
     also its one qualification, and whose opening is that context, the notices every Topic
     selection keeps (`topic_notices`), then the Graph requests' `notices`; the plan's other
-    fields are `fields`."""
+    fields are `fields`. A Workflow whose intervals are not at the run's level passes the
+    levels they are at, in percent such as 80 and 95, as `levels`."""
     context = f"<p>{scope}</p>"
+    opening = f"{context}{topic_notices(inputs, links, levels)}{notices}"
     return ReportPlan(context=context, qualifications=(scope,), links=links,
-                      opening=f"{context}{topic_notices(inputs, links)}{notices}", **fields)
+                      opening=opening, **fields)
 
 
 def run_name_of(inputs: StepInputs) -> str:
@@ -1040,9 +1042,11 @@ def _not_drawn_html(not_drawn: list[tuple[str, str]]) -> str:
             f"step run.</p><ul>{listed}</ul>")
 
 
-def topic_notices(inputs: StepInputs, links: ReportLinks) -> str:
-    """Overview context and warnings that must survive any Topic selection."""
-    return (f"{_objective_html(inputs)}{_confidence_html(inputs, links)}"
+def topic_notices(inputs: StepInputs, links: ReportLinks, levels: tuple[int, ...] = ()) -> str:
+    """Overview context and warnings that must survive any Topic selection, among them the
+    line on the intervals' level. That is the run's level, unless a Workflow passes the
+    percent `levels` its intervals are at instead."""
+    return (f"{_objective_html(inputs)}{_confidence_html(inputs, links, levels)}"
             f"{_open_proposals_notice(inputs)}"
             f"{_reopened_notice(links)}")
 
@@ -1054,9 +1058,12 @@ def _objective_html(inputs: StepInputs) -> str:
     return f"<p><b>The Objective:</b> {page.escaped_text(question)}</p>"
 
 
-def _confidence_html(inputs: StepInputs, links: ReportLinks) -> str:
+def _confidence_html(inputs: StepInputs, links: ReportLinks, levels: tuple[int, ...]) -> str:
     if "objective" not in inputs.run_file:
         return ""
+    if levels:
+        stated = joined_as_list([level_text(level / 100) for level in levels], "or")
+        return f"<p>Each interval in this Report names its level, {stated}.</p>"
     return f"<p>{page.escaped_text(_level_sentence(links.level))}</p>"
 
 

@@ -28,6 +28,7 @@ import html
 import json
 import re
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -153,6 +154,25 @@ def recurring(tmp_path_factory: pytest.TempPathFactory) -> Written:
     folder = tmp_path_factory.mktemp("recurring")
     run = periods_study.new_periods_run(folder, table, grouping=[])
     return written_to_the_end(run)
+
+
+@pytest.fixture(scope="module")
+def two_targets(tmp_path_factory: pytest.TempPathFactory) -> Written:
+    """`planted`'s shifts, read for two Targets: staffing, from volume and channel, then
+    overtime, from volume alone, so both searches find the same Periods."""
+    volume = periods_study.levels_of_periods(PLANTED_WEEKS, periods_study.PLANTED_LEVELS)
+    weeks = sum(PLANTED_WEEKS)
+    table = periods_study.shifts_table(
+        {"north": volume, "south": np.full(7 * weeks, 2.0)}, seed=3, weeks=weeks,
+        lead_site="south")
+    table = table[table["shift_date"] < CUT_AFTER].reset_index(drop=True)
+    table["overtime"] = [f"{float(value) / 4:.3f}" for value in table["staffing"]]
+    with patch.dict(periods_study.TYPES, {"overtime": {"type": "numeric"}}):
+        run = periods_study.new_periods_run(tmp_path_factory.mktemp("two"), table,
+                                            grouping=["site"])
+        periods_study.edit_run_file(run, lambda content: content["objective"]["targets"].append(
+            {"target": "overtime", "predictors": ["volume"], "notes": ""}))
+        return written_to_the_end(run)
 
 
 # --- Helpers that read the page ---------------------------------------------------------------
@@ -488,3 +508,35 @@ def test_each_section_with_a_headline_draws_its_number_and_interval(planted: Wri
     sections = sections_of(workflows.PERIODS, inputs, plan.links)
     assert any(section.headline is not None for section in sections)
     assert headlines_not_drawn_in(sections) == []
+
+
+# --- Which findings lead, and the words (report-readability build 15) -------------------------
+
+
+def test_each_target_gets_a_finding_before_any_target_a_second(two_targets: Written) -> None:
+    # 10's reader: every slot came from the first search, so a later one's larger change never
+    # reached the overview. Each Target's strongest change is taken in turn.
+    inputs = inputs_of(two_targets)
+    target_of = {f"change_detection#change-{search.key}": search.target
+                 for search in period_search.searches_of(inputs.earlier)}
+    findings = workflows.PERIODS.report(inputs).findings
+    targets = [target_of[finding.evidence] for finding in findings]
+    assert set(targets) == {"staffing", "overtime"}, targets
+    firsts = targets[:len(set(targets))]
+    assert len(set(firsts)) == len(firsts), targets
+
+
+def test_the_changes_graph_is_titled_and_sourced_for_what_it_draws(planted: Written) -> None:
+    # 10's reader, F10: "Effect size by Predictor" over one Predictor's changes, and a Source
+    # line listing "columns: Period 2 minus Period 1, ..", which aren't columns.
+    shown = shown_text(planted.topic("change_detection"))
+    assert "Effect size by Predictor" not in shown
+    assert not re.search(r"columns: Period \d+ minus Period", shown)
+
+
+@pytest.mark.parametrize("name", ["planted", "flat"])
+def test_a_caption_names_where_its_source_file_is_as_explore_does(
+        name: str, request: pytest.FixtureRequest) -> None:
+    # 14's build: "linked here after the graph's own" is worded as explore words it now.
+    written: Written = request.getfixturevalue(name)
+    assert "linked here after the graph's own" not in shown_text(written.text)

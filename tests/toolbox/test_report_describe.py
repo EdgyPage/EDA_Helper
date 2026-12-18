@@ -752,6 +752,10 @@ def test_the_preparation_comparison_draws_raw_against_clean(example: Written) ->
                              example.inputs.earlier)
     eda = report_checks.topic_path(run, "eda").read_text(encoding="utf-8")
     assert draws_raw_against_clean(part_of(eda, "preparation_comparison"))
+    # 03's reader: the heading is the Topic's name, "Before and after preparation".
+    heading = shown(part_of(eda, "preparation_comparison"))
+    assert "Before and after preparation" in heading
+    assert "Preparation impact" not in heading
 
 
 # --- Which pairs lead, one precision, and the reader's words (report-readability build 14) ----

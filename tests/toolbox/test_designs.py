@@ -31,8 +31,8 @@ from eda_helper.refusals import Refused
 
 ROOT = Path(__file__).resolve().parents[2]
 SEED = 15
-SRM_TEXT = ("the groups' sizes differ from the plan more than chance allows: check how rows "
-            "were assigned before reading any effect")
+SRM_TEXT = ("check how rows were assigned before reading any effect, since the groups' sizes "
+            "differ from the plan more than chance allows")
 # The four factors of the 2^(4-1) design and each one's low and high setting.
 LEVELS = {"temperature": (150, 180), "pressure": (1, 2), "speed": (10, 20), "catalyst": (0, 1)}
 # The planted effects, each high less low, in the response's units.
@@ -363,6 +363,15 @@ def test_a_planted_assignment_skew_trips_the_sample_ratio_warning() -> None:
     check = designs.sample_ratio_of(groups({"control": 50_800, "treatment": 49_200}))
     assert check.p_value < designs.SRM_P_VALUE
     assert check.warning is not None and SRM_TEXT in check.warning
+
+
+def test_the_sample_ratio_warning_is_worded_without_its_p_value() -> None:
+    # The warning travels with every experiment finding, where no test statistic is stated:
+    # its words carry none, so the Report shows them as they are (report-readability 15).
+    check = designs.sample_ratio_of(groups({"control": 50_800, "treatment": 49_200}))
+    assert check.warning is not None and SRM_TEXT in check.warning
+    assert "p <" not in check.warning and "p =" not in check.warning
+    assert "(p" not in check.warning
 
 
 def test_sizes_on_the_plan_raise_no_sample_ratio_warning() -> None:

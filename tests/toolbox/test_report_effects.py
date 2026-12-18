@@ -886,3 +886,29 @@ def test_each_section_with_a_headline_draws_its_number_and_interval(
 def test_each_topic_page_draws_its_essential_graph(finished: Finished) -> None:
     assert topic_pages_without_a_figure(report_checks.report_path(finished.run_folder),
                                         workflows.EFFECTS) == []
+
+
+# --- 09's second reader pass (report-readability build 15) ------------------------------------
+
+
+def test_each_finding_is_stated_as_a_change(finished: Finished) -> None:
+    # 09's reader, stop 2: an estimate whose interval holds zero read "held up" with no "no
+    # direction is clear"; each effects estimate is a change, said as one.
+    findings = findings_of(finished)
+    assert findings
+    for finding in findings:
+        assert isinstance(finding, report_overview.Finding), finding
+        assert finding.difference, finding.what
+
+
+def test_a_finding_s_pointer_names_the_figure_it_sits_beside(finished: Finished) -> None:
+    # 09's reader, stop 3: the Training and Validation figure, -1.486, pointed at the
+    # Confirmation row, whose estimate is -1.522.
+    rows = confirmation_rows(finished)
+    for finding in findings_of(finished):
+        assert isinstance(finding, report_overview.Finding), finding
+        if "confirmation" not in finding.pointer.file:
+            continue
+        again = rows_made_again(finding, rows)
+        assert any(same(float(row["estimate"]), finding.number)
+                   for row in again.to_dict("records")), (finding.what, finding.pointer)

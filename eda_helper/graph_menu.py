@@ -49,6 +49,7 @@ from .charts_experiment import (
     half_normal_chart,
     interaction_chart,
     main_effects_chart,
+    term_effects_of,
 )
 from .charts_findings import calibration_curve_chart, effects_chart, weekly_line_chart
 from .charts_models import model_curve_chart
@@ -560,7 +561,7 @@ def _design_effects(request: GraphRequest, data: dict[str, pd.Series],
 def _effects_pareto(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
                     drawn_for: DrawnFor, seed: int) -> Chart:
     """The Pareto of standardized effects of the request's Factors on its Target `y`."""
-    return effects_pareto_chart(_design_effects(request, data, drawn_for),
+    return effects_pareto_chart(term_effects_of(_design_effects(request, data, drawn_for)),
                                 request.artifact_id, drawn_for=drawn_for)
 
 
@@ -568,8 +569,8 @@ def _half_normal(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Serie
                  drawn_for: DrawnFor, seed: int) -> Chart:
     """The half-normal plot of the effects of the request's Factors on its Target `y`,
     refused by `half_normal_chart` where the design isn't an unreplicated 2-level one."""
-    return half_normal_chart(_design_effects(request, data, drawn_for), request.artifact_id,
-                             drawn_for=drawn_for)
+    return half_normal_chart(term_effects_of(_design_effects(request, data, drawn_for)),
+                             request.artifact_id, drawn_for=drawn_for)
 
 
 # The drawing of each kind of the menu, by its name.

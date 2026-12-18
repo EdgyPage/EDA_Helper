@@ -5,6 +5,8 @@ The timeline reads uncertain boundaries and incomplete weeks from Artifact capti
 
 from __future__ import annotations
 
+import itertools
+import math
 from dataclasses import replace
 
 from . import page, report, report_claims, report_shared_topics
@@ -121,15 +123,29 @@ def change_detection(inputs: StepInputs, links: report.ReportLinks) -> list[Sect
 
 def _principal_findings(inputs: StepInputs, links: report.ReportLinks
                         ) -> list[report.Finding]:
-    """The overview's Principal findings: each search on every row's in-sample changes from
-    one Period to the next whose interval was measured (`effect_findings`), in the order the
-    searches ran, at most `report_claims.MOST_FINDINGS`, however few: the overview says so
-    under 1 or 2, and that there are none where no Period was kept."""
-    findings = []
+    """The overview's Principal findings, at most `report_claims.MOST_FINDINGS`: the
+    in-sample changes from one Period to the next whose interval was measured
+    (`effect_findings`), from the searches on every row. Each Target's changes are ranked
+    strongest first (`_strength`), and the Targets take turns in the order the searches ran,
+    so each Target has a finding before any has a second. The overview says when there are
+    only 1 or 2, and that there are none where no Period was kept."""
+    by_target: dict[str, list[report.Finding]] = {}
     for search in searches_of(inputs.earlier):
         if search.segment is None:
-            findings.extend(effect_findings(links, search))
-    return findings[:report_claims.MOST_FINDINGS]
+            by_target.setdefault(search.target, []).extend(effect_findings(links, search))
+    ranked = [sorted(found, key=_strength, reverse=True) for found in by_target.values()]
+    taken = []
+    for turn in itertools.zip_longest(*ranked):
+        taken += [finding for finding in turn if finding is not None]
+    return taken[:report_claims.MOST_FINDINGS]
+
+
+def _strength(finding: report.Finding) -> float:
+    """How strong a change is, free of its Predictor's units, so changes of different
+    Predictors compare: its distance from no change over its interval's width."""
+    low, high = finding.interval
+    width = high - low
+    return abs(finding.number) / width if width > 0 else math.inf
 
 
 def period_comparisons(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -290,10 +306,13 @@ def _strip_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactD
 
 def _searched_html(inputs: StepInputs, links: report.ReportLinks) -> str:
     """The Run plan, each date column read, and every search with what its test said and the
-    Period columns proposed from it."""
+    Period columns proposed from it, and which of its changes lead the overview."""
     searches = links.artifacts[SEARCHES_ID]
     shown = [f"<p>{page.escaped_text(searches.caption)} Evidence: "
-             f"{report.citation_chips([SEARCHES_ID], links)}</p>"]
+             f"{report.citation_chips([SEARCHES_ID], links)}</p>",
+             "<p>The overview's Principal findings are the changes found on every row, not "
+             "within a Segment: each Target's strongest first, the Targets taking turns, a "
+             "change's strength being its size over its interval's width.</p>"]
     for proposal in inputs.earlier[RUN_PLAN_STEP].proposals:
         shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
                                           links))

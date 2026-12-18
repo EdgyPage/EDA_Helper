@@ -7,6 +7,7 @@ from collections.abc import Callable
 from functools import partial
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from eda_helper import charts_models
@@ -56,12 +57,39 @@ def search_path() -> Chart:
     return charts_models.search_path_chart(SEARCH, "graph:search-path", drawn_for=DRAWN_FOR)
 
 
+# Forecast's methods as it saves them: seasonal naive's MAE beaten by ETS, kept; STL unscored.
+METHODS = pd.DataFrame({"method": ["seasonal naive", "ets", "arima", "stl"],
+                        "mae": [12.0, 8.0, 10.0, float("nan")],
+                        "mase": [1.1, 0.75, 0.9, float("nan")],
+                        "kept": [False, True, False, False]})
+
+
+def method_scores() -> Chart:
+    return charts_models.method_scores_chart(METHODS, "ets", "delivery", "graph:methods",
+                                             drawn_for=DRAWN_FOR)
+
+
 MODEL_GRAPHS: dict[str, Callable[[], Chart]] = {
     "explore: the model curve": model_curve,
     "explore: the learning curve": learning_curve,
     "explore: the cost curve": cost_curve,
     "explore: the search's path": search_path,
+    "forecast: the methods' Validation scores": method_scores,
 }
+
+
+def test_the_methods_scores_draw_each_mae_smallest_first_the_kept_one_marked() -> None:
+    # 10's reader, F11: forecast's Confirmation Topic draws what chose the method it checks.
+    chart = method_scores()
+    bars = marks(drawn(chart), "rect", "bar")
+    assert len(bars) == 3  # STL has no MAE: listed, not drawn
+    widths = [float(bar.get("width")) for bar in bars]
+    assert widths == sorted(widths)
+    assert widths[0] / widths[-1] == pytest.approx(8.0 / 12.0, rel=0.02)
+    kept = marks(drawn(chart), "rect", "kept")
+    assert len(kept) == 1 and "ets (kept)" in kept[0].find("title").text
+    assert list(chart.artifact.data["method"]) == ["ets", "arima", "seasonal naive", "stl"]
+    assert "days" in chart.x_title
 
 
 def coordinates(line: ElementTree.Element) -> tuple[list[float], list[float]]:

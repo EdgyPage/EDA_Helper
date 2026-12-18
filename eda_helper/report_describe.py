@@ -167,7 +167,7 @@ def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     if inputs.run_file["analysis"].get("compare_preparation"):
         key = preparation_id(_clean_dataset_of(links))
         key = key if key in links.artifacts else None
-        parts.append(Part(key="preparation_comparison", heading="Preparation impact",
+        parts.append(Part(key="preparation_comparison", heading="Before and after preparation",
                           body=impact_html(links, key), graph=impact_graph(links, key)))
     return report_shared_topics.eda(parts)
 

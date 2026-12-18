@@ -13,20 +13,22 @@ from . import page, report, report_claims, report_shared_topics
 from .artifacts import artifact_id_of, id_name_of, packet_path_of
 from .charts_distributions import level_counts_chart_of_counts
 from .charts_experiment import (
-    CSS, interaction_chart, main_effects_chart, residuals_fitted_chart, residuals_qq_chart,
+    CSS, effects_pareto_chart, interaction_chart, main_effects_chart, residuals_fitted_chart,
+    residuals_qq_chart, term_effects_saved,
 )
 from .designs import BALANCE_LIMIT, SRM_P_VALUE, Design
 from .intervals import confidence_of
 from .paths import PACKET_FOLDER
-from .records import ArtifactData, Claim, StepInputs
+from .records import ArtifactData, Claim, LedgerEntry, StepInputs
 from .report_claims import MOST_FINDINGS, Pointer
 from .report_pages import Section, nothing_to_draw_note
 from .report_shared_topics import Part
 from .steps_experiment import (
     ANOVA_PREFIX, BALANCE_ID, BEST_PREFIX, CELLS_ID, CHECKS_ID, DECLARED, EFFECTS_PREFIX,
-    FIT_PREFIX, READ_ID, SAMPLE_RATIO_ID, TEST_ENTRIES, design_and_columns_of, fitted_effects,
-    targets_of, with_target_read,
+    FIT_PREFIX, READ_ID, SAMPLE_RATIO_ID, TEST_ENTRIES, claimed_term, design_and_columns_of,
+    fitted_effects, targets_of, with_target_read,
 )
+from .suite_tests import ledger_id_of
 from .text import number_text, p_value_text
 from .wording import INTENT_TO_TREAT_WORDS, joined_as_list
 
@@ -36,6 +38,7 @@ MAIN_EFFECTS_PREFIX = "graph:main-effects"
 INTERACTION_PREFIX = "graph:interaction"
 QQ_PREFIX = "graph:residuals-qq"
 FITTED_PREFIX = "graph:residuals-fitted"
+PARETO_PREFIX = "graph:effects-pareto"
 # The most lines an interaction plot draws, one for each level of its second Factor.
 MOST_LINES = 8
 # The main effects plot's caption, as this Report words it; the Target fills its slot.
@@ -43,9 +46,10 @@ MAIN_EFFECTS_CAPTION = (
     "Each dot is the mean of {target} at one level of a Factor, its line the interval for that "
     "mean. Each Factor has its own panel, on one scale. A steep line shows a larger "
     "difference between means. Each panel's means pool the other Factors' levels.")
-# The graphs of the design's rows: by combination of the Factors' levels, and by group.
-CELLS_GRAPH_ID = "graph:experiment-cells"
-SAMPLE_RATIO_GRAPH_ID = "graph:sample-ratio"
+# The graphs of the design's rows: by combination of the Factors' levels, and by group; each
+# named apart from the table it is drawn from, so the Data packet lists each file once.
+CELLS_GRAPH_ID = "graph:experiment-cell-rows"
+SAMPLE_RATIO_GRAPH_ID = "graph:sample-ratio-rows"
 # Why no Principal finding of an experiment was checked on rows set aside.
 WHY_NOT_CHECKED = ("an experiment reads every eligible row and sets none aside to check a "
                  "result on")
@@ -86,7 +90,9 @@ def experiment_report(inputs: StepInputs) -> report.ReportPlan:
     scope = ("Experiment used all eligible rows. Random assignment is taken as stated "
              "in the Run file. The rows cannot establish it.")
     opening, warnings = _opening_html(links)
-    context = f"<p>{scope}</p>{opening}{_aliases_html(links)}"
+    aliased = "".join(f'<p class="notice">Aliased: {page.escaped_text(line)}.</p>'
+                      for line in read["alias_lines"])
+    context = f"<p>{scope}</p>{opening}{aliased}"
     qualifications = [scope, *warnings, *read["alias_lines"]]
     for target in targets:
         fit = links.artifacts[artifact_id_of(FIT_PREFIX, target)].data
@@ -137,15 +143,23 @@ def design_integrity(inputs: StepInputs, links: _ExperimentLinks) -> list[Sectio
 
 
 def hypothesis_testing(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    body = _hypotheses_html(inputs.run_file["objective"], links)
-    body += _declared_results(inputs, links)
-    graph = nothing_to_draw_note(
-        "This section draws no graph of its own: each declared hypothesis's Target is drawn "
-        "in Effect estimation, its means at each Factor's level, with the Target's first "
-        "declared difference stated in that graph's caption; each declared result is "
-        "listed above.")
+    """The declared hypotheses, each answered once, and a Pareto of the saved effects of each
+    Target they name, so a declared term's size is read against every other term's."""
+    objective = inputs.run_file["objective"]
+    body = _hypotheses_html(objective, links) + _declared_results(inputs, links)
+    targets = dict.fromkeys(str(hypothesis["target"]) for hypothesis in objective["hypotheses"])
     return [Section(key="declared-hypotheses", label="The declared hypotheses", finding=body,
-                    graph=graph)]
+                    graph="".join(_pareto_figure(target, links) for target in targets))]
+
+
+def _pareto_figure(target: str, links: report.ReportLinks) -> str:
+    """The Pareto of `target`'s effects, drawn from the tables the run saved, with no refit."""
+    effects = links.artifacts[artifact_id_of(EFFECTS_PREFIX, target)]
+    fit_table = links.artifacts[artifact_id_of(FIT_PREFIX, target)].data
+    return report.add_figure(effects_pareto_chart(
+        term_effects_saved(target, effects.data, fit_table),
+        artifact_id_of(PARETO_PREFIX, target),
+        drawn_for=report.drawn_from(links, effects.id)), links)
 
 
 def _declared_results(inputs: StepInputs, links: report.ReportLinks) -> str:
@@ -171,11 +185,10 @@ def effect_estimation(inputs: StepInputs, links: _ExperimentLinks) -> list[Secti
 def _interaction_tests(inputs: StepInputs, links: report.ReportLinks, *,
                        declared_only: bool) -> str:
     parts = []
-    entries = report.ledger_entries_of(inputs)
-    for entry, anchor in zip(entries, links.ledger_row_ids, strict=True):
-        if links.made_by.get(entry.artifact_id) != "experiment_effects":
-            continue
-        if len(entry.columns) < 2 or (declared_only and entry.family != DECLARED):
+    for entry, anchor in zip(report.ledger_entries_of(inputs), links.ledger_row_ids,
+                             strict=True):
+        if (links.made_by.get(entry.artifact_id) != "experiment_effects"
+                or len(entry.columns) < 2 or (declared_only and entry.family != DECLARED)):
             continue
         method = "holm" if entry.family == DECLARED else "benjamini-hochberg"
         adjusted = ("unavailable" if entry.adjusted_p_value is None
@@ -273,13 +286,14 @@ def _opening_html(links: report.ReportLinks) -> tuple[str, list[str]]:
     warned of where it fails, with the design's own warnings."""
     checks = links.artifacts[CHECKS_ID].data
     read = links.artifacts[READ_ID].data
-    n = number_text(checks["n"])
+    p_and_n = (f"({p_value_text(checks['sample_ratio_p_value'])}, "
+               f"n = {number_text(checks['n'])})")
     passed, warnings = [], []
     if checks["sample_ratio_warning"]:
-        warnings.append(f"{checks['sample_ratio_warning']} (n = {n})")
+        warnings.append(f"{checks['sample_ratio_warning']} {p_and_n}")
     else:
         passed.append("The sample ratio check found the groups' sizes in line with the plan "
-                      f"({p_value_text(checks['sample_ratio_p_value'])}, n = {n}).")
+                      f"{p_and_n}.")
     if checks["balance_warnings"]:
         warnings += checks["balance_warnings"]
     elif checks["balance_columns"]:
@@ -309,6 +323,8 @@ def _design_html(section: Mapping[str, object], links: report.ReportLinks) -> st
     each, factor_word = ("level", "Factor") if len(read["factors"]) == 1 else (
         "combination", "Factors")
     runs = "more than once" if read["replicated"] else "once"
+    kind = str(read["kind"])
+    article = "an" if kind.startswith(tuple("AEIOU")) else "a"
     others = ""
     named = [*section["balance_columns"],
              *[section[key] for key in ("randomized_by", "compliance") if section[key]]]
@@ -321,22 +337,12 @@ def _design_html(section: Mapping[str, object], links: report.ReportLinks) -> st
         guide += f", {report.guide_link('aliasing', links)}"
     return (f"<p>experiment read every row of the Clean dataset "
             f"<code>{page.escaped_text(str(read['clean_dataset']))}</code>: no Split is cut, "
-            "since the fit uses all eligible rows for each Target. "
-            "That random assignment is taken as stated in the Run file: the rows can't show "
-            "it. "
-            f"Its design is {page.escaped_text(_with_article(str(read['kind'])))} design, "
+            "since the fit uses all eligible rows for each Target. That random assignment is "
+            "taken as stated in the Run file: the rows can't show it. "
+            f"Its design is {article} {page.escaped_text(kind)} design, "
             f"each {each} run {runs}, of the {factor_word} {factors}.{others}</p>"
             f"{report.artifact_table_html(links.artifacts[CELLS_ID])}"
             f'<p class="method">Method: {guide}.</p>')
-
-
-def _aliases_html(links: report.ReportLinks) -> str:
-    return "".join(f'<p class="notice">Aliased: {page.escaped_text(line)}.</p>'
-                   for line in links.artifacts[READ_ID].data["alias_lines"])
-
-
-def _with_article(kind: str) -> str:
-    return f"{'an' if kind[:1] in 'AEIOU' else 'a'} {kind}"
 
 
 def _checks_html(links: report.ReportLinks) -> str:
@@ -444,68 +450,84 @@ def _principal_findings(inputs: StepInputs, links: report.ReportLinks) -> list[r
 
 
 def _effect_findings(inputs: StepInputs, links: report.ReportLinks) -> list[report.Finding]:
-    """Each Factor's effect on a Target the run claimed with a stateable interval, as a
-    finding: those a declared hypothesis names first, then the rest, in the run's order."""
-    claims = [claim for claim in inputs.earlier["experiment_effects"].claims
-              if claim.estimate is not None and claim.interval is not None
-              and claim.ledger_id in links.ledger and _is_stateable(claim)]
-    claims.sort(key=lambda claim: not claim.primary)
+    """Each effect on a Target the run tested with a stateable interval, as a finding read
+    from its effects table: each Factor's the run claimed, at the term its claim reads, and
+    each interaction's that is one term; the declared first, an interaction's among them,
+    then the rest, in the run's order."""
+    claimed = {str(claim.ledger_id) for claim in inputs.earlier["experiment_effects"].claims}
     warnings = _assignment_warnings(links)
-    return [_effect_finding(claim, links, warnings) for claim in claims]
+    found = []
+    for entry in sorted(report.ledger_entries_of(inputs), key=lambda entry:
+                        entry.family != DECLARED):
+        if links.made_by.get(str(entry.artifact_id)) != "experiment_effects":
+            continue
+        table = links.artifacts[str(entry.artifact_id)].data.set_index("term")
+        if ledger_id_of(str(entry.artifact_id), entry.note) in claimed:
+            term = claimed_term(table, entry.note)
+        elif _is_interaction(entry.note) and entry.note in table.index:
+            term = entry.note
+        else:
+            continue
+        found.append(_effect_finding(entry, table.loc[term], links, warnings))
+    return [finding for finding in found if finding is not None]
 
 
-def _is_stateable(claim: Claim) -> bool:
-    """Whether a finding can state `claim`'s estimate and interval (`check_estimate`)."""
-    return report_claims.is_stateable(float(claim.estimate),
-                                      tuple(map(float, claim.interval)))
-
-
-def _effect_finding(claim: Claim, links: report.ReportLinks, warnings: tuple[str, ...]
-                    ) -> report.Finding:
-    """The Factor effect `claim` as a finding: its Target's difference from the Factor's
-    first level, with the assignment's `warnings`, never checked on rows set aside."""
-    target = str(claim.target)
-    factor = links.ledger[str(claim.ledger_id)].columns[0]
-    effects = links.artifacts[claim.citations[0]]
-    term = _term_of(effects, factor)
-    levels = [str(level) for level in links.artifacts[READ_ID].data["levels"][factor]]
-    compared = term.partition(": ")[2] or levels[1]
-    fit = links.artifacts[artifact_id_of(FIT_PREFIX, target)].data
-    limitations = list(links.artifacts[READ_ID].data["alias_lines"])
-    if fit["intent_to_treat"]:
+def _effect_finding(entry: LedgerEntry, row: pd.Series, links: report.ReportLinks,
+                    warnings: tuple[str, ...]) -> report.Finding | None:
+    """The effect in `row` of the effects table a Test ledger `entry` tests, as a finding,
+    None where its interval can't be stated: a Factor's level less its first, or an
+    interaction's one contrast. It carries the assignment's `warnings`, each alias line that
+    names its term (the rest are said once, in the run's opening) and whether it is of being
+    assigned; it is never checked on rows set aside."""
+    term, effects = str(row.name), links.artifacts[str(entry.artifact_id)]
+    number, interval = float(row["effect"]), (float(row["lower"]), float(row["upper"]))
+    if not report_claims.is_stateable(number, interval):
+        return None
+    target, read = str(entry.target), links.artifacts[READ_ID].data
+    fit_table = links.artifacts[artifact_id_of(FIT_PREFIX, target)].data
+    if _is_interaction(entry.note):
+        what = f"{target}, the {term} interaction"
+        factors = entry.note.split(" x ")
+        if len(factors) == 2:
+            what += (f" (half of how much {factors[0]}'s effect changes between "
+                     f"{factors[1]}'s two levels)")
+    else:
+        levels = [str(level) for level in read["levels"][entry.note]]
+        level = term.partition(": ")[2] or levels[1]
+        what = f"{target}, {entry.note} {level} minus {entry.note} {levels[0]}"
+    limitations = [line for line in read["alias_lines"] if _alias_line_names(str(line), term)]
+    if fit_table["intent_to_treat"]:
         limitations.append(INTENT_TO_TREAT_LIMITATION)
     return report.Finding(
-        topic="hypothesis_testing" if claim.primary else "effect_estimation",
-        evidence=effects.id, targets=(target,), measure=factor, difference=True,
-        what=f"{target}, {factor} {compared} minus {factor} {levels[0]}",
-        number=float(claim.estimate), interval=tuple(map(float, claim.interval)),
-        unit="percentage points" if fit["yes_no"] else claim.units, level=links.level,
+        topic="hypothesis_testing" if entry.family == DECLARED else "effect_estimation",
+        evidence=effects.id, targets=(target,), measure=entry.note, difference=True,
+        what=what, number=number, interval=interval,
+        unit="percentage points" if fit_table["yes_no"] else str(fit_table["units"]),
+        level=links.level,
         pointer=Pointer(file=packet_path_of(effects, PACKET_FOLDER)[-1], row=term),
         how_sure=report_claims.not_checked(WHY_NOT_CHECKED), warnings=warnings,
         limitations=tuple(limitations))
 
 
-def _term_of(effects: ArtifactData, factor: str) -> str:
-    """The term of `effects` the run's claim of `factor`'s effect reads, by the rule
-    steps_experiment's `_effect_claim` claims by: a 2-level Factor's own term, else its
-    level's term furthest from zero, the first of those tied."""
-    terms = [str(term) for term in effects.data["term"]]
-    if factor in terms:
-        return factor
-    named = [index for index, term in enumerate(terms) if term.startswith(f"{factor}: ")]
-    sizes = effects.data["effect"].abs().to_numpy()
-    return terms[max(named, key=lambda index: sizes[index])]
+def _is_interaction(term: str) -> bool:
+    """Whether `term`, an effects table's or a Test ledger entry's, is an interaction: its
+    Factors joined by " x ", as `designs` names a design's terms."""
+    return " x " in term
+
+
+def _alias_line_names(line: str, term: str) -> bool:
+    """Whether an alias `line`, which `designs` words "<term> is aliased with <term>: ...",
+    names `term` on either side."""
+    first, _, rest = line.partition(" is aliased with ")
+    return term in (first, rest.partition(": ")[0])
 
 
 def _assignment_warnings(links: report.ReportLinks) -> tuple[str, ...]:
     """The assignment checks' warnings, which travel with every effect: the sample ratio
-    check's without its p-value, a test statistic no finding states, and each balance's."""
+    check's, worded without the p-value no finding states, and each balance's."""
     checks = links.artifacts[CHECKS_ID].data
-    warnings = list(checks["balance_warnings"])
-    if checks["sample_ratio_warning"]:
-        stated = f" ({p_value_text(checks['sample_ratio_p_value'])})"
-        warnings.insert(0, checks["sample_ratio_warning"].replace(stated, ""))
-    return tuple(warnings)
+    return tuple(warning for warning in [checks["sample_ratio_warning"],
+                                         *checks["balance_warnings"]] if warning)
 
 
 # --- The best levels --------------------------------------------------------------------------
@@ -517,10 +539,8 @@ def _best_html(targets: list[str], design: Design, claims: list[Claim],
     says."""
     tables = [links.artifacts[artifact_id_of(BEST_PREFIX, target, factor)]
               for target, factor in itertools.product(targets, design.factors)]
-    found, shown = "", ""
-    for table in tables:
-        found += _claims_html(claims, table.id, links)
-        shown += report.artifact_table_html(table)
+    found = "".join(_claims_html(claims, table.id, links) for table in tables)
+    shown = "".join(report.artifact_table_html(table) for table in tables)
     return ("<p>Each Factor's levels compared with its best level by Hsu's multiple "
             "comparisons with the best. A tie means the interval reaches zero. The level "
             "could still perform worse than the observed best. "

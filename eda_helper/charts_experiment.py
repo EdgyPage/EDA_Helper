@@ -6,12 +6,13 @@ residuals.
 - **The interaction plot** (`interaction_chart`): one Factor's levels across and a line for
   each level of another, each cell's mean with its interval. Lines that aren't parallel, by more
   than their intervals allow, suggest one Factor's effect depends on the other's level.
-- **A Pareto of standardized effects** (`effects_pareto_chart`): each term of
-  `designs.effects_of` as a bar, largest first. An unreplicated 2-level design's effects are
-  divided by Lenth's pseudo standard error (PSE), so the line an effect must pass is Lenth's
-  margin over the PSE; any other design's are divided by their interval's half-width, so an
-  effect whose interval leaves out zero passes 1. Each effect stays in the Target's units, with
-  its interval, in the data table and its tooltip.
+- **A Pareto of standardized effects** (`effects_pareto_chart`): each term of a fit
+  (`term_effects_of`) or of a run's saved tables (`term_effects_saved`) as a bar from a zero
+  line, largest first. An unreplicated 2-level design's effects are divided by Lenth's pseudo
+  standard error (PSE), so the line an effect must pass is Lenth's margin over the PSE; any
+  other design's are divided by their interval's half-width, so an effect whose interval
+  leaves out zero passes 1. Each effect stays in the Target's units, with its interval, in
+  the data table and its tooltip.
 - **The half-normal plot** (`half_normal_chart`), of an unreplicated 2-level design: each
   effect's size against its half-normal quantile, with the line noise effects lie along (slope
   the PSE) and Lenth's margin; the effects past the margin are named.
@@ -25,6 +26,7 @@ Each takes a `charts_distributions.DrawnFor` and returns a `charts_distributions
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -37,7 +39,7 @@ from .charts_distributions import (
     axis_title_of, cut_text, in_units_of, label_width, legend_marks, line_mark, nice_range, px,
     row_label, side_title, source_line_of, svg_start, text_mark, x_axis, x_of, y_axis, y_of,
 )
-from .designs import Design, DesignEffects
+from .designs import Design, DesignEffects, Lenth
 from .intervals import interval_ends_of, level_text
 from .page import escaped_text
 from .records import ArtifactData
@@ -110,8 +112,8 @@ def main_effects_chart(columns: Mapping[str, pd.Series], design: Design, target:
                "Each panel averages over the other Factors' levels.")
     method = (f"Means over {count_of(drawn, 'row')}, each with a t interval at "
               f"{level_text(drawn_for.level)} confidence of the rows at that level alone, "
-              "which hold the other Factors' spread too: not the effect's interval in the "
-              "Pareto of standardized effects")
+              "which hold the other Factors' spread too: not the effect's interval, which "
+              "the fit's effects table states")
     source = source_line_of(drawn_for, [target, *design.factors], drawn,
                             len(present) - drawn, artifact_id)
     return _chart("main-effects", artifact_id, f"Mean {target} by level of each Factor",
@@ -255,10 +257,44 @@ def _category_axis(frame: Frame, title: str) -> list[str]:
 # --- The Pareto of standardized effects and the half-normal plot ------------------------------
 
 
-def effects_pareto_chart(result: DesignEffects, artifact_id: str, *,
+@dataclass(frozen=True, kw_only=True)
+class TermEffects:
+    """What a Pareto draws of a design's terms for one Target: `effects` indexed by term, each
+    with its `effect` and interval (`lower`, `upper`); whether the Target is yes/no; Lenth's
+    PSE where the design has one; and the rows the effects were read from (`n`). Made from a
+    fit (`term_effects_of`) or from the tables a run saved (`term_effects_saved`)."""
+
+    target: str
+    yes_no: bool
+    effects: pd.DataFrame
+    lenth: Lenth | None
+    n: int
+
+
+def term_effects_of(result: DesignEffects) -> TermEffects:
+    """The terms' effects of the fit `result` (`designs.effects_of`), as the Pareto and the
+    half-normal plot both draw them."""
+    return TermEffects(target=result.target, yes_no=result.yes_no, effects=result.effects,
+                       lenth=result.lenth, n=len(result.residuals))
+
+
+def term_effects_saved(target: str, effects: pd.DataFrame,
+                       fit_table: Mapping[str, object]) -> TermEffects:
+    """What a Pareto draws of `target`'s effects as a run saved them.
+
+    `effects` is the Target's effects table, one row a term, named in its `term` column.
+    `fit_table` is its fit table's record, read for `yes_no` (whether the Target is yes/no),
+    `lenth_pse` and `lenth_margin` (Lenth's PSE and margin, or None) and `n` (rows read)."""
+    lenth = None if fit_table["lenth_pse"] is None else Lenth(
+        pse=float(fit_table["lenth_pse"]), margin=float(fit_table["lenth_margin"]))
+    return TermEffects(target=target, yes_no=bool(fit_table["yes_no"]),
+                       effects=effects.set_index("term"), lenth=lenth, n=int(fit_table["n"]))
+
+
+def effects_pareto_chart(result: TermEffects, artifact_id: str, *,
                          drawn_for: DrawnFor) -> Chart:
-    """A Pareto of `result`'s standardized effects (`designs.effects_of`), largest first, with
-    the line an effect must pass. An unreplicated 2-level design's effects are divided by
+    """A Pareto of `result`'s standardized effects, largest first, each bar from a zero line,
+    with the line an effect must pass. An unreplicated 2-level design's effects are divided by
     Lenth's PSE, and the line is Lenth's margin over the PSE. Any other design's effects are
     divided by their interval's half-width, so an effect whose interval leaves out 0 passes the
     line at 1."""
@@ -290,6 +326,8 @@ def effects_pareto_chart(result: DesignEffects, artifact_id: str, *,
                        frame.top + frame.height) for tick in ticks]
     for place, term in enumerate(data.to_dict("records")):
         parts += _pareto_bar(term, frame.top + 22.0 * place, frame, result, drawn_for)
+    parts.append(line_mark("baseline", frame.left, frame.top, frame.left,
+                           frame.top + frame.height))
     parts.append(line_mark("limit", x_of(frame, line), frame.top - 6, x_of(frame, line),
                            frame.top + frame.height))
     parts.append(text_mark(x_of(frame, line) + 4, frame.top - 10,
@@ -298,18 +336,18 @@ def effects_pareto_chart(result: DesignEffects, artifact_id: str, *,
                             max(frame.height, 40.0)))
     parts += x_axis(frame, ticks, x_title)
     units = _effect_units_of(result, drawn_for) or f"{result.target}'s units"
-    caption = (f"Each bar is one term's effect on {result.target}, standardized so terms can "
-               "be compared, largest first; a bar's length is the effect's size, and its "
+    caption = (f"Each bar is one term's effect for {result.target}, standardized so terms "
+               "can be compared, largest first; a bar's length is the effect's size, and its "
                "sign is in the data table and the tooltip. The vertical line is the size an "
                "effect must pass to stand out from the noise. The data table keeps each "
                f"effect in {units}, with its interval.")
-    source = source_line_of(drawn_for, [result.target], len(result.residuals), 0, artifact_id)
-    return _chart("effects-pareto", artifact_id, f"Standardized effect on {result.target} by "
-                  "term", x_title, "term", source, caption, method, len(result.residuals),
+    source = source_line_of(drawn_for, [result.target], result.n, 0, artifact_id)
+    return _chart("effects-pareto", artifact_id, f"Standardized effect for {result.target} "
+                  "by term", x_title, "term", source, caption, method, result.n,
                   data, parts, series=[x_title], height=frame.top + frame.height + 48)
 
 
-def _pareto_bar(term: dict[str, object], top: float, frame: Frame, result: DesignEffects,
+def _pareto_bar(term: dict[str, object], top: float, frame: Frame, result: TermEffects,
                 drawn_for: DrawnFor) -> list[str]:
     """A Pareto's row for one `term` from `top`: its name, and its bar where it has a
     standardized effect, its effect in units and interval in the tooltip."""
@@ -317,17 +355,17 @@ def _pareto_bar(term: dict[str, object], top: float, frame: Frame, result: Desig
     standardized = float(term["standardized"])
     if not np.isfinite(standardized):
         return parts
-    tip = (f"{term['term']}: effect {_effect_text(term['effect'], result, drawn_for)} "
-           f"({_effect_text(term['lower'], result, drawn_for)} to "
-           f"{_effect_text(term['upper'], result, drawn_for)}), standardized "
-           f"{number_text(standardized)}")
+    interval = (f"{number_text(term['effect'])} ({number_text(term['lower'])} to "
+                f"{number_text(term['upper'])})")
+    tip = (f"{term['term']}, effect {_with_units(interval, result, drawn_for)}; size of "
+           f"standardized effect: {number_text(abs(standardized))}")
     parts.append(f'<rect class="bar" x="{px(frame.left)}" y="{px(top + 4)}" '
                  f'width="{px(x_of(frame, abs(standardized)) - frame.left)}" height="14">'
                  f"<title>{escaped_text(tip)}</title></rect>")
     return parts
 
 
-def half_normal_chart(result: DesignEffects, artifact_id: str, *,
+def half_normal_chart(result: TermEffects, artifact_id: str, *,
                       drawn_for: DrawnFor) -> Chart:
     """The half-normal plot of an unreplicated 2-level design's effects: each effect's size,
     smallest first, against its half-normal quantile, with the line noise effects lie along
@@ -379,19 +417,27 @@ def half_normal_chart(result: DesignEffects, artifact_id: str, *,
               f"{_effect_text(lenth.pse, result, drawn_for)}; Lenth's margin "
               f"{_effect_text(lenth.margin, result, drawn_for)} at "
               f"{level_text(drawn_for.level)} confidence. {_LENTH_NOTE}")
-    source = source_line_of(drawn_for, [result.target], len(result.residuals), 0, artifact_id)
+    source = source_line_of(drawn_for, [result.target], result.n, 0, artifact_id)
     return _chart("half-normal", artifact_id, f"Size of effect on {result.target} by "
                   "half-normal quantile", x_title, y_title, source, caption, method,
-                  len(result.residuals), data, parts, series=[y_title], legend=entries)
+                  result.n, data, parts, series=[y_title], legend=entries)
 
 
-def _effect_text(value: float, result: DesignEffects, drawn_for: DrawnFor) -> str:
+def _effect_text(value: float, result: TermEffects, drawn_for: DrawnFor) -> str:
     """An effect, or a spread of effects, with its units where they are known."""
+    return _with_units(number_text(value), result, drawn_for)
+
+
+def _with_units(text: str, result: TermEffects, drawn_for: DrawnFor) -> str:
+    """`text`, an effect written out (with its interval, where given), followed by the
+    units effects are in where they are known."""
     units = _effect_units_of(result, drawn_for)
-    return f"{number_text(value)} {units}" if units else number_text(value)
+    if not units:
+        return text
+    return f"{text} {units}"
 
 
-def _effect_units_of(result: DesignEffects, drawn_for: DrawnFor) -> str | None:
+def _effect_units_of(result: TermEffects, drawn_for: DrawnFor) -> str | None:
     """The units an effect, a difference of two of the Target's values, is in, where known:
     percentage points for a yes/no Target or one measured in percent, else the Target's."""
     units = drawn_for.units.get(result.target)

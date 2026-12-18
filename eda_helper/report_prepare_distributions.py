@@ -94,8 +94,8 @@ def _levels_figure(inputs: StepInputs, links: report.ReportLinks, profile: dict[
     chart = level_counts_chart_of_counts(
         rows, levels, no_value, column, artifact_id_of("graph:levels", str(position)),
         drawn_for=report.drawn_from(links, PROFILE_ID), ordered=method != "",
-        added_caption=(f"Each level is a value as read, after any Cleaning script. Counts "
-                       f"from {PROFILE_ID}, linked here after the graph's own files."))
+        added_caption=("Each level is a value as read, after any Cleaning script. "
+                       f"{report.source_sentence('Counted', PROFILE_ID)}"))
     if method == "":
         method = chart.method
     return report.add_figure(chart, links, sources=[links.artifacts[PROFILE_ID]],
@@ -125,8 +125,7 @@ def _histogram_figure(links: report.ReportLinks, profile: dict[str, object],
         artifact_id_of("graph:histogram", str(position)),
         drawn_for=report.drawn_from(links, HISTOGRAMS_ID),
         x_title=str(rows["measured as"].iloc[0]),
-        added_caption=f"Bins from {HISTOGRAMS_ID}, linked here after the graph's own "
-                      "files.")
+        added_caption=report.source_sentence("Bins", HISTOGRAMS_ID))
     figure = report.add_figure(chart, links, sources=[links.artifacts[HISTOGRAMS_ID]])
     if not histogram.rule.startswith(FREEDMAN_DIACONIS):
         return figure

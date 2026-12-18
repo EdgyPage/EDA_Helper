@@ -15,8 +15,9 @@ as the graphs of distributions are (`charts_distributions`):
   unusual against the process's own spread, never a defect.
 - **The Periods' timeline strip** and **the week-by-week distance heatmap**
   (`period_timeline_chart`, `distance_heatmap_chart`).
-- **A weekly line**: a measure's mean in each week from Monday, one line for each level of a
-  group (`weekly_line_chart`).
+- **A weekly line**: a measure's mean in each week from Monday, or, where each row already
+  holds one week's value, that value (a week's sum, mean or count), one line for each level
+  of a group (`weekly_line_chart`).
 - **The Causal graph** in the Dashboard's layout, Nodes left to right in time order, each
   carrying its findings (`causal_graph_chart`), with the page module's graph CSS.
 - **The undirected graph** in the same layout, its edge widths showing the strengths of
@@ -546,18 +547,32 @@ def _effect_note(row: dict[str, object], unit: str) -> str:
     return text
 
 
-def effect_sizes_chart(predictors: list[str], effects: list[Effect], unit: str,
-                       artifact_id: str, *, drawn_for: DrawnFor) -> Chart:
-    """Each Predictor's effect size on a Target with its interval: `effects`
-    holds each of `predictors`' (`effect_sizes`' functions give them). Effects of one measure
+@dataclass(frozen=True, kw_only=True)
+class RowsDrawn:
+    """What an effect sizes graph's rows are: the graph's `title`, the `row_axis` title its
+    rows' axis takes, and the `columns` its Source line names. By default each row is a
+    Predictor."""
+
+    title: str
+    row_axis: str
+    columns: tuple[str, ...]
+
+
+def effect_sizes_chart(labels: list[str], effects: list[Effect], unit: str,
+                       artifact_id: str, *, drawn_for: DrawnFor,
+                       rows_drawn: RowsDrawn | None = None) -> Chart:
+    """Each Predictor's effect size on a Target with its interval: `labels` names each row,
+    and `effects` holds each row's (`effect_sizes`' functions give them). Effects of one measure
     share an axis, those in the Target's own units, `unit`, first (business units first,
     standardized second; a Target with no units, such as an ordered category, has only
     standardized ones, and the caption says so), each measure in its own block with its
     dashed line where the groups would match (0 for a difference, 1 for an odds ratio), and
-    the Predictors largest first within it."""
-    if len(predictors) != len(effects):
-        raise ValueError(f"{len(predictors)} Predictors for {len(effects)} effects: give one "
-                         "effect for each Predictor.")
+    the rows largest first within it. Each row is a Predictor by default; where they aren't,
+    `rows_drawn` gives the graph's title, its row axis's title and the columns its Source line
+    names."""
+    if len(labels) != len(effects):
+        raise ValueError(f"{len(labels)} rows for {len(effects)} effects: give one effect for "
+                         "each row.")
     first_of_measure = {}
     for effect in effects:
         first_of_measure.setdefault(effect.measure, effect)
@@ -565,15 +580,18 @@ def effect_sizes_chart(predictors: list[str], effects: list[Effect], unit: str,
                       first_of_measure[measure].standardized)
     blocks, rows = [], []
     for measure in measures:
-        pairs = [pair for pair in zip(predictors, effects, strict=True)
+        pairs = [pair for pair in zip(labels, effects, strict=True)
                  if pair[1].measure == measure]
         pairs.sort(key=lambda pair: -_size_of(pair[1]))
         blocks.append(_effect_size_block(pairs, unit))
         rows += [_effect_size_row(name, effect) for name, effect in pairs]
     data = pd.DataFrame(rows)
-    title = "Effect size by Predictor"
+    if rows_drawn is None:
+        rows_drawn = RowsDrawn(title="Effect size by Predictor", row_axis="Predictor",
+                           columns=tuple(labels))
+    title, y_title = rows_drawn.title, rows_drawn.row_axis
     most = max(effect.n for effect in effects)
-    source = source_line_of(drawn_for, list(predictors), most, 0, artifact_id)
+    source = source_line_of(drawn_for, list(rows_drawn.columns), most, 0, artifact_id)
     units_text = "Every measure here is free of units"
     if not all(effect.standardized for effect in effects):
         units_text = (f"Measures in the Target's own units ({unit}) come first, then those "
@@ -587,7 +605,7 @@ def effect_sizes_chart(predictors: list[str], effects: list[Effect], unit: str,
                             n=most, data=data,
                             svg=dots_svg("effect-sizes", artifact_id, (title, source),
                                          drawn_for.level, blocks, shared_axis=False,
-                                         y_title="Predictor"))
+                                         y_title=y_title))
     panels = []
     for block in blocks:
         panels += block.panels
@@ -595,7 +613,7 @@ def effect_sizes_chart(predictors: list[str], effects: list[Effect], unit: str,
                                           "in its tooltip and the table; n is the most rows "
                                           "behind one effect, each one's own in its tooltip",
                  data_table=page.data_table(data), css=[FRAME_CSS, DOTS_CSS],
-                 x_title=_axis_titles_text(panels), y_title="Predictor",
+                 x_title=_axis_titles_text(panels), y_title=y_title,
                  series=["effect size"], legend=[], source_line=source)
 
 
@@ -1391,20 +1409,26 @@ def _dropped_sentence(table: TimeTable) -> str:
 
 
 def weekly_line_chart(dates: pd.Series, values: pd.Series, artifact_id: str, *,
-                      drawn_for: DrawnFor, group: pd.Series | None = None) -> Chart:
-    """The mean of the measure `values` in each week of the dates `dates`, weeks running from
-    Monday to Sunday, as a line through each week's point, on a time axis where equal spans
-    of days take equal widths; a week with no rows breaks the line. With `group`, a category
-    as a pandas Categorical of at most 8 levels holding rows, one for each of the
-    `PERIOD_SHADES` line shades the Periods' graphs also use (a caller groups the rest first),
-    one line for each level that holds rows, in its levels' order, with a legend.
-    Each Series is named for its column; a row missing any of them is left out."""
+                      drawn_for: DrawnFor, group: pd.Series | None = None,
+                      taken_by: str | None = None) -> Chart:
+    """A line through one point for each week of the dates `dates`, weeks running from Monday
+    to Sunday: by default the mean of the measure `values` over the week's rows. It is drawn
+    on a time axis where equal spans of days take equal widths; a week with no rows breaks
+    the line. With `group`, a category as a pandas Categorical of at most 8 levels holding
+    rows, one for each of the `PERIOD_SHADES` line shades the Periods' graphs also use (a
+    caller groups the rest first), one line for each level that holds rows, in its levels'
+    order, with a legend.
+    Each Series is named for its column; a row missing any of them is left out. Where each
+    row is already a week's value, `taken_by` says how the week's rows were taken into it
+    (one of `forecasting.WAYS`: "sum", "mean" or "count"). The title, axis, method and table
+    then name that, not a mean of the week's rows, and the table counts no rows."""
     days = days_of(dates, str(dates.name))
     measured = values.to_numpy(dtype=np.float64, na_value=np.nan)
     columns = [str(values.name), str(dates.name)]
     codes = np.zeros(len(values), dtype=np.int64)
     names = [str(values.name)]
-    title = f"Mean {values.name} by week of {dates.name}"
+    point = _week_point_of(str(values.name), taken_by)
+    title = f"{sentence_start(point.axis_title)} by week of {dates.name}"
     if group is not None:
         codes = group.cat.codes.to_numpy().astype(np.int64)
         columns.append(str(group.name))
@@ -1414,10 +1438,10 @@ def weekly_line_chart(dates: pd.Series, values: pd.Series, artifact_id: str, *,
     rows = int(present.sum())
     source = source_line_of(drawn_for, columns, rows, len(values) - rows, artifact_id)
     x_title = f"week of {dates.name}, from Monday"
-    y_title = in_units_of(f"mean {values.name}", str(values.name), drawn_for)
+    y_title = in_units_of(point.axis_title, str(values.name), drawn_for)
     left_out = left_out_sentence(len(values) - rows, f"lacking {' or '.join(columns)}")
     if rows == 0:
-        data = pd.DataFrame(columns=[*columns[2:], "week", "rows", "mean"])
+        data = pd.DataFrame(columns=[*columns[2:], *point.columns])
         return no_values_chart("weekly-line", artifact_id, title, data, left_out,
                                [FRAME_CSS, WEEKLY_LINE_CSS], x_title=x_title, y_title=y_title,
                                source=source, series=names[:1])
@@ -1431,22 +1455,56 @@ def weekly_line_chart(dates: pd.Series, values: pd.Series, artifact_id: str, *,
     counts, means = counts[drawn], means[drawn]
     line, week = np.nonzero(counts)
     data = pd.DataFrame({"week": mondays[week].astype(str), "rows": counts[line, week],
-                         "mean": means[line, week]})
+                         point.column: means[line, week]})[point.columns]
     if group is not None:
         data.insert(0, str(group.name), np.array(names, dtype=object)[line])
-    caption = (f"Each point is the mean {values.name} of a week's rows, weeks running from "
-               "Monday to Sunday, and its line joins neighbouring weeks; a week with no rows "
-               f"breaks the line.{_lines_sentence(group, names)}")
-    method = (f"{count_of(len(mondays), 'week')} from Monday {mondays[0]}; each point the mean "
-              "of its week's rows")
+    caption = (f"Each point is {point.caption}, weeks running from Monday to Sunday, and its "
+               "line joins neighbouring weeks; a week with no rows breaks the line."
+               f"{_lines_sentence(group, names)}")
+    method = (f"{count_of(len(mondays), 'week')} from Monday {mondays[0]}; each point "
+              f"{point.method}")
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title,
                             caption=f"{caption} {left_out}", n=rows, data=data,
                             svg=_weekly_line_svg(means, counts, names, mondays[0], artifact_id,
                                                  title=title, source=source, x_title=x_title,
-                                                 y_title=y_title))
+                                                 y_title=y_title, point=point))
     return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
                  css=[FRAME_CSS, WEEKLY_LINE_CSS], x_title=x_title, y_title=y_title,
                  series=names, legend=names if group is not None else [], source_line=source)
+
+
+@dataclass(frozen=True, kw_only=True)
+class WeekPoint:
+    """What a weekly line's point is, as `_week_point_of` words it.
+
+    `column` names its data column, and its tooltip names it the same; `axis_title` is what
+    its value axis, and its title, call it. `caption` says what a point is, and `method` what
+    it holds. `counts_rows` is whether its tooltip and table give the week's rows it was
+    taken from."""
+
+    column: str
+    axis_title: str
+    caption: str
+    method: str
+    counts_rows: bool
+
+    @property
+    def columns(self) -> list[str]:
+        """The weekly line's table's columns after any group's: the week, the week's rows
+        where it counts them, and the point's value."""
+        return ["week", *(["rows"] if self.counts_rows else []), self.column]
+
+
+def _week_point_of(name: str, taken_by: str | None) -> WeekPoint:
+    """A weekly line's point for the measure `name`: a week's `taken_by` of it where each row
+    is already a week's value, or the mean of the week's rows where `taken_by` is None."""
+    if taken_by is None:
+        return WeekPoint(column="mean", axis_title=f"mean {name}",
+                         caption=f"the mean {name} of a week's rows",
+                         method="the mean of its week's rows", counts_rows=True)
+    return WeekPoint(column=taken_by, axis_title=f"{taken_by} of {name}",
+                     caption=f"a week's {taken_by} of {name}", method=f"its week's {taken_by}",
+                     counts_rows=False)
 
 
 def _lines_sentence(group: pd.Series | None, names: list[str]) -> str:
@@ -1482,11 +1540,13 @@ def _weekly_means(days: np.ndarray, values: np.ndarray, codes: np.ndarray, line_
 
 def _weekly_line_svg(means: np.ndarray, counts: np.ndarray, names: list[str],
                      first_monday: np.datetime64, artifact_id: str, *, title: str,
-                     source: str, x_title: str, y_title: str) -> str:
+                     source: str, x_title: str, y_title: str, point: WeekPoint) -> str:
     """A weekly line's SVG, headed `title` and its Source line `source`: each line of `means`
     (a row of weekly means for each of `names`) through its weeks' points, each point at the
     middle of its week with its tooltip, a month axis under the plot titled `x_title`, the
-    y axis titled `y_title`, and a legend to its right where there are two lines or more."""
+    y axis titled `y_title`, and a legend to its right where there are two lines or more.
+    Each point's tooltip names its value as `point` says, and counts its rows where `point`
+    does."""
     legend_width = 0.0
     if len(names) > 1:
         legend_width = 30 + label_width(names) + 16
@@ -1511,8 +1571,10 @@ def _weekly_line_svg(means: np.ndarray, counts: np.ndarray, names: list[str],
                          f"<title>{escaped_text(name)}</title></polyline>")
         for week in np.flatnonzero(counts[line]):
             monday = first_monday + np.timedelta64(7 * int(week), "D")
-            words = (f"{name}, week of {monday}: mean {number_text(float(means[line, week]))}, "
-                     f"{count_of(int(counts[line, week]), 'row')}")
+            words = (f"{name}, week of {monday}: {point.column} "
+                     f"{number_text(float(means[line, week]))}")
+            if point.counts_rows:
+                words += f", {count_of(int(counts[line, week]), 'row')}"
             parts.append(f'<circle class="point point-{shade}" cx="{px(across[week])}" '
                          f'cy="{px(down[week])}" r="2.5"><title>{escaped_text(words)}</title>'
                          "</circle>")

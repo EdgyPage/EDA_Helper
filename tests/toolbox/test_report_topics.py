@@ -1,6 +1,8 @@
 """Report Topics answer the same questions across Workflows and runs."""
 
+import re
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -156,7 +158,6 @@ def test_circular_topic_dependencies_are_refused() -> None:
 
 def test_each_confirmation_question_is_quoted_in_its_workflow_s_own_words() -> None:
     # The ADR's Topic table of each Workflow and the README quote that Workflow's question.
-    from pathlib import Path
 
     repo = Path(workflows.__file__).parents[1]
     adr = (repo / "docs/adr/0002-report-topics.md").read_text(encoding="utf-8")
@@ -165,13 +166,14 @@ def test_each_confirmation_question_is_quoted_in_its_workflow_s_own_words() -> N
         rows = [line for line in table.splitlines() if line.startswith("| Confirmation |")]
         assert rows == [f"| Confirmation | {question} |"], (workflow, rows)
     readme = " ".join((repo / "docs/main-readme.md").read_text(encoding="utf-8").split())
-    assert f'Open "{CONFIRMATION_QUESTIONS["explore"]}"' in readme
+    assert 'Open "Confirmation"' in readme
     for text in (adr, readme):
         assert "Which findings held up" not in text
 
 
 # D03: the short names 12's round 2 prototype gave the Topics its readers opened
-# (`Prototype/report-readability/views/build_views.py`'s SHORT).
+# (`Prototype/report-readability/views/build_views.py`'s SHORT), but the three 03's reader
+# found misleading, which `test_a_topic_s_name_claims_no_more_than_its_page_shows` holds.
 PROTOTYPE_NAMES = {
     "data_quality": "Data quality",
     "eda": "Patterns and relationships",
@@ -184,12 +186,9 @@ PROTOTYPE_NAMES = {
     "model_selection": "Model selection",
     "model_evaluation": "Model evaluation",
     "diagnostics": "Model checks",
-    "segments_and_leads": "Segments and leads",
     "confirmation": "Confirmation",
-    "causal_structure": "Causal structure",
     "graph_evaluation": "Graph checks",
     "effect_estimation": "Effect estimation",
-    "robustness_and_sensitivity": "Robustness",
 }
 
 
@@ -238,3 +237,81 @@ def test_a_topic_asked_in_its_own_words_is_named_and_subtitled_by_the_topic() ->
                                             run_file=DECLARED)
     topic = report_topics.TOPICS["eda"]
     assert (planned.name, planned.question) == (topic.name, topic.question)
+
+
+
+# --- Topics named by their names (report-readability build 15, 03's reader) ------------------
+
+REPO = Path(workflows.__file__).parents[1]
+
+
+def _names() -> dict[str, str]:
+    from eda_helper import report_topics
+
+    return {key: topic.name for key, topic in report_topics.TOPICS.items()}
+
+
+def _questions() -> set[str]:
+    from eda_helper import report_topics
+
+    asked = {topic.question for topic in report_topics.TOPICS.values() if topic.question}
+    return asked | {item.question for _, item in _overrides()}
+
+
+def _readme() -> str:
+    return " ".join((REPO / "docs/main-readme.md").read_text(encoding="utf-8").split())
+
+
+def test_the_readme_opens_each_topic_by_its_name() -> None:
+    # The README's Report steps sent the reader to Topics by their questions, which the pages
+    # now show only as grey subtitles under each Topic's name.
+    readme = _readme()
+    for question in _questions():
+        assert question not in readme, question
+    assert not re.search(r"\bOpen the [^.\"]*?question\b", readme)
+    assert "by question" not in readme
+    opened = re.findall(r'\bOpen "([^"]+)"', readme)
+    assert opened
+    assert set(opened) <= set(_names().values()), sorted(set(opened) - set(_names().values()))
+
+
+def test_the_readme_s_report_steps_name_the_three_views() -> None:
+    # 04's reader: the Report steps say each page has the Brief, Decide and Evidence bar, what
+    # each view shows, and that Evidence shows everything.
+    readme = _readme()
+    for view in ("Brief", "Decide"):
+        assert re.search(rf"\b{view}\b", readme), view
+    assert re.search(r"\bEvidence\b[^.]*\beverything\b", readme)
+
+
+def test_the_adr_names_each_topic_as_the_toolbox_does() -> None:
+    adr = (REPO / "docs/adr/0002-report-topics.md").read_text(encoding="utf-8")
+    names = set(_names().values())
+    tables = re.findall(r"^## \w+ Topics.*?(?=^## )", adr, re.DOTALL | re.MULTILINE)
+    assert tables
+    rows = [line.split("|")[1].strip() for table in tables for line in table.splitlines()
+            if line.startswith("| ") and not line.startswith("| Topic |")
+            and not line.startswith("| Prepare Topic |")]
+    assert rows
+    assert set(rows) <= names, sorted(set(rows) - names)
+
+
+def test_the_glossary_defines_each_topic_by_its_name() -> None:
+    # 03's reader looked up Robustness, Recurrence, Hypothesis tests, Model checks and
+    # Forecasts in CONTEXT.md and found other words, and no Model checks or Graph checks.
+    glossary = (REPO / "CONTEXT.md").read_text(encoding="utf-8")
+    defined = re.findall(r"^\*\*([^*]+)\*\*:\n(?:The|A) Topic that", glossary, re.MULTILINE)
+    assert defined
+    assert set(defined) <= set(_names().values()), sorted(set(defined) - set(_names().values()))
+    for name in ("Model checks", "Graph checks"):
+        assert f"**{name}**:" in glossary, name
+
+
+def test_a_topic_s_name_claims_no_more_than_its_page_shows() -> None:
+    # 03's reader: lower-case "leads" hides the glossary's Lead; "Causal structure" read alone
+    # sounds like causes the Toolbox found, where the page shows the graph the person drew;
+    # "Robustness" reads as a verdict that the result is robust.
+    names = _names()
+    assert not re.search(r"\bleads?\b", names["segments_and_leads"])
+    assert names["causal_structure"] != "Causal structure"
+    assert names["robustness_and_sensitivity"] != "Robustness"

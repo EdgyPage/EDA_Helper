@@ -270,7 +270,7 @@ _Avoid_: season, regime, window, segment
 The Derived set a periods run writes, holding its Period column, such as `periods-weekly-2`.
 _Avoid_: period file, period columns
 
-**Recurrence and validation**:
+**Recurrence**:
 The Topic that examines whether a pattern found in earlier observations also appears
 in later observations. A periods run keeps the Confirmation part unopened.
 
@@ -287,7 +287,7 @@ _Avoid_: vertex, variable
 The Topic that compares the estimated outcomes of requested scenarios, including
 the uncertainty and causal assumptions behind each estimate.
 
-**Robustness and sensitivity**:
+**Sensitivity to assumptions**:
 The Topic that shows how findings depend on the assumptions or analytical choices
 examined by a run.
 
@@ -408,7 +408,7 @@ kept across revisions. A separate rebuild leaves the publication unchanged.
 A part of a Report that answers a distinct question a reader can investigate on its own.
 It includes the context, methods, limitations and evidence needed to understand the answer.
 Comparing the models a search tried is one Topic, even when it spans several pages. A Topic
-is found by its short name, such as Causal structure; its question says what it is for.
+is found by its short name, such as Model checks; its question says what it is for.
 
 **Headline**:
 The sentence that opens a section of a Topic and states what the section found. A section
@@ -428,7 +428,7 @@ Principal findings, and every warning beside each finding it shows. A link can n
 it opens in.
 _Avoid_: persona
 
-**Preparation impact**:
+**Before and after preparation**:
 The Topic that compares the original population with the population retained after
 Preparation and shows how the distributions and composition changed.
 
@@ -440,17 +440,34 @@ from the rest of the population and which observations are unusual.
 The Topic that connects exploratory findings to candidate Targets and hypotheses
 for a later study.
 
-**Hypothesis testing**:
+**Hypothesis tests**:
 The Topic that brings together the results for the hypotheses declared before analysis.
 A declared test can use all eligible observations in an experiment.
 
-**Diagnostics**:
+**Model checks**:
 The Topic that examines whether the assumptions behind the findings are reasonable.
 Warnings also accompany the findings they affect.
 
-**Forecast results**:
+**Graph checks**:
+The Topic that tests whether the observed data contradict what the person's Causal
+graph assumes, such as two Nodes it draws unconnected that move together.
+
+**Forecasts**:
 The Topic that presents each future estimate alongside its prediction intervals.
 Readers can find the same series by measure or by group.
+
+**Segments where models miss**:
+The Topic that shows the Segments where every model performs worse than elsewhere, and
+the Leads they suggest: what the data might fail to measure.
+
+**Proposed causal graph**:
+The Topic that shows the person's Causal graph and the causal relationships it assumes.
+
+**Patterns over time**:
+The Topic that shows what patterns and cycles appear over time.
+
+**Factor interactions**:
+The Topic that shows how each Factor's effects vary across the levels of other Factors.
 
 **Evidence library**:
 The part of a Report where readers can inspect the full Test ledger, Lineage, methods

@@ -16,7 +16,7 @@ import pandas as pd
 
 from . import page, report, report_claims
 from .artifacts import artifact_id_of
-from .charts_findings import distance_heatmap_chart, effect_sizes_chart
+from .charts_findings import RowsDrawn, distance_heatmap_chart, effect_sizes_chart
 from .effect_sizes import Effect
 from .period_search import PeriodSearch
 from .period_search import percentile_column_of
@@ -83,7 +83,7 @@ def _distances_html(links: report.ReportLinks, search: PeriodSearch, test: Artif
     periods = _periods_of(links, search, table)
     distances = links.artifacts[artifact_id_of("table:distances", search.key)]
     chart = distance_heatmap_chart(table, periods,
-                                   artifact_id_of("graph:distances", search.key),
+                                   artifact_id_of("graph:distance-heatmap", search.key),
                                    drawn_for=report.drawn_from(links, distances.id))
     found = links.artifacts[artifact_id_of("table:period-search", search.key)]
     caption = f"{_where_long(search)}. {chart.artifact.caption}"
@@ -179,7 +179,9 @@ def effects_figure(links: report.ReportLinks, search: PeriodSearch, table_id: st
     source = links.artifacts[table_id]
     chart = effect_sizes_chart(names, effects, "", artifact_id_of(
         "graph:changes", table_id.removeprefix("table:"), str(predictor)),
-        drawn_for=report.drawn_from(links, table_id))
+        drawn_for=report.drawn_from(links, table_id),
+        rows_drawn=RowsDrawn(title=f"Change in {predictor} from Period to Period",
+                             row_axis="Periods compared", columns=(str(predictor),)))
     caption = (f"{_where_long(search)}. Each dot is {predictor}'s change from one Period to "
                "the next, in its own units, and its line the "
                f"{report_claims.interval_words(links.level)}; the dashed line is no change. "
@@ -188,8 +190,7 @@ def effects_figure(links: report.ReportLinks, search: PeriodSearch, table_id: st
         stated = report_claims.estimate_text(headline.number, headline.interval, headline.unit,
                                              level=headline.level)
         caption = f"{caption} The change the section leads with is {stated}."
-    caption = (f"{caption} Drawn from {source.id}, whose file is linked here after the graph's "
-               "own.")
+    caption = f"{caption} {report.source_sentence('Drawn', source.id)}"
     return report.add_figure(chart, links, sources=[source], caption=caption)
 
 

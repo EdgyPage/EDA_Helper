@@ -336,3 +336,57 @@ def test_each_series_forecast_opens_with_a_headline_its_graph_draws(
         section.key for section in results if section.headline is None]
     assert headlines_not_drawn_in(sections_of(workflows.FORECAST, example.inputs,
                                               plan.links)) == []
+
+
+# --- The words and the confirmation graph (report-readability build 15) ----------------------
+
+
+@pytest.mark.parametrize("fixture", ["example", "noisy"])
+def test_the_overview_s_level_line_agrees_with_every_interval_it_states(
+        fixture: str, request: pytest.FixtureRequest) -> None:
+    # 10's reader, F1: "Every interval here is a 95% interval" above findings each with its
+    # 80% interval.
+    run = request.getfixturevalue(fixture)
+    shown = shown_words(report_checks.report_path(run.run_folder).read_text(encoding="utf-8"))
+    stated = set(re.findall(r"(\d+)% interval", shown))
+    for level in re.findall(r"Every interval here is an? (\d+)% interval", shown):
+        assert stated == {level}, stated
+
+
+def test_a_weekly_graph_of_sums_is_never_called_a_mean(example: Forecasted) -> None:
+    # 10's reader, F2: order_value is each week's sum, its graphs titled "Mean order_value by
+    # week of order_date", their How we know "each point the mean of its week's rows".
+    summed = next(measure["measure"] for measure in EXAMPLE_MEASURES
+                  if measure["how"] == "sum")
+    for key in ("temporal_structure", "model_selection"):
+        shown = shown_words(topic(example, key)).lower()
+        assert f"mean {summed}" not in shown, key
+
+
+def test_the_ahead_line_states_the_interval_its_headline_does(example: Forecasted) -> None:
+    # 10's reader, F14: the Headline's "20 (80% interval 14 to 26)" over "expected between
+    # 14.13 and 25.87 (80%)", the same interval at two precisions.
+    # The overview's findings are the first weeks ahead of the series, in forecast's order.
+    plan = report_forecast.forecast_report(example.inputs)
+    assert plan.findings
+    for finding, score in zip(plan.findings, steps_forecast.scores_of(example.inputs),
+                              strict=False):
+        low, high = re.search(r"\d+% interval (\S+) to ([^\s)]+)", finding.text).groups()
+        for end in (low, high):
+            assert re.search(rf"(?<![\d.,]){re.escape(end)}(?![.,]?\d)",
+                             str(score["ahead_line"])), (end, score["ahead_line"])
+
+
+@pytest.mark.parametrize("fixture", ["example", "noisy"])
+def test_the_confirmation_topic_draws_the_methods_scores_not_the_forecast_again(
+        fixture: str, request: pytest.FixtureRequest) -> None:
+    # 10's reader, F11: the Confirmation page drew the same forward forecast as Forecasts.
+    run = request.getfixturevalue(fixture)
+    checked = topic(run, "confirmation")
+    assert "graph:forecast-checked" not in checked
+    for score in steps_forecast.scores_of(run.inputs):
+        assert str(score["kept"]) in shown_words(checked)
+    graph_ids = re.compile(r'id="caption-(graph:[^"]+)"')
+    forecasts = set(graph_ids.findall(topic(run, "forecast_results")))
+    drawn = set(graph_ids.findall(checked))
+    assert drawn and not drawn & forecasts, drawn

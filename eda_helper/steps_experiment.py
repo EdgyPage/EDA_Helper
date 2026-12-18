@@ -552,13 +552,11 @@ def _effect_claim(effect: _FactorEffect, entry: LedgerEntry, design: Design,
     factor, result, units = effect.factor, effect.result, effect.units
     levels = design.levels[factor]
     effects = result.effects
-    if len(levels) == 2:
-        row, compared = effects.loc[factor], levels[1]
-    else:
+    term = claimed_term(effects, factor)
+    row, compared = effects.loc[term], levels[1]
+    if term != factor:
         named = [name for name in effects.index if str(name).startswith(f"{factor}: ")]
-        furthest = max(named, key=lambda name: abs(effects.at[name, "effect"]))
-        row = effects.loc[furthest]
-        compared = levels[1 + named.index(furthest)]
+        compared = levels[1 + named.index(term)]
     size, low, high = (float(row[column]) for column in ("effect", "lower", "upper"))
     in_units = f" {'points' if result.yes_no else units}".rstrip()
     interval = ""
@@ -576,6 +574,18 @@ def _effect_claim(effect: _FactorEffect, entry: LedgerEntry, design: Design,
         estimate=size, interval=(low, high) if interval else None, effect_in_units=size,
         units=units, guide_entries=entries,
         ledger_id=ledger_id_of(str(entry.artifact_id), entry.note))
+
+
+def claimed_term(effects: pd.DataFrame, factor: str) -> str:
+    """Not a step: which term of `effects`, a Target's effects table indexed by term, gives
+    `factor`'s effect in its finding. For a 2-level Factor, that is its own term. For more
+    levels, it is the level term whose effect is furthest from zero, the first of any tied.
+    The step that states the finding and the Report that shows it both pick the term by this
+    one rule."""
+    if factor in effects.index:
+        return factor
+    named = [str(name) for name in effects.index if str(name).startswith(f"{factor}: ")]
+    return max(named, key=lambda name: abs(float(effects.at[name, "effect"])))
 
 
 # --- The best level ---------------------------------------------------------------------------

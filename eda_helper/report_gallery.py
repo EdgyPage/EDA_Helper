@@ -115,8 +115,8 @@ def graph_gallery(pairs: list[tuple[GraphRequest, Chart]], *, packet_folder: str
             if topic not in TOPICS:
                 raise ValueError(f"Unknown Topic {topic} for {key}")
             anchor = f"{topic}-{key}"
-            question = TOPICS[topic].question
-            label = f"{source} — {question}" if source else question
+            name = TOPICS[topic].name
+            label = f"{source} — {name}" if source else name
             placements[key][topic] = (anchor, label)
             section = Section(key=anchor, label=heading, finding=body, note_id=key,
                               note=notes.get(key))

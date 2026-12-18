@@ -87,13 +87,13 @@ default. Selecting fewer Topics changes presentation only and preserves the resu
 
 | Topic | Reader's question |
 |---|---|
-| Exploratory data analysis | What patterns and relationships appear in the observed data? |
+| Patterns and relationships | What patterns and relationships appear in the observed data? |
 | Data stability | How do distributions change across populations or over time? |
 | Process performance | Is the process stable and capable of meeting its specifications? |
 | Feature engineering | How were Predictors created, transformed or pruned? |
-| Model selection | Which candidates were compared and why was one chosen? |
+| Model selection | Which models were compared and why was one chosen? |
 | Model evaluation | How well does the chosen model perform and where does it make errors? |
-| Segments and leads | Which groups are poorly served and what might be missing? |
+| Segments where models miss | Where does every model perform worse than in other groups, and what might the data fail to measure? |
 | Confirmation | How did the selected results score on rows set aside for checking? |
 
 Confirmation distinguishes declared hypotheses from exploratory findings checked
@@ -113,12 +113,12 @@ checks. Those references must respect the current run's limits on held-out data.
 |---|---|
 | Data quality | Can I trust the source data? |
 | Data preparation | What changed, what was excluded and why? |
-| Population and sampling | Which observations are represented and how was the Split constructed? |
-| Preparation impact | How did those decisions change the population and its distributions? |
+| Population and sampling | Which observations are represented and how were they split between Training, Validation and Confirmation? |
+| Before and after preparation | How did cleaning, exclusions and the Split affect the population and its distributions? |
 
-Preparation impact supplies evidence for the optional comparison in EDA. Describe
+Before and after preparation supplies evidence for the optional comparison in EDA. Describe
 uses Population structure for groups of similar rows and unusual observations.
-Explore's Segments and leads asks a different question about prediction errors.
+Explore's Segments where models miss asks a different question about prediction errors.
 Describe also gives Research opportunities its own Topic so readers can trace
 candidate Targets and hypotheses to the exploratory evidence that suggested them.
 
@@ -126,30 +126,30 @@ candidate Targets and hypotheses to the exploratory evidence that suggested them
 
 | Topic | Reader's question |
 |---|---|
-| Causal structure | Which causal relationships does the proposed graph assume? |
-| Graph evaluation | Does the observed evidence contradict those assumptions? |
-| Effect estimation | If the graph is right, how much might changing a Node affect the Target? |
-| Robustness and sensitivity | How do estimates depend on the assumptions examined? |
+| Proposed causal graph | Which causal relationships does the proposed graph assume? |
+| Graph checks | Does the observed evidence contradict the proposed graph's assumptions? |
+| Effect estimation | If the graph is right, how much might changing a business quantity in the graph affect the Target? |
+| Sensitivity to assumptions | How do estimates depend on the assumptions examined? |
 | What-if analysis | What outcomes and uncertainty accompany each requested scenario? |
 | Confirmation | How did the estimates compare on rows set aside for checking? |
 
 A graph can pass the checks without establishing causation. Keep the assumptions
-visible alongside scenario estimates. Reuse Robustness and sensitivity wherever
+visible alongside scenario estimates. Reuse Sensitivity to assumptions wherever
 a Workflow produces evidence about how its findings depend on assumptions.
 
 ## Periods Topics
 
 | Topic | Reader's question |
 |---|---|
-| Temporal structure | What patterns and cycles appear over time? |
-| Change detection | When did the underlying pattern change? |
-| Period comparisons | How do outcomes differ across Periods? |
-| Recurrence and validation | Did the patterns recur in later observations? |
-| Segments and leads | Where do prediction errors differ across Periods? |
+| Patterns over time | What patterns and cycles appear over time? |
+| Change detection | Did the pattern change, and if so, when? |
+| Period comparisons | How do outcomes compare across Periods distinguished by changes in Predictor distributions? |
+| Recurrence | Did the patterns recur in later observations? |
+| Segments where models miss | Where do prediction errors differ across Periods? |
 
 Change detection locates shifts in time. Data stability compares distributions.
 Periods tests recurrence without opening the Confirmation part, so its temporal
-checks belong in Recurrence and validation. Keep the limits on Leads visible.
+checks belong in Recurrence. Keep the limits on Leads visible.
 
 ## Experiment Topics
 
@@ -157,23 +157,23 @@ checks belong in Recurrence and validation. Keep the limits on Leads visible.
 |---|---|
 | Experimental design | What was the experiment designed to establish? |
 | Design integrity | How closely did assignment, balance and compliance follow the plan? |
-| Hypothesis testing | What did the tests of the declared hypotheses show? |
+| Hypothesis tests | What did the tests of the declared hypotheses show? |
 | Effect estimation | How large were the effects and how precise were the estimates? |
-| Interactions | How did the effect of one Factor vary with another? |
-| Diagnostics | Were the statistical assumptions reasonable? |
+| Factor interactions | How did each Factor's effects vary across other Factors? |
+| Model checks | Were the statistical assumptions reasonable? |
 
-Use Hypothesis testing wherever a Workflow tests declared hypotheses. Experiment
+Use Hypothesis tests wherever a Workflow tests declared hypotheses. Experiment
 uses all eligible rows and has no Confirmation part. Keep exploratory comparisons
-distinct from declared tests. Reuse Diagnostics where checks are available and
+distinct from declared tests. Reuse Model checks where checks are available and
 repeat relevant warnings beside the findings they affect.
 
 ## Forecast Topics
 
 | Topic | Reader's question |
 |---|---|
-| Temporal structure | Which historical patterns inform the forecast? |
+| Patterns over time | Which historical patterns inform the forecast? |
 | Model selection | How did the methods compare on Validation weeks? |
-| Forecast results | What values and ranges should we plan for in each future week? |
+| Forecasts | What values and ranges should we plan for in each future week? |
 | Confirmation | How accurately did the selected method predict unseen weeks? |
 
 Keep prediction intervals beside each forecast so a reader sees the uncertainty

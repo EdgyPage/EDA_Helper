@@ -47,7 +47,7 @@ from statsmodels.stats.anova import anova_lm
 from .intervals import interval_ends_of, normal_reach_of
 from .refusals import refuse
 from .split import standardized_mean_difference
-from .text import number_text, p_value_text
+from .text import number_text
 from .wording import count_of, joined_as_list
 
 # A sample ratio check's p-value below this flags a sample ratio mismatch (SRM): the groups'
@@ -595,9 +595,9 @@ def sample_ratio_of(groups: pd.Series, planned_shares: Mapping[str, float] | Non
     p_value = float(stats.chisquare(observed, shares * observed.sum()).pvalue)
     warning = None
     if p_value < SRM_P_VALUE:
-        warning = (f"Sample ratio mismatch ({p_value_text(p_value)}): the groups' sizes differ "
-                   "from the plan more than chance allows: check how rows were assigned "
-                   "before reading any effect")
+        warning = ("Sample ratio mismatch: check how rows were assigned before reading any "
+                   "effect, since the groups' sizes differ from the plan more than chance "
+                   "allows")
     return SampleRatio(counts=counts, p_value=p_value, warning=warning)
 
 

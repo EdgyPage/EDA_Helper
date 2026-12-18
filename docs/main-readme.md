@@ -445,21 +445,25 @@ Done when the file is there; go to step 13.
 Goal: you know what prepare read, what it changed, and what each change rests on.
 
 Action: open `practice/run-prepare-orders-1/overview.html` in a browser. The run's
-**Report** presents its findings. Each **Topic** answers one question. The
-**Report overview** lists them in the "Topic index". The Study's `practice/overview.html`
-lists runs instead.
+**Report** presents its findings. Each **Topic** answers one question, shown in grey under
+its name at the top of its page. The **Report overview** lists them in the "Topic index",
+each question in parentheses after its name. The Study's
+`practice/overview.html` lists runs instead. Each page has a bar of three **Report views**.
+Brief: the findings, with their warnings and where each one's detail is. Decide: how sure
+each finding is, the findings grouped by it, each with its number and interval. Evidence:
+the whole page, everything, with the tables, graphs and checks behind each finding.
 
 You get: links to completed Topics. Read the warnings first. Follow each claim's
 **Citation**, a link to its **Artifact**, the saved table, graph or test result behind it.
 
-- Open "Can I trust the source data?" for "The Raw data": each source's rows, as read.
-- Open "What changed, what was excluded and why?" for "Each column".
+- Open "Data quality" for "The Raw data": each source's rows, as read.
+- Open "Data preparation" for "Each column".
   Each card shows the column's proposed and decided type, its missing values,
   the values that didn't read, and its Proposals. Cards needing your eye come first.
 - The **Types form** ("The Types form"): a short table with one row per column, its type and
   a few example values, made to paste into Copilot in place of rows of data.
-- Read "The transforms" there. Open the question about which observations are represented
-  for "The Split" and its checks.
+- Read "The transforms" there. Open "Population and sampling" for "The Split" and its
+  checks.
 - Each column's **Lineage**: every step that made it from its Raw data column, each with its
   reason, the Artifact that is its evidence, and the Decision that accepted it.
 - Open the **Evidence library**, the reference pages shared across Topics. Read the
@@ -717,20 +721,21 @@ Read any warnings before using the findings. If an earlier Report exposed held-o
 results, check whether they guided your choices. If they did, confirm on fresh data.
 If the history is unknown, independence is uncertain.
 
-You get: a "Topic index" by question. Follow each question for both `order_value` and
-`late`. If a question has no link, read its status. Missing evidence leaves the
-question open.
+You get: a "Topic index" of Topics by name. Follow each Topic for both `order_value` and
+`late`. If a Topic has no link, read its status. Missing evidence leaves its question
+open.
 
-- Open "Can I trust the source data?" for "The Run plan".
-- Open the patterns and relationships question for "Predictors ranked by effect size"
-  and "Collinearity". Read effects in the Target's own units first.
-- Open the question about how Predictors were created for "Features and pruning".
-- Open "Which models were compared and why was one chosen?" for "Candidate comparison".
-  Open the question about performance for "Validation performance".
-- Open "Were the statistical assumptions reasonable?" for "Model checks".
+- Open "Data quality" for "The Run plan".
+- Open "Patterns and relationships" for "Predictors ranked by effect size" and
+  "Collinearity". Read effects in the Target's own units first.
+- Open "Feature engineering" for "Features and pruning".
+- Open "Model selection" for "Candidate comparison".
+  Open "Model evaluation" for "Validation performance".
+- **Model checks** is the Topic on whether the model's statistical assumptions hold. Open
+  "Model checks"; its one section is called "Model checks" too.
 - A **Lead** is a Segment where every model misses by more than it does overall.
-  Open the question about where every model performs worse for "Segments" and "Leads".
-- Open "How did the selected results score on rows set aside for checking?" for "The Confirmation part".
+  Open "Segments where models miss" for "Segments" and "Leads".
+- Open "Confirmation" for "The Confirmation part".
   **Checked on Confirmation** tells you which rows the Toolbox used to score
   the model. If the run picked the model after comparing results, treat its
   score as exploratory. Read the separate test of a Declared hypothesis for

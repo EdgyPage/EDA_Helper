@@ -17,6 +17,7 @@ from . import page, report, report_claims, report_shared_topics
 from .artifacts import artifact_id_of
 from .charts_distributions import Chart
 from .charts_findings import weekly_line_chart
+from .charts_models import method_scores_chart
 from .charts_time import forecast_chart
 from .forecasting import LEVELS, Forecast
 from .records import ArtifactData, StepInputs
@@ -63,7 +64,7 @@ def forecast_report(inputs: StepInputs) -> report.ReportPlan:
              "later Confirmation weeks. Future values are estimates that assume the weekly "
              "pattern continues.")
     return report.plan_of(
-        inputs, links, scope, notices, graph_seconds=seconds, graphs=graphs,
+        inputs, links, scope, notices, levels=LEVELS, graph_seconds=seconds, graphs=graphs,
         findings=tuple(_principal_findings(inputs, links)),
         previews=report.exposure_scopes(inputs, {dataset: list(read["measure"])}),
         lineage=report.folder_lineage([report.clean_folder_of(inputs)]),
@@ -94,7 +95,8 @@ def _ahead_finding(score: dict[str, object], links: report.ReportLinks) -> repor
               f"{int(score[f'inside_{STATED_LEVEL}'])} fell inside its {interval}")
     return report.Finding(
         topic="forecast_results", evidence=f"forecast_results#{_series_key(score)}",
-        what=f"the expected {measure}{where} in the week of {week:%Y-%m-%d}",
+        what=(f"the expected {_taken_by(links, measure)} of {measure}{where} in the week of "
+              f"{week:%Y-%m-%d}"),
         number=float(first["forecast"]),
         interval=(float(first[f"lower_{STATED_LEVEL}"]), float(first[f"upper_{STATED_LEVEL}"])),
         unit=links.units.get(measure, ""), level=STATED_LEVEL / 100,
@@ -115,6 +117,12 @@ def _group_of(score: dict[str, object]) -> str:
 def _read_table(links: report.ReportLinks) -> pd.DataFrame:
     """The table of what the first step read, a row per measure."""
     return links.artifacts[READ_ID].data
+
+
+def _taken_by(links: report.ReportLinks, measure: str) -> str:
+    """How a week's rows of `measure` were taken into its one weekly value: sum or mean."""
+    read = _read_table(links)
+    return str(read.loc[read["measure"] == measure, "how"].iloc[0])
 
 
 def _rows_dropped(links: report.ReportLinks) -> list[tuple[str, int, int, str]]:
@@ -260,7 +268,7 @@ def _weekly_chart(weeks: ArtifactData, measure: str, group: pd.Series | None,
     return weekly_line_chart(
         pd.Series(pd.to_datetime(weeks.data["week"]), name=date_column),
         weeks.data["value"].astype(float).rename(measure), graph_id, drawn_for=drawn_for,
-        group=group)
+        group=group, taken_by=_taken_by(links, measure))
 
 
 def _with_caption(chart: Chart, source: ArtifactData, caption: str,
@@ -285,7 +293,7 @@ def forecast_results(inputs: StepInputs, links: report.ReportLinks) -> list[Sect
         headline = _ahead_finding(score, links)
         sections.append(dataclasses.replace(
             _series_section(score, body, links), headline=headline,
-            graph=_forecast_figure(score, links, "graph:forecast", headline)))
+            graph=_forecast_figure(score, links, headline)))
     return sections
 
 
@@ -295,12 +303,11 @@ def _forward_of(score: dict[str, object], links: report.ReportLinks) -> Artifact
                                           str(score["series"]))]
 
 
-def _forecast_figure(score: dict[str, object], links: report.ReportLinks, prefix: str,
+def _forecast_figure(score: dict[str, object], links: report.ReportLinks,
                      headline: report_claims.NumberClaim | None = None) -> str:
     """A series' weeks so far and its forecast with its 80% and 95% bands, saying how many
-    Confirmation weeks fell inside each, under an id starting `prefix`, one for each page it
-    is drawn on; with `headline`, its caption states the first week ahead's number and
-    interval."""
+    Confirmation weeks fell inside each; with `headline`, its caption states the first week
+    ahead's number and interval."""
     measure, series = str(score["measure"]), str(score["series"])
     series_weeks = _series_weeks(score, links).data
     history = pd.Series(series_weeks["value"].to_numpy(dtype=float),
@@ -308,7 +315,7 @@ def _forecast_figure(score: dict[str, object], links: report.ReportLinks, prefix
                         name=measure)
     forward = _forward_of(score, links)
     chart = forecast_chart(history, _forecast_of(score, links),
-                           artifact_id_of(prefix, measure, series),
+                           artifact_id_of("graph:forecast", measure, series),
                            drawn_for=report.drawn_from(links, forward.id))
     if headline is None:
         return _figure_drawn_from(chart, forward, links)
@@ -354,11 +361,22 @@ def confirmation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]
         body = (f"<p>{line} This count checks the empirical interval calibrated using "
                 "errors on Validation weeks.</p><p>MAE is the mean size of the misses "
                 "in the measure's units. MASE divides this MAE by seasonal naive's "
-                f"MAE before Confirmation. {guide}</p>")
+                "MAE over all the weeks before Confirmation, so seasonal naive's own MASE "
+                f"on the Validation weeks need not be 1. {guide}</p>")
         parts.append(dataclasses.replace(_series_part(score, body, links),
-                                         graph=_forecast_figure(score, links,
-                                                                "graph:forecast-checked")))
+                                         graph=_methods_figure(score, links)))
     return report_shared_topics.confirmation(parts)
+
+
+def _methods_figure(score: dict[str, object], links: report.ReportLinks) -> str:
+    """A series' methods' scores on the Validation weeks, the kept one marked: what chose
+    the method the Confirmation weeks then checked."""
+    measure, series = str(score["measure"]), str(score["series"])
+    methods = links.artifacts[artifact_id_of(METHODS_PREFIX, measure, series)]
+    chart = method_scores_chart(methods.data, str(score["kept"]), measure,
+                                artifact_id_of("graph:forecast-method-scores", measure, series),
+                                drawn_for=report.drawn_from(links, methods.id))
+    return _figure_drawn_from(chart, methods, links)
 
 
 def _series_label(one: dict[str, object]) -> str:

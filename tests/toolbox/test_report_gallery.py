@@ -68,6 +68,19 @@ def test_gallery_follows_a_reused_graph_to_its_actual_pages() -> None:
             assert f'href="{path}"' in page.html
 
 
+def test_gallery_names_each_placement_by_its_topic_s_name() -> None:
+    # 03's reader: the gallery labelled each placement with its Topic's question, the one page
+    # left naming Topics that way.
+    request, bars = distribution()
+    graph = request.artifact_id
+    gallery = graph_gallery([(request, bars)], packet_folder="packet", notes={},
+                            extra_topics={graph: ("preparation_impact",)})
+    assert set(gallery.placements[graph]) == {"eda", "preparation_impact"}
+    for topic, (_, label) in gallery.placements[graph].items():
+        assert TOPICS[topic].name in label, label
+        assert TOPICS[topic].question not in label, label
+
+
 def test_changing_other_requests_reuses_the_saved_curve_and_its_own_note() -> None:
     curve = request_of({"kind": "model_curve", "model": "ridge", "y": "days", "x": "size",
                         "group": None, "table": None, "parts": ["training", "validation"]})

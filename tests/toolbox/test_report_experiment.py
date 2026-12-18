@@ -393,8 +393,10 @@ def test_every_principal_finding_is_a_result_of_the_run_in_report_claims_words(
     experimented: Experimented = request.getfixturevalue(which)
     findings = findings_of(experimented)
     assert findings
-    claims = [claim for claim in report.claims_of(experimented.inputs)
-              if claim.estimate is not None and claim.interval is not None]
+    # The run's results: its claims, and its Test ledger entries, an interaction's among them.
+    claims = [result for result in [*report.claims_of(experimented.inputs),
+                                    *report.ledger_entries_of(experimented.inputs)]
+              if result.estimate is not None and result.interval is not None]
     shown = findings_section_of(overview_of(experimented))
     for finding in findings:
         assert isinstance(finding, report_overview.Finding), finding
@@ -443,3 +445,95 @@ def test_each_topic_page_draws_its_essential_graph(which: str,
     experimented: Experimented = request.getfixturevalue(which)
     assert topic_pages_without_a_figure(report_checks.report_path(experimented.run_folder),
                                         workflows.EXPERIMENT) == []
+
+
+# --- Which findings lead, each line once, and the graphs (report-readability build 15) -------
+
+# The aliased run's declared interaction, and the words of an alias line.
+INTERACTION = "temperature x pressure"
+ALIASED_WITH = "is aliased with"
+
+
+def artifacts_of(experimented: Experimented) -> dict[str, object]:
+    """Every Artifact the run's steps saved, by id."""
+    return {artifact.id: artifact for step in experimented.inputs.earlier.values()
+            for artifact in step.artifacts}
+
+
+def test_the_aliased_run_leads_with_its_declared_interaction(aliased: Experimented) -> None:
+    # 09's reader: the aliased run passed over the declared, large temperature x pressure
+    # interaction for two null exploratory effects. A declared test's effect leads before an
+    # exploratory one, an interaction's among them.
+    findings = findings_of(aliased)
+    assert all(isinstance(finding, report_overview.Finding) for finding in findings)
+    declared = [finding.topic == "hypothesis_testing" for finding in findings]
+    assert declared == sorted(declared, reverse=True), [finding.what for finding in findings]
+    interaction = [finding for finding in findings if INTERACTION in finding.what]
+    assert interaction, [finding.what for finding in findings]
+    first, = interaction
+    assert first.topic == "hypothesis_testing"
+    table = artifacts_of(aliased)[first.evidence].data
+    row = table[table["term"] == INTERACTION].iloc[0]
+    assert same(float(row["effect"]), first.number)
+    assert same(float(row["lower"]), first.interval[0])
+    assert same(float(row["upper"]), first.interval[1])
+
+
+def test_the_alias_lines_are_said_once_under_the_findings(aliased: Experimented) -> None:
+    # 09's reader: the same 3 alias lines sat under every finding, 12 lines in all, about
+    # interactions a main effect isn't. They are said once, under the list.
+    findings = findings_of(aliased)
+    for finding in findings:
+        assert isinstance(finding, report_overview.Finding), finding
+        if " x " not in finding.what:
+            assert not any(ALIASED_WITH in limitation for limitation in finding.limitations), (
+                finding.what)
+    assert "temperature x pressure is aliased with speed x catalyst" in findings_section_of(
+        overview_of(aliased))
+
+
+@pytest.mark.parametrize("which", ["factorial", "troubled", "aliased"])
+def test_the_line_on_few_findings_agrees_with_the_table_it_points_to(
+        which: str, request: pytest.FixtureRequest) -> None:
+    # 09's reader: "Only 2 of this run's results came with both a number and its interval"
+    # beside an effects table holding a third row with both, temperature x pressure.
+    experimented: Experimented = request.getfixturevalue(which)
+    findings = findings_of(experimented)
+    if len(findings) >= report_claims.FEWEST_FINDINGS:
+        assert "results came with both a number and its interval" not in (
+            findings_section_of(overview_of(experimented)))
+        return
+    artifacts = artifacts_of(experimented)
+    stated = 0
+    for table_id in dict.fromkeys(finding.evidence for finding in findings):
+        rows = artifacts[table_id].data
+        stated += int((np.isfinite(rows["effect"].astype(float))
+                       & np.isfinite(rows["lower"].astype(float))
+                       & np.isfinite(rows["upper"].astype(float))).sum())
+    assert len(findings) == stated, [finding.what for finding in findings]
+
+
+@pytest.mark.parametrize("which", ["factorial", "troubled"])
+def test_each_graph_lists_each_data_packet_file_once(which: str,
+                                                     request: pytest.FixtureRequest) -> None:
+    # 09's reader, stop 17: "Data packet: experiment-cells.svg · experiment-cells.csv ·
+    # experiment-cells.csv".
+    experimented: Experimented = request.getfixturevalue(which)
+    report_file = report_checks.report_path(experimented.run_folder)
+    folder = report_checks.publication_folder(experimented.run_folder)
+    for path in [report_file, *folder.glob("*.html")]:
+        content = path.read_text(encoding="utf-8")
+        for files in re.findall(r'class="figure-files">Data packet: (.*?)</span>', content,
+                                re.DOTALL):
+            names = re.findall(r">([^<]+)</a>", files)
+            assert len(names) == len(set(names)), (path.name, names)
+
+
+def test_hypothesis_testing_draws_the_pareto_of_the_saved_effects(
+        factorial: Experimented) -> None:
+    # The Pareto of the effects is drawn from the saved table, with a zero line, where the
+    # declared hypotheses are tested; the page no longer says it draws no graph of its own.
+    content = report_checks.topic_path(factorial.run_folder,
+                                       "hypothesis_testing").read_text(encoding="utf-8")
+    assert "effects-pareto" in content
+    assert "draws no graph of its own" not in shown_text(content)

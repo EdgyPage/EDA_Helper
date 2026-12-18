@@ -133,7 +133,7 @@ def graph_evaluation(inputs: StepInputs, links: ReportLinks) -> list[Section]:
                      graph=nothing_to_draw_note(
                          "This section draws no graph: each check says whether a pair of "
                          "Nodes is related past its threshold, listed above, and each Causal "
-                         "graph is drawn in Causal structure."))
+                         "graph is drawn in the Topic \"Proposed causal graph\"."))
     return [checks, *target_sections([(target, _evaluation_html(read, target, links))
                                       for target in read.targets])]
 
@@ -259,9 +259,9 @@ def _has_interval(row: dict[str, object]) -> bool:
 
 
 def _estimate_of(read: _Read, row: dict[str, object], links: ReportLinks) -> _Estimated:
-    """The node_effects `row`'s estimate as `_Estimated`: checked by its estimate made again
-    on the Confirmation part, where one was, and pointing at that result; else not checked,
-    pointing at its own row."""
+    """The node_effects `row`'s estimate as `_Estimated`, a change, pointing at its own row,
+    the figure it states: checked by its estimate made again on the Confirmation part, where
+    one was, that estimate pointing at its own result; else not checked."""
     unit = _unit_of(row)
     pointer = _row_pointer(read.artifacts[str(row["artifact_id"])], row)
     how_sure = report_claims.not_checked(WHY_NOT_CHECKED)
@@ -274,10 +274,11 @@ def _estimate_of(read: _Read, row: dict[str, object], links: ReportLinks) -> _Es
         checked = (report_claims.held if made_again["verdict"] == CONSISTENT
                    else report_claims.did_not_hold)
         how_sure = checked(number, interval)
-        pointer = _row_pointer(read.artifacts[str(made_again["artifact_id"])], made_again)
         again = NumberClaim(what=_estimate_clause_of(row, "on the Confirmation part"),
                             number=number, interval=interval, unit=unit, level=links.level,
-                            pointer=pointer, how_sure=report_claims.measured(number, interval))
+                            pointer=_row_pointer(read.artifacts[str(made_again["artifact_id"])],
+                                                 made_again),
+                            how_sure=report_claims.measured(number, interval))
     version = str(row["graph"])
     warnings = ()
     if read.artifacts[_graph_version_id_of(GRAPH_CHECK_ID, version)].data["contradicted"]:
@@ -286,6 +287,7 @@ def _estimate_of(read: _Read, row: dict[str, object], links: ReportLinks) -> _Es
     finding = report.Finding(
         topic="effect_estimation", evidence=str(row["artifact_id"]),
         targets=(str(row["target"]),), measure=f"{row['exposure']} (Node \"{row['node']}\")",
+        difference=True,
         what=_estimate_clause_of(row, "on the Training and Validation parts"),
         number=float(row["estimate"]), interval=(float(row["low"]), float(row["high"])),
         unit=unit, level=links.level, pointer=pointer, how_sure=how_sure, warnings=warnings)

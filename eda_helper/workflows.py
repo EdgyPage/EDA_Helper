@@ -360,11 +360,11 @@ PERIODS = Workflow(
              reads=RUN_PLAN_READS, decision=True),
         Step(function=steps_periods.dated_clean_dataset,
              title="Read a dated Clean dataset",
-             reads=("objective", "inputs", "columns")),
+             reads=("objective", "inputs", "columns"), per_target=False),
         Step(function=steps_periods.weekly_distances,
              title="Measure how far apart the Predictors' distributions are, week by week (day "
                    "by day when the Run file asks)",
-             reads=("objective", "periods")),
+             reads=("objective", "periods"), per_target=False),
         Step(function=steps_periods.found_periods,
              title="Find Periods: one-off spans along the timeline, spans that recur from "
                    "year to year, and day-of-week patterns",
