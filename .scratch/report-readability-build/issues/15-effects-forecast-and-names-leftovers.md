@@ -27,6 +27,11 @@ shared template fixes first.
 - **Words** (10's reader F1, F2, F10, F14; 09's stop 17): the level banner in `report.py`;
   `weekly_line_chart`'s "Mean" title, axis and method; `effect_sizes_chart`'s title and Source
   line; the forecast step's ahead line; an experiment graph's Data packet listing its CSV once.
+- **09's second reader pass** (stops 2 to 8, 10 to 13, 15 and 16, and its list of sentences
+  that claim more than their numbers support): fix each within this ticket's Files.
+- **One rule, one place**: `steps_experiment` exposes the rule `_effect_claim` uses to pick a
+  term, so `report_experiment._term_of` stops mirroring it; `designs` words the sample ratio
+  warning without its p-value, so `_assignment_warnings` stops stripping it.
 - **Charts**: `charts_experiment.effects_pareto_chart` draws from the saved table, with a zero
   line and "effect on" only inside a Factor clause, so Hypothesis testing draws it; forecast's
   confirmation Topic draws the methods' Validation scores, not the forecast chart again.
@@ -40,7 +45,8 @@ reports whether readers miss them.
 - eda_helper/report_effects*.py, report_experiment.py, report_forecast.py, report_periods.py
 - eda_helper/report_gallery.py, report.py, report_describe.py (the heading only)
 - eda_helper/charts_experiment.py, charts_findings.py, charts_models.py
-- eda_helper/steps_forecast.py (the ahead line only)
+- eda_helper/steps_forecast.py (the ahead line only), steps_experiment.py (the term rule
+  only), designs.py (the warning's words only)
 - docs/main-readme.md, docs/adr/0002-report-topics.md, CONTEXT.md
 - tests for each, the Workflows' Report tests among them
 
