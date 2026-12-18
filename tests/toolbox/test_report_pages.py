@@ -555,3 +555,41 @@ def test_a_page_with_an_empty_note_box_a_section_fails_criterion_5() -> None:
     planted = planted_page(HEADLINED.replace("</section>", f"{NOTE_SLOT}</section>"),
                            LABELLED.replace("</section>", f"{NOTE_SLOT}</section>"))
     assert len(report_checks.extra_note_controls_in(planted)) == 1
+
+
+def heading_and_subtitle(html: str) -> tuple[str, str, str]:
+    """The page `html`'s title, its one `<h1>`'s text and the text of the element after it."""
+    root = report_checks.tree_of(html)
+    title = next(element for element in report_checks.elements_of(root)
+                 if element.tag == "title")
+    heading, = [element for element in report_checks.elements_of(root) if element.tag == "h1"]
+    parent = next(element for element in report_checks.elements_of(root)
+                  if heading in element.children)
+    after = parent.children[parent.children.index(heading) + 1:]
+    subtitle = next(child for child in after if isinstance(child, report_checks.Element))
+    assert "subtitle" in subtitle.classes()
+    return (report_checks.text_of(title), report_checks.text_of(heading),
+            report_checks.text_of(subtitle))
+
+
+def test_every_page_of_a_topic_is_titled_by_its_short_name_with_its_question_beneath() -> None:
+    """D03: a Topic is found by its answer; its short name is the page's title and heading,
+    its question a one-line subtitle under it, on each page of the Topic."""
+    pages = comparison(count=20, padding=60000, preferred_page_mib=1)
+    assert len(pages) > 1
+    for page in pages:
+        title, heading, subtitle = heading_and_subtitle(page.html)
+        assert heading == COMPARISON.name == "Model selection"
+        assert title.startswith(COMPARISON.name)
+        assert subtitle == COMPARISON.question
+
+
+def test_a_workflow_s_own_question_is_the_subtitle_under_the_topic_s_name() -> None:
+    """D03: the questions a Workflow asks in its own words stay, as the subtitle."""
+    own = dataclasses.replace(TOPICS["confirmation"],
+                              question="How did the estimates compare on rows set aside "
+                                       "for checking?")
+    (page,) = render_topic(own, context=CONTEXT, sections=[
+        Section(key="independent_checks", label="Checks", finding="<p>Held.</p>")])
+    _, heading, subtitle = heading_and_subtitle(page.html)
+    assert (heading, subtitle) == ("Confirmation", own.question)

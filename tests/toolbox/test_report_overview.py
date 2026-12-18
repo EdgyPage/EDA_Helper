@@ -7,6 +7,7 @@ from html import unescape
 from statistics import median
 
 import pytest
+import report_checks
 from scaling import allowed_growth, report_cost
 
 from eda_helper.records import Exposure
@@ -163,3 +164,46 @@ def test_uncertain_history_is_visible_alongside_possible_prior_exposure() -> Non
 def test_render_overview_takes_no_failed_topics() -> None:
     """`ReportPlan.failed` is gone, so the overview is not told of failed Topics."""
     assert "failed" not in inspect.signature(render_overview).parameters
+
+
+def index_entries(html: str) -> dict[str, report_checks.Element]:
+    """The Topic index's entries of the overview `html`, by the text each opens with."""
+    root = report_checks.tree_of(html)
+    index, = [element for element in report_checks.elements_of(root)
+              if element.attributes.get("id") == "topics"]
+    entries = [element for element in report_checks.elements_of(index) if element.tag == "li"]
+    return {report_checks.text_of(entry).split()[0]: entry for entry in entries}
+
+
+def test_the_topic_index_names_each_topic_by_its_short_name_beside_its_question() -> None:
+    """D03: the index finds a Topic by its short name and keeps its question beside it,
+    whether the Topic was completed, excluded or does not apply."""
+    html = render_overview(
+        plans("eda", "data_stability"), pages={"eda": pages("eda")},
+        index=evidence("eda"), findings=[], excluded={"data_stability"},
+        inapplicable={"confirmation": "No Confirmation rows"})
+    entries = index_entries(html)
+    for key in ("eda", "data_stability", "confirmation"):
+        topic = TOPICS[key]
+        entry = entries[topic.name.split()[0]]
+        text = " ".join(report_checks.text_of(entry).split())
+        assert text.startswith(topic.name), key
+        assert topic.question in text, key
+    link, = [element for element in report_checks.elements_of(entries["Patterns"])
+             if element.tag == "a"]
+    assert link.attributes["href"] == "eda.html"
+    assert report_checks.text_of(link).strip() == TOPICS["eda"].name
+
+
+def test_the_topic_index_keeps_a_workflow_s_own_question_beside_the_topic_s_name() -> None:
+    own = "How did the estimates compare on rows set aside for checking?"
+    planned = planned_topics((Contribution(key="confirmation", renderer=render_topic,
+                                           required=("summary",), question=own),),
+                             {"summary": 42}, run_file={})
+    html = render_overview(planned, pages={"confirmation": pages("confirmation")},
+                           index=evidence("confirmation"), findings=[])
+    entry = index_entries(html)["Confirmation"]
+    link, = [element for element in report_checks.elements_of(entry) if element.tag == "a"]
+    assert report_checks.text_of(link).strip() == "Confirmation"
+    assert own in " ".join(report_checks.text_of(entry).split())
+    assert TOPICS["confirmation"].question not in html

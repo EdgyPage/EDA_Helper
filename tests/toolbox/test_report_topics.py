@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 
 from eda_helper import workflows
+from eda_helper.report_topics import Contribution
 
 DECLARED = {"objective": {"hypotheses": [{"claim": "Temperature affects yield"}]}}
 
@@ -167,3 +168,73 @@ def test_each_confirmation_question_is_quoted_in_its_workflow_s_own_words() -> N
     assert f'Open "{CONFIRMATION_QUESTIONS["explore"]}"' in readme
     for text in (adr, readme):
         assert "Which findings held up" not in text
+
+
+# D03: the short names 12's round 2 prototype gave the Topics its readers opened
+# (`Prototype/report-readability/views/build_views.py`'s SHORT).
+PROTOTYPE_NAMES = {
+    "data_quality": "Data quality",
+    "eda": "Patterns and relationships",
+    "process_performance": "Process performance",
+    "population_structure": "Population structure",
+    "research_opportunities": "Research opportunities",
+    "data_stability": "Data stability",
+    "hypothesis_testing": "Hypothesis tests",
+    "feature_engineering": "Feature engineering",
+    "model_selection": "Model selection",
+    "model_evaluation": "Model evaluation",
+    "diagnostics": "Model checks",
+    "segments_and_leads": "Segments and leads",
+    "confirmation": "Confirmation",
+    "causal_structure": "Causal structure",
+    "graph_evaluation": "Graph checks",
+    "effect_estimation": "Effect estimation",
+    "robustness_and_sensitivity": "Robustness",
+}
+
+
+def test_every_topic_is_found_by_a_short_name_its_question_says_what_it_is_for() -> None:
+    """D03: each Topic has a short name for the rail, the index and the page's title, and
+    keeps its question for the subtitle."""
+    from eda_helper import report_topics
+
+    names = {key: topic.name for key, topic in report_topics.TOPICS.items()}
+    for key, name in names.items():
+        question = report_topics.TOPICS[key].question
+        assert name and name == name.strip() and name[0].isupper(), key
+        assert "?" not in name and len(name.split()) <= 4 and len(name) <= 30, (key, name)
+        assert question.endswith("?") and name != question, key
+    assert len(set(names.values())) == len(names)
+    assert {key: names[key] for key in PROTOTYPE_NAMES} == PROTOTYPE_NAMES
+
+
+def _overrides() -> list[tuple[str, Contribution]]:
+    return [(name, item) for name, flow in workflows.WORKFLOWS.items()
+            for item in flow.topics if item.question]
+
+
+def test_the_six_overridden_questions_stay_as_subtitles_under_the_topic_s_name() -> None:
+    """D03: a Workflow that asks its own question of a Topic keeps it, as the subtitle under
+    the Topic's one short name."""
+    from eda_helper import report_topics
+
+    overrides = _overrides()
+    assert len(overrides) == 6
+    for workflow, item in overrides:
+        alone = replace(item, depends_on=(), applies=None)
+        evidence = dict.fromkeys((*item.required, *item.optional), ("finding",))
+        planned, = report_topics.planned_topics((alone,), evidence, run_file=DECLARED)
+        topic = report_topics.TOPICS[item.key]
+        assert (planned.name, planned.question) == (topic.name, item.question), workflow
+        assert planned.question != topic.question, workflow
+
+
+def test_a_topic_asked_in_its_own_words_is_named_and_subtitled_by_the_topic() -> None:
+    from eda_helper import report_topics
+
+    eda = next(item for item in workflows.DESCRIBE.topics if item.key == "eda")
+    evidence = dict.fromkeys(eda.required, ("finding",))
+    planned, = report_topics.planned_topics((replace(eda, depends_on=()),), evidence,
+                                            run_file=DECLARED)
+    topic = report_topics.TOPICS["eda"]
+    assert (planned.name, planned.question) == (topic.name, topic.question)

@@ -7,103 +7,135 @@ from graphlib import CycleError, TopologicalSorter
 
 @dataclass(frozen=True, kw_only=True)
 class Topic:
-    """One reader question. Section keys are local to this Topic."""
+    """One Report page, found by its short `name`: the name titles the Topic's pages and
+    index entry, and the reader's question, where it has one, is the subtitle under it (the
+    evidence library and the gallery have none). Section keys are local to this Topic."""
 
     key: str
+    name: str
     question: str
     sections: tuple[str, ...]
 
 
 TOPICS = {topic.key: topic for topic in (
     Topic(key="eda",
+          name="Patterns and relationships",
           question="What patterns and relationships appear in the observed data?",
           sections=("distributions", "relationships", "overlap", "preparation_comparison")),
     Topic(key="data_stability",
+          name="Data stability",
           question="How do distributions change across populations or over time?",
           sections=("population_shifts", "drift")),
     Topic(key="process_performance",
+          name="Process performance",
           question="Is the process stable and capable of meeting its specifications?",
           sections=("control_charts", "capability")),
     Topic(key="feature_engineering",
+          name="Feature engineering",
           question="How were Predictors created, transformed or pruned?",
           sections=("derived_predictors", "transforms", "pruning")),
     Topic(key="model_selection",
+          name="Model selection",
           question="Which models were compared and why was one chosen?",
           sections=("candidates", "choice")),
     Topic(key="model_evaluation",
+          name="Model evaluation",
           question="How well does the chosen model perform and where does it make errors?",
           sections=("scores", "errors")),
     Topic(key="segments_and_leads",
+          name="Segments and leads",
           question="Where does every model perform worse than in other groups, "
                    "and what might the data fail to measure?",
           sections=("segment_errors", "leads")),
     Topic(key="confirmation",
+          name="Confirmation",
           question="How did the selected results score on rows set aside for checking?",
           sections=("independent_checks",)),
     Topic(key="data_quality",
+          name="Data quality",
           question="Can I trust the source data?",
           sections=("source_checks", "warnings")),
     Topic(key="data_preparation",
+          name="Data preparation",
           question="What changed, what was excluded and why?",
           sections=("changes", "exclusions")),
     Topic(key="population_and_sampling",
+          name="Population and sampling",
           question="Which observations are represented and how were they split "
                    "between Training, Validation and Confirmation?",
           sections=("population", "split")),
     Topic(key="preparation_impact",
+          name="Before and after preparation",
           question="How did cleaning, exclusions and the Split affect the population "
                    "and its distributions?",
           sections=("row_counts", "distribution_shifts", "group_shares")),
     Topic(key="population_structure",
+          name="Population structure",
           question="Which rows form similar groups and which observations stand out?",
           sections=("similar_rows", "unusual_rows")),
     Topic(key="research_opportunities",
+          name="Research opportunities",
           question="Which Targets and hypotheses merit further investigation?",
           sections=("candidate_targets", "hypotheses")),
     Topic(key="causal_structure",
+          name="Causal structure",
           question="Which causal relationships does the proposed graph assume?",
           sections=("nodes", "assumptions")),
     Topic(key="graph_evaluation",
-          question="Does the observed evidence contradict those assumptions?",
+          name="Graph checks",
+          question="Does the observed evidence contradict the proposed graph's assumptions?",
           sections=("contradictions", "checks")),
     Topic(key="effect_estimation",
+          name="Effect estimation",
           question="How large were the effects and how precise were the estimates?",
           sections=("estimates", "uncertainty")),
     Topic(key="robustness_and_sensitivity",
+          name="Robustness",
           question="How do estimates depend on the assumptions examined?",
           sections=("assumptions", "sensitivity")),
     Topic(key="what_if_analysis",
+          name="What-if analysis",
           question="What outcomes and uncertainty accompany each requested scenario?",
           sections=("scenarios", "uncertainty")),
     Topic(key="temporal_structure",
+          name="Patterns over time",
           question="What patterns and cycles appear over time?",
           sections=("trends", "cycles")),
     Topic(key="change_detection",
+          name="Change detection",
           question="Did the pattern change, and if so, when?",
           sections=("shifts",)),
     Topic(key="period_comparisons",
+          name="Period comparisons",
           question="How do outcomes compare across Periods distinguished by changes "
                    "in Predictor distributions?",
           sections=("outcomes",)),
     Topic(key="recurrence_and_validation",
+          name="Recurrence",
           question="Did the patterns recur in later observations?",
           sections=("recurrence", "later_observations")),
     Topic(key="experimental_design",
+          name="Experimental design",
           question="What was the experiment designed to establish?",
           sections=("factors", "assignment_plan")),
     Topic(key="design_integrity",
+          name="Design integrity",
           question="How closely did assignment, balance and compliance follow the plan?",
           sections=("assignment", "balance", "compliance")),
     Topic(key="hypothesis_testing",
+          name="Hypothesis tests",
           question="What did the tests of the declared hypotheses show?",
           sections=("declared_tests",)),
     Topic(key="interactions",
+          name="Factor interactions",
           question="How did each Factor's effects vary across other Factors?",
           sections=("factor_pairs",)),
     Topic(key="diagnostics",
+          name="Model checks",
           question="Were the statistical assumptions reasonable?",
           sections=("assumptions", "residuals")),
     Topic(key="forecast_results",
+          name="Forecasts",
           question="What values and ranges should we plan for in each future week?",
           sections=("weekly_forecasts", "prediction_intervals")),
 )}
@@ -114,7 +146,7 @@ class Contribution:
     """A Workflow supplies a section renderer and names its evidence by step key.
 
     Its `question` can be more specific than the Topic's when the same Topic answers a
-    different application of the shared question.
+    different application of the shared question; it is the subtitle under the Topic's name.
 
     The renderer takes the step inputs and the Report's links; the Workflow owns its inputs.
     """
@@ -131,6 +163,7 @@ class Contribution:
 @dataclass(frozen=True, kw_only=True)
 class PlannedTopic:
     key: str
+    name: str
     question: str
     sections: tuple[str, ...]
     renderer: Callable[..., object]
@@ -170,6 +203,7 @@ def planned_topics(contributions: tuple[Contribution, ...], evidence: Mapping[st
         if item.question:
             question = item.question
         planned[key] = PlannedTopic(
-            key=key, question=question, sections=topic.sections, renderer=item.renderer,
+            key=key, name=topic.name, question=question,
+            sections=topic.sections, renderer=item.renderer,
             missing_evidence=tuple(dict.fromkeys(missing_evidence)))
     return tuple(planned[key] for key in by_key)

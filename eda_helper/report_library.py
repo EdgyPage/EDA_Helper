@@ -223,7 +223,7 @@ def library_pages(inputs: StepInputs, links: report.ReportLinks, *,
         linked.extend(report.GUIDE_LINK.findall(section.finding))
     sections.append(Section(key=METHODS_KEY, label="Methods",
                             finding=_methods_html(linked, links)))
-    topic = Topic(key="library", question="Evidence library",
+    topic = Topic(key="library", name="Evidence library", question="",
                   sections=tuple(section.key for section in sections))
     return _indexed_pages(topic, sections, links, assets, preferred_page_mib, warning_page_mib)
 

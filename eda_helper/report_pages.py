@@ -176,6 +176,22 @@ def _check_section_keys(topic: Topic, sections: list[Section]) -> None:
         seen.add(section.key)
 
 
+SUBTITLE = '<p class="subtitle muted">'
+# A page's heading: its `<h1>` and, on a Topic's page, the subtitle under it.
+HEADING_END = re.compile(rf'</h1>(?:{re.escape(SUBTITLE)}[^<]*</p>)?')
+
+
+def title_and_heading(topic: Topic) -> tuple[str, str]:
+    """The Topic's page title and heading: a reader finds a Topic by its short name, so the
+    name leads and its question is the subtitle. A page that answers no question, like the
+    library, is titled by its name alone."""
+    name = escaped_text(topic.name)
+    if not topic.question:
+        return topic.name, f"<h1>{name}</h1>"
+    return (f"{topic.name}: {topic.question}",
+            f"<h1>{name}</h1>{SUBTITLE}{escaped_text(topic.question)}</p>")
+
+
 def page_warning(html: str, warning_page_mib: int, *, size: int | None = None,
                  previously_warned: bool = False
                  ) -> tuple[str, bool]:
@@ -189,7 +205,11 @@ def page_warning(html: str, warning_page_mib: int, *, size: int | None = None,
         return html, False
     notice = (f'<p class="notice size-warning">This page exceeds '
               f'{number_text(warning_page_mib)} MiB and may open slowly.</p>')
-    return html.replace("</h1>", f"</h1>{notice}", 1), True
+    heading = HEADING_END.search(html)
+    if heading is None:
+        raise ValueError("A Report page has no <h1> heading, so the Toolbox built it wrong: "
+                         "please report this as a bug")
+    return f"{html[:heading.end()]}{notice}{html[heading.end():]}", True
 
 
 def render_topic(topic: Topic, *, context: str, sections: list[Section],
@@ -197,17 +217,18 @@ def render_topic(topic: Topic, *, context: str, sections: list[Section],
                  preferred_page_mib: int = REPORT_DEFAULTS["preferred_page_mib"],
                  warning_page_mib: int = REPORT_DEFAULTS["warning_page_mib"]
                  ) -> list[TopicPage]:
-    """Repeat the question and context HTML on every page of the Topic."""
+    """Repeat the heading and context HTML on every page of the Topic."""
     _check_section_keys(topic, sections)
     preferred = preferred_page_mib * 2**20
-    opening = f"<h1>{escaped_text(topic.question)}</h1>{context}"
+    title, heading = title_and_heading(topic)
+    opening = f"{heading}{context}"
     pages = []
 
-    groups = _page_groups(topic, opening, sections, assets, preferred)
+    groups = _page_groups(topic, title, opening, sections, assets, preferred)
     for number, (group, empty_notes, more) in enumerate(groups, start=1):
         body = (f"{opening}{_navigation(topic, number, more)}{article(group)}"
                 f"{note_control(empty_notes)}")
-        html = assets.render(topic.question, body)
+        html = assets.render(title, body)
         size = len(html.encode())
         html, warning = page_warning(html, warning_page_mib, size=size)
         keys = tuple(item.anchor for item in group)
@@ -218,15 +239,15 @@ def render_topic(topic: Topic, *, context: str, sections: list[Section],
     return pages
 
 
-def _page_groups(topic: Topic, opening: str, sections: list[Section], assets: PageAssets,
-                 preferred: int
+def _page_groups(topic: Topic, title: str, opening: str, sections: list[Section],
+                 assets: PageAssets, preferred: int
                  ) -> Iterator[tuple[list[ArticleSection], list[EmptyNote], bool]]:
     """Yield each page's sections, its empty notes and whether another page follows."""
     number = 1
     # Count each contribution once, including its contents link. The shared layout
     # separates adjacent sections with one newline and adds numeric table CSS once.
     empty_size = len(article([]).encode())
-    fixed = len(assets.render(topic.question, f"{opening}{article([])}").encode())
+    fixed = len(assets.render(title, f"{opening}{article([])}").encode())
     initial = set(assets.citations(opening))
     seen = initial.copy()
     context_styles = extra_styles(opening)

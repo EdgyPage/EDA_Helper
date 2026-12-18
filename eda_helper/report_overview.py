@@ -161,15 +161,15 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
                     exposures: Sequence[Exposure] = (),
                     comparisons: Sequence[ArticleSection] = ()) -> str:
     """Build the overview alongside the Topic pages, resolving only published claims."""
-    questions = {plan.key: plan.question for plan in plans}
+    headings = {plan.key: (plan.name, plan.question) for plan in plans}
     statuses = _unpublished(excluded, inapplicable)
     statuses.update(dict.fromkeys(sorted(withheld), "Excluded from this shared copy"))
     for key in statuses:
-        questions.setdefault(key, TOPICS[key].question)
+        headings.setdefault(key, (TOPICS[key].name, TOPICS[key].question))
 
     shared: dict[tuple[str, str, str], list[Finding | WrittenFinding]] = {}
     for finding in findings:
-        if finding.topic in questions and finding.topic not in statuses:
+        if finding.topic in headings and finding.topic not in statuses:
             identity = (finding.topic, finding.evidence, finding.text)
             shared.setdefault(identity, []).append(finding)
 
@@ -182,15 +182,17 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
             (entry, destination, len(claims)) for entry in entries)
 
     topics = []
-    for key, question in questions.items():
+    # A reader finds a Topic by its short name: each entry opens with it, its question beside.
+    for key, (name, question) in headings.items():
+        question_html = f'<span class="muted">({escaped_text(question)})</span>'
         if key in statuses:
-            topics.append(f"<li>{escaped_text(question)} — {escaped_text(statuses[key])}</li>")
-            continue
-        if not pages.get(key):
+            title, state = escaped_text(name), escaped_text(statuses[key])
+        elif pages.get(key):
+            title = link_html(pages[key][0].filename, name)
+            state = f"Completed{_routes(published.get(key, []))}"
+        else:
             raise ValueError(f"Missing required page for Topic {key}")
-        link = link_html(pages[key][0].filename, question)
-        routes = _routes(published.get(key, []))
-        topics.append(f"<li>{link} — Completed{routes}</li>")
+        topics.append(f"<li>{title} {question_html} — {state}</li>")
 
     sections = _findings_section(claims, findings)
     if exposures:
