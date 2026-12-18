@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from xml.etree import ElementTree
 
@@ -57,6 +58,31 @@ def test_each_winner_graph_has_axes_a_source_line_and_a_legend_where_needed(
         words = " ".join([drawn[2].artifact.title, drawn[2].x_title, drawn[2].y_title,
                           drawn[2].method]).lower()
         assert "chance" in words
+
+
+def test_each_winner_graph_shows_its_data_and_the_predictions_graph_names_its_models(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # 08's reader, stop 12: "by model" named no model, "The data behind this graph" was
+    # empty, and the graph's How we know ended in "..".
+    monkeypatch.setattr(intervals, "RESAMPLES", 20)
+    actual = np.arange(40, dtype=float)
+    scored = predicted_part(actual, actual + 1, actual + 2)
+    checks = looked_at(scored, scored, [("Predictor", "low", np.arange(20)),
+                                          ("Period", "January", np.arange(20, 40))],
+                       target_type="numeric")
+    drawn = charts_winner.charts_of(checks, scored, "order_value", target_type="numeric",
+                                    drawn_for=DRAWN_FOR)
+
+    predictions = drawn[2]
+    models = predictions.artifact.data["model"].drop_duplicates().to_list()
+    assert models
+    for model in models:
+        assert model in predictions.artifact.caption, model
+    for chart in drawn:
+        shown = report.add_figure(chart, links())
+        fold = shown.split("The data behind this graph</summary>", 1)[1].split("</details>")[0]
+        assert "<table" in fold, chart.artifact.id
+        assert ".." not in re.sub(r"<[^>]+>", "", shown), chart.artifact.id
 
 
 def svg_text_of(svg: str) -> list[str]:

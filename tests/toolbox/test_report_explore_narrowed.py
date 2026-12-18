@@ -79,7 +79,7 @@ def test_a_narrowed_run_s_leads_are_still_found_worded_among_the_models_fit(
     assert len(found) >= 1, "the planted Lead at harbour, among the models fit"
     for row in found.to_dict("records"):
         assert re.search(r"among the \d+ models fit", row["sentence"]), row["sentence"]
-        assert html.escape(row["sentence"], quote=True) in leads_part
+        assert html.escape(wording.shown_lead_sentence(row["sentence"]), quote=True) in leads_part
 
 
 # --- Model cards ------------------------------------------------------------------------------

@@ -120,6 +120,11 @@ class TopicPage:
     warning: bool
 
 
+def nothing_to_draw_note(why: str) -> str:
+    """A section's line in its graph's place, saying `why` it has nothing to draw."""
+    return f'<p class="nothing-to-draw">{escaped_text(why)}</p>'
+
+
 def page_filename(key: str, number: int) -> str:
     """The file name of page `number` of the Topic or library `key`: `key.html` for the
     first, `key-2.html` for the second, and so on. The one builder of a page's file name."""

@@ -655,12 +655,14 @@ def test_the_eight_ideas_have_their_entries(entries: list[build_guide.Entry]) ->
 
 
 # The entries on reading a graph's bins, whiskers, hexagons and intervals (0.2 ticket 19's
-# Q30), each a Method that runs as the function that bins or draws it.
+# Q30), each a Method that runs as the function that bins, draws or makes it: the Wilson
+# interval's is the public `wilson_interval` every graph of a share calls (report-readability
+# build 14).
 GRAPH_READING_ENTRIES = {
     "freedman-diaconis-bins": "cache.histogram_of",
     "tukey-whiskers": "charts_distributions.box_plot_chart",
     "hexbin": "charts_distributions.hexbin_chart",
-    "wilson-interval": "charts_findings.calibration_chart",
+    "wilson-interval": "charts_findings.wilson_interval",
 }
 
 

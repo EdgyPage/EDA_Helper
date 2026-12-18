@@ -37,6 +37,7 @@ from eda_helper.records import (ArtifactData, Claim, CleaningScriptRecord, Decis
                                 LedgerEntry, LineageEntry, Proposal, RunSummaryRow, Sample,
                                 StepInputs, StepResult)
 from eda_helper.refusals import Refused
+from eda_helper.report_claims import NumberClaim, Pointer, not_checked
 from eda_helper.notes import NOTES_FILE
 from eda_helper.report_pages import Section, render_topic
 from eda_helper.report_gallery import graph_gallery
@@ -1649,3 +1650,18 @@ def test_the_report_s_css_names_no_note_placeholders() -> None:
     # page, in one control, not as a placeholder in each section.
     source = Path(report.__file__).read_text(encoding="utf-8")
     assert "with their placeholders" not in source
+
+
+def test_a_section_is_made_with_its_headline_and_its_graph() -> None:
+    # Report readability build 14: a Workflow gives a section its Headline and its essential
+    # graph as it makes it, never by replacing them on the Section afterwards.
+    headline = NumberClaim(what="orders late", number=19.4, interval=(18.9, 20.0), unit="%",
+                           level=0.95, pointer=Pointer(table="Late orders"),
+                           how_sure=not_checked("a Describe run reads only the Training part"))
+    graph = '<figure class="figure"><svg></svg></figure>'
+    made = report.section("late", "Late orders", "<p>Body</p>", headline=headline, graph=graph,
+                          of="late")
+    assert (made.headline, made.graph) == (headline, graph)
+    assert made.key == f"{report.target_anchor_of('late')}-late"
+    plain = report.section("late", "Late orders", "<p>Body</p>")
+    assert (plain.headline, plain.graph) == (None, "")

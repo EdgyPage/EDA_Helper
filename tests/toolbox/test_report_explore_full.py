@@ -20,7 +20,8 @@ from eda_helper.records import (Decision)
 from eda_helper.run_plan import warning_ledger_entries
 from explore_walks import (read_content, TUTORIAL_HYPOTHESES, TUTORIAL_TARGETS, Written,
                            written_example)
-from test_report_explore import (artifact_of, assert_each_lead_finding_is_not_checked,
+from test_report_explore import (artifact_of,
+                                 assert_each_lead_finding_says_what_confirmation_gave,
                                  assert_each_table_marks_the_changed_model,
                                  assert_each_topic_draws_its_essential_graph,
                                  assert_path_graph, assert_rung_rows,
@@ -53,13 +54,14 @@ def test_the_overview_leads_with_principal_findings_passing_the_shared_check(
     assert_the_overview_leads_with_principal_findings(example_full)
 
 
-def test_the_lead_at_harbour_is_a_finding_not_checked_with_its_reason(
+def test_the_lead_at_harbour_is_a_finding_saying_what_the_confirmation_part_gave(
         example_full: Written) -> None:
     # The prototypes' third finding: order_value's models miss most at harbour, a Lead found
-    # on the Validation part, which the Confirmation part did not check.
+    # on the Validation part; where the Confirmation part re-scored its Segment, the finding
+    # says what it gave there (report-readability build 14).
     leads = lead_findings_of(example_full)
     assert any("harbour" in finding.text for finding in leads), [f.text for f in leads]
-    assert_each_lead_finding_is_not_checked(example_full)
+    assert_each_lead_finding_says_what_confirmation_gave(example_full)
 
 
 def test_each_topic_draws_its_essential_graph(example_full: Written) -> None:

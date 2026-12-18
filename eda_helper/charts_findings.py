@@ -106,7 +106,8 @@ from .suite_control_charts import (
     ChartPanel,
     ControlChart,
 )
-from .wording import joined_as_list, count_of, graph_conditional_sentence, level_words
+from .wording import (joined_as_list, count_of, graph_conditional_sentence, level_words,
+                      sentence_start)
 
 # The most Predictors the stability graph draws, those with the largest PSI.
 MOST_PREDICTORS_DRAWN = 30
@@ -328,7 +329,7 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
                              notes) for measure in measures]
     block = DotBlock(labels=shown["segment"].tolist(),
                      hollow=[not ranked for ranked in shown["ranked"]], panels=panels)
-    title = f"{_as_a_heading(_headings_text(panels))} of {target} by Segment"
+    title = f"{sentence_start(_headings_text(panels))} of {target} by Segment"
     source = source_line_of(drawn_for, [target], int(overall["rows"]), 0, artifact_id)
     caption = (f"Each dot is one Segment's {_headings_text(panels)}, and its line the "
                f"{level_words(drawn_for.level, 'interval')} from resampling whole Units; the "
@@ -394,7 +395,7 @@ def model_errors_chart(tables: dict[str, pd.DataFrame], baseline: str, target: s
     panels = [_measure_panel(overall, measure, axis_title_of(target, drawn_for),
                              float(base[measure]), "baseline", notes) for measure in measures]
     block = DotBlock(labels=list(tables), hollow=[False] * len(tables), panels=panels)
-    title = f"{_as_a_heading(_headings_text(panels))} of {target} by model, on the {part} part"
+    title = f"{sentence_start(_headings_text(panels))} of {target} by model, on the {part} part"
     source = source_line_of(drawn_for, [target], int(base["rows"]), 0, artifact_id)
     caption = (f"Each dot is one model's {_headings_text(panels)} on the {part} part, and "
                f"its line the {level_words(drawn_for.level, 'interval')} from resampling "
@@ -621,7 +622,7 @@ def _effect_size_block(pairs: list[tuple[str, Effect]], unit: str) -> DotBlock:
     reference = 0.0
     if measure in RATIO_MEASURES:
         reference = 1.0
-    panel = DotPanel(heading=_as_a_heading(measure), name=measure,
+    panel = DotPanel(heading=sentence_start(measure), name=measure,
                      axis_title=axis_title,
                      estimates=[effect.estimate for _, effect in pairs],
                      lows=[effect.interval[0] for _, effect in pairs],
@@ -648,11 +649,6 @@ def _in_a_sentence(heading: str) -> str:
     if first_word.isupper():
         return heading
     return heading[0].lower() + heading[1:]
-
-
-def _as_a_heading(words: str) -> str:
-    """`words` as a heading starts: its first letter a capital."""
-    return words[0].upper() + words[1:]
 
 
 def _headings_text(panels: list[DotPanel]) -> str:
@@ -1131,7 +1127,7 @@ def _control_panel_marks(panel: ChartPanel, top: float, labels: list[str],
     frame = Frame(left=64, top=top, width=WIDTH - 88, height=CONTROL_PANEL_HEIGHT,
                    x_low=-0.5, x_high=len(labels) - 0.5, y_low=low, y_high=high)
     statistic = panel.statistic
-    parts = [text_mark(frame.left, frame.top - 8, _as_a_heading(statistic), "heading")]
+    parts = [text_mark(frame.left, frame.top - 8, sentence_start(statistic), "heading")]
     parts += y_axis(frame, ticks, y_title)
     parts += _steps(panel.upper, frame, "limit", "upper limit")
     parts += _steps(panel.lower, frame, "limit", "lower limit")

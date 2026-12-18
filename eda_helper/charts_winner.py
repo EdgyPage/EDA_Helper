@@ -35,6 +35,7 @@ from .records import ArtifactData
 from .suite_models import calibration_curve_of, predicted_classes_of
 from .text import number_text, percent_text
 from .winner_checks import NUMBER_TYPES, PartPredictions, WinnerChecks
+from .wording import joined_as_list
 
 
 PREDICTION_BINS = 24
@@ -42,6 +43,12 @@ LEFT = 170
 PLOT_WIDTH = WIDTH - LEFT - 32
 ROW_HEIGHT = 18
 PANEL_HEIGHT = 194
+# The id prefixes of the winner's three graphs: where it leads, how often each model ranks
+# first, and its predictions against the actual values.
+LEAD_PREFIX = "graph:winner-lead"
+STABILITY_PREFIX = "graph:winner-stability"
+PREDICTIONS_PREFIX = "graph:winner-predictions"
+WINNER_PREFIXES = (LEAD_PREFIX, STABILITY_PREFIX, PREDICTIONS_PREFIX)
 PARTS = [("validation", "Validation", "scale-4"), ("confirmation", "Confirmation", "scale-7")]
 PREDICTION_COLUMNS = ("model", "actual", "predicted", "rows", "distinct")
 CLASS_LABEL_COLUMNS = ("actual_class", "predicted_class")
@@ -71,31 +78,35 @@ def charts_of(checks: WinnerChecks, scored: PartPredictions, target: str, *,
 
 
 def charts_from_tables(lead: pd.DataFrame, stability: pd.DataFrame, prediction: pd.DataFrame,
-                       target: str, *, target_type: str, rows: int,
-                       drawn_for: DrawnFor) -> list[Chart]:
-    """Draw the charts from compact Confirmation tables saved with the step."""
-    measure = "Difference in absolute error"
-    if target_type not in NUMBER_TYPES:
-        measure = "Difference in log loss"
-    lead_axis = measure
-    if target_type in NUMBER_TYPES:
-        lead_axis = in_units_of(measure, target, drawn_for)
-    title = f"Where {target}'s winning model leads"
-    if len(lead):
-        pair = lead.iloc[0]
-        title = f"Where {pair['winner']} leads {pair['runner_up']} for {target}"
-    lead_drawing = _drawing("graph:winner-lead", target, rows, drawn_for,
-                            title, lead_axis, "Bin")
-    stability_drawing = _drawing("graph:winner-stability", target, rows, drawn_for,
-                                 f"How often each model of {target} ranks first",
-                                 "Share of Unit resamples", "Model")
-    x_title, y_title = _prediction_titles(target, target_type, drawn_for)
-    prediction_drawing = _drawing("graph:winner-predictions", target, rows, drawn_for,
-                                  f"Predicted against actual {target}, by model", x_title,
-                                  y_title)
-    return [_lead_chart(lead, lead_drawing),
-            _stability_chart(stability, stability_drawing, target_type),
-            _predictions_chart(prediction, prediction_drawing, target_type)]
+                       target: str, *, target_type: str, rows: int, drawn_for: DrawnFor,
+                       prefixes: tuple[str, ...] = WINNER_PREFIXES) -> list[Chart]:
+    """Draw the winner's graphs `prefixes` names, each once, from the compact Confirmation
+    tables saved with the step, in `WINNER_PREFIXES`' order."""
+    charts = []
+    if LEAD_PREFIX in prefixes:
+        measure = "Difference in absolute error"
+        if target_type not in NUMBER_TYPES:
+            measure = "Difference in log loss"
+        lead_axis = measure
+        if target_type in NUMBER_TYPES:
+            lead_axis = in_units_of(measure, target, drawn_for)
+        title = f"Where {target}'s winning model leads"
+        if len(lead):
+            pair = lead.iloc[0]
+            title = f"Where {pair['winner']} leads {pair['runner_up']} for {target}"
+        charts.append(_lead_chart(lead, _drawing(LEAD_PREFIX, target, rows, drawn_for, title,
+                                                 lead_axis, "Bin")))
+    if STABILITY_PREFIX in prefixes:
+        drawing = _drawing(STABILITY_PREFIX, target, rows, drawn_for,
+                           f"How often each model of {target} ranks first",
+                           "Share of Unit resamples", "Model")
+        charts.append(_stability_chart(stability, drawing, target_type))
+    if PREDICTIONS_PREFIX in prefixes:
+        x_title, y_title = _prediction_titles(target, target_type, drawn_for)
+        drawing = _drawing(PREDICTIONS_PREFIX, target, rows, drawn_for,
+                           f"Predicted against actual {target}, by model", x_title, y_title)
+        charts.append(_predictions_chart(prediction, drawing, target_type))
+    return charts
 
 
 def _drawing(prefix: str, target: str, rows: int, drawn_for: DrawnFor, title: str,
@@ -295,12 +306,17 @@ def _predictions_chart(prediction: pd.DataFrame, drawing: _Drawing, target_type:
     for index, (name, points) in enumerate(parts):
         marks.extend(_prediction_marks(str(name), points, drawing, target_type, index,
                                        class_labels))
+    models = prediction["model"].drop_duplicates().astype(str).to_list()
+    panels = (f"One panel for each model: {joined_as_list(models)}. " if models
+              else "No model's predictions were scored. ")
     if target_type == "boolean":
-        method = ("Each dot gives the mean chance of yes and the observed share of yes in one "
-                  "bin on the Confirmation part. The diagonal marks agreement.")
+        method = (f"{panels}Each dot gives the mean chance of yes and the observed share of "
+                  "yes in one bin on the Confirmation part. The diagonal marks agreement.")
     else:
-        method = ("Each dot maps predicted against actual on the Confirmation part. Dot size "
-                  "shows how many rows it represents. The diagonal marks agreement.")
+        method = (f"{panels}Each dot maps predicted against actual on the Confirmation part. "
+                  "Dot size shows how many rows it represents. The diagonal marks agreement. "
+                  "Each panel's heading, and the data's distinct column, count the different "
+                  "values the model predicted.")
     return _chart(drawing, prediction, marks, len(parts) * PANEL_HEIGHT, method)
 
 

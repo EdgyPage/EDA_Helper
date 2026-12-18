@@ -230,8 +230,6 @@ REPORT_MODULES_PAST_THE_BAR = {
                            " four, it splits along its dividers in a ticket of its own"),
     "report_history.py": ("the publication record's one writer, reader and checker; split,"
                           " its format would be known in two modules"),
-    "report_library.py": ("the Evidence library's sections, written and indexed together;"
-                          " each section is short and none is used elsewhere"),
 }
 
 # The modules split along their section dividers to the size their siblings keep.

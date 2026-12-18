@@ -20,8 +20,8 @@ from .intervals import confidence_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Claim, StepInputs
 from .report_claims import MOST_FINDINGS, Pointer
-from .report_pages import Section
-from .report_shared_topics import Part, nothing_to_draw_note
+from .report_pages import Section, nothing_to_draw_note
+from .report_shared_topics import Part
 from .steps_experiment import (
     ANOVA_PREFIX, BALANCE_ID, BEST_PREFIX, CELLS_ID, CHECKS_ID, DECLARED, EFFECTS_PREFIX,
     FIT_PREFIX, READ_ID, SAMPLE_RATIO_ID, TEST_ENTRIES, design_and_columns_of, fitted_effects,
@@ -418,11 +418,8 @@ def _target_part(target: str, columns: Mapping[str, pd.Series], design: Design,
     anova_id = artifact_id_of(ANOVA_PREFIX, target)
     if anova_id in links.artifacts:
         parts.append(report.artifact_table_html(links.artifacts[anova_id]))
-    caption = MAIN_EFFECTS_CAPTION.format(target=target)
-    if headline is not None:
-        stated = report_claims.estimate_text(headline.number, headline.interval, headline.unit,
-                                             level=headline.level)
-        caption += f" The section's Headline: {headline.what}: {stated}."
+    caption = report_claims.caption_stating(MAIN_EFFECTS_CAPTION.format(target=target),
+                                            headline)
     graph = report.add_figure(main_effects_chart(
         with_target_read(columns, target), design, target,
         artifact_id_of(MAIN_EFFECTS_PREFIX, target),
@@ -459,11 +456,8 @@ def _effect_findings(inputs: StepInputs, links: report.ReportLinks) -> list[repo
 
 def _is_stateable(claim: Claim) -> bool:
     """Whether a finding can state `claim`'s estimate and interval (`check_estimate`)."""
-    try:
-        report_claims.check_estimate(float(claim.estimate), tuple(map(float, claim.interval)))
-    except ValueError:
-        return False
-    return True
+    return report_claims.is_stateable(float(claim.estimate),
+                                      tuple(map(float, claim.interval)))
 
 
 def _effect_finding(claim: Claim, links: report.ReportLinks, warnings: tuple[str, ...]

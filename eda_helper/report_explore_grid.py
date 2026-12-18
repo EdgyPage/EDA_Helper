@@ -16,12 +16,14 @@ import pandas as pd
 
 from . import intervals, page, report, survival
 from .artifacts import artifact_id_of
+from .report_pages import nothing_to_draw_note
 from .charts_distributions import Chart, association_heatmap_chart
 from .charts_findings import effect_sizes_chart, undirected_graph_chart
 from .charts_time import kaplan_meier_chart
 from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
 from .records import ArtifactData, Claim, StepInputs, UndirectedEdge
 from .report_claims import Pointer, not_checked
+from .report_topics import TOPICS
 from .report_explore_shared import (
     TESTED, YES_NO_TYPES, _figure_drawn_from, _guide_links, _number_of,
     _stated_estimate_of, _table_html,
@@ -251,8 +253,8 @@ def _effects_figure(inputs: StepInputs, links: report.ReportLinks,
     drawn_for = report.drawn_from(links, tests[0].id, ledger_ids=[test.id for test in sources])
     chart = effect_sizes_chart(labels, effects, unit, artifact_id_of(graph, target),
                                drawn_for=drawn_for)
-    caption = (f"{chart.artifact.caption} Drawn from each ranked test's Artifact, whose files "
-               f"are linked here after the graph's own. "
+    caption = (f"{chart.artifact.caption} Drawn from each ranked test's Artifact, their files "
+               f"listed after the graph's own under Data packet. "
                f"{_disagreements_sentence(rankings, links.level)}")
     return report.add_figure(chart, links, sources=sources, caption=caption)
 
@@ -302,22 +304,34 @@ def _associations_html(links: report.ReportLinks, target: str, dataset: str) -> 
     return "\n".join(shown)
 
 
-def _associations_figure(links: report.ReportLinks, target: str, *,
-                         graph: str = "graph:associations", added_caption: str = "") -> str:
+# The id prefix of the grid of how strongly each pair of a Target's Predictors goes together.
+ASSOCIATIONS_GRAPH = "graph:associations"
+
+
+def _associations_figure(links: report.ReportLinks, target: str) -> str:
     """How strongly each pair of `target`'s Predictors goes together, drawn as a heatmap from
-    the association matrix under the id `graph` and the Target, `added_caption` ending its
-    caption; empty where the run made none. The Associations part draws it, and Feature
-    engineering draws it under an id of its own, as the overlap pruning acts on: a graph is
-    shown on one page."""
+    the association matrix; empty where the run made none. The Associations part draws it,
+    and Feature engineering points at it (`_overlap_pointer`): a graph is drawn once."""
     matrix = links.artifacts.get(artifact_id_of("table:associations", target))
     if matrix is None:
         return ""
-    chart = association_heatmap_chart(matrix.data, artifact_id_of(graph, target),
+    chart = association_heatmap_chart(matrix.data, artifact_id_of(ASSOCIATIONS_GRAPH, target),
                                       drawn_for=report.drawn_from(links, matrix.id))
-    if added_caption:
-        chart = replace(chart, artifact=replace(
-            chart.artifact, caption=f"{chart.artifact.caption} {added_caption}"))
     return _figure_drawn_from(chart, matrix, links)
+
+
+def _overlap_pointer(links: report.ReportLinks, target: str) -> str:
+    """Feature engineering's line in its graph's place, pointing at the association grid of
+    `target`'s Predictors that the Associations part of Patterns and relationships draws,
+    the overlap pruning reads, so it isn't drawn twice; empty where the run made no
+    association matrix."""
+    if artifact_id_of("table:associations", target) not in links.artifacts:
+        return ""
+    return nothing_to_draw_note(
+        f"This section's graph is the association grid "
+        f"{artifact_id_of(ASSOCIATIONS_GRAPH, target)}, in {TOPICS['eda'].name}, part "
+        f"{target} — Associations: how strongly each pair of Predictors goes together, "
+        "the overlap pruning reads. It is drawn there once, not again here.")
 
 
 def _blanket_html(links: report.ReportLinks, target: str) -> str:

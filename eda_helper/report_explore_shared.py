@@ -15,7 +15,7 @@ from .artifacts import packet_path_of
 from .charts_distributions import Chart, level_counts_chart_of_counts
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, StepInputs
-from .report_claims import Pointer, check_estimate
+from .report_claims import Pointer, is_stateable
 from .segments import ranking_measures_of
 from .text import number_text
 from .wording import count_of
@@ -137,23 +137,22 @@ def _figure_drawn_from(chart: Chart, source: ArtifactData, links: report.ReportL
     """A graph the Report drew from the step's table Artifact `source`, as a figure
     (`report.add_figure`) whose caption says so, linking the graph's own files and then
     that table's file in the Data packet."""
-    caption = (f"{chart.artifact.caption} Drawn from {source.id}, whose file is linked here "
-               "after the graph's own.")
+    caption = f"{chart.artifact.caption} {report.source_sentence('Drawn', source.id)}"
     return report.add_figure(chart, links, sources=[source], caption=caption)
 
 
 def _counts_figure(links: report.ReportLinks, counts: list[int], levels: list[str],
-                   title: str, graph: str, source: ArtifactData, *, counted: str,
-                   ordered: bool = False) -> str:
+                   column: str, graph: str, source: ArtifactData, *, counted: str,
+                   title: str = "", ordered: bool = False) -> str:
     """The rows at each of `levels`, `counts` of them counted from the Artifact `source`,
-    drawn as bars titled `title` under the id `graph`, as a figure whose caption is `counted`,
-    saying what each bar counts, and where the counts were read, linking the graph's own
-    files and then `source`'s file in the Data packet."""
+    drawn as bars under the id `graph`, `column` up their side and the graph titled `title`
+    (else "Rows by `column`"), as a figure whose caption is `counted`, saying what each bar
+    counts, and where the counts were read, linking the graph's own files and then
+    `source`'s file in the Data packet."""
     chart = level_counts_chart_of_counts(
-        counts, levels, 0, title, graph, drawn_for=report.drawn_from(links, source.id),
-        ordered=ordered)
-    caption = (f"{counted} Counted from {source.id}, whose file is linked here after the "
-               "graph's.")
+        counts, levels, 0, column, graph, drawn_for=report.drawn_from(links, source.id),
+        ordered=ordered, title=title)
+    caption = f"{counted} {report.source_sentence('Counted', source.id)}"
     return report.add_figure(chart, links, sources=[source], caption=caption)
 
 
@@ -185,15 +184,11 @@ class _StatedEstimate:
 
 def _stated_estimate_of(number: object, low: object, high: object) -> _StatedEstimate | None:
     """`number` with its interval (`low`, `high`) as a claim states it; None where one is
-    missing, or `report_claims.check_estimate` refuses them, so no claim can state it."""
+    missing, or `report_claims.is_stateable` refuses them, so no claim can state it."""
     if any(value is None for value in (number, low, high)):
         return None
     stated = _StatedEstimate(number=float(number), interval=(float(low), float(high)))
-    try:
-        check_estimate(stated.number, stated.interval)
-    except ValueError:
-        return None
-    return stated
+    return stated if is_stateable(stated.number, stated.interval) else None
 
 
 def _row_estimate_of(row: Mapping[str, object], measure: str) -> _StatedEstimate | None:

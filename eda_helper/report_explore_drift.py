@@ -137,8 +137,9 @@ def _unusual_rows_figure(links: report.ReportLinks, dataset: str) -> str:
         return ""
     counts = rows.data["part"].value_counts()
     return _counts_figure(links, [int(counts.get(part, 0)) for part in PARTS],
-                          [part.title() for part in PARTS], "part",
+                          [part.title() for part in PARTS], "Split part",
                           artifact_id_of("graph:unusual-rows-by-part", dataset), rows,
+                          title="Unusual rows by Split part",
                           counted="Each bar counts the rows marked unusual in one part of the "
                                   "Split; a part with none isn't drawn.",
                           ordered=True)

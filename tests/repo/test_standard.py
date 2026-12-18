@@ -10,6 +10,9 @@ reads from the code tree of the Toolbox, `tools/` and the hooks:
 - no walrus;
 - a lambda only as a `key=`.
 
+It also reads the standard's table "One function per recurring task": each function it names
+is in the Toolbox, by the name its file gives it.
+
 Any break fails: there is no list of known breaks to shrink. Ported from SQL-Composer's test of
 the same name.
 """
@@ -18,6 +21,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -172,3 +176,48 @@ def test_ruff_passes_with_the_standard_s_rules() -> None:
     assert found == [], "ruff finds breaks of the standard:\n" + "\n".join(found)
     settings = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert '"C901"' in settings and "max-complexity = 10" in settings
+
+
+# A function as the table "One function per recurring task" names it: `module.name`.
+TABLE_FUNCTION = re.compile(r"`([a-z_]+)\.([A-Za-z_]\w*)`")
+
+
+def one_function_table() -> list[str]:
+    """The rows of the standard's table "One function per recurring task"."""
+    text = (ROOT / "docs" / "agents" / "standards.md").read_text(encoding="utf-8")
+    section = text.split("### One function per recurring task", 1)[1].split("\n### ", 1)[0]
+    return [line for line in section.splitlines() if line.startswith("| ")]
+
+
+def test_each_function_the_one_function_table_names_is_in_the_toolbox() -> None:
+    # 07's reader: the table still named `charts_findings._wilson_interval` after the
+    # function became the public `wilson_interval`.
+    rows = one_function_table()
+    assert rows
+    missing = []
+    for row in rows:
+        function_cell = row.strip().strip("|").split("|")[-1]
+        for module, name in TABLE_FUNCTION.findall(function_cell):
+            if name not in names_in_module(module):
+                missing.append(f"{module}.{name}")
+    assert missing == []
+
+
+def names_in_module(name: str) -> set[str]:
+    """The names the module the standard names `name` binds at its top: the Toolbox's file of
+    that name, else the tool's. Read from its source, so nothing is imported by a name built
+    at run time."""
+    folder = "eda_helper" if (ROOT / "eda_helper" / f"{name}.py").exists() else "tools"
+    tree = ast.parse((ROOT / folder / f"{name}.py").read_text(encoding="utf-8"))
+    return set().union(*(bound_names(node) for node in tree.body))
+
+
+def bound_names(node: ast.AST) -> set[str]:
+    """The names one top-level statement binds."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return {node.name}
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        return {(alias.asname or alias.name).split(".")[0] for alias in node.names}
+    targets = node.targets if isinstance(node, ast.Assign) else (
+        [node.target] if isinstance(node, ast.AnnAssign) else [])
+    return {target.id for target in targets if isinstance(target, ast.Name)}

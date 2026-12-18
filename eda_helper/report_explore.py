@@ -8,6 +8,7 @@ import pandas as pd
 
 from . import report, report_prepare, report_shared_topics
 from .report_pages import Section
+from .report_claims import FEWEST_FINDINGS, MOST_FINDINGS, NumberClaim
 from .report_shared_topics import Part
 from .report_explore_control_charts import _control_charts_html
 from .artifacts import artifact_id_of
@@ -22,7 +23,7 @@ from .report_explore_distributions import _distributions_html
 from .report_explore_drift import _unusual_and_drift_parts
 from .report_explore_features import _locations_html, _text_html
 from .report_explore_grid import (
-    _associations_figure, _associations_html, _blanket_html, _effects_figure, _ranked_html,
+    _associations_html, _overlap_pointer, _blanket_html, _effects_figure, _ranked_html,
     _test_finding, _time_to_event_html,
 )
 from .report_explore_leaderboards import (
@@ -58,10 +59,8 @@ TIME_TO_EVENT_LEADS = ("<p>A Lead is a Segment where every model misses by more 
                        "A time-to-event Target's models rank how soon each Unit has the event "
                        "rather than missing by an amount, so the Target has no Leads: "
                        "its Segments say how long until the event happens in each.</p>")
-# How many Principal findings the overview leads with, and how many of them may be declared
-# tests, leaving room for the chosen models' scores and a Lead.
-FEWEST_FINDINGS = 3
-MOST_FINDINGS = 5
+# How many of the Principal findings (`report_claims.FEWEST_FINDINGS` to `MOST_FINDINGS`) may
+# be declared tests, leaving room for the chosen models' scores and a Lead.
 MOST_DECLARED = 2
 # The Report's own CSS, after the shell's and the graphs'.
 EXPLORE_CSS = """\
@@ -103,7 +102,7 @@ def explore_report(inputs: StepInputs) -> report.ReportPlan:
             qualifications.extend(warnings)
             opening += "".join(_winner_warnings_html(warnings, links))
     opening += report.topic_notices(inputs, links) + notices
-    findings = _findings(inputs, profiles, links, full)
+    findings = _principal_findings(inputs, profiles, links, full)
     return report.ReportPlan(
         graph_seconds=seconds,
         qualifications=tuple(qualifications), artifact_topics=artifact_topics,
@@ -135,8 +134,8 @@ def _preparation_topics(inputs: StepInputs, links: report.ReportLinks,
     return artifact_topics
 
 
-def _findings(inputs: StepInputs, profiles: list[dict[str, object]], links: report.ReportLinks,
-              full: bool) -> list[report.Finding]:
+def _principal_findings(inputs: StepInputs, profiles: list[dict[str, object]],
+                        links: report.ReportLinks, full: bool) -> list[report.Finding]:
     """The Principal findings, at most MOST_FINDINGS, each a number with its interval: the
     declared tests' effects (MOST_DECLARED at most), each Target's chosen model's score on the
     Validation part with what the Confirmation part measured, and the first Lead, found on
@@ -176,10 +175,12 @@ def _stated(findings: list[report.Finding | None]) -> list[report.Finding]:
     return [finding for finding in findings if finding is not None]
 
 
-def _part(name: str, key: str, heading: str, body: str) -> Part:
-    """A shared Topic's part about one Target or dataset, keyed and headed by its name."""
-    section = report.section(key, heading, body, of=name)
-    return Part.of(section)
+def _part(name: str, key: str, heading: str, body: str, *,
+          headline: NumberClaim | None = None, how_we_know: str = "") -> Part:
+    """A shared Topic's part about one Target or dataset, keyed and headed by its name, with
+    its Headline and its How we know where it has them."""
+    section = report.section(key, heading, body, of=name, headline=headline)
+    return Part.of(replace(section, how_we_know=how_we_know))
 
 
 def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -209,6 +210,7 @@ def _quality_figure(links: report.ReportLinks, key: str, dataset: str) -> str:
     return _counts_figure(links, [int(quality["rows"]) - left_out, left_out],
                           ["kept", "left out"], "Prepare's check",
                           artifact_id_of("graph:prepare-check", dataset), links.artifacts[key],
+                          title="Rows Prepare's check kept and left out",
                           counted="Each bar counts the rows Prepare's check kept or left out; "
                                   "a bar with no rows isn't drawn.")
 
@@ -216,7 +218,6 @@ def _quality_figure(links: report.ReportLinks, key: str, dataset: str) -> str:
 def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     """Share Training summaries only for the same dataset, source and coding."""
     parts = []
-    added_fields = {}
     seen = set()
     compared = set()
     for profile in _profiles_of(inputs):
@@ -230,9 +231,8 @@ def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
                 evidence = None
             parts.append(_part(dataset, "impact", "Raw and Clean comparison",
                                report_prepare.impact_html(links, evidence)))
-        read = _part(target, "read", "What explore read", _read_html(links, profile))
-        parts.append(read)
-        added_fields[read.key] = {"how_we_know": _eligible_html(profile)}
+        parts.append(_part(target, "read", "What explore read", _read_html(links, profile),
+                           how_we_know=_eligible_html(profile)))
         parts.append(_part(target, "distributions", "Distributions",
                            _distributions_html(inputs, links, profile, seen)))
         parts.append(_part(target, "ranked", "Predictors ranked by effect size",
@@ -244,7 +244,7 @@ def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
         if profile["time_to_event"] is not None:
             parts.append(_part(target, "time_to_event", "Time to event",
                                _time_to_event_html(links, profile)))
-    return _completed(report_shared_topics.eda(parts), added_fields)
+    return report_shared_topics.eda(parts)
 
 
 def hypothesis_testing(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -301,13 +301,8 @@ def feature_engineering(inputs: StepInputs, links: report.ReportLinks) -> list[S
         if MODELS in inputs.earlier and profile["time_to_event"] is None:
             shown += _design_html(inputs, links, target)
             shown += [_text_html(links, target), _locations_html(links, target)]
-        section = report.section("features", "Features and pruning", "\n".join(shown),
-                                 of=target)
-        overlap = _associations_figure(
-            links, target, graph="graph:predictor-overlap",
-            added_caption="The same graph as EDA's Associations part, shown again beside the "
-                          "variance inflation factors pruning reads.")
-        sections.append(replace(section, graph=overlap))
+        sections.append(report.section("features", "Features and pruning", "\n".join(shown),
+                                       of=target, graph=_overlap_pointer(links, target)))
     return sections
 
 
@@ -315,20 +310,17 @@ def model_selection(inputs: StepInputs, links: report.ReportLinks) -> list[Secti
     profiles = _profiles_of(inputs)
     lineage = _read_and_steps_lineage(inputs, profiles)
     parts = []
-    added_fields = {}
     for profile in profiles:
         target = str(profile["target"])
         views = _views_of(links, profile)
         body = _models_html(inputs, links, lineage, profile, views)
-        models = _part(target, "models", "Candidate comparison",
-                       body + cards_html(inputs, links, profile))
-        parts.append(models)
-        firsts = _firsts_on_validation_html(links, target, views)
-        added_fields[models.key] = {"how_we_know": firsts}
+        parts.append(_part(target, "models", "Candidate comparison",
+                           body + cards_html(inputs, links, profile),
+                           how_we_know=_firsts_on_validation_html(links, target, views)))
         search = _search_path_html(links, target)
         if search:
             parts.append(_part(target, "search", "The search's path", search))
-    return _completed(report_shared_topics.model_selection(parts), added_fields)
+    return report_shared_topics.model_selection(parts)
 
 
 def model_evaluation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -345,8 +337,9 @@ def diagnostics(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
         checks = _checks_html(inputs, links, profile)
         if checks:
             target = str(profile["target"])
-            section = report.section("checks", "Model checks", "\n".join(checks), of=target)
-            sections.append(replace(section, graph=_winner_predictions_figure(profile, links)))
+            sections.append(report.section("checks", "Model checks", "\n".join(checks),
+                                           of=target,
+                                           graph=_winner_predictions_figure(profile, links)))
     return sections
 
 
@@ -368,24 +361,13 @@ def confirmation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]
     inputs = _with_openings_said(inputs, links)
     claims = _claims_by_table(inputs.earlier[CONFIRMATION].claims)
     parts = []
-    added_fields = {}
     for profile in _profiles_of(inputs):
         views = _views_of(links, profile)
-        part = _part(str(profile["target"]), "confirmation", "The Confirmation part",
-                     _confirmation_html(inputs, links, profile, views, claims))
-        parts.append(part)
         chosen = _chosen_score(links, profile, views)
-        if chosen is not None:
-            added_fields[part.key] = {"headline": chosen.headline}
-    return _completed(report_shared_topics.confirmation(parts), added_fields)
-
-
-def _completed(sections: list[Section], added_fields: dict[str, dict[str, object]]
-               ) -> list[Section]:
-    """`sections`, from a shared Topic's renderer, each given the Headline, graph or How we
-    know `added_fields` holds under its key: a Part carries a section's key, heading and body
-    alone."""
-    return [replace(section, **added_fields.get(section.key, {})) for section in sections]
+        parts.append(_part(str(profile["target"]), "confirmation", "The Confirmation part",
+                           _confirmation_html(inputs, links, profile, views, claims),
+                           headline=None if chosen is None else chosen.headline))
+    return report_shared_topics.confirmation(parts)
 
 
 def _method_entries(links: report.ReportLinks) -> dict[str, str]:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -18,7 +19,7 @@ from .charts_findings import CSS as FINDINGS_CSS
 from .charts_quality import capability_chart, pareto_chart
 from .graphical_models import VISIBLE_PARTIAL_CORRELATION
 from .intervals import level_text
-from .records import ArtifactData, StepInputs, UndirectedEdge
+from .records import ArtifactData, LineageEntry, StepInputs, UndirectedEdge
 from .report_explore_control_charts import (
     CONTROL_CHART_ENTRIES, _control_chart_of, _unusual_weeks_html,
 )
@@ -27,13 +28,14 @@ from .report_explore_shared import (
     _available_guide_links, _evidence, _figure_drawn_from, _guide_links, _table_html,
 )
 from .paths import PACKET_FOLDER
-from .report_pages import Section
-from .report_shared_topics import Part, nothing_to_draw_note
+from .report_pages import Section, nothing_to_draw_note
+from .report_shared_topics import Part
 from .report_prepare import impact_graph, impact_html, preparation_id, register_preparation
 from .report_prepare_cards import missing_shares_of
 from .run_file import population_text, whole_population
 from .run_summary import DRIFT_READ_ID
 from .steps_explore import PSI_PARTS_ID
+from .suite_transforms import days_since_first_date
 from .steps_describe import (
     ASSOCIATIONS_ID,
     CAPABILITY_ID,
@@ -182,14 +184,13 @@ def process_performance(inputs: StepInputs, links: report.ReportLinks) -> list[S
 
 
 def population_structure(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    groups = dataclasses.replace(report.section(*ROW_GROUPS, _row_groups_html(inputs, links)),
-                                 graph=_row_groups_figure(links))
+    groups = report.section(*ROW_GROUPS, _row_groups_html(inputs, links),
+                            graph=_row_groups_figure(links))
     return [groups, report.section(*UNUSUAL_ROWS, unusual_rows_html(links))]
 
 
 def research_opportunities(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    questions = report.section(*QUESTIONS, _questions_html(links))
-    return [dataclasses.replace(questions, graph=nothing_to_draw_note(
+    return [report.section(*QUESTIONS, _questions_html(links), graph=nothing_to_draw_note(
         "Each block is a question to test on new rows, not a finding, so this page draws no "
         "graph."))]
 
@@ -365,7 +366,7 @@ def _pairs_html(inputs: StepInputs, links: report.ReportLinks) -> str:
 def _pairs_part(inputs: StepInputs, links: report.ReportLinks) -> Part:
     """The strongest pairs' part: its Headline the strongest pair whose interval was measured,
     and its graph the association grid of the pairs the overview leads with."""
-    leading = _leading_pairs(links)
+    leading = _leading_pairs(inputs, links)
     findings = _pair_findings(inputs, links, leading)
     headline = findings[0] if findings else None
     return _part(PAIRS, _pairs_html(inputs, links), headline=headline,
@@ -376,16 +377,52 @@ def _principal_findings(inputs: StepInputs, links: report.ReportLinks) -> list[r
     """The overview's Principal findings, the leading pairs' (`_leading_pairs`), however few:
     the overview says so under 1 or 2 (D44). This is describe's side of the seam where what
     leads a Report is chosen (D45)."""
-    return _pair_findings(inputs, links, _leading_pairs(links))
+    return _pair_findings(inputs, links, _leading_pairs(inputs, links))
 
 
-def _leading_pairs(links: report.ReportLinks) -> pd.DataFrame:
+def _leading_pairs(inputs: StepInputs, links: report.ReportLinks) -> pd.DataFrame:
     """The `MOST_PAIR_FINDINGS` strongest pairs, strongest first, whose interval was measured
-    and holds the pair's estimate: an interval made on a sample of the rows can leave out the
-    estimate made on all of them, and states no finding."""
+    and holds the pair's estimate (an interval made on a sample of the rows can leave out the
+    estimate made on all of them, and states no finding), and whose columns don't go together
+    by construction (`_tied_by_construction`), as a column and the column made from it do:
+    such a pair would lead with a strength the Study put there, so the next strongest pair
+    takes its place. The pairs are read strongest first only until that many are found."""
     rows = _strongest_rows(links.artifacts[ASSOCIATIONS_ID].data)
-    held = (rows["low"] <= rows["estimate"]) & (rows["estimate"] <= rows["high"])
-    return rows[held].head(MOST_PAIR_FINDINGS)
+    held = rows[(rows["low"] <= rows["estimate"]) & (rows["estimate"] <= rows["high"])]
+    tied = _tied_by_construction(
+        report.folder_lineage([inputs.study_folder / _clean_dataset_of(links)]))
+    leading: list[int] = []
+    pairs = zip(held["first"].to_numpy(), held["second"].to_numpy(), strict=True)
+    for position, (first, second) in enumerate(pairs):
+        if len(leading) == MOST_PAIR_FINDINGS:
+            break
+        if not tied(str(first), str(second)):
+            leading.append(position)
+    return held.iloc[leading]
+
+
+def _tied_by_construction(lineage: list[LineageEntry]) -> Callable[[str, str], bool]:
+    """Whether two columns go together by construction, by the `lineage` of the Clean dataset
+    they are in: one made from the other, or both made from one Raw column (a column only cast
+    or cleaned is made from itself), or both counts of the days since a date's first
+    (`suite_transforms.days_since_first_date`, whose Proposals' ids start with its name), as
+    the dates of one order go together."""
+    made: dict[str, set[str]] = {}
+    day_counts = set()
+    day_count_ids = f"{days_since_first_date.__name__}:"
+    for entry in lineage:
+        if entry.left_as_it_was:
+            continue
+        if entry.column not in entry.raw_columns:
+            made.setdefault(entry.column, set()).update(entry.raw_columns)
+        if entry.decision_id is not None and entry.decision_id.startswith(day_count_ids):
+            day_counts.add(entry.column)
+
+    def tied(first: str, second: str) -> bool:
+        if {first, second} <= day_counts:
+            return True
+        return bool(made.get(first, {first}) & made.get(second, {second}))
+    return tied
 
 
 def _pair_findings(inputs: StepInputs, links: report.ReportLinks, leading: pd.DataFrame
@@ -426,13 +463,9 @@ def _pairs_figure(links: report.ReportLinks, leading: pd.DataFrame,
     among = data[data["first"].isin(columns) & data["second"].isin(columns)]
     chart = association_heatmap_chart(among.reset_index(drop=True), PAIRS_GRAPH_ID,
                                       drawn_for=report.drawn_from(links, ASSOCIATIONS_ID))
-    if headline is not None:
-        stated = report_claims.estimate_text(headline.number, headline.interval, headline.unit,
-                                             level=headline.level)
-        caption = (f"{chart.artifact.caption} The strongest pair is the {headline.what}: "
-                   f"{stated}.")
-        chart = dataclasses.replace(
-            chart, artifact=dataclasses.replace(chart.artifact, caption=caption))
+    caption = report_claims.caption_stating(chart.artifact.caption, headline)
+    chart = dataclasses.replace(chart, artifact=dataclasses.replace(chart.artifact,
+                                                                    caption=caption))
     return _figure_drawn_from(chart, matrix, links)
 
 
@@ -508,17 +541,21 @@ def _groups_alike_html(links: report.ReportLinks) -> str:
 def _row_groups_figure(links: report.ReportLinks) -> str:
     """Each group of rows alike drawn by its rows, most first; nothing where none was found.
     Its loops are over the groups, `segments.CLUSTERS` at most, as `_groups_alike_html`'s
-    are. Every row a group was found among is in one, so none is left out."""
+    are. The selected rows missing a measure are in no group, so the graph counts them as
+    left out."""
     groups = links.artifacts.get(ROW_GROUPS_ID)
     if groups is None:
         return ""
     sizes = groups.data.drop_duplicates("group")
     rows = [int(count) for count in sizes["rows"]]
     names = [f"Group {number_text(int(group))}" for group in sizes["group"]]
+    in_no_group = max(links.artifacts[MISSING_IDS[0]].n - groups.n, 0)
     chart = level_counts_chart_of_counts(
-        rows, names, 0, "group", ROW_GROUPS_GRAPH_ID,
-        drawn_for=report.drawn_from(links, ROW_GROUPS_ID),
-        added_caption="A row missing any measure is in no group.")
+        rows, names, in_no_group, "group", ROW_GROUPS_GRAPH_ID,
+        drawn_for=report.drawn_from(links, ROW_GROUPS_ID), title="Rows in each group",
+        counted="the rows in one group of rows alike",
+        added_caption=("They are the rows missing a measure, which are in no group."
+                       if in_no_group else ""))
     return _figure_drawn_from(chart, groups, links)
 
 

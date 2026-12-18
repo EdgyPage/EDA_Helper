@@ -50,6 +50,7 @@ from .cache import (MOST_BINS, SLICE_ROWS, Histogram, exact_quantiles, histogram
 from . import page
 from .page import caption_id_of, escaped_text
 from .records import ArtifactData, Sample, SourceLine, source_line_text
+from .report_claims import estimate_and_interval_texts
 from .suite_distributions import QQ_PROBABILITIES, Fit
 from .text import TINY_NUMBER, number_text, percent_text
 from .wording import count_of, level_words
@@ -180,15 +181,16 @@ class DrawnFor:
 class Chart:
     """A graph drawn for a page, with everything a graph can't be shown without.
 
-    `artifact` is its Artifact: id, title ("Y by X" or "Y by X, by G"), caption, n, the table
-    it draws (its Data packet CSV file) and its SVG. `method` is what its caption states of
-    how it was drawn, such as its bins or its sample, for `page.figure`; `data_table` is the
-    HTML table of its data, for the figure's closed section; `css` are the pieces of `CSS`
-    its classes name, for its standalone SVG file. `x_title` and `y_title` are its axes'
-    titles, across and up, a Target's with its units; `y_title` is empty only for a diagram
-    with nothing measured up its side, the Causal graph. `series` names each series it draws
-    (panels side by side, each under its own heading, are one series), and `legend` what its
-    legend names, empty where it draws one series. `source_line` is where it came from
+    `artifact` is its Artifact: id, title ("Y by X" or "Y by X, by G"), caption, n, the table it
+    draws (its Data packet CSV file) and its SVG. `method` is what its caption states of how it
+    was drawn, such as its bins or its sample, for `page.figure`; `data_table` is the HTML table
+    of its data, for the figure's closed section, or "" where the figure makes it from
+    `artifact`'s data only when a page shows it (`report.figure_preview`); `css` are the pieces
+    of `CSS` its classes name, for its standalone SVG file. `x_title` and `y_title` are its
+    axes' titles, across and up, a Target's with its units; `y_title` is empty only for a
+    diagram with nothing measured up its side, the Causal graph. `series` names each series it
+    draws (panels side by side, each under its own heading, are one series), and `legend` what
+    its legend names, empty where it draws one series. `source_line` is where it came from
     (`records.source_line_text`), which its SVG holds as its `<desc>`; `report.add_figure`
     refuses a chart with none, or with two series or more and no legend. `inline_svg` can
     shorten repeated tooltip wording in the page while retaining the full SVG in the packet."""
@@ -411,23 +413,29 @@ def level_counts_chart(codes: np.ndarray, levels: list[str], column: str, artifa
 def level_counts_chart_of_counts(rows_per_level: list[int], levels: list[str],
                                  rows_with_no_value: int, column: str, artifact_id: str, *,
                                  drawn_for: DrawnFor, ordered: bool = False,
-                                 added_caption: str = "") -> Chart:
+                                 added_caption: str = "", title: str = "",
+                                 counted: str = "") -> Chart:
     """The rows at each level of the category `column`, drawn as `level_counts_chart` draws
     them, from counts already made: `rows_per_level` are the rows at each of `levels`, in
     the same order, and `rows_with_no_value` the rows with none, which the caption says were
     left out. `added_caption` ends the caption, such as a sentence on where the counts were
-    read from."""
+    read from. For bars that are no category's levels, such as groups of rows or the Split's
+    parts, `title` names the graph in place of "Rows by `column`", and `counted` says what
+    each bar counts in place of "the rows at one level of `column`"."""
     names, group_of_level = groups_of(levels, np.asarray(rows_per_level, dtype=np.int64),
                                       ordered)
     rows = [0] * len(names)
     for level, group in enumerate(group_of_level):
         if group >= 0:
             rows[group] += int(rows_per_level[level])
-    title = f"Rows by {column}"
+    if not title:
+        title = f"Rows by {column}"
+    if not counted:
+        counted = f"the rows at one level of {column}"
     source = source_line_of(drawn_for, [column], sum(rows), rows_with_no_value, artifact_id)
     y_title = axis_title_of(column, drawn_for)
     svg = _level_rows_svg(names, rows, artifact_id, title, source, y_title)
-    caption = (f"Each bar counts the rows at one level of {column}; bars start at zero. "
+    caption = (f"Each bar counts {counted}; bars start at zero. "
                f"{_other_sentence(names)}"
                f"{left_out_sentence(rows_with_no_value, 'with no value')}")
     if added_caption:
@@ -1103,7 +1111,8 @@ def association_heatmap_chart(matrix: pd.DataFrame, artifact_id: str, *,
     if len(matrix):
         most, fewest = int(matrix["n"].max()), int(matrix["n"].min())
     source = source_line_of(drawn_for, names, most, most - fewest, artifact_id,
-                            left_out_because="missing from some pairs")
+                            left_out_because="missing from the pair with the "
+                                             "fewest rows")
     data = matrix.copy()
     if len(names) < 2:
         return no_values_chart("association-heatmap", artifact_id, title, data,
@@ -1127,9 +1136,28 @@ def association_heatmap_chart(matrix: pd.DataFrame, artifact_id: str, *,
                             n=most, data=data,
                             svg=_heatmap_svg(names, shown, artifact_id, title, source,
                                              drawn_for.level))
-    return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
+    table = page.data_table(_pairs_shown(data))
+    return Chart(artifact=artifact, method=method, data_table=table,
                  css=[FRAME_CSS, HEATMAP_CSS], x_title="column", y_title="column",
                  series=["association"], legend=[], source_line=source)
+
+
+# The columns of an association matrix that hold a pair's estimate and its interval's ends.
+ESTIMATE_COLUMNS = ["estimate", "low", "high"]
+
+
+def _pairs_shown(matrix: pd.DataFrame) -> pd.DataFrame:
+    """The association `matrix` as its data table shows it: each pair's estimate and interval
+    written at one precision (`report_claims.estimate_and_interval_texts`), as a Headline
+    stating the pair writes them, where all three were measured."""
+    shown = matrix.astype(dict.fromkeys(ESTIMATE_COLUMNS, object))
+    values = matrix[ESTIMATE_COLUMNS].to_numpy(dtype=float)
+    measured = np.isfinite(values).all(axis=1)
+    if measured.any():
+        texts = [estimate_and_interval_texts(estimate, (low, high))
+                 for estimate, low, high in values[measured]]
+        shown.loc[matrix.index[measured], ESTIMATE_COLUMNS] = np.array(texts, dtype=object)
+    return shown
 
 
 def _heatmap_svg(names: list[str], shown: dict[tuple[str, str], dict[str, object]],
@@ -1192,12 +1220,7 @@ def _heatmap_cell(row: dict[str, object] | None, first: str, second: str, left: 
         step = min(SCALE_STEPS, 1 + math.floor(abs(estimate) * SCALE_STEPS))
         shade = scale_class_of(step)
         value = _measure_value_text(estimate, measure in SIGNED_MEASURES)
-        # The tooltip gives the estimate as precisely as its interval, so it reads inside it.
-        relation = "" if 0 < abs(estimate) < TINY_NUMBER else "= "
-        tooltip = (f"{name} {relation}{number_text(estimate)}, "
-                   f"{level_words(level, 'interval')} "
-                   f"{number_text(float(row['low']))} to "
-                   f"{number_text(float(row['high']))}, "
+        tooltip = (f"{name} {_estimate_and_interval_text(row, level)}, "
                    f"n = {number_text(int(row['n']))}")
         if row["note"]:
             tooltip += f"; {row['note']}"
@@ -1208,6 +1231,18 @@ def _heatmap_cell(row: dict[str, object] | None, first: str, second: str, left: 
             f'height="38"><title>{escaped_text(tooltip)}</title></rect>',
             text_mark(left + 32, top + 16, symbol, f"cell-measure {ink}", anchor="middle"),
             text_mark(left + 32, top + 31, value, f"cell-value {ink}", anchor="middle")]
+
+
+def _estimate_and_interval_text(row: dict[str, object], level: float) -> str:
+    """A measured pair's estimate with its interval at confidence `level`, at one precision
+    (`report_claims.estimate_and_interval_texts`), so the estimate reads inside its
+    interval; the estimate alone, saying so, where its interval wasn't measured."""
+    estimate, low, high = (float(row[column]) for column in ESTIMATE_COLUMNS)
+    if not (math.isfinite(low) and math.isfinite(high)):
+        return f"= {number_text(estimate)}, with no interval measured"
+    shown, low_text, high_text = estimate_and_interval_texts(estimate, (low, high))
+    relation = "" if 0 < abs(estimate) < TINY_NUMBER else "= "
+    return f"{relation}{shown}, {level_words(level, 'interval')} {low_text} to {high_text}"
 
 
 def _measure_value_text(estimate: float, signed: bool) -> str:

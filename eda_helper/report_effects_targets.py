@@ -285,7 +285,8 @@ def _effects_figure_html(every_unit: pd.DataFrame, target: str, links: ReportLin
     chart = effects_chart(_drawn_estimates(every_unit), target, _unit_words(every_unit, target),
                           artifact_id_of("graph:effects", target),
                           drawn_for=drawn_from(links, str(cited[0]), ledger_ids=ledger_ids))
-    return add_figure(chart, links, caption=_caption_stating(chart.artifact.caption, headline))
+    caption = report_claims.caption_stating(chart.artifact.caption, headline)
+    return add_figure(chart, links, caption=caption)
 
 
 def _drawn_estimates(rows: pd.DataFrame) -> pd.DataFrame:
@@ -311,16 +312,6 @@ def _unit_of(row: dict[str, object]) -> str:
     holds NaN where the units were ""."""
     units = row["units"]
     return units if isinstance(units, str) else ""
-
-
-def _caption_stating(caption: str, headline: NumberClaim | None) -> str:
-    """`caption`, then, where its section has a Headline, the Headline's number and interval,
-    so the graph states what it draws (D41)."""
-    if headline is None:
-        return caption
-    stated = report_claims.estimate_text(headline.number, headline.interval, headline.unit,
-                                         level=headline.level)
-    return f"{caption} The section's Headline: {headline.what}: {stated}."
 
 
 def _drawn_ledger_ids(rows: pd.DataFrame, links: ReportLinks) -> list[str]:
@@ -442,7 +433,7 @@ def _confirmation_figure_html(read: _Read, target: str, links: ReportLinks,
                           _unit_words(pd.DataFrame(later), target),
                           artifact_id_of(CONFIRMATION_GRAPH_PREFIX, target),
                           drawn_for=drawn_from(links, cited))
-    return add_figure(chart, links, caption=_caption_stating(caption, headline))
+    return add_figure(chart, links, caption=report_claims.caption_stating(caption, headline))
 
 
 def _in_part(rows: pd.DataFrame, part: str) -> pd.DataFrame:

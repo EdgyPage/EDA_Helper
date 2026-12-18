@@ -34,8 +34,8 @@ from .report_effects_targets import (
     _drawn_ledger_ids, _evaluation_html, _effects_figure_html, _every_unit_row, _is_written,
     _network_html, _reason_text, _target_html, _unit_of, _what_if_html, _written_cells,
 )
-from .report_pages import Section
-from .report_shared_topics import Part, nothing_to_draw_note
+from .report_pages import Section, nothing_to_draw_note
+from .report_shared_topics import Part
 from .rules import sentence_of
 from .steps_effects import (
     ADJUSTMENT_SETS_ID, BEST_LEVEL_ENTRY, CHECK_METHOD, CONSISTENT, DRAWN_GRAPH_ID,
@@ -254,12 +254,8 @@ def _estimates_found(read: _Read, links: ReportLinks) -> list[_Estimated]:
 def _has_interval(row: dict[str, object]) -> bool:
     """Whether an estimate's `row` holds an estimate and interval that pass
     `report_claims.check_estimate`, so a finding can state them."""
-    try:
-        report_claims.check_estimate(float(row["estimate"]),
-                                     (float(row["low"]), float(row["high"])))
-    except ValueError:
-        return False
-    return True
+    return report_claims.is_stateable(float(row["estimate"]),
+                                      (float(row["low"]), float(row["high"])))
 
 
 def _estimate_of(read: _Read, row: dict[str, object], links: ReportLinks) -> _Estimated:

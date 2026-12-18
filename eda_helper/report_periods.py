@@ -17,7 +17,7 @@ from .period_search import PeriodSearch
 from .period_search import searches_of
 from .period_tests import TARGET_QUANTILES
 from .records import ArtifactData, LineageEntry, StepInputs
-from .report_pages import Section
+from .report_pages import Section, nothing_to_draw_note
 from .report_explore_shared import _counts_figure
 from .report_periods_searches import (
     HELD_OUT_ENTRY, _claims_html, _day_groups_html, _period_columns_html, _recurring_html,
@@ -29,7 +29,7 @@ from .report_periods_shared import (
     _time_table_of, _timeline_test, _where_long,
 )
 from .report_periods_weeks import MISSES_ENTRY, _calendar_html, _grid_html, _week_by_week_html
-from .report_shared_topics import Part, nothing_to_draw_note
+from .report_shared_topics import Part
 from .run_file import RUN_PLAN_ID
 from .run_plan import STEP as RUN_PLAN_STEP
 from .segments import SEGMENT_TEST_METHOD

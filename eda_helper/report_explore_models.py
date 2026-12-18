@@ -280,7 +280,7 @@ def _error_histogram(bins: ArtifactData, target: str, model: str, links: report.
         x_title=in_units_of(f"{target}'s actual less predicted value", target, drawn),
         added_caption=(f"Each error is {target}'s actual value less {model}'s prediction, on "
                        f"the {part_name} part: above 0 where the model predicts too low. "
-                       f"Bins from {bins.id}, linked here after the graph's own files."))
+                       f"{report.source_sentence('Bins', bins.id)}"))
     return report.add_figure(chart, links, sources=[bins])
 
 

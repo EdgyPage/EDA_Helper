@@ -39,6 +39,7 @@ from .paths import PACKET_FOLDER
 from .records import GRAPH_REQUEST, ArtifactData, Claim, Decision, GraphRequest, LedgerEntry
 from .records import LineageEntry, Proposal, StepInputs, StepResult
 from .records import ExposureScope
+from .report_claims import NumberClaim
 from .report_overview import Finding, WrittenFinding
 from .report_pages import PageAssets, Section, page_filename
 from .refusals import Refused, refuse
@@ -265,6 +266,13 @@ def _datasets_read(inputs: StepInputs) -> list[str]:
     for key in DATA_INPUTS:
         datasets += [str(name) for name in named.get(key, [])]
     return datasets
+
+
+def source_sentence(read: str, source_id: str) -> str:
+    """A graph's caption's sentence on the step Artifact it was `read` from ("Drawn",
+    "Counted", "Bins"): its id, and where its file is among the figure's Data packet links,
+    after the graph's own."""
+    return f"{read} from {source_id}, its file listed after the graph's own under Data packet."
 
 
 def drawn_from(links: ReportLinks, source_id: str, *,
@@ -777,11 +785,12 @@ def add_figure(chart: Chart, links: ReportLinks, *, sources: list[ArtifactData] 
 
 
 def figure_preview(chart: Chart, method: str, files: list[str]) -> str:
-    """Show the inline drawing where supplied, keeping the full graph in the packet."""
+    """Show the inline drawing where supplied, keeping the full graph in the packet, and the
+    data it draws: its own table, or, where it made none, its Artifact's data's."""
     artifact = chart.artifact
     inline = artifact if chart.inline_svg is None else replace(artifact, svg=chart.inline_svg)
-    return page.figure(inline, page.escaped_text(method), files, chart.data_table,
-                       chart.source_line)
+    table = chart.data_table or page.data_table(artifact.data)
+    return page.figure(inline, page.escaped_text(method), files, table, chart.source_line)
 
 
 def add_packet_figure(chart: Chart, links: ReportLinks) -> None:
@@ -884,12 +893,14 @@ def target_sections(bodies: list[tuple[str, str]]) -> list[Section]:
                              finding=body) for target, body in bodies)]
 
 
-def section(key: str, heading: str, body: str, *, of: str | None = None) -> Section:
-    """A section of a Workflow's Topic, its `key` unique in the Topic; one about a single
-    Target or dataset, `of`, is keyed after its anchor and headed by its name."""
+def section(key: str, heading: str, body: str, *, of: str | None = None,
+            headline: NumberClaim | None = None, graph: str = "") -> Section:
+    """A section of a Workflow's Topic, its `key` unique in the Topic, with its `headline`
+    and its essential `graph` where it has them; one about a single Target or dataset, `of`,
+    is keyed after its anchor and headed by its name."""
     if of is not None:
         key, heading = f"{target_anchor_of(of)}-{key}", f"{of} — {heading}"
-    return Section(key=key, label=heading, finding=body)
+    return Section(key=key, label=heading, finding=body, headline=headline, graph=graph)
 
 
 # --- The page -------------------------------------------------------------------------------

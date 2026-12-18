@@ -13,7 +13,7 @@ from . import page, report, search
 from .artifacts import artifact_id_of
 from .charts_distributions import Chart
 from .charts_models import search_path_chart
-from .charts_winner import charts_from_tables
+from .charts_winner import PREDICTIONS_PREFIX, WINNER_PREFIXES, charts_from_tables
 from .records import ArtifactData, SearchPath, StepInputs
 from .report_claims import ranked_text
 from .report_explore_settings import _with_setting_links
@@ -129,10 +129,11 @@ def _firsts_on_validation_html(links: report.ReportLinks, target: str,
     return "".join(firsts)
 
 
-def _winner_charts(profile: dict[str, object], links: report.ReportLinks) -> list[Chart]:
-    """The winner's graphs, drawn from the tables the Confirmation step saved: where it leads
-    the runner-up, how often each model ranks first, and its predictions against the actual
-    values; none where the step saved none."""
+def _winner_charts(profile: dict[str, object], links: report.ReportLinks,
+                   prefixes: tuple[str, ...] = WINNER_PREFIXES) -> list[Chart]:
+    """The winner's graphs `prefixes` names, drawn from the tables the Confirmation step
+    saved: where it leads the runner-up, how often each model ranks first, and its
+    predictions against the actual values; none where the step saved none."""
     target = str(profile["target"])
     lead = links.artifacts.get(artifact_id_of("table:winner-lead", target))
     if lead is None:
@@ -141,35 +142,31 @@ def _winner_charts(profile: dict[str, object], links: report.ReportLinks) -> lis
     prediction = links.artifacts[artifact_id_of("table:winner-predictions", target)]
     return charts_from_tables(lead.data, stability.data, prediction.data, target,
                               target_type=profile["target_type"], rows=lead.n,
-                              drawn_for=report.drawn_from(links, lead.id))
+                              drawn_for=report.drawn_from(links, lead.id), prefixes=prefixes)
 
 
 def _add_winner_graphs(profile: dict[str, object], links: report.ReportLinks) -> None:
     """Put the winner's graphs in the packet when publishing the comparison, but the
     predictions graph where the Diagnostics page draws it: a graph is drawn by one Topic."""
-    diagnosed = _diagnosed_predictions_id(profile, links)
-    for chart in _winner_charts(profile, links):
-        if chart.artifact.id != diagnosed:
-            report.add_packet_figure(chart, links)
+    prefixes = WINNER_PREFIXES
+    if _predictions_diagnosed(profile, links):
+        prefixes = tuple(prefix for prefix in prefixes if prefix != PREDICTIONS_PREFIX)
+    for chart in _winner_charts(profile, links, prefixes):
+        report.add_packet_figure(chart, links)
 
 
-def _diagnosed_predictions_id(profile: dict[str, object], links: report.ReportLinks
-                              ) -> str | None:
-    """The id of the winner's predictions graph where the Diagnostics page shows it, beside
-    the Target's model checks; None where the run checked none of its models."""
-    target = str(profile["target"])
-    if artifact_id_of("table:model-checks", target) not in links.artifacts:
-        return None
-    return artifact_id_of("graph:winner-predictions", target)
+def _predictions_diagnosed(profile: dict[str, object], links: report.ReportLinks) -> bool:
+    """Whether the Diagnostics page shows the winner's predictions graph, beside the Target's
+    model checks: not where the run checked none of its models."""
+    return artifact_id_of("table:model-checks", str(profile["target"])) in links.artifacts
 
 
 def _winner_predictions_figure(profile: dict[str, object], links: report.ReportLinks) -> str:
     """The winner's predictions against the actual values, as a figure, for the Diagnostics
     page; empty where it shows no model checks of the Target or the step saved no graph."""
-    shown = _diagnosed_predictions_id(profile, links)
-    if shown is None:
+    if not _predictions_diagnosed(profile, links):
         return ""
-    charts = [chart for chart in _winner_charts(profile, links) if chart.artifact.id == shown]
+    charts = _winner_charts(profile, links, (PREDICTIONS_PREFIX,))
     if not charts:
         return ""
     return report.add_figure(charts[0], links)

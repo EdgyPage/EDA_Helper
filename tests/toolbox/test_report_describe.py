@@ -44,6 +44,7 @@ from eda_helper import (
 from eda_helper.report_claims import NumberClaim
 from eda_helper.report_pages import CITED, Section, page_pattern
 from eda_helper.artifacts import artifact_id_of, packet_path_of
+from eda_helper.lineage import read_lineage
 from eda_helper.records import ArtifactData, StepInputs, StepResult
 from eda_helper.report_publish import publish
 from eda_helper.run import RECORD_FILE
@@ -751,3 +752,130 @@ def test_the_preparation_comparison_draws_raw_against_clean(example: Written) ->
                              example.inputs.earlier)
     eda = report_checks.topic_path(run, "eda").read_text(encoding="utf-8")
     assert draws_raw_against_clean(part_of(eda, "preparation_comparison"))
+
+
+# --- Which pairs lead, one precision, and the reader's words (report-readability build 14) ----
+
+# What ends the name of a column prepare made by counting the days since its date's first:
+# two such columns of one order's dates go together by construction (07's reader, stop 2).
+DAYS_SINCE_FIRST = "_days_since_first"
+
+
+def made_from(clean_folder: Path) -> dict[str, set[str]]:
+    """Each column the Clean dataset's Lineage records as made from others, with the Raw
+    columns it was made from."""
+    entries, _ = read_lineage(clean_folder)
+    made: dict[str, set[str]] = {}
+    for entry in entries:
+        if not entry.left_as_it_was and entry.column not in entry.raw_columns:
+            made.setdefault(entry.column, set()).update(entry.raw_columns)
+    return made
+
+
+def tied(first: str, second: str, made: dict[str, set[str]]) -> bool:
+    """Whether the Lineage `made` ties `first` and `second`: one made from the other, or both
+    made from one Raw column."""
+    first_raw = made.get(first, {first})
+    second_raw = made.get(second, {second})
+    return bool(first_raw & second_raw)
+
+
+def led_pairs(findings: tuple[report.Finding, ...], pairs: pd.DataFrame
+              ) -> list[tuple[str, str]]:
+    """The two columns of each pair `findings` state, read from the associations table
+    `pairs`."""
+    named = {f"{row['measure']} of {row['first']} and {row['second']}":
+             (str(row["first"]), str(row["second"])) for row in pairs.to_dict("records")}
+    return [named[finding.what] for finding in findings]
+
+
+def with_pairs(inputs: StepInputs, pairs: pd.DataFrame) -> StepInputs:
+    """`inputs` whose associations table holds `pairs`."""
+    earlier = dict(inputs.earlier)
+    result = earlier["associations"]
+    earlier["associations"] = dataclasses.replace(result, artifacts=[
+        dataclasses.replace(item, data=pairs) if item.id == "table:associations" else item
+        for item in result.artifacts])
+    return dataclasses.replace(inputs, earlier=earlier)
+
+
+def test_the_example_leads_with_no_pair_made_from_its_partner(example: Written) -> None:
+    plan = report_describe.describe_report(example.inputs)
+    pairs = artifact_of(example.inputs, "table:associations").data
+    made = made_from(example.clean_folder)
+    assert made
+    led = led_pairs(plan.findings, pairs)
+    assert led
+    for first, second in led:
+        assert not tied(first, second, made), (first, second)
+        assert not (first.endswith(DAYS_SINCE_FIRST) and second.endswith(DAYS_SINCE_FIRST)), (
+            first, second)
+
+
+def test_a_planted_pair_made_from_its_partner_gives_its_place_to_the_next_pair(
+        example: Written) -> None:
+    pairs = artifact_of(example.inputs, "table:associations").data
+    column, raw_columns = sorted(made_from(example.clean_folder).items())[0]
+    strongest = pairs[pairs["estimate"].notna()].iloc[0].to_dict()
+    planted_row = {**strongest, "first": sorted(raw_columns)[0], "second": column,
+                   "estimate": 0.95, "low": 0.94, "high": 0.96}
+    planted = pd.concat([pd.DataFrame([planted_row]), pairs], ignore_index=True)
+    inputs = with_pairs(example.inputs, planted)
+
+    before = report_describe.describe_report(example.inputs)
+    after = report_describe.describe_report(inputs)
+
+    assert before.findings
+    assert [finding.what for finding in after.findings] == [
+        finding.what for finding in before.findings]
+    relationships = [section for section in sections_of(workflows.DESCRIBE, inputs, after.links)
+                     if section.key == PARTS["eda"][1]]
+    assert [section.headline.what for section in relationships] == [before.findings[0].what]
+
+
+def data_rows_of(graph_html: str) -> list[list[str]]:
+    """Each row of the data a figure's fold shows, its cells as a reader sees them."""
+    fold = graph_html.split("The data behind this graph</summary>", 1)[1].split("</details>")[0]
+    return [[shown(cell).strip() for cell in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row,
+                                                         re.DOTALL)]
+            for row in re.findall(r"<tr[^>]*>(.*?)</tr>", fold, re.DOTALL)]
+
+
+def test_the_headline_s_number_reads_the_same_in_its_finding_and_its_graph(
+        example: Written) -> None:
+    # 07's reader, stop 5: "0.99904 (95% interval 0.99902 to 0.99907)" in the Headline beside
+    # "0.999 0.999 0.9991" in its graph's data.
+    plan = report_describe.describe_report(example.inputs)
+    [pairs_part] = [section for section in sections_of(workflows.DESCRIBE, example.inputs,
+                                                       plan.links)
+                    if section.key == PARTS["eda"][1]]
+    headline = pairs_part.headline
+    assert headline is not None
+    stated = report_claims.estimate_text(headline.number, headline.interval, headline.unit,
+                                         level=headline.level)
+    [finding] = [finding for finding in plan.findings if finding.what == headline.what]
+    assert stated in report_claims.finding_text(finding)
+    pairs = artifact_of(example.inputs, "table:associations").data
+    named = {f"{row['measure']} of {row['first']} and {row['second']}": row
+             for row in pairs.to_dict("records")}
+    pair = named[headline.what]
+    rows = [cells for cells in data_rows_of(pairs_part.graph)
+            if {str(pair["first"]), str(pair["second"]), str(pair["measure"])} <= set(cells)]
+    assert rows, headline.what
+    for number in stated_numbers(headline):
+        assert all(number.replace("−", "-") in [cell.replace("−", "-") for cell in cells]
+                   for cells in rows), (number, rows)
+
+
+def test_the_graphs_say_what_their_rows_and_cells_are(example: Written) -> None:
+    # 07's readers: "No row was left out" beside rows in no group, "one level of group", a
+    # tooltip's "interval no value to no value", and the "Drawn from" sentence naming an id.
+    plan = report_describe.describe_report(example.inputs)
+    graphs = {section.key: section.graph
+              for section in sections_of(workflows.DESCRIBE, example.inputs, plan.links)}
+    groups = shown(graphs["similar_rows"])
+    assert "one level of group" not in groups
+    assert not ("No row was left out" in groups and "in no group" in groups)
+    assert "no value to no value" not in shown(graphs[PARTS["eda"][1]])
+    for key, graph in graphs.items():
+        assert "whose file is linked here after the graph's own" not in shown(graph), key

@@ -2,7 +2,7 @@
 
 Level: Black Belt
 Kind: Method
-Runs as: `charts_findings.calibration_chart`
+Runs as: `charts_findings.wilson_interval`
 Source checked: yes
 
 ## What it is
@@ -17,17 +17,17 @@ toward 50% than toward 0% or 100%, and it keeps a width when every row is yes or
 
 ## When the Toolbox runs or proposes it
 
-The Toolbox's calibration chart, `calibration_chart`, draws each bin of a yes/no Target's rows as
-its share of yes, with that share's Wilson interval at the run's confidence level. No Report draws
-the chart yet: explore shows each calibration curve as a table, with no interval (the calibration
-curve's entry). This entry explains the interval for when a Report shows one.
+The Toolbox's `wilson_interval` makes this interval, at the run's confidence level, for every
+graph that draws a share of yes with its interval: the calibration chart, `calibration_chart`,
+draws each bin of a yes/no Target's rows as its share of yes with its interval, and the data
+quality graphs draw each column's share of missing values with theirs.
 
 ## What it assumes, and how the Toolbox checks
 
 Rows independent of each other, each with the same chance of yes. Not checked: rows of one Unit,
 or of one busy day, may move together, so the interval may be narrower than one that resamples
-whole Units (the Unit-resampled interval's entry), and the line under the chart that says how it
-was computed says so. The chart counts each row once: unlike the calibration curve's table, it
+whole Units (the Unit-resampled interval's entry), and the line under each graph that says how
+it was computed says so. The calibration chart counts each row once: unlike the calibration curve's table, it
 doesn't weight its shares by the Split's stratum weights.
 
 ## Its effect size, and how to read it

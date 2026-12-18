@@ -24,7 +24,7 @@ from .run_summary import (SEARCH_COST_ID, operations_text, search_cost_warning, 
 from .steps_effects import NETWORK_CARD_ID
 from .steps_explore import PROFILE
 from .text import duration_text, number_text, p_value_text
-from .wording import count_of, level_words, sample_size_text
+from .wording import count_of, level_words, sample_size_text, sentence_start
 
 # The keys of the library's sections an export can share piece by piece: the Test ledger's
 # pages (each key is this prefix followed by the page's first row number), the lineage and
@@ -243,11 +243,6 @@ def _read_text(inputs: StepInputs) -> str:
     return page.escaped_text(f"This run read {'; '.join(parts)}.")
 
 
-def _capitalised(text: str) -> str:
-    """`text` with its first letter upper case and the rest as it was."""
-    return text[:1].upper() + text[1:]
-
-
 def _lineage_html(links: report.ReportLinks, lineage: list[LineageEntry], lineage_of_what: str
                   ) -> str:
     """Each Predictor's Lineage, collapsed, at the anchor its links open: each step that made
@@ -289,7 +284,7 @@ def _lineage_item(entry: LineageEntry, links: report.ReportLinks) -> str:
     elif entry.artifact_id is not None:
         evidence = (f" Evidence: <code>{page.escaped_text(entry.artifact_id)}</code>, in the "
                     "Data packet of the run that made it.")
-    return (f"<li><b>{page.escaped_text(_capitalised(title))}</b>{left}, making "
+    return (f"<li><b>{page.escaped_text(sentence_start(title))}</b>{left}, making "
             f"<code>{page.escaped_text(entry.column)}</code>: "
             f"{page.escaped_text(entry.reason.rstrip('.'))}. Made from "
             f"{page.escaped_text(', '.join(entry.raw_columns))}.{decision}{evidence}</li>")
@@ -359,7 +354,7 @@ def _samples_html(inputs: StepInputs, links: report.ReportLinks) -> str:
     for name, result in report.results_of(inputs).items():
         title = links.step_titles.get(name, name.replace("_", " "))
         for sample in result.samples:
-            items.append(f"<li>{page.escaped_text(_capitalised(title))} step: "
+            items.append(f"<li>{page.escaped_text(sentence_start(title))} step: "
                          f"{page.escaped_text(sample_size_text(sample))}</li>")
     if not items:
         return "<p>No step drew a sample: each read every row it names.</p>"

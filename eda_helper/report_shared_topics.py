@@ -52,11 +52,6 @@ def _sections(parts: Iterable[Part]) -> list[Section]:
     return [part.section() for part in parts]
 
 
-def nothing_to_draw_note(why: str) -> str:
-    """A section's line in its graph's place, saying `why` it has nothing to draw."""
-    return f'<p class="nothing-to-draw">{escaped_text(why)}</p>'
-
-
 def data_quality(parts: Iterable[Part]) -> list[Section]:
     """The `data_quality` Topic's Sections: Prepare's source checks, or a later Workflow's
     reading of them for the rows it used."""

@@ -1303,7 +1303,9 @@ def test_each_lead_reads_in_ticket_21_s_wording_with_the_share_its_columns_close
     for row in leads.to_dict("records"):
         assert row["sentence"].startswith(f"Partial Lead {opening}")
         assert row["sentence"].endswith(wording.LEAD_CLOSING)
-        assert html.escape(row["sentence"], quote=True) in leads_part
+        # The Leads part says what "Partial Lead" means (report-readability build 14).
+        shown = row["sentence"].replace(wording.PARTIAL_LEAD, wording.PARTIAL_LEAD_SHOWN, 1)
+        assert html.escape(shown, quote=True) in leads_part
     blocks = re.findall(r'<div class="lead numbers">(.*?)</div>', leads_part, re.DOTALL)
     assert len(blocks) == len(leads)
     first = leads.iloc[0]
@@ -1870,7 +1872,9 @@ def assert_the_overview_leads_with_principal_findings(written: Written) -> None:
 
 def assert_each_topic_draws_its_essential_graph(written: Written) -> None:
     """Every page of every Topic explore published passes the shared figure check, and each
-    Topic's first page draws a figure of its own: none says it has nothing to draw."""
+    Topic's first page draws a figure of its own: none says it has nothing to draw, but
+    Feature engineering's, which points at EDA's association grid where it draws no other
+    graph, as that grid is drawn once (report-readability build 14)."""
     pages = topic_pages_of(written)
     assert "feature_engineering" in pages
     for key, paths in pages.items():
@@ -1878,25 +1882,85 @@ def assert_each_topic_draws_its_essential_graph(written: Written) -> None:
             assert report_checks.topic_page_without_figure_in(
                 path.read_text(encoding="utf-8")) == [], path.name
         first = report_checks.topic_path(written.report_file.parent, key)
-        assert draws_a_figure(report_checks.tree_of(first.read_text(encoding="utf-8"))), key
+        text = first.read_text(encoding="utf-8")
+        if key == "feature_engineering" and not draws_a_figure(report_checks.tree_of(text)):
+            assert "graph:associations-" in text, key
+            continue
+        assert draws_a_figure(report_checks.tree_of(text)), key
 
 
 def lead_findings_of(written: Written) -> list[report.Finding | report.WrittenFinding]:
     """The Principal findings explore's Report states about a Lead, found on Validation rows."""
-    plan = workflows.EXPLORE.report(written.inputs)
+    return lead_findings_in(written.inputs)
+
+
+def lead_findings_in(inputs: StepInputs) -> list[report.Finding | report.WrittenFinding]:
+    """The Principal findings explore's Report of `inputs` states about a Lead."""
+    plan = workflows.EXPLORE.report(inputs)
     return [finding for finding in plan.findings
             if finding.topic == "segments_and_leads" and "leads" in finding.evidence]
 
 
-def assert_each_lead_finding_is_not_checked(written: Written) -> None:
-    """Each Principal finding about a Lead says it was not checked on the rows set aside, with
-    its reason naming the Validation rows it was found on."""
+def rescored_id_of(lead: report.Finding) -> str:
+    """The id of the table the Confirmation part re-scored the Segments of `lead`'s view in."""
+    return lead.evidence.replace("table:leads", "table:segments-confirmation", 1)
+
+
+def rescored_rows_of(inputs: StepInputs, lead: report.Finding) -> pd.DataFrame:
+    """The rows of `lead`'s Segment the Confirmation part re-scored, none where it didn't."""
+    found = [item for result in inputs.earlier.values() for item in result.artifacts
+             if item.id == rescored_id_of(lead)]
+    if not found:
+        return pd.DataFrame(columns=["segment"])
+    table = found[0].data
+    return table[table["segment"] == lead.pointer.row]
+
+
+def assert_each_lead_finding_says_what_confirmation_gave(written: Written) -> None:
+    """Each Principal finding about a Lead whose Segment the Confirmation part re-scored says
+    what it gave there, the Segment's 90th-percentile miss with its interval; one whose
+    Segment it didn't says it was not checked, its reason naming the Validation rows it was
+    found on (08's reader, stop 1)."""
     findings = findings_section_of(written.report_file.read_text(encoding="utf-8"))
     for finding in lead_findings_of(written):
         assert isinstance(finding, report.Finding), finding
-        assert finding.how_sure.kind == "not checked"
-        assert "Validation" in finding.how_sure.reason
         assert " ".join(finding.text.split()) in findings
+        rows = rescored_rows_of(written.inputs, finding)
+        if rows.empty:
+            assert finding.how_sure.kind == "not checked"
+            assert "Validation" in finding.how_sure.reason
+            continue
+        row = rows.iloc[0]
+        assert finding.how_sure.kind in ("held", "did not hold", "measured")
+        assert finding.how_sure.number == float(row["p90_error"])
+        assert finding.how_sure.interval == (float(row["p90_error_low"]),
+                                             float(row["p90_error_high"]))
+
+
+# How a Lead's Segment re-scored on the Confirmation part is planted, against that part's
+# overall 90th-percentile miss: its interval wholly above it, with a small p-value; wholly
+# below it, with a p-value of 1; or holding it, with no test.
+RESCORED = {"held": (3.0, 2.0, 4.0, 0.0001), "did not hold": (0.25, 0.125, 0.5, 1.0),
+            "measured": (1.0, 0.5, 2.0, math.nan)}
+
+
+def with_lead_rescored(inputs: StepInputs, lead: report.Finding, kind: str
+                       ) -> tuple[StepInputs, tuple[float, tuple[float, float]]]:
+    """`inputs` whose Confirmation part re-scored `lead`'s Segment as `RESCORED[kind]`
+    plants it, scaled by that part's overall miss, with the number and interval planted."""
+    table = artifact_of(inputs, rescored_id_of(lead)).data.copy()
+    overall = float(table.loc[table["segment"] == "overall", "p90_error"].iloc[0])
+    segment = lead.pointer.row
+    if not (table["segment"] == segment).any():
+        added = table[table["segment"] == "overall"].assign(segment=segment, kind="tree",
+                                                            ranked=True)
+        table = pd.concat([table, added], ignore_index=True)
+    number, low, high, p_value = RESCORED[kind]
+    number, low, high = number * overall, low * overall, high * overall
+    at = table["segment"] == segment
+    table.loc[at, ["p90_error", "p90_error_low", "p90_error_high", "gap", "p_value"]] = [
+        number, low, high, number - overall, p_value]
+    return with_leaderboard(inputs, rescored_id_of(lead), table), (number, (low, high))
 
 
 def test_the_overview_leads_with_principal_findings_passing_the_shared_check(
@@ -1942,11 +2006,68 @@ def test_each_view_s_first_model_is_said_under_how_we_know_not_as_a_finding(
                    for sentence in sentences), (target, label, winner)
 
 
-def test_a_lead_found_on_validation_rows_is_a_finding_not_checked_with_its_reason(
-        example: Written) -> None:
+def test_the_example_s_lead_says_what_the_confirmation_part_gave(example: Written) -> None:
     # The example's order_value has a Lead (test_each_lead_reads_in_ticket_21_s_wording_...).
     assert lead_findings_of(example)
-    assert_each_lead_finding_is_not_checked(example)
+    assert_each_lead_finding_says_what_confirmation_gave(example)
+
+
+@pytest.mark.parametrize("kind", list(RESCORED))
+def test_a_lead_whose_segment_confirmation_rescored_says_what_it_gave(
+        example: Written, kind: str) -> None:
+    [lead] = lead_findings_of(example)
+    planted, (number, interval) = with_lead_rescored(example.inputs, lead, kind)
+    [found] = lead_findings_in(planted)
+    assert found.how_sure.kind == kind
+    assert (found.how_sure.number, found.how_sure.interval) == (number, interval)
+    assert "not checked" not in found.text.lower()
+
+
+def test_a_lead_whose_segment_confirmation_did_not_score_is_not_checked_with_its_reason(
+        example: Written) -> None:
+    [lead] = lead_findings_of(example)
+    table = artifact_of(example.inputs, rescored_id_of(lead)).data
+    planted = with_leaderboard(example.inputs, rescored_id_of(lead),
+                               table[table["segment"] != lead.pointer.row])
+    [found] = lead_findings_in(planted)
+    assert found.how_sure.kind == "not checked"
+    assert "Validation" in found.how_sure.reason
+
+
+def test_the_leads_part_says_what_a_partial_lead_is(example: Written) -> None:
+    # 08's reader, stop 2: "Partial Lead" is said nowhere else, and the overview drops it.
+    leads_part = shown(part_of(example.text, "order_value", "leads"))
+    assert "Partial Lead" not in leads_part
+
+
+def test_features_and_pruning_points_at_the_associations_graph_not_a_second_copy(
+        example: Written) -> None:
+    # 08's reader, stop 15: Feature engineering drew EDA's association heatmap again.
+    plan = workflows.EXPLORE.report(example.inputs)
+    sections = [section for item in workflows.EXPLORE.topics
+                for section in item.renderer(example.inputs, plan.links)]
+    overlap = "graph:predictor-overlap"
+    assert not [graph for graph in plan.links.drawn if graph.startswith(overlap)]
+    features = [section for section in sections if section.key.endswith("-features")]
+    assert features
+    for section in features:
+        whole = f"{section.finding}{section.graph}{section.how_we_know}"
+        assert overlap not in whole
+        targets = [target for target in TARGETS
+                   if section.key.startswith(report.target_anchor_of(target))]
+        for target in targets:
+            associations = artifact_id_of("graph:associations", target)
+            if associations in plan.links.drawn:
+                assert associations in whole, section.key
+
+
+def test_a_count_graph_names_what_it_counts_not_a_level_of_a_part_or_a_check(
+        example: Written) -> None:
+    # 08's reader, stops 13 and 14: "Rows by part", "one level of part", and a check with
+    # "levels".
+    text = shown(example.text)
+    for words in ("Rows by part", "one level of part", "one level of Prepare's check"):
+        assert words not in text, words
 
 
 def test_each_topic_draws_its_essential_graph(example: Written) -> None:

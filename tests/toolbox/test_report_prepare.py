@@ -329,7 +329,7 @@ def test_the_summary_says_what_the_run_made(example: Written) -> None:
     assert "clean-orders-1" in summary
     assert "50,183 rows" in summary
     assert "14 columns" in summary
-    assert "This run makes no claim about a wider population." in summary
+    assert "this run makes no claim." in summary
     # Build 44's stop: no claim, so no paragraph on the claims' badges, and said once.
     assert summary.count("makes no claim") == 1
     assert "badge primary" not in summary
@@ -381,6 +381,16 @@ def test_the_overview_leads_with_its_principal_findings_or_says_it_has_none(
 
 def test_each_section_with_a_headline_draws_its_number_and_interval(example: Written) -> None:
     assert headlines_not_drawn_in(prepare_sections(example.inputs)) == []
+
+
+def test_the_summary_s_scope_line_never_contradicts_the_intervals_drawn(
+        example: Written) -> None:
+    # 07's second reader, stops 2 and 3: "This run makes no claim about a wider population"
+    # stood above graphs drawing 95% Wilson intervals, which only mean something of rows
+    # beyond these.
+    text = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", example.text)).split())
+    assert "interval" in text
+    assert "no claim about a wider population" not in text
 
 
 def test_each_topic_page_draws_its_essential_graph(example: Written) -> None:

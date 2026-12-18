@@ -210,6 +210,10 @@ LEAD_OPENING = ("for qualitative research, not a finding: at {segment}, every mo
                 "more (90th-percentile error {error_here} here, against {error_overall} "
                 "overall).")
 LEAD_CLOSING = "Something here may not be measured."
+# How a partial Lead's sentence opens, and how a Report shows that opening, saying what
+# partial means.
+PARTIAL_LEAD = "Partial Lead "
+PARTIAL_LEAD_SHOWN = "Lead that didn't pass every check, "
 # The checks a Lead needs beyond its gap, in the order its sentence names them, each
 # as the sentence words it when the check passed.
 LEAD_CHECKS = {
@@ -259,7 +263,15 @@ def partial_lead_sentence(segment: str, error_here: str, error_overall: str,
     else:
         checks = joined_as_list(short_of)
     opening = _lead_opening(segment, error_here, error_overall)
-    return f"Partial Lead {opening} {checks[0].upper()}{checks[1:]}. {LEAD_CLOSING}"
+    return f"{PARTIAL_LEAD}{opening} {sentence_start(checks)}. {LEAD_CLOSING}"
+
+
+def shown_lead_sentence(sentence: str) -> str:
+    """A Lead's saved `sentence` as a Report shows it: as written, but a partial Lead's
+    opening says what partial means, a Lead that didn't pass every check."""
+    if sentence.startswith(PARTIAL_LEAD):
+        return f"{PARTIAL_LEAD_SHOWN}{sentence.removeprefix(PARTIAL_LEAD)}"
+    return sentence
 
 
 def _lead_opening(segment: str, error_here: str, error_overall: str) -> str:
@@ -402,6 +414,12 @@ def found_edge_sentence(earlier: str, later: str, strength: str,
     return (f"Found in the data: {earlier} may affect {later}, or something unmeasured affects "
             f"both (strength {strength}, {level_words(level, 'CI')} {low} to {high}, the "
             "weakest it fell to over every set of other Nodes held fixed).")
+
+
+def sentence_start(words: str) -> str:
+    """`words` as a sentence or a heading begins: its first letter a capital, the rest as it
+    was."""
+    return words[:1].upper() + words[1:]
 
 
 def count_of(count: int, noun: str) -> str:

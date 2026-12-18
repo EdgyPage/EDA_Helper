@@ -14,7 +14,7 @@ from .artifacts import artifact_id_of
 from .charts_distributions import Chart
 from .charts_findings import segment_gaps_chart
 from .records import ArtifactData, Claim
-from .report_claims import not_checked
+from .report_claims import HowSure, did_not_hold, held, measured, not_checked
 from .report_explore_shared import (
     VALIDATION_PART, _View, _figure_drawn_from, _guide_links, _number_of,
     _packet_pointer, _row_estimate_of, _table_html,
@@ -24,7 +24,7 @@ from .segments import (BEST_MODELS_PREFIX, FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS,
 from .steps_explore import MODELS_PROFILE, SEGMENTS_PROFILE
 from .steps_explore_segments import INTERACTION_SEGMENTS, TIME_TO_EVENT_SEGMENTS
 from .text import number_text
-from .wording import count_of, joined_as_list
+from .wording import count_of, joined_as_list, shown_lead_sentence
 
 
 # The measures a Segment's or a model's misses are drawn by: a number Target's
@@ -33,10 +33,10 @@ NUMBER_MEASURES = ["p90_error", "median_error"]
 YES_NO_MEASURES = ["auc", "calibration"]
 # Why a Lead isn't checked on the Confirmation part, and the warning beside it, as a finding
 # says them.
-LEAD_NOT_CHECKED = ("a Lead is found by searching the Validation rows for large misses: a "
-                    "place to look, not a result the Confirmation part was opened to check")
-LEAD_WARNING = ("A Lead is a place to look, not a checked finding: the worst of many Segments "
-                "looks worse partly by chance.")
+LEAD_NOT_CHECKED = ("a Lead is found by searching the Validation rows for large misses, and "
+                    "the Confirmation part didn't score its Segment again")
+LEAD_WARNING = ("A Lead is a place to look, found as the worst of many Segments, so its miss "
+                "on the Validation rows looks worse partly by chance.")
 # The Statistics guide's entries this part links.
 SEGMENT_ENTRIES = ("segment-error-measures", "tree-on-errors-and-scan", "segment-clusters",
                    "unit-resampled-interval", "benjamini-hochberg")
@@ -261,9 +261,11 @@ def _leads_html(links: report.ReportLinks, profile: dict[str, object],
 
 def _lead_findings(links: report.ReportLinks, profile: dict[str, object],
                    views: list[_View]) -> list[report.Finding]:
-    """Each view's first Lead as a Principal finding: the 90th-percentile miss of the best
-    model overall in its Segment, with its interval, from that model's Segment table, not
-    checked on the rows set aside. A view with no Lead, or no such miss (a yes/no view's
+    """Each view's first Lead, the first row of its Leads table, as a Principal finding: the
+    90th-percentile miss of the best model overall in its Segment, with its interval, from
+    that model's Segment table, saying it is the Lead with the largest gap of those the Leads
+    part lists (`_which_lead`), and what the Confirmation part gave where it scored the
+    Segment again (`_lead_how_sure`). A view with no Lead, or no such miss (a yes/no view's
     models give chances), gives none."""
     target = str(profile["target"])
     found = []
@@ -281,12 +283,47 @@ def _lead_findings(links: report.ReportLinks, profile: dict[str, object],
             continue
         found.append(report.Finding(
             topic="segments_and_leads", evidence=leads.id, targets=(target,),
-            what=(f"90th-percentile miss of {model} for {view.whose} at {segment}, where every "
-                  "model misses by more than it does on all the Validation rows"),
+            what=(f"90th-percentile miss of {model} for {view.whose} at {segment} "
+                  f"({_which_lead(len(leads.data))}), where every model misses by more than "
+                  "it does on all the Validation rows"),
             number=stated.number, interval=stated.interval, unit=links.units.get(target, ""),
             level=links.level, pointer=_packet_pointer(table, segment),
-            how_sure=not_checked(LEAD_NOT_CHECKED), warnings=(LEAD_WARNING,)))
+            how_sure=_lead_how_sure(links, target, view, segment), warnings=(LEAD_WARNING,)))
     return found
+
+
+def _which_lead(count: int) -> str:
+    """Which of a view's `count` Leads a finding states, and why that one: the Leads part
+    lists them largest gap first, and the finding states the first."""
+    if count == 1:
+        return "the one Lead the Leads part lists for it"
+    return f"the first of the {count_of(count, 'Lead')} the Leads part lists, largest gap first"
+
+
+def _lead_how_sure(links: report.ReportLinks, target: str, view: _View, segment: str
+                   ) -> HowSure:
+    """What the Confirmation part gave for the Lead's `segment`, scored again there with the
+    best model overall, against that part's overall 90th-percentile miss, so a Lead says
+    what the check gave rather than "Not checked" where there was a check. It
+    held where the Segment's interval lies wholly above the overall miss, did not hold where
+    it lies wholly below, and was measured where it holds the overall miss, which shows no
+    direction. Not checked where the Confirmation part didn't score the Segment, or its miss
+    there has no interval."""
+    again = links.artifacts.get(artifact_id_of("table:segments-confirmation", target,
+                                               view.label))
+    if again is None:
+        return not_checked(LEAD_NOT_CHECKED)
+    rows = again.data[again.data["segment"] == segment].to_dict("records")
+    overall = again.data.loc[again.data["segment"] == "overall", "p90_error"]
+    stated = _row_estimate_of(rows[0], "p90_error") if rows else None
+    if stated is None or overall.empty:
+        return not_checked(LEAD_NOT_CHECKED)
+    low, high = stated.interval
+    if low > float(overall.iloc[0]):
+        return held(stated.number, stated.interval)
+    if high < float(overall.iloc[0]):
+        return did_not_hold(stated.number, stated.interval)
+    return measured(stated.number, stated.interval)
 
 
 def _interaction_leads_html(links: report.ReportLinks, target: str, label: str) -> list[str]:
@@ -333,8 +370,8 @@ def _interaction_leads_html(links: report.ReportLinks, target: str, label: str) 
 
 def _lead_html(row: dict[str, object], segments: pd.DataFrame, leads: ArtifactData,
                links: report.ReportLinks) -> str:
-    """One Lead: its sentence as written, its Segment's rows and Units, the share of its gap
-    the columns close, and its data problems."""
+    """One Lead: its sentence (`wording.shown_lead_sentence`), its Segment's rows and Units,
+    the share of its gap the columns close, and its data problems."""
     matched = segments[segments["segment"] == row["segment"]]
     size = ""
     if len(matched) > 0:
@@ -347,6 +384,7 @@ def _lead_html(row: dict[str, object], segments: pd.DataFrame, leads: ArtifactDa
     closed = _number_of(row["gap_closed_by_columns"])
     if float(row["gap_closed_by_columns"]) < 0:
         closed += ", below 0, so none of it"
-    return (f'<div class="lead numbers"><p>{page.escaped_text(str(row["sentence"]))}</p>'
+    sentence = page.escaped_text(shown_lead_sentence(str(row["sentence"])))
+    return (f'<div class="lead numbers"><p>{sentence}</p>'
             f"<p>{size}Share of the gap the columns close: {closed}. {problems} Evidence: "
             f"{report.citation_chips([leads.id], links)}</p></div>")

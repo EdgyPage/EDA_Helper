@@ -246,7 +246,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | How many of a coded column's levels occur on chosen rows, read a slice at a time | `cache.count_levels` (report-consolidation 07) |
 | A histogram's bars, drawn in a frame from its zero line | `charts_distributions.histogram_bar_marks` (23, 33) |
 | SciPy's frozen distribution of a distributions-suite `Fit` | `suite_distributions.shape_of` (18) |
-| The Wilson score interval of a share of yes | `charts_findings._wilson_interval` (24, 33) |
+| The Wilson score interval of a share of yes | `charts_findings.wilson_interval` (24, 33; public since report-readability 14) |
 | Drawing a Graph request of any kind of the menu | `graph_menu.graph_chart` (33) |
 | A view's leaderboard: every candidate best first, its ties with the winner, each family's best, and the ones the Confirmation part checks | `segments.leaderboard_of` (48) |
 | The measures a model is ranked by when choosing the best (the leading one, then its tie-breaker), and that rule in words | `segments.ranking_measures_of`, `segments.ranking_rule_of` (48) |
@@ -329,6 +329,13 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Lenth's pseudo standard error of unreplicated effects | `designs.lenth_pse` (0.4's 15) |
 | Reading an experiment's design (kind, aliases, cells) | `designs.design_of` (0.4's 15) |
 | A designed experiment's effects on a Target | `designs.effects_of` (0.4's 15) |
+| Words as a sentence or a heading begins, first letter a capital | `wording.sentence_start` (report-readability 14) |
+| A graph caption's sentence on the step Artifact it was read from | `report.source_sentence` (report-readability 14) |
+| A section's line in its graph's place, saying why it has nothing to draw | `report_pages.nothing_to_draw_note` (report-readability 14) |
+| An estimate and its interval's ends written at one precision | `report_claims.estimate_and_interval_texts` (report-readability 14) |
+| Whether a number and its interval can be stated as a claim | `report_claims.is_stateable` (report-readability 14) |
+| A graph's caption stating its section's Headline number | `report_claims.caption_stating` (report-readability 14) |
+| A Lead's saved sentence as a Report shows it | `wording.shown_lead_sentence` (report-readability 14) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.

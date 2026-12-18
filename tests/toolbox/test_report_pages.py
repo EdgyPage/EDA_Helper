@@ -765,3 +765,12 @@ def test_a_page_with_many_more_words_before_its_first_headline_fails_criterion_6
     assert len(problems) == len(views), problems
     for view in views:
         assert any(view in problem.lower() for problem in problems), view
+
+
+def test_a_section_with_nothing_to_draw_says_why_through_the_pages_one_note() -> None:
+    # Report readability build 14: every Workflow's Report writes this line, so it is made
+    # where a Topic page is, not in the shared Topics' renderers.
+    note = report_pages.nothing_to_draw_note('No graph: <b> & "rows"')
+    assert note.startswith('<p class="nothing-to-draw">')
+    assert "No graph: &lt;b&gt; &amp;" in note
+    assert report_pages.nothing_to_draw_note.__module__ == report_pages.__name__

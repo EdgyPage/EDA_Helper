@@ -49,7 +49,7 @@ from .charts_quality import missing_shares_chart
 from .clean_dataset import PART_COLUMN, read_preparation_evidence
 from .paths import RAW_FOLDER
 from .records import ArtifactData, StepInputs
-from .report_pages import Section
+from .report_pages import Section, nothing_to_draw_note
 from .report_prepare_cards import _columns_html, missing_shares_figure
 from .report_prepare_shared import (
     _artifacts_of, _clean_dataset_columns, _clean_dataset_name, _profiles, _result, _sources_of,
@@ -57,7 +57,7 @@ from .report_prepare_shared import (
 from .report_prepare_types_and_split import (
     _kept_duplicates_html, _split_html, _transforms_html, _types_form_html,
 )
-from .report_shared_topics import Part, nothing_to_draw_note
+from .report_shared_topics import Part
 from .steps_prepare import (
     CLEANING_SCRIPTS_ID, DATA_QUALITY_ID, LEFT_OUT_COLUMN, PROFILE_ID, QUALITY_RULES_ID,
     RAW_PROFILE_ID, SPLIT_COVERAGE_ID, SPLIT_MERGES_ID,
@@ -67,7 +67,9 @@ from .wording import count_of, joined_as_list
 
 
 PREPARE_SCOPE = ("Prepare proposes changes and you decide. The checks describe the rows "
-                 "in this run. This run makes no claim about a wider population.")
+                 "in this run, and this run makes no claim. Where a graph draws a share "
+                 "with its interval, the interval shows how precisely these rows measure "
+                 "that share.")
 PREPARE_CONTEXT = f"<p>{PREPARE_SCOPE}</p>"
 # The ids of the Split's and Preparation impact's essential graphs.
 SPLIT_GRAPH_ID = "graph:split-parts"
@@ -95,9 +97,16 @@ def prepare_report(inputs: StepInputs) -> report.ReportPlan:
         extra_topics={request.artifact_id: ("data_preparation",) for request, _ in graphs},
         context=PREPARE_CONTEXT, qualifications=(PREPARE_SCOPE,),
         links=links, lineage=report.decided_lineage(inputs),
-        rows_dropped=_rows_dropped(inputs, links),
+        findings=tuple(_principal_findings()), rows_dropped=_rows_dropped(inputs, links),
         data_names=_data_names(inputs, links), css=[*CHART_CSS, DOTS_CSS, PREPARE_CSS],
         opening=f"{opening}{report.topic_notices(inputs, links)}{notices}")
+
+
+def _principal_findings() -> list[report.Finding]:
+    """Prepare's Principal findings: none, as it makes no claim (PREPARE_SCOPE), so its
+    overview says it has none. Each Workflow chooses what leads its Report in a function of
+    this name."""
+    return []
 
 
 def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:

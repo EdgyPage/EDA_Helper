@@ -8,13 +8,14 @@ reads an overview's HTML for 1 to 5 findings (the line saying why under 3), each
 and its interval, or the one
 line saying there are none, with no row counts, test statistics or bare ranks."""
 
+import inspect
 import math
 from html import unescape
 
 import pytest
 import report_checks
 
-from eda_helper import report_claims
+from eda_helper import report_claims, workflows
 from eda_helper.report_claims import (NO_FINDINGS, Pointer, did_not_hold, held, measured,
                                       not_checked)
 from eda_helper.report_evidence import Evidence, EvidenceIndex
@@ -127,6 +128,21 @@ def test_not_checked_needs_its_reason() -> None:
         not_checked("")
 
 
+def test_a_claim_and_a_check_whose_intervals_both_hold_zero_never_say_it_held_up() -> None:
+    # 09's reader, stop 2: a difference that shows no direction can't "hold up" on the
+    # Confirmation part, whose own interval shows none either. The finding says what each gave.
+    unit = "percentage points"
+    neither = finding(what="late share, 6 staff less 4", number=0.4, interval=(-0.2, 1.0),
+                      unit=unit, difference=True, how_sure=held(0.3, (-0.4, 1.0)))
+    text = report_claims.finding_text(neither)
+    assert "held up" not in text.lower()
+    for number, interval in [(0.4, (-0.2, 1.0)), (0.3, (-0.4, 1.0))]:
+        assert report_claims.estimate_text(number, interval, unit, level=0.95) in text
+    cleared = finding(what="late share, 6 staff less 4", number=0.9, interval=(0.3, 1.6),
+                      unit=unit, difference=True, how_sure=held(0.8, (0.2, 1.4)))
+    assert "Held up" in report_claims.finding_text(cleared)
+
+
 # --- Pointers (D37) ---------------------------------------------------------------------------
 
 
@@ -184,6 +200,34 @@ def test_an_estimate_outside_its_own_interval_is_refused() -> None:
         report_claims.check_estimate(0.087, (0.1097, 0.1328))
     with pytest.raises(ValueError):
         finding(number=21.0)
+
+
+@pytest.mark.parametrize(("number", "interval", "stateable"), [
+    (19.4, (18.9, 20.0), True),
+    (3.0, (3.0, 3.0), True),
+    (0.087, (0.1097, 0.1328), False),
+    (math.nan, (18.9, 20.0), False),
+    (19.4, (math.inf, 20.0), False),
+    (19.4, (20.0, 18.9), False),
+])
+def test_whether_an_estimate_can_be_stated_is_check_estimate_s_answer(
+        number: float, interval: tuple[float, float], stateable: bool) -> None:
+    # One predicate in report_claims, where each Workflow wrapped check_estimate in its own
+    # try/except (09's Standards review).
+    assert report_claims.is_stateable(number, interval) is stateable
+
+
+def test_a_graph_s_caption_states_its_headline_s_number_through_one_template() -> None:
+    # Effects', experiment's and describe's graphs each wrote this sentence their own way
+    # (09's Standards review); the number reads as the Headline writes it (07's stop 5).
+    caption = "Each dot is an estimate with its interval."
+    assert report_claims.caption_stating(caption, None) == caption
+    headline = finding()
+    stated = report_claims.caption_stating(caption, headline)
+    assert stated.startswith(caption)
+    assert headline.what in stated
+    assert report_claims.estimate_text(headline.number, headline.interval, headline.unit,
+                                       level=headline.level) in stated
 
 
 def test_a_difference_names_its_direction_only_where_the_interval_clears_zero() -> None:
@@ -338,3 +382,12 @@ def test_findings_made_through_the_shared_type_pass_the_check_on_a_rendered_over
     html = render_overview(plans, pages={"eda": pages}, index=index, findings=findings)
     assert report_checks.principal_findings_problems_in(html) == []
     assert "19.4% (95% interval 18.9% to 20.0%)" in unescape(html)
+
+
+@pytest.mark.parametrize("name", sorted(workflows.WORKFLOWS))
+def test_each_workflow_picks_its_principal_findings_in_one_function(name: str) -> None:
+    # D45: which findings lead a Report is chosen in one `_principal_findings` in each
+    # Workflow's Report code, the seam a later change edits once.
+    code = inspect.getmodule(workflows.WORKFLOWS[name].report)
+    assert callable(getattr(code, "_principal_findings", None)), code.__name__
+    assert not hasattr(code, "_findings"), code.__name__

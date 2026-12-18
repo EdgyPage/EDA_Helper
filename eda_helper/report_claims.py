@@ -19,6 +19,7 @@ from dataclasses import dataclass
 
 from .intervals import level_text
 from .text import number_text, texts_at_one_precision
+from .wording import sentence_start
 
 def interval_words(level: float) -> str:
     """How a Report names an interval at confidence `level`: "95% interval", "99% interval"."""
@@ -145,6 +146,16 @@ def check_estimate(number: float, interval: tuple[float, float]) -> None:
                          "an interval made for a different quantity than the estimate.")
 
 
+def is_stateable(number: float, interval: tuple[float, float]) -> bool:
+    """Whether a claim can state `number` with its `interval`: whether `check_estimate`
+    accepts them."""
+    try:
+        check_estimate(number, interval)
+    except ValueError:
+        return False
+    return True
+
+
 @dataclass(frozen=True, kw_only=True)
 class NumberClaim:
     """A claim a Report states: `what` it measures, its `number` and `interval` in `unit` at
@@ -183,10 +194,11 @@ class NumberClaim:
 MOST_PLACES = 6
 
 
-def _texts_showing_width(number: float, interval: tuple[float, float]) -> list[str]:
+def estimate_and_interval_texts(number: float, interval: tuple[float, float]) -> list[str]:
     """An estimate and its interval's ends at one precision, the number's own, or more where
     that writes two different values alike, so "12 (11.6 to 12.4)" reads "12.0 (11.6 to
-    12.4)"."""
+    12.4)": the one precision a number is written at in its Headline, its finding and the
+    graph that draws it."""
     values = (number, *interval)
     texts = texts_at_one_precision(*values)
     places = len(texts[0].partition(".")[2])
@@ -207,7 +219,7 @@ def estimate_text(number: float, interval: tuple[float, float], unit: str, *, le
     precision, such as "19.4% (95% interval 18.9% to 20.0%)" or "−0.9 percentage points (99%
     interval −1.8 to −0.1)"."""
     check_estimate(number, interval)
-    shown, low, high = _texts_showing_width(number, interval)
+    shown, low, high = estimate_and_interval_texts(number, interval)
     if unit in ATTACHED_UNITS:
         return f"{shown}{unit} ({interval_words(level)} {low}{unit} to {high}{unit})"
     if unit:
@@ -249,17 +261,12 @@ def _difference_phrase(number: float, interval: tuple[float, float], unit: str, 
             "direction is clear")
 
 
-def _sentence_start(what: str) -> str:
-    """`what` as a sentence begins: its first letter a capital."""
-    return what[:1].upper() + what[1:]
-
-
 def difference_text(what: str, number: float, interval: tuple[float, float], unit: str, *,
                     level: float) -> str:
     """A difference of `what` (one group's number minus another's, such as "late share, 6 staff
     minus 4 staff"), naming the direction only where its interval leaves out zero: a negative
     difference reads as how much lower, its number and interval turned positive."""
-    return f"{_sentence_start(what)}: {_difference_phrase(number, interval, unit, level=level)}"
+    return f"{sentence_start(what)}: {_difference_phrase(number, interval, unit, level=level)}"
 
 
 def within_groups_text(what: str, groups: Mapping[str, tuple[float, tuple[float, float]]],
@@ -275,11 +282,11 @@ def within_groups_text(what: str, groups: Mapping[str, tuple[float, tuple[float,
         direction = directions.pop()
         parts = [f"{name} by {_size_text(number, interval, unit, direction, level=level)}"
                  for name, (number, interval) in groups.items()]
-        return (f"{_sentence_start(what)}: {direction} within every {group_word}: "
+        return (f"{sentence_start(what)}: {direction} within every {group_word}: "
                 f"{'; '.join(parts)}")
     parts = [f"{name} {_difference_phrase(number, interval, unit, level=level)}"
              for name, (number, interval) in groups.items()]
-    return f"{_sentence_start(what)}, by {group_word}: {'; '.join(parts)}"
+    return f"{sentence_start(what)}, by {group_word}: {'; '.join(parts)}"
 
 
 def ranked_text(name: str, ranking: Sequence[tuple[str, float]], measure: str) -> str:
@@ -320,15 +327,28 @@ def pointer_text(pointer: Pointer) -> str:
     return f'See the "{pointer.row}" row of {pointer.file}, in the Data packet.'
 
 
-def how_sure_text(how_sure: HowSure, unit: str, *, level: float) -> str:
+def how_sure_text(how_sure: HowSure, unit: str, *, level: float,
+                  claimed: tuple[float, float] | None = None) -> str:
     """How sure a claim is, as a sentence: what the rows set aside for checking gave, in the
-    claim's `unit` and at its `level`, or why they weren't read."""
+    claim's `unit` and at its `level`, or why they weren't read. Where the claim's own
+    interval, `claimed`, and the check's both hold zero, neither shows a direction to hold up,
+    so it says what the check gave, never that the claim held up or didn't, which a reader
+    would read as a direction confirmed or refuted."""
     if how_sure.kind == "not checked":
         return f"Not checked: {how_sure.reason.rstrip('.')}."
+    gave = estimate_text(how_sure.number, how_sure.interval, unit, level=level)
+    if claimed is not None and _holds_zero(claimed) and _holds_zero(how_sure.interval):
+        return (f"The rows set aside for checking gave {gave}, an interval that holds zero "
+                "too, so neither shows a direction.")
     verdict = {"held": "Held up", "did not hold": "Did not hold up",
                "measured": "Measured"}[how_sure.kind]
-    return (f"{verdict} on the rows set aside for checking: "
-            f"{estimate_text(how_sure.number, how_sure.interval, unit, level=level)}.")
+    return f"{verdict} on the rows set aside for checking: {gave}."
+
+
+def _holds_zero(interval: tuple[float, float]) -> bool:
+    """Whether `interval` holds zero, so it shows no direction."""
+    low, high = interval
+    return low <= 0 <= high
 
 
 def _stated_text(claim: NumberClaim) -> str:
@@ -337,7 +357,7 @@ def _stated_text(claim: NumberClaim) -> str:
     if claim.difference:
         return difference_text(claim.what, claim.number, claim.interval, claim.unit,
                                level=claim.level)
-    return (f"{_sentence_start(claim.what)}: "
+    return (f"{sentence_start(claim.what)}: "
             f"{estimate_text(claim.number, claim.interval, claim.unit, level=claim.level)}")
 
 
@@ -351,6 +371,17 @@ def finding_text(claim: NumberClaim) -> str:
     """A Principal finding in one line: what it measures with its number and interval (a
     difference with the direction its interval allows), how sure it is, and where its detail
     is."""
-    return (f"{_stated_text(claim)}. "
-            f"{how_sure_text(claim.how_sure, claim.unit, level=claim.level)} "
-            f"{pointer_text(claim.pointer)}")
+    how_sure = how_sure_text(claim.how_sure, claim.unit, level=claim.level,
+                             claimed=claim.interval)
+    return f"{_stated_text(claim)}. {how_sure} {pointer_text(claim.pointer)}"
+
+
+def caption_stating(caption: str, headline: NumberClaim | None) -> str:
+    """A graph's `caption`, then, where its section has a Headline, the Headline's number and
+    interval as the Headline writes them, so the graph states the number it draws in the
+    words the Headline uses."""
+    if headline is None:
+        return caption
+    stated = estimate_text(headline.number, headline.interval, headline.unit,
+                           level=headline.level)
+    return f"{caption} The section's Headline gives {headline.what} as {stated}."
