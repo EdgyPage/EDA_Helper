@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from . import page, report, report_shared_topics
+from . import page, report, report_claims, report_shared_topics
 from .artifacts import artifact_id_of
 from .charts_findings import CSS as CHART_CSS
 from .charts_findings import period_timeline_chart
@@ -18,16 +18,18 @@ from .period_search import searches_of
 from .period_tests import TARGET_QUANTILES
 from .records import ArtifactData, LineageEntry, StepInputs
 from .report_pages import Section
+from .report_explore_shared import _counts_figure
 from .report_periods_searches import (
     HELD_OUT_ENTRY, _claims_html, _day_groups_html, _period_columns_html, _recurring_html,
-    _search_html, _shown_percentile_columns,
+    _search_html, _shown_percentile_columns, effect_findings, effects_figure,
+    held_out_effects_id, in_sample_effects_id,
 )
 from .report_periods_shared import (
     _summary_sentence, ONE_PERIOD, _artifact, _artifacts_starting, _guides, _periods_of,
     _time_table_of, _timeline_test, _where_long,
 )
 from .report_periods_weeks import MISSES_ENTRY, _calendar_html, _grid_html, _week_by_week_html
-from .report_shared_topics import Part
+from .report_shared_topics import Part, nothing_to_draw_note
 from .run_file import RUN_PLAN_ID
 from .run_plan import STEP as RUN_PLAN_STEP
 from .segments import SEGMENT_TEST_METHOD
@@ -70,12 +72,9 @@ def periods_report(inputs: StepInputs) -> report.ReportPlan:
     for search in searches:
         if search.segment is None:
             datasets.setdefault(search.clean_dataset, []).append(search.target)
-    findings = tuple(report.WrittenFinding(
-        topic="change_detection", evidence=PERIOD_COLUMNS_ID,
-        text=f"{_where_long(search)}. {_summary_sentence(links, search)}")
-        for search in searches if search.segment is None)
     return report.plan_of(
-        inputs, links, scope, notices, graph_seconds=seconds, findings=findings,
+        inputs, links, scope, notices, graph_seconds=seconds,
+        findings=tuple(_principal_findings(inputs, links)),
         graphs=graphs, previews=report.exposure_scopes(inputs, datasets),
         lineage=_read_and_decided_lineage(inputs), method_entries=METHOD_ENTRIES,
         rows_dropped=_rows_dropped(links), data_names=_data_names(inputs, links, searches),
@@ -111,9 +110,26 @@ def change_detection(inputs: StepInputs, links: report.ReportLinks) -> list[Sect
         body = _search_html(inputs, links, search, says_bands)
         if _timeline_test(links, search) is not None:
             says_bands = False
-        sections.append(Section(key=f"change-{search.key}", label=_where_long(search),
-                                finding=body))
+        found = effect_findings(links, search)
+        headline = found[0] if found else None
+        sections.append(Section(
+            key=f"change-{search.key}", label=_where_long(search), finding=body,
+            headline=headline,
+            graph=effects_figure(links, search, in_sample_effects_id(search), headline)))
     return sections
+
+
+def _principal_findings(inputs: StepInputs, links: report.ReportLinks
+                        ) -> list[report.Finding]:
+    """The overview's Principal findings: each search on every row's in-sample changes from
+    one Period to the next whose interval was measured (`effect_findings`), in the order the
+    searches ran, at most `report_claims.MOST_FINDINGS`, however few: the overview says so
+    under 1 or 2, and that there are none where no Period was kept."""
+    findings = []
+    for search in searches_of(inputs.earlier):
+        if search.segment is None:
+            findings.extend(effect_findings(links, search))
+    return findings[:report_claims.MOST_FINDINGS]
 
 
 def period_comparisons(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -128,7 +144,9 @@ def period_comparisons(inputs: StepInputs, links: report.ReportLinks) -> list[Se
             sections.append(Section(
                 key=table_id, label="Missing comparison",
                 finding=f"<p>You accepted {report.predictor_link(column)}, but its "
-                     "comparison table is missing.</p>"))
+                     "comparison table is missing.</p>",
+                graph=nothing_to_draw_note("Its comparison table is missing, so there is "
+                                           "nothing to draw.")))
             continue
         headings = _shown_percentile_columns(("",), TARGET_QUANTILES)
         shown = replace(targets, data=targets.data.rename(columns=headings))
@@ -136,11 +154,27 @@ def period_comparisons(inputs: StepInputs, links: report.ReportLinks) -> list[Se
                 "The search used Predictors alone. These differences describe outcomes "
                 "in the observed rows. They cannot tell us why the outcomes differ.</p>"
                 f"{report.artifact_table_html(shown)}")
-        sections.append(Section(key=targets.id, label=targets.title, finding=body))
+        sections.append(Section(key=targets.id, label=targets.title, finding=body,
+                                graph=_period_rows_figure(links, targets, column)))
     if not sections:
         sections.append(Section(key="no-comparisons", label="Period columns",
-                                finding="<p>No accepted Period column to compare.</p>"))
+                                finding="<p>No accepted Period column to compare.</p>",
+                                graph=nothing_to_draw_note(
+                                    "No Period column was accepted, so there is nothing "
+                                    "to draw.")))
     return sections
+
+
+def _period_rows_figure(links: report.ReportLinks, targets: ArtifactData, column: str) -> str:
+    """The rows in each Period of the accepted Period column `column`, and outside them,
+    counted from the comparison table `targets`: how many rows each Period's percentiles
+    rest on."""
+    data = targets.data
+    return _counts_figure(
+        links, [int(rows) for rows in data["rows"]], [str(period) for period in data["period"]],
+        column, artifact_id_of("graph:period-rows", column), targets, ordered=True,
+        counted=f"Each bar counts the rows in one Period of {column}, or outside them, that "
+                "its Target's percentiles in the table rest on.")
 
 
 def recurrence_and_validation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -148,24 +182,36 @@ def recurrence_and_validation(inputs: StepInputs, links: report.ReportLinks) -> 
     for search in searches_of(inputs.earlier):
         if _timeline_test(links, search) is not None:
             cited = [artifact_id_of("test:recurring-test", search.key),
-                     artifact_id_of("table:held-out-effects", search.key)]
+                     held_out_effects_id(search)]
             body = (f"{_recurring_html(links, search)}{_claims_html(inputs, links, cited)}"
                     f"{_period_columns_html(inputs, links, cited)}")
+            graph = effects_figure(links, search, held_out_effects_id(search))
+            if not graph:
+                graph = nothing_to_draw_note("No change from one Period to the next was "
+                                             "measured with an interval on a held-out year, "
+                                             "so there is nothing to draw.")
             sections.append(Section(key=f"recurrence-{search.key}",
-                                    label=_where_long(search), finding=body))
+                                    label=_where_long(search), finding=body, graph=graph))
     if not sections:
         sections.append(Section(
             key="no-recurrence", label="Recurring Periods",
             finding="<p>Too few weeks or days had rows to search for changes, so there "
-                 "were no Period boundaries to test for recurrence.</p>"))
+                 "were no Period boundaries to test for recurrence.</p>",
+            graph=nothing_to_draw_note("No Period boundary was tested for recurrence, so "
+                                       "there is nothing to draw.")))
     return sections
 
 
 def segments_and_leads(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     targets = [str(target["target"]) for target in inputs.run_file["objective"]["targets"]]
+    graph = ""
+    if not _artifacts_starting(links, "table:grid-"):
+        graph = nothing_to_draw_note("The Run file names no Grouping column, so there are no "
+                                     "groups to draw.")
     return report_shared_topics.segments_and_leads(
         [Part(key="grid", heading="Each group week by week, and its Leads",
-              body=_grid_html(inputs, links, searches_of(inputs.earlier), targets))])
+              body=_grid_html(inputs, links, searches_of(inputs.earlier), targets),
+              graph=graph)])
 
 
 # --- What the results hold --------------------------------------------------------------------

@@ -11,7 +11,9 @@ What the Report must do: show each series' forecast with its 80% and 95% interva
 model's own beside them, how many held-out Confirmation weeks fell inside the 80% interval, and
 the methods compared on Validation; say when seasonal naive was kept, and when the seasonal
 methods were left out for want of two years; say a forecast as expected, never certain; link
-the Statistics guide's entry for each method it names; and pass every Report check.
+the Statistics guide's entry for each method it names; and pass every Report check. Its
+overview leads with Principal findings, each a number with its interval, and each of its four
+Topics draws its essential graph, the one showing its Headline's number (D04, D06, D41).
 """
 
 from __future__ import annotations
@@ -28,12 +30,15 @@ import pandas as pd
 import pytest
 
 import report_checks
-from eda_helper import forecasting, report, report_forecast, steps_forecast, workflows
+from eda_helper import (forecasting, report, report_claims, report_forecast, steps_forecast,
+                        workflows)
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.report_evidence import Evidence, EvidenceIndex
 from eda_helper.report_publish import publish
 from eda_helper.text import number_text
 from test_chart_contract import report_contract_problems_in
+from test_report_describe import (headlines_not_drawn_in, sections_of,
+                                  topic_pages_without_a_figure)
 from explore_walks import prepared_example, prepared_study, read_content
 from test_steps_forecast import EXAMPLE_MEASURES, Forecasted, forecast_run
 
@@ -126,19 +131,21 @@ def test_missing_group_score_refuses_incomplete_routes(noisy: Forecasted) -> Non
             replace(inputs, earlier={**inputs.earlier, "forecasts": partial}))
 
 
-def test_both_routes_reach_each_series_once(noisy: Forecasted) -> None:
+def test_both_routes_reach_each_leading_series_once(noisy: Forecasted) -> None:
+    # The overview leads with at most MOST_FINDINGS of noisy's 8 series; each it leads with
+    # is reached once by its measure and once by its group, both to the same section.
     overview = report_checks.report_path(noisy.run_folder).read_text(encoding="utf-8")
     links = [(report_checks.text_of(a), a.attributes["href"])
              for a in report_checks.elements_of(report_checks.tree_of(overview))
              if a.tag == "a" and "forecast_results.html#" in a.attributes.get("href", "")]
     destinations = set()
-    for score in steps_forecast.scores_of(noisy.inputs):
+    for score in steps_forecast.scores_of(noisy.inputs)[:report_claims.MOST_FINDINGS]:
         measure, group = score["measure"], score["series"]
         (by_measure,) = [href for label, href in links if label == f"{measure} · {group}"]
         (by_group,) = [href for label, href in links if label == f"{group} · {measure}"]
         assert by_measure == by_group
         destinations.add(by_group)
-    assert len(destinations) == 8
+    assert len(destinations) == report_claims.MOST_FINDINGS
 
 
 def test_second_page_finding_carries_its_linked_evidence(noisy: Forecasted,
@@ -274,3 +281,58 @@ def test_the_noisy_report_passes_every_report_check(noisy: Forecasted) -> None:
     report_file = report_checks.report_path(noisy.run_folder)
     assert report_checks.problems_in_report(report_file, is_effects=False) == []
     assert report_contract_problems_in(report_text(noisy)) == []
+
+
+# --- Principal findings, Headlines and each Topic's essential graph ---------------------------
+
+# A Citation chip's preview, whose figure the page holds but doesn't show.
+PREVIEW = re.compile(r"<template\b.*?</template>", re.DOTALL)
+
+
+def shown_words(page_html: str) -> str:
+    """The words the page `page_html` shows, its spaces made one."""
+    return " ".join(report_checks.text_of(report_checks.tree_of(page_html)).split())
+
+
+def test_every_principal_finding_is_a_number_claim(example: Forecasted) -> None:
+    # Each finding goes through the one shared type: its number, its interval, how sure it is
+    # and where its detail is, in report_claims' words; none is written by forecast itself.
+    plan = report_forecast.forecast_report(example.inputs)
+    assert plan.findings
+    for finding in plan.findings:
+        assert isinstance(finding, report.Finding), finding
+        assert finding.text == report_claims.finding_text(finding)
+
+
+@pytest.mark.parametrize("fixture", ["example", "noisy"])
+def test_the_overview_leads_with_its_principal_findings(
+        fixture: str, request: pytest.FixtureRequest) -> None:
+    # Each series' forecast comes with its interval, so a forecast run always has a finding to
+    # state: noisy's eight series give it more than the most an overview shows.
+    run = request.getfixturevalue(fixture)
+    overview = report_checks.report_path(run.run_folder).read_text(encoding="utf-8")
+    assert report_checks.principal_findings_problems_in(overview) == []
+    assert report_claims.NO_FINDINGS not in shown_words(overview)
+
+
+@pytest.mark.parametrize("fixture", ["example", "noisy"])
+def test_each_topic_draws_its_essential_graph(
+        fixture: str, request: pytest.FixtureRequest) -> None:
+    # All four forecast Topics drew no graph: each now draws one of its own, none saying it has
+    # nothing to draw.
+    run = request.getfixturevalue(fixture)
+    report_file = report_checks.report_path(run.run_folder)
+    assert topic_pages_without_a_figure(report_file, workflows.FORECAST) == []
+    for item in workflows.FORECAST.topics:
+        assert "<figure" in PREVIEW.sub("", topic(run, item.key)), item.key
+
+
+def test_each_series_forecast_opens_with_a_headline_its_graph_draws(
+        example: Forecasted) -> None:
+    plan = report_forecast.forecast_report(example.inputs)
+    results = report_forecast.forecast_results(example.inputs, plan.links)
+    assert results
+    assert all(section.headline is not None for section in results), [
+        section.key for section in results if section.headline is None]
+    assert headlines_not_drawn_in(sections_of(workflows.FORECAST, example.inputs,
+                                              plan.links)) == []

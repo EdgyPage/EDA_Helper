@@ -13,6 +13,10 @@ Each fixture is one run, made once for the file, from ticket 42's synthetic shif
 - `three_years`: Periods planted at north over three full ISO years, never in the same weeks
   of two years, so none recurs, and no Lead is raised.
 
+Each Report's overview leads with Principal findings, each a number with its interval, or
+says it has none, and each Topic draws its essential graph, the one showing its Headline's
+number (D04, D06, D41).
+
 periods on the example Study, prepare's Clean dataset before it, is
 `test_end_to_end_periods.py`'s.
 """
@@ -32,10 +36,12 @@ import pytest
 import report_checks
 from test_chart_contract import report_contract_problems_in
 from test_report import assert_claim_ledger_row, claim_blocks_of
+from test_report_describe import (headlines_not_drawn_in, sections_of,
+                                  topic_pages_without_a_figure)
 import test_steps_periods as periods_study
 from eda_helper import (checkpoints, leads, period_search, period_tests, report_periods,
                         report_periods_searches, report_periods_weeks)
-from eda_helper import report, run, workflows
+from eda_helper import report, report_claims, run, workflows
 from eda_helper.records import StepInputs
 from eda_helper.run import Run
 from test_report_explore import topic_text
@@ -82,6 +88,18 @@ def written_to_the_end(run: Run) -> Written:
     report_file = report_checks.report_path(run._folder)
     return Written(run=run, report_file=report_file,
                    text=report_checks.published_text(run._folder))
+
+
+def inputs_of(written: Written) -> StepInputs:
+    """What `written`'s Report was made from: its run file and each step's saved result."""
+    folder = written.run._folder
+    content = run.read_run_file(folder / run.RUN_FILE)
+    earlier = {}
+    for key, fingerprint in run.step_fingerprints_of(folder.parent, content).items():
+        saved = checkpoints.saved_result(folder, key, fingerprint)
+        assert saved is not None, key
+        earlier[key] = saved
+    return StepInputs(run_file=content, earlier=earlier, study_folder=folder.parent)
 
 
 @pytest.fixture(scope="module")
@@ -212,13 +230,8 @@ def test_every_data_packet_link_opens_a_file(planted: Written) -> None:
 
 def test_periods_publish_five_topics_without_opening_confirmation(planted: Written) -> None:
     folder = planted.run._folder
-    content = run.read_run_file(folder / run.RUN_FILE)
-    earlier = {}
-    for key, fingerprint in run.step_fingerprints_of(folder.parent, content).items():
-        saved = checkpoints.saved_result(folder, key, fingerprint)
-        assert saved is not None, key
-        earlier[key] = saved
-    inputs = StepInputs(run_file=content, earlier=earlier, study_folder=folder.parent)
+    inputs = inputs_of(planted)
+    content = inputs.run_file
     plan = workflows.PERIODS.report(inputs)
     assert isinstance(plan, report.ReportPlan)
     assert {(scope.dataset, scope.target) for scope in plan.previews} == {
@@ -436,3 +449,42 @@ def test_a_week_beyond_the_limits_is_read_from_its_flags_by_name_alone() -> None
     assert report_periods_weeks._beyond_the_limits(panel).tolist() == [True, False, False, True,
                                                                   False]
 
+
+
+# --- Principal findings, Headlines and each Topic's essential graph ---------------------------
+
+
+def test_every_principal_finding_is_a_number_claim(planted: Written) -> None:
+    # The planted Periods' changes come with their intervals. Each finding goes through the one
+    # shared type: its number, its interval, how sure it is and where its detail is, in
+    # report_claims' words; none is written by periods itself.
+    plan = workflows.PERIODS.report(inputs_of(planted))
+    assert plan.findings
+    for finding in plan.findings:
+        assert isinstance(finding, report.Finding), finding
+        assert finding.text == report_claims.finding_text(finding)
+
+
+@pytest.mark.parametrize("name", ["planted", "flat"])
+def test_the_overview_leads_with_its_principal_findings_or_says_it_has_none(
+        name: str, request: pytest.FixtureRequest) -> None:
+    written: Written = request.getfixturevalue(name)
+    plan = workflows.PERIODS.report(inputs_of(written))
+    assert all(isinstance(finding, report.Finding) for finding in plan.findings)
+    overview = written.report_file.read_text(encoding="utf-8")
+    assert report_checks.principal_findings_problems_in(overview) == []
+
+
+@pytest.mark.parametrize("name", ["planted", "flat"])
+def test_each_topic_page_draws_its_essential_graph(name: str,
+                                                   request: pytest.FixtureRequest) -> None:
+    written: Written = request.getfixturevalue(name)
+    assert topic_pages_without_a_figure(written.report_file, workflows.PERIODS) == []
+
+
+def test_each_section_with_a_headline_draws_its_number_and_interval(planted: Written) -> None:
+    inputs = inputs_of(planted)
+    plan = workflows.PERIODS.report(inputs)
+    sections = sections_of(workflows.PERIODS, inputs, plan.links)
+    assert any(section.headline is not None for section in sections)
+    assert headlines_not_drawn_in(sections) == []

@@ -1,20 +1,33 @@
-"""Forecast Topics from saved weekly series, method comparisons and held-out scores."""
+"""Forecast Topics from saved weekly series, method comparisons and held-out scores.
+
+The overview leads with each series' first week ahead, its expected value with its 80%
+interval (`_principal_findings`), and each Topic draws its essential graph: each measure's
+weeks, each series' weeks by the part of forecast's own Split they fell in, and each series'
+forecast with its bands, whose caption states its Headline's number and interval.
+"""
 
 from __future__ import annotations
 
 import dataclasses
+import math
 
 import pandas as pd
 
-from . import page, report, report_shared_topics
+from . import page, report, report_claims, report_shared_topics
 from .artifacts import artifact_id_of
+from .charts_distributions import Chart
+from .charts_findings import weekly_line_chart
+from .charts_time import forecast_chart
+from .forecasting import LEVELS, Forecast
 from .records import ArtifactData, StepInputs
-from .report_explore_shared import _available_guide_links, _evidence, _table_html
+from .report_explore_shared import (_available_guide_links, _evidence, _figure_drawn_from,
+                                    _table_html)
 from .report_pages import Section
 from .report_shared_topics import Part
 from .steps_forecast import (
     FORWARD_PREFIX,
     METHODS_PREFIX,
+    PART_NAMES,
     READ_ID,
     SCORES_PREFIX,
     WEEKS_PREFIX,
@@ -25,6 +38,9 @@ from .split import ALL_ROWS
 from .wording import joined_as_list
 
 GUIDE_ENTRIES = ("seasonal-naive", "ets", "arima", "stl", "mase", "rolling-origin")
+# The interval a first week ahead is stated with: the one forecast's sentence on it gives, and
+# the one its Confirmation weeks were counted against.
+STATED_LEVEL = 80
 
 
 def forecast_report(inputs: StepInputs) -> report.ReportPlan:
@@ -46,21 +62,51 @@ def forecast_report(inputs: StepInputs) -> report.ReportPlan:
              "It compared methods on Validation weeks and checked the selected method on "
              "later Confirmation weeks. Future values are estimates that assume the weekly "
              "pattern continues.")
-    findings = []
-    for score in scores:
-        series = str(score["series"])
-        findings.append(report.WrittenFinding(
-            topic="forecast_results", measure=str(score["measure"]),
-            group="" if series == ALL_ROWS else series,
-            text=f"{_series_label(score)} — {score['ahead_line']}",
-            warnings=tuple(score["warnings"]),
-            evidence=f"forecast_results#{_series_key(score)}"))
     return report.plan_of(
         inputs, links, scope, notices, graph_seconds=seconds, graphs=graphs,
-        findings=tuple(findings),
+        findings=tuple(_principal_findings(inputs, links)),
         previews=report.exposure_scopes(inputs, {dataset: list(read["measure"])}),
         lineage=report.folder_lineage([report.clean_folder_of(inputs)]),
         rows_dropped=_rows_dropped(links), data_names=_data_names(links, scores))
+
+
+def _principal_findings(inputs: StepInputs, links: report.ReportLinks) -> list[report.Finding]:
+    """The overview's Principal findings: the first week ahead of each series, in the order
+    forecast made them, at most `report_claims.MOST_FINDINGS`: a forecast's use is the weeks
+    ahead, and the first is the one its intervals were checked for."""
+    return [_ahead_finding(score, links)
+            for score in scores_of(inputs)[:report_claims.MOST_FINDINGS]]
+
+
+def _ahead_finding(score: dict[str, object], links: report.ReportLinks) -> report.Finding:
+    """A series' first week ahead as a claim: its expected value with its `STATED_LEVEL`
+    interval, never checked, since the week hasn't happened, with how many Confirmation weeks
+    fell inside that interval said beside it."""
+    measure, group = str(score["measure"]), _group_of(score)
+    forward = _forward_of(score, links)
+    first = forward.data.iloc[0]
+    week = pd.Timestamp(first["week"])
+    where = f" at {group}" if group else ""
+    held = int(score["held_out_weeks"])
+    interval = report_claims.interval_words(STATED_LEVEL / 100)
+    reason = (f"the week ahead hasn't happened yet. The method was checked instead: of the "
+              f"{held} Confirmation weeks held back to check {score['kept']}, "
+              f"{int(score[f'inside_{STATED_LEVEL}'])} fell inside its {interval}")
+    return report.Finding(
+        topic="forecast_results", evidence=f"forecast_results#{_series_key(score)}",
+        what=f"the expected {measure}{where} in the week of {week:%Y-%m-%d}",
+        number=float(first["forecast"]),
+        interval=(float(first[f"lower_{STATED_LEVEL}"]), float(first[f"upper_{STATED_LEVEL}"])),
+        unit=links.units.get(measure, ""), level=STATED_LEVEL / 100,
+        pointer=report_claims.Pointer(table=forward.id),
+        how_sure=report_claims.not_checked(reason), warnings=tuple(score["warnings"]),
+        measure=measure, group=group)
+
+
+def _group_of(score: dict[str, object]) -> str:
+    """The level of the Grouping column a series' scores are for; empty for every row's."""
+    series = str(score["series"])
+    return "" if series == ALL_ROWS else series
 
 
 # --- What the results hold --------------------------------------------------------------------
@@ -111,13 +157,41 @@ def _read_html(links: report.ReportLinks) -> str:
 
 
 def temporal_structure(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    """Show observed weeks and their Split parts before any method comparisons."""
+    """Show observed weeks and their Split parts before any method comparisons, each
+    measure's weeks drawn, a line for each series."""
     parts = [Part(key="read", heading="What Forecast read", body=_read_html(links))]
     for measure in _read_table(links)["measure"]:
         weeks = links.artifacts[artifact_id_of(WEEKS_PREFIX, measure)]
         parts.append(Part(key=weeks.id, heading=weeks.title,
-                          body=_table_html(_with_dated_weeks(weeks))))
+                          body=_table_html(_with_dated_weeks(weeks)),
+                          graph=_weeks_figure(weeks, str(measure), links)))
     return report_shared_topics.temporal_structure(parts)
+
+
+def _weeks_figure(weeks: ArtifactData, measure: str, links: report.ReportLinks) -> str:
+    """The weekly series of `measure`, `weeks`, drawn week by week, a line for each series where
+    the run forecast each level of a Grouping column."""
+    grouping_column = _read_table(links)["grouping_column"].iloc[0]
+    group = None
+    lines = ""
+    counted = "weeks"
+    if grouping_column:
+        series = weeks.data["series"].astype(str)
+        group = _lines_by(series, list(dict.fromkeys(series)), str(grouping_column))
+        lines = f" A line for each level of {grouping_column}."
+        counted = "weekly values"
+    chart = _weekly_chart(weeks, measure, group, artifact_id_of("graph:weeks", measure), links,
+                          counted=counted)
+    caption = (f"Each point is one week's {measure}, as the table of its weeks gives it, weeks "
+               "running from Monday to Sunday, and its line joins neighbouring weeks; a week "
+               f"with no value breaks the line.{lines}")
+    return _with_caption(chart, weeks, caption, links)
+
+
+def _lines_by(values: pd.Series, categories: list[str], name: str) -> pd.Series:
+    """`values`, one for each week, as the grouping a weekly line chart draws a line for each
+    of, its lines in the order of `categories`, the grouping named `name`."""
+    return pd.Series(pd.Categorical(values, categories=categories), name=name)
 
 
 def _series_key(score: dict[str, object]) -> str:
@@ -137,29 +211,138 @@ def _series_section(score: dict[str, object], body: str, links: report.ReportLin
 
 
 def model_selection(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    """Compare the candidates on the same Validation weeks."""
+    """Compare the candidates on the same Validation weeks, each series' weeks drawn by the
+    part of the Split they fell in."""
     guide = _available_guide_links(GUIDE_ENTRIES, links)
     parts = []
     for score in scores_of(inputs):
         key = artifact_id_of(METHODS_PREFIX, str(score["measure"]), str(score["series"]))
         choice = page.escaped_text(str(score["choice_line"]))
         body = f"<p>{choice}</p>{_table_html(links.artifacts[key])}<p>{guide}</p>"
-        parts.append(_series_part(score, body, links))
+        parts.append(dataclasses.replace(_series_part(score, body, links),
+                                         graph=_parts_figure(score, links)))
     return report_shared_topics.model_selection(parts)
 
 
+def _parts_figure(score: dict[str, object], links: report.ReportLinks) -> str:
+    """A series' weeks drawn by the part of forecast's own Split each fell in: the methods
+    were compared on its Validation weeks, and the kept one scored on its Confirmation
+    weeks."""
+    measure, series = str(score["measure"]), str(score["series"])
+    weeks = links.artifacts[artifact_id_of(WEEKS_PREFIX, measure)]
+    series_weeks = _series_weeks(score, links)
+    group = _lines_by(series_weeks.data["part"], list(PART_NAMES.values()), "part")
+    chart = _weekly_chart(series_weeks, measure, group,
+                          artifact_id_of("graph:forecast-parts", measure, series), links)
+    where = f" at {_group_of(score)}" if _group_of(score) else ""
+    caption = (f"Each point is one week's {measure}{where}, weeks running from Monday to "
+               "Sunday, a line for each part of forecast's own Split: the methods were "
+               "compared on the Validation weeks, and the kept one, "
+               f"{score['kept']}, scored once on the Confirmation weeks.")
+    return _with_caption(chart, weeks, caption, links)
+
+
+def _series_weeks(score: dict[str, object], links: report.ReportLinks) -> ArtifactData:
+    """The weekly table of a series' measure, cut to that series' own weeks."""
+    weeks = links.artifacts[artifact_id_of(WEEKS_PREFIX, str(score["measure"]))]
+    own_rows = weeks.data["series"].astype(str) == str(score["series"])
+    return dataclasses.replace(weeks, data=weeks.data[own_rows].reset_index(drop=True))
+
+
+def _weekly_chart(weeks: ArtifactData, measure: str, group: pd.Series | None,
+                  graph_id: str, links: report.ReportLinks, *, counted: str = "weeks") -> Chart:
+    """The weeks of the weekly table `weeks` as a weekly line under `graph_id`, its values
+    named `measure`, a line for each level of `group` where given; its Source line counts
+    the table's rows as `counted`: weeks, or weekly values where it holds a week of each of
+    several series."""
+    date_column = str(_read_table(links)["date_column"].iloc[0])
+    drawn_for = dataclasses.replace(report.drawn_from(links, weeks.id), rows_noun=counted)
+    return weekly_line_chart(
+        pd.Series(pd.to_datetime(weeks.data["week"]), name=date_column),
+        weeks.data["value"].astype(float).rename(measure), graph_id, drawn_for=drawn_for,
+        group=group)
+
+
+def _with_caption(chart: Chart, source: ArtifactData, caption: str,
+                  links: report.ReportLinks) -> str:
+    """`chart`, drawn from the step's table `source`, as a figure with `caption` in place of
+    its own."""
+    chart = dataclasses.replace(chart, artifact=dataclasses.replace(chart.artifact,
+                                                                    caption=caption))
+    return _figure_drawn_from(chart, source, links)
+
+
 def forecast_results(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    """Keep each week's estimate and available interval types in one row."""
+    """Keep each week's estimate and available interval types in one row, each series led by
+    its first week ahead and its forecast drawn."""
     sections = []
     for score in scores_of(inputs):
-        key = artifact_id_of(FORWARD_PREFIX, str(score["measure"]), str(score["series"]))
         ahead = page.escaped_text(str(score["ahead_line"]))
         body = (f"<p>{ahead} Empirical intervals use the selected method's errors on "
                 "Validation weeks. Where available, the model's own intervals assume "
                 "that its errors follow a normal distribution.</p>"
-                f"{_table_html(_with_dated_weeks(links.artifacts[key]))}")
-        sections.append(_series_section(score, body, links))
+                f"{_table_html(_with_dated_weeks(_forward_of(score, links)))}")
+        headline = _ahead_finding(score, links)
+        sections.append(dataclasses.replace(
+            _series_section(score, body, links), headline=headline,
+            graph=_forecast_figure(score, links, "graph:forecast", headline)))
     return sections
+
+
+def _forward_of(score: dict[str, object], links: report.ReportLinks) -> ArtifactData:
+    """A series' forward weeks, from its scores."""
+    return links.artifacts[artifact_id_of(FORWARD_PREFIX, str(score["measure"]),
+                                          str(score["series"]))]
+
+
+def _forecast_figure(score: dict[str, object], links: report.ReportLinks, prefix: str,
+                     headline: report_claims.NumberClaim | None = None) -> str:
+    """A series' weeks so far and its forecast with its 80% and 95% bands, saying how many
+    Confirmation weeks fell inside each, under an id starting `prefix`, one for each page it
+    is drawn on; with `headline`, its caption states the first week ahead's number and
+    interval."""
+    measure, series = str(score["measure"]), str(score["series"])
+    series_weeks = _series_weeks(score, links).data
+    history = pd.Series(series_weeks["value"].to_numpy(dtype=float),
+                        index=pd.DatetimeIndex(pd.to_datetime(series_weeks["week"])),
+                        name=measure)
+    forward = _forward_of(score, links)
+    chart = forecast_chart(history, _forecast_of(score, links),
+                           artifact_id_of(prefix, measure, series),
+                           drawn_for=report.drawn_from(links, forward.id))
+    if headline is None:
+        return _figure_drawn_from(chart, forward, links)
+    stated = report_claims.estimate_text(headline.number, headline.interval, headline.unit,
+                                         level=headline.level)
+    caption = f"{chart.artifact.caption} The first week ahead is expected at {stated}."
+    return _with_caption(chart, forward, caption, links)
+
+
+def _forecast_of(score: dict[str, object], links: report.ReportLinks) -> Forecast:
+    """A series' `Forecast` as forecast saved it: its scores, the methods it compared and its
+    forward weeks, read back from the three Artifacts it wrote."""
+    measure, series = str(score["measure"]), str(score["series"])
+    methods = links.artifacts[artifact_id_of(METHODS_PREFIX, measure, series)].data
+    forward = _forward_of(score, links).data
+    return Forecast(
+        measure=measure, kept=str(score["kept"]),
+        methods=methods.drop(columns="kept").set_index("method"),
+        confirmation_mae=_number_of(score["confirmation_mae"]),
+        confirmation_mase=_number_of(score["confirmation_mase"]),
+        held_out_weeks=int(score["held_out_weeks"]),
+        coverage={level: int(score[f"inside_{level}"]) for level in LEVELS},
+        forward=forward.drop(columns="week").set_index(
+            pd.DatetimeIndex(pd.to_datetime(forward["week"]))),
+        warnings=tuple(score["warnings"]),
+        lines=(str(score["choice_line"]), str(score["confirmation_line"]),
+               str(score["ahead_line"])))
+
+
+def _number_of(saved: object) -> float:
+    """A number as an Artifact's JSON saved it, NaN where it was missing or endless."""
+    if saved is None:
+        return math.nan
+    return float(saved)
 
 
 def confirmation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -172,7 +355,9 @@ def confirmation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]
                 "errors on Validation weeks.</p><p>MAE is the mean size of the misses "
                 "in the measure's units. MASE divides this MAE by seasonal naive's "
                 f"MAE before Confirmation. {guide}</p>")
-        parts.append(_series_part(score, body, links))
+        parts.append(dataclasses.replace(_series_part(score, body, links),
+                                         graph=_forecast_figure(score, links,
+                                                                "graph:forecast-checked")))
     return report_shared_topics.confirmation(parts)
 
 
