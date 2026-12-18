@@ -1,7 +1,7 @@
 # Forecast and periods: findings, Headlines and graphs
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 02
 
 ## What to build
