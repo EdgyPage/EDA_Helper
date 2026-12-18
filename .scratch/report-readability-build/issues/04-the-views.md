@@ -73,3 +73,5 @@ D17, D18, D19, D20, D29, D33, D40; D14 criterion 6 ([the decision log](../../rep
 ### Rows for the one-function table
 
 | A link that switches a Report view, with or without a section's `#id` | `page.link_html(href, label, view=)` (report-readability-build 04) |
+
+- 2026-12-18, maintainer: landed. The browser check of switching views on one page of each Workflow is carried to after 06, when Brief and Decide first hide anything; it runs on the generated example Reports and is recorded here.
