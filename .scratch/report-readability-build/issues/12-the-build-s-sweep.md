@@ -43,3 +43,7 @@ D36 to D43 ([the decision log](../../report-readability/decisions.md), ADR 0003)
     chart), 6 ("less" beside the finding's "minus"), its four claims larger than their
     numbers, and marking the Pareto's aliased bars ([report](../reports/17-beginner-reader.md)).
   - 15's readers' stops its Comments leave open, after 16 takes those in its Files.
+  - 17's second reader pass: stop 4 (a count's title names the measure though it counts dated
+    rows) and stop 11 ([report](../reports/17-beginner-reader.md)).
+  - For `CHANGES.md`: every interval is now named "95% interval", never "95% CI" (17); the
+    forecast graph's title and the ahead line are reworded; Periods runs every Target (15).
