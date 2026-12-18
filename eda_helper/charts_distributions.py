@@ -220,10 +220,11 @@ def in_units_of(title: str, column: str, drawn_for: DrawnFor) -> str:
     return title
 
 
-def source_line_of(drawn_for: DrawnFor, columns: list[str], rows_drawn: int,
+def source_line_of(drawn_for: DrawnFor, columns: list[str], rows_drawn: int | None,
                    rows_left_out: int, artifact_id: str, *, left_out_because: str = "") -> str:
     """The Source line of the graph `artifact_id`, drawn for `drawn_for` from `columns`, with
-    the rows it drew and those it left out, as `records.source_line_text` writes it. Rows are
+    the rows it drew (None for a diagram that draws none) and those it left out, as
+    `records.source_line_text` writes it. Rows are
     left out for a missing value of `columns` unless `left_out_because` says otherwise."""
     because = left_out_because or f"missing {' or '.join(columns)}"
     test, ledger_id = None, None

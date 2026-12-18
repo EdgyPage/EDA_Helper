@@ -1838,7 +1838,7 @@ def _causal_graph_source(graph: CausalGraph, drawn_for: DrawnFor, artifact_id: s
     datasets = list(drawn_for.datasets)
     if graph.version not in datasets:
         datasets.append(graph.version)
-    return source_line_of(replace(drawn_for, datasets=datasets), columns, 0, 0, artifact_id)
+    return source_line_of(replace(drawn_for, datasets=datasets), columns, None, 0, artifact_id)
 
 
 def _status_of(node: Node, graph: CausalGraph) -> str:

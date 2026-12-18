@@ -5,18 +5,21 @@ estimates the data contradicts, and Confirmation's consistency.
 
 from __future__ import annotations
 
+import itertools
+
 import pandas as pd
 
-from . import page
+from . import page, report_claims
 from .artifacts import artifact_id_of
 from .charts_findings import effects_chart
 from .effects_models import EVERY_UNIT, effects_table_of
 from .intervals import level_text
 from .records import ArtifactData, Claim
 from .report import (
-    ReportLinks, citation_chips, claim_html, drawn_from, effect_ledger_id_of, add_figure,
-    guide_link, predictor_link, target_anchor_of,
+    ReportLinks, citation_chips, claim_html, drawn_from, effect_ledger_id_of,
+    add_figure, guide_link, predictor_link, target_anchor_of,
 )
+from .report_claims import NumberClaim
 from .report_effects_read import _Read, _graph_version_id_of
 from .steps_effects import (
     BLANKETS_ID, GRAPH_CHECK_ID, CONSISTENT, NETWORK_CARD_ID, NETWORK_SCORE_ID,
@@ -41,6 +44,13 @@ WHAT_IF_ROWS_SHOWN = 20
 EFFECT_ENTRY = "total-effect-model"
 
 
+# The graph of each Target's estimates on the Training and Validation parts beside the same
+# estimates made again on the Confirmation part; each column names its graph and part.
+CONFIRMATION_GRAPH_PREFIX = "graph:confirmation-effects"
+EARLIER_PARTS = "Training and Validation"
+CONFIRMATION_PART = "Confirmation"
+
+
 def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
     """Compare estimates across graphs and named Segments for one Target."""
     rows = read.effects[read.effects["target"] == target]
@@ -53,7 +63,10 @@ def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
                      "of its own, so the Units that dropped out are studied, not only left "
                      "out.</p>")
     if len(every_unit):
-        shown.append(_effects_figure_html(every_unit, target, links))
+        cited = list(dict.fromkeys(every_unit["artifact_id"]))
+        shown.append(f"<p>The graph at the end of this section is read from "
+                     f"{citation_chips(cited, links)}, which holds "
+                     "every estimate with its model, its p-values and what it held fixed.</p>")
     for graph in read.graphs:
         shown.append(f"<h3>Under {page.escaped_text(graph.version)}</h3>")
         shown += _contradicted_html(read, graph.version, links)
@@ -260,28 +273,54 @@ def _contradicted_html(read: _Read, version: str, links: ReportLinks) -> list[st
             "on a graph the data disagree with: read it as a check of the graph.</p>"]
 
 
-def _effects_figure_html(every_unit: pd.DataFrame, target: str, links: ReportLinks) -> str:
+def _effects_figure_html(every_unit: pd.DataFrame, target: str, links: ReportLinks,
+                         headline: NumberClaim | None) -> str:
     """Each Node's every-Unit estimate on `target` under each graph, side by side on one axis,
-    with the Citation of the table it is read from."""
-    unit = f"the units of {target}"
-    # A table read back from its file holds NaN where the units were "".
-    units_written = every_unit["units"].dropna().astype(str)
-    units_written = units_written[units_written != ""].tolist()
-    if units_written:
-        # Percentage points for a yes/no Target, or the units the Run file names.
-        unit = units_written[0]
-    columns = [name for name in effects_table_of([]).columns
-               if name not in page.P_VALUE_COLUMNS]
-    drawn = every_unit[columns].reset_index(drop=True)
-    rows = every_unit.to_dict("records")
-    drawn["note"] = [_dot_note(row) for row in rows]
+    its caption stating the section's `headline` where it has one; nothing where `target` has
+    no estimate."""
+    if not len(every_unit):
+        return ""
     ledger_ids = _drawn_ledger_ids(every_unit, links)
     cited = list(dict.fromkeys(every_unit["artifact_id"]))
-    chart = effects_chart(drawn, target, unit, artifact_id_of("graph:effects", target),
+    chart = effects_chart(_drawn_estimates(every_unit), target, _unit_words(every_unit, target),
+                          artifact_id_of("graph:effects", target),
                           drawn_for=drawn_from(links, str(cited[0]), ledger_ids=ledger_ids))
-    return (f"{add_figure(chart, links)}"
-            f"<p>Read from {citation_chips(cited, links)}, which holds every estimate with "
-            "its model, its p-values and what it held fixed.</p>")
+    return add_figure(chart, links, caption=_caption_stating(chart.artifact.caption, headline))
+
+
+def _drawn_estimates(rows: pd.DataFrame) -> pd.DataFrame:
+    """node_effects' or confirmation's `rows` as `effects_chart` draws them: their columns but
+    the p-values, each dot's note as `_dot_note` writes it."""
+    columns = [name for name in effects_table_of([]).columns
+               if name not in page.P_VALUE_COLUMNS]
+    drawn = rows[columns].reset_index(drop=True)
+    drawn["note"] = [_dot_note(row) for row in rows.to_dict("records")]
+    return drawn
+
+
+def _unit_words(rows: pd.DataFrame, target: str) -> str:
+    """The units `rows`' estimates on `target` are in, as a graph's axis names them:
+    percentage points for a yes/no Target, the units the Run file names, or "the units of"
+    the Target where it names none."""
+    named = [unit for unit in map(_unit_of, rows.to_dict("records")) if unit]
+    return named[0] if named else f"the units of {target}"
+
+
+def _unit_of(row: dict[str, object]) -> str:
+    """The units of an estimate's row, "" where it has none: a table read back from its file
+    holds NaN where the units were ""."""
+    units = row["units"]
+    return units if isinstance(units, str) else ""
+
+
+def _caption_stating(caption: str, headline: NumberClaim | None) -> str:
+    """`caption`, then, where its section has a Headline, the Headline's number and interval,
+    so the graph states what it draws (D41)."""
+    if headline is None:
+        return caption
+    stated = report_claims.estimate_text(headline.number, headline.interval, headline.unit,
+                                         level=headline.level)
+    return f"{caption} The section's Headline: {headline.what}: {stated}."
 
 
 def _drawn_ledger_ids(rows: pd.DataFrame, links: ReportLinks) -> list[str]:
@@ -366,6 +405,73 @@ def _confirmation_html(read: _Read, target: str, links: ReportLinks) -> list[str
     cited = list(dict.fromkeys(rows["artifact_id"]))
     shown.append(f"<p>Every estimate made again: {citation_chips(cited, links)}</p>")
     return shown
+
+
+def _confirmation_figure_html(read: _Read, target: str, links: ReportLinks,
+                              headline: NumberClaim | None) -> str:
+    """Each estimate on `target` made again on the Confirmation part, beside its estimate on
+    the Training and Validation parts, all on one axis, each graph's two columns side by side,
+    its caption stating the section's `headline` where it has one; nothing where no estimate
+    on `target` has both."""
+    again = read.confirmation[(read.confirmation["target"] == target)
+                              & _written_cells(read.confirmation["verdict"])]
+    if not len(again):
+        return ""
+    earlier, later = [], []
+    for row in again.to_dict("records"):
+        found = _every_unit_row(read.effects, row)
+        if found is not None:
+            earlier.append(found)
+            later.append(row)
+    if not earlier:
+        return ""
+    drawn = pd.concat([_in_part(pd.DataFrame(earlier), EARLIER_PARTS),
+                       _in_part(pd.DataFrame(later), CONFIRMATION_PART)], ignore_index=True)
+    columns = [f"{graph.version}, {part}" for graph, part
+               in itertools.product(read.graphs, (EARLIER_PARTS, CONFIRMATION_PART))]
+    order = {name: place for place, name in enumerate(columns)}
+    drawn = drawn.sort_values("graph", key=lambda names: names.map(order), kind="stable")
+    cited = str(later[0]["artifact_id"])
+    claim = ("each dot is how much the Target would change as a Node's exposure moves across "
+             f"its contrast, and its line the {level_words(links.level, 'interval')}")
+    caption = (f"{graph_conditional_sentence(claim)} Each Causal graph has two columns: its "
+               "estimates on the Training and Validation parts, where they were made, then "
+               "the same estimates made again on the Confirmation part, the rows set aside "
+               "for checking. All are on one axis, and the dashed line marks 0.")
+    chart = effects_chart(drawn.reset_index(drop=True), target,
+                          _unit_words(pd.DataFrame(later), target),
+                          artifact_id_of(CONFIRMATION_GRAPH_PREFIX, target),
+                          drawn_for=drawn_from(links, cited))
+    return add_figure(chart, links, caption=_caption_stating(caption, headline))
+
+
+def _in_part(rows: pd.DataFrame, part: str) -> pd.DataFrame:
+    """`rows` as `_drawn_estimates` gives them, each graph named with the `part` its
+    estimates were made on."""
+    drawn = _drawn_estimates(rows)
+    drawn["graph"] = [f"{graph}, {part}" for graph in drawn["graph"]]
+    return drawn
+
+
+def _is_written(text: object) -> bool:
+    """Whether `text`, a table's cell read back from its file, holds words: NaN where it was
+    ""."""
+    return isinstance(text, str) and text != ""
+
+
+def _written_cells(cells: pd.Series) -> pd.Series:
+    """Whether each of `cells`, a table's column read back from its file, holds words, as
+    `_is_written` reads one cell."""
+    return cells.notna() & cells.astype(str).ne("")
+
+
+def _every_unit_row(rows: pd.DataFrame, row: dict[str, object]) -> dict[str, object] | None:
+    """The every-Unit row of `rows` (node_effects' or confirmation's) with `row`'s graph,
+    Node, exposure and Target, None where there is none."""
+    found = rows[(rows["segment"] == EVERY_UNIT) & (rows["graph"] == row["graph"])
+                 & (rows["node"] == row["node"]) & (rows["exposure"] == row["exposure"])
+                 & (rows["target"] == row["target"])]
+    return found.iloc[0].to_dict() if len(found) else None
 
 
 def _consistency_html(rows: pd.DataFrame, target: str, links: ReportLinks) -> str:

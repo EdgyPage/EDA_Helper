@@ -21,6 +21,7 @@ from __future__ import annotations
 import dataclasses
 import html
 import importlib
+import math
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -35,7 +36,11 @@ from test_chart_contract import report_contract_problems_in
 from test_refusals import worded_in_rules
 from test_report import assert_claim_ledger_row, claim_blocks_of, graph_request
 import test_steps_effects as effects_study
-from eda_helper import report, report_effects, run_file, steps_effects, wording, workflows
+from test_report_describe import (headlines_not_drawn_in, sections_of, stated_numbers,
+                                  topic_pages_without_a_figure)
+from test_report_explore import findings_section_of
+from eda_helper import (report, report_claims, report_effects, report_overview, run_file,
+                        steps_effects, wording, workflows)
 from eda_helper.report_pages import CITED
 from eda_helper.report_gallery import graph_gallery
 from eda_helper.report_publish import publish
@@ -760,3 +765,124 @@ def test_a_run_at_99_writes_its_level_and_never_95(finished_at_99: Finished) -> 
     # The Methods appendix's guide entries keep their worked examples' own "95%".
     assert "95%" not in report_checks.text_outside_methods_of(finished_at_99.text)
     assert "99% CI" in shown or "99% interval" in shown
+
+
+# --- Principal findings, Headlines and each section's essential graph (D04, D06, D41, D43) ----
+
+# How sure a claim is where the rows set aside were read: what they gave is stated with it.
+CHECKED_KINDS = ("held", "did not hold", "measured")
+CONSISTENT = "consistent with the earlier estimate"
+
+
+def findings_of(finished: Finished) -> list[report.Finding | report.WrittenFinding]:
+    """The Principal findings effects' Report leads its overview with."""
+    return list(report_effects.effects_report(finished.inputs).findings)
+
+
+def overview_of(finished: Finished) -> str:
+    return report_checks.report_path(finished.run_folder).read_text(encoding="utf-8")
+
+
+def same(first: float, second: float) -> bool:
+    return math.isclose(first, second, rel_tol=1e-9, abs_tol=1e-12)
+
+
+def confirmation_rows(finished: Finished) -> pd.DataFrame:
+    """Each estimate made again on the Confirmation part beside its earlier estimate, from
+    the Training and Validation parts, for every Target."""
+    rows = pd.concat([artifact.data for artifact in
+                      finished.inputs.earlier["confirmation"].artifacts], ignore_index=True)
+    return rows[rows["earlier_estimate"].notna() & rows["estimate"].notna()]
+
+
+def rows_made_again(finding: report_overview.Finding, rows: pd.DataFrame) -> pd.DataFrame:
+    """The rows of `rows` whose earlier estimate and interval are `finding`'s number and
+    interval: the estimate it states, made again on the Confirmation part."""
+    low, high = finding.interval
+    return rows[[same(row["earlier_estimate"], finding.number)
+                 and same(row["earlier_low"], low) and same(row["earlier_high"], high)
+                 for row in rows.to_dict("records")]]
+
+
+def test_the_overview_leads_with_principal_findings_passing_the_shared_check(
+        finished: Finished) -> None:
+    # Effects opened on Prior exposure with no finding; its estimates come with intervals.
+    overview = overview_of(finished)
+    assert report_checks.principal_findings_problems_in(overview) == []
+    assert report_claims.NO_FINDINGS not in findings_section_of(overview)
+
+
+def test_every_principal_finding_is_a_number_claim_in_report_claims_words(
+        finished: Finished) -> None:
+    findings = findings_of(finished)
+    assert findings
+    shown = findings_section_of(overview_of(finished))
+    for finding in findings:
+        assert isinstance(finding, report_overview.Finding), finding
+        assert finding.text == report_claims.finding_text(finding)
+        assert " ".join(finding.text.split()) in shown
+
+
+def test_an_estimate_made_again_on_the_rows_set_aside_states_both_figures(
+        finished: Finished) -> None:
+    # 12's round 2 rule: "Robustness 17.9%" beside a re-estimate of 48.2 read as the
+    # re-estimate's. A finding on an estimate made again on the Confirmation part states its
+    # figure on Training and Validation and its figure on the rows set aside.
+    rows = confirmation_rows(finished)
+    findings = [finding for finding in findings_of(finished)
+                if isinstance(finding, report_overview.Finding)]
+    assert any(finding.how_sure.kind in CHECKED_KINDS for finding in findings), findings
+    shown = findings_section_of(overview_of(finished))
+    for finding in findings:
+        again = rows_made_again(finding, rows)
+        if finding.how_sure.kind not in CHECKED_KINDS:
+            assert again.empty, (finding.text, "made again on Confirmation but not said")
+            continue
+        set_aside = finding.how_sure
+        matching = [row for row in again.to_dict("records")
+                    if same(row["estimate"], set_aside.number)
+                    and same(row["low"], set_aside.interval[0])
+                    and same(row["high"], set_aside.interval[1])]
+        assert matching, (finding.text, "its figure on the rows set aside is not theirs")
+        if set_aside.kind == "held":
+            assert all(row["verdict"] == CONSISTENT for row in matching), finding.text
+        if set_aside.kind == "did not hold":
+            assert all(row["verdict"] != CONSISTENT for row in matching), finding.text
+        for figure in (report_claims.estimate_text(finding.number, finding.interval,
+                                                   finding.unit, level=finding.level),
+                       report_claims.estimate_text(set_aside.number, set_aside.interval,
+                                                   finding.unit, level=finding.level)):
+            assert figure in shown, (finding.text, figure)
+
+
+def test_a_pointer_names_where_the_result_is_never_the_training_figure(
+        finished: Finished) -> None:
+    # 12's `c` pointed to the rows set aside with "+55.2", the Training estimate, where those
+    # rows gave 48.2: a pointer names a place, and no figure.
+    findings = findings_of(finished)
+    assert findings
+    for finding in findings:
+        assert isinstance(finding, report_overview.Finding), finding
+        pointer = report_claims.pointer_text(finding.pointer)
+        for stated in stated_numbers(finding):
+            assert not re.search(rf"(?<![\w.−-]){re.escape(stated)}(?![\d.])", pointer), (
+                pointer, stated)
+
+
+def test_no_figure_says_it_was_drawn_from_no_rows(finished: Finished) -> None:
+    # The Causal graphs' Source lines read "drawn from 0 rows; none left out" (the Toolbox
+    # faults fix, 2026-12-17): a figure states the rows it was drawn from.
+    assert not re.search(r"drawn from 0 \w+; none left out", shown_text(finished.text))
+
+
+def test_each_section_with_a_headline_draws_its_number_and_interval(
+        finished: Finished) -> None:
+    plan = report_effects.effects_report(finished.inputs)
+    sections = sections_of(workflows.EFFECTS, finished.inputs, plan.links)
+    assert any(section.headline is not None for section in sections)
+    assert headlines_not_drawn_in(sections) == []
+
+
+def test_each_topic_page_draws_its_essential_graph(finished: Finished) -> None:
+    assert topic_pages_without_a_figure(report_checks.report_path(finished.run_folder),
+                                        workflows.EFFECTS) == []

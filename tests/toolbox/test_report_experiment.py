@@ -19,6 +19,7 @@ method; name each Factor's best level; pass every Report check; and name no plan
 from __future__ import annotations
 
 import html
+import math
 import re
 from dataclasses import replace
 from pathlib import Path
@@ -30,7 +31,11 @@ import pytest
 
 import offline_policy
 import report_checks
-from eda_helper import page, report, report_experiment, steps_experiment, wording
+from eda_helper import (page, report, report_claims, report_experiment, report_overview,
+                        steps_experiment, wording, workflows)
+from test_report_describe import (headlines_not_drawn_in, sections_of,
+                                  topic_pages_without_a_figure)
+from test_report_explore import findings_section_of
 from test_designs import LEVELS, fraction
 from test_steps_experiment import (
     BALANCE_COLUMN,
@@ -355,3 +360,86 @@ def test_a_yes_no_target_s_effect_is_given_in_points(troubled: Experimented) -> 
     assert any(sentence.startswith(factor_clause("variant")) and re.search(r"\bpoints?\b",
                                                                           sentence)
                for sentence in sentences)
+
+
+# --- Principal findings, Headlines and each section's essential graph (D04, D06, D41, D43) ----
+
+
+def findings_of(experimented: Experimented) -> list[report.Finding | report.WrittenFinding]:
+    """The Principal findings experiment's Report leads its overview with."""
+    return list(report_experiment.experiment_report(experimented.inputs).findings)
+
+
+def overview_of(experimented: Experimented) -> str:
+    return report_checks.report_path(experimented.run_folder).read_text(encoding="utf-8")
+
+
+def same(first: float, second: float) -> bool:
+    return math.isclose(first, second, rel_tol=1e-9, abs_tol=1e-12)
+
+
+@pytest.mark.parametrize("which", ["factorial", "troubled", "aliased"])
+def test_the_overview_leads_with_principal_findings_passing_the_shared_check(
+        which: str, request: pytest.FixtureRequest) -> None:
+    # Experiment opened on Prior exposure with no finding; its effects come with intervals.
+    overview = overview_of(request.getfixturevalue(which))
+    assert report_checks.principal_findings_problems_in(overview) == []
+    assert report_claims.NO_FINDINGS not in findings_section_of(overview)
+
+
+@pytest.mark.parametrize("which", ["factorial", "troubled"])
+def test_every_principal_finding_is_a_result_of_the_run_in_report_claims_words(
+        which: str, request: pytest.FixtureRequest) -> None:
+    experimented: Experimented = request.getfixturevalue(which)
+    findings = findings_of(experimented)
+    assert findings
+    claims = [claim for claim in report.claims_of(experimented.inputs)
+              if claim.estimate is not None and claim.interval is not None]
+    shown = findings_section_of(overview_of(experimented))
+    for finding in findings:
+        assert isinstance(finding, report_overview.Finding), finding
+        assert finding.text == report_claims.finding_text(finding)
+        assert " ".join(finding.text.split()) in shown
+        # Its number and interval are a result the run's steps made, not one of its own.
+        assert any(same(claim.estimate, finding.number)
+                   and same(claim.interval[0], finding.interval[0])
+                   and same(claim.interval[1], finding.interval[1])
+                   for claim in claims), finding.text
+
+
+def test_a_finding_says_it_was_not_checked_on_rows_set_aside(factorial: Experimented) -> None:
+    # An experiment reads every eligible row and sets none aside (no Split, no Confirmation).
+    findings = findings_of(factorial)
+    assert findings
+    for finding in findings:
+        assert isinstance(finding, report_overview.Finding), finding
+        assert finding.how_sure.kind == "not checked"
+        assert finding.how_sure.reason
+
+
+def test_the_design_s_warnings_travel_with_each_finding(troubled: Experimented) -> None:
+    # Assignment limitations stay with every reading of the experiment, its overview's too.
+    findings = findings_of(troubled)
+    assert findings
+    assert SRM_WARNING in findings_section_of(overview_of(troubled))
+    for finding in findings:
+        assert isinstance(finding, report_overview.Finding), finding
+        assert any(SRM_WARNING in warning for warning in finding.warnings), finding.text
+
+
+@pytest.mark.parametrize("which", ["factorial", "troubled"])
+def test_each_section_with_a_headline_draws_its_number_and_interval(
+        which: str, request: pytest.FixtureRequest) -> None:
+    experimented: Experimented = request.getfixturevalue(which)
+    plan = report_experiment.experiment_report(experimented.inputs)
+    sections = sections_of(workflows.EXPERIMENT, experimented.inputs, plan.links)
+    assert any(section.headline is not None for section in sections)
+    assert headlines_not_drawn_in(sections) == []
+
+
+@pytest.mark.parametrize("which", ["factorial", "troubled", "aliased"])
+def test_each_topic_page_draws_its_essential_graph(which: str,
+                                                   request: pytest.FixtureRequest) -> None:
+    experimented: Experimented = request.getfixturevalue(which)
+    assert topic_pages_without_a_figure(report_checks.report_path(experimented.run_folder),
+                                        workflows.EXPERIMENT) == []

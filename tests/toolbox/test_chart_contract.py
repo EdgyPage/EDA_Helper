@@ -394,7 +394,9 @@ def test_a_grouped_kind_of_the_graph_menu_keeps_the_chart_contract_with_its_lege
 def test_the_causal_graph_s_source_line_names_the_graph_with_the_data() -> None:
     chart = FIXED_GRAPHS["effects: the Causal graph"]()
     assert "data: clean-orders-3, causal-graph-2; " in chart.source_line
-    assert "drawn from 0 rows; none left out" in chart.source_line
+    # A diagram draws Nodes, not rows: its Source line says so, never "drawn from 0 rows".
+    assert "; draws no rows; " in chart.source_line
+    assert "drawn from" not in chart.source_line
 
 
 def test_the_undirected_diagram_names_its_columns_and_training_sample() -> None:

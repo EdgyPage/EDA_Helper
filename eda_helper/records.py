@@ -405,7 +405,8 @@ class SourceLine:
     read, each by its version: the Clean dataset and any Derived sets (`clean-orders-3`,
     `periods-weekly-2`), or, for a prepare run, its Raw data sources. `columns` are the
     columns it draws; `rows_drawn` the rows behind it, counted as `rows_noun`, plural, such as
-    "rows" or "orders"; `rows_left_out` those it left out, and `left_out_because` why, such as
+    "rows" or "orders", or None for a diagram that draws no rows; `rows_left_out` those it
+    left out, and `left_out_because` why, such as
     "missing order_value". `made_by` is the step that drew it, by name, such as
     `distributions`, or `GRAPH_REQUEST` for a graph a person asked for. `artifact_id` is the
     graph's Artifact id. For a graph drawn for a tested claim, `test` is the test's name and
@@ -415,7 +416,7 @@ class SourceLine:
     run: str
     datasets: list[str]
     columns: list[str]
-    rows_drawn: int
+    rows_drawn: int | None
     rows_noun: str
     rows_left_out: int
     left_out_because: str
@@ -436,15 +437,24 @@ def source_line_text(line: SourceLine) -> str:
     made_by = f"drawn by the {line.made_by} step"
     if line.made_by == GRAPH_REQUEST:
         made_by = "drawn for your Graph request"
+    rows = _rows_text(line)
+    test = f"; test {line.test}" if line.test else ""
+    ledger = f"; Test ledger row {line.ledger_id}" if line.test and line.ledger_id else ""
+    return (f"Source: {line.run}; data: {', '.join(line.datasets)}; columns: "
+            f"{', '.join(line.columns)}; {rows}; {made_by}{test}{ledger}; "
+            f"Artifact {line.artifact_id}.")
+
+
+def _rows_text(line: SourceLine) -> str:
+    """The rows a Source line's graph drew and left out, such as "drawn from 196,400 rows;
+    1,200 left out (missing delivery_days)"; "draws no rows" for a diagram."""
+    if line.rows_drawn is None:
+        return "draws no rows"
     noun = line.rows_noun.removesuffix("s") if line.rows_drawn == 1 else line.rows_noun
     left_out = "none left out"
     if line.rows_left_out:
         left_out = f"{number_text(line.rows_left_out)} left out ({line.left_out_because})"
-    test = f"; test {line.test}" if line.test else ""
-    ledger = f"; Test ledger row {line.ledger_id}" if line.test and line.ledger_id else ""
-    return (f"Source: {line.run}; data: {', '.join(line.datasets)}; columns: "
-            f"{', '.join(line.columns)}; drawn from {number_text(line.rows_drawn)} {noun}; "
-            f"{left_out}; {made_by}{test}{ledger}; Artifact {line.artifact_id}.")
+    return f"drawn from {number_text(line.rows_drawn)} {noun}; {left_out}"
 
 
 @dataclass(frozen=True, kw_only=True)
