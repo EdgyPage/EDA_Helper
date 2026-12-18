@@ -118,6 +118,33 @@ def test_the_pareto_entry_has_its_weighted_interval_and_runs_as_its_chart() -> N
     assert "weighted" in entry_text("pareto-chart")
 
 
+# Build ticket 17 of report-readability-build: the entries 15's readers found out of date.
+
+
+def test_the_weekly_line_entry_says_forecast_draws_it_of_weekly_sums_on_its_own() -> None:
+    # 15's reader, stop 8: the entry said the line is only ever a mean, drawn only when asked.
+    text = entry_text("weekly-line")
+    assert "Only when you ask for it" not in text, text
+    assert "forecast" in text and "sum" in text, text
+
+
+def test_the_pareto_of_standardized_effects_entry_says_where_the_report_draws_it() -> None:
+    # 15's reader, stops 6 and 8: it is drawn on Hypothesis tests, for declared Targets, and
+    # its example tooltip and its "beside the line" are not what the chart shows.
+    text = entry_text("pareto-of-standardized-effects")
+    for gone in ("for every factorial design it reads", "beside the effects' table",
+                 "The chart says so beside the line", "less its level hi"):
+        assert gone not in text, gone
+    assert "Hypothesis tests" in text, text
+
+
+@pytest.mark.parametrize("name", ["adjustment-sets", "if-the-drawn-graph-is-right",
+                                  "total-effect-model", "e-value"])
+def test_the_effects_entries_call_an_interval_an_interval_never_a_ci(name: str) -> None:
+    # 15's reader, stop 10: effects' Report now writes "95% interval", as its entries quote it.
+    assert not re.search(r"\bCI\b", entry_text(name)), name
+
+
 def test_process_capability_points_to_its_chart() -> None:
     # Q28.
     assert "capability_chart" in entry_text("process-capability")

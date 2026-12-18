@@ -36,7 +36,7 @@ plots is it fair to read it as a shift of one group's values against the other's
 
 The difference in medians first, in the Target's units, with its bootstrap interval; then the
 rank-biserial correlation, from -1 to 1. "Delivery days, weekend less weekday: difference in
-medians 1.0 day (95% CI 0.5 to 1.5); rank-biserial correlation 0.18 (0.11 to 0.25).
+medians 1.0 day (95% interval 0.5 to 1.5); rank-biserial correlation 0.18 (0.11 to 0.25).
 Mann-Whitney's test: U = 412,000, p = 9e-10, n = 1,800." For an ordered Target only the
 rank-biserial correlation is given, since the gap between two levels' codes has no units.
 

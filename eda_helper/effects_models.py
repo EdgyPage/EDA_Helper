@@ -984,7 +984,7 @@ def estimate_text(estimate: float, interval: tuple[float, float], *, n: int, lev
                   units: str = "", days: int | None = None) -> str:
     """An estimate in words, rounded to two significant figures of its interval's width
     or finely enough to preserve the bounds' signs, with its units, interval and n.
-    At 0.95, "0.96 (95% CI 0.90 to 1.02; n = 4,000 Units)", with the clustering of errors
+    At 0.95, "0.96 (95% interval 0.90 to 1.02; n = 4,000 Units)", with the clustering of errors
     where `days` is given."""
     n_text = f"n = {number_text(n)} Units"
     if days is not None:
@@ -995,8 +995,8 @@ def estimate_text(estimate: float, interval: tuple[float, float], *, n: int, lev
 def difference_text(difference: float, interval: tuple[float, float], *, level: float,
                     units: str = "") -> str:
     """A difference between two estimates in words, rounded as `estimate_text` rounds, with
-    its interval at confidence `level`: at 0.95, "0.03 (95% CI −0.07 to 0.13)". It has no n of
-    its own: each of the two estimates is given with its own."""
+    its interval at confidence `level`: at 0.95, "0.03 (95% interval −0.07 to 0.13)". It has
+    no n of its own: each of the two estimates is given with its own."""
     return _with_interval_text(difference, interval, units, "", level)
 
 
@@ -1009,7 +1009,7 @@ def _with_interval_text(value: float, interval: tuple[float, float], units: str,
     amount = number_text(value, decimals=decimals)
     if units:
         amount = f"{amount} {units}"
-    inside = (f"{level_text(level)} CI {number_text(interval[0], decimals=decimals)} to "
+    inside = (f"{level_text(level)} interval {number_text(interval[0], decimals=decimals)} to "
               f"{number_text(interval[1], decimals=decimals)}")
     if after:
         inside += f"; {after}"
@@ -1085,7 +1085,7 @@ def _e_value_sentences(effect: NodeEffect, beyond: str, level: float) -> list[st
     sentences = [
         f"At the high end of the contrast, the share where {effect.target} is yes is "
         f"{number_text(effect.risk_ratio)} times its share at the low end ("
-        f"{level_text(level)} CI {number_text(low)} to {number_text(high)}).",
+        f"{level_text(level)} interval {number_text(low)} to {number_text(high)}).",
         f"To explain this estimate away, something not measured{beyond} would have to make "
         f"{effect.target} yes at least {e_value} times as likely, and go with "
         f"{effect.exposure} at least {e_value} times as strongly, both at once (its "
@@ -1114,7 +1114,7 @@ def _warning_sentences(effect: NodeEffect, level: float) -> list[str]:
         sentences.append(
             f"Holding fixed {held}, the smallest set the graph allows, gives "
             f"{number_text(effect.minimal_estimate)} instead on the same Units ("
-            f"{level_text(level)} CI {number_text(effect.minimal_interval[0])} to "
+            f"{level_text(level)} interval {number_text(effect.minimal_interval[0])} to "
             f"{number_text(effect.minimal_interval[1])}), further from this estimate than its "
             "interval is wide: the estimate leans on which columns are held fixed.")
     return sentences

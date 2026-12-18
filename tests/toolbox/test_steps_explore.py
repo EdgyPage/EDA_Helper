@@ -513,7 +513,7 @@ def test_a_target_s_named_units_are_written_where_its_misses_and_effects_are(
               if claim.target == "order_value" and claim.effect_in_units is not None]
     assert claims and all(claim.units == "dollars" for claim in claims)
     # A two-sided claim gives its interval; a one-sided one, its bound.
-    assert all(re.search(r" dollars (higher |lower )?\(95% (CI|lower bound|upper bound)",
+    assert all(re.search(r" dollars (higher |lower )?\(95% (interval|lower bound|upper bound)",
                          claim.text) for claim in claims)
     late = [claim for claim in explored.results["predictors_against_targets"].claims
             if claim.target == "late"]

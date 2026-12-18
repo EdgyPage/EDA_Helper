@@ -571,7 +571,7 @@ def test_a_claim_gives_its_effect_in_units_first_then_standardized(run_folder: P
     shown = report.claim_html(_claims()[0], links)
     plain = html.unescape(re.sub(r"<[^>]+>", "", shown))
     assert plain.index("1.8 minutes") < plain.index("Hedges' g 0.24")
-    assert "95% CI 0.9 to 2.7" in plain
+    assert "95% interval 0.9 to 2.7" in plain
     assert "the two groups vary alike (did not hold)" in plain
     assert "each group has 30 rows or more (held)" in plain
 
@@ -1070,8 +1070,8 @@ def test_a_report_at_99_writes_no_95_anywhere(run_folder: Path) -> None:
     text = _report_text(run_folder, confidence=0.99)
     plain = " ".join(report_checks.text_outside_methods_of(text).split())
     assert "95%" not in plain
-    assert "99% CI 0.9 to 2.7" in plain
-    assert "Estimate (99% CI)" in plain
+    assert "99% interval 0.9 to 2.7" in plain
+    assert "Estimate (99% interval)" in plain
 
 
 # --- A one-sided result, as a declared direction gives it -------------------------------------

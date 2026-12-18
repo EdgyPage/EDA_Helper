@@ -32,6 +32,7 @@ from test_chart_contract import (
     contract_problems_of,
     links,
 )
+from test_charts_distributions import bars_drawn_by_bar_row
 from test_charts_place import GRAPHS as PLACE_GRAPHS
 from test_charts_quality import GRAPHS as QUALITY_GRAPHS
 from test_charts_time import GRAPHS as TIME_GRAPHS
@@ -306,6 +307,15 @@ def test_pareto_puts_the_largest_standardized_effect_first() -> None:
     assert list(sizes) == sorted(sizes, reverse=True)
     assert data["term"].iloc[0] == "temperature"
     assert data["term"].iloc[1] == "pressure"
+
+
+def test_pareto_draws_each_term_s_bar_with_the_one_bar_row_helper(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # Build ticket 17 of report-readability-build: one helper draws every chart's bar row.
+    for draw in (_pareto_replicated, _pareto_unreplicated):
+        bars, by_bar_row = bars_drawn_by_bar_row(monkeypatch, charts_experiment, draw)
+        assert len(bars) == int(np.isfinite(draw().artifact.data["standardized"]).sum())
+        assert all(bar in by_bar_row for bar in bars)
 
 
 def test_pareto_keeps_each_effect_in_the_target_s_units_with_its_interval() -> None:

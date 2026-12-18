@@ -227,8 +227,10 @@ def test_the_coverage_and_the_forecast_are_said_as_expected_never_will(
     said = [line for line in lines if line.startswith("If the weekly pattern of the last ")]
     assert len(said) == 1
     assert "continues, orders in the week of " in said[0]
-    assert " are expected between " in said[0]
-    assert said[0].endswith("(80%).")
+    # Build ticket 17 of report-readability-build: one week's value "is" expected.
+    assert " is expected between " in said[0]
+    assert not any(" are expected " in line for line in lines), lines
+    assert said[0].endswith("(80% interval).")
     assert not any(" will " in f" {line} " for line in lines)
 
 
@@ -254,7 +256,7 @@ def test_where_no_pattern_is_shown_no_line_says_the_pattern_continues(
     assert any("no sign of a pattern" in line for line in lines), lines
     assert not any("continues" in line for line in lines), lines
     # The forward week's interval is still given, as expected, never certain.
-    assert any(" are expected between " in line for line in lines), lines
+    assert any(" is expected between " in line for line in lines), lines
 
 
 # Scaling.

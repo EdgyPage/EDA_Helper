@@ -70,7 +70,8 @@ def forecast_after(history: pd.Series, *, horizon: int = 13) -> Forecast:
 def forecast_drawn(history: pd.Series | None = None) -> Chart:
     history = history_weeks() if history is None else history
     return charts_time.forecast_chart(history, forecast_after(history),
-                                      "graph:forecast-orders", drawn_for=DRAWN_FOR)
+                                      "graph:forecast-orders", drawn_for=DRAWN_FOR,
+                                      taken_by="sum")
 
 
 # --- Reading a drawn graph --------------------------------------------------------------------
@@ -222,6 +223,19 @@ def test_the_forecast_states_its_coverage_on_confirmation() -> None:
 
 def test_the_forecast_says_expected_never_will() -> None:
     assert " will " not in f" {words_of(_forecast()).lower()} "
+
+
+def test_the_forecast_s_title_and_axis_say_how_a_week_s_rows_were_taken() -> None:
+    # 15's reader, stop 7 (build ticket 17 of report-readability-build): "orders by week"
+    # never said whether a week's value is its sum or its mean; the weekly line says it.
+    history = history_weeks()
+    for taken_by, title in (("sum", "Sum of orders by week, with its forecast"),
+                            ("mean", "Mean of orders by week, with its forecast")):
+        chart = charts_time.forecast_chart(history, forecast_after(history),
+                                           "graph:forecast-orders", drawn_for=DRAWN_FOR,
+                                           taken_by=taken_by)
+        assert chart.artifact.title == title
+        assert f"{taken_by} of orders" in chart.y_title
 
 
 def test_the_forecast_s_axis_up_names_the_measure_and_counts_its_history_weeks() -> None:

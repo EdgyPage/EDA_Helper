@@ -583,14 +583,15 @@ def _claim_p_value(entry: LedgerEntry, adjustment_count: int) -> str:
 def claim_numbers(claim: Claim, level: float, p_value: str,
                    effect_label: str = "Effect") -> str:
     """A claim's numbers: its effect in business units first, then standardized, its
-    estimate only where it is neither, its CI at confidence `level` beside whichever shows the
-    estimate, then its n. A tested Claim ends with the interval, n and the ledger's p-values."""
+    estimate only where it is neither, its interval at confidence `level` beside whichever
+    shows the estimate, then its n. A tested Claim ends with the interval, n and the ledger's
+    p-values."""
     parts, estimate_part = _claim_effects(claim)
     sample = f'<span class="n">n = {number_text(claim.n)}</span>'
     if claim.interval is not None and estimate_part is not None:
         low, high = claim.interval
-        form = "interval" if p_value else "CI"
-        interval = f"{level_words(level, form)} {number_text(low)} to {number_text(high)}"
+        interval = (f"{level_words(level, 'interval')} {number_text(low)} to "
+                    f"{number_text(high)}")
         if direction_of(claim.interval) != TWO_SIDED:
             interval = one_sided_text(claim.interval, level)
         if p_value:

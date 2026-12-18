@@ -34,7 +34,7 @@ from .page import escaped_text
 from .records import ArtifactData
 from .survival import HORIZON_DAYS, Curve, Durations
 from .text import number_text
-from .wording import joined_as_list
+from .wording import joined_as_list, sentence_start
 
 # The longest group name a Kaplan-Meier legend writes, the whole name its curve's tooltip.
 LEGEND_NAME = 18
@@ -166,20 +166,24 @@ def _step_points(frame: Frame, days: np.ndarray, shares: np.ndarray, x_high: flo
 
 
 def forecast_chart(history: pd.Series, forecast: Forecast, artifact_id: str, *,
-                   drawn_for: DrawnFor) -> Chart:
+                   drawn_for: DrawnFor, taken_by: str) -> Chart:
     """A weekly series' `history` (`forecasting.weekly_series`, indexed by each week's
     Monday) and its `forecast` (`forecasting.forecast_of` on it): the history solid, the
     forecast dashed, its single best value for each week ahead, over its 80% band and its
-    wider 95% band, and how many of the Confirmation weeks fell inside each.
-    Its table holds every week, the history's and the forecast's."""
+    wider 95% band, and how many of the Confirmation weeks fell inside each. `taken_by`, one
+    of `forecasting.WAYS`, is how each week's rows were taken into its one value, which the
+    title and the axis say. Its table holds every week, the history's and the forecast's."""
     measure = forecast.measure
     forward = forecast.forward
     weeks = len(history)
     source = source_line_of(replace(drawn_for, rows_noun="weeks"), [measure], weeks, 0,
                             artifact_id)
     x_title = "week"
-    y_title = in_units_of(f"{measure} each week", measure, drawn_for)
-    title = f"{measure} by week, with its forecast"
+    taken = f"{taken_by} of {measure}"
+    # A count of rows is not in the measure's units.
+    y_title = (f"{taken} each week" if taken_by == "count"
+               else in_units_of(f"{taken} each week", measure, drawn_for))
+    title = f"{sentence_start(taken)} by week, with its forecast"
     band_columns = ["forecast", "lower_80", "upper_80", "lower_95", "upper_95"]
     data = pd.concat([pd.DataFrame({"history": history.to_numpy(dtype=np.float64)},
                                    index=history.index),
@@ -189,7 +193,7 @@ def forecast_chart(history: pd.Series, forecast: Forecast, artifact_id: str, *,
     held = forecast.held_out_weeks
     covered = {level: f"{number_text(forecast.coverage[level])} of {number_text(held)}"
                for level in (80, 95)}
-    caption = (f"The solid line is each week's {measure} so far; the dashed line is the "
+    caption = (f"The solid line is each week's {taken} so far; the dashed line is the "
                f"forecast by {forecast.kept}, its single best value for each week ahead, and "
                "the bands, its 80% and 95% intervals, are where each week ahead is expected "
                "to fall 80% and 95% of the time. Of the Confirmation weeks, held back from "

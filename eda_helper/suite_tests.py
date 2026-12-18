@@ -1776,10 +1776,10 @@ def _effects_sentence(outcome: Outcome, points: bool, target_units: str,
     whose effect in its units is a share, written in percentage points as the Report's
     ranked line writes it; the Outcome keeps the share itself. Any other effect in the
     Target's units is followed by `target_units`, the units the Run file names, where it
-    names some. Each interval is at confidence `level`, as "95% CI" at 0.95; an odds ratio's
-    names its kind, exact or Woolf's, since the size of the table decides it. An outcome run
-    one-sided gives the first effect as `_one_sided_text` writes it, and each other effect
-    with its one-sided bound."""
+    names some. Each interval is at confidence `level`, as "95% interval" at 0.95; an odds
+    ratio's names its kind, exact or Woolf's, since the size of the table decides it. An
+    outcome run one-sided gives the first effect as `_one_sided_text` writes it, and each
+    other effect with its one-sided bound."""
     parts = []
     compared = outcome.compared
     for effect, standardized in ((outcome.in_units, False), (outcome.standardized, True)):
@@ -1807,13 +1807,14 @@ def _effects_sentence(outcome: Outcome, points: bool, target_units: str,
 
 
 def _interval_text(effect: Effect, level: float) -> str:
-    """An effect's interval at confidence `level` as a claim writes it: "95% CI 4 to 20", or
-    for a one-sided bound, its kept end (`effect_sizes.bound_text`), "95% lower bound 4"; an
-    odds ratio's names its kind, and an interval that couldn't be made says so."""
+    """An effect's interval at confidence `level` as a claim writes it: "95% interval 4 to
+    20", or for a one-sided bound, its kept end (`effect_sizes.bound_text`), "95% lower
+    bound 4"; an odds ratio's names its kind, and an interval that couldn't be made says
+    so."""
     low, high = effect.interval
     if math.isnan(low) or math.isnan(high):
         return "no interval"
-    interval = f"{level_text(level)} CI {number_text(low)} to {number_text(high)}"
+    interval = f"{level_text(level)} interval {number_text(low)} to {number_text(high)}"
     if direction_of(effect.interval) != TWO_SIDED:
         interval = bound_text(effect.interval, level)
     if effect.measure == ODDS_RATIO:

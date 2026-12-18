@@ -40,8 +40,8 @@ Read the interval against the size that would matter to the business, which only
 takes 0.2 days longer from the north site (95% interval 0.1 to 0.3 days, n = 240,000; p < 0.001)":
 the p-value says the gap is detected; the interval says it is likely no more than 0.3 days, which
 may not matter at all. "Not detected: a difference in returns between the two carriers. The estimate
-is 0.4 points (95% CI -0.9 to 1.7 points, n = 3,100)": the data fit a gap anywhere from 0.9 points
-one way to 1.7 the other, so a gap of 1.5 points is not ruled out.
+is 0.4 points (95% interval -0.9 to 1.7 points, n = 3,100)": the data fit a gap anywhere from
+0.9 points one way to 1.7 the other, so a gap of 1.5 points is not ruled out.
 
 ## What it can't tell you
 

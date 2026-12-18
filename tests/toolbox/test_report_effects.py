@@ -745,14 +745,14 @@ def test_an_estimate_in_the_target_s_units_names_the_units_the_run_file_gives(
                     & (effects["exposure"] == "items") & (effects["segment"] == EVERY_UNIT)
                     & (effects["target"] == "delivery_days")]
     (claim,) = items["claim"]
-    assert re.search(r"changes delivery_days by -?[\d.,−]+ days \(95% CI", claim), claim
+    assert re.search(r"changes delivery_days by -?[\d.,−]+ days \(95% interval", claim), claim
     assert claim in section
     assert "units of delivery_days" not in section
     figure = target_section(finished, "effect_estimation", "delivery_days").split(
         'id="caption-graph:effects-delivery_days"')[0]
     assert "the units of delivery_days" not in html.unescape(figure[figure.rindex("<svg"):])
     late = shown_text(target_section(finished, "effect_estimation", "late"))
-    assert "percentage points" in late and " days (95% CI" not in late
+    assert "percentage points" in late and " days (95% interval" not in late
 
 
 # --- The run's confidence level ---------------------------------------------------------------

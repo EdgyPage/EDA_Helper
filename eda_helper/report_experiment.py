@@ -16,7 +16,9 @@ from .charts_experiment import (
     CSS, effects_pareto_chart, interaction_chart, main_effects_chart, residuals_fitted_chart,
     residuals_qq_chart, term_effects_saved,
 )
-from .designs import BALANCE_LIMIT, SRM_P_VALUE, Design
+from .designs import (
+    BALANCE_LIMIT, SRM_P_VALUE, Design, aliased_terms, factors_of, is_interaction,
+)
 from .intervals import confidence_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Claim, LedgerEntry, StepInputs
@@ -456,6 +458,7 @@ def _effect_findings(inputs: StepInputs, links: report.ReportLinks) -> list[repo
     then the rest, in the run's order."""
     claimed = {str(claim.ledger_id) for claim in inputs.earlier["experiment_effects"].claims}
     warnings = _assignment_warnings(links)
+    design_factors = _factors_of(links)
     found = []
     for entry in sorted(report.ledger_entries_of(inputs), key=lambda entry:
                         entry.family != DECLARED):
@@ -464,7 +467,7 @@ def _effect_findings(inputs: StepInputs, links: report.ReportLinks) -> list[repo
         table = links.artifacts[str(entry.artifact_id)].data.set_index("term")
         if ledger_id_of(str(entry.artifact_id), entry.note) in claimed:
             term = claimed_term(table, entry.note)
-        elif _is_interaction(entry.note) and entry.note in table.index:
+        elif is_interaction(entry.note, design_factors) and entry.note in table.index:
             term = entry.note
         else:
             continue
@@ -485,17 +488,21 @@ def _effect_finding(entry: LedgerEntry, row: pd.Series, links: report.ReportLink
         return None
     target, read = str(entry.target), links.artifacts[READ_ID].data
     fit_table = links.artifacts[artifact_id_of(FIT_PREFIX, target)].data
-    if _is_interaction(entry.note):
+    design_factors = _factors_of(links)
+    if is_interaction(entry.note, design_factors):
+        factors = factors_of(entry.note, design_factors)
         what = f"{target}, the {term} interaction"
-        factors = entry.note.split(" x ")
         if len(factors) == 2:
             what += (f" (half of how much {factors[0]}'s effect changes between "
                      f"{factors[1]}'s two levels)")
     else:
-        levels = [str(level) for level in read["levels"][entry.note]]
-        level = term.partition(": ")[2] or levels[1]
-        what = f"{target}, {entry.note} {level} minus {entry.note} {levels[0]}"
-    limitations = [line for line in read["alias_lines"] if _alias_line_names(str(line), term)]
+        (factor,) = factors_of(entry.note, design_factors)
+        levels = [str(level) for level in read["levels"][factor]]
+        # A Factor of more levels names its row "dose: 20 less 0": its level is "20".
+        level = term.partition(": ")[2].partition(" less ")[0] or levels[1]
+        what = f"{target}, {factor} {level} minus {factor} {levels[0]}"
+    limitations = [line for line in read["alias_lines"]
+                   if term in aliased_terms(str(line))]
     if fit_table["intent_to_treat"]:
         limitations.append(INTENT_TO_TREAT_LIMITATION)
     return report.Finding(
@@ -507,19 +514,6 @@ def _effect_finding(entry: LedgerEntry, row: pd.Series, links: report.ReportLink
         pointer=Pointer(file=packet_path_of(effects, PACKET_FOLDER)[-1], row=term),
         how_sure=report_claims.not_checked(WHY_NOT_CHECKED), warnings=warnings,
         limitations=tuple(limitations))
-
-
-def _is_interaction(term: str) -> bool:
-    """Whether `term`, an effects table's or a Test ledger entry's, is an interaction: its
-    Factors joined by " x ", as `designs` names a design's terms."""
-    return " x " in term
-
-
-def _alias_line_names(line: str, term: str) -> bool:
-    """Whether an alias `line`, which `designs` words "<term> is aliased with <term>: ...",
-    names `term` on either side."""
-    first, _, rest = line.partition(" is aliased with ")
-    return term in (first, rest.partition(": ")[0])
 
 
 def _assignment_warnings(links: report.ReportLinks) -> tuple[str, ...]:

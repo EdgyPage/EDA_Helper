@@ -41,8 +41,8 @@ from test_report_describe import (
     draws_raw_against_clean, headlines_not_drawn_in, sections_of, topic_pages_without_a_figure,
 )
 from eda_helper import (clean_dataset, column_types, lineage, report, report_prepare,
-                        report_overview, report_prepare_shared, run_file, report_publish,
-                        workflows)
+                        report_overview, report_prepare_shared, report_topics, run_file,
+                        report_publish, workflows)
 from eda_helper.records import StepInputs
 from eda_helper.report_pages import Section
 from eda_helper.refusals import Refused
@@ -936,3 +936,11 @@ def test_a_caption_names_where_its_source_file_is_as_explore_does(example: Writt
     # (`report.source_sentence`).
     text = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", example.text)).split())
     assert "linked here after the graph's own" not in text
+
+
+def test_the_module_names_the_before_and_after_topic_by_its_name() -> None:
+    # 15's reader, stop 17 (build ticket 17 of report-readability-build): the module's
+    # docstring still named the Topic "Before and after preparation" by its old name.
+    name = report_topics.TOPICS["preparation_impact"].name
+    assert name in report_prepare.__doc__
+    assert "Preparation impact" not in report_prepare.__doc__

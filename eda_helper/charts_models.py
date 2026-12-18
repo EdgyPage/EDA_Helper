@@ -11,8 +11,8 @@ import pandas as pd
 
 from . import page
 from .charts_distributions import (
-    BARS_CSS, FRAME_CSS, WIDTH, Chart, DrawnFor, Frame, axis_title_of, in_units_of,
-    label_width, legend_marks, line_mark, nice_range, no_values_chart, px, row_label,
+    BAR_ROW_HEIGHT, BARS_CSS, FRAME_CSS, WIDTH, Chart, DrawnFor, Frame, axis_title_of, bar_row,
+    in_units_of, label_width, legend_marks, line_mark, nice_range, no_values_chart, px,
     side_title, source_line_of, svg_start, x_axis, x_of, y_axis, y_of,
 )
 from .records import ArtifactData, CostCurve, LearningCurve, ModelCurve, SearchPath
@@ -199,20 +199,14 @@ def method_scores_chart(methods: pd.DataFrame, kept: str, measure: str, artifact
     x_title = in_units_of("MAE on the Validation weeks", measure, drawn_for)
     left = 40 + label_width(names)
     _, high, ticks = nice_range(0.0, float(data["mae"].max(skipna=True)))
-    frame = Frame(left=left, top=16, width=WIDTH - left - 24, height=22.0 * len(data),
+    frame = Frame(left=left, top=16, width=WIDTH - left - 24, height=BAR_ROW_HEIGHT * len(data),
                   x_low=0.0, x_high=high, y_low=0.0, y_high=1.0)
     parts = [line_mark("grid", x_of(frame, tick), frame.top, x_of(frame, tick),
                        frame.top + frame.height) for tick in ticks]
     for place, (name, row) in enumerate(zip(names, data.to_dict("records"), strict=True)):
-        top = frame.top + 22.0 * place
-        parts.append(row_label(name, frame.left - 8, top + 15))
-        if not isfinite(row["mae"]):
-            continue
-        shade = "bar kept" if row["method"] == kept else "bar"
         tip = f"{name}, MASE {number_text(row['mase'])}; MAE: {number_text(row['mae'])}"
-        parts.append(f'<rect class="{shade}" x="{px(frame.left)}" y="{px(top + 4)}" '
-                     f'width="{px(x_of(frame, row["mae"]) - frame.left)}" height="14">'
-                     f"<title>{page.escaped_text(tip)}</title></rect>")
+        parts += bar_row(name, row["mae"], tip, frame.top + BAR_ROW_HEIGHT * place, frame,
+                         shade="bar kept" if row["method"] == kept else "bar")
     parts.append(line_mark("baseline", frame.left, frame.top, frame.left,
                            frame.top + frame.height))
     parts.append(side_title(16, frame.top + frame.height / 2, "method",

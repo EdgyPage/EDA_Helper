@@ -534,9 +534,9 @@ def _forward_line(forward: pd.DataFrame, measure: str, week_count: int, *,
     week = f"the week of {forward.index[0]:%Y-%m-%d}"
     opening = (f"If the weekly pattern of the last {week_count} weeks continues, {measure} in "
                f"{week}" if pattern_shown else f"In {week}, {measure}")
-    return (f"{opening} are expected between "
+    return (f"{opening} is expected between "
             f"{number_text(forward['lower_80'].iloc[0])} and "
-            f"{number_text(forward['upper_80'].iloc[0])} (80%).")
+            f"{number_text(forward['upper_80'].iloc[0])} (80% interval).")
 
 
 def _choice_line(table: pd.DataFrame, kept: str, pattern: float, horizon: int) -> str:

@@ -251,8 +251,33 @@ def _default_terms(factors: list[str]) -> list[tuple[str, ...]]:
     return [(factor,) for factor in factors] + list(itertools.combinations(factors, 2))
 
 
-def _term_name(term: tuple[str, ...]) -> str:
+def term_name(term: tuple[str, ...]) -> str:
+    """A term's name, its Factors joined by " x ", as every table and line of `designs`
+    names it: ("temperature", "pressure") is "temperature x pressure"."""
     return " x ".join(term)
+
+
+def factors_of(term: str, factors: Sequence[str]) -> tuple[str, ...]:
+    """The Factors of a `term` as `designs` names it, read back: a Factor's own name, an
+    interaction's "temperature x pressure", or a level's row of a Factor of more levels,
+    "dose: 10 less 0", which is its one Factor's. `factors` are the design's."""
+    for factor in factors:
+        if term.startswith(f"{factor}: "):
+            return (factor,)
+    return tuple(term.split(" x "))
+
+
+def is_interaction(term: str, factors: Sequence[str]) -> bool:
+    """Whether a `term` as `designs` names it is an interaction: one of more than one of the
+    design's `factors`."""
+    return len(factors_of(term, factors)) > 1
+
+
+def aliased_terms(line: str) -> tuple[str, str]:
+    """The two terms an alias `line` of `Design.alias_lines` names, read back as
+    `Design.aliases` holds them: (kept, aliased)."""
+    first, _, rest = line.partition(" is aliased with ")
+    return first, rest.partition(": ")[0]
 
 
 def _aliased_pairs(coded: dict[str, np.ndarray], terms: list[tuple[str, ...]]
@@ -268,10 +293,10 @@ def _aliased_pairs(coded: dict[str, np.ndarray], terms: list[tuple[str, ...]]
         before = np.column_stack([values for _, values in kept])
         with_it = np.column_stack([before, column])
         if np.linalg.matrix_rank(with_it) > np.linalg.matrix_rank(before):
-            kept.append((_term_name(term), column))
+            kept.append((term_name(term), column))
             continue
         repeated = [name for name, values in kept if abs(values @ column) == run_count]
-        pairs.append((repeated[0] if repeated else "the terms before it", _term_name(term)))
+        pairs.append((repeated[0] if repeated else "the terms before it", term_name(term)))
     return pairs
 
 
@@ -395,7 +420,7 @@ def _fitted_terms(design: Design, terms: list[tuple[str, ...]], rows: pd.DataFra
     runs = rows[list(places.values())].drop_duplicates()
     coded = {factor: runs[name].to_numpy() for factor, name in places.items()}
     dropped = {aliased for _, aliased in _aliased_pairs(coded, terms)}
-    return [term for term in terms if _term_name(term) not in dropped]
+    return [term for term in terms if term_name(term) not in dropped]
 
 
 def _formula(design: Design, terms: list[tuple[str, ...]]) -> str:
@@ -426,7 +451,7 @@ def _contrasts(design: Design, terms: list[tuple[str, ...]], names: list[str]
         many = [factor for factor in term if len(design.levels[factor]) > 2]
         if not many:
             column = names.index(_joined_term(place, term))
-            contrasts[_term_name(term)] = (_setting(names, {column: 1.0}),
+            contrasts[term_name(term)] = (_setting(names, {column: 1.0}),
                                            _setting(names, {column: -1.0}))
         elif len(term) == 1:
             levels = design.levels[term[0]]
@@ -537,7 +562,7 @@ def _anova_name(term: str, design: Design) -> str:
     if term == "Residual":
         return term
     places = [part.removeprefix("C(").removesuffix(")") for part in term.split(":")]
-    return " x ".join(design.factors[int(place.removeprefix("f"))] for place in places)
+    return term_name(tuple(design.factors[int(place.removeprefix("f"))] for place in places))
 
 
 def lenth_pse(contrasts: np.ndarray) -> float:

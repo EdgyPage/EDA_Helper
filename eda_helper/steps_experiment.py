@@ -42,7 +42,8 @@ from scipy import stats
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .best_level import BestLevelComparison, comparison_with_best
 from .clean_dataset import open_clean_dataset
-from .designs import Design, DesignEffects, balance_of, design_of, effects_of, sample_ratio_of
+from .designs import (Design, DesignEffects, balance_of, design_of, effects_of, factors_of,
+                      sample_ratio_of, term_name)
 from .effects_models import YES_NO_UNITS
 from .intervals import (
     benjamini_hochberg_adjusted,
@@ -212,7 +213,7 @@ def experiment_effects(inputs: StepInputs) -> StepResult:
                 columns=list(hypothesis["predictors"]) if hypothesis else list(term),
                 n=len(result.fitted), estimate=test.estimate, interval=test.interval,
                 p_value=test.p_value, artifact_id=artifact_id_of(EFFECTS_PREFIX, target),
-                note=" x ".join(term)))
+                note=term_name(term)))
             if len(term) == 1:
                 effects.append(_FactorEffect(entry_index=len(entries) - 1, factor=term[0],
                                              result=result, units=units, test=test,
@@ -444,12 +445,12 @@ def _term_tests(result: DesignEffects, design: Design, level: float
     interval where it is one 2-level contrast."""
     rows = {}
     for name, row in result.effects.to_dict("index").items():
-        rows.setdefault(_factors_named(str(name), design), []).append(row)
+        rows.setdefault(factors_of(str(name), design.factors), []).append(row)
     tests = {}
     if result.anova is not None:
-        by_name = {" x ".join(term): term for term in rows}
+        by_name = {term_name(term): term for term in rows}
         for name, p_value in result.anova["PR(>F)"].items():
-            term = by_name.get(str(name), tuple(str(name).split(" x ")))
+            term = by_name.get(str(name), factors_of(str(name), design.factors))
             if set(term) <= set(design.factors):
                 estimate, interval = _estimate_of(rows.get(term, []))
                 tests[term] = _TermTest(method=ANOVA_TEST, p_value=float(p_value),
@@ -466,15 +467,6 @@ def _term_tests(result: DesignEffects, design: Design, level: float
         tests[term] = _TermTest(method=method, p_value=min(1.0, min(p_values) * len(p_values)),
                                 estimate=estimate, interval=interval)
     return tests
-
-
-def _factors_named(name: str, design: Design) -> tuple[str, ...]:
-    """The Factors of an effects table's term, "temperature x pressure" or a level's row
-    "dose: 10 less 0"."""
-    for factor in design.factors:
-        if name.startswith(f"{factor}: "):
-            return (factor,)
-    return tuple(name.split(" x "))
 
 
 def _estimate_of(effects: list[Mapping[str, float]]
@@ -561,7 +553,7 @@ def _effect_claim(effect: _FactorEffect, entry: LedgerEntry, design: Design,
     in_units = f" {'points' if result.yes_no else units}".rstrip()
     interval = ""
     if math.isfinite(low) and math.isfinite(high):
-        interval = (f" ({level_words(level, 'CI')} {number_text(low)} to "
+        interval = (f" ({level_words(level, 'interval')} {number_text(low)} to "
                     f"{number_text(high)})")
     text = (f"moving {factor} from {levels[0]} to {compared} changed {result.target} by "
             f"{number_text(size)}{in_units}{interval}")

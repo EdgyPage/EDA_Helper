@@ -11,6 +11,7 @@ import math
 import re
 import tracemalloc
 import xml.etree.ElementTree as ElementTree
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -368,6 +369,74 @@ def test_the_split_s_rows_by_part_count_every_row_the_left_out_last() -> None:
     assert chart.artifact.n == 1_000
     lengths = [number(bar, "width") for bar in marks(drawn(chart), "rect", "bar")]
     assert all(abs(factor - 1) < 0.05 for factor in lie_factors(lengths, data["rows"].tolist()))
+
+
+# --- One row of horizontal bars (build ticket 17 of report-readability-build) ----------------
+# A level count's bar, a Pareto's and a forecasting method's score are one row drawn by one
+# helper, `bar_row`: its name on the left, cut short with its whole name as its tooltip, and its
+# bar from the frame's zero edge, its own tooltip on it; a row with no value keeps its name.
+
+
+BAR_FRAME = charts.Frame(left=100.0, top=16.0, width=400.0, height=44.0, x_low=0.0,
+                         x_high=10.0)
+
+
+def bar_row_drawn(*args: object, **keywords: object) -> ElementTree.Element:
+    """`bar_row`'s marks, parsed inside an SVG of their own."""
+    marks_drawn = charts.bar_row(*args, **keywords)
+    return ElementTree.fromstring(f'<svg xmlns="http://www.w3.org/2000/svg">'
+                                  f'{"".join(marks_drawn)}</svg>')
+
+
+def test_a_bar_row_draws_its_name_and_its_bar_from_zero_with_its_tooltip() -> None:
+    tree = bar_row_drawn("north", 5.0, "north: 5 rows", 16.0, BAR_FRAME)
+    (label,) = marks(tree, "{http://www.w3.org/2000/svg}text", "label")
+    assert "".join(label.itertext()).startswith("north")
+    assert number(label, "x") == 92.0 and label.get("text-anchor") == "end"
+    (bar,) = marks(tree, "{http://www.w3.org/2000/svg}rect", "bar")
+    assert (number(bar, "x"), number(bar, "y")) == (100.0, 20.0)
+    assert (number(bar, "width"), number(bar, "height")) == (200.0, 14.0)
+    assert bar.find("{http://www.w3.org/2000/svg}title").text == "north: 5 rows"
+
+
+def test_a_bar_row_takes_its_shade_and_a_row_with_no_value_keeps_only_its_name() -> None:
+    kept = bar_row_drawn("ets", 2.5, "ets", 38.0, BAR_FRAME, shade="bar kept")
+    (bar,) = marks(kept, "{http://www.w3.org/2000/svg}rect", "kept")
+    assert bar.get("class") == "bar kept" and number(bar, "y") == 42.0
+    unscored = bar_row_drawn("stl", float("nan"), "stl", 60.0, BAR_FRAME)
+    assert len(marks(unscored, "{http://www.w3.org/2000/svg}text", "label")) == 1
+    assert list(unscored.iter("{http://www.w3.org/2000/svg}rect")) == []
+
+
+def bars_drawn_by_bar_row(monkeypatch: pytest.MonkeyPatch, module: object,
+                          draw: Callable[[], charts.Chart]) -> tuple[list[str], str]:
+    """Each bar `draw`'s chart holds, and everything `bar_row` drew for it, as `module`, the
+    chart's own module, calls it."""
+    real = charts.bar_row
+    drawn_marks: list[str] = []
+
+    def spy(*args: object, **keywords: object) -> list[str]:
+        made = real(*args, **keywords)
+        drawn_marks.extend(made)
+        return made
+
+    monkeypatch.setattr(module, "bar_row", spy)
+    svg = draw().artifact.svg
+    return re.findall(r'<rect class="bar[^"]*".*?</rect>', svg), "".join(drawn_marks)
+
+
+def test_the_level_counts_and_the_split_s_parts_draw_each_bar_with_bar_row(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    levels = ["north", "south", "harbour"]
+    for draw in [
+            lambda: charts.level_counts_chart(coded(levels, [300, 200, 100], seed=2), levels,
+                                              "site", "graph:site-levels",
+                                              drawn_for=DRAWN_FOR),
+            lambda: charts.split_parts_chart({"Training": 600, "Validation": 200,
+                                              "Confirmation": 180}, 20, "split_left_out",
+                                             "graph:split-parts", drawn_for=DRAWN_FOR)]:
+        bars, by_bar_row = bars_drawn_by_bar_row(monkeypatch, charts, draw)
+        assert bars and all(bar in by_bar_row for bar in bars)
 
 
 # --- The hexbin, with sampled points over it ------------------------------------------------

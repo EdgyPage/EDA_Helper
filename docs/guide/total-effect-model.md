@@ -70,15 +70,15 @@ estimated either: give a yes/no column for each of its levels.
 The Target's change across the contrast, in the Target's own units, with its interval at the run's
 confidence level and n, inside the clause every effects claim sits in: "If the drawn graph is right
 and complete, moving pick hours from 4.331 to 6.222 (its 25th to 75th percentile), with distance and
-site held fixed, changes delivery days by 0.96 (95% CI 0.90 to 1.02; n = 4,000 Units)." The figures
-are rounded so the interval's width shows two figures.
+site held fixed, changes delivery days by 0.96 (95% interval 0.90 to 1.02; n = 4,000 Units)."
+The figures are rounded so the interval's width shows two figures.
 
 For a yes/no Target the change is in the share of Units with the Target yes, in percentage points:
-"changes the share of Units where on time is yes by −21.5 percentage points (95% CI −24.9 to −18.1;
-n = 4,000 Units)". For an exposure of a Node with no Unit key the claim speaks of days, not of any
+"changes the share of Units where on time is yes by −21.5 percentage points (95% interval −24.9
+to −18.1; n = 4,000 Units)". For an exposure of a Node with no Unit key the claim speaks of days, not of any
 one Unit: "for Units passing on days with staff at 10.62 rather than 8.318 (its 75th and 25th
-percentiles), with nothing held fixed, delivery days changes by −0.41 (95% CI −0.57 to −0.25; n =
-800 Units on 20 days, standard errors clustered by day)", and, with under 30 days, the warning that
+percentiles), with nothing held fixed, delivery days changes by −0.41 (95% interval −0.57 to
+−0.25; n = 800 Units on 20 days, standard errors clustered by day)", and, with under 30 days, the warning that
 its standard errors may run too small. Its p-value, and that p-value adjusted across the Target's
 family, come next.
 
@@ -86,8 +86,8 @@ Where the graph draws no path from the exposure's Node to the Target, the graph 
 would stay as it is, and the estimate is a check of the graph: "If the drawn graph is right and
 complete, moving staff from 8.318 to 10.62 (its 25th to 75th percentile) leaves delivery days as
 it is, since causal-graph-2 draws no path from "staffing" to the Target; as a check of that
-graph, with nothing held fixed, delivery days changes by −0.41 (95% CI −0.57 to −0.25; n = 800
-Units on 20 days, standard errors clustered by day), where it should stay near 0." An estimate
+graph, with nothing held fixed, delivery days changes by −0.41 (95% interval −0.57 to −0.25;
+n = 800 Units on 20 days, standard errors clustered by day), where it should stay near 0." An estimate
 whose 95% interval leaves out 0 suggests the graph is missing a path. Such an estimate is never
 shown as an effect: the Report marks it "(a check)" in its Node's box, its claim shows no
 "Effect:" line, only its sentence, and its row in the Report's list of every test made (the Test
@@ -99,7 +99,7 @@ and the two are compared. An estimate is consistent with the earlier estimate wh
 interval of the difference (the Confirmation estimate less the earlier one) holds 0: the two
 differ by no more than chance alone gives with this many Units in each part. For example: "It
 is consistent with the earlier estimate on the Confirmation part: the two differ by 0.03 (95%
-CI −0.07 to 0.13), within what chance alone gives with this many Units in each part." Where
+interval −0.07 to 0.13), within what chance alone gives with this many Units in each part." Where
 the difference's interval leaves out 0, it is not consistent with the earlier estimate.
 Consistent says the two don't differ measurably; it doesn't show the estimate a second time,
 and a small Confirmation part with a wide interval agrees with almost anything. A check of the

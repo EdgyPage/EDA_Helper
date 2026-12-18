@@ -47,8 +47,8 @@ can:
 The estimate is the Target's change, in its own units, as the Node's column moves from its 25th
 to its 75th percentile, with its interval, read inside the clause: "If the drawn graph is right
 and complete, moving pick hours from 4.331 to 6.222 (its 25th to 75th percentile), with
-distance and site held fixed, changes delivery days by 0.96 (95% CI 0.90 to 1.02; n = 4,000
-Units)."
+distance and site held fixed, changes delivery days by 0.96 (95% interval 0.90 to 1.02;
+n = 4,000 Units)."
 Read the robustness measure beside it. The E-value is 1 or more: near 1 means something
 unmeasured only weakly tied to both the Node and the Target could explain the estimate away,
 and 2 means it would have to go with each at least twice as strongly. The robustness value is a

@@ -13,6 +13,8 @@ was planted within a few of its standard errors; the ANOVA table is held to stat
 
 from __future__ import annotations
 
+import ast
+import inspect
 import itertools
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -26,7 +28,7 @@ from statsmodels.stats.anova import anova_lm
 import build_guide
 import scaling
 import test_registry
-from eda_helper import designs
+from eda_helper import designs, report_experiment, steps_experiment
 from eda_helper.refusals import Refused
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -114,6 +116,69 @@ def test_a_full_factorial_has_no_aliased_terms() -> None:
     design = designs.design_of(columns_of(table), ["temperature", "pressure", "speed"])
     assert design.aliases == []
     assert design.alias_lines == []
+
+
+# --- Reading a term back (build ticket 17 of report-readability-build) ----------------------
+# A term's Factors and an alias line's two terms are read in one place, `designs`, which names
+# them; experiment's step and its Report call it instead of each splitting on " x ".
+
+
+def test_each_effects_row_s_term_is_read_back_as_its_factors() -> None:
+    rng = np.random.default_rng(SEED)
+    two_level = full(["temperature", "pressure"], 2, rng)
+    design = designs.design_of(columns_of(two_level), ["temperature", "pressure"])
+    fit = designs.effects_of(columns_of(two_level), design, "yield")
+    assert {term: designs.factors_of(term, design.factors) for term in fit.effects.index} == {
+        "temperature": ("temperature",), "pressure": ("pressure",),
+        "temperature x pressure": ("temperature", "pressure")}
+    general = pd.DataFrame(list(itertools.product(["x", "y", "z"], [1, 2])) * 3,
+                           columns=["supplier", "shift"])
+    general["y"] = rng.normal(0, 1, len(general))
+    design = designs.design_of(columns_of(general), ["supplier", "shift"])
+    fit = designs.effects_of(columns_of(general), design, "y")
+    # A Factor of more levels has a row per level, "supplier: y less x", each of its one Factor.
+    levels = [term for term in fit.effects.index if str(term).startswith("supplier: ")]
+    assert levels == ["supplier: y less x", "supplier: z less x"]
+    for term in levels:
+        assert designs.factors_of(term, design.factors) == ("supplier",)
+    assert designs.factors_of("supplier x shift", design.factors) == ("supplier", "shift")
+
+
+def test_an_interaction_is_a_term_of_more_than_one_factor() -> None:
+    factors = ["supplier", "shift"]
+    assert designs.is_interaction("supplier x shift", factors)
+    assert not designs.is_interaction("supplier", factors)
+    assert not designs.is_interaction("supplier: y less x", factors)
+
+
+def test_each_alias_line_is_read_back_as_its_two_terms() -> None:
+    design = designs.design_of(columns_of(fraction(2, np.random.default_rng(SEED))),
+                               list(LEVELS))
+    assert design.alias_lines
+    for line, pair in zip(design.alias_lines, design.aliases, strict=True):
+        assert designs.aliased_terms(line) == pair
+
+
+def _term_syntax_read_in(module: object) -> list[str]:
+    """Each place `module`'s code reads a term's or an alias line's words itself: a split or
+    partition on " x " or " is aliased with ", or a test of " x " in a string."""
+    found = []
+    for node in ast.walk(ast.parse(inspect.getsource(module))):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr in {"split", "partition", "rpartition"} and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and node.args[0].value in {" x ", " is aliased with "}):
+            found.append(f"line {node.lineno}: .{node.func.attr}({node.args[0].value!r})")
+        elif (isinstance(node, ast.Compare) and isinstance(node.left, ast.Constant)
+              and node.left.value == " x " and any(isinstance(op, ast.In) for op in node.ops)):
+            found.append(f"line {node.lineno}: ' x ' in")
+    return found
+
+
+@pytest.mark.parametrize("module", [report_experiment, steps_experiment],
+                         ids=["report_experiment", "steps_experiment"])
+def test_experiment_reads_a_term_only_through_designs(module: object) -> None:
+    assert _term_syntax_read_in(module) == []
 
 
 def test_a_design_with_each_combination_once_is_unreplicated() -> None:

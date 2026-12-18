@@ -127,7 +127,7 @@ def test_the_predictors_are_ranked_by_effect_size_each_opening_to_its_claim(
     top = ranked_late.iloc[0]
     predictor = re.escape(top["predictor"])
     points = re.escape(text.number_text(100 * top["estimate"]))
-    first = rf"<summary>1\. {predictor}: [^<]* {points} percentage points \(95% CI"
+    first = rf"<summary>1\. {predictor}: [^<]* {points} percentage points \(95% interval"
     assert re.search(first, late), "a yes/no Target's share is written in percentage points"
 
 

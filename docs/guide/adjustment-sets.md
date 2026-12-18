@@ -45,8 +45,8 @@ the same routes; where none can, it says the Node's estimate can't be made, and 
 
 None of its own: it decides what the Node's model holds fixed. Read the set beside the estimate:
 "If the drawn graph is right and complete, moving pick hours from 4.331 to 6.222 (its 25th to
-75th percentile), with distance and site held fixed, changes delivery days by 0.96 (95% CI 0.90
-to 1.02; n = 4,000 Units)." A Node you
+75th percentile), with distance and site held fixed, changes delivery days by 0.96 (95%
+interval 0.90 to 1.02; n = 4,000 Units)." A Node you
 expected in the set and don't see is a sign the graph doesn't draw it as you think.
 
 ## What it can't tell you

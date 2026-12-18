@@ -4,7 +4,7 @@
 text, whatever its case:
 
 - "significant", in any form ("statistically significant", "significantly", "significance"):
-  give the estimate with its CI instead;
+  give the estimate with its interval instead;
 - "proves", in any form, and "proof";
 - "accept the null";
 - "no effect" and "no difference", with or without one word between ("no real
@@ -43,7 +43,7 @@ measured value takes it as text, already written in its units by the caller ("4.
 written with thousands separators here.
 
 **The confidence level.** `level_words` writes the run's confidence level in a sentence ("99%
-interval", "99% CI", "judged at 1%"): the one function every Report and graph uses for it.
+interval", "judged at 1%"): the one function every Report and graph uses for it.
 
 **Counts.** `count_of` writes a count with its noun, plural unless the count is one ("1
 Proposal", "3 Proposals"): the one function every message and Report uses for it.
@@ -150,14 +150,13 @@ def _phrases_in_order(sentence: str, patterns: list[str]) -> list[str]:
 # The forms `level_words` writes a confidence level in, each a format of the level's
 # percentage, and whether it writes the level or 1 minus it (the bar a claim is judged at).
 LEVEL_FORMS = {"percent": ("{}", False), "interval": ("{} interval", False),
-               "CI": ("{} CI", False), "judged": ("judged at {}", True)}
+               "judged": ("judged at {}", True)}
 
 
 def level_words(level: float, form: str) -> str:
-    """The run's confidence `level` as a sentence writes it, in `form`: "percent" ("95%"),
-    "interval" ("95% interval"), "CI" ("99.9% CI") or "judged", 1 minus it ("judged at
-    1%"), a whole percent with no stray ".0". The one function that writes a level in
-    words."""
+    """The run's confidence `level` as a sentence writes it, in `form`, shown here at 95%:
+    "percent" ("95%"), "interval" ("95% interval") or "judged", 1 minus it ("judged at 5%"),
+    a whole percent with no stray ".0". The one function that writes a level in words."""
     words, judged = LEVEL_FORMS[form]
     share = 1 - level if judged else level
     return words.format(percent_text(share, whole_bare=True))
@@ -177,7 +176,7 @@ def not_detected_sentence(looked_for: str, estimate: str, interval: tuple[str, s
                           level: float = 0.95) -> str:
     """The sentence for a difference or a relationship a test did not detect, in place of "no
     difference" or "no effect": what was looked for (such as "a difference in delivery days
-    between north and south"), the estimate and its CI at the run's confidence `level`,
+    between north and south"), the estimate and its interval at the run's confidence `level`,
     written in their units, the rows it was measured on, and the `detectable` difference
     those rows would have found 80% of the time. With a `smallest_difference` the person
     stated, it adds the test's `power` to find it (the two come together) and, only where
@@ -189,7 +188,7 @@ def not_detected_sentence(looked_for: str, estimate: str, interval: tuple[str, s
                "give both or neither.")
     low, high = interval
     sentence = (f"Not detected: {looked_for}. The estimate is {estimate} "
-                f"({level_words(level, 'CI')} {low} to {high}, "
+                f"({level_words(level, 'interval')} {low} to {high}, "
                 f"n = {number_text(n)}), and the data are consistent with any value in that "
                 f"interval. With these rows, a difference of {detectable} or more would have "
                 f"been found {percent_text(DETECTABLE_POWER, whole_bare=True)} of the "
@@ -322,7 +321,7 @@ def level_against_best_text(compared: str, reference: str, *, exposure: str, tar
     `tied_for_best` (other levels tie with it,
     so the data can't separate them); or, with `is_best` False (no direction is better), "the
     <exposure> with the most rows". For example, "delivery days at site north would be 1.2
-    days higher (95% CI 0.9 to 1.5) than at site east, the best site"."""
+    days higher (95% interval 0.9 to 1.5) than at site east, the best site"."""
     if direction not in ("higher", "lower"):
         raise ValueError(f'A level is "higher" or "lower" than the level it is compared with; '
                          f"it was given {direction!r}.")
@@ -334,8 +333,8 @@ def level_against_best_text(compared: str, reference: str, *, exposure: str, tar
     else:
         named = f"the best {exposure}"
     return (f"{target} at {exposure} {compared} would be {difference} {direction} "
-            f"({level_words(level, 'CI')} {low} to {high}) than at {exposure} {reference}, "
-            f"{named}")
+            f"({level_words(level, 'interval')} {low} to {high}) "
+            f"than at {exposure} {reference}, {named}")
 
 
 def unusual_point_sentence(point: str, value: str, chart: str,
@@ -407,12 +406,11 @@ def found_edge_sentence(earlier: str, later: str, strength: str,
                         interval: tuple[str, str], *, level: float = 0.95) -> str:
     """The sentence for an edge the graph search found, from the Node `earlier` to `later`,
     with its strength (a partial correlation, as the graph check names it) at its weakest over
-    the sets of other Nodes held fixed, and its CI at the run's confidence `level`: the
-    earlier Node
-    may affect the later one, or something unmeasured affects both."""
+    the sets of other Nodes held fixed, and its interval at the run's confidence `level`: the
+    earlier Node may affect the later one, or something unmeasured affects both."""
     low, high = interval
     return (f"Found in the data: {earlier} may affect {later}, or something unmeasured affects "
-            f"both (strength {strength}, {level_words(level, 'CI')} {low} to {high}, the "
+            f"both (strength {strength}, {level_words(level, 'interval')} {low} to {high}, the "
             "weakest it fell to over every set of other Nodes held fixed).")
 
 

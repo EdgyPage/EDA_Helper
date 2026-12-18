@@ -517,7 +517,7 @@ def _ledger_row(entry: LedgerEntry, links: report.ReportLinks, method_entries: d
             "Method": _ledger_method_cell(entry.method, links, method_entries, short),
             "Columns": page.HtmlCell(html=report.columns_html(entry.columns, links)),
             "n": n_cell,
-            f"Estimate ({level_words(links.level, 'CI')})": page.HtmlCell(
+            f"Estimate ({level_words(links.level, 'interval')})": page.HtmlCell(
                 html=page.escaped_text(estimate)),
             "p": page.HtmlCell(html=_p_text(entry.p_value)),
             "p, adjusted": page.HtmlCell(html=_p_text(entry.adjusted_p_value)),

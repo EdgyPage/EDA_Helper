@@ -29,8 +29,8 @@ it. A group whose values are all one number has no spread, and no ratio is taken
 
 The ratio of the two standard deviations, the second's over the first's, with its interval at the
 run's confidence level from the F distribution. "Revenue, weekend over weekday: ratio of standard
-deviations 1.32 (95% CI 1.21 to 1.44). The F-test of two variances: F = 1.74, df = 349 and 849, p =
-1.6e-10."
+deviations 1.32 (95% interval 1.21 to 1.44). The F-test of two variances: F = 1.74, df = 349
+and 849, p = 1.6e-10."
 
 ## What it can't tell you
 

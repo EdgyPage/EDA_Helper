@@ -160,8 +160,9 @@ def _test_of(inputs: StepInputs, target: str, row: dict[str, object]) -> Artifac
 
 def _ranked_line(row: dict[str, object], points: bool, level: float) -> str:
     """A ranked Predictor's line, as text: its rank, its name and its effect, in the Target's
-    units first, then standardized, each with its CI at confidence `level`. `points` says the
-    Target is a yes/no, whose effect in its units is a share, written in percentage points."""
+    units first, then standardized, each with its interval at confidence `level`. `points` says
+    the Target is a yes/no, whose effect in its units is a share, written in percentage
+    points."""
     scale, unit = 1.0, ""
     if points:
         scale, unit = 100.0, " percentage points"
@@ -174,7 +175,7 @@ def _ranked_line(row: dict[str, object], points: bool, level: float) -> str:
             value, lowest, highest = (_number_of(row[key] * times)
                                       for key in (estimate, low, high))
             ends = (row[low] * times, row[high] * times)
-            interval = f"{level_words(level, 'CI')} {lowest} to {highest}"
+            interval = f"{level_words(level, 'interval')} {lowest} to {highest}"
             if direction_of(ends) != TWO_SIDED:
                 interval = report.one_sided_text(ends, level)
             effects.append(f"{row[measure]} {value}{after} ({interval})")

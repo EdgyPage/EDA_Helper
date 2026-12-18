@@ -27,7 +27,7 @@ is an approximation that its documentation calls accurate only for very large sa
 ## Its effect size, and how to read it
 
 Rho itself, from -1 to 1, with Fisher's z interval (see "Spearman's rho"). It is standardized
-only. "Rating against staff on shift: Spearman rho 0.22 (95% CI 0.16 to 0.27). Spearman's
+only. "Rating against staff on shift: Spearman rho 0.22 (95% interval 0.16 to 0.27). Spearman's
 correlation test: rho = 0.22, df = 1,198, p = 1.3e-14."
 
 ## What it can't tell you

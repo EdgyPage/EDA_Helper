@@ -31,7 +31,7 @@ First, in the Target's units: how far the Target moves as the Predictor goes fro
 its 75th percentile, read from the least-squares slope (see the percentile contrast entry), with
 an interval from the slope's HC3 standard error, which allows the Target's spread to change with
 the Predictor. Then Pearson's r with Fisher's z interval. "Revenue against staff on shift: the
-change from staff's 25th to its 75th percentile is $11.40 (95% CI $8.10 to $14.70); Pearson r
+change from staff's 25th to its 75th percentile is $11.40 (95% interval $8.10 to $14.70); Pearson r
 0.31 (0.26 to 0.36). Pearson's correlation test: r = 0.31, df = 1,198, p = 3.8e-28."
 
 ## What it can't tell you

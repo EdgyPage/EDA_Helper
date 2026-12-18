@@ -14,6 +14,7 @@ from eda_helper import charts_models
 from eda_helper.charts_distributions import Chart, DrawnFor
 from eda_helper.records import CostCurve, LearningCurve, ModelCurve, SearchPath
 from scaling import ROWS, check_time_scales
+from test_charts_distributions import bars_drawn_by_bar_row
 from test_charts_findings import assert_a_straight_line_map, drawn, marks
 
 DRAWN_FOR = DrawnFor(run="run-explore-orders-2", datasets=["clean-orders-3"],
@@ -90,6 +91,15 @@ def test_the_methods_scores_draw_each_mae_smallest_first_the_kept_one_marked() -
     assert len(kept) == 1 and "ets (kept)" in kept[0].find("title").text
     assert list(chart.artifact.data["method"]) == ["ets", "arima", "seasonal naive", "stl"]
     assert "days" in chart.x_title
+
+
+def test_the_methods_scores_draw_each_bar_with_the_one_bar_row_helper(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # Build ticket 17 of report-readability-build: the kept method's shade too.
+    bars, by_bar_row = bars_drawn_by_bar_row(monkeypatch, charts_models, method_scores)
+    assert len(bars) == 3 and all(bar in by_bar_row for bar in bars)
+    assert '<rect class="bar kept"' in by_bar_row
+    assert "stl" in by_bar_row
 
 
 def coordinates(line: ElementTree.Element) -> tuple[list[float], list[float]]:

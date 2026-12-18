@@ -35,9 +35,10 @@ from scipy import stats
 from . import page
 from .cache import stated_sample
 from .charts_distributions import (
-    BARS_CSS, CHARACTER_WIDTH, FRAME_CSS, MOST_POINTS, WIDTH, Chart, DrawnFor, Frame,
-    axis_title_of, cut_text, in_units_of, label_width, legend_marks, line_mark, nice_range, px,
-    row_label, side_title, source_line_of, svg_start, text_mark, x_axis, x_of, y_axis, y_of,
+    BAR_ROW_HEIGHT, BARS_CSS, CHARACTER_WIDTH, FRAME_CSS, MOST_POINTS, WIDTH, Chart, DrawnFor,
+    Frame, axis_title_of, bar_row, cut_text, in_units_of, label_width, legend_marks, line_mark,
+    nice_range, px, side_title, source_line_of, svg_start, text_mark, x_axis, x_of, y_axis,
+    y_of,
 )
 from .designs import Design, DesignEffects, Lenth
 from .intervals import interval_ends_of, level_text
@@ -321,11 +322,11 @@ def effects_pareto_chart(result: TermEffects, artifact_id: str, *,
     label_room = label_width(list(data["term"])) + 16
     _, high, ticks = nice_range(0.0, float(max(np.nanmax(sizes, initial=0.0), line)))
     frame = Frame(left=label_room, top=_TOP, width=WIDTH - label_room - 24,
-                  height=22.0 * len(data), x_low=0.0, x_high=high)
+                  height=BAR_ROW_HEIGHT * len(data), x_low=0.0, x_high=high)
     parts = [line_mark("grid", x_of(frame, tick), frame.top, x_of(frame, tick),
                        frame.top + frame.height) for tick in ticks]
     for place, term in enumerate(data.to_dict("records")):
-        parts += _pareto_bar(term, frame.top + 22.0 * place, frame, result, drawn_for)
+        parts += _pareto_bar(term, frame.top + BAR_ROW_HEIGHT * place, frame, result, drawn_for)
     parts.append(line_mark("baseline", frame.left, frame.top, frame.left,
                            frame.top + frame.height))
     parts.append(line_mark("limit", x_of(frame, line), frame.top - 6, x_of(frame, line),
@@ -349,20 +350,14 @@ def effects_pareto_chart(result: TermEffects, artifact_id: str, *,
 
 def _pareto_bar(term: dict[str, object], top: float, frame: Frame, result: TermEffects,
                 drawn_for: DrawnFor) -> list[str]:
-    """A Pareto's row for one `term` from `top`: its name, and its bar where it has a
-    standardized effect, its effect in units and interval in the tooltip."""
-    parts = [row_label(str(term["term"]), frame.left - 8, top + 15)]
-    standardized = float(term["standardized"])
-    if not np.isfinite(standardized):
-        return parts
+    """A Pareto's row for one `term` from `top`, as `bar_row` draws it: its name, and its bar
+    where it has a standardized effect, its effect in units and interval in the tooltip."""
+    size = abs(float(term["standardized"]))
     interval = (f"{number_text(term['effect'])} ({number_text(term['lower'])} to "
                 f"{number_text(term['upper'])})")
     tip = (f"{term['term']}, effect {_with_units(interval, result, drawn_for)}; size of "
-           f"standardized effect: {number_text(abs(standardized))}")
-    parts.append(f'<rect class="bar" x="{px(frame.left)}" y="{px(top + 4)}" '
-                 f'width="{px(x_of(frame, abs(standardized)) - frame.left)}" height="14">'
-                 f"<title>{escaped_text(tip)}</title></rect>")
-    return parts
+           f"standardized effect: {number_text(size)}")
+    return bar_row(str(term["term"]), size, tip, top, frame)
 
 
 def half_normal_chart(result: TermEffects, artifact_id: str, *,

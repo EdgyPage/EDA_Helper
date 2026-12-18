@@ -28,8 +28,8 @@ runs in place of it, and its note says so.
 The difference in shares of yes first, in percentage points (a share of 0.041 is 4.1 points;
 the Data packet keeps the share), the second level less the first, with Newcombe's interval;
 then the odds ratio with its exact interval.
-"Late orders, weekend yes less no: difference in shares of yes 4.1 percentage points (95% CI 1.2
-to 7);
+"Late orders, weekend yes less no: difference in shares of yes 4.1 percentage points (95%
+interval 1.2 to 7);
 odds ratio 1.31 (1.08 to 1.59). The two-proportion z-test: z = 2.8, p = 0.005, n = 3,400."
 
 ## What it can't tell you

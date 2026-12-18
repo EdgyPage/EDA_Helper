@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import re
 from collections.abc import Callable
 
 import numpy as np
@@ -337,7 +338,7 @@ def test_a_yes_no_target_s_interval_is_at_the_run_s_level_as_statsmodels(level: 
 
     assert effect.interval == pytest.approx((100 * (difference - reach),
                                              100 * (difference + reach)), rel=1e-5)
-    assert f"{level:.0%} CI" in effect.claim
+    assert f"{level:.0%} interval" in effect.claim
 
 
 def test_a_yes_no_target_s_interval_covers_the_planted_standardized_change() -> None:
@@ -702,7 +703,7 @@ def test_the_claim_says_the_change_in_business_units_its_interval_and_n() -> Non
     assert "(its 25th to 75th percentile)" in effect.claim
     assert "with distance and site held fixed" in effect.claim
     assert "changes delivery days by" in effect.claim
-    assert "95% CI" in effect.claim
+    assert "95% interval" in effect.claim
     assert "n = 4,000 Units" in effect.claim
     assert "percentage points" in on_time.claim
 
@@ -811,7 +812,7 @@ def test_the_first_sentence_gives_the_p_value_and_its_adjusted_value() -> None:
 def test_the_claim_rounds_the_change_to_two_figures_of_its_interval_s_width() -> None:
     effect = _one(_effects_of(_delivery_table(), [_true_graph()], ["delivery days"]))
 
-    assert "changes delivery days by 0.96 (95% CI 0.90 to 1.02; n = 4,000 Units)" in (
+    assert "changes delivery days by 0.96 (95% interval 0.90 to 1.02; n = 4,000 Units)" in (
         effect.claim)
 
 
@@ -820,8 +821,8 @@ def test_a_keyless_claim_says_nothing_is_held_fixed_where_nothing_is() -> None:
 
 
 @pytest.mark.parametrize(("estimate", "interval", "shown"), [
-    (5.801, (0.02192, 11.58), "5.80 percentage points (95% CI 0.02 to 11.58"),
-    (-5.475, (-10.82, -0.1317), "−5.5 percentage points (95% CI −10.8 to −0.1"),
+    (5.801, (0.02192, 11.58), "5.80 percentage points (95% interval 0.02 to 11.58"),
+    (-5.475, (-10.82, -0.1317), "−5.5 percentage points (95% interval −10.8 to −0.1"),
 ])
 def test_a_compact_effect_interval_preserves_a_nonzero_bound(
         estimate: float, interval: tuple[float, float], shown: str) -> None:
@@ -893,13 +894,33 @@ def test_an_estimate_under_a_graph_with_no_path_is_worded_as_a_check_of_the_grap
                                      inside_conditional=False) == []
 
 
+CI_WORD = re.compile(r"\bCI\b")
+
+
+def test_every_interval_effects_writes_is_called_an_interval_never_a_ci() -> None:
+    # 15's reader, stop 10 (build ticket 17 of report-readability-build): one number was
+    # given as "95% CI" in one place and "95% interval" in the next; a Report has one name.
+    far_table, far_graph = _graph_with_a_precision_node(3, confounds=True)
+    written = [
+        effects_models.estimate_text(1.0, (0.5, 1.5), n=500, level=0.95),
+        effects_models.difference_text(0.03, (-0.07, 0.13), level=0.90),
+        *_one(_effects_of(_delivery_table(), [_true_graph()], ["on time"])).sentences,
+        *_one(_effects_of(far_table, [far_graph], ["delivery days"])).sentences]
+    assert written[0] == "1.0 (95% interval 0.5 to 1.5; n = 500 Units)"
+    assert written[1] == "0.03 (90% interval −0.07 to 0.13)"
+    assert any("smallest set" in sentence for sentence in written)
+    assert any(sentence.startswith("At the high end of the contrast") for sentence in written)
+    for sentence in written:
+        assert not CI_WORD.search(sentence), sentence
+
+
 def test_an_estimate_rounds_to_its_interval_and_never_shows_minus_zero() -> None:
     assert effects_models.estimate_text(-0.04, (-1.0, 0.9), n=500, level=0.95) == (
-        "0.0 (95% CI −1.0 to 0.9; n = 500 Units)")
+        "0.0 (95% interval −1.0 to 0.9; n = 500 Units)")
     assert effects_models.estimate_text(
         -3.14159, (-4.2, -2.1), n=1_200, units="percentage points", days=40, level=0.95) == (
-        "−3.1 percentage points (95% CI −4.2 to −2.1; n = 1,200 Units on 40 days, standard "
-        "errors clustered by day)")
+        "−3.1 percentage points (95% interval −4.2 to −2.1; n = 1,200 Units on 40 days, "
+        "standard errors clustered by day)")
 
 
 def test_the_robustness_sentence_says_what_something_unmeasured_would_have_to_explain() -> None:
@@ -974,7 +995,7 @@ def test_a_difference_reads_and_makes_its_intervals_at_the_run_s_level(level: fl
 
 @pytest.mark.parametrize("level", [0.90, 0.99])
 def test_an_estimate_in_words_names_the_run_s_level(level: float) -> None:
-    assert f"({level:.0%} CI −1.0 to 0.9; n = 500 Units)" in (
+    assert f"({level:.0%} interval −1.0 to 0.9; n = 500 Units)" in (
         effects_models.estimate_text(-0.04, (-1.0, 0.9), n=500, level=level))
 
 

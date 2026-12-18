@@ -316,7 +316,8 @@ def _forecast_figure(score: dict[str, object], links: report.ReportLinks,
     forward = _forward_of(score, links)
     chart = forecast_chart(history, _forecast_of(score, links),
                            artifact_id_of("graph:forecast", measure, series),
-                           drawn_for=report.drawn_from(links, forward.id))
+                           drawn_for=report.drawn_from(links, forward.id),
+                           taken_by=_taken_by(links, measure))
     if headline is None:
         return _figure_drawn_from(chart, forward, links)
     stated = report_claims.estimate_text(headline.number, headline.interval, headline.unit,

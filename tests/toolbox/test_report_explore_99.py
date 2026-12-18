@@ -53,4 +53,4 @@ def test_a_run_at_99_writes_its_level_and_never_95(example_at_99: Written) -> No
             in plain)
     # The Methods appendix's guide entries keep their worked examples' own "95%".
     assert "95%" not in report_checks.text_outside_methods_of(example_at_99.text)
-    assert "99% CI" in plain and "99% interval" in plain
+    assert "99% interval" in plain

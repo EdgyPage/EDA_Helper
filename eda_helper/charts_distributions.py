@@ -69,6 +69,8 @@ SIDE_TITLE_ROOM = 20
 # The most characters of a level's or a column's name a label shows; a longer name is cut
 # with "…", and its tooltip and the data table give it whole.
 LONGEST_LABEL = 24
+# How high one row of horizontal bars is, in px, as `bar_row` draws it: its bar 8 px less.
+BAR_ROW_HEIGHT = 22
 # A category shows this many levels, those with the most rows, and counts the rest together as
 # "Other", unless the rest is one level, which is then shown too.
 MOST_LEVELS = 10
@@ -477,25 +479,20 @@ def _level_rows_svg(names: list[str], rows: list[int], artifact_id: str, title: 
     """The level counts' SVG: a bar from zero for each level, its name on its left and its
     rows on its right, and the category's name, `y_title`, up the left side."""
     left = SIDE_TITLE_ROOM + label_width(names) + 16
-    row_height = 22
-    height = 16 + row_height * len(names) + 52
+    height = 16 + BAR_ROW_HEIGHT * len(names) + 52
     ticks = _ticks_from_zero(max(rows, default=0))
-    frame = Frame(left=left, top=16, width=WIDTH - left - 64, height=row_height * len(names),
-                   x_low=0.0, x_high=ticks[-1], y_low=0.0, y_high=1.0)
+    frame = Frame(left=left, top=16, width=WIDTH - left - 64,
+                  height=BAR_ROW_HEIGHT * len(names), x_low=0.0, x_high=ticks[-1], y_low=0.0,
+                  y_high=1.0)
     parts = [svg_start("level-counts", WIDTH, height, artifact_id, title, source),
              side_title(SIDE_TITLE_X, frame.top + frame.height / 2, y_title)]
     parts += x_grid(frame, ticks)
     total = max(sum(rows), 1)
     for position, (name, count) in enumerate(zip(names, rows, strict=True)):
-        top = frame.top + position * row_height
-        width = x_of(frame, float(count)) - frame.left
-        parts.append(row_label(name, frame.left - 8, top + row_height / 2 + 4))
-        parts.append(f'<rect class="bar" x="{px(frame.left)}" y="{px(top + 4)}" '
-                     f'width="{px(width)}" height="{row_height - 8}"><title>'
-                     f"{escaped_text(name)}: {count_of(count, 'row')} "
-                     f"({percent_text(count / total)})</title>"
-                     "</rect>")
-        parts.append(text_mark(frame.left + width + 4, top + row_height / 2 + 4,
+        top = frame.top + position * BAR_ROW_HEIGHT
+        parts += bar_row(name, float(count), f"{name}: {count_of(count, 'row')} "
+                         f"({percent_text(count / total)})", top, frame)
+        parts.append(text_mark(x_of(frame, float(count)) + 4, top + BAR_ROW_HEIGHT / 2 + 4,
                                number_text(count)))
     parts.append(line_mark("baseline", frame.left, frame.top, frame.left,
                        frame.top + frame.height))
@@ -1535,6 +1532,21 @@ def row_label(name: str, right: float, y: float) -> str:
     name as its tooltip."""
     return (f'<text class="label" x="{px(right)}" y="{px(y)}" text-anchor="end">'
             f"{_short_text(name)}<title>{escaped_text(name)}</title></text>")
+
+
+def bar_row(name: str, value: float, tooltip: str, top: float, frame: Frame, *,
+            shade: str = "bar") -> list[str]:
+    """One row of horizontal bars, `BAR_ROW_HEIGHT` high, from `top`: `name` on its left, as
+    `row_label` draws it, and where `value` is a number, its bar of the class `shade` from
+    `frame`'s zero edge, with `tooltip`, plain text that `bar_row` escapes, as its tooltip. A
+    row with no value keeps only its name."""
+    parts = [row_label(name, frame.left - 8, top + BAR_ROW_HEIGHT / 2 + 4)]
+    if not math.isfinite(value):
+        return parts
+    parts.append(f'<rect class="{shade}" x="{px(frame.left)}" y="{px(top + 4)}" '
+                 f'width="{px(x_of(frame, value) - frame.left)}" height="{BAR_ROW_HEIGHT - 8}">'
+                 f"<title>{escaped_text(tooltip)}</title></rect>")
+    return parts
 
 
 def _short_text(name: str) -> str:

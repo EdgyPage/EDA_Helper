@@ -31,7 +31,7 @@ interval, in every Workflow. It is figured at the level the claim is judged at: 
 run's confidence level (5% at 95%) for an exploratory finding, and Holm's level for a
 declared hypothesis: the bar Holm's adjustment sets for the hypothesis's rank, such as 5% / 3
 for the smallest p-value of three declared hypotheses. That is stricter, so its detectable
-difference is larger: about 0.99 instead of 0.86 for the same 95% CI with a 0.6 half-width.
+difference is larger: about 0.99 instead of 0.86 for the same 95% interval with a 0.6 half-width.
 
 The Run plan gives, before anything is fitted, a figure for each Target that is a number or a
 yes/no: the shift in the Target's mean from a fixed value that a two-sided test at the run's
@@ -74,7 +74,7 @@ whole 90% interval of the difference sits inside plus or minus the stated differ
 ## Its effect size, and how to read it
 
 Both figures are in the Target's units. For example: "Not detected: a difference in delivery
-days between north and south. The estimate is 0.4 days (95% CI -0.2 to 1.0 days, n =
+days between north and south. The estimate is 0.4 days (95% interval -0.2 to 1.0 days, n =
 12,400), and the data are consistent with any value in that interval. With these rows, a
 difference of 0.9 days or more would have been found 80% of the time; a smaller one could
 be missed."

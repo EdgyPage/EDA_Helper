@@ -1,6 +1,9 @@
 """Prepare Topics built from step results and the Clean dataset's saved Training summaries.
 
-Evidence for the four Topics:
+Evidence for the four Topics, each heading below held by one: the Data quality Topic holds the
+Raw data and the Data quality heading; Data preparation holds each column, the Types form and
+the transforms; Population and sampling holds the Split; and Before and after preparation holds
+the heading of its own name:
 
 - **The Raw data**: each source as read, with its rows and columns, and each Cleaning script
   that ran on it (`profile:raw-data` and `table:cleaning-scripts`, each with `-<folder>` per
@@ -22,11 +25,11 @@ Evidence for the four Topics:
 - **The Split**: the sentence on what its Confirmation score means, its Proposal with its
   parts' sizes and the rows its buffers cost, each part's rows and Units by stratum, its match
   checks and its merged strata (`table:split-coverage`, `-checks`, `-merges`).
-- **Preparation impact**: population counts and comparable Training distributions.
+- **Before and after preparation**: population counts and comparable Training distributions.
 
 Its graphs draw each column's missing share (Data quality), every row of the Split by its
 part, those left out of fitting and scoring among them, and each column's missing share in the
-Raw beside the Clean Training rows, from the saved summaries (Preparation impact).
+Raw beside the Clean Training rows, from the saved summaries (Before and after preparation).
 
 The library adds rows dropped at each step and why, every Decision, every sample, run
 times, and each Clean dataset column's Lineage. The Report computes nothing beyond what it
@@ -71,7 +74,7 @@ PREPARE_SCOPE = ("Prepare proposes changes and you decide. The checks describe t
                  "with its interval, the interval shows how precisely these rows measure "
                  "that share.")
 PREPARE_CONTEXT = f"<p>{PREPARE_SCOPE}</p>"
-# The ids of the Split's and Preparation impact's essential graphs.
+# The ids of the Split's and Before and after preparation's essential graphs.
 SPLIT_GRAPH_ID = "graph:split-parts"
 IMPACT_GRAPH_ID = "graph:raw-and-clean-missing"
 

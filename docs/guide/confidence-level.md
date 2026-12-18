@@ -10,8 +10,9 @@ Source checked: yes
 The run's confidence level, 95% unless the Objective sets another: how often, over many samples
 like this one, an interval made this way holds the true value. A 95% interval is made so that 95
 samples in 100 give an interval holding the truth and 5 give one that misses it. One level holds
-for the whole run: every interval a Report gives is made at it, and every claim is judged at 1
-minus it, the bar statistics books call α: at 95%, α is 0.05, so a claim is judged at 5%.
+for the whole run: every interval a Report gives is made at it, but for a forecast's bands, which
+are always 80% and 95%, and every claim is judged at 1 minus it, the bar statistics books call
+α: at 95%, α is 0.05, so a claim is judged at 5%.
 
 ## When the Toolbox runs or proposes it
 
@@ -21,7 +22,7 @@ Workflow's steps read it once and pass it down, and these follow it:
 
 - every interval: an effect size's, a model's coefficient's and score's, a Box–Cox λ's, a graph
   check's strength's and a calibration bin's share of yes, each said from the level ("99%
-  interval", "99% CI");
+  interval");
 - the bar a claim is judged against, 1 minus the level: a p-value below it, the Holm-adjusted
   p-values of the declared hypotheses and the Benjamini–Hochberg false discovery rate;
 - how far a normal interval reaches either side of its estimate: 1.96 standard errors at 95%,
