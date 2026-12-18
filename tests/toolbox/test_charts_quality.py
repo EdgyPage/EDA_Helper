@@ -1,9 +1,10 @@
 """The graphs of quality, on synthetic data: capability, the histogram of a measure with its
 spec limits, its target and its fitted shape; and the Pareto chart, a category's levels by
 rows or by a weight's sum, largest first, at most `PARETO_BARS` bars with "Other" always last,
-and a cumulative-share line. Each chart function of `charts_quality` is drawn here
-(`chart_functions_not_drawn`), and `GRAPHS` draws each graph for the chart contract and its
-palette, held for every chart module in `test_charts_experiment.py`."""
+and a cumulative-share line; and each column's missing share with its interval. Each chart
+function of `charts_quality` is drawn here (`chart_functions_not_drawn`), and `GRAPHS` draws
+each graph for the chart contract and its palette, held for every chart module in
+`test_charts_experiment.py`."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ from collections.abc import Callable
 from xml.etree import ElementTree
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from eda_helper import charts_quality
@@ -100,7 +102,23 @@ def _pareto_by_weight() -> Chart:
     return pareto_drawn(codes, level_names(len(rows)), weights=weights, weight_column="cost")
 
 
+def missing_counts(parts: dict[str, dict[str, tuple[int, int]]]) -> pd.DataFrame:
+    """The counts the missing shares graph draws: for each set of rows counted, each column's
+    missing values and rows."""
+    return pd.DataFrame([{"part": part, "column": column, "missing": missing, "rows": rows}
+                         for part, columns in parts.items()
+                         for column, (missing, rows) in columns.items()])
+
+
+def _missing_shares() -> Chart:
+    counts = missing_counts({"Raw Training": {"wait": (120, 1_000), "site": (0, 1_000)},
+                             "Clean Training": {"wait": (40, 980), "site": (0, 980)}})
+    return charts_quality.missing_shares_chart(counts, "graph:missing-shares",
+                                               drawn_for=DRAWN_FOR)
+
+
 GRAPHS: dict[str, Callable[[], Chart]] = {
+    "each column's missing share, Raw beside Clean": _missing_shares,
     "capability, two-sided with a target": _two_sided_capability,
     "capability, one-sided, skewed": _one_sided_capability,
     "Pareto by rows": _pareto_by_rows,
@@ -242,3 +260,29 @@ def test_a_pareto_leaves_out_rows_with_no_level_and_counts_those_drawn() -> None
     assert chart.artifact.n == sum(rows) - 40
     assert chart.artifact.data["rows"].sum() == sum(rows) - 40
     assert contract_problems_of(chart) == []
+
+
+# --- Each column's missing share --------------------------------------------------------------
+
+
+def test_missing_shares_draw_each_column_s_share_and_interval_largest_first() -> None:
+    chart = _missing_shares()
+    data = chart.artifact.data
+    assert list(dict.fromkeys(data["column"])) == ["wait", "site"]
+    wait = data[(data["part"] == "Raw Training") & (data["column"] == "wait")].iloc[0]
+    assert wait["missing %"] == pytest.approx(12.0)
+    assert wait["low %"] < 12.0 < wait["high %"]
+    assert {"Raw Training", "Clean Training"} <= set(data["part"])
+    assert len(elements_of_class(chart, "dot")) == 4
+
+
+def test_missing_shares_draw_at_most_their_columns_and_say_so() -> None:
+    many = {f"column_{index}": (index, 100)
+            for index in range(charts_quality.MISSING_COLUMNS_DRAWN + 5)}
+    chart = charts_quality.missing_shares_chart(missing_counts({"Rows checked": many}),
+                                                "graph:missing-shares", drawn_for=DRAWN_FOR)
+    drawn = chart.artifact.data["column"]
+    assert len(drawn) == charts_quality.MISSING_COLUMNS_DRAWN
+    assert drawn.iloc[0] == f"column_{charts_quality.MISSING_COLUMNS_DRAWN + 4}"
+    assert "the table's file holds every one" in chart.artifact.caption
+

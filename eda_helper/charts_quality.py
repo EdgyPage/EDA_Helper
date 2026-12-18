@@ -1,5 +1,5 @@
-"""Draw the graphs of quality: capability against the specification limits, and Pareto
-charts.
+"""Draw the graphs of quality: capability against the specification limits, Pareto charts,
+and each column's missing share.
 
 `capability_chart` draws a measure's histogram with each spec limit stated, the target where
 one is, and a fitted shape: the normal where the capability reading took it (its Q-Q
@@ -8,6 +8,8 @@ reading took, else (where the reading took the data's own percentiles, which res
 shape) the family with the lowest AIC. `pareto_chart` draws a category's levels by rows, or
 by a weight's sum, largest first, at most `PARETO_BARS` bars with "Other" always last, and a
 cumulative-share line; each bar's share and its interval are in its table, not on the chart.
+`missing_shares_chart` draws each column's share of missing values with its interval, a
+panel for each set of rows counted, such as the Raw and the Clean Training rows.
 
 Each returns a `charts_distributions.Chart`, held to the chart contract that module states:
 its own title, axis titles, legend and Source line; bars from zero; colours only through the
@@ -35,7 +37,8 @@ from .charts_distributions import (BARS_CSS, FRAME_CSS, WIDTH, Chart, DrawnFor, 
                                    nice_range, no_values_chart, px,
                                    side_title, source_line_of, svg_start, text_mark, x_axis,
                                    x_of, y_axis, y_of)
-from .charts_findings import _wilson_interval
+from .charts_findings import (DOTS_CSS, DotBlock, DotPanel, dots_svg, largest_drawn,
+                              wilson_interval)
 from .intervals import level_text
 from .page import escaped_text
 from .records import ArtifactData
@@ -46,6 +49,8 @@ from .wording import count_of
 
 # The most bars a Pareto chart draws, the rest gathered as one.
 PARETO_BARS = 20
+# The most columns the missing shares graph draws, those with the largest share.
+MISSING_COLUMNS_DRAWN = 30
 # The points the fitted shape's curve is drawn through, across the whole plot.
 SHAPE_POINTS = 120
 # The seed of the sample the families are fitted on where the reading took the data's own
@@ -344,7 +349,7 @@ def _share_ends(share: float, rows: int, level: float) -> tuple[float, float]:
     `rows` rows; none below one row."""
     if rows < 1:
         return math.nan, math.nan
-    return _wilson_interval(round(share * rows), rows, level)
+    return wilson_interval(round(share * rows), rows, level)
 
 
 def _pareto_svg(names: list[str], totals: np.ndarray, by: str, artifact_id: str, title: str,
@@ -411,3 +416,75 @@ def _pareto_method(by: str, weighted: bool, level: float) -> str:
                      "where a few rows carry most of the weight")
     return (f"Levels by {by}, largest first, at most {PARETO_BARS} bars with the rest as "
             f"Other, last; {interval}")
+
+
+# --- Each column's missing share --------------------------------------------------------------
+
+
+def missing_shares_chart(counts: pd.DataFrame, artifact_id: str, *,
+                         drawn_for: DrawnFor) -> Chart:
+    """Each column's share of missing values, in %, with its Wilson interval at the run's
+    level: `counts` has a row per set of rows counted and column, with the columns `part`
+    (the set's name, such as "Raw Training", each a panel, in order), `column`, `missing` and
+    `rows` (the rows counted). Every panel is on one axis, from 0%. The
+    `MISSING_COLUMNS_DRAWN` columns with the largest share in any panel are drawn, largest
+    first; a column a panel didn't count has no dot there."""
+    counted = counts.assign(share=counts["missing"] / counts["rows"].where(counts["rows"] > 0))
+    order = counted.groupby("column", sort=False)["share"].max().sort_values(
+        ascending=False, kind="stable")
+    drawn, cut = largest_drawn(order, MISSING_COLUMNS_DRAWN, "columns", "share")
+    records, panels = [], []
+    for part, rows_of_part in counted.groupby("part", sort=False):
+        panel, drawn_rows = _missing_share_panel(part, rows_of_part, drawn, drawn_for.level)
+        panels.append(panel)
+        records += drawn_rows
+    block = DotBlock(labels=drawn, hollow=[False] * len(drawn), panels=panels)
+    title = "Missing share by column"
+    most = int(counts["rows"].max()) if len(counts) else 0
+    source = source_line_of(drawn_for, drawn, most, 0, artifact_id)
+    caption = (f"Each dot is the share of a column's values that are missing, of the rows "
+               f"counted, and its line the {level_text(drawn_for.level)} Wilson interval. "
+               "Every panel is on one axis, the columns largest first; a column a panel didn't "
+               f"count reads \"no estimate\" there, and its tooltip says why.{cut}")
+    data = pd.DataFrame(records, columns=["part", "column", "missing", "rows", "missing %",
+                                          "low %", "high %"])
+    artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
+                            n=most, data=data,
+                            svg=dots_svg("missing-shares", artifact_id, (title, source),
+                                         drawn_for.level, [block], shared_axis=True,
+                                         y_title="column"))
+    return Chart(artifact=artifact,
+                 method=(f"Wilson score intervals at {level_text(drawn_for.level)}, which "
+                         "treat the rows as independent; one axis"),
+                 data_table=page.data_table(data), css=[FRAME_CSS, DOTS_CSS],
+                 x_title="missing values, % of rows", y_title="column",
+                 series=["missing share"], legend=[], source_line=source)
+
+
+def _missing_share_panel(part: object, rows_of_part: pd.DataFrame, drawn: list[str],
+                         level: float) -> tuple[DotPanel, list[dict[str, object]]]:
+    """`missing_shares_chart`'s panel of the set of rows `part`: each of `drawn`'s missing
+    share in `rows_of_part`, with its interval at `level`; and each drawn share's row of the
+    data behind the graph."""
+    by_column = {row["column"]: row for row in rows_of_part.to_dict("records")}
+    estimates, lows, highs, notes, records = [], [], [], [], []
+    for column in drawn:
+        row = by_column.get(column)
+        if row is None or row["rows"] == 0:
+            estimates.append(math.nan)
+            lows.append(math.nan)
+            highs.append(math.nan)
+            notes.append("no rows counted" if row is not None else "not counted here")
+            continue
+        low, high = wilson_interval(int(row["missing"]), int(row["rows"]), level)
+        estimates.append(100 * row["share"])
+        lows.append(100 * low)
+        highs.append(100 * high)
+        notes.append(f"{count_of(int(row['missing']), 'missing value')} of "
+                     f"{count_of(int(row['rows']), 'row')}")
+        records.append({"part": part, "column": column, "missing": int(row["missing"]),
+                        "rows": int(row["rows"]), "missing %": estimates[-1],
+                        "low %": lows[-1], "high %": highs[-1]})
+    return DotPanel(heading=str(part), name=str(part), axis_title="missing values, % of rows",
+                    estimates=estimates, lows=lows, highs=highs, notes=notes, reference=0.0,
+                    reference_name=""), records

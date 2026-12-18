@@ -570,6 +570,48 @@ def test_effect_sizes_keep_the_page_rules_and_escape_their_names() -> None:
     check_escaped(chart)
 
 
+# --- Each Predictor's stability -------------------------------------------------------------
+
+
+def psi_table() -> pd.DataFrame:
+    """A PSI table as `drift.psi_between_parts` makes it: two later parts, three Predictors,
+    one with no PSI, read as large."""
+    rows = [("validation", "wait", 0.02, "stable", None),
+            ("validation", "site", 0.31, "large", None),
+            ("validation", "staff", math.nan, "large", "a level seen in one part only"),
+            ("confirmation", "wait", 0.12, "moderate", None),
+            ("confirmation", "site", 0.05, "stable", None),
+            ("confirmation", "staff", 0.04, "stable", None)]
+    return pd.DataFrame([{"reference": "training", "comparison": comparison,
+                          "predictor": predictor, "psi": psi, "reading": reading,
+                          "reason": reason}
+                         for comparison, predictor, psi, reading, reason in rows])
+
+
+def test_stability_draws_each_part_s_psi_largest_first_with_no_interval() -> None:
+    chart = charts.stability_index_chart(psi_table(), 900, "graph:stability-index",
+                                         drawn_for=DRAWN_FOR)
+    tree = drawn(chart)
+    rows = [tooltip(row) for row in marks(tree, "g", "dot-row")]
+    assert [row.split(":")[0] for row in rows[:3]] == ["staff", "site", "wait"]
+    assert not marks(tree, "line", "interval")
+    assert any("no estimate; read as large; a level seen in one part only" in row
+               for row in rows)
+    assert any("a PSI has no interval" in row for row in rows)
+    assert len(marks(tree, "line", "reference")) == 2
+
+
+def test_stability_draws_at_most_its_predictors_and_says_so() -> None:
+    many = pd.DataFrame({"reference": "training", "comparison": "validation",
+                         "predictor": [f"p{index}" for index in range(40)],
+                         "psi": np.linspace(0, 0.4, 40), "reading": "stable", "reason": None})
+    chart = charts.stability_index_chart(many, 900, "graph:stability-index",
+                                         drawn_for=DRAWN_FOR)
+    assert chart.artifact.data["predictor"].nunique() == charts.MOST_PREDICTORS_DRAWN
+    assert "p39" in set(chart.artifact.data["predictor"])
+    assert "the table's file holds every one" in chart.artifact.caption
+
+
 # --- Calibration curves ---------------------------------------------------------------------
 
 

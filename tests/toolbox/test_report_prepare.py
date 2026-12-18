@@ -37,9 +37,14 @@ import report_checks
 import test_registry
 from test_chart_contract import report_contract_problems_in
 from test_report_describe import example as describe_example  # noqa: F401 (a fixture)
+from test_report_describe import (
+    draws_raw_against_clean, headlines_not_drawn_in, sections_of, topic_pages_without_a_figure,
+)
 from eda_helper import (clean_dataset, column_types, lineage, report, report_prepare,
-                        report_prepare_shared, run_file, report_publish, workflows)
+                        report_overview, report_prepare_shared, run_file, report_publish,
+                        workflows)
 from eda_helper.records import StepInputs
+from eda_helper.report_pages import Section
 from eda_helper.refusals import Refused
 from eda_helper.text import number_text
 from eda_helper.run import Run
@@ -357,6 +362,37 @@ def test_the_raw_data_section_lists_each_source_with_its_rows(example: Written) 
     assert "50,183" in raw
     assert 'data-artifact="profile:raw-data"' in raw
     assert "No Cleaning script ran" in raw
+
+
+def prepare_sections(inputs: StepInputs) -> list[Section]:
+    """Every section of prepare's Topics, rendered from `inputs` as its Report renders them."""
+    links = report.links_of(inputs, report_prepare_shared._clean_dataset_columns(inputs))
+    report_prepare.register_preparation(report_prepare._clean_folder(inputs), links)
+    return sections_of(workflows.PREPARE, inputs, links)
+
+
+def test_the_overview_leads_with_its_principal_findings_or_says_it_has_none(
+        example: Written) -> None:
+    plan = report_prepare.prepare_report(example.inputs)
+    assert all(isinstance(finding, report_overview.Finding) for finding in plan.findings)
+    overview = example.report_file.read_text(encoding="utf-8")
+    assert report_checks.principal_findings_problems_in(overview) == []
+
+
+def test_each_section_with_a_headline_draws_its_number_and_interval(example: Written) -> None:
+    assert headlines_not_drawn_in(prepare_sections(example.inputs)) == []
+
+
+def test_each_topic_page_draws_its_essential_graph(example: Written) -> None:
+    assert topic_pages_without_a_figure(example.report_file, workflows.PREPARE) == []
+
+
+def test_preparation_impact_draws_raw_against_clean(example: Written) -> None:
+    impact = topic(example, "preparation_impact")
+    assert draws_raw_against_clean(section_of(impact, "distribution_shifts"))
+    section, = (section for section in prepare_sections(example.inputs)
+                if section.key == "distribution_shifts")
+    assert draws_raw_against_clean(section.graph)
 
 
 # --- One card per column, those needing a Decision first --------------------------------------

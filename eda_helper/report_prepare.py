@@ -22,8 +22,11 @@ Evidence for the four Topics:
 - **The Split**: the sentence on what its Confirmation score means, its Proposal with its
   parts' sizes and the rows its buffers cost, each part's rows and Units by stratum, its match
   checks and its merged strata (`table:split-coverage`, `-checks`, `-merges`).
-
 - **Preparation impact**: population counts and comparable Training distributions.
+
+Its graphs draw each column's missing share (Data quality), every row of the Split by its
+part, those left out of fitting and scoring among them, and each column's missing share in the
+Raw beside the Clean Training rows, from the saved summaries (Preparation impact).
 
 The library adds rows dropped at each step and why, every Decision, every sample, run
 times, and each Clean dataset column's Lineage. The Report computes nothing beyond what it
@@ -40,19 +43,21 @@ import pandas as pd
 
 from . import page, report, report_shared_topics
 from .artifacts import artifact_id_of
-from .charts_distributions import CSS as CHART_CSS
+from .charts_distributions import CSS as CHART_CSS, split_parts_chart
+from .charts_findings import DOTS_CSS
+from .charts_quality import missing_shares_chart
 from .clean_dataset import PART_COLUMN, read_preparation_evidence
 from .paths import RAW_FOLDER
 from .records import ArtifactData, StepInputs
 from .report_pages import Section
-from .report_prepare_cards import _columns_html
+from .report_prepare_cards import _columns_html, missing_shares_figure
 from .report_prepare_shared import (
     _artifacts_of, _clean_dataset_columns, _clean_dataset_name, _profiles, _result, _sources_of,
 )
 from .report_prepare_types_and_split import (
     _kept_duplicates_html, _split_html, _transforms_html, _types_form_html,
 )
-from .report_shared_topics import Part
+from .report_shared_topics import Part, nothing_to_draw_note
 from .steps_prepare import (
     CLEANING_SCRIPTS_ID, DATA_QUALITY_ID, LEFT_OUT_COLUMN, PROFILE_ID, QUALITY_RULES_ID,
     RAW_PROFILE_ID, SPLIT_COVERAGE_ID, SPLIT_MERGES_ID,
@@ -64,6 +69,9 @@ from .wording import count_of, joined_as_list
 PREPARE_SCOPE = ("Prepare proposes changes and you decide. The checks describe the rows "
                  "in this run. This run makes no claim about a wider population.")
 PREPARE_CONTEXT = f"<p>{PREPARE_SCOPE}</p>"
+# The ids of the Split's and Preparation impact's essential graphs.
+SPLIT_GRAPH_ID = "graph:split-parts"
+IMPACT_GRAPH_ID = "graph:raw-and-clean-missing"
 
 # The cards' CSS, after the shell's.
 PREPARE_CSS = """\
@@ -88,7 +96,7 @@ def prepare_report(inputs: StepInputs) -> report.ReportPlan:
         context=PREPARE_CONTEXT, qualifications=(PREPARE_SCOPE,),
         links=links, lineage=report.decided_lineage(inputs),
         rows_dropped=_rows_dropped(inputs, links),
-        data_names=_data_names(inputs, links), css=[*CHART_CSS, PREPARE_CSS],
+        data_names=_data_names(inputs, links), css=[*CHART_CSS, DOTS_CSS, PREPARE_CSS],
         opening=f"{opening}{report.topic_notices(inputs, links)}{notices}")
 
 
@@ -97,7 +105,7 @@ def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]
     return report_shared_topics.data_quality([
         Part(key="raw-data", heading="The Raw data", body=_raw_data_html(inputs, links)),
         Part(key="data-quality", heading="Data quality",
-             body=_data_quality_html(inputs, links))])
+             body=_data_quality_html(inputs, links), graph=missing_shares_figure(links))])
 
 
 def data_preparation(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -126,7 +134,20 @@ def data_preparation(inputs: StepInputs, links: report.ReportLinks) -> list[Sect
 
 def population_and_sampling(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     """Describe the represented rows and the Split Decision."""
-    return [Section(key="split", label="The Split", finding=_split_html(inputs, links))]
+    return [Section(key="split", label="The Split", finding=_split_html(inputs, links),
+                    graph=_split_figure(links))]
+
+
+def _split_figure(links: report.ReportLinks) -> str:
+    """Every row of the Split by its part, then those left out of fitting and scoring: the
+    coverage table counts each part's rows but those, and its n every row."""
+    coverage = links.artifacts[SPLIT_COVERAGE_ID]
+    by_part = coverage.data.groupby("part", sort=False)["rows"].sum()
+    rows_by_part = {str(part).capitalize(): int(rows) for part, rows in by_part.items()}
+    chart = split_parts_chart(rows_by_part, coverage.n - sum(rows_by_part.values()),
+                              LEFT_OUT_COLUMN, SPLIT_GRAPH_ID,
+                              drawn_for=report.drawn_from(links, SPLIT_COVERAGE_ID))
+    return report.add_figure(chart, links, sources=[coverage])
 
 
 def _clean_folder(inputs: StepInputs) -> Path | None:
@@ -163,7 +184,7 @@ def preparation_impact(inputs: StepInputs, links: report.ReportLinks) -> list[Se
     if key not in links.artifacts:
         key = None
     return [Section(key="distribution_shifts", label="Before and after preparation",
-                    finding=impact_html(links, key))]
+                    finding=impact_html(links, key), graph=impact_graph(links, key))]
 
 
 _HISTORY_ROWS = 20
@@ -216,6 +237,31 @@ def _history_html(saved: dict[str, object], citation: str) -> str:
     return "\n".join(shown)
 
 
+def impact_graph(links: report.ReportLinks, artifact_id: str | None) -> str:
+    """Each column's missing share in the Raw beside the Clean Training rows, from the
+    Training summaries saved with the Clean dataset, `artifact_id`'s history; a line saying
+    why there is nothing to draw where neither summary was saved."""
+    training = {}
+    if artifact_id is not None:
+        training = links.artifacts[artifact_id].data.get("training") or {}
+    records = []
+    for key, label in ((RAW_FOLDER, "Raw"), ("clean", "Clean")):
+        for column, values in (training.get(key) or {}).get("columns", {}).items():
+            records.append({"part": f"{label} Training", "column": column,
+                            "missing": values["missing"],
+                            "rows": values["missing"] + values["present"]})
+    if not records:
+        return nothing_to_draw_note("No Training summary was saved with the Clean dataset, so "
+                                    "the Raw and the Clean data can't be drawn side by side.")
+    history = links.artifacts[artifact_id]
+    chart = missing_shares_chart(pd.DataFrame(records), IMPACT_GRAPH_ID,
+                                 drawn_for=report.drawn_from(links, artifact_id))
+    caption = (f"{chart.artifact.caption} The Raw Training panel counts the Training rows "
+               "before preparation and the Clean Training panel after it, each from the "
+               "summary saved with the Clean dataset.")
+    return report.add_figure(chart, links, sources=[history], caption=caption)
+
+
 def impact_html(links: report.ReportLinks, artifact_id: str | None) -> str:
     """Cite the packet snapshot behind population counts and Training distributions."""
     if artifact_id is None:
@@ -224,9 +270,7 @@ def impact_html(links: report.ReportLinks, artifact_id: str | None) -> str:
     saved = links.artifacts[artifact_id].data
     raw_rows = sum(source["rows"] for source in saved["sources"])
     quality = saved["quality"]
-    training = saved.get("training")
-    if training is None:
-        training = {}
+    training = saved.get("training") or {}
     citation = report.citation_chips([artifact_id], links)
     shown = [f"<p>The Clean dataset profile records {number_text(raw_rows)} Raw rows, "
              f"{number_text(quality['rows'])} checked after cleaning and "

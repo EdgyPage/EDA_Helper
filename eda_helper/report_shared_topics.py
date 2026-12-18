@@ -15,6 +15,7 @@ from . import report, wording
 from .guide import ANCHOR_PREFIX
 from .page import escaped_text
 from .records import Claim, LineageEntry
+from .report_claims import NumberClaim
 from .report_pages import Section
 from .report_topics import Topic
 
@@ -22,24 +23,38 @@ from .report_topics import Topic
 @dataclass(frozen=True, kw_only=True)
 class Part:
     """A Workflow's evidence for one section of a shared Topic: the section's key, unique in
-    the Topic, its heading and its HTML."""
+    the Topic, its heading and its HTML, and, where the Workflow has them, its Headline, its
+    essential graph, its How we know and its Source line, as `Section` holds them."""
 
     key: str
     heading: str
     body: str
+    headline: NumberClaim | None = None
+    graph: str = ""
+    how_we_know: str = ""
+    source_line: str = ""
 
     @classmethod
     def of(cls, section: Section) -> "Part":
-        """`section`'s key, heading and body as a Workflow's part of a shared Topic."""
-        return cls(key=section.key, heading=section.label, body=section.finding)
+        """`section`'s evidence as a Workflow's part of a shared Topic."""
+        return cls(key=section.key, heading=section.label, body=section.finding,
+                   headline=section.headline, graph=section.graph,
+                   how_we_know=section.how_we_know, source_line=section.source_line)
 
     def section(self) -> Section:
         """This evidence as a Report section."""
-        return Section(key=self.key, label=self.heading, finding=self.body)
+        return Section(key=self.key, label=self.heading, finding=self.body,
+                       headline=self.headline, graph=self.graph, how_we_know=self.how_we_know,
+                       source_line=self.source_line)
 
 
 def _sections(parts: Iterable[Part]) -> list[Section]:
     return [part.section() for part in parts]
+
+
+def nothing_to_draw_note(why: str) -> str:
+    """A section's line in its graph's place, saying `why` it has nothing to draw."""
+    return f'<p class="nothing-to-draw">{escaped_text(why)}</p>'
 
 
 def data_quality(parts: Iterable[Part]) -> list[Section]:

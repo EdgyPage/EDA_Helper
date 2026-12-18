@@ -6,7 +6,8 @@ as the graphs of distributions are (`charts_distributions`):
   (`model_errors_chart`), each Node's effect under each Causal graph side by side
   (`effects_chart`, in business units) and the effect sizes of each Predictor
   (`effect_sizes_chart`). Each dot is an estimate and its line an interval at the run's
-  confidence level.
+  confidence level. Each Predictor's population stability index in each later part
+  (`stability_index_chart`) is drawn as dots too, with no line, as a PSI has no interval.
 - **Calibration curves** for a yes/no Target's models (`calibration_chart`), or from a
   run's Data packet, with a second curve after repair where available
   (`calibration_curve_chart`).
@@ -90,6 +91,7 @@ from .charts_distributions import (
 )
 from .effect_sizes import Effect
 from .graph import AttachedDataset, CausalGraph, Node
+from .drift import DRIFT_BINS, STABILITY_INDEX_BOUNDS
 from .graphical_models import VISIBLE_PARTIAL_CORRELATION
 from . import page
 from .page import CAUSAL_GRAPH_CSS, escaped_text
@@ -106,6 +108,8 @@ from .suite_control_charts import (
 )
 from .wording import joined_as_list, count_of, graph_conditional_sentence, level_words
 
+# The most Predictors the stability graph draws, those with the largest PSI.
+MOST_PREDICTORS_DRAWN = 30
 # A dots graph's row, in px, and the least width of one measure's column of rows.
 DOT_ROW_HEIGHT = 22
 LEAST_PANEL_WIDTH = 150
@@ -262,11 +266,11 @@ CSS = [FRAME_CSS, DOTS_CSS, CALIBRATION_CSS, CONTROL_CHART_CSS, PERIOD_TIMELINE_
 
 
 @dataclass(frozen=True, kw_only=True)
-class _DotPanel:
+class DotPanel:
     """One column of a dots graph: its heading, the name a tooltip gives it and its axis
     title; each row's estimate and interval (NaN where it has none) and what its tooltip
-    adds; and the value its dashed reference line marks, with that line's name (NaN for no
-    line)."""
+    adds; the value its dashed reference line marks, with that line's name (NaN for no
+    line); and what a row's tooltip says where it has an estimate and no interval."""
 
     heading: str
     name: str
@@ -277,16 +281,29 @@ class _DotPanel:
     notes: list[str]
     reference: float
     reference_name: str
+    no_interval: str = "no interval: rows of one Unit"
 
 
 @dataclass(frozen=True, kw_only=True)
-class _DotBlock:
+class DotBlock:
     """A block of a dots graph's rows: each row's label and whether its dot is hollow, and
     the block's panels side by side. A graph stacks its blocks one under another."""
 
     labels: list[str]
     hollow: list[bool]
-    panels: list[_DotPanel]
+    panels: list[DotPanel]
+
+
+def largest_drawn(order: pd.Series, most: int, things: str, by: str) -> tuple[list[str], str]:
+    """The first `most` names of `order`, a measure by name sorted largest first, that a dots
+    graph draws as its rows, and its caption's sentence saying so where it leaves some out:
+    the `things` (a plural) with the largest `by` are drawn, the table's file holds every one.
+    """
+    drawn = list(order.index[:most])
+    if len(order) <= len(drawn):
+        return drawn, ""
+    return drawn, (f" The {number_text(len(drawn))} of {number_text(len(order))} {things} "
+                   f"with the largest {by} are drawn; the table's file holds every one.")
 
 
 def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
@@ -309,8 +326,8 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
     target_title = axis_title_of(target, drawn_for)
     panels = [_measure_panel(shown, measure, target_title, float(overall[measure]), "overall",
                              notes) for measure in measures]
-    block = _DotBlock(labels=shown["segment"].tolist(),
-                      hollow=[not ranked for ranked in shown["ranked"]], panels=panels)
+    block = DotBlock(labels=shown["segment"].tolist(),
+                     hollow=[not ranked for ranked in shown["ranked"]], panels=panels)
     title = f"{_as_a_heading(_headings_text(panels))} of {target} by Segment"
     source = source_line_of(drawn_for, [target], int(overall["rows"]), 0, artifact_id)
     caption = (f"Each dot is one Segment's {_headings_text(panels)}, and its line the "
@@ -333,9 +350,9 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
     data = table[columns].reset_index(drop=True)
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=int(overall["rows"]), data=data,
-                            svg=_dots_svg("segment-gaps", artifact_id, (title, source),
-                                          drawn_for.level, [block], shared_axis=False,
-                                          y_title="Segment"))
+                            svg=dots_svg("segment-gaps", artifact_id, (title, source),
+                                         drawn_for.level, [block], shared_axis=False,
+                                         y_title="Segment"))
     preview, note, inline_svg = data, "", None
     if reference_preview:
         preview = data.iloc[:1].drop(columns=["kind", "ranked", "note"])
@@ -343,9 +360,9 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
                 "for every Segment.")
         short = _rows_and_units_texts(shown, part, include_note=False)
         preview_block = replace(block, panels=[replace(panel, notes=short) for panel in panels])
-        inline_svg = _dots_svg("segment-gaps", artifact_id, (title, source),
-                               drawn_for.level, [preview_block], shared_axis=False,
-                               y_title="Segment")
+        inline_svg = dots_svg("segment-gaps", artifact_id, (title, source),
+                              drawn_for.level, [preview_block], shared_axis=False,
+                              y_title="Segment")
     data_table = page.data_table(preview, note=note)
     return Chart(artifact=artifact, method=method, data_table=data_table,
                  css=[FRAME_CSS, DOTS_CSS], x_title=_axis_titles_text(panels),
@@ -376,7 +393,7 @@ def model_errors_chart(tables: dict[str, pd.DataFrame], baseline: str, target: s
     notes = _rows_and_units_texts(overall, part)
     panels = [_measure_panel(overall, measure, axis_title_of(target, drawn_for),
                              float(base[measure]), "baseline", notes) for measure in measures]
-    block = _DotBlock(labels=list(tables), hollow=[False] * len(tables), panels=panels)
+    block = DotBlock(labels=list(tables), hollow=[False] * len(tables), panels=panels)
     title = f"{_as_a_heading(_headings_text(panels))} of {target} by model, on the {part} part"
     source = source_line_of(drawn_for, [target], int(base["rows"]), 0, artifact_id)
     caption = (f"Each dot is one model's {_headings_text(panels)} on the {part} part, and "
@@ -390,9 +407,9 @@ def model_errors_chart(tables: dict[str, pd.DataFrame], baseline: str, target: s
     data = overall[columns]
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=int(base["rows"]), data=data,
-                            svg=_dots_svg("model-errors", artifact_id, (title, source),
-                                          drawn_for.level, [block], shared_axis=False,
-                                          y_title="model"))
+                            svg=dots_svg("model-errors", artifact_id, (title, source),
+                                         drawn_for.level, [block], shared_axis=False,
+                                         y_title="model"))
     return Chart(artifact=artifact, method=f"Scored on the {part} part; intervals "
                                           "resample whole Units",
                  data_table=page.data_table(data), css=[FRAME_CSS, DOTS_CSS],
@@ -412,17 +429,17 @@ def _check_measures(table: pd.DataFrame, measures: list[str]) -> None:
 
 
 def _measure_panel(rows: pd.DataFrame, measure: str, target_title: str, reference: float,
-                   reference_name: str, notes: list[str]) -> _DotPanel:
+                   reference_name: str, notes: list[str]) -> DotPanel:
     """The panel of one of a Segment table's measures over `rows`, each row's estimate and
     interval from the columns `<measure>`, `<measure>_low` and `<measure>_high`;
     `target_title` is the Target as an axis titles it, with its units."""
     heading, axis_title = SEGMENT_MEASURES[measure]
-    return _DotPanel(heading=heading, name=_in_a_sentence(heading),
-                     axis_title=axis_title.format(target=target_title),
-                     estimates=rows[measure].astype(float).tolist(),
-                     lows=rows[f"{measure}_low"].astype(float).tolist(),
-                     highs=rows[f"{measure}_high"].astype(float).tolist(), notes=notes,
-                     reference=reference, reference_name=reference_name)
+    return DotPanel(heading=heading, name=_in_a_sentence(heading),
+                    axis_title=axis_title.format(target=target_title),
+                    estimates=rows[measure].astype(float).tolist(),
+                    lows=rows[f"{measure}_low"].astype(float).tolist(),
+                    highs=rows[f"{measure}_high"].astype(float).tolist(), notes=notes,
+                    reference=reference, reference_name=reference_name)
 
 
 def _rows_and_units_texts(table: pd.DataFrame, part: str, *,
@@ -461,8 +478,8 @@ def effects_chart(effects: pd.DataFrame, target: str, unit: str, artifact_id: st
     keys = list(dict.fromkeys(zip(effects["node"], effects["exposure"], strict=True)))
     panels = [_graph_panel(effects, graph, keys, target, unit)
               for graph in dict.fromkeys(effects["graph"])]
-    block = _DotBlock(labels=[f"{exposure} at {node}" for node, exposure in keys],
-                      hollow=[False] * len(keys), panels=panels)
+    block = DotBlock(labels=[f"{exposure} at {node}" for node, exposure in keys],
+                     hollow=[False] * len(keys), panels=panels)
     title = f"Change in {target} by Node's exposure, by Causal graph"
     exposures = list(dict.fromkeys(effects["exposure"]))
     widest = effects.loc[effects["n"].idxmax()]
@@ -480,9 +497,9 @@ def effects_chart(effects: pd.DataFrame, target: str, unit: str, artifact_id: st
     data = effects.reset_index(drop=True)
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=int(effects["n"].max()), data=data,
-                            svg=_dots_svg("effects", artifact_id, (title, source),
-                                          drawn_for.level, [block], shared_axis=True,
-                                          y_title=EXPOSURE_AXIS))
+                            svg=dots_svg("effects", artifact_id, (title, source),
+                                         drawn_for.level, [block], shared_axis=True,
+                                         y_title=EXPOSURE_AXIS))
     return Chart(artifact=artifact, method=f"One model for each exposure under each graph; "
                                            f"one axis, in {unit}",
                  data_table=page.data_table(data, p_value_columns=page.P_VALUE_COLUMNS),
@@ -492,7 +509,7 @@ def effects_chart(effects: pd.DataFrame, target: str, unit: str, artifact_id: st
 
 
 def _graph_panel(effects: pd.DataFrame, graph: str, keys: list[tuple[str, str]],
-                 target: str, unit: str) -> _DotPanel:
+                 target: str, unit: str) -> DotPanel:
     """One Causal graph's column of the effects graph: a row for each (Node, exposure) of
     `keys`, NaN where the graph has none."""
     by_key = {}
@@ -508,10 +525,10 @@ def _graph_panel(effects: pd.DataFrame, graph: str, keys: list[tuple[str, str]],
         lows.append(float(row["low"]))
         highs.append(float(row["high"]))
         notes.append(_effect_note(row, unit))
-    return _DotPanel(heading=graph, name=f"under {graph}", axis_title=f"change in {target}, "
-                                                                       f"in {unit}",
-                     estimates=estimates, lows=lows, highs=highs, notes=notes,
-                     reference=0.0, reference_name="")
+    return DotPanel(heading=graph, name=f"under {graph}", axis_title=f"change in {target}, "
+                                                                      f"in {unit}",
+                    estimates=estimates, lows=lows, highs=highs, notes=notes,
+                    reference=0.0, reference_name="")
 
 
 def _effect_note(row: dict[str, object], unit: str) -> str:
@@ -567,9 +584,9 @@ def effect_sizes_chart(predictors: list[str], effects: list[Effect], unit: str,
                "ratio.")
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=most, data=data,
-                            svg=_dots_svg("effect-sizes", artifact_id, (title, source),
-                                          drawn_for.level, blocks, shared_axis=False,
-                                          y_title="Predictor"))
+                            svg=dots_svg("effect-sizes", artifact_id, (title, source),
+                                         drawn_for.level, blocks, shared_axis=False,
+                                         y_title="Predictor"))
     panels = []
     for block in blocks:
         panels += block.panels
@@ -595,7 +612,7 @@ def _size_of(effect: Effect) -> float:
     return abs(effect.estimate)
 
 
-def _effect_size_block(pairs: list[tuple[str, Effect]], unit: str) -> _DotBlock:
+def _effect_size_block(pairs: list[tuple[str, Effect]], unit: str) -> DotBlock:
     """One measure's block of the effect sizes graph: a row for each Predictor of `pairs`."""
     measure = pairs[0][1].measure
     axis_title = measure
@@ -604,16 +621,16 @@ def _effect_size_block(pairs: list[tuple[str, Effect]], unit: str) -> _DotBlock:
     reference = 0.0
     if measure in RATIO_MEASURES:
         reference = 1.0
-    panel = _DotPanel(heading=_as_a_heading(measure), name=measure,
-                      axis_title=axis_title,
-                      estimates=[effect.estimate for _, effect in pairs],
-                      lows=[effect.interval[0] for _, effect in pairs],
-                      highs=[effect.interval[1] for _, effect in pairs],
-                      notes=[f"n = {number_text(effect.n)}; {effect.interval_method}"
-                             for _, effect in pairs],
-                      reference=reference, reference_name="")
-    return _DotBlock(labels=[name for name, _ in pairs], hollow=[False] * len(pairs),
-                     panels=[panel])
+    panel = DotPanel(heading=_as_a_heading(measure), name=measure,
+                     axis_title=axis_title,
+                     estimates=[effect.estimate for _, effect in pairs],
+                     lows=[effect.interval[0] for _, effect in pairs],
+                     highs=[effect.interval[1] for _, effect in pairs],
+                     notes=[f"n = {number_text(effect.n)}; {effect.interval_method}"
+                            for _, effect in pairs],
+                     reference=reference, reference_name="")
+    return DotBlock(labels=[name for name, _ in pairs], hollow=[False] * len(pairs),
+                    panels=[panel])
 
 
 def _effect_size_row(predictor: str, effect: Effect) -> dict[str, object]:
@@ -638,19 +655,19 @@ def _as_a_heading(words: str) -> str:
     return words[0].upper() + words[1:]
 
 
-def _headings_text(panels: list[_DotPanel]) -> str:
+def _headings_text(panels: list[DotPanel]) -> str:
     """The panels' names as a caption lists them: "median miss and 90th-percentile miss"."""
     return joined_as_list([panel.name for panel in panels])
 
 
-def _axis_titles_text(panels: list[_DotPanel]) -> str:
+def _axis_titles_text(panels: list[DotPanel]) -> str:
     """The titles of a dots graph's axes across, each once, in order, as a chart's record
     gives them: "minutes, in minutes; share of rows"."""
     return "; ".join(dict.fromkeys(panel.axis_title for panel in panels))
 
 
-def _dots_svg(kind: str, artifact_id: str, heading: tuple[str, str], level: float,
-              blocks: list[_DotBlock], *, shared_axis: bool, y_title: str) -> str:
+def dots_svg(kind: str, artifact_id: str, heading: tuple[str, str], level: float,
+             blocks: list[DotBlock], *, shared_axis: bool, y_title: str) -> str:
     """A dots graph's SVG, under `heading`, its title and Source line: its blocks one under
     another, each row's label on the left of its block's panels, its tooltips naming each
     interval at the run's confidence `level`, and what the rows are,
@@ -679,7 +696,7 @@ def _dots_svg(kind: str, artifact_id: str, heading: tuple[str, str], level: floa
     return f"{start}{side}{''.join(parts)}</svg>"
 
 
-def _range_of(panels: list[_DotPanel]) -> tuple[float, float]:
+def _range_of(panels: list[DotPanel]) -> tuple[float, float]:
     """The lowest and highest value the panels draw: their estimates, interval ends and
     reference lines."""
     values = []
@@ -691,7 +708,7 @@ def _range_of(panels: list[_DotPanel]) -> tuple[float, float]:
     return min(present), max(present)
 
 
-def _dot_block_marks(block: _DotBlock, left: float, top: float, panel_width: float,
+def _dot_block_marks(block: DotBlock, left: float, top: float, panel_width: float,
                      shared: tuple[float, float, list[float]] | None,
                      level: float) -> list[str]:
     """One block of a dots graph from `top`: each row's label, then each panel, on the
@@ -714,8 +731,8 @@ def _dot_block_marks(block: _DotBlock, left: float, top: float, panel_width: flo
     return parts
 
 
-def _dot_panel_marks(panel: _DotPanel, frame: Frame, ticks: list[float],
-                     block: _DotBlock, level: float) -> list[str]:
+def _dot_panel_marks(panel: DotPanel, frame: Frame, ticks: list[float],
+                     block: DotBlock, level: float) -> list[str]:
     """One panel of a dots graph: its heading, grid, reference line, a row for each of the
     block's labels, its intervals at confidence `level`, and its axis."""
     parts = [text_mark(frame.left, frame.top - 22,
@@ -744,7 +761,7 @@ def _thinned(ticks: list[float], width: float) -> list[float]:
     return ticks[::every]
 
 
-def _dot_row(panel: _DotPanel, position: int, frame: Frame, middle: float, opening: str,
+def _dot_row(panel: DotPanel, position: int, frame: Frame, middle: float, opening: str,
              hollow: bool, level: float) -> str:
     """One row of a panel at the height `middle`: a group holding its tooltip, its interval
     at confidence `level` and its line where it has one, and its dot; or, where it has no
@@ -759,7 +776,7 @@ def _dot_row(panel: _DotPanel, position: int, frame: Frame, middle: float, openi
     words = f"{opening}{number_text(estimate)}"
     marks = []
     if math.isnan(low) or math.isnan(high):
-        words += " (no interval: rows of one Unit)"
+        words += f" ({panel.no_interval})"
     else:
         words += (f" ({level_words(level, 'interval')} {number_text(low)} to "
                   f"{number_text(high)})")
@@ -772,6 +789,65 @@ def _dot_row(panel: _DotPanel, position: int, frame: Frame, middle: float, openi
     if note:
         words += f"; {note}"
     return f'<g class="dot-row"><title>{escaped_text(words)}</title>{"".join(marks)}</g>'
+
+
+# --- Each Predictor's stability -----------------------------------------------------------
+
+
+def stability_index_chart(table: pd.DataFrame, rows: int, artifact_id: str, *,
+                          drawn_for: DrawnFor) -> Chart:
+    """Each Predictor's population stability index (PSI) between the Training part and each
+    later part, from `drift.psi_between_parts`' table `table` (its columns `reference`,
+    `comparison`, `predictor`, `psi`, `reading` and `reason`), read on `rows` rows: a panel
+    for each later part, all on one axis, a dashed line where a PSI reads as large. The
+    `MOST_PREDICTORS_DRAWN` Predictors with the largest PSI in any part are drawn, largest
+    first; one with no PSI, its reading large, counts as the largest. A PSI has no interval."""
+    largest = table["psi"].mask(table["psi"].isna() & table["reading"].eq("large"), math.inf)
+    order = largest.groupby(table["predictor"], sort=False).max().sort_values(
+        ascending=False, kind="stable")
+    drawn, cut = largest_drawn(order, MOST_PREDICTORS_DRAWN, "Predictors", "PSI")
+    moderate, large = STABILITY_INDEX_BOUNDS
+    panels = []
+    for (reference, comparison), part in table.groupby(["reference", "comparison"],
+                                                       sort=False):
+        by_predictor = {row["predictor"]: row for row in part.to_dict("records")}
+        estimates, notes = [], []
+        for predictor in drawn:
+            row = by_predictor.get(predictor)
+            if row is None:
+                estimates.append(math.nan)
+                notes.append("not compared in this part")
+                continue
+            estimates.append(float(row["psi"]))
+            reason = row["reason"] if isinstance(row["reason"], str) else ""
+            notes.append("; ".join(filter(None, [f"read as {row['reading']}", reason])))
+        heading = f"{str(comparison).capitalize()} against {str(reference).capitalize()}"
+        panels.append(DotPanel(heading=heading, name=heading, axis_title="PSI",
+                               estimates=estimates, lows=[math.nan] * len(drawn),
+                               highs=[math.nan] * len(drawn), notes=notes, reference=large,
+                               reference_name="large above",
+                               no_interval="a PSI has no interval"))
+    block = DotBlock(labels=drawn, hollow=[False] * len(drawn), panels=panels)
+    title = "Population stability index by Predictor, by part"
+    source = source_line_of(drawn_for, drawn, rows, 0, artifact_id)
+    caption = ("Each dot is how far a Predictor's values in another part of the Split lie "
+               "from its Training values, its PSI; larger is further. Below "
+               f"{number_text(moderate)} reads as stable, {number_text(moderate)} to "
+               f"{number_text(large)} as moderate and above {number_text(large)}, the dashed "
+               "line, as large. Every part is on one axis, the Predictors largest first. A "
+               "Predictor with no PSI reads \"no estimate\" there, and its tooltip says "
+               f"why.{cut}")
+    data = table[table["predictor"].isin(drawn)].reset_index(drop=True)
+    artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
+                            n=rows, data=data,
+                            svg=dots_svg("stability", artifact_id, (title, source),
+                                         drawn_for.level, [block], shared_axis=True,
+                                         y_title="Predictor"))
+    method = (f"PSI over a number's {DRIFT_BINS} Training quantile bins or a category's "
+              "levels; one axis")
+    return Chart(artifact=artifact, method=method,
+                 data_table=page.data_table(data), css=[FRAME_CSS, DOTS_CSS], x_title="PSI",
+                 y_title="Predictor", series=["PSI"], legend=[], source_line=source)
 
 
 # --- Calibration curves -------------------------------------------------------------------
@@ -830,7 +906,7 @@ def _calibration_rows(model: str, actual: np.ndarray, chance: np.ndarray, level:
         inside = bin_of_row == position
         size = int(inside.sum())
         yes = int(actual[inside].sum())
-        low, high = _wilson_interval(yes, size, level)
+        low, high = wilson_interval(yes, size, level)
         rows.append({"model": model, "chance from": float(edges[position]),
                      "chance to": float(edges[min(position + 1, len(edges) - 1)]),
                      "rows": size, "mean chance": float(chance[inside].mean()),
@@ -838,7 +914,7 @@ def _calibration_rows(model: str, actual: np.ndarray, chance: np.ndarray, level:
     return rows
 
 
-def _wilson_interval(yes: int, rows: int, level: float) -> tuple[float, float]:
+def wilson_interval(yes: int, rows: int, level: float) -> tuple[float, float]:
     """The Wilson score interval, at confidence `level`, of the share of yes among `rows` rows
     of which `yes` were yes."""
     interval = stats.binomtest(yes, rows).proportion_ci(confidence_level=level,
@@ -909,7 +985,7 @@ def calibration_curve_chart(curve: pd.DataFrame, name: str, artifact_id: str, *,
 def _read_calibration_bins(curve: pd.DataFrame, name: str, level: float) -> pd.DataFrame:
     """Read a saved curve's bins into the chart table, adding Wilson intervals."""
     yes = np.rint(curve["actual_share"].to_numpy() * curve["rows"].to_numpy()).astype(int)
-    intervals = [_wilson_interval(int(bin_yes), int(rows), level)
+    intervals = [wilson_interval(int(bin_yes), int(rows), level)
                  for bin_yes, rows in zip(yes, curve["rows"].to_numpy(), strict=True)]
     return pd.DataFrame({"model": name, "chance from": curve["chance_low"].to_numpy(),
                          "chance to": curve["chance_high"].to_numpy(),

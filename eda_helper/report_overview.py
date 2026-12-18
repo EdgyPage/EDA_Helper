@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from .page import ArticleSection, article, escaped_text, link_html
 from .paths import OVERVIEW
 from .records import Exposure
-from .report_claims import HowSure, NumberClaim, Pointer
+from .report_claims import NO_FINDINGS, HowSure, NumberClaim, Pointer
 from .report_evidence import EvidenceIndex
 from .report_pages import PageAssets, TopicPage
 from .report_topics import TOPICS, PlannedTopic, Topic
@@ -123,6 +123,20 @@ def _routes(results: list[tuple[Finding | WrittenFinding, str, int]]) -> str:
     return "".join(rows)
 
 
+def _findings_section(claims: list[str], findings: Sequence[Finding | WrittenFinding]
+                      ) -> list[ArticleSection]:
+    """The overview's Principal findings, its `claims` as `_finding_html` writes them; or,
+    where the run has no finding, the line saying so; or nothing, where its findings are all
+    on pages this copy leaves out."""
+    if claims:
+        return [ArticleSection(anchor="findings", label="Principal findings",
+                               finding=f'<ol>{"".join(claims)}</ol>')]
+    if not findings:
+        return [ArticleSection(anchor="findings", label="Principal findings",
+                               finding=f"<p>{escaped_text(NO_FINDINGS)}</p>")]
+    return []
+
+
 def _unpublished(excluded: Set[str], inapplicable: Mapping[str, str] | None
                  ) -> dict[str, str]:
     statuses = dict.fromkeys(sorted(excluded), "Excluded")
@@ -174,11 +188,7 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
         routes = _routes(published.get(key, []))
         topics.append(f"<li>{link} — Completed{routes}</li>")
 
-    sections = []
-    if claims:
-        summary = f'<ol>{"".join(claims)}</ol>'
-        sections.append(ArticleSection(anchor="findings", label="Principal findings",
-                                       finding=summary))
+    sections = _findings_section(claims, findings)
     if exposures:
         sections.append(ArticleSection(anchor="exposure", label="Prior exposure",
                                        finding=_exposure_history(exposures)))

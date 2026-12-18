@@ -1,7 +1,8 @@
 """The Toolbox's own SVG graphs of distributions, drawn in Python so a Report reads with scripts
-off: histograms, the rows at each level of a category, a hexbin of two measures with sampled
-dots over it, quantile bands, box plots per level, the Q–Q plot, a measure's raw view beside
-its transformed one, the association heatmap and the heatmap of two categories.
+off: histograms, the rows at each level of a category, the Split's rows by part, a hexbin of
+two measures with sampled dots over it, quantile bands, box plots per level, the Q–Q plot, a
+measure's raw view beside its transformed one, the association heatmap and the heatmap of two
+categories.
 
 Each function takes a `DrawnFor`, what the graph is drawn for (the run, its data, the step
 that draws it and each Target's units), and returns a `Chart`: its Artifact (id, title,
@@ -436,6 +437,30 @@ def level_counts_chart_of_counts(rows_per_level: list[int], levels: list[str],
     return Chart(artifact=artifact, method=_levels_method(names, ordered),
                  data_table=page.data_table(data), css=[FRAME_CSS, BARS_CSS], x_title="rows",
                  y_title=y_title, series=[column], legend=[], source_line=source)
+
+
+def split_parts_chart(rows_by_part: dict[str, int], rows_left_out: int, column: str,
+                      artifact_id: str, *, drawn_for: DrawnFor) -> Chart:
+    """Every row of the Split by its part, as bars from zero: the rows each part of
+    `rows_by_part` (its name, such as "Training", and its rows) is fitted or scored on, in
+    order, then the `rows_left_out` that keep their part, marked in the column `column`, but
+    that no model is fitted or scored on."""
+    names = [*rows_by_part, "Left out of fitting and scoring"]
+    rows = [*(int(count) for count in rows_by_part.values()), int(rows_left_out)]
+    title = "Rows by Split part"
+    source = source_line_of(drawn_for, [column], sum(rows), 0, artifact_id)
+    svg = _level_rows_svg(names, rows, artifact_id, title, source, "Split part")
+    caption = ("Each bar counts the rows of one part of the Split that models are fitted or "
+               f"scored on, and the last the rows marked in {column}, counted apart from their "
+               "parts' bars: they keep their part, but no model is fitted or scored on them. "
+               "Bars start at zero, and every row of the Split is in one bar.")
+    data = pd.DataFrame({"part": names, "rows": rows})
+    artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
+                            n=sum(rows), data=data, svg=svg)
+    return Chart(artifact=artifact, method="Every part, in the Split's order, then the rows "
+                                           "left out",
+                 data_table=page.data_table(data), css=[FRAME_CSS, BARS_CSS], x_title="rows",
+                 y_title="Split part", series=["rows"], legend=[], source_line=source)
 
 
 def _level_rows_svg(names: list[str], rows: list[int], artifact_id: str, title: str,

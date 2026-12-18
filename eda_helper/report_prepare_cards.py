@@ -1,21 +1,30 @@
 """Each column's card in prepare's Report, those needing a Decision first: its proposed
 against its decided type, its missing values, the values that didn't read as its type, its
-distribution, and its open Proposals.
+distribution, and its open Proposals; and the graph of each column's missing share, drawn from
+the same column summary.
 """
 
 from __future__ import annotations
 
 import json
 
+import pandas as pd
+
 from . import page, report
+from .charts_distributions import Chart
+from .charts_quality import missing_shares_chart
 from .column_types import sample_sentence
 from .lineage import stands
-from .records import Proposal, StepInputs
+from .records import ArtifactData, Proposal, StepInputs
 from .report_prepare_distributions import _distribution_html
 from .report_prepare_shared import _is_dropped, _profiles, _result, _summary_rows
 from .steps_prepare import COLUMN_SUMMARY_ID, MISSING_PATTERNS_ID, PROFILE_ID
 from .text import number_text
 from .wording import count_of
+
+
+# The id of Data quality's essential graph, each column's missing share, as describe's too.
+MISSING_GRAPH_ID = "graph:missing-shares"
 
 
 # The steps whose Proposals are about one column, shown in its card.
@@ -28,6 +37,24 @@ OPEN_FLAG = "This column waits for your Decision: a Proposal on it is still open
 
 WARNED_FLAG = ("This column needed your own Decision: a Proposal on it carried a warning, "
                "which run.accept_all() doesn't answer.")
+
+
+def missing_shares_of(table: ArtifactData, part: str, rows: pd.Series | int,
+                      links: report.ReportLinks) -> Chart:
+    """Data quality's essential graph, as describe's too: each column's missing share of
+    `table`, a table with a row per column and its `column` and `missing`, of its `rows` (a
+    count, or each column's), the set of rows named `part`."""
+    counts = pd.DataFrame({"part": part, "column": table.data["column"],
+                           "missing": table.data["missing"], "rows": rows})
+    return missing_shares_chart(counts, MISSING_GRAPH_ID,
+                                drawn_for=report.drawn_from(links, table.id))
+
+
+def missing_shares_figure(links: report.ReportLinks) -> str:
+    """Each column's missing share of the rows checked, once its type is decided."""
+    summary = links.artifacts[COLUMN_SUMMARY_ID]
+    chart = missing_shares_of(summary, "Rows checked", summary.data["rows_checked"], links)
+    return report.add_figure(chart, links, sources=[summary])
 
 
 def _columns_html(inputs: StepInputs, links: report.ReportLinks) -> str:

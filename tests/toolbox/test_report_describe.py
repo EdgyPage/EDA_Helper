@@ -37,8 +37,12 @@ import pytest
 import build_guide
 import report_checks
 import eda_helper as eh
-from eda_helper import charts_quality, report, report_describe, run_file, workflows
-from eda_helper.report_pages import CITED
+from eda_helper import (
+    charts_quality, report, report_claims, report_describe, report_overview, run_file,
+    workflows,
+)
+from eda_helper.report_claims import NumberClaim
+from eda_helper.report_pages import CITED, Section, page_pattern
 from eda_helper.artifacts import artifact_id_of, packet_path_of
 from eda_helper.records import ArtifactData, StepInputs, StepResult
 from eda_helper.report_publish import publish
@@ -237,13 +241,13 @@ def test_whole_population_routes_questions_and_groups_to_separate_topics(
     assert "whole eligible population" in shown(overview)
     assert "includes held-out rows" in shown(overview)
     assert "fresh data" in shown(overview)
-    strongest = example.inputs.earlier["associations"].claims[0]
-    assert strongest.text.replace("−", "-") in shown(overview)
     assert "See evidence" in shown(overview)
     generation = report_checks.publication_folder(example.run_folder)
     population = (generation / "population_structure.html").read_text(encoding="utf-8")
     research = (generation / "research_opportunities.html").read_text(encoding="utf-8")
     eda = (generation / "eda.html").read_text(encoding="utf-8")
+    strongest = example.inputs.earlier["associations"].claims[0]
+    assert strongest.text.replace("−", "-") in shown(eda)
     assert "whole population" in shown(eda).lower()
     assert {"table:row-groups", "table:unusual-rows"} <= cited(population)
     assert {"table:associations", "table:collinear-clusters"} <= cited(research)
@@ -652,3 +656,98 @@ def test_a_question_s_json_survives_a_column_name_built_to_break_a_page(
     assert claim.text.replace("−", "-") in shown(written.text)
     assert any(names_pair(question, hostile, strongest["second"])
                for question in copied_questions(written))
+
+
+# --- Principal findings, Headlines and graphs -------------------------------------------------
+
+# A number as a page writes it, a thousands comma or a minus sign in it.
+SHOWN_NUMBER = re.compile(r"[−-]?\d[\d,]*(?:\.\d+)?")
+
+
+def sections_of(workflow: workflows.Workflow, inputs: StepInputs,
+                links: report.ReportLinks) -> list[Section]:
+    """Every section each of `workflow`'s Topics renders from `inputs` and `links`."""
+    return [section for item in workflow.topics for section in item.renderer(inputs, links)]
+
+
+def stated_numbers(claim: NumberClaim) -> list[str]:
+    """`claim`'s number and its interval's two ends, as its Headline writes them."""
+    text = report_claims.estimate_text(claim.number, claim.interval, "", level=claim.level)
+    return SHOWN_NUMBER.findall(text.replace(report_claims.interval_words(claim.level), ""))
+
+
+def drawn(stated: str, graph_html: str) -> bool:
+    """Whether the graph `graph_html` shows the number `stated`, to the places it is
+    stated to."""
+    places = len(stated.partition(".")[2])
+    value = float(stated.replace(",", "").replace("−", "-"))
+    shown_text = report_checks.text_of(report_checks.tree_of(graph_html))
+    return any(round(float(found.replace(",", "").replace("−", "-")), places) == value
+               for found in SHOWN_NUMBER.findall(shown_text))
+
+
+def headlines_not_drawn_in(sections: list[Section]) -> list[str]:
+    """Each section of `sections` whose Headline's number or interval its own essential
+    graph doesn't show."""
+    problems = []
+    for section in sections:
+        if section.headline is None:
+            continue
+        if '<figure' not in section.graph:
+            problems.append(f"{section.key}: a Headline and no graph")
+            continue
+        problems += [f"{section.key}: {stated} is not in its graph"
+                     for stated in stated_numbers(section.headline)
+                     if not drawn(stated, section.graph)]
+    return problems
+
+
+def topic_pages_without_a_figure(report_file: Path, workflow: workflows.Workflow
+                                 ) -> list[str]:
+    """Each of `workflow`'s Topic pages published beside `report_file` that draws no figure
+    and doesn't say it has nothing to draw."""
+    folder = report_checks.publication_folder(report_file.parent)
+    pages = [path for item in workflow.topics for path in sorted(folder.glob("*.html"))
+             if re.fullmatch(page_pattern(item.key), path.name)]
+    assert pages
+    return [f"{path.name}: {problem}" for path in pages
+            for problem in report_checks.topic_page_without_figure_in(
+                path.read_text(encoding="utf-8"))]
+
+
+def test_the_overview_leads_with_its_principal_findings(example: Written) -> None:
+    plan = report_describe.describe_report(example.inputs)
+    assert plan.findings and all(isinstance(finding, report_overview.Finding)
+                                 for finding in plan.findings)
+    overview = example.report_file.read_text(encoding="utf-8")
+    assert report_checks.principal_findings_problems_in(overview) == []
+
+
+def test_each_section_with_a_headline_draws_its_number_and_interval(example: Written) -> None:
+    plan = report_describe.describe_report(example.inputs)
+    sections = sections_of(workflows.DESCRIBE, example.inputs, plan.links)
+    assert any(section.headline is not None for section in sections)
+    assert headlines_not_drawn_in(sections) == []
+
+
+def test_each_topic_page_draws_its_essential_graph(example: Written) -> None:
+    assert topic_pages_without_a_figure(example.report_file, workflows.DESCRIBE) == []
+
+
+def draws_raw_against_clean(section_html: str) -> bool:
+    """Whether the section `section_html` draws a figure comparing the Raw and the Clean
+    data, each named in it."""
+    figures = [element for element in report_checks.elements_of(
+                   report_checks.tree_of(section_html)) if element.tag == "figure"]
+    return any({"Raw", "Clean"} <= set(re.findall(r"\b(?:Raw|Clean)\b",
+                                                  report_checks.text_of(figure)))
+               for figure in figures)
+
+
+def test_the_preparation_comparison_draws_raw_against_clean(example: Written) -> None:
+    content = run_file.read_run_file(example.run_folder / "run.json")
+    content["analysis"]["compare_preparation"] = True
+    run, _ = publish_results(example.study_folder, "run-describe-drawn-comparison-1", content,
+                             example.inputs.earlier)
+    eda = report_checks.topic_path(run, "eda").read_text(encoding="utf-8")
+    assert draws_raw_against_clean(part_of(eda, "preparation_comparison"))

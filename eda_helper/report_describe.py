@@ -8,11 +8,12 @@ import json
 import numpy as np
 import pandas as pd
 
-from . import page, report, report_shared_topics
+from . import page, report, report_claims, report_shared_topics
 from .artifacts import artifact_id_of, artifact_of, packet_path_of
 from .charts_distributions import CSS as DISTRIBUTION_CSS
-from .charts_distributions import Chart
-from .charts_findings import BEYOND_THE_LIMITS, control_chart, undirected_graph_chart
+from .charts_distributions import Chart, association_heatmap_chart, level_counts_chart_of_counts
+from .charts_findings import (BEYOND_THE_LIMITS, control_chart, stability_index_chart,
+                              undirected_graph_chart)
 from .charts_findings import CSS as FINDINGS_CSS
 from .charts_quality import capability_chart, pareto_chart
 from .graphical_models import VISIBLE_PARTIAL_CORRELATION
@@ -27,10 +28,12 @@ from .report_explore_shared import (
 )
 from .paths import PACKET_FOLDER
 from .report_pages import Section
-from .report_shared_topics import Part
-from .report_prepare import impact_html, preparation_id, register_preparation
+from .report_shared_topics import Part, nothing_to_draw_note
+from .report_prepare import impact_graph, impact_html, preparation_id, register_preparation
+from .report_prepare_cards import missing_shares_of
 from .run_file import population_text, whole_population
 from .run_summary import DRIFT_READ_ID
+from .steps_explore import PSI_PARTS_ID
 from .steps_describe import (
     ASSOCIATIONS_ID,
     CAPABILITY_ID,
@@ -88,6 +91,21 @@ LEVELS_SHOWN = 10
 CHARTS_DRAWN = 20
 ADJUSTED_GRAPH_COLUMNS_SHOWN = 40
 ADJUSTED_GRAPH_EDGES_SHOWN = 200
+# The most strongest pairs the overview leads with as its Principal findings, and the fewest:
+# with fewer, it says it has none (D04).
+MOST_PAIR_FINDINGS = 5
+FEWEST_PAIR_FINDINGS = 3
+# A pair's measure (a correlation, Cramer's V) has no unit.
+PAIR_UNIT = ""
+# What each pair's finding is shown with.
+PAIR_WARNINGS = ("Exploratory, found by measuring every pair: a lead to check on new rows, "
+                 "not a settled effect.",
+                 "Two columns that go together don't show that either one sets the other.")
+# The ids of the graphs the Report draws as the strongest pairs', the groups' and the
+# Predictors' stability's essential graphs.
+PAIRS_GRAPH_ID = "graph:strongest-pairs"
+ROW_GROUPS_GRAPH_ID = "graph:group-sizes"
+STABILITY_GRAPH_ID = "graph:stability-index"
 
 
 def describe_report(inputs: StepInputs) -> report.ReportPlan:
@@ -108,16 +126,7 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
     graphs, notices, seconds = report.requested_graphs(inputs, links)
     if inputs.run_file["analysis"].get("compare_preparation"):
         register_preparation(inputs.study_folder / _clean_dataset_of(links), links)
-    findings = []
-    pairs = inputs.earlier["associations"].claims
-    if pairs:
-        findings.append(report.WrittenFinding(topic="eda", text=pairs[0].text,
-                                              evidence=ASSOCIATIONS_ID))
-    if ROW_GROUPS_ID in links.artifacts:
-        groups = links.artifacts[ROW_GROUPS_ID].data["group"].nunique()
-        findings.append(report.WrittenFinding(
-            topic="population_structure", evidence=ROW_GROUPS_ID,
-            text=f"Describe found {count_of(groups, 'group')} of rows with similar measures."))
+    findings = _principal_findings(inputs, links)
     unavailable = {}
     if DRIFT_READ_ID not in links.artifacts:
         unavailable["data_stability"] = "Describe did not compare Split parts for drift."
@@ -133,9 +142,12 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
         css=[*DISTRIBUTION_CSS, *FINDINGS_CSS])
 
 
-def _part(section: tuple[str, str], body: str) -> Part:
+def _part(section: tuple[str, str], body: str, *, graph: str = "",
+          headline: report_claims.NumberClaim | None = None) -> Part:
+    """A part under `section`'s key and heading, its `body`, its essential `graph` and its
+    `headline`: with no `headline`, its plain label leads it."""
     key, heading = section
-    return Part(key=key, heading=heading, body=body)
+    return Part(key=key, heading=heading, body=body, graph=graph, headline=headline)
 
 
 def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -143,25 +155,27 @@ def data_quality(inputs: StepInputs, links: report.ReportLinks) -> list[Section]
               f"<code>{page.escaped_text(_clean_dataset_of(links))}</code>. "
               "The counts below cover only the rows Describe used.</p>")
     return report_shared_topics.data_quality(
-        [_part(MISSINGNESS, f"{source}{_missingness_html(links)}")])
+        [_part(MISSINGNESS, f"{source}{_missingness_html(links)}",
+               graph=_missing_shares_figure(links))])
 
 
 def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     parts = [_part(DISTRIBUTIONS, _distributions_html(inputs, links)),
-             _part(PAIRS, _pairs_html(inputs, links)),
+             _pairs_part(inputs, links),
              _part(CLUSTERS, _clusters_html(links)),
              _part(ADJUSTED_GRAPH, _adjusted_graph_html(links))]
     if inputs.run_file["analysis"].get("compare_preparation"):
         key = preparation_id(_clean_dataset_of(links))
-        comparison = impact_html(links, key if key in links.artifacts else None)
+        key = key if key in links.artifacts else None
         parts.append(Part(key="preparation_comparison", heading="Preparation impact",
-                          body=comparison))
+                          body=impact_html(links, key), graph=impact_graph(links, key)))
     return report_shared_topics.eda(parts)
 
 
 def data_stability(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     return report_shared_topics.data_stability(
-        [_part(DRIFT, f"{_drift_read_html(links)}{drift_html(links)}")])
+        [_part(DRIFT, f"{_drift_read_html(links)}{drift_html(links)}",
+               graph=_stability_figure(links))])
 
 
 def process_performance(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
@@ -170,12 +184,16 @@ def process_performance(inputs: StepInputs, links: report.ReportLinks) -> list[S
 
 
 def population_structure(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    return [report.section(*ROW_GROUPS, _row_groups_html(inputs, links)),
-            report.section(*UNUSUAL_ROWS, unusual_rows_html(links))]
+    groups = dataclasses.replace(report.section(*ROW_GROUPS, _row_groups_html(inputs, links)),
+                                 graph=_row_groups_figure(links))
+    return [groups, report.section(*UNUSUAL_ROWS, unusual_rows_html(links))]
 
 
 def research_opportunities(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    return [report.section(*QUESTIONS, _questions_html(links))]
+    questions = report.section(*QUESTIONS, _questions_html(links))
+    return [dataclasses.replace(questions, graph=nothing_to_draw_note(
+        "Each block is a question to test on new rows, not a finding, so this page draws no "
+        "graph."))]
 
 
 # --- What the results hold --------------------------------------------------------------------
@@ -309,12 +327,19 @@ def _best_fit_item(fit: ArtifactData, links: report.ReportLinks) -> str:
 
 def _missingness_html(links: report.ReportLinks) -> str:
     """Each column's missing values, and the sets of columns missing together."""
-    shown = ["<p>How many values each column is missing on the selected rows, then which "
+    shown = ["<p>How many values each column is missing on the rows Describe used, then which "
              "columns go missing together, the most common sets first. Nothing here is "
              "filled in.</p>",
              _evidence(list(MISSING_IDS), links)]
     shown += [_table_html(links.artifacts[artifact_id]) for artifact_id in MISSING_IDS]
     return "\n".join(shown)
+
+
+def _missing_shares_figure(links: report.ReportLinks) -> str:
+    """Each column's missing share of the rows Describe used, with its interval."""
+    table = links.artifacts[MISSING_IDS[0]]
+    shares = missing_shares_of(table, "Rows Describe used", table.n, links)
+    return _figure_drawn_from(shares, table, links)
 
 
 # --- The strongest pairs ----------------------------------------------------------------------
@@ -337,6 +362,80 @@ def _pairs_html(inputs: StepInputs, links: report.ReportLinks) -> str:
              _evidence([ASSOCIATIONS_ID], links),
              report.claims_html(training_claims, links)]
     return "\n".join(shown)
+
+
+def _pairs_part(inputs: StepInputs, links: report.ReportLinks) -> Part:
+    """The strongest pairs' part: its Headline the strongest pair whose interval was measured,
+    and its graph the association grid of the pairs the overview leads with."""
+    leading = _leading_pairs(links)
+    findings = _pair_findings(inputs, links, leading)
+    headline = findings[0] if findings else None
+    return _part(PAIRS, _pairs_html(inputs, links), headline=headline,
+                 graph=_pairs_figure(links, leading, headline))
+
+
+def _principal_findings(inputs: StepInputs, links: report.ReportLinks) -> list[report.Finding]:
+    """The overview's Principal findings, the leading pairs' (`_leading_pairs`); none where
+    there are fewer than `FEWEST_PAIR_FINDINGS`."""
+    findings = _pair_findings(inputs, links, _leading_pairs(links))
+    return findings if len(findings) >= FEWEST_PAIR_FINDINGS else []
+
+
+def _leading_pairs(links: report.ReportLinks) -> pd.DataFrame:
+    """The `MOST_PAIR_FINDINGS` strongest pairs, strongest first, whose interval was measured
+    and holds the pair's estimate: an interval made on a sample of the rows can leave out the
+    estimate made on all of them, and states no finding."""
+    rows = _strongest_rows(links.artifacts[ASSOCIATIONS_ID].data)
+    held = (rows["low"] <= rows["estimate"]) & (rows["estimate"] <= rows["high"])
+    return rows[held].head(MOST_PAIR_FINDINGS)
+
+
+def _pair_findings(inputs: StepInputs, links: report.ReportLinks, leading: pd.DataFrame
+                   ) -> list[report.Finding]:
+    """The `leading` pairs (`_leading_pairs`) as Principal findings, each its measure with its
+    interval at the run's level."""
+    how_sure = report_claims.not_checked(_not_checked_reason(inputs))
+    return [report.Finding(
+                topic="eda", evidence=ASSOCIATIONS_ID,
+                what=f"{row['measure']} of {row['first']} and {row['second']}",
+                number=float(row["estimate"]), interval=(float(row["low"]), float(row["high"])),
+                unit=PAIR_UNIT, level=links.level,
+                pointer=report_claims.Pointer(table=ASSOCIATIONS_ID),
+                how_sure=how_sure, warnings=PAIR_WARNINGS)
+            for row in leading.to_dict("records")]
+
+
+def _not_checked_reason(inputs: StepInputs) -> str:
+    """Why a Describe run's pair was not checked on the rows set aside."""
+    if whole_population(inputs.run_file):
+        return ("this Describe run read every part of the Split, Validation and Confirmation "
+                "among them, so no part was left to check it on")
+    return ("a Describe run reads only the Training part, not the Validation and Confirmation "
+            "parts it would be checked on")
+
+
+def _pairs_figure(links: report.ReportLinks, leading: pd.DataFrame,
+                  headline: report_claims.NumberClaim | None) -> str:
+    """The association grid of the `leading` pairs' columns, every pair among them, each cell
+    its measure, its caption stating the `headline` pair's number and interval where there is
+    one; the data behind it holds each leading pair's interval. Nothing where no pair's
+    interval was measured."""
+    if leading.empty:
+        return ""
+    columns = set(leading["first"]) | set(leading["second"])
+    matrix = links.artifacts[ASSOCIATIONS_ID]
+    data = matrix.data
+    among = data[data["first"].isin(columns) & data["second"].isin(columns)]
+    chart = association_heatmap_chart(among.reset_index(drop=True), PAIRS_GRAPH_ID,
+                                      drawn_for=report.drawn_from(links, ASSOCIATIONS_ID))
+    if headline is not None:
+        stated = report_claims.estimate_text(headline.number, headline.interval, headline.unit,
+                                             level=headline.level)
+        caption = (f"{chart.artifact.caption} The strongest pair is the {headline.what}: "
+                   f"{stated}.")
+        chart = dataclasses.replace(
+            chart, artifact=dataclasses.replace(chart.artifact, caption=caption))
+    return _figure_drawn_from(chart, matrix, links)
 
 
 # --- Columns that overlap ---------------------------------------------------------------------
@@ -406,6 +505,23 @@ def _groups_alike_html(links: report.ReportLinks) -> str:
               "each measure beside the other rows'.</p>",
               _evidence([ROW_GROUPS_ID], links), _table_html(groups)]
     return "\n".join(shown)
+
+
+def _row_groups_figure(links: report.ReportLinks) -> str:
+    """Each group of rows alike drawn by its rows, most first; nothing where none was found.
+    Its loops are over the groups, `segments.CLUSTERS` at most, as `_groups_alike_html`'s
+    are. Every row a group was found among is in one, so none is left out."""
+    groups = links.artifacts.get(ROW_GROUPS_ID)
+    if groups is None:
+        return ""
+    sizes = groups.data.drop_duplicates("group")
+    rows = [int(count) for count in sizes["rows"]]
+    names = [f"Group {number_text(int(group))}" for group in sizes["group"]]
+    chart = level_counts_chart_of_counts(
+        rows, names, 0, "group", ROW_GROUPS_GRAPH_ID,
+        drawn_for=report.drawn_from(links, ROW_GROUPS_ID),
+        added_caption="A row missing any measure is in no group.")
+    return _figure_drawn_from(chart, groups, links)
 
 
 def _top_terms_html(inputs: StepInputs, links: report.ReportLinks) -> list[str]:
@@ -489,6 +605,18 @@ def _drift_read_html(links: report.ReportLinks) -> str:
     shown = (f"<p>The drift checks read measured column values from {page.escaped_text(parts)}."
              " These columns serve as Predictors for comparing the Split parts.")
     return f"{shown}</p>{_evidence([DRIFT_READ_ID], links)}"
+
+
+def _stability_figure(links: report.ReportLinks) -> str:
+    """Each Predictor's PSI between the Training part and each later part; a line saying why
+    there is nothing to draw where no Predictor was compared."""
+    table = links.artifacts.get(PSI_PARTS_ID)
+    if table is None or table.data.empty:
+        return nothing_to_draw_note("No Predictor was compared between the Split parts, so "
+                                    "there is no PSI to draw.")
+    chart = stability_index_chart(table.data, table.n, STABILITY_GRAPH_ID,
+                                  drawn_for=report.drawn_from(links, table.id))
+    return _figure_drawn_from(chart, table, links)
 
 
 # --- Each measure week by week ----------------------------------------------------------------

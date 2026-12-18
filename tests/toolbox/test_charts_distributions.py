@@ -357,6 +357,19 @@ def test_level_counts_from_counts_keep_an_order_and_add_to_the_caption() -> None
     assert chart.artifact.caption.endswith(" Counts from profile:columns.")
 
 
+def test_the_split_s_rows_by_part_count_every_row_the_left_out_last() -> None:
+    chart = charts.split_parts_chart({"Training": 600, "Validation": 200, "Confirmation": 180},
+                                     20, "split_left_out", "graph:split-parts",
+                                     drawn_for=DRAWN_FOR)
+    data = chart.artifact.data
+    assert data["part"].tolist() == ["Training", "Validation", "Confirmation",
+                                     "Left out of fitting and scoring"]
+    assert data["rows"].tolist() == [600, 200, 180, 20]
+    assert chart.artifact.n == 1_000
+    lengths = [number(bar, "width") for bar in marks(drawn(chart), "rect", "bar")]
+    assert all(abs(factor - 1) < 0.05 for factor in lie_factors(lengths, data["rows"].tolist()))
+
+
 # --- The hexbin, with sampled points over it ------------------------------------------------
 
 

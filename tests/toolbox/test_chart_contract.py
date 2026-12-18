@@ -47,6 +47,7 @@ from test_charts_findings import (
     i_mr,
     model_tables,
     periods_found,
+    psi_table,
     predictor_effects,
     repaired_calibration,
     segment_table,
@@ -221,9 +222,21 @@ def _repaired_calibration() -> charts.Chart:
     return repaired_calibration(drawn_for=DRAWN_FOR)
 
 
+def _stability() -> charts.Chart:
+    return charts_findings.stability_index_chart(psi_table(), 900, "graph:stability-index",
+                                                 drawn_for=DRAWN_FOR)
+
+
+def _split_parts() -> charts.Chart:
+    return charts.split_parts_chart({"Training": 600, "Validation": 200, "Confirmation": 180},
+                                    20, "split_left_out", "graph:split-parts",
+                                    drawn_for=DRAWN_FOR)
+
+
 FINDING_GRAPHS: dict[str, Callable[[], charts.Chart]] = {
     "explore and describe: the undirected graph": _undirected_graph,
     "explore: calibration before and after repair": _repaired_calibration,
+    "describe: each Predictor's stability": _stability,
 }
 
 
@@ -233,6 +246,7 @@ FIXED_GRAPHS: dict[str, Callable[[], charts.Chart]] = {
     "prepare: a date's histogram": _date_histogram,
     "explore: a category's levels": _levels,
     "prepare: a category's levels from counts": _levels_of_counts,
+    "prepare: the Split's rows by part": _split_parts,
     "explore: the associations": _associations,
     "explore and periods: the Segments' gaps": _segment_gaps,
     "explore: each model's misses": _model_errors,

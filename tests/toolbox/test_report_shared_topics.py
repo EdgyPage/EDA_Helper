@@ -16,7 +16,7 @@ from scaling import allowed_growth, report_cost
 from test_report import PREDICTORS, graphs_inputs
 
 import eda_helper
-from eda_helper import report, report_shared_topics, workflows
+from eda_helper import report, report_claims, report_shared_topics, workflows
 from eda_helper.records import ArtifactData, Claim, LineageEntry
 from eda_helper.report_pages import Section, render_topic
 from eda_helper.report_shared_topics import SavedClaim, shared_sections
@@ -274,6 +274,32 @@ def test_part_of_a_section_keeps_its_key_heading_and_body() -> None:
                       detail_href="packet/fit.csv")
     assert report_shared_topics.Part.of(section) == report_shared_topics.Part(
         key="fit", heading="The fit", body="<p>Fit</p>")
+
+
+# A section's shape beyond its key, heading and body: what a Workflow's Part carries to the
+# shared Topic's section.
+LATE_SHARE = report_claims.NumberClaim(
+    what="the share of orders that are late", number=19.4, interval=(18.9, 20.0), unit="%",
+    level=0.95, pointer=report_claims.Pointer(table="table:levels"),
+    how_sure=report_claims.not_checked("a Describe run doesn't open the rows set aside"))
+SHAPE = {"headline": LATE_SHARE, "graph": '<figure class="figure">late</figure>',
+         "how_we_know": "<p>Counted on the Training rows.</p>", "source_line": "table:levels"}
+
+
+@pytest.mark.parametrize("key", SHARED)
+def test_a_shared_topic_s_section_keeps_its_part_s_headline_graph_and_how_we_know(
+        key: str) -> None:
+    part = report_shared_topics.Part(key="late", heading="The late share", body="<p>Late</p>",
+                                     **SHAPE)
+    section, = getattr(report_shared_topics, key)([part])
+    assert {name: getattr(section, name) for name in SHAPE} == SHAPE
+    assert (section.key, section.label, section.finding) == ("late", "The late share",
+                                                            "<p>Late</p>")
+
+
+def test_part_of_a_section_keeps_its_headline_graph_and_how_we_know() -> None:
+    section = Section(key="late", label="The late share", finding="<p>Late</p>", **SHAPE)
+    assert report_shared_topics.Part.of(section).section() == section
 
 
 @pytest.mark.parametrize("module", ["report_effects", "report_explore"])
