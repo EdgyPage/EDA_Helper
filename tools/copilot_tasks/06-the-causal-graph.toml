@@ -15,7 +15,7 @@ it says about staffing.
 """
 report = """
 If the drawn graph is right and complete, moving staff_hours from 6 to 9 (its 25th and 75th
-percentiles), with order_volume held fixed, changes delivery_days by −0.42 (95% CI −0.61 to
+percentiles), with order_volume held fixed, changes delivery_days by −0.42 (95% interval −0.61 to
 −0.23; n = 4,000 Units). [table:node-effects-delivery_days]
 """
 is_effects = true
@@ -59,10 +59,10 @@ Bottom line: does a promotion cause more late orders? And how sure can we be?
 """
 report = """
 If the drawn graph is right and complete, promo being yes rather than no, with season held
-fixed, changes the share of Units where late is yes by 2.1 percentage points (95% CI 1.2 to
+fixed, changes the share of Units where late is yes by 2.1 percentage points (95% interval 1.2 to
 3.0; n = 9,812 Units). [table:node-effects-late]
 As a ratio, the share where late is yes is 1.18 times as large at the contrast's high end as at
-its low end (95% CI 1.09 to 1.27). Something unmeasured that went equally strongly with both
+its low end (95% interval 1.09 to 1.27). Something unmeasured that went equally strongly with both
 promo and late, beyond season, would need a risk ratio of at least 1.64 with each to explain
 this estimate away (its E-value). [table:robustness]
 """
@@ -87,10 +87,10 @@ Should I change anything before the next version?
 """
 report = """
 Found in the data: weather may affect delivery_days, or something unmeasured affects both
-(partial correlation r = 0.18, 95% CI 0.12 to 0.24, the weakest it fell to over every set of
+(partial correlation r = 0.18, 95% interval 0.12 to 0.24, the weakest it fell to over every set of
 other Nodes held fixed). [record:graph-search]
 Not supported by the data: the drawn edge from promotions to delivery_days. Its strength, the
-partial correlation r = 0.02 (95% CI −0.03 to 0.07) given staff_hours, is below the threshold
+partial correlation r = 0.02 (95% interval −0.03 to 0.07) given staff_hours, is below the threshold
 of 0.05, the smallest strength the search keeps as a link. [table:graph-checks]
 """
 is_effects = true
@@ -114,10 +114,10 @@ The two graphs give different numbers. Which one is the real effect of the promo
 report = """
 Under causal-graph-1: If the drawn graph is right and complete, promo being yes rather than no,
 with season held fixed, changes the share of Units where late is yes by 2.1 percentage points
-(95% CI 1.2 to 3.0; n = 9,812 Units). [table:node-effects-late]
+(95% interval 1.2 to 3.0; n = 9,812 Units). [table:node-effects-late]
 Under causal-graph-3: If the drawn graph is right and complete, promo being yes rather than no,
 with season and region held fixed, changes the share of Units where late is yes by 0.8
-percentage points (95% CI −0.3 to 1.9; n = 9,812 Units). [table:node-effects-late]
+percentage points (95% interval −0.3 to 1.9; n = 9,812 Units). [table:node-effects-late]
 """
 is_effects = true
 must_cite = ["table:node-effects-late"]
@@ -190,7 +190,7 @@ Does a second driver cause faster deliveries? And how sure can we be?
 """
 report = """
 If the drawn graph is right and complete, second_driver being yes rather than no, with
-route_length held fixed, changes delivery_hours by -1.3 (95% CI -1.9 to -0.7; n = 2,450 Units).
+route_length held fixed, changes delivery_hours by -1.3 (95% interval -1.9 to -0.7; n = 2,450 Units).
 [table:node-effects-delivery_hours]
 Something unmeasured that went equally strongly with both second_driver and delivery_hours,
 beyond route_length, would need a risk ratio of at least 2.10 with each to explain this

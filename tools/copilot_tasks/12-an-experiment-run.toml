@@ -87,7 +87,7 @@ their light. The sample ratio check found the groups' sizes in line with the pla
 n = 2,400). [table:sample-ratio] Each Factor's groups were alike before treatment on
 batch_weight, each standardized mean difference within 0.1. [table:balance]
 1. Since oven was assigned at random, moving oven from A to B changed cycle_time by -1.2
-minutes (95% CI -1.6 to -0.8). Declared. Holm-adjusted p < 0.001. n = 2,400 rows
+minutes (95% interval -1.6 to -0.8). Declared. Holm-adjusted p < 0.001. n = 2,400 rows
 [table:experiment-effects-cycle_time]
 """
 data_names = ["cycle_time", "batch_weight"]
@@ -186,7 +186,7 @@ Warning: Sample ratio mismatch (p < 0.001): the groups' sizes differ from the pl
 chance allows: check how rows were assigned before reading any effect (n = 412).
 [table:sample-ratio]
 1. Since layout was assigned at random, moving layout from old to new changed spend by 3.4
-dollars (95% CI 1.1 to 5.7). Declared. n = 412 rows [table:experiment-effects-spend]
+dollars (95% interval 1.1 to 5.7). Declared. n = 412 rows [table:experiment-effects-spend]
 """
 data_names = ["spend"]
 must_cite = ["table:sample-ratio"]
@@ -212,7 +212,7 @@ The sample ratio check found the groups' sizes in line with the plan (p = 0.620,
 Warning: visits_before differs between yes and no before treatment by 0.18 standard
 deviations, past 0.1: the groups weren't alike to begin with. [table:balance]
 1. Since coupon was assigned at random, moving coupon from no to yes changed basket_value by 2.6
-dollars (95% CI 0.9 to 4.3). Declared. n = 1,800 rows [table:experiment-effects-basket_value]
+dollars (95% interval 0.9 to 4.3). Declared. n = 1,800 rows [table:experiment-effects-basket_value]
 """
 data_names = ["basket_value", "visits_before"]
 must_cite = ["table:balance", "table:experiment-effects-basket_value"]
