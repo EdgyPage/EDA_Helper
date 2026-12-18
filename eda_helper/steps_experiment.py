@@ -555,10 +555,10 @@ def _effect_claim(effect: _FactorEffect, entry: LedgerEntry, design: Design,
     if math.isfinite(low) and math.isfinite(high):
         interval = (f" ({level_words(level, 'interval')} {number_text(low)} to "
                     f"{number_text(high)})")
-    # The difference between the levels, in words that claim no change: the Factor clause
-    # says what lets it be read as the Factor's.
-    text = (f"{result.target} at {factor} {compared} minus {result.target} at {factor} "
-            f"{levels[0]} is {number_text(size)}{in_units}{interval}")
+    # A randomised Factor's effect is a change it made (D46): the Factor clause the claim
+    # opens with says what warrants the word.
+    text = (f"moving {factor} from {levels[0]} to {compared} changed {result.target} by "
+            f"{number_text(size)}{in_units}{interval}")
     entries = [TEST_ENTRIES[effect.test.method], "factorial-designs",
                "holm" if effect.primary else "benjamini-hochberg"]
     return Claim(

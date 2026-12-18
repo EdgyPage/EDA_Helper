@@ -317,14 +317,18 @@ def test_no_sentence_on_hsu_s_comparison_calls_a_level_best(factorial: Experimen
 
 
 @pytest.mark.parametrize("key", ["effect_estimation", "hypothesis_testing"])
-def test_brief_states_no_effect_as_changed(factorial: Experimented, key: str) -> None:
+def test_brief_says_changed_only_inside_the_factor_clause(
+        factorial: Experimented, key: str) -> None:
     """06's beginner reader: Brief showed "moving priority from Low to High changed order_value
-    by 78.07" on a page that says the rows can't establish random assignment. Brief, which
-    shows the finding without its method, says no Factor "changed" a Target."""
+    by 78.07" with nothing saying why it may. A randomised Factor's effect is a change it made
+    (D46), so each "changed" Brief shows sits in a sentence the Factor clause opens."""
     path = report_checks.topic_path(factorial.run_folder, key)
     brief = report_checks.seen_text_of(
         report_checks.in_view(path.read_text(encoding="utf-8"), "brief"))
-    assert not re.search(r"\bchanged\b", brief), re.findall(r"[^.]*\bchanged\b[^.]*", brief)
+    for sentence in wording.SENTENCE_END.split(brief):
+        if re.search(r"\bchanged\b", sentence):
+            assert re.search(r"Since \w+ was assigned at random, moving \w+ from", sentence), (
+                sentence)
 
 
 # --- Declared and exploratory -----------------------------------------------------------------

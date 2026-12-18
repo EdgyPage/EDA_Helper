@@ -451,6 +451,16 @@ each Workflow's Report code); and whether a section leads with a number (its `Se
 makes for the reader, and the user may want it relaxed or moved later. **Turned down:**
 changing it now.
 
+### D46 - A randomised Factor's effect says "changed"
+2026-12-18 · the user, after 16 landed
+An experiment's effect claim says "moving <factor> from <A> to <B> changed <target> by ...",
+inside the Factor clause it opens with ("Since <factor> was assigned at random"). 16 had
+reworded it as "<target> at B minus <target> at A is ...", from a beginner reader who saw
+"changed" in Brief; that undersold the one place the Toolbox may claim a cause. Each "changed"
+a page shows sits in a sentence the Factor clause opens, and a test holds it. **Why:** random
+assignment is what warrants a causal word, and the clause says so; Copilot file 12 teaches
+the same rule. **Turned down:** the neutral "minus" wording everywhere.
+
 ## Prototype pages
 
 Paths are under `Prototype/report-readability/` (git-ignored). Status: `baseline`, `honed`
