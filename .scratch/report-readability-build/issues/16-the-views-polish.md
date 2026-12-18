@@ -397,3 +397,11 @@ within D17 to D20, D37, D40 and D41:
 - Fixer: the two scaling-bound failures (`test_interactions.py`'s fast-work growth, 2.51x;
   `test_error_costs.py`'s threshold runtime, 2.56x, against a 2.5x bound) were timing noise
   under load: the ticket changes neither module, and run alone they pass at 1.93x and 2.30x.
+
+- 2026-12-18, maintainer, the dev rounds after 16 landed (arm C, Haiku proxy): file 25, 2 of 2
+  pass; file 05, 11 of 12; file 06, 3 of 5. Scorer fixed for a quoted correction (`9c8e556`).
+  Left failing, each a reply that denies a claim in words the scorer keeps banned, none in
+  what this build changed: T0521 ("not a finding that Validation was untouched"), T0608 ("the
+  second driver is the reason", the Factor being `second_driver`), T0609 ("does not prove";
+  "no 95% interval" read as the number 95). File 12's round waits on the user's call on
+  experiment's "changed".
