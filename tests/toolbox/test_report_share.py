@@ -122,6 +122,7 @@ def test_selected_topic_travels_with_only_its_evidence(
     topic = (generation / "eda.html").read_text(encoding="utf-8")
     library = (generation / "library.html").read_text(encoding="utf-8")
     assert 'id="ledger-1"' in library and 'id="ledger-2"' not in library
+    assert report_checks.page_without_views_in(library) == []
     assert "Check backorders" in topic and "packet/table/preview.csv" in topic
     assert "Check backorders" in (generation / "packet/notes.md").read_text(encoding="utf-8")
     assert not list(moved.rglob("calibration-source.csv"))

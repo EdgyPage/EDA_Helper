@@ -22,6 +22,12 @@ CAUSAL_GRAPH_CSS and CITATION_SCRIPT.
   - `figure`, a graph with its caption, its data table and its own How we know.
   - `citation_chip` with `artifact_previews`, a link to the Artifact's Data packet file, which
     previews the Artifact on hover or keyboard focus when scripts run.
+- **The Report views:** a Report page, `page(..., views=True)`, is read in Brief, Decide or
+  Evidence (VIEWS). It opens in the view its address names, or else the one the reader last
+  picked in this browser tab, or else Evidence. Its view bar, VIEWS_CSS and VIEWS_SCRIPT
+  switch views in place, keeping the reader's place; each part says which views show it
+  (`data-show`), open it (`data-open`, on a `<details>`) and put it first (`data-first`),
+  each a list of views. A part with no `data-show` is shown in every view.
 - **Tables:** `data_table` is the one function that writes a table of numbers and text.
 - **Scripts:** ELEMENT_SCRIPT, its `make` and `svgElement`, is the one element builder,
   which `page` writes before a page's own script pieces.
@@ -126,7 +132,7 @@ function make(tag, properties, children) {
 }
 
 // A new SVG element `tag`, with `attributes` and `children`, in the namespace of the first
-// <svg> the page holds, so the script writes no address.
+// svg element the page holds, so the script writes no address.
 function svgElement(tag, attributes, children) {
   const namespace = document.querySelector('svg').namespaceURI;
   const element = document.createElementNS(namespace, tag);
@@ -201,6 +207,295 @@ document.querySelectorAll('a.cite[data-preview]').forEach(chip => {
 });
 """
 
+# The Report views, from the shortest read to the whole page, and the one a page opens in:
+# the whole page, since the analyst who ran the Workflow reads it first.
+VIEWS = ("brief", "decide", "evidence")
+OPENING_VIEW = "evidence"
+# What each view shows, which the view bar and a printed page say.
+VIEW_SHOWS = {"brief": "the findings, with their warnings",
+              "decide": "how sure each finding is",
+              "evidence": "the whole page"}
+_VIEWS_HINT = "Each view goes deeper. " + " ".join(
+    f"{view.title()}: {VIEW_SHOWS[view]}." for view in VIEWS)
+
+# The Report views' CSS. The view on screen is the <html>'s data-view, which the views'
+# script writes; with none yet, the page shows Evidence. A part whose data-show doesn't list
+# the view is left out, and one whose data-first lists it comes before its siblings, inside
+# a part of class view-order. Printing prints the view on screen, its folded parts folded,
+# opening with the view's name and what it shows; only the view bar, a control, isn't
+# printed. With scripts off, the bar marks Evidence, the view the page shows.
+VIEWS_CSS = """\
+html{overflow-anchor:none}
+.view-bar{position:sticky;top:0;z-index:20;display:flex;gap:6px;align-items:center;\
+flex-wrap:wrap;padding:6px 24px;background:var(--surface);border-bottom:1px solid var(--rule);\
+font-size:14px}
+.view-bar a{padding:2px 10px;border:1px solid var(--rule);border-radius:12px;\
+text-decoration:none;color:var(--text)}
+.view-bar a[aria-current=true]{background:var(--text);color:var(--text-on-dark);\
+border-color:var(--text)}
+.view-bar .view-hint{color:var(--text-muted);margin-left:8px}
+""" + ",\n".join(
+    [f"html[data-view={view}] [data-show]:not([data-show~={view}])" for view in VIEWS]
+    + [f"html:not([data-view]) [data-show]:not([data-show~={OPENING_VIEW}])"]) + """\
+{display:none!important}
+.view-order{display:flex;flex-direction:column}
+""" + ",".join(f"html[data-view={view}] [data-first~={view}]" for view in VIEWS) + """{order:-1}
+p.stub{margin:10px 0;padding:6px 10px;border:1px dashed var(--rule);border-radius:6px;\
+font-size:13px;color:var(--text-muted)}
+@media print{.view-bar{display:none}
+""" + "\n".join(
+    f"html[data-view={view}] body::before"
+    + (",html:not([data-view]) body::before" if view == OPENING_VIEW else "")
+    + f"{{content:'Printed in the {view.title()} view: {VIEW_SHOWS[view]}.'}}"
+    for view in VIEWS) + """
+body::before{display:block;margin:0 0 12px;color:var(--text-muted)}}"""
+
+# The Report views' script: it writes the view on screen to the <html>'s data-view, and opens
+# each <details> whose data-open lists it, folding the rest.
+VIEWS_SCRIPT = """\
+// The Report views' script: Brief, Decide and Evidence. The view on screen is kept in the
+// address, as ?view=decide, beside the #id of the part the reader is at, so a copied link
+// opens the same view at the same place; the address is rewritten in place, so Back doesn't
+// step through switches. Where it can't be rewritten, the view lives in sessionStorage, which
+// also carries it from page to page. Switching keeps the reader's place: the part under the
+// reading line, just below the view bar, stays where it was, or, where the new view hides
+// it, the nearest part both views show takes its place. With scripts off, the page shows
+// Evidence.
+(() => {
+  const root = document.documentElement;
+  const views = root.getAttribute('data-views').split(' ');
+  const opening = '""" + OPENING_VIEW + """';
+  const storedName = 'report-view';
+  // What the reader's place can be: a part of the page a reader reads as one, or one of the
+  // parts a finding shows in several places, which share one data-place.
+  const PART = 'p,li,dt,dd,h1,h2,h3,h4,figure,details,summary,tr,table,section,[data-place]';
+  // How far below the view bar the reading line is, and how far in from the page's left
+  // edge it is read, in px.
+  const LINE_BELOW_BAR = 6;
+  const LINE_INSET = 60;
+  // How far below the reading line, in px, a part in a gap may start and still be the place.
+  const GAP_WINDOW = 40;
+  // How many parts deep the place is looked for: deeper than any page nests its parts.
+  const MOST_NESTED = 30;
+
+  // `view`, if it is one of the page's views, else null.
+  function knownView(view) {
+    return views.includes(view) ? view : null;
+  }
+
+  function viewInAddress() {
+    const found = /[?&]view=([a-z]+)/.exec(location.search);
+    return found ? knownView(found[1]) : null;
+  }
+
+  function storedView() {
+    try {
+      return knownView(sessionStorage.getItem(storedName));
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function viewOnScreen() {
+    return root.getAttribute('data-view') || opening;
+  }
+
+  // Show `view`: each part the CSS shows in it, each fold its data-open lists opened.
+  function showView(view) {
+    root.setAttribute('data-view', view);
+    document.querySelectorAll('details[data-open]').forEach(fold => {
+      fold.open = fold.getAttribute('data-open').split(' ').includes(view);
+    });
+    document.querySelectorAll('.view-bar a[data-view]').forEach(link => {
+      link.setAttribute('aria-current', String(link.getAttribute('data-view') === view));
+    });
+    try {
+      sessionStorage.setItem(storedName, view);
+    } catch (error) {
+      // A page with no sessionStorage keeps its view in the address alone.
+    }
+  }
+
+  // Write `view` into the address's query, its other parts kept, and after it `id`, the
+  // part to land on, or else the #id the address holds.
+  function writeAddress(view, id) {
+    const rest = location.search.slice(1).split('&')
+      .filter(part => part && !part.startsWith('view='));
+    rest.push('view=' + view);
+    const hash = id ? '#' + id : location.hash;
+    try {
+      history.replaceState(history.state, '', location.pathname + '?' + rest.join('&') + hash);
+    } catch (error) {
+      // An address that can't be rewritten: the view lives in sessionStorage.
+    }
+  }
+
+  // The reading line: just below the view bar, which stays at the top of the window.
+  function readingLine() {
+    const bar = document.querySelector('.view-bar');
+    return (bar ? bar.getBoundingClientRect().bottom : 0) + LINE_BELOW_BAR;
+  }
+
+  // Whether `element` is shown: laid out, and in no folded <details> but as its summary.
+  function isShown(element) {
+    if (!element.getClientRects().length) {
+      return false;
+    }
+    for (let inner = element; inner.parentElement; inner = inner.parentElement) {
+      const outer = inner.parentElement;
+      if (outer.tagName === 'DETAILS' && !outer.open && inner.tagName !== 'SUMMARY') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // The parts whose nearest enclosing part is `holder`, those inside a list or a wrapper
+  // that is no part itself among them.
+  function partsDirectlyUnder(holder) {
+    return [...holder.querySelectorAll(PART)].filter(
+      part => (part.parentElement.closest(PART) || document.body) === holder);
+  }
+
+  // The part under the reading line `y`: the innermost part the line crosses, or, in a gap,
+  // the nearest just below it on the screen, which data-first can make a later one.
+  function partAt(y) {
+    const box = (document.querySelector('article') || document.body).getBoundingClientRect();
+    let place = document.elementFromPoint(box.left + Math.min(LINE_INSET, box.width / 3), y);
+    while (place && place !== document.body && place !== root && !place.matches(PART)) {
+      place = place.parentElement;
+    }
+    if (!place || place === root) {
+      place = document.body;
+    }
+    for (let depth = 0; depth < MOST_NESTED; depth++) {
+      let next = null;
+      for (const part of partsDirectlyUnder(place)) {
+        if (!isShown(part)) {
+          continue;
+        }
+        const bounds = part.getBoundingClientRect();
+        if (bounds.top <= y && bounds.bottom > y) {
+          next = part;
+          break;
+        }
+        if (bounds.top > y && bounds.top <= y + GAP_WINDOW
+            && (!next || bounds.top < next.getBoundingClientRect().top)) {
+          next = part;
+        }
+      }
+      if (!next) {
+        break;
+      }
+      place = next;
+    }
+    if (place !== document.body) {
+      return place;
+    }
+    return [...document.querySelectorAll(PART)].find(
+      part => isShown(part) && part.getBoundingClientRect().top >= y) || null;
+  }
+
+  // The nearest part both views show, inside the part's section: a shown part that holds
+  // `element`, or a shown part of the same data-place, a list item first.
+  function nearestSharedPart(element) {
+    for (let part = element; part && part !== document.body && part !== root;
+         part = part.parentElement) {
+      if (part.tagName === 'SECTION' || part.tagName === 'ARTICLE') {
+        return null;
+      }
+      if (part !== element && part.matches(PART) && isShown(part)) {
+        return part;
+      }
+      const place = part.getAttribute('data-place');
+      if (!place) {
+        continue;
+      }
+      const others = [...document.querySelectorAll('[data-place="' + CSS.escape(place) + '"]')]
+        .filter(other => other !== part && isShown(other));
+      const item = others.find(other => other.tagName === 'LI');
+      if (item || others.length) {
+        return item || others[0];
+      }
+    }
+    return null;
+  }
+
+  // Where the reader's part `element` is after a switch, and which of its edges stays put:
+  // itself; else the nearest part both views show; else the stub of the section the view
+  // hides whole; else the shown part before it, by its bottom edge; else its holder.
+  function landingPart(element) {
+    if (isShown(element)) {
+      return {part: element, edge: 'top'};
+    }
+    const same = nearestSharedPart(element);
+    if (same) {
+      return {part: same, edge: 'top'};
+    }
+    let gone = element;
+    while (gone.parentElement && !isShown(gone.parentElement)) {
+      gone = gone.parentElement;
+    }
+    if (gone.id) {
+      const stub = document.querySelector('[data-stub-for="' + CSS.escape(gone.id) + '"]');
+      if (stub && isShown(stub)) {
+        return {part: stub, edge: 'top'};
+      }
+    }
+    const holder = gone.parentElement;
+    if (holder && holder.tagName !== 'DETAILS') {
+      for (let before = gone.previousElementSibling; before;
+           before = before.previousElementSibling) {
+        if (isShown(before)) {
+          return {part: before, edge: 'bottom'};
+        }
+      }
+    }
+    return holder ? {part: holder, edge: 'top'} : null;
+  }
+
+  // Show `view`. With `target`, the id of a part, land on it; else keep the reader's place.
+  function switchTo(view, target) {
+    if (target) {
+      showView(view);
+      const part = document.getElementById(target);
+      if (part) {
+        window.scrollBy(0, part.getBoundingClientRect().top - readingLine());
+      }
+      writeAddress(view, target);
+      return;
+    }
+    if (view === viewOnScreen()) {
+      return;
+    }
+    const part = partAt(readingLine());
+    const top = part ? part.getBoundingClientRect().top : 0;
+    showView(view);
+    const found = part ? landingPart(part) : null;
+    if (found) {
+      const bounds = found.part.getBoundingClientRect();
+      window.scrollBy(0, (found.edge === 'bottom' ? bounds.bottom : bounds.top) - top);
+    }
+    writeAddress(view);
+  }
+
+  // A view's link, in the view bar or a stub, switches in place; with scripts off it opens
+  // the page again, which shows Evidence.
+  document.addEventListener('click', event => {
+    const link = event.target.closest && event.target.closest('a[data-view]');
+    const view = link ? knownView(link.getAttribute('data-view')) : null;
+    if (!view) {
+      return;
+    }
+    event.preventDefault();
+    switchTo(view, decodeURIComponent(link.hash.slice(1)));
+  });
+
+  showView(viewInAddress() || storedView() || opening);
+  writeAddress(viewOnScreen());
+})();
+"""
+
 # What would end a page's <style> or <script> before its end tag.
 END_OF_STYLE = re.compile(r"</style", re.IGNORECASE)
 END_OF_SCRIPT = re.compile(r"</script", re.IGNORECASE)
@@ -225,12 +520,17 @@ _NUMERIC_TABLE_CSS = (f".{_NUMERIC_TABLE_CLASS}>tbody>tr>td:not([class])"
                       "{text-align:right;font-variant-numeric:tabular-nums}")
 
 
-def page(title: str, body: str, css: list[str], script: list[str]) -> str:
+def page(title: str, body: str, css: list[str], script: list[str], *,
+         views: bool = False) -> str:
     """An HTML page, whole: titled `title`, its CSS the colour tokens and BASE_CSS, then the
     pieces of `css` in order; `body` inside its <body>; then, if `script` has any piece, one
     <script> holding ELEMENT_SCRIPT, the element builder, then each piece in order. `body`
     and each piece are written as given, so any text in them is escaped already; a piece
-    that would end its own <style> or <script> early is a ValueError."""
+    that would end its own <style> or <script> early is a ValueError.
+
+    With `views`, a Report page: its <html> lists the Report views in `data-views`, the view
+    bar comes first in its body, VIEWS_CSS follows BASE_CSS, and its script ends with
+    VIEWS_SCRIPT."""
     for piece in css:
         if END_OF_STYLE.search(piece):
             raise ValueError(f"A CSS piece would end the page's <style> early: {piece[:80]}")
@@ -239,14 +539,30 @@ def page(title: str, body: str, css: list[str], script: list[str]) -> str:
             raise ValueError(f"A script piece would end the page's <script> early: "
                              f"{piece[:80]}")
     table_css = extra_styles(body)
+    root = '<html lang="en">'
+    if views:
+        root = f'<html lang="en" data-views="{" ".join(VIEWS)}">'
+        body = f"{_view_bar()}\n{body}"
+        css = [VIEWS_CSS, *css]
+        script = [*script, VIEWS_SCRIPT]
     styles = "\n".join([tokens_css(), BASE_CSS, *table_css, *css])
-    head = ('<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
+    head = (f'<!doctype html>\n{root}<head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             f"<title>{escaped_text(title)}</title><style>\n{styles}\n</style></head><body>\n")
     if not script:
         return f"{head}{body}\n</body></html>\n"
     scripts = "\n".join([ELEMENT_SCRIPT, *script])
     return f"{head}{body}\n<script>\n{scripts}\n</script></body></html>\n"
+
+
+def _view_bar() -> str:
+    """The view bar, first on a Report page: a link to each Report view, which switches to
+    it in place, and what each is for. It marks Evidence current, the view a page opens in,
+    which the views' script moves to the view it shows."""
+    links = "".join(link_html(f"?view={view}", view.title(), view=view,
+                              current=view == OPENING_VIEW) for view in VIEWS)
+    return (f'<nav class="view-bar" aria-label="Report view"><b>View:</b>{links}'
+            f'<span class="view-hint">{_VIEWS_HINT}</span></nav>')
 
 
 def extra_styles(body: str) -> list[str]:
@@ -261,10 +577,15 @@ def escaped_text(text: str) -> str:
     return html.escape(text, quote=True)
 
 
-def link_html(href: str, label: str) -> str:
+def link_html(href: str, label: str, *, view: str = "", current: bool = False) -> str:
     """A link to `href` that reads `label`, both escaped as `escaped_text` escapes them. The
-    one builder of a link to another file or place."""
-    return f'<a href="{escaped_text(href)}">{escaped_text(label)}</a>'
+    one builder of a link to another file or place. With `view`, one of VIEWS, the link
+    switches a Report page to that view; with scripts off, it goes to `href`. With
+    `current`, the link is marked as the view on screen."""
+    switches = f' data-view="{escaped_text(view)}"' if view else ""
+    if current:
+        switches += ' aria-current="true"'
+    return f'<a href="{escaped_text(href)}"{switches}>{escaped_text(label)}</a>'
 
 
 def json_in_script(value: object) -> str:
@@ -290,7 +611,13 @@ class ArticleSection:
     opens it. Then come its `finding`, its essential `graph`, How we know, folded, holding
     `how_we_know` (its method and caveats) and `source_line` (its Source line, where it came
     from), and last the Analyst `note`, if written. `anchor`, `label`, `headline` and
-    `source_line` are text, escaped here; the rest are HTML, written as given."""
+    `source_line` are text, escaped here; the rest are HTML, written as given.
+
+    `show` lists the Report views that show the section; by default, all of them. In
+    a view that leaves it out, a one-line stub names the section, and its link switches to
+    the first view that shows the section and lands on it; the contents rail leaves the
+    section out there too. A view that isn't
+    one of VIEWS, or no view at all, is a ValueError."""
 
     anchor: str
     label: str
@@ -300,24 +627,71 @@ class ArticleSection:
     how_we_know: str = ""
     source_line: str = ""
     note: str = ""
+    show: tuple[str, ...] = VIEWS
+
+    def __post_init__(self) -> None:
+        unknown = [view for view in self.show if view not in VIEWS]
+        if unknown or not self.show:
+            named = (f"names views that aren't Report views: {', '.join(unknown)}" if unknown
+                     else "is shown in no view")
+            raise ValueError(
+                f"The section {self.anchor!r} {named}. The Report views are "
+                f"{', '.join(VIEWS)}. Report this to the Toolbox maintainer.")
+
+    def views_shown(self) -> list[str]:
+        """The Report views that show the section, in VIEWS order."""
+        return [view for view in VIEWS if view in self.show]
+
+    def _views_hiding(self) -> list[str]:
+        """The Report views that leave the section out, in VIEWS order."""
+        return [view for view in VIEWS if view not in self.show]
+
+    def data_show_attribute(self) -> str:
+        """The `data-show` attribute that shows the section only in its views, or nothing
+        where every view shows it."""
+        if not self._views_hiding():
+            return ""
+        return f' data-show="{" ".join(self.views_shown())}"'
 
     def html(self) -> str:
-        """The section's `<section>`, its id its anchor."""
+        """The section's `<section>`, its id its anchor, after its stub where a view leaves
+        it out."""
         heading = self.headline
         if not heading:
             heading = self.label
         parts = (self.finding, self.graph, how_we_know_html(self.how_we_know, self.source_line),
                  self.note)
-        return (f'<section id="{escaped_text(self.anchor)}">'
+        return (f'{self.stub()}<section id="{escaped_text(self.anchor)}"'
+                f"{self.data_show_attribute()}>"
                 f"<h2>{escaped_text(heading)}</h2>\n"
                 f'{"".join(parts)}\n</section>')
+
+    def stub(self) -> str:
+        """The line standing in for the section in each view that leaves it out. It names
+        the section as the reader sees it begin, by its Headline or else its label, and its
+        link switches to the first view that shows the section; nothing where every view
+        shows it."""
+        hiding = self._views_hiding()
+        if not hiding:
+            return ""
+        first = self.views_shown()[0]
+        href = f"?view={first}#{self.anchor}"
+        where = f"in the {first.title()} view."
+        if self.headline:
+            line = (f"{escaped_text(self.headline)} "
+                    f"{link_html(href, f'Show this section {where}', view=first)}")
+        else:
+            line = link_html(href, f"Show {self.label} {where}", view=first)
+        return (f'<p class="stub" data-show="{" ".join(hiding)}" '
+                f'data-stub-for="{escaped_text(self.anchor)}">{line}</p>\n')
 
 
 def article(sections: list[ArticleSection]) -> str:
     """The article layout: a contents rail that links each section by its label, beside the
     sections, one under another. The rail stays in sight as the page scrolls; below about
     900 px wide the page is one column, with the rail above."""
-    rail = "".join(f"<li>{link_html(f'#{section.anchor}', section.label)}</li>"
+    rail = "".join(f"<li{section.data_show_attribute()}>"
+                   f"{link_html(f'#{section.anchor}', section.label)}</li>"
                    for section in sections)
     sections_html = "\n".join(section.html() for section in sections)
     return ('<div class="article-grid"><nav class="contents" aria-label="Contents">'

@@ -4,15 +4,16 @@ Every section has one shape: its Headline, from `report_claims`, or a
 plain label where it has no single finding; its finding; its essential graph, the one showing
 the number its Headline states; How we know, folded; and its Analyst note, if written. A
 page's sections with no note yet share one control, after its content, listing each by its
-label beside its notes.md heading."""
+label beside its notes.md heading. Every page is read in the three Report views, each
+section in the views its `show` lists."""
 
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from .notes import EmptyNote, note_control, note_control_growth, note_html
-from .page import (CITATION_SCRIPT, ArticleSection, article, artifact_previews, escaped_text,
-                   extra_styles, link_html, page)
+from .page import (CITATION_SCRIPT, VIEWS, ArticleSection, article, artifact_previews,
+                   escaped_text, extra_styles, link_html, page)
 from .records import ArtifactData
 from .report_claims import NumberClaim, headline_text
 from .report_topics import Topic
@@ -41,7 +42,7 @@ class PageAssets:
         if previews:
             body = f"{body}\n{previews}"
         return page(title, f"{body}{self.names}", self.css,
-                    [CITATION_SCRIPT] if self.artifacts else [])
+                    [CITATION_SCRIPT] if self.artifacts else [], views=True)
 
 
 def _preview_bytes(cited: dict[str, ArtifactData], seen: set[str]) -> int:
@@ -64,6 +65,8 @@ class Section:
       `note`: the note written there, None where none is.
     - `detail`: more HTML, which a page short of space leaves out where `detail_href` is set;
       `detail_href`: a local file of the same evidence, which the section links to either way.
+    - `show`: the Report views that show it, by default all of them; a view that
+      leaves it out shows a stub that switches to one that shows it.
 
     A Headline points at a table or a Data packet file, never at a section.
     """
@@ -79,6 +82,7 @@ class Section:
     note: str | None = None
     detail: str = ""
     detail_href: str = ""
+    show: tuple[str, ...] = VIEWS
 
     def __post_init__(self) -> None:
         if self.headline is not None and self.headline.pointer.section:
@@ -97,7 +101,7 @@ class Section:
         return ArticleSection(anchor=self.key, label=self.label, headline=headline,
                               finding="".join((self.finding, detail, link)), graph=self.graph,
                               how_we_know=self.how_we_know, source_line=self.source_line,
-                              note=note)
+                              note=note, show=self.show)
 
     def empty_note(self) -> EmptyNote | None:
         """The section as the page's note control lists it, where it takes a note and has none

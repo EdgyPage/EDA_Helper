@@ -21,7 +21,18 @@ it found:
 - `sections_without_headline_in` (D14's criterion 2): every section opens with its Headline
   or its plain label;
 - `unfolded_how_we_know_in` (criterion 4): How we know is folded;
-- `extra_note_controls_in` (criterion 5): a page shows at most one empty Analyst note control.
+- `extra_note_controls_in` (criterion 5): a page shows at most one empty Analyst note control;
+- `page_without_views_in`: the page declares the three Report views and its view bar links each;
+- `hidden_by_a_view_in` (D18's cross-check): no view leaves out a Principal finding, a warning
+  or a Citation chip; a view may fold one, never remove it;
+- `words_before_headline_in` (criterion 6): in Brief and Decide, at most about 60 words come
+  before the page's first Headline.
+
+`problems_in_report` runs `words_before_headline_in` on every page but the overview, which
+meets it only once the overview is laid out in views.
+
+`in_view` reads a page as one Report view shows it (D29), as its script and the sweep's
+`render` apply the view's attributes.
 
 `topic_page_without_figure_in` (criterion 3) reads a Topic page: it draws a figure, unless it
 says it has nothing to draw. It is not yet part of `problems_in_report`, since each Workflow's
@@ -53,7 +64,10 @@ What a Report's HTML must hold for the checks to read it, as `eda_helper/report.
 - a section is a `<section>` directly in the `<article>`, opening with its `<h2>`; How we know
   is a `<details>` whose `<summary>` reads "How we know"; the empty Analyst note control has
   the class `note-slot`; a Topic page with nothing to draw holds an element of class
-  `nothing-to-draw`.
+  `nothing-to-draw`;
+- a page's Report views are listed in its `<html>`'s `data-views`, and its view bar is
+  `<nav class="view-bar">` holding `<a data-view="...">` for each; a part's `data-show`,
+  `data-open` and `data-first` each list views; a warning has the class `notice` or `warning`.
 
 The reviewer judges what no check can: plainness, overclaiming and honest captions
 (`docs/agents/standards.md`, "Reports are honest").
@@ -76,6 +90,7 @@ from eda_helper.report_claims import (FEWEST_FINDINGS, MOST_FINDINGS, NO_FINDING
 from eda_helper.records import StepInputs
 from eda_helper.text import number_text
 from eda_helper.wording import banned_phrases_in
+from review_output import WORD_LIMITED_VIEWS, WORDS_BEFORE_HEADLINE
 
 STUB_REPORT = "<p>Stub Report</p>"
 
@@ -213,6 +228,7 @@ def _broken_links(paths: list[Path], folder: Path) -> list[str]:
     for path, destinations in links.items():
         for link in sorted(destinations):
             name, _, anchor = link.partition("#")
+            name = name.partition("?")[0]
             target = path.parent / name if name else path
             if target in ids:
                 if anchor and anchor not in ids[target]:
@@ -225,7 +241,8 @@ def _broken_links(paths: list[Path], folder: Path) -> list[str]:
 
 def problems_in_report(report_file: Path, *, is_effects: bool) -> list[str]:
     """Every problem in the Report at `report_file`, its Data packet beside it: each check
-    here, then the page rules (`page.problems_in_page`) and the offline rule
+    here, those on a page in every Report view among them, but criterion 6 on the overview;
+    then the page rules (`page.problems_in_page`) and the offline rule
     (`offline_policy.external_references`). `is_effects` says it is an effects run's Report,
     where causal words are allowed inside "If the drawn graph is right"."""
     assert report_file.name == OVERVIEW
@@ -240,7 +257,9 @@ def problems_in_report(report_file: Path, *, is_effects: bool) -> list[str]:
         problems.extend(page.problems_in_page(html))
         problems.extend(f"{path.name}: {problem}" for problem in (
             *sections_without_headline_in(html), *unfolded_how_we_know_in(html),
-            *extra_note_controls_in(html)))
+            *extra_note_controls_in(html), *page_without_views_in(html),
+            *hidden_by_a_view_in(html),
+            *(words_before_headline_in(html) if path != report_file else ())))
         problems.extend(f"Loads from outside its file: {found}"
                         for found in offline_policy.external_references(html))
     return [*problems, *unresolved_citations_in(text, folder),
@@ -621,6 +640,141 @@ def _how_we_know_labels(element: Element, parent: Element | None
     if not found and " ".join(text_of(element).split()) == HOW_WE_KNOW:
         return [(parent, element)]
     return found
+
+
+# --- The Report views (D17 to D20, D29), D18's cross-check and D14's criterion 6 -------------
+
+
+def in_view(html: str, view: str) -> Element:
+    """The page `html` as the Report view `view` shows it (D29), as a tree: each part whose
+    `data-show` doesn't list the view left out, each `<details>` whose `data-open` lists it
+    open and each other with a `data-open` folded, and each part whose `data-first` lists it
+    before its siblings. A page that declares no views is read as it opens, in Evidence."""
+    root = tree_of(html)
+    declared = [element for element in elements_of(root)
+                if element.tag == "html" and "data-views" in element.attributes]
+    return _as_shown(root, view if declared else page.OPENING_VIEW)
+
+
+def _lists(element: Element, attribute: str, view: str) -> bool:
+    """Whether the element's `attribute` lists the view `view`."""
+    return view in element.attributes.get(attribute, "").split()
+
+
+def _as_shown(element: Element, view: str) -> Element:
+    attributes = dict(element.attributes)
+    if "data-open" in attributes:
+        attributes.pop("open", None)
+        if _lists(element, "data-open", view):
+            attributes["open"] = ""
+    children = [child if isinstance(child, str) else _as_shown(child, view)
+                for child in element.children
+                if isinstance(child, str) or "data-show" not in child.attributes
+                or _lists(child, "data-show", view)]
+    children.sort(key=lambda child: not (isinstance(child, Element)
+                                         and _lists(child, "data-first", view)))
+    return Element(element.tag, attributes, children)
+
+
+def page_without_views_in(html: str) -> list[str]:
+    """The problem, if any, with the page `html` not declaring the three Report views on its
+    `<html>`, or having no view bar linking to each."""
+    elements = elements_of(tree_of(html))
+    declared = [element.attributes.get("data-views") for element in elements
+                if element.tag == "html"]
+    if declared != [" ".join(page.VIEWS)]:
+        return [f"The page declares the Report views {declared}, not "
+                f"{' '.join(page.VIEWS)!r}."]
+    bars = [element for element in elements if "view-bar" in element.classes()]
+    if not bars:
+        return ["The page has no view bar."]
+    linked = {element.attributes.get("data-view") for bar in bars
+              for element in elements_of(bar) if element.tag == "a"}
+    missing = [view for view in page.VIEWS if view not in linked]
+    if missing:
+        return [f"The page's view bar has no link to {', '.join(missing)}."]
+    return []
+
+
+def hidden_by_a_view_in(html: str) -> list[str]:
+    """Each Principal finding, warning or Citation chip on the page `html` some Report view
+    leaves out (D18's cross-check), naming the view and what it hides. A folded one is
+    shown."""
+    held = _held_items_of(tree_of(html))
+    problems = []
+    for view in page.VIEWS:
+        shown = _held_items_of(in_view(html, view))
+        for (what, text), count in held.items():
+            if shown.get((what, text), 0) < count:
+                problems.append(f"The {view.title()} view hides {what}: {_short(text)}")
+    return problems
+
+
+def _held_items_of(root: Element) -> dict[tuple[str, str], int]:
+    """How many times the page `root` holds each Principal finding, by each of its paragraphs
+    but its warnings, each warning and each Citation chip, by its Artifact, those in a
+    Citation chip's preview left out."""
+    held: dict[tuple[str, str], int] = {}
+    shown = _shown_elements(root)
+    findings = [element for element in shown
+                if element.tag == "section" and element.attributes.get("id") == "findings"]
+    items = [element for section in findings for element in elements_of(section)
+             if element.tag == "li"]
+    for item in items:
+        paragraphs = [element for element in elements_of(item) if element.tag == "p"
+                      and not _is_warning(element)] or [item]
+        for paragraph in paragraphs:
+            _count(held, ("a Principal finding", " ".join(text_of(paragraph).split())))
+    for element in shown:
+        if _is_warning(element):
+            _count(held, ("a warning", " ".join(text_of(element).split())))
+        elif element.tag == "a" and "cite" in element.classes():
+            _count(held, ("the Citation chip", element.attributes.get("data-artifact", "")))
+    return held
+
+
+def _is_warning(element: Element) -> bool:
+    return bool({"notice", "warning"} & set(element.classes()))
+
+
+def _count(counts: dict[tuple[str, str], int], key: tuple[str, str]) -> None:
+    counts[key] = counts.get(key, 0) + 1
+
+
+def words_before_headline_in(html: str) -> list[str]:
+    """Each Report view, of Brief and Decide, in which the page `html` shows more than about
+    60 words before its first Headline, its first `<h2>` (D14's criterion 6). The page's
+    title, its navigation and the inside of a folded part aren't counted."""
+    problems = []
+    for view in WORD_LIMITED_VIEWS:
+        words = len(" ".join(_text_before_headline(in_view(html, view))[0]).split())
+        if words > WORDS_BEFORE_HEADLINE:
+            problems.append(f"The {view.title()} view shows {words} words before the first "
+                            f"Headline, more than {WORDS_BEFORE_HEADLINE}.")
+    return problems
+
+
+def _text_before_headline(element: Element) -> tuple[list[str], bool]:
+    """The text under `element` a reader reads before the first `<h2>`, and whether one was
+    reached: the page's `<head>` and title, its navigation, scripts, styles, previews and the
+    inside of a folded `<details>` left out."""
+    if element.tag == "h2":
+        return [], True
+    if element.tag in {"head", "h1", "nav", "template", *NOT_SHOWN_TAGS}:
+        return [], False
+    folded = element.tag == "details" and "open" not in element.attributes
+    texts: list[str] = []
+    for child in element.children:
+        if isinstance(child, str):
+            texts.append(child)
+            continue
+        if folded and child.tag != "summary":
+            continue
+        found, reached = _text_before_headline(child)
+        texts += found
+        if reached:
+            return texts, True
+    return texts, False
 
 
 def text_outside_methods_of(text: str) -> str:

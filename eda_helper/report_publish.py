@@ -114,7 +114,9 @@ def _finding_sections(topics: TopicPages, entries: list[Evidence]) -> list[Evide
 
 def finish_overview(folder: Path, html: str, warning_page_mib: int) -> str:
     """Include the overview itself in the HTML total, even when it needs a warning."""
-    html = re.sub(r'href="(?!#)', f'href="{folder.name}/', html)
+    # A link to a place on the overview itself, a section's #id or a Report view's ?view=,
+    # stays as it is.
+    html = re.sub(r'href="(?![#?])', f'href="{folder.name}/', html)
     other = sum(path.stat().st_size for path in folder.glob("*.html"))
     # Reserve a fixed number of bytes so filling in the total cannot change it.
     slot = "#" * 32

@@ -15,6 +15,7 @@ import report_checks
 import scaling
 
 from eda_helper import notes, report_pages, run_file
+from eda_helper import page as page_module
 from eda_helper.notes import NOTES_FILE
 from eda_helper.page import ArticleSection, caption_id_of, data_table, figure
 from eda_helper.records import ArtifactData
@@ -593,3 +594,174 @@ def test_a_workflow_s_own_question_is_the_subtitle_under_the_topic_s_name() -> N
         Section(key="independent_checks", label="Checks", finding="<p>Held.</p>")])
     _, heading, subtitle = heading_and_subtitle(page.html)
     assert (heading, subtitle) == ("Confirmation", own.question)
+
+
+# --- The three Report views on every page (D17 to D20, D29) -----------------------------------
+
+
+def test_every_page_of_a_topic_declares_the_three_views_and_opens_with_the_view_bar() -> None:
+    pages = comparison(count=20, padding=60000, preferred_page_mib=1)
+    assert len(pages) > 1
+    for written in pages:
+        assert report_checks.page_without_views_in(written.html) == []
+        assert written.html.count(page_module.VIEWS_SCRIPT) == 1
+
+
+def test_a_page_with_no_citation_still_switches_views() -> None:
+    """The overview and the library are rendered as Topic pages are, chip or none."""
+    html = PageAssets().render("Report overview", "<main><h1>Report overview</h1></main>")
+    assert report_checks.page_without_views_in(html) == []
+    assert page_module.VIEWS_SCRIPT in html
+
+
+def test_a_section_a_view_leaves_out_carries_its_views_on_the_topic_page() -> None:
+    (written,) = render_topic(COMPARISON, context=CONTEXT, sections=[
+        Section(key="exposure", label="Prior exposure", finding="<p>Before the change.</p>",
+                show=("decide", "evidence")),
+        Section(key="plan", label="Run plan", finding="<p>Three models.</p>")])
+    assert section_in(written.html, "exposure").attributes["data-show"] == "decide evidence"
+    assert "data-show" not in section_in(written.html, "plan").attributes
+
+
+def test_a_topic_page_in_its_full_shape_passes_the_cross_check_and_criterion_6() -> None:
+    for written in shaped(count=3):
+        assert report_checks.hidden_by_a_view_in(written.html) == []
+        assert report_checks.words_before_headline_in(written.html) == []
+
+
+# --- D29 read without a browser, D18's cross-check and D14's criterion 6 ----------------------
+
+
+def viewed_page(*sections: str, before: str = "") -> str:
+    """`planted_page`, declaring the three Report views on its `<html>`."""
+    return planted_page(*sections, before=before).replace(
+        "<html>", '<html data-views="brief decide evidence">', 1)
+
+
+VIEW_BAR = ('<nav class="view-bar" aria-label="Report view">'
+            + "".join(f'<a href="?view={view}" data-view="{view}">{view.title()}</a>'
+                      for view in ("brief", "decide", "evidence")) + "</nav>")
+LAYERED = ('<section id="a"><h2>Orders late: 19.4%; 95% interval 18.9% to 20.0%.</h2>'
+           '<p data-show="evidence">Only in Evidence.</p>'
+           '<details data-open="decide evidence"><summary>The table</summary><p>Rows.</p>'
+           "</details>"
+           '<ul><li>first</li><li data-first="brief">second</li></ul></section>')
+
+
+def texts_tagged(root: report_checks.Element, tag: str) -> list[str]:
+    return [report_checks.text_of(element) for element in report_checks.elements_of(root)
+            if element.tag == tag]
+
+
+def details_open_in(root: report_checks.Element) -> list[bool]:
+    return ["open" in element.attributes for element in report_checks.elements_of(root)
+            if element.tag == "details"]
+
+
+def test_a_view_is_read_as_its_attributes_say() -> None:
+    """D29, as the page's script and the sweep's `render` apply it: `data-show` leaves a part
+    out of the views it doesn't list, `data-open` opens a fold in the views it lists and folds
+    it in the rest, and `data-first` puts a part before its siblings in the views it lists."""
+    brief = report_checks.in_view(viewed_page(LAYERED), "brief")
+    assert "Only in Evidence." not in report_checks.text_of(brief)
+    assert details_open_in(brief) == [False]
+    assert texts_tagged(brief, "li") == ["A", "second", "first"]
+    evidence = report_checks.in_view(viewed_page(LAYERED), "evidence")
+    assert "Only in Evidence." in report_checks.text_of(evidence)
+    assert details_open_in(evidence) == [True]
+    assert texts_tagged(evidence, "li") == ["A", "first", "second"]
+
+
+def test_a_page_without_views_is_read_as_evidence_in_every_view() -> None:
+    brief = report_checks.in_view(planted_page(LAYERED), "brief")
+    assert "Only in Evidence." in report_checks.text_of(brief)
+    assert texts_tagged(brief, "li") == ["A", "first", "second"]
+
+
+def test_a_page_that_declares_its_views_and_links_each_from_its_view_bar_passes() -> None:
+    assert report_checks.page_without_views_in(viewed_page(HEADLINED, before=VIEW_BAR)) == []
+
+
+@pytest.mark.parametrize("planted", [
+    planted_page(HEADLINED, before=VIEW_BAR),
+    viewed_page(HEADLINED),
+    viewed_page(HEADLINED, before=VIEW_BAR.replace(
+        '<a href="?view=decide" data-view="decide">Decide</a>', "")),
+    viewed_page(HEADLINED, before=VIEW_BAR).replace("brief decide evidence", "brief evidence"),
+])
+def test_a_page_missing_its_views_or_a_view_s_link_fails(planted: str) -> None:
+    assert len(report_checks.page_without_views_in(planted)) == 1
+
+
+CHIP = ('<a class="cite" href="packet/table/late.csv" data-artifact="table:late" '
+        'data-preview="preview-table:late">table:late</a>')
+FINDINGS = ('<section id="findings"><h2>Principal findings</h2><ol>'
+            f"<li><p>Orders late: 19.4%; 95% interval 18.9% to 20.0%. {CHIP}</p>"
+            '<p class="notice">Exploratory: it shows no cause.</p></li></ol></section>')
+TOPIC = (f'<section id="late"><h2>Late orders</h2><p>South is slower. {CHIP}</p>'
+         '<p class="warning">Few returns.</p></section>')
+
+
+def test_views_that_fold_or_leave_out_only_plain_parts_pass_the_cross_check() -> None:
+    notice = '<p class="notice">Exploratory: it shows no cause.</p>'
+    folded = FINDINGS.replace(notice, '<details data-open="evidence"><summary>Caveat</summary>'
+                                      f"{notice}</details>")
+    planted = viewed_page(folded, TOPIC,
+                          '<section id="plan" data-show="evidence"><h2>Run plan</h2>'
+                          "<p>Three models.</p></section>")
+    assert report_checks.hidden_by_a_view_in(planted) == []
+
+
+@pytest.mark.parametrize(("planted", "views", "what"), [
+    (viewed_page(FINDINGS.replace("<li>", '<li data-show="evidence">'), TOPIC),
+     ("brief", "decide"), "19.4%"),
+    (viewed_page(FINDINGS.replace('<p class="notice">',
+                                  '<p class="notice" data-show="decide evidence">'), TOPIC),
+     ("brief",), "no cause"),
+    (viewed_page(FINDINGS, TOPIC.replace('<p class="warning">',
+                                         '<p class="warning" data-show="evidence">')),
+     ("brief", "decide"), "Few returns"),
+    (viewed_page(FINDINGS.replace(CHIP, ""), TOPIC.replace(
+        "<p>South is slower.", '<p>South is slower.<span data-show="decide evidence">')
+        .replace("</a></p>", "</a></span></p>")),
+     ("brief",), "table:late"),
+])
+def test_a_view_that_leaves_out_a_principal_finding_a_warning_or_a_chip_fails(
+        planted: str, views: tuple[str, ...], what: str) -> None:
+    """D18: every view shows every Principal finding, every warning beside one and the
+    Citation chip on every claim; a view may fold but never remove."""
+    problems = report_checks.hidden_by_a_view_in(planted)
+    for view in views:
+        assert any(view in problem.lower() and what in problem for problem in problems), view
+    for problem in problems:
+        assert any(view in problem.lower() for view in views), problem
+
+
+WORDS = " ".join(["word"] * 30)
+
+
+def test_a_page_with_at_most_about_60_words_before_its_first_headline_passes_criterion_6(
+        ) -> None:
+    """Counted as Brief and Decide show the page: parts they leave out, the inside of a folded
+    part, the page's title and its navigation don't count."""
+    before = (f"<p>{WORDS}</p>"
+              f'<p data-show="evidence">{WORDS} {WORDS} {WORDS}</p>'
+              f"<details><summary>Context</summary><p>{WORDS} {WORDS}</p></details>"
+              f'<nav aria-label="Topic pages">{WORDS} {WORDS} {WORDS}</nav>')
+    planted = viewed_page(HEADLINED, before=before).replace(
+        "<h1>Which models were compared?</h1>", f"<h1>{WORDS} {WORDS} {WORDS}</h1>")
+    assert report_checks.words_before_headline_in(planted) == []
+
+
+@pytest.mark.parametrize(("shown_in", "views"), [
+    ("brief decide evidence", ("brief", "decide")),
+    ("decide evidence", ("decide",)),
+])
+def test_a_page_with_many_more_words_before_its_first_headline_fails_criterion_6(
+        shown_in: str, views: tuple[str, ...]) -> None:
+    planted = viewed_page(HEADLINED, before=f'<p data-show="{shown_in}">{WORDS} {WORDS} '
+                                            f"{WORDS}</p>")
+    problems = report_checks.words_before_headline_in(planted)
+    assert len(problems) == len(views), problems
+    for view in views:
+        assert any(view in problem.lower() for problem in problems), view

@@ -147,7 +147,7 @@ def _write_library(source: Path, folder: Path, entries: list[Evidence],
         templates = re.finditer(r'<template id="([^"]+)">.*?</template>', original, re.DOTALL)
         content += "".join(match.group() for match in templates if match[1] in cited)
         scripts = [page.CITATION_SCRIPT] if cited else []
-        html = page.page("Evidence library", content, [], scripts)
+        html = page.page("Evidence library", content, [], scripts, views=True)
         html, warning = page_warning(html, warning_page_mib)
         (folder / filename).write_text(html, encoding="utf-8", newline="\n")
         keys = tuple(section.anchor for section in sections)

@@ -2,6 +2,7 @@
 
 import ast
 import json
+import re
 import shutil
 from itertools import count
 from pathlib import Path
@@ -12,6 +13,8 @@ from test_refusals import worded_in_rules
 from test_run import Calls, notes_text, publication_run, published_orders, write_note
 
 import eda_helper as eh
+from eda_helper import report_history
+from eda_helper.paths import OVERVIEW
 from eda_helper.refusals import Refused
 from eda_helper.report_evidence import Evidence
 from eda_helper.report_pages import TopicPage
@@ -274,3 +277,31 @@ def test_the_manifest_s_topic_fields_are_read_only_by_the_topic_record() -> None
             assert f'["{key}"]' not in source and f'get("{key}"' not in source, (module, key)
         if module != "report_history":
             assert "TopicPage(**" not in source and "Evidence(**" not in source, module
+
+
+def topic_page_linking(folder: Path, href: str) -> TopicPage:
+    """A Topic page, `eda.html`, holding one section and one link to `href`."""
+    folder.mkdir()
+    (folder / "eda.html").write_text(f'<section id="plan"></section><a href="{href}">x</a>',
+                                     encoding="utf-8")
+    return TopicPage(filename="eda.html", section_keys=("plan",), oversized_sections=(),
+                     warning="", html="")
+
+
+@pytest.mark.parametrize("href", ["?view=decide#plan", "?view=evidence"])
+def test_a_topic_page_s_link_to_its_own_view_is_checked_on_that_page(tmp_path: Path,
+                                                                   href: str) -> None:
+    folder = tmp_path / "report-orders"
+    eda = topic_page_linking(folder, href)
+    (folder / OVERVIEW).write_text("<h1>Report</h1>", encoding="utf-8")
+    report_history.verify_pages(folder, [eda], "<h1>Report</h1>")
+
+
+@pytest.mark.parametrize(("href", "fault"), [("?view=decide#missing", "eda.html#missing"),
+                                              ("?view=summary", "Invalid Report path")])
+def test_a_view_link_to_no_section_or_no_view_is_refused(tmp_path: Path, href: str,
+                                                         fault: str) -> None:
+    folder = tmp_path / "report-orders"
+    eda = topic_page_linking(folder, href)
+    with pytest.raises(ValueError, match=re.escape(fault)):
+        report_history.verify_pages(folder, [eda], "<h1>Report</h1>")

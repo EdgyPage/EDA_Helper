@@ -193,22 +193,38 @@ def links_in(html: str, filename: str) -> set[str]:
     return parser.links
 
 
+# A link to a place on its own page: a section's #id, a Report view's ?view=, or both.
+_ON_ITS_PAGE = re.compile(r"(?:\?view=(?P<view>[a-z]+))?(?P<section>(?:#.*)?)")
+
+
+def _own_page_path_of(href: str, filename: str) -> str | None:
+    """`href` as a path from `filename`'s folder, where it links to a place on `filename`
+    itself; else None."""
+    found = _ON_ITS_PAGE.fullmatch(href)
+    if not href or found is None or found["view"] not in (None, *html_page.VIEWS):
+        return None
+    return f"{filename}{found['section']}"
+
+
 def verify_pages(folder: Path, pages: list[TopicPage], overview: str) -> None:
     """Check even hand-built links that name no registered Citation."""
     paths = set()
     for href in links_in(overview, OVERVIEW):
-        if not href.startswith("#"):
+        own = _own_page_path_of(href, OVERVIEW)
+        if own is None:
             if not href.startswith(f"{folder.name}/"):
                 raise ValueError(f"Link outside this Report {href!r}")
-            paths.add(href.removeprefix(f"{folder.name}/"))
-        else:
-            paths.add(f"{OVERVIEW}{href}")
+            own = href.removeprefix(f"{folder.name}/")
+        paths.add(own)
     for page in pages:
         html = (folder / page.filename).read_text(encoding="utf-8")
         for href in links_in(html, page.filename):
             if href.partition("#")[0] == OVERVIEW:
                 raise ValueError("The overview is outside the Topic folder.")
-            paths.add(f"{page.filename}{href}" if href.startswith("#") else href)
+            own = _own_page_path_of(href, page.filename)
+            if own is None:
+                own = href
+            paths.add(own)
     entries = [Evidence(key=path, destination=path) for path in paths]
     EvidenceIndex(entries).verify(folder, list(paths))
 

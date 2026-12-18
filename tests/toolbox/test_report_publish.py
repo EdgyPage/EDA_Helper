@@ -11,11 +11,13 @@ from scaling import FLAT_PEAK_GROWTH, allowed_growth, check_time_scales, report_
 from test_refusals import worded_in_rules
 
 from eda_helper import read, report, report_history
+from eda_helper.paths import OVERVIEW
 from eda_helper.charts_distributions import Chart
 from eda_helper.records import ArtifactData, StepInputs
 from eda_helper.refusals import Refused
 from eda_helper.report_pages import Section
-from eda_helper.report_publish import publish
+from eda_helper.report_pages import TopicPage
+from eda_helper.report_publish import finish_overview, publish
 from eda_helper.report_topics import TOPICS, Contribution
 from eda_helper.run_file import starting_run_file
 
@@ -52,6 +54,26 @@ def test_warning_includes_the_bytes_of_resolved_library_links(tmp_path: Path) ->
     assert 'href="library.html#guide-spearman-rho"' in sample.read_text(encoding="utf-8")
     topic = topic_with_padding(tmp_path / "orders", 2 * 2**20 + 1 - sample.stat().st_size)
     assert "exceeds 2 MiB and may open slowly" in topic.read_text(encoding="utf-8")
+
+
+
+def test_the_overview_s_links_to_its_own_views_and_sections_stay_on_the_overview(
+        tmp_path: Path) -> None:
+    """A link that only switches the view, or lands on a section, is a link to the overview
+    itself, and is checked there; a link to a Topic page goes into the Report's folder."""
+    folder = tmp_path / "report-orders"
+    folder.mkdir()
+    (folder / "eda.html").write_text('<section id="plan"></section>', encoding="utf-8")
+    written = finish_overview(folder, (
+        '<h1>Report</h1><section id="top"></section><a href="?view=brief">Brief</a>'
+        '<a href="?view=decide#top">Top</a><a href="#top">Top</a>'
+        '<a href="eda.html#plan">Plan</a>'), warning_page_mib=2)
+    for href in ("?view=brief", "?view=decide#top", "#top", "report-orders/eda.html#plan"):
+        assert f'href="{href}"' in written, href
+    (folder / OVERVIEW).write_text(written, encoding="utf-8")
+    eda = TopicPage(filename="eda.html", section_keys=("plan",), oversized_sections=(),
+                    warning="", html="")
+    report_history.verify_pages(folder, [eda], written)
 
 
 def drawing_job(folder: Path, count: int, renders: list[int], *,

@@ -532,6 +532,26 @@ def test_problems_in_report_runs_every_check(run_folder: Path, report_text: str)
     assert report_checks.problems_in_report(report_file, is_effects=False) != []
 
 
+def test_problems_in_report_switches_through_every_view(run_folder: Path,
+                                                        report_text: str) -> None:
+    """D18's cross-check and D14's criterion 6 join the shared check: a chip only Evidence
+    shows, and a long opening only Brief shows, are each found."""
+    report_file = report_checks.report_path(run_folder)
+    topic = report_checks.topic_path(run_folder, "eda")
+    written = topic.read_text(encoding="utf-8")
+    key = re.findall(r'<a class="cite"[^>]*data-artifact="([^"]+)"', written)[0]
+    hidden = re.sub(rf'<a (class="cite"[^>]*data-artifact="{re.escape(key)}")',
+                    r'<a data-show="evidence" \1', written)
+    topic.write_text(hidden, encoding="utf-8")
+    problems = report_checks.problems_in_report(report_file, is_effects=False)
+    assert any("brief" in problem.lower() and key in problem for problem in problems)
+    long_opening = written.replace(
+        "</h1>", "</h1><p data-show=\"brief\">" + " ".join(["word"] * 120) + "</p>", 1)
+    topic.write_text(long_opening, encoding="utf-8")
+    problems = report_checks.problems_in_report(report_file, is_effects=False)
+    assert any("brief" in problem.lower() and "words" in problem for problem in problems)
+
+
 # --- What the shell shows ---------------------------------------------------------------
 
 

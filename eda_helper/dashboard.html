@@ -185,7 +185,7 @@ function make(tag, properties, children) {
 }
 
 // A new SVG element `tag`, with `attributes` and `children`, in the namespace of the first
-// <svg> the page holds, so the script writes no address.
+// svg element the page holds, so the script writes no address.
 function svgElement(tag, attributes, children) {
   const namespace = document.querySelector('svg').namespaceURI;
   const element = document.createElementNS(namespace, tag);

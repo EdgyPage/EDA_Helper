@@ -673,3 +673,197 @@ def test_each_link_is_built_by_link_html(module: str) -> None:
              if isinstance(node, ast.Constant) and isinstance(node.value, str)
              and "<a href" in node.value and id(node) not in inside]
     assert found == []
+
+
+# --- The three Report views (D17 to D20, D29, D33, D40) ------------------------------------
+
+
+def views_page(body: str = "<main><h1>Report</h1><p>body</p></main>") -> str:
+    """A page with the three Report views, holding `body`."""
+    return page.page("Report", body, [], [], views=True)
+
+
+def html_element_of(written: str) -> report_checks.Element:
+    (found,) = [element for element in report_checks.elements_of(report_checks.tree_of(written))
+                if element.tag == "html"]
+    return found
+
+
+def print_rules_of(css: str) -> list[str]:
+    """The rules inside each `@media print` block of `css`."""
+    return re.findall(r"@media print\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}", css)
+
+
+def test_the_views_are_named_by_depth_and_a_page_opens_in_evidence() -> None:
+    """D19 and D20: Brief, Decide, Evidence; the analyst who ran it reads Evidence first."""
+    assert page.VIEWS == ("brief", "decide", "evidence")
+    assert page.OPENING_VIEW == "evidence"
+
+
+def test_a_page_with_views_declares_them_on_its_html() -> None:
+    """D29: `data-views` on the `<html>`; with no view chosen yet, the page shows Evidence."""
+    root = html_element_of(views_page())
+    assert root.attributes["lang"] == "en"
+    assert root.attributes["data-views"] == "brief decide evidence"
+    assert root.attributes.get("data-view", page.OPENING_VIEW) == page.OPENING_VIEW
+    if "data-view" not in root.attributes:
+        assert "html:not([data-view])" in page.VIEWS_CSS
+
+
+def test_a_page_without_views_has_no_view_bar_and_no_view_script() -> None:
+    """The Dashboard and the Statistics guide have no Report views."""
+    written = page.page("Guide", "<p>body</p>", [], [])
+    assert "data-views" not in written
+    assert "view-bar" not in written
+    assert "<script" not in written
+
+
+def test_a_page_with_views_opens_with_a_view_bar_linking_each_view() -> None:
+    written = views_page()
+    (bar,) = [element for element in report_checks.elements_of(report_checks.tree_of(written))
+              if "view-bar" in element.classes()]
+    assert bar.tag == "nav"
+    links = [element for element in report_checks.elements_of(bar) if element.tag == "a"]
+    assert [link.attributes["data-view"] for link in links] == list(page.VIEWS)
+    assert [report_checks.text_of(link) for link in links] == ["Brief", "Decide", "Evidence"]
+    for link in links:
+        assert link.attributes["href"] == f"?view={link.attributes['data-view']}"
+    assert written.index("view-bar") < written.index("<h1>Report</h1>")
+
+
+def test_a_page_with_views_holds_their_script_and_styles_once() -> None:
+    """Every page switches views, one with no Citation chip too; the script and styles are
+    inline, as every page's are."""
+    written = views_page()
+    assert written.count(page.VIEWS_SCRIPT) == 1
+    assert written.count(page.VIEWS_CSS) == 1
+    assert written.count("<script>") == 1
+    assert written.index(page.ELEMENT_SCRIPT) < written.index(page.VIEWS_SCRIPT)
+    with_piece = page.page("Report", "<p>body</p>", [], [page.CITATION_SCRIPT], views=True)
+    assert with_piece.count(page.VIEWS_SCRIPT) == 1
+    assert with_piece.count("<script>") == 1
+
+
+def test_a_page_with_views_keeps_the_page_rules_and_loads_nothing_from_outside() -> None:
+    written = views_page()
+    assert page.problems_in_page(written) == []
+    assert offline_policy.external_references(written) == []
+    for piece in (page.VIEWS_CSS, page.VIEWS_SCRIPT):
+        assert offline_policy.external_references(piece) == []
+    for name in re.findall(r"var\(--([\w-]+)\)", page.VIEWS_CSS):
+        assert name in page.COLOURS, name
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", page.VIEWS_CSS)
+
+
+def test_the_view_script_writes_no_markup_no_address_and_makes_no_element_of_its_own() -> None:
+    for writes_markup in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
+        assert writes_markup not in page.VIEWS_SCRIPT
+    assert offline_policy.URL.search(page.VIEWS_SCRIPT) is None
+    assert "createElement" not in page.VIEWS_SCRIPT
+    assert page.END_OF_SCRIPT.search(page.VIEWS_SCRIPT) is None
+
+
+def test_the_view_script_keeps_the_view_in_the_address_and_the_reader_s_place() -> None:
+    """D20 and 12's round 2 `c`: the address keeps the view in its query and the section in
+    its `#id`, rewritten in place so Back doesn't step through switches; where it can't be
+    rewritten, the view lives in sessionStorage. A part the new view hides lands on the
+    nearest part both views show: an enclosing part, a part of the same `data-place`, or the
+    stub of a section hidden whole. Each `<details>` opens in the views its `data-open`
+    lists."""
+    script = page.VIEWS_SCRIPT
+    for piece in ("history.replaceState", "sessionStorage", "location.hash", "view=",
+                  "data-place", "data-stub-for", "data-open", "data-view"):
+        assert piece in script, piece
+    assert re.search(rf"""['"]{page.OPENING_VIEW}['"]""", script)
+
+
+def test_the_view_styles_show_and_order_each_part_by_its_attributes() -> None:
+    """D29: `data-show` shows a part only in the views it lists; `data-first` puts it before
+    its siblings in the views it lists."""
+    for view in page.VIEWS:
+        assert re.search(rf"""data-show~=['"]?{view}\b""", page.VIEWS_CSS), view
+        assert re.search(rf"""data-first~=['"]?{view}\b""", page.VIEWS_CSS), view
+
+
+def test_printing_prints_the_view_on_screen_with_its_folded_parts_folded() -> None:
+    """D20: no print rule shows what the view leaves out or opens what it folds, and the view
+    bar, a control, isn't printed."""
+    rules = [rule for css in (page.BASE_CSS, page.VIEWS_CSS) for rule in print_rules_of(css)]
+    assert any(".view-bar" in rule and "display:none" in rule.replace(" ", "")
+               for rule in rules)
+    for rule in rules:
+        assert "data-show" not in rule
+        assert "details" not in rule
+    assert "beforeprint" not in page.VIEWS_SCRIPT
+
+
+def test_a_section_every_view_shows_carries_no_view_attribute() -> None:
+    written = page.article([page.ArticleSection(anchor="plan", label="Run plan",
+                                                finding="<p>Three models.</p>")])
+    assert "data-show" not in written
+    assert "data-stub-for" not in written
+
+
+def test_a_section_some_views_leave_out_leaves_a_stub_switching_to_one_that_shows_it() -> None:
+    """A section a view hides whole leaves a one-line stub in that view, naming the section,
+    that switches to the first view showing it and lands on the section."""
+    written = page.article([
+        page.ArticleSection(anchor="exposure", label="Prior exposure",
+                            finding="<p>Shifts before the change.</p>",
+                            show=("decide", "evidence")),
+        page.ArticleSection(anchor="plan", label="Run plan", finding="<p>Three models.</p>")])
+    elements = report_checks.elements_of(report_checks.tree_of(written))
+    sections = {element.attributes["id"]: element for element in elements
+                if element.tag == "section"}
+    assert sections["exposure"].attributes["data-show"] == "decide evidence"
+    assert "data-show" not in sections["plan"].attributes
+    (stub,) = [element for element in elements
+               if element.attributes.get("data-stub-for") == "exposure"]
+    assert stub.attributes["data-show"] == "brief"
+    assert "Prior exposure" in report_checks.text_of(stub)
+    (link,) = [element for element in report_checks.elements_of(stub) if element.tag == "a"]
+    assert link.attributes["data-view"] == "decide"
+    assert link.attributes["href"] == "?view=decide#exposure"
+    assert written.index('data-stub-for="exposure"') < written.index('id="exposure"')
+
+
+def test_a_section_shown_in_a_view_that_isn_t_one_is_refused() -> None:
+    with pytest.raises(ValueError, match="summary"):
+        page.ArticleSection(anchor="plan", label="Run plan", finding="<p>x</p>",
+                            show=("summary",)).html()
+
+
+def test_with_scripts_off_the_view_bar_marks_the_view_the_page_shows() -> None:
+    """With scripts off a page shows Evidence, and its bar says so."""
+    elements = report_checks.elements_of(report_checks.tree_of(views_page()))
+    (bar,) = [element for element in elements if "view-bar" in element.classes()]
+    current = [element.attributes["data-view"] for element in report_checks.elements_of(bar)
+               if element.attributes.get("aria-current") == "true"]
+    assert current == [page.OPENING_VIEW]
+
+
+def test_a_printed_page_names_its_view_and_what_it_shows() -> None:
+    """A printed Brief or Decide says which view it is, since a view leaves parts out."""
+    rules = "".join(print_rules_of(page.VIEWS_CSS))
+    for view in page.VIEWS:
+        assert re.search(rf"html\[data-view={view}\] body::before[^{{]*\{{content:"
+                         rf"'Printed in the {view.title()} view: {page.VIEW_SHOWS[view]}\.'",
+                         rules), view
+    assert re.search(rf"html:not\(\[data-view\]\) body::before\{{content:'Printed in the "
+                     rf"{page.OPENING_VIEW.title()} view", rules)
+
+
+def test_the_stub_of_a_section_that_opens_with_its_headline_names_it_by_the_headline() -> None:
+    """The reader sees the section by its Headline, so its stub names it so, not by the
+    contents rail's label."""
+    written = page.ArticleSection(anchor="exposure", label="Prior exposure",
+                                  headline="Run A saw held-out rows.",
+                                  finding="<p>Before the change.</p>",
+                                  show=("evidence",)).stub()
+    (stub,) = [element for element in report_checks.elements_of(report_checks.tree_of(written))
+               if element.attributes.get("data-stub-for") == "exposure"]
+    assert "Run A saw held-out rows." in report_checks.text_of(stub)
+    assert "Prior exposure" not in report_checks.text_of(stub)
+    (link,) = [element for element in report_checks.elements_of(stub) if element.tag == "a"]
+    assert link.attributes["href"] == "?view=evidence#exposure"
+    assert report_checks.text_of(link) == "Show this section in the Evidence view."
