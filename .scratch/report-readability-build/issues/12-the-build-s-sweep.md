@@ -32,3 +32,14 @@ D36 to D43 ([the decision log](../../report-readability/decisions.md), ADR 0003)
 - The Definition of done.
 
 ## Comments
+
+- 2026-12-18, maintainer: the beginner readers' stops routed here from 15, 16 and 17, for the
+  sweep to confirm or drop with its 81 readers before any is built:
+  - 16's reader: 7 (Decide doesn't say its numbers follow the run's order), 9 (on the
+    Confirmation page the claim and its check are one number), 14 (not every caption folds in
+    Brief), 17 (the print notice on every page), and eda's artefact Headline saying what it
+    measures ([report](../reports/16-beginner-reader.md)).
+  - 17's reader: 3 ("sum of" in forecast's ahead line), 5 (count units in the weekly line
+    chart), 6 ("less" beside the finding's "minus"), its four claims larger than their
+    numbers, and marking the Pareto's aliased bars ([report](../reports/17-beginner-reader.md)).
+  - 15's readers' stops its Comments leave open, after 16 takes those in its Files.
