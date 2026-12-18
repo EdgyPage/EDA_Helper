@@ -23,7 +23,7 @@ def plans(*keys: str) -> tuple[PlannedTopic, ...]:
 
 
 def pages(key: str) -> list[TopicPage]:
-    section = Section(key="rates", heading="Weekly rates", body="<p>42 orders.</p>")
+    section = Section(key="rates", label="Weekly rates", finding="<p>42 orders.</p>")
     return render_topic(TOPICS[key], context="<p>Orders</p>", sections=[section])
 
 
@@ -123,7 +123,7 @@ def test_measure_and_group_link_to_the_same_forecast() -> None:
 
 def test_ambiguous_routes_identify_the_numbered_principal_finding() -> None:
     key = "forecast_results"
-    sections = [Section(key=name, heading=name, body="<p>Orders</p>")
+    sections = [Section(key=name, label=name, finding="<p>Orders</p>")
                 for name in ("weekly", "monthly")]
     rendered = render_topic(TOPICS[key], context="<p>Orders</p>", sections=sections)
     index = EvidenceIndex([Evidence(key=name, destination=f"{key}.html#{name}")

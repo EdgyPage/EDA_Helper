@@ -591,3 +591,16 @@ def test_the_causal_graph_s_new_tasks_explain_the_blanket_and_what_if() -> None:
     explained = [task for task in added if task.kind == "report_explanation"]
     assert any(BLANKETS_ID in task.report for task in explained)
     assert any(WHAT_IF_ID in task.report and task.is_effects for task in explained)
+
+
+def test_graphs_and_notes_reads_a_graph_s_id_from_its_caption_not_its_folded_source_line(
+        ) -> None:
+    # Report readability build 13 (02's beginner reader, stop 3): the Source line is folded
+    # into How we know, so a graph's id is read from the bold text its caption opens with.
+    text = text_of(COPILOT / "09-graphs-and-notes.md")
+    # Each list item or paragraph, its wrapped lines joined.
+    items = [" ".join(item.split()) for item in re.split(r"\n(?=- )|\n\s*\n", text)]
+    reading_the_source_line = [item for item in items
+                               if "Source line" in item and re.search(r"\bids?\b", item)]
+    assert reading_the_source_line == []
+    assert re.search(r"\*\*Graph id\*\*:[^\n]*caption", text)

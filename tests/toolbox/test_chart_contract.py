@@ -115,7 +115,7 @@ def _is_diagram(chart: charts.Chart) -> bool:
 
 
 FIGURE = re.compile(r'<figure class="figure">(<svg\b.*?</svg>)<figcaption.*?'
-                    r'<p class="provenance">(.*?)</p></details></figure>', re.DOTALL)
+                    r'<p class="source-line">(.*?)</p></details></figure>', re.DOTALL)
 
 
 def report_contract_problems_in(text: str) -> list[str]:
@@ -273,7 +273,7 @@ def test_new_fixed_graphs_have_a_source_line_under_them_and_keep_the_palette(
     figure = report.add_figure(chart, links())
     assert report_contract_problems_in(figure) == []
     source_line = page.escaped_text(chart.source_line)
-    assert f'<p class="provenance">{source_line}</p>' in figure
+    assert f'<p class="source-line">{source_line}</p>' in figure
     document = page.page("Fixed graphs", figure, "".join(chart.css), [])
     assert page.problems_in_page(document) == []
 
@@ -488,14 +488,14 @@ def test_add_figure_shows_the_source_line_under_the_graph() -> None:
     figure = report.add_figure(chart, links())
     assert report_contract_problems_in(figure) == []
     source = page.escaped_text(chart.source_line)
-    assert f'<p class="provenance">{source}</p>' in figure
-    # As the provenance of the figure's How we know, in small monospace (D05).
-    assert ".provenance{" in page.BASE_CSS
+    assert f'<p class="source-line">{source}</p>' in figure
+    # As the Source line of the figure's How we know, in small monospace (D05).
+    assert ".source-line{" in page.BASE_CSS
 
 
 def test_a_report_with_a_figure_missing_its_source_line_fails_the_check() -> None:
     figure = report.add_figure(_levels(), links())
-    planted = re.sub(r'<p class="provenance">.*?</p>', "", figure)
+    planted = re.sub(r'<p class="source-line">.*?</p>', "", figure)
     assert report_contract_problems_in(planted) != []
 
 

@@ -28,12 +28,12 @@ def test_saved_evidence_supports_edits_without_another_analysis() -> None:
 
     def plan(result: str, note: str, *, template: str = "Errors",
              units: str = "min") -> list[PageJob]:
-        attached = note_html("errors", note)
+        attached = note_html(note)
 
         def errors() -> str:
             renders.append(ERRORS)
-            section = Section(key="errors", heading=template,
-                              body=f"{result} {units}{attached}")
+            section = Section(key="errors", label=template,
+                              finding=f"{result} {units}{attached}")
             page, = render_topic(TOPICS["model_evaluation"], context="", sections=[section])
             return page.html
 
@@ -90,7 +90,7 @@ def test_saved_evidence_supports_edits_without_another_analysis() -> None:
 def test_moving_a_citation_invalidates_the_link_even_when_both_pages_still_exist() -> None:
     previous = {}
     for limit, owner in [(2, ERRORS), (1, "model_evaluation-2.html")]:
-        sections = [Section(key=str(i), heading="Error", body="x" * 530000) for i in range(4)]
+        sections = [Section(key=str(i), label="Error", finding="x" * 530000) for i in range(4)]
         pages = render_topic(TOPICS["model_evaluation"], context="", sections=sections,
                              preferred_page_mib=limit)
         index = EvidenceIndex([Evidence(key=key, destination=f"{page.filename}#{key}")

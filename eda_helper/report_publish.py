@@ -134,7 +134,7 @@ def _build_overview(topics: TopicPages, plans: tuple[PlannedTopic, ...],
     navigation = '<p><a href="library.html">Evidence library</a></p>'
     if topics.gallery.evidence:
         section = topics.gallery.index(pages)
-        gallery = Topic(key="gallery", question=section.heading, sections=(section.key,))
+        gallery = Topic(key="gallery", question=section.label, sections=(section.key,))
         for page in render_topic(gallery, context="", sections=[section],
                                  assets=topics.assets, **topics.sizes):
             pages.append(write_page(topics.folder, page))

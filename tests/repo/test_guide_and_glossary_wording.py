@@ -171,3 +171,26 @@ def test_the_factor_entry_says_the_change_goes_with_the_target() -> None:
 def test_most_consistent_reads_the_raw_spread() -> None:
     # Q31: as built.
     assert "raw" in glossary_entry("Most consistent")
+
+
+def test_how_we_know_holds_the_source_line_at_both_scales() -> None:
+    # Report readability build 13, from 02's beginner reader (stops 4 and 9): How we know
+    # holds the Source line, by the glossary's own word, and folds a section's method and
+    # each figure's beside its graph.
+    text = glossary_entry("How we know")
+    assert "Source line" in text, text
+    assert "provenance" not in text.lower(), text
+    assert re.search(r"\bfigure", text), text
+
+
+def test_the_source_line_is_no_longer_said_to_sit_under_every_graph() -> None:
+    # Build 13 (stop 3): the Source line is folded into How we know, not shown under a graph.
+    text = glossary_entry("Source line")
+    assert "line under every graph" not in text, text
+    assert "How we know" in text, text
+
+
+def test_the_glossary_says_provenance_only_to_avoid_it() -> None:
+    lines = [line for line in GLOSSARY.read_text(encoding="utf-8").splitlines()
+             if "provenance" in line.lower()]
+    assert all(line.startswith("_Avoid_:") for line in lines), lines

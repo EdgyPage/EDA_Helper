@@ -95,8 +95,8 @@ NOT_IN_AN_ANCHOR = re.compile(r"[^A-Za-z0-9-]")
 _LIBRARY_INPUTS = f"{page_filename('library', 1)}#inputs"
 
 # The Report's own CSS, after the page module's: claims and their badges, Proposals, notices,
-# the Test ledger, the Methods appendix, and the Analyst notes with their placeholders, which
-# show on screen and never in print.
+# the Test ledger, the Methods appendix, the Analyst notes, and each page's one control listing
+# the notes not written yet, which shows on screen and never in print.
 REPORT_CSS = """\
 .claim{margin:10px 0;padding:8px 12px;background:var(--surface);\
 border:1px solid var(--rule-faint);border-radius:8px}
@@ -780,7 +780,8 @@ def figure_preview(chart: Chart, method: str, files: list[str]) -> str:
     """Show the inline drawing where supplied, keeping the full graph in the packet."""
     artifact = chart.artifact
     inline = artifact if chart.inline_svg is None else replace(artifact, svg=chart.inline_svg)
-    return page.figure(inline, method, files, chart.data_table, chart.source_line)
+    return page.figure(inline, page.escaped_text(method), files, chart.data_table,
+                       chart.source_line)
 
 
 def add_packet_figure(chart: Chart, links: ReportLinks) -> None:
@@ -877,10 +878,10 @@ def target_sections(bodies: list[tuple[str, str]]) -> list[Section]:
     them all."""
     links = "".join(f"<li>{page.link_html(f'#{target_anchor_of(target)}', target)}</li>"
                     for target, _ in bodies)
-    index = Section(key="targets", heading="Targets",
-                    body=f"<p>Each Target has its own section:</p><ol>{links}</ol>")
-    return [index, *(Section(key=target_anchor_of(target), heading=f"Target: {target}",
-                             body=body) for target, body in bodies)]
+    index = Section(key="targets", label="Targets",
+                    finding=f"<p>Each Target has its own section:</p><ol>{links}</ol>")
+    return [index, *(Section(key=target_anchor_of(target), label=f"Target: {target}",
+                             finding=body) for target, body in bodies)]
 
 
 def section(key: str, heading: str, body: str, *, of: str | None = None) -> Section:
@@ -888,7 +889,7 @@ def section(key: str, heading: str, body: str, *, of: str | None = None) -> Sect
     Target or dataset, `of`, is keyed after its anchor and headed by its name."""
     if of is not None:
         key, heading = f"{target_anchor_of(of)}-{key}", f"{of} — {heading}"
-    return Section(key=key, heading=heading, body=body)
+    return Section(key=key, label=heading, finding=body)
 
 
 # --- The page -------------------------------------------------------------------------------

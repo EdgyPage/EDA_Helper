@@ -3,6 +3,7 @@ sections has one shape (D03, D05, D06, D41): its Headline, or a plain label wher
 single finding, then its finding, its essential graph and How we know, folded; a page's empty
 Analyst notes show as one control. `report_checks` holds D14's criteria 2 to 5 on any page."""
 
+import dataclasses
 import re
 import tracemalloc
 from collections.abc import Callable
@@ -13,9 +14,9 @@ import pytest
 import report_checks
 import scaling
 
-from eda_helper import report_pages, run_file
+from eda_helper import notes, report_pages, run_file
 from eda_helper.notes import NOTES_FILE
-from eda_helper.page import caption_id_of, data_table, figure
+from eda_helper.page import ArticleSection, caption_id_of, data_table, figure
 from eda_helper.records import ArtifactData
 from eda_helper.report_claims import NumberClaim, Pointer, headline_text, not_checked
 from eda_helper.report_pages import PageAssets, Section, TopicPage, render_topic
@@ -34,8 +35,8 @@ def comparison(count: int = 1, padding: int = 0, detail: str = "", extra: int = 
     padding_text = "x" * padding
     first_extra = "y" * extra
     sections = [
-        Section(key=f"candidate-{number}", heading=f"Modèle {number}",
-                body=(f"<p>Result {number}</p>{EVIDENCE}{table}{padding_text}"
+        Section(key=f"candidate-{number}", label=f"Modèle {number}",
+                finding=(f"<p>Result {number}</p>{EVIDENCE}{table}{padding_text}"
                       f"{first_extra if number == 0 else ''}"),
                 detail=detail, detail_href=f"data/{number}.csv" if detail else "")
         for number in range(count)
@@ -64,7 +65,7 @@ def test_navigation_identifies_the_current_page() -> None:
 
 
 def test_duplicate_section_identifies_the_report_problem() -> None:
-    section = Section(key="candidate-2", heading="Comparison", body="")
+    section = Section(key="candidate-2", label="Comparison", finding="")
     with pytest.raises(ValueError, match="candidate-2.*model_selection.*Run file"):
         render_topic(COMPARISON, context=CONTEXT, sections=[section, section])
 
@@ -151,7 +152,7 @@ def test_preferred_size_includes_the_contents_and_multibyte_labels() -> None:
 @pytest.mark.scaling
 def test_preview_bytes_scale_with_graph_size() -> None:
     body = '<span data-artifact="graph:error">Error</span>'
-    sections = [Section(key=f"candidate-{i}", heading="Model", body=body) for i in range(20)]
+    sections = [Section(key=f"candidate-{i}", label="Model", finding=body) for i in range(20)]
 
     def job_at(kib: int) -> Callable[[], list[TopicPage]]:
         svg = f"<svg><title>{'é' * (kib * 512)}</title></svg>"
@@ -174,7 +175,7 @@ def test_preview_bytes_scale_with_graph_size() -> None:
 def test_rendering_twice_as_many_sections() -> None:
     def job_at(count: int) -> Callable[[], list[TopicPage]]:
         body = f"{EVIDENCE}{'x' * 24000}"
-        sections = [Section(key=f"candidate-{i}", heading=f"Modèle {i}", body=body)
+        sections = [Section(key=f"candidate-{i}", label=f"Modèle {i}", finding=body)
                     for i in range(count)]
         return lambda: render_topic(COMPARISON, context=CONTEXT, sections=sections,
                                     preferred_page_mib=1)
@@ -243,7 +244,7 @@ def test_one_read_of_the_report_settings() -> None:
 
 NOT_OPENED = "a Describe run doesn't open the rows set aside"
 NOTE = "The van at the south site was off the road for 14 days in March <b>."
-PROVENANCE = "Source: run-explore-orders-2; data: clean-orders-3"
+SOURCE_LINE = "Source: run-explore-orders-2; data: clean-orders-3"
 
 
 def late_claim(number: int = 0, pointer: Pointer | None = None) -> NumberClaim:
@@ -267,7 +268,7 @@ def essential_graph(number: int = 0) -> str:
                             caption="Bars start at zero.", n=20365,
                             data=pd.DataFrame({"late": [19.4]}), svg=svg)
     return figure(artifact, "Wilson score interval", [f"packet/late-{number}.csv"],
-                  "<table></table>", PROVENANCE)
+                  "<table></table>", SOURCE_LINE)
 
 
 def shaped(count: int = 1, padding: int = 0, extra: int = 0, **limits: int
@@ -276,12 +277,12 @@ def shaped(count: int = 1, padding: int = 0, extra: int = 0, **limits: int
     know and an empty Analyst note; `padding` bytes in each finding and `extra` more in the
     first."""
     sections = [
-        Section(key=f"candidate-{number}", heading=f"Modèle {number}",
+        Section(key=f"candidate-{number}", label=f"Modèle {number}",
                 headline=late_claim(number),
-                body=(f"<p>Result {number}</p>{'x' * padding}"
+                finding=(f"<p>Result {number}</p>{'x' * padding}"
                       f"{'y' * extra if number == 0 else ''}"),
                 graph=essential_graph(number),
-                how_we_know="<p>Wilson score intervals at 95%.</p>", provenance=PROVENANCE,
+                how_we_know="<p>Wilson score intervals at 95%.</p>", source_line=SOURCE_LINE,
                 note_id=f"model_selection.candidate-{number}")
         for number in range(count)
     ]
@@ -317,7 +318,7 @@ def test_a_section_on_a_single_finding_opens_with_its_headline() -> None:
 
 def test_a_section_with_no_single_finding_keeps_its_plain_label() -> None:
     (written,) = render_topic(COMPARISON, context=CONTEXT, sections=[
-        Section(key="plan", heading="The run plan", body="<p>Three models.</p>")])
+        Section(key="plan", label="The run plan", finding="<p>Three models.</p>")])
     opening = next(child for child in section_in(written.html, "plan").children
                    if isinstance(child, report_checks.Element))
     assert (opening.tag, report_checks.text_of(opening)) == ("h2", "The run plan")
@@ -328,9 +329,15 @@ def test_a_headline_s_pointer_never_names_the_section_it_opens() -> None:
     """Maintainer, 2026-12-17, from 01's beginner reader: a Headline points at a table or a
     Data packet file; pointing at its own section would point to itself."""
     with pytest.raises(ValueError, match="table|Data packet"):
-        Section(key="late", heading="Late orders", body="<p>F</p>",
+        Section(key="late", label="Late orders", finding="<p>F</p>",
                 headline=late_claim(0, Pointer(section="Late orders")))
-    Section(key="late", heading="Late orders", body="<p>F</p>",
+    # 02's beginner reader, stop 6: the refusal states its rule, which holds for any section.
+    with pytest.raises(ValueError, match=r"a table or a Data packet file, (not|never) at a "
+                                         r"section\.") as refused:
+        Section(key="late", label="Late orders", finding="<p>F</p>",
+                headline=late_claim(0, Pointer(section="Late orders by site")))
+    assert "it opens" not in str(refused.value)
+    Section(key="late", label="Late orders", finding="<p>F</p>",
             headline=late_claim(0, Pointer(file="late.csv", row="north")))
 
 
@@ -347,8 +354,8 @@ def test_a_section_shows_its_finding_its_graph_then_how_we_know_folded() -> None
     assert how, "the section's How we know"
     assert finding < graph < how[-1]
     assert "open" not in children[how[-1]].attributes
-    (provenance,) = of_class(children[how[-1]], "provenance")
-    assert report_checks.text_of(provenance) == PROVENANCE
+    (source_line,) = of_class(children[how[-1]], "source-line")
+    assert report_checks.text_of(source_line) == SOURCE_LINE
     assert report_checks.unfolded_how_we_know_in(html) == []
     assert report_checks.topic_page_without_figure_in(html) == []
 
@@ -364,8 +371,8 @@ def test_a_page_s_empty_analyst_notes_show_as_one_control() -> None:
 
 
 def test_a_written_note_shows_in_its_section_and_leaves_the_control() -> None:
-    sections = [Section(key=f"candidate-{number}", heading=f"Modèle {number}",
-                        body=f"<p>Result {number}</p>",
+    sections = [Section(key=f"candidate-{number}", label=f"Modèle {number}",
+                        finding=f"<p>Result {number}</p>",
                         note_id=f"model_selection.candidate-{number}",
                         note=NOTE if number == 0 else None)
                 for number in range(2)]
@@ -380,9 +387,9 @@ def test_a_written_note_shows_in_its_section_and_leaves_the_control() -> None:
 
 
 def test_a_page_with_no_empty_note_shows_no_control() -> None:
-    sections = [Section(key="written", heading="Written", body="<p>a</p>",
+    sections = [Section(key="written", label="Written", finding="<p>a</p>",
                         note_id="model_selection.written", note=NOTE),
-                Section(key="no-note", heading="Takes no note", body="<p>b</p>")]
+                Section(key="no-note", label="Takes no note", finding="<p>b</p>")]
     (written,) = render_topic(COMPARISON, context=CONTEXT, sections=sections)
     assert note_controls_in(written.html) == []
 
@@ -413,6 +420,56 @@ def test_one_extra_byte_moves_the_whole_second_section_in_its_full_shape() -> No
         assert len(note_controls_in(written.html)) == 1
 
 
+def test_the_note_control_lists_each_empty_note_by_its_label_beside_its_exact_heading(
+        ) -> None:
+    """02's beginner reader, stops 1 and 2: a bare list of encoded ids, far from the sections
+    they name, left the reader guessing `order_5f_value`. Each empty note is listed by the
+    label the page shows for its section, beside the exact `## id` to write in notes.md; a
+    requested graph's line gives the graph's id. The control comes after the page's
+    content."""
+    named = [("read", "What explore read", "eda.target-order_5f_value-read"),
+             ("box", "Box plot of minutes by site", "graph:box-minutes-by-site")]
+    sections = [Section(key=key, label=label, finding=f"<p>{key}</p>", note_id=note_id)
+                for key, label, note_id in named]
+    (written,) = render_topic(COMPARISON, context=CONTEXT, sections=sections)
+    (control,) = note_controls_in(written.html)
+    items = [element for element in report_checks.elements_of(control) if element.tag == "li"]
+    assert len(items) == len(named)
+    for item, (_, label, note_id) in zip(items, named):
+        said = report_checks.text_of(item)
+        assert label in said, said
+        assert [report_checks.text_of(element) for element in report_checks.elements_of(item)
+                if element.tag == "code"] == [f"## {note_id}"]
+    assert written.html.index("</article>") < written.html.index('class="note-slot"')
+
+
+def test_the_note_control_s_words_are_written_by_notes() -> None:
+    """notes.py owns notes, so it writes the note control's words; the page only places the
+    control."""
+    source = Path(report_pages.__file__).read_text(encoding="utf-8")
+    assert "NOTES_FILE" not in source
+    assert callable(getattr(notes, "note_control", None))
+
+
+def test_a_written_note_shows_as_the_person_typed_it_never_as_html() -> None:
+    typed = '<a href="#evidence">East & north</a>'
+    (written,) = render_topic(COMPARISON, context=CONTEXT, sections=[
+        Section(key="east", label="East", finding="<p>a</p>", note_id="model_selection.east",
+                note=typed)])
+    (shown,) = of_class(section_in(written.html, "east"), "analyst-note")
+    assert typed in report_checks.text_of(shown)
+    assert '<a href="#evidence">' not in written.html
+
+
+def test_section_and_article_section_name_a_section_s_parts_alike() -> None:
+    """02's beginner reader, stops 4 and 5: one name for a section's label, one for its
+    finding, and the glossary's Source line, never "provenance" or a second "heading"."""
+    for kind in (Section, ArticleSection):
+        names = {field.name for field in dataclasses.fields(kind)}
+        assert {"label", "finding", "source_line"} <= names, kind
+        assert not names & {"heading", "body", "provenance"}, kind
+
+
 # --- D14's criteria 2 to 5, each on a planted page --------------------------------------------
 
 
@@ -429,7 +486,7 @@ LABELLED = '<section id="plan"><h2>The run plan</h2><p>Three models.</p></sectio
 FIGURE = ('<figure class="figure"><svg class="chart"></svg><figcaption>Late share. '
           '<span class="figure-n">n = 20,365</span></figcaption></figure>')
 HOW_WE_KNOW = ('<details class="how-we-know"><summary>How we know</summary><p>Wilson.</p>'
-               '<p class="provenance">Source: run-1</p></details>')
+               '<p class="source-line">Source: run-1</p></details>')
 NOTE_SLOT = '<p class="note-slot">No Analyst note yet: write one in notes.md.</p>'
 
 

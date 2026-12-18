@@ -3,13 +3,14 @@
 Every section has one shape: its Headline, from `report_claims`, or a
 plain label where it has no single finding; its finding; its essential graph, the one showing
 the number its Headline states; How we know, folded; and its Analyst note, if written. A
-page's sections with no note yet share one control naming their notes.md headings."""
+page's sections with no note yet share one control, after its content, listing each by its
+label beside its notes.md heading."""
 
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from .notes import HEADING, NOTES_FILE, note_html
+from .notes import EmptyNote, note_control, note_control_growth, note_html
 from .page import (CITATION_SCRIPT, ArticleSection, article, artifact_previews, escaped_text,
                    extra_styles, link_html, page)
 from .records import ArtifactData
@@ -21,18 +22,6 @@ from .text import number_text
 
 REPORT_DEFAULTS = RULES["run_file"]["later_keys"]["section_keys"]["report"]
 CITED = re.compile(r'data-artifact="([^"]+)"')
-# The page's one control for its sections with no Analyst note yet, so an empty note shows
-# once a page rather than as a box in each section: its opening and closing, around one item
-# a note id, so its size is theirs plus each item's.
-NOTE_CONTROL_START = (
-    '<div class="note-slot"><p class="note-label">Analyst notes not written yet</p>'
-    f"<p>To add your note on a part of this page, open {NOTES_FILE} in this run's folder and "
-    "write the note under that part's line from the list below. Each line starts with ## and "
-    "names the part by its id, not by its title on this page, so copy it exactly. To note one "
-    "graph, add a line of your own: ## and the graph's id, the bold text its caption opens "
-    "with, such as ## graph:box-delivery_days-by-site. The next run.go() shows each note in "
-    "its part. The parts with no note yet, each by its line in notes.md:</p><ul>")
-NOTE_CONTROL_END = "</ul></div>"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -65,12 +54,12 @@ def _preview_bytes(cited: dict[str, ArtifactData], seen: set[str]) -> int:
 class Section:
     """One section of a Topic page.
 
-    - `heading`: the plain label the page shows for it and the contents rail names it by.
+    - `label`: the plain label the page shows for it and the contents rail names it by.
     - `headline`: the claim its Headline states, where it has a single finding.
-    - `body`: its finding's HTML, with its summary, warnings and Citation chips.
+    - `finding`: its finding's HTML, with its summary, warnings and Citation chips.
     - `graph`: its essential graph's figure.
     - `how_we_know`: the HTML of its method and caveats, shown folded.
-    - `provenance`: its Source line, where it came from, as text, shown folded after them.
+    - `source_line`: its Source line, where it came from, as text, shown folded after them.
     - `note_id`: the id its Analyst note goes under in notes.md, on a `## <note_id>` line;
       `note`: the note written there, None where none is.
     - `detail`: more HTML, which a page short of space leaves out where `detail_href` is set;
@@ -80,12 +69,12 @@ class Section:
     """
 
     key: str
-    heading: str
-    body: str
+    label: str
+    finding: str
     headline: NumberClaim | None = None
     graph: str = ""
     how_we_know: str = ""
-    provenance: str = ""
+    source_line: str = ""
     note_id: str = ""
     note: str | None = None
     detail: str = ""
@@ -104,31 +93,18 @@ class Section:
             link = f"<p>{link_html(self.detail_href, 'Detailed evidence')}</p>"
         detail = "" if compact and link else self.detail
         headline = "" if self.headline is None else headline_text(self.headline)
-        note = "" if self.note is None else note_html(self.note_id, self.note)
-        return ArticleSection(anchor=self.key, label=self.heading, headline=headline,
-                              finding="".join((self.body, detail, link)), graph=self.graph,
-                              how_we_know=self.how_we_know, provenance=self.provenance,
+        note = "" if self.note is None else note_html(self.note)
+        return ArticleSection(anchor=self.key, label=self.label, headline=headline,
+                              finding="".join((self.finding, detail, link)), graph=self.graph,
+                              how_we_know=self.how_we_know, source_line=self.source_line,
                               note=note)
 
-    def unwritten_note_id(self) -> str:
-        """The section's note id where it takes a note and has none yet, else empty."""
-        return self.note_id if self.note is None else ""
-
-
-def _note_item(note_id: str) -> str:
-    """The note control's line for `note_id`: its heading in notes.md."""
-    return f"<li><code>{escaped_text(f'{HEADING}{note_id}')}</code></li>"
-
-
-def note_control(note_ids: list[str]) -> str:
-    """The page's one control for its sections with no Analyst note yet, naming notes.md and
-    each of `note_ids`' headings; nothing where every section's note is written."""
-    if not note_ids:
-        return ""
-    return f'{NOTE_CONTROL_START}{"".join(map(_note_item, note_ids))}{NOTE_CONTROL_END}'
-
-
-_NOTE_CONTROL_BYTES = len(note_control([""]).encode()) - len(_note_item("").encode())
+    def empty_note(self) -> EmptyNote | None:
+        """The section as the page's note control lists it, where it takes a note and has none
+        yet, else None."""
+        if not self.note_id or self.note is not None:
+            return None
+        return EmptyNote(label=self.label, note_id=self.note_id)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -228,9 +204,9 @@ def render_topic(topic: Topic, *, context: str, sections: list[Section],
     pages = []
 
     groups = _page_groups(topic, opening, sections, assets, preferred)
-    for number, (group, note_ids, more) in enumerate(groups, start=1):
+    for number, (group, empty_notes, more) in enumerate(groups, start=1):
         body = (f"{opening}{_navigation(topic, number, more)}{article(group)}"
-                f"{note_control(note_ids)}")
+                f"{note_control(empty_notes)}")
         html = assets.render(topic.question, body)
         size = len(html.encode())
         html, warning = page_warning(html, warning_page_mib, size=size)
@@ -242,17 +218,10 @@ def render_topic(topic: Topic, *, context: str, sections: list[Section],
     return pages
 
 
-def _note_bytes(note_id: str, note_ids: list[str]) -> int:
-    """What the empty note `note_id` adds to the note control of a page whose empty notes
-    so far are `note_ids`: its line, and the control itself if it is the page's first."""
-    if not note_id:
-        return 0
-    return len(_note_item(note_id).encode()) + (0 if note_ids else _NOTE_CONTROL_BYTES)
-
-
 def _page_groups(topic: Topic, opening: str, sections: list[Section], assets: PageAssets,
-                 preferred: int) -> Iterator[tuple[list[ArticleSection], list[str], bool]]:
-    """Yield each page's sections, its empty notes' ids and whether another page follows."""
+                 preferred: int
+                 ) -> Iterator[tuple[list[ArticleSection], list[EmptyNote], bool]]:
+    """Yield each page's sections, its empty notes and whether another page follows."""
     number = 1
     # Count each contribution once, including its contents link. The shared layout
     # separates adjacent sections with one newline and adds numeric table CSS once.
@@ -262,12 +231,12 @@ def _page_groups(topic: Topic, opening: str, sections: list[Section], assets: Pa
     seen = initial.copy()
     context_styles = extra_styles(opening)
     group: list[ArticleSection] = []
-    note_ids: list[str] = []
+    empty_notes: list[EmptyNote] = []
     size = fixed
     styles = context_styles
     for index, section in enumerate(sections):
         item = section.content(compact=True)
-        empty_note = section.unwritten_note_id()
+        empty_note = section.empty_note()
         fragment = article([item])
         contribution = len(fragment.encode()) - empty_size
         item_styles = extra_styles(fragment)
@@ -275,29 +244,29 @@ def _page_groups(topic: Topic, opening: str, sections: list[Section], assets: Pa
         more = index + 1 < len(sections)
         navigation = _navigation(topic, number, more)
         candidate = (size + contribution + (1 if group else 0)
-                     + _note_bytes(empty_note, note_ids))
+                     + note_control_growth(empty_note, empty_notes))
         cited = assets.citations(fragment)
         candidate += _preview_bytes(cited, seen)
         if not styles:
             candidate += style_size
         if group and candidate + len(navigation.encode()) > preferred:
-            yield group, note_ids, True
+            yield group, empty_notes, True
             number += 1
             group = []
-            note_ids = []
+            empty_notes = []
             styles = context_styles
             candidate = (fixed + contribution + (0 if styles else style_size)
-                         + _note_bytes(empty_note, note_ids))
+                         + note_control_growth(empty_note, empty_notes))
             seen = initial.copy()
             candidate += _preview_bytes(cited, seen)
         seen.update(cited)
         group.append(item)
-        if empty_note:
-            note_ids.append(empty_note)
+        if empty_note is not None:
+            empty_notes.append(empty_note)
         size = candidate
         if not styles:
             styles = item_styles
 
     if number == 1 and _detail_fits(sections, preferred - size, styles, assets, seen):
         group = [section.content(compact=False) for section in sections]
-    yield group, note_ids, False
+    yield group, empty_notes, False

@@ -35,8 +35,8 @@ def test_gallery_distinguishes_histograms_of_the_same_column() -> None:
     pages = render_topic(TOPICS["eda"], context="", sections=sections)
     index = gallery.index(pages)
     for section, part in zip(sections, ("Training", "Validation"), strict=True):
-        assert part in section.heading
-        assert f'#{section.key}">{part}' in index.body
+        assert part in section.label
+        assert f'#{section.key}">{part}' in index.finding
 
 
 def test_gallery_follows_a_reused_graph_to_its_actual_pages() -> None:
@@ -49,17 +49,17 @@ def test_gallery_follows_a_reused_graph_to_its_actual_pages() -> None:
     assert list(gallery.evidence) == [evidence]
     files = EvidenceIndex(gallery.evidence).files([graph])
     assert len(files) == 2
-    opening = Section(key="relationships", heading="Relationships", body="a" * 2**20)
+    opening = Section(key="relationships", label="Relationships", finding="a" * 2**20)
     first, second = render_topic(TOPICS["eda"], context="", preferred_page_mib=1,
                                  sections=[opening, *gallery.sections["eda"]])
     other, = render_topic(TOPICS["preparation_impact"], context="",
                           sections=gallery.sections["preparation_impact"])
     index = gallery.index([first, second, other])
-    assert first.filename + "#" not in index.body
-    assert index.body.count(bars.artifact.title) == 1
+    assert first.filename + "#" not in index.finding
+    assert index.finding.count(bars.artifact.title) == 1
     for page in (second, other):
         key, = page.section_keys
-        assert f'href="{page.filename}#{key}"' in index.body
+        assert f'href="{page.filename}#{key}"' in index.finding
         assert f'id="{key}"' in page.html
         assert page.html.count("<svg") == 1
         for text in (bars.artifact.caption, bars.method, bars.source_line, "Check <days>."):
@@ -85,12 +85,12 @@ def test_changing_other_requests_reuses_the_saved_curve_and_its_own_note() -> No
     section, = after.sections["model_evaluation"]
     assert before.sections["model_evaluation"] == after.sections["model_evaluation"]
     for placement in (section, *after.sections["diagnostics"]):
-        assert 'href="#guide-partial-dependence-and-ice"' in placement.body
-    assert "<svg" in section.body
-    assert "Rows from Validation." in section.body
-    assert "Rows from Training" not in section.body
+        assert 'href="#guide-partial-dependence-and-ice"' in placement.finding
+    assert "<svg" in section.finding
+    assert "Rows from Validation." in section.finding
+    assert "Rows from Training" not in section.finding
     for text in ("Validation", line.artifact.caption, line.method):
-        assert escaped_text(text) in section.body
+        assert escaped_text(text) in section.finding
     assert section.note == "Inspect slope."
     histogram, = after.sections["eda"]
     assert histogram.note == "Inspect bins."
@@ -105,8 +105,8 @@ def test_calibration_uses_the_saved_table_without_filtering_by_requested_parts()
     chart = graph_chart(request, bins, drawn_for=DRAWN_FOR, seed=7)
     gallery = graph_gallery([(request, chart)], packet_folder="packet", notes={})
     section, = gallery.sections["model_evaluation"]
-    assert "Rows from Training" not in section.body
-    assert table in section.body
+    assert "Rows from Training" not in section.finding
+    assert table in section.finding
 
 
 def test_gallery_shows_the_preview_and_keeps_the_full_packet_drawing() -> None:
@@ -115,8 +115,8 @@ def test_gallery_shows_the_preview_and_keeps_the_full_packet_drawing() -> None:
     shown = replace(chart, inline_svg=preview)
     gallery = graph_gallery([(request, shown)], packet_folder="packet", notes={})
     section, = gallery.sections["eda"]
-    assert preview in section.body
-    assert chart.artifact.svg not in section.body
+    assert preview in section.finding
+    assert chart.artifact.svg not in section.finding
     assert gallery.evidence == [artifact_evidence(chart.artifact, "packet")]
 
 
@@ -154,7 +154,7 @@ def test_gallery_growth_with_drawn_requests() -> None:
         gallery = graph_gallery(requests, packet_folder="packet", notes={})
         pages = render_topic(TOPICS["eda"], context="", sections=gallery.sections["eda"])
         assert len(gallery.evidence) == count
-        assert gallery.index(pages).body.count('href="') == count
+        assert gallery.index(pages).finding.count('href="') == count
         jobs.append((count, 2 * count, lambda requests=requests, pages=pages:
                      graph_gallery(requests, packet_folder="packet", notes={}).index(pages)))
     cost = report_cost(jobs, rows=20, repeats=7)

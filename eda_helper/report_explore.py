@@ -228,7 +228,7 @@ def hypothesis_testing(inputs: StepInputs, links: report.ReportLinks) -> list[Se
     else:
         body += ("<p>The run recorded no result for the declared hypotheses. "
                  "Check the Test ledger for skipped tests.</p>")
-    return [Section(key="declared", heading="Declared hypotheses", body=body)]
+    return [Section(key="declared", label="Declared hypotheses", finding=body)]
 
 
 def data_stability(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:

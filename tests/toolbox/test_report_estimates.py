@@ -65,7 +65,7 @@ def test_replacement_keeps_the_previous_generation_and_time_in_its_comparison(
     run.mkdir()
     content = starting_run_file("explore")
     inputs = StepInputs(run_file={**content, report.NOTES_SECTION: {}}, study_folder=tmp_path)
-    section = Section(key=TOPICS["eda"].sections[0], heading="Days", body="<p>Orders</p>")
+    section = Section(key=TOPICS["eda"].sections[0], label="Days", finding="<p>Orders</p>")
     topic = Contribution(key="eda", required=(), renderer=lambda inputs, links: [section])
     plan = report.ReportPlan(context="<p>Orders</p>", graph_seconds=1)
     entry = publish(run, inputs, plan, (topic,), content, rebuilt=False)
@@ -88,7 +88,7 @@ def test_generation_costs_follow_the_published_selection(tmp_path: Path) -> None
                              extra_topics={request.artifact_id: ("preparation_impact",)})
     contributions = []
     for key in ("eda", "preparation_impact"):
-        section = Section(key=TOPICS[key].sections[0], heading="Days", body="<p>Orders</p>")
+        section = Section(key=TOPICS[key].sections[0], label="Days", finding="<p>Orders</p>")
         contributions.append(Contribution(key=key, required=(),
                                           renderer=lambda inputs, links, item=section: [item]))
 

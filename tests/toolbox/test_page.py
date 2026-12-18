@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import inspect
 import json
 import re
 from html.parser import HTMLParser
@@ -44,7 +45,7 @@ def sample_page(text: str) -> str:
     artifact = graph_artifact(f"graph:{text}", f"Histogram of {text}")
     packet_file = f"packet/{text}.csv"
     chip = page.citation_chip(artifact, packet_file)
-    figure = page.figure(artifact, f"Freedman-Diaconis bins of {text}",
+    figure = page.figure(artifact, page.escaped_text(f"Freedman-Diaconis bins of {text}"),
                          [f"packet/{text}.svg", packet_file],
                          f"<table><tr><td>{page.escaped_text(text)}</td></tr></table>",
                          f"Source: run-{text}")
@@ -53,7 +54,7 @@ def sample_page(text: str) -> str:
         page.ArticleSection(anchor="summary", label=f"Summary of {text}",
                             headline=f"Orders late in {text}: 19.4%",
                             finding=f"<p>A claim {chip}</p>",
-                            how_we_know=f"<p>{method}</p>", provenance=f"Source: run-{text}"),
+                            how_we_know=f"<p>{method}</p>", source_line=f"Source: run-{text}"),
         page.ArticleSection(anchor="data", label=f"Data: {text}", graph=figure,
                             finding=page.collapsed(f"Lineage of {text}", "<p>steps</p>")),
     ]
@@ -271,19 +272,19 @@ def test_the_contents_rail_links_each_section_by_its_anchor() -> None:
 
 
 HEADLINE = 'Orders late: 19.4%; 95% interval 18.9% to 20.0%. See the table "Late <by> site".'
-PROVENANCE = "Source: run-explore-orders-2; data: clean-orders-3 <&>"
+SOURCE_LINE = "Source: run-explore-orders-2; data: clean-orders-3 <&>"
 
 
 def shaped_section(**changes: str) -> page.ArticleSection:
     """A section with every part: its Headline, plain label, finding, essential graph, and
-    How we know's method and provenance; `changes` replaces any of them."""
+    How we know's method and Source line; `changes` replaces any of them."""
     graph = page.figure(graph_artifact("graph:late", "Late share by site"), "Wilson intervals",
                         ["packet/graph-late.csv"], "<table></table>", SOURCE)
     fields = {"anchor": "late", "label": "Late orders", "headline": HEADLINE,
               "finding": '<p class="finding">The late share differs by site.</p>',
               "graph": graph,
               "how_we_know": '<p class="method-note">Wilson score intervals at 95%.</p>',
-              "provenance": PROVENANCE}
+              "source_line": SOURCE_LINE}
     return page.ArticleSection(**{**fields, **changes})
 
 
@@ -344,37 +345,37 @@ def test_a_section_shows_its_finding_then_its_graph_then_how_we_know() -> None:
     assert 0 < finding < graph < children.index(how)
 
 
-def test_how_we_know_is_folded_and_holds_the_method_then_the_provenance() -> None:
+def test_how_we_know_is_folded_and_holds_the_method_then_the_source_line() -> None:
     written = page.article([shaped_section()])
     (how,) = how_we_know_of(section_of(written, "late"))
     assert "open" not in how.attributes
     inside = report_checks.elements_of(how)
     (method,) = [element for element in inside if "method-note" in element.classes()]
-    (provenance,) = [element for element in inside if "provenance" in element.classes()]
-    assert report_checks.text_of(provenance) == PROVENANCE
-    assert inside.index(method) < inside.index(provenance)
-    assert PROVENANCE not in written
-    assert page.escaped_text(PROVENANCE) in written
+    (source_line,) = [element for element in inside if "source-line" in element.classes()]
+    assert report_checks.text_of(source_line) == SOURCE_LINE
+    assert inside.index(method) < inside.index(source_line)
+    assert SOURCE_LINE not in written
+    assert page.escaped_text(SOURCE_LINE) in written
 
 
-def test_a_section_with_no_method_or_provenance_has_no_how_we_know() -> None:
-    written = page.article([shaped_section(how_we_know="", provenance="", graph="")])
+def test_a_section_with_no_method_or_source_line_has_no_how_we_know() -> None:
+    written = page.article([shaped_section(how_we_know="", source_line="", graph="")])
     assert "How we know" not in report_checks.text_of(section_of(written, "late"))
 
 
-def test_a_section_with_only_provenance_still_folds_it_under_how_we_know() -> None:
+def test_a_section_with_only_a_source_line_still_folds_it_under_how_we_know() -> None:
     written = page.article([shaped_section(how_we_know="", graph="")])
     (how,) = how_we_know_of(section_of(written, "late"))
     assert "open" not in how.attributes
     assert [report_checks.text_of(element) for element in report_checks.elements_of(how)
-            if "provenance" in element.classes()] == [PROVENANCE]
+            if "source-line" in element.classes()] == [SOURCE_LINE]
 
 
-def test_provenance_is_written_small_and_in_monospace() -> None:
+def test_the_source_line_is_written_small_and_in_monospace() -> None:
     rules = [(selector, body) for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}",
                                                                page.BASE_CSS)
-             if ".provenance" in selector]
-    assert rules, "the base CSS styles the provenance"
+             if ".source-line" in selector]
+    assert rules, "the base CSS styles the Source line"
     declarations = ";".join(body for _, body in rules)
     assert "monospace" in declarations
     sizes = [float(size) for size in re.findall(r"(?:font-size:|font:)\s*(\d+(?:\.\d+)?)px",
@@ -497,8 +498,8 @@ def test_a_figure_s_caption_carries_its_id_n_and_data_packet_files() -> None:
 
 def test_a_figure_folds_its_method_and_source_line_into_how_we_know() -> None:
     """The method and the source line are How we know, not the caption (D05): the caption keeps
-    the graph's id, title, caption, n and files; How we know is closed, its source line the
-    provenance, escaped."""
+    the graph's id, title, caption, n and files; How we know is closed, its Source line
+    escaped."""
     written = page.figure(graph_artifact("graph:distance", "Histogram"),
                           "Freedman-Diaconis bins of 0.25 km", ["packet/graph-distance.svg"],
                           "<table></table>", SOURCE)
@@ -512,8 +513,44 @@ def test_a_figure_folds_its_method_and_source_line_into_how_we_know() -> None:
     assert "open" not in how.attributes
     assert "Freedman-Diaconis bins of 0.25 km" in report_checks.text_of(how)
     assert [report_checks.text_of(element) for element in report_checks.elements_of(how)
-            if "provenance" in element.classes()] == [SOURCE]
+            if "source-line" in element.classes()] == [SOURCE]
     assert page.escaped_text(SOURCE) in written
+
+
+@pytest.mark.parametrize("method", ["Freedman-Diaconis bins of 0.25 km",
+                                    "Freedman-Diaconis bins of 0.25 km."])
+def test_a_figure_s_method_line_is_a_sentence_with_one_closing_period(method: str) -> None:
+    """02's beginner reader, stop 8: a method line reads as a sentence, its period once."""
+    written = page.figure(graph_artifact("graph:distance", "Histogram"), method,
+                          ["packet/graph-distance.svg"], "<table></table>", SOURCE)
+    (graph,) = [element for element in report_checks.elements_of(report_checks.tree_of(written))
+                if element.tag == "figure"]
+    (how,) = how_we_know_of(graph)
+    said = report_checks.text_of(how)
+    assert "Freedman-Diaconis bins of 0.25 km." in said, said
+    assert "km.." not in said, said
+
+
+def test_how_we_know_and_a_figure_take_the_method_by_one_name_and_one_contract() -> None:
+    """02's beginner reader, stop 7: `method` was HTML in `how_we_know_html` and text in
+    `figure`. Both take it by one name, and treat the same method the same way."""
+    assert list(inspect.signature(page.how_we_know_html).parameters) == ["method",
+                                                                          "source_line"]
+    assert "method" in inspect.signature(page.figure).parameters
+    method = "Wilson <b>intervals</b> at 95% & more"
+    folded = page.how_we_know_html(method, SOURCE)
+    drawn = page.figure(graph_artifact("graph:late", "Late"), method, ["packet/late.csv"],
+                        "<table></table>", SOURCE)
+    assert ("<b>intervals</b>" in folded) == ("<b>intervals</b>" in drawn)
+
+
+def test_no_file_of_the_toolbox_calls_the_source_line_provenance() -> None:
+    """The glossary's Source line has one name (02's beginner reader, stop 4): no name, class
+    or doc in the Toolbox's folder says "provenance", the word the glossary avoids."""
+    folder = Path(page.__file__).parent
+    found = [path.name for path in sorted(folder.iterdir())
+             if path.is_file() and "provenance" in path.read_text(encoding="utf-8").lower()]
+    assert found == []
 
 
 def test_a_figure_needs_its_graph() -> None:

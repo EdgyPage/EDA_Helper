@@ -415,8 +415,9 @@ with no single finding, such as the Run plan, keeps a plain label instead.
 _Avoid_: title, takeaway
 
 **How we know**:
-The part of a section that holds its method, provenance and caveats, folded beneath its
-findings so a reader opens it only to check them.
+The part of a section that holds its method, its caveats and its Source line, folded beneath
+its findings so a reader opens it only to check them. Each figure keeps a How we know of its
+own beside its graph, folded the same way: the graph's method and its Source line.
 _Avoid_: fine print
 
 **Report view**:
@@ -557,9 +558,10 @@ order's other values fixed. It shows the average at each size and draws individu
 prediction lines for selected orders from the sample.
 
 **Source line**:
-The line under every graph saying where it came from: the run, the data and its versions, the
-columns, the rows drawn and left out, and the step or Graph request that made it. For a graph
-drawn for a tested claim, it names the test and its Test ledger row.
+The line saying where a graph or a section's result came from: the run, the data and its
+versions, the columns, the rows drawn and left out, and the step or Graph request that made it.
+It is folded last in How we know, in small monospace, and a graph's SVG holds it too. For a
+graph drawn for a tested claim, it names the test and its Test ledger row.
 _Avoid_: provenance, footnote, lineage (that word is for Predictors)
 
 **Prediction interval**:

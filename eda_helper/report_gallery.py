@@ -60,8 +60,8 @@ class GraphGallery:
                     raise ValueError(f"No page in the {topic} Topic includes {graph.key}.")
                 links.append(link_html(f"{files[key]}#{key}", label))
             items.append(f'<li>{escaped_text(graph.label)} {" · ".join(links)}</li>')
-        return Section(key="graph_gallery", heading="Graph gallery",
-                       body=f'<ul>{"".join(items)}</ul>')
+        return Section(key="graph_gallery", label="Graph gallery",
+                       finding=f'<ul>{"".join(items)}</ul>')
 
 
 def _source_of(request: GraphRequest) -> str:
@@ -118,7 +118,7 @@ def graph_gallery(pairs: list[tuple[GraphRequest, Chart]], *, packet_folder: str
             question = TOPICS[topic].question
             label = f"{source} — {question}" if source else question
             placements[key][topic] = (anchor, label)
-            section = Section(key=anchor, heading=heading, body=body, note_id=key,
+            section = Section(key=anchor, label=heading, finding=body, note_id=key,
                               note=notes.get(key))
             sections.setdefault(topic, []).append(section)
     return GraphGallery(sections=sections, evidence=evidence, placements=placements)

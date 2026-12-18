@@ -297,13 +297,13 @@ def _publish(inputs: StepInputs, links: report.ReportLinks, *, body: str = "",
         method_entries=method_entries, css=css, data_names=data_names or [],
         rows_dropped=rows_dropped or [])
     sections = [
-        Section(key="distributions", heading="Minutes", body=body),
-        Section(key="relationships", heading="Claims",
-                body=report.claims_html(report.claims_of(inputs), links))]
+        Section(key="distributions", label="Minutes", finding=body),
+        Section(key="relationships", label="Claims",
+                finding=report.claims_html(report.claims_of(inputs), links))]
     contributions = [Contribution(key="eda", required=(),
                                   renderer=lambda inputs, links: sections)]
     if any(request.kind == "calibration" for request, _ in pairs):
-        calibration = Section(key="calibration", heading="Calibration", body="<p>Orders</p>")
+        calibration = Section(key="calibration", label="Calibration", finding="<p>Orders</p>")
         contributions.append(Contribution(key="model_evaluation", required=(),
                                           renderer=lambda inputs, links: [calibration]))
     content = starting_run_file("explore")
@@ -380,7 +380,7 @@ def test_every_check_passes_on_a_report_the_shell_builds(tmp_path: Path,
 
 def test_a_report_page_is_frozen_once_made() -> None:
     made, = render_topic(TOPICS["eda"], context="Orders", sections=[
-        Section(key="distributions", heading="Minutes", body="<p>Times</p>")])
+        Section(key="distributions", label="Minutes", finding="<p>Times</p>")])
     with pytest.raises(dataclasses.FrozenInstanceError):
         made.html = "another"
 
@@ -573,9 +573,9 @@ def test_the_targets_have_an_index(run_folder: Path) -> None:
     assert all(isinstance(section, Section) for section in sections)
     assert [section.key for section in sections] == [
         "targets", report.target_anchor_of("minutes"), report.target_anchor_of("cost")]
-    assert [section.heading for section in sections[1:]] == ["Target: minutes", "Target: cost"]
-    assert f'href="#{report.target_anchor_of("cost")}"' in sections[0].body
-    assert sections[2].body == "<p>b</p>"
+    assert [section.label for section in sections[1:]] == ["Target: minutes", "Target: cost"]
+    assert f'href="#{report.target_anchor_of("cost")}"' in sections[0].finding
+    assert sections[2].finding == "<p>b</p>"
 
 
 def test_one_plan_opens_every_workflow_s_report_with_its_scope(run_folder: Path) -> None:
@@ -1622,3 +1622,10 @@ def test_the_clean_dataset_s_folder_is_found_by_one_function() -> None:
     defined = [name for name, tree in toolbox_trees() for node in ast.walk(tree)
                if isinstance(node, ast.FunctionDef) and node.name == "clean_folder_of"]
     assert len(defined) == 1, defined
+
+
+def test_the_report_s_css_names_no_note_placeholders() -> None:
+    # Report readability build 13 (02's beginner reader, stop 3): an empty note shows once a
+    # page, in one control, not as a placeholder in each section.
+    source = Path(report.__file__).read_text(encoding="utf-8")
+    assert "with their placeholders" not in source

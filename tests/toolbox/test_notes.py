@@ -7,11 +7,8 @@ Each test writes a `notes.md` in `tmp_path`, as `go()` and a person in a text ed
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import inspect
 from pathlib import Path
-
-import pytest
-import scaling
 
 from eda_helper import notes
 
@@ -125,77 +122,8 @@ def test_a_file_edited_on_windows_reads_the_same(tmp_path: Path) -> None:
     assert notes.read_notes(path) == {"summary": "Written in Notepad."}
 
 
-def test_notes_follow_sections_across_pages_and_reappear_once(tmp_path: Path) -> None:
-    path = notes_file(tmp_path)
-    minutes = notes.NoteSection(topic="model_evaluation", section="errors", target="minutes")
-    cost = notes.NoteSection(topic="model_evaluation", section="errors", target="cost")
-    notes.attach_page_notes(path, [[minutes, cost]])
-    text = path.read_text(encoding="utf-8")
-    first, second = headings_of(text)
-    written = with_note(with_note(text, first, "Check clock."), second, "Check currency.")
-    path.write_text(written, encoding="utf-8")
-    original = path.read_bytes()
-
-    [[remaining]] = notes.attach_page_notes(path, [[cost]])
-    assert "Check currency." in remaining and "Check clock." not in remaining
-    assert path.read_bytes() == original
-
-    # A new display heading never enters the identity supplied to the notes file.
-    renamed = notes.NoteSection(topic="model_evaluation", section="errors", target="minutes")
-    for _ in range(2):
-        [[other], [restored, continuation]] = notes.attach_page_notes(
-            path, [[cost], [renamed, renamed]])
-        assert "Check currency." in other
-        assert "Check clock." in restored
-        for message in ("Check currency.", "Check clock."):
-            assert (other + restored + continuation).count(message) == 1
-        assert path.read_bytes() == original
-    assert list(tmp_path.iterdir()) == [path]
-
-
-def test_graph_notes_keep_duplicate_entries_as_text_and_never_cite_them(tmp_path: Path) -> None:
-    path = notes_file(tmp_path)
-    east, west = [
-        notes.NoteSection(topic="eda", section="distributions", graph=graph)
-        for graph in ("graph:east", "graph:west")
-    ]
-    notes.attach_page_notes(path, [[east], [west]])
-    text = path.read_text(encoding="utf-8")
-    first, second = headings_of(text)
-    assert first != second
-    written = with_note(text, first, '<a href="#evidence">East & north</a>')
-    path.write_text(f"{written}## {first}\nCheck dates.", encoding="utf-8")
-    [[empty, filled]] = notes.attach_page_notes(path, [[west, east]])
-    assert "East" not in empty and "Check dates." not in empty
-    assert "Analyst note" in filled
-    assert "&lt;a " in filled and "East &amp; north&lt;/a&gt;" in filled
-    assert filled.count("Check dates.") == 1
-    assert "<a " not in filled and "<cite" not in filled
-
-
-@pytest.mark.scaling
-@pytest.mark.parametrize("distinct", [False, True], ids=["placements", "sections"])
-def test_note_rebuild_cost(tmp_path: Path, distinct: bool) -> None:
-    """Double placements of one section or double sections at fixed placement count."""
-    sizes = (2048, 4096)
-
-    def job_at(size: int) -> Callable[[], list[list[str]]]:
-        path = tmp_path / f"{size}.md"
-        count = size if distinct else 1
-        sections = [notes.NoteSection(topic="eda", section=f"section{i:04d}")
-                    for i in range(count)]
-        placements = sizes[1] if distinct else size
-        plan = sections * (placements // count)
-        pages = [plan[i:i + 32] for i in range(0, placements, 32)]
-        slots = notes.attach_page_notes(path, pages)
-        assert sum(map(len, slots)) == placements
-        assert sum(bool(slot) for row in slots for slot in row) == count
-        assert len(headings_of(path.read_text(encoding="utf-8"))) == count
-        return lambda: notes.attach_page_notes(path, pages)
-
-    scaling.check_time_scales(job_at, sizes)
-    jobs = [(size, size if distinct else 1, job_at(size)) for size in sizes]
-    small, large = scaling.report_cost(jobs, rows=0, repeats=3).samples
-    # The result retains a slot per placement and one HTML fragment per section.
-    print(f"Peak bytes {small.peak_bytes:,} to {large.peak_bytes:,}")
-    assert large.peak_bytes <= scaling.GROWTH_LIMIT * small.peak_bytes
+def test_notes_holds_no_page_slots_that_nothing_calls() -> None:
+    """02 left one note control a page: the slot each section had, and the placeholder that
+    filled an empty one, have no caller, so they are gone. A note shows only once written."""
+    assert not hasattr(notes, "attach_page_notes")
+    assert set(inspect.signature(notes.note_html).parameters) <= {"note_id", "note"}

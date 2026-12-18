@@ -111,8 +111,8 @@ def experiment_report(inputs: StepInputs) -> report.ReportPlan:
 
 
 def experimental_design(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    return [Section(key="experiment-design", heading="The experiment's design",
-                    body=_design_html(inputs.run_file["experiment"], links))]
+    return [Section(key="experiment-design", label="The experiment's design",
+                    finding=_design_html(inputs.run_file["experiment"], links))]
 
 
 def design_integrity(inputs: StepInputs, links: _ExperimentLinks) -> list[Section]:
@@ -126,13 +126,13 @@ def design_integrity(inputs: StepInputs, links: _ExperimentLinks) -> list[Sectio
                  f"(n = {missing}) count as compliance.</p>")
     else:
         body += "<p>The Run file names no column to check compliance.</p>"
-    return [Section(key="experiment-checks", heading="Assignment and compliance", body=body)]
+    return [Section(key="experiment-checks", label="Assignment and compliance", finding=body)]
 
 
 def hypothesis_testing(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     body = _hypotheses_html(inputs.run_file["objective"], links)
     body += _declared_results(inputs, links)
-    return [Section(key="declared-hypotheses", heading="The declared hypotheses", body=body)]
+    return [Section(key="declared-hypotheses", label="The declared hypotheses", finding=body)]
 
 
 def _declared_results(inputs: StepInputs, links: report.ReportLinks) -> str:
@@ -189,7 +189,7 @@ def interactions(inputs: StepInputs, links: _ExperimentLinks) -> list[Section]:
     body = "".join(parts)
     if not body:
         body = "<p>No interaction test or plot is available for these Factors.</p>"
-    return [Section(key="factor-pairs", heading="Factors considered together", body=body)]
+    return [Section(key="factor-pairs", label="Factors considered together", finding=body)]
 
 
 def diagnostics(inputs: StepInputs, links: _ExperimentLinks) -> list[Section]:
@@ -208,8 +208,8 @@ def diagnostics(inputs: StepInputs, links: _ExperimentLinks) -> list[Section]:
                 caption=QQ_CAPTION)
             body += report.add_figure(residuals_fitted_chart(
                 result, artifact_id_of(FITTED_PREFIX, target), drawn_for=drawn_for), links)
-        sections.append(Section(key=f"fit-{id_name_of(target)}", heading=f"Fit for {target}",
-                                body=body))
+        sections.append(Section(key=f"fit-{id_name_of(target)}", label=f"Fit for {target}",
+                                finding=body))
     return sections
 
 

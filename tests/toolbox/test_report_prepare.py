@@ -316,7 +316,7 @@ def topic_sections(inputs: StepInputs, key: str) -> str:
     contribution = next(item for item in workflows.PREPARE.topics if item.key == key)
     links = report.links_of(inputs, report_prepare_shared._clean_dataset_columns(inputs))
     report_prepare.register_preparation(report_prepare._clean_folder(inputs), links)
-    return "".join(section.body for section in contribution.renderer(inputs, links))
+    return "".join(section.finding for section in contribution.renderer(inputs, links))
 
 
 def test_the_summary_says_what_the_run_made(example: Written) -> None:

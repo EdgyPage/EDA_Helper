@@ -31,11 +31,11 @@ class Part:
     @classmethod
     def of(cls, section: Section) -> "Part":
         """`section`'s key, heading and body as a Workflow's part of a shared Topic."""
-        return cls(key=section.key, heading=section.heading, body=section.body)
+        return cls(key=section.key, heading=section.label, body=section.finding)
 
     def section(self) -> Section:
         """This evidence as a Report section."""
-        return Section(key=self.key, heading=self.heading, body=self.body)
+        return Section(key=self.key, label=self.heading, finding=self.body)
 
 
 def _sections(parts: Iterable[Part]) -> list[Section]:
@@ -222,5 +222,5 @@ def shared_sections(topic: Topic, claims: list[SavedClaim], *, population: str,
             explained.add(label)
             body = _body(saved, population, links, explain=True)
         key = _section_key(topic, saved, population)
-        sections.append(Section(key=key, heading=heading, body=body))
+        sections.append(Section(key=key, label=heading, finding=body))
     return sections

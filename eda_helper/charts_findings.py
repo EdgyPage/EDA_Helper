@@ -29,8 +29,8 @@ classes name, its axis titles, series and legend, and its Source line. A page ta
 every piece once, after the page module's; `FRAME_CSS` is in `charts_distributions.CSS`
 too, so a page showing both files' graphs takes it once. Shown in a figure:
 
-    page.figure(chart.artifact, chart.method, packet_files, chart.data_table,
-                chart.source_line)
+    page.figure(chart.artifact, page.escaped_text(chart.method), packet_files,
+                chart.data_table, chart.source_line)
 
 A graph that sums its rows up (the dots, the timeline, the heatmap) leaves none out of what
 it was given, so its Source line says 0 left out; the Causal graph draws no rows.
@@ -128,11 +128,23 @@ SUBGROUP_AXIS = "subgroup, in time order"
 CONTROL_CHART_WORDS = {"i_mr": "Individuals and moving range chart",
                        "xbar_r": "X-bar and R chart", "xbar_s": "X-bar and S chart",
                        "p": "p chart", "np": "np chart", "c": "c chart", "u": "u chart"}
-# The run rule that flags a point beyond its limits, always read, and what a point's tooltip
-# says each run rule saw there.
+
+
+def _run_rule_title(name: str) -> str:
+    """A run rule's title in words, from its id `name`, a family and its rule's number:
+    western_electric_1 is Western Electric rule 1."""
+    family, number = name.rsplit("_", 1)
+    return f"{family.replace('_', ' ').title()} rule {number}"
+
+
+# The run rule that flags a point beyond its limits, always read; how a method line names
+# each run rule it read, by its title, never its id, and what it looks for; and what a point's
+# tooltip says each run rule saw there, in the same words.
 BEYOND_THE_LIMITS = "western_electric_1"
-RUN_RULE_WORDS = {rule.name: f"{rule.looks_for} ({rule.name})" for rule in RUN_RULES}
-RUN_RULE_WORDS[BEYOND_THE_LIMITS] = f"beyond its limits, {UNUSUAL}"
+RUN_RULE_METHOD_WORDS = {rule.name: f"{_run_rule_title(rule.name)}, {rule.looks_for}"
+                         for rule in RUN_RULES}
+RUN_RULE_TOOLTIPS = dict(RUN_RULE_METHOD_WORDS)
+RUN_RULE_TOOLTIPS[BEYOND_THE_LIMITS] = f"{RUN_RULE_METHOD_WORDS[BEYOND_THE_LIMITS]}: {UNUSUAL}"
 # The distance heatmap's grid: its top left corner and its side, in px, and the most steps it
 # draws one cell each; past that, a cell is a block of steps.
 HEATMAP_LEFT = 88
@@ -1018,8 +1030,9 @@ def control_chart(chart: ControlChart, column: str, artifact_id: str, *,
                f"saying which. "
                f"{' '.join(chart.notes)} "
                f"{left_out_sentence(chart.rows_missing, 'with no value')}")
-    method = (f"{words}, limits at {LIMIT_SIGMAS} sigma from the data in hand; run rules read: "
-              f"{', '.join(rules)}")
+    method = (f"{words}, limits at {LIMIT_SIGMAS} sigma from the data in hand. Its points are "
+              "read against these run rules: "
+              f"{'; '.join(RUN_RULE_METHOD_WORDS[rule] for rule in rules)}")
     data = pd.DataFrame(rows)
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title,
                             caption=" ".join(caption.split()), n=chart.n, data=data,
@@ -1119,7 +1132,7 @@ def _control_point(panel: ChartPanel, position: int, label: str, size: int,
              f"limits {number_text(float(panel.lower[position]))} to "
              f"{number_text(float(panel.upper[position]))}")
     for rule in rules:
-        words += f"; {RUN_RULE_WORDS[rule]}"
+        words += f"; {RUN_RULE_TOOLTIPS[rule]}"
     tooltip = f"<title>{escaped_text(words)}</title>"
     if BEYOND_THE_LIMITS in rules:
         half = DIAMOND_HALF

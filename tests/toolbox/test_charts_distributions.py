@@ -68,8 +68,8 @@ def check_the_page_rules(chart: charts.Chart) -> None:
     """The chart, in a figure on a page built by the page module with the module's CSS, keeps
     every page rule: no colour outside the tokens, no style=, nothing loaded from outside, and
     an accessible name that resolves to its caption."""
-    figure = page.figure(chart.artifact, chart.method, ["graph/x.svg", "graph/x.csv"],
-                         chart.data_table, chart.source_line)
+    figure = page.figure(chart.artifact, page.escaped_text(chart.method),
+                         ["graph/x.svg", "graph/x.csv"], chart.data_table, chart.source_line)
     written = page.page("Graphs", figure, charts.CSS, [])
     assert page.problems_in_page(written) == []
     assert offline_policy.external_references(written) == []
@@ -103,8 +103,8 @@ def check_escaped(chart: charts.Chart) -> None:
         assert HOSTILE not in text
         assert "<script" not in text and "<b " not in text and "<!--" not in text
     assert page.escaped_text(HOSTILE) in chart.artifact.svg
-    figure = page.figure(chart.artifact, chart.method, ["graph/x.svg"], chart.data_table,
-                         chart.source_line)
+    figure = page.figure(chart.artifact, page.escaped_text(chart.method), ["graph/x.svg"],
+                         chart.data_table, chart.source_line)
     assert HOSTILE not in figure and "<script" not in figure
 
 

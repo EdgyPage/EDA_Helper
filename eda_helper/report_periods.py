@@ -102,17 +102,17 @@ def temporal_structure(inputs: StepInputs, links: report.ReportLinks) -> list[Se
 
 def change_detection(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     searches = searches_of(inputs.earlier)
-    sections = [Section(key="timeline", heading="Periods along the timeline",
-                        body=_opening_html(links, searches)),
-                Section(key="searched", heading="What periods searched",
-                        body=_searched_html(inputs, links))]
+    sections = [Section(key="timeline", label="Periods along the timeline",
+                        finding=_opening_html(links, searches)),
+                Section(key="searched", label="What periods searched",
+                        finding=_searched_html(inputs, links))]
     says_bands = True
     for search in searches:
         body = _search_html(inputs, links, search, says_bands)
         if _timeline_test(links, search) is not None:
             says_bands = False
-        sections.append(Section(key=f"change-{search.key}", heading=_where_long(search),
-                                body=body))
+        sections.append(Section(key=f"change-{search.key}", label=_where_long(search),
+                                finding=body))
     return sections
 
 
@@ -126,8 +126,8 @@ def period_comparisons(inputs: StepInputs, links: report.ReportLinks) -> list[Se
         targets = _artifact(links, table_id)
         if targets is None:
             sections.append(Section(
-                key=table_id, heading="Missing comparison",
-                body=f"<p>You accepted {report.predictor_link(column)}, but its "
+                key=table_id, label="Missing comparison",
+                finding=f"<p>You accepted {report.predictor_link(column)}, but its "
                      "comparison table is missing.</p>"))
             continue
         headings = _shown_percentile_columns(("",), TARGET_QUANTILES)
@@ -136,10 +136,10 @@ def period_comparisons(inputs: StepInputs, links: report.ReportLinks) -> list[Se
                 "The search used Predictors alone. These differences describe outcomes "
                 "in the observed rows. They cannot tell us why the outcomes differ.</p>"
                 f"{report.artifact_table_html(shown)}")
-        sections.append(Section(key=targets.id, heading=targets.title, body=body))
+        sections.append(Section(key=targets.id, label=targets.title, finding=body))
     if not sections:
-        sections.append(Section(key="no-comparisons", heading="Period columns",
-                                body="<p>No accepted Period column to compare.</p>"))
+        sections.append(Section(key="no-comparisons", label="Period columns",
+                                finding="<p>No accepted Period column to compare.</p>"))
     return sections
 
 
@@ -152,11 +152,11 @@ def recurrence_and_validation(inputs: StepInputs, links: report.ReportLinks) -> 
             body = (f"{_recurring_html(links, search)}{_claims_html(inputs, links, cited)}"
                     f"{_period_columns_html(inputs, links, cited)}")
             sections.append(Section(key=f"recurrence-{search.key}",
-                                    heading=_where_long(search), body=body))
+                                    label=_where_long(search), finding=body))
     if not sections:
         sections.append(Section(
-            key="no-recurrence", heading="Recurring Periods",
-            body="<p>Too few weeks or days had rows to search for changes, so there "
+            key="no-recurrence", label="Recurring Periods",
+            finding="<p>Too few weeks or days had rows to search for changes, so there "
                  "were no Period boundaries to test for recurrence.</p>"))
     return sections
 

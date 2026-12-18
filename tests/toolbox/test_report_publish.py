@@ -31,8 +31,8 @@ def publication(folder: Path, count: int, *, body: str = "",
     topics = list(TOPICS.values())[:count]
     contributions = []
     for topic in topics:
-        section = Section(key=topic.sections[0], heading=topic.question,
-                          body=body or "<p>" + "Orders " * 100_000 + "</p>")
+        section = Section(key=topic.sections[0], label=topic.question,
+                          finding=body or "<p>" + "Orders " * 100_000 + "</p>")
         contributions.append(Contribution(key=topic.key, required=required,
                                           renderer=lambda inputs, links, item=section: [item]))
 
@@ -75,7 +75,7 @@ def drawing_job(folder: Path, count: int, renders: list[int], *,
         renders.append(len(charts))
         for chart in charts:
             report.register_drawing(chart, links.drawn)
-        return [Section(key=topic.sections[0], heading="Orders", body="<p>Daily</p>")]
+        return [Section(key=topic.sections[0], label="Orders", finding="<p>Daily</p>")]
 
     item = Contribution(key=topic.key, required=(), renderer=render)
     return lambda: publish(folder, inputs, plan, (item,), content, rebuilt=rebuilt)

@@ -39,7 +39,7 @@ def performance_part(folder: Path, content: dict[str, object],
     inputs = StepInputs(run_file=content, earlier=results, study_folder=folder)
     links = report.links_of(inputs, [])
     section, = report_explore.process_performance(inputs, links)
-    return section.body
+    return section.finding
 
 
 @pytest.fixture(scope="module")

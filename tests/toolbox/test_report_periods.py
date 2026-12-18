@@ -232,8 +232,8 @@ def test_periods_publish_five_topics_without_opening_confirmation(planted: Writt
     assert plan.links is not None
     del plan.links.artifacts[missing]
     sections = report_periods.period_comparisons(inputs, plan.links)
-    assert any("period_staffing_site_north" in section.body and
-               "comparison table is missing" in section.body for section in sections)
+    assert any("period_staffing_site_north" in section.finding and
+               "comparison table is missing" in section.finding for section in sections)
 
 
 @pytest.mark.slow

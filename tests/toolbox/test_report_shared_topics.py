@@ -67,8 +67,8 @@ def test_absent_optional_findings_and_a_lost_citation_are_different() -> None:
     assert _sections("eda") == []
     claim = Claim(text="Two columns overlap.", n=19, primary=False, citations=["table:lost"])
     section, = _sections("eda", SavedClaim(section="overlap", claim=claim))
-    assert report.citation_chips(["table:lost"], LINKS) in section.body
-    assert "cite-missing" in section.body
+    assert report.citation_chips(["table:lost"], LINKS) in section.finding
+    assert "cite-missing" in section.finding
 
 
 @pytest.mark.parametrize(("topic", "section", "key", "text"), [
@@ -79,19 +79,19 @@ def test_quality_and_drift_retain_their_own_evidence(
         topic: str, section: str, key: str, text: str) -> None:
     claim = Claim(text=text, n=50, primary=False, citations=[key])
     result, = _sections(topic, SavedClaim(section=section, claim=claim))
-    assert text in result.body and "Training" in result.body
-    assert report.citation_chips([key], LINKS) in result.body
-    assert "control chart" not in result.body.lower()
+    assert text in result.finding and "Training" in result.finding
+    assert report.citation_chips([key], LINKS) in result.finding
+    assert "control chart" not in result.finding.lower()
 
 
 def test_capability_without_a_chart_keeps_the_result_and_qualifies_stability() -> None:
     claim = Claim(text="Width Cpk is 1.27.", n=94, primary=False,
                   citations=["table:capability-width"])
     result, = _sections("process_performance", SavedClaim(section="capability", claim=claim))
-    assert claim.text in result.body
-    assert report.citation_chips(["table:capability-width"], LINKS) in result.body
-    assert "control chart" in result.body.lower()
-    assert "stabil" in result.body.lower() or "stable" in result.body.lower()
+    assert claim.text in result.finding
+    assert report.citation_chips(["table:capability-width"], LINKS) in result.finding
+    assert "control chart" in result.finding.lower()
+    assert "stabil" in result.finding.lower() or "stable" in result.finding.lower()
 
 
 def test_confirmation_keeps_diagnostics_and_status_with_the_affected_claim() -> None:
@@ -105,12 +105,12 @@ def test_confirmation_keeps_diagnostics_and_status_with_the_affected_claim() -> 
         SavedClaim(section="independent_checks", claim=checked, warnings=(warning,)),
         population="Confirmation",
     )
-    assert primary.text in declared.body and warning not in declared.body
-    assert "declared" in declared.body.lower() or "primary" in declared.body.lower()
-    assert checked.text in model.body and warning in model.body
-    assert "Checked on Confirmation" in model.body
-    assert "held-out rows" in model.body and "score" in model.body
-    assert "primary" not in model.body.lower()
+    assert primary.text in declared.finding and warning not in declared.finding
+    assert "declared" in declared.finding.lower() or "primary" in declared.finding.lower()
+    assert checked.text in model.finding and warning in model.finding
+    assert "Checked on Confirmation" in model.finding
+    assert "held-out rows" in model.finding and "score" in model.finding
+    assert "primary" not in model.finding.lower()
 
 
 def test_saved_claim_routes_to_artifact_method_and_ledger_row(tmp_path: Path) -> None:
@@ -122,9 +122,9 @@ def test_saved_claim_routes_to_artifact_method_and_ledger_row(tmp_path: Path) ->
     finding = SavedClaim(section="independent_checks", claim=claim)
     section, = shared_sections(TOPICS["confirmation"], [finding], population="Confirmation",
                                links=links)
-    assert report.citation_chips([key], links) in section.body
-    assert section.body.count('href="#guide-mean-difference"') == 1
-    assert f'href="#{links.ledger_anchors[key]}"' in section.body
+    assert report.citation_chips([key], links) in section.finding
+    assert section.finding.count('href="#guide-mean-difference"') == 1
+    assert f'href="#{links.ledger_anchors[key]}"' in section.finding
 
 
 def test_section_keys_follow_findings_through_reordering_and_removal() -> None:
@@ -260,7 +260,7 @@ def test_shared_section_growth() -> None:
                          population="Training", links=links)
         sections = render()
         assert len(sections) == size
-        assert all(section.body.count(chip) == 1 for section in sections)
+        assert all(section.finding.count(chip) == 1 for section in sections)
         jobs.append((size, len(sections), render))
     cost = report_cost(jobs, rows=0, repeats=5)
     small, large = cost.samples
@@ -270,7 +270,7 @@ def test_shared_section_growth() -> None:
 
 
 def test_part_of_a_section_keeps_its_key_heading_and_body() -> None:
-    section = Section(key="fit", heading="The fit", body="<p>Fit</p>", detail="<p>More</p>",
+    section = Section(key="fit", label="The fit", finding="<p>Fit</p>", detail="<p>More</p>",
                       detail_href="packet/fit.csv")
     assert report_shared_topics.Part.of(section) == report_shared_topics.Part(
         key="fit", heading="The fit", body="<p>Fit</p>")
@@ -293,7 +293,7 @@ def test_each_finding_label_is_one_plain_word_pair_explained_where_it_first_appe
                       claim("Wait rises with staff.", False),
                       claim("Wait differs by site.", True),
                       claim("Wait differs by shift.", True))
-    bodies = [section.body for section in found]
+    bodies = [section.finding for section in found]
     old_labels = ("Exploratory finding", "Primary finding")
     assert not any(label in body for label in old_labels for body in bodies)
     first, second, declared, again = bodies
@@ -324,7 +324,7 @@ def test_a_later_finding_s_label_still_reaches_its_meaning_offline() -> None:
                       claim("Wait rises with staff.", False),
                       claim("Wait differs by site.", True),
                       claim("Wait differs by shift.", True))
-    first, second, declared, again = [section.body for section in found]
+    first, second, declared, again = [section.finding for section in found]
     for label, explained, later in [(report_shared_topics.EXPLORATORY, first, second),
                                     (report_shared_topics.DECLARED, declared, again)]:
         status = re.search(r"<p>[^<]*·.*?</p>", later).group(0)

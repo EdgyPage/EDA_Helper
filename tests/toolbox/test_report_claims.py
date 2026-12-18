@@ -286,7 +286,7 @@ def test_findings_made_through_the_shared_type_pass_the_check_on_a_rendered_over
     contributions = (Contribution(key="eda", renderer=render_topic, required=("summary",)),)
     plans = planned_topics(contributions, {"summary": 42}, run_file={})
     pages = render_topic(TOPICS["eda"], context="<p>Orders</p>", sections=[
-        Section(key="rates", heading="Weekly rates", body="<p>42 orders.</p>")])
+        Section(key="rates", label="Weekly rates", finding="<p>42 orders.</p>")])
     index = EvidenceIndex([Evidence(key="orders", destination="eda.html#rates")])
     findings = [
         finding(),

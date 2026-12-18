@@ -45,8 +45,8 @@ def _ledger_sections(inputs: StepInputs, links: report.ReportLinks,
     """Give even anonymous tests anchors. Break long tables only between complete rows."""
     entries = report.ledger_entries_of(inputs)
     if not entries:
-        return [Section(key="ledger", heading="Test ledger",
-                        body=_ledger_html([], links, method_entries, {}))]
+        return [Section(key="ledger", label="Test ledger",
+                        finding=_ledger_html([], links, method_entries, {}))]
     sections = []
     start = 0
     # Bound the temporary table and leave room for headings, navigation and links.
@@ -61,8 +61,8 @@ def _ledger_sections(inputs: StepInputs, links: report.ReportLinks,
             batch_size = (end - start) // 2
             end = start + batch_size
         heading = f"Test ledger, rows {number_text(start + 1)} to {number_text(end)}"
-        sections.append(Section(key=f"{LEDGER_KEY_PREFIX}{start + 1}", heading=heading,
-                                body=body))
+        sections.append(Section(key=f"{LEDGER_KEY_PREFIX}{start + 1}", label=heading,
+                                finding=body))
         start = end
     return sections
 
@@ -82,19 +82,19 @@ def _card_sections(links: report.ReportLinks) -> list[Section]:
             target = card.data["target"]
             kind = card.data.get("design", {}).get("target_type", types.get(target))
             body = card_html(card, links, kind)
-        sections.append(Section(key=f"card:{card.id}", heading=card.title, body=body))
+        sections.append(Section(key=f"card:{card.id}", label=card.title, finding=body))
     return sections
 
 
 def _dependencies(section: Section, links: report.ReportLinks) -> tuple[str, ...]:
     """Include the linked packet files and shared explanations in selective exports."""
-    requires = report_pages.CITED.findall(section.body)
+    requires = report_pages.CITED.findall(section.finding)
     if section.key.startswith("card:"):
         requires.append(section.key.removeprefix("card:"))
     if section.key == "run-summary":
         requires.extend(key for key in (RUN_SUMMARY_ID, SEARCH_COST_ID)
                         if key in links.artifacts)
-    for anchor in report.RAIL_LINK.findall(section.body):
+    for anchor in report.RAIL_LINK.findall(section.finding):
         if anchor.startswith(("lineage-", "guide-")):
             requires.append(anchor)
     return tuple(dict.fromkeys(requires))
@@ -156,7 +156,7 @@ def _indexed_pages(topic: Topic, sections: list[Section], links: report.ReportLi
     """Reflow with resolved links until their destination filenames stop changing."""
     anchors = {}
     for section in sections:
-        anchors[section.key] = _anchors(section.body)
+        anchors[section.key] = _anchors(section.finding)
     destinations = {}
 
     def resolve(match: re.Match[str]) -> str:
@@ -165,7 +165,7 @@ def _indexed_pages(topic: Topic, sections: list[Section], links: report.ReportLi
 
     # Start with the shortest links. Longer names can only push sections later.
     while True:
-        linked = [replace(item, body=report.RAIL_LINK.sub(resolve, item.body))
+        linked = [replace(item, finding=report.RAIL_LINK.sub(resolve, item.finding))
                   for item in sections]
         pages = render_topic(topic, context="", sections=linked, assets=assets,
                              preferred_page_mib=preferred_page_mib,
@@ -184,12 +184,12 @@ def _indexed_pages(topic: Topic, sections: list[Section], links: report.ReportLi
     for section in sections:
         key = section.key
         filename = filenames[key]
-        fragments = library_fragments(key, section.body)
-        entries.append(Evidence(key=key, label=section.heading,
+        fragments = library_fragments(key, section.finding)
+        entries.append(Evidence(key=key, label=section.label,
                                 requires=(*fragments, *_dependencies(section, links)),
                                 destination=f"{filename}#{key}"))
         for anchor in anchors[key]:
-            fragment = replace(section, key=anchor, body=fragments[anchor])
+            fragment = replace(section, key=anchor, finding=fragments[anchor])
             entries.append(Evidence(key=anchor, destination=f"{filename}#{anchor}",
                                     requires=_dependencies(fragment, links)))
 
@@ -210,19 +210,19 @@ def library_pages(inputs: StepInputs, links: report.ReportLinks, *,
     if lineage is None:
         lineage = report.steps_lineage(inputs)
     sections = [
-        Section(key=LINEAGE_KEY, heading="Where each column came from",
-                body=_lineage_html(links, lineage, "column")),
-        Section(key="inputs", heading="What the run read",
-                body=_what_it_read_html(inputs, links, rows_dropped)),
-        Section(key="run-summary", heading="Run summary",
-                body=generation_html + _run_summary_html(links)),
+        Section(key=LINEAGE_KEY, label="Where each column came from",
+                finding=_lineage_html(links, lineage, "column")),
+        Section(key="inputs", label="What the run read",
+                finding=_what_it_read_html(inputs, links, rows_dropped)),
+        Section(key="run-summary", label="Run summary",
+                finding=generation_html + _run_summary_html(links)),
         *_card_sections(links),
         *_ledger_sections(inputs, links, method_entries, preferred_page_mib)]
     linked = [key.removeprefix(report.ANCHOR_PREFIX) for key in guide_keys]
     for section in sections:
-        linked.extend(report.GUIDE_LINK.findall(section.body))
-    sections.append(Section(key=METHODS_KEY, heading="Methods",
-                            body=_methods_html(linked, links)))
+        linked.extend(report.GUIDE_LINK.findall(section.finding))
+    sections.append(Section(key=METHODS_KEY, label="Methods",
+                            finding=_methods_html(linked, links)))
     topic = Topic(key="library", question="Evidence library",
                   sections=tuple(section.key for section in sections))
     return _indexed_pages(topic, sections, links, assets, preferred_page_mib, warning_page_mib)

@@ -21,7 +21,7 @@ Objective: write the `graphs` section and show where a Report note goes. Load th
   `table:calibration-late-gradient_boosting`, for the Target `late`.
 - **Causal graph**: the person's drawing of which business quantities they believe act on
   which; each quantity is a **Node**.
-- **Graph id**: the id at the end of a graph's Source line, such as `graph:box-delivery_days-by-depot`.
+- **Graph id**: the bold id a graph's caption opens with, such as `graph:box-delivery_days-by-depot`.
 - **Analyst notes**: the person's words in `notes.md`, under `## <id>` for the section or graph.
 
 ## The Graph menu
@@ -82,11 +82,11 @@ A column's type is the one its Clean dataset's `columns.json` gives: number, cat
 
 - **R12** A note goes in the run folder's `notes.md`, on the lines under the heading of the
   section or graph it is about, as plain text: markdown such as `**bold**` shows as typed.
-- **R13** Use the existing heading, e.g. `## eda.distributions`. Keep any Target suffix.
-  The note shows once across pages.
-- **R14** For a graph, use or add `## graph:<id>`, the graph's id as its
-  Source line ends, or as R15 builds it.
-- **R15** For `model_curve`, copy its id from the Source line. Other ids join the kind, table id
+- **R13** Copy the heading exactly as `notes.md` or the page's note control lists it, e.g.
+  `## eda.distributions`.
+- **R14** For a requested graph, add `## graph:<id>` at the end of `notes.md`, the id as its
+  caption opens, or as R15 builds it. Other graphs take no note.
+- **R15** For `model_curve`, copy its id from its caption. Other ids join the kind, table id
   without `table:`, `y`, `by` and `x`, `by` and `group`, and the part if only one, omitting nulls.
   W3's is `graph:calibration-calibration-late-logit-validation`.
 

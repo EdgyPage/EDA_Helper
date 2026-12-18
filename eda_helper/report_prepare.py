@@ -113,20 +113,20 @@ def data_preparation(inputs: StepInputs, links: report.ReportLinks) -> list[Sect
         exclusions = f"{exclusions}{report.artifact_table_html(rules)}"
     exclusions = f"{exclusions}{_quality_decisions(inputs, links)}"
     lineage = ", ".join(report.predictor_link(column) for column in columns)
-    return [Section(key="exclusions", heading="Rows left out", body=exclusions),
-            Section(key="columns", heading="Each column", body=_columns_html(inputs, links)),
-            Section(key="types-form", heading="The Types form", body=_types_form_html(links)),
-            Section(key="transforms", heading="The transforms",
-                    body=_transforms_html(inputs, links)),
-            Section(key="changes", heading="How each Clean dataset column was made",
-                    body=("<p>Select a column to see its Lineage in the library. It shows "
+    return [Section(key="exclusions", label="Rows left out", finding=exclusions),
+            Section(key="columns", label="Each column", finding=_columns_html(inputs, links)),
+            Section(key="types-form", label="The Types form", finding=_types_form_html(links)),
+            Section(key="transforms", label="The transforms",
+                    finding=_transforms_html(inputs, links)),
+            Section(key="changes", label="How each Clean dataset column was made",
+                    finding=("<p>Select a column to see its Lineage in the library. It shows "
                           "what changed and why, with the evidence and your Decisions. "
                           f"{lineage}.</p>"))]
 
 
 def population_and_sampling(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     """Describe the represented rows and the Split Decision."""
-    return [Section(key="split", heading="The Split", body=_split_html(inputs, links))]
+    return [Section(key="split", label="The Split", finding=_split_html(inputs, links))]
 
 
 def _clean_folder(inputs: StepInputs) -> Path | None:
@@ -162,8 +162,8 @@ def preparation_impact(inputs: StepInputs, links: report.ReportLinks) -> list[Se
     key = preparation_id(name) if name is not None else None
     if key not in links.artifacts:
         key = None
-    return [Section(key="distribution_shifts", heading="Before and after preparation",
-                    body=impact_html(links, key))]
+    return [Section(key="distribution_shifts", label="Before and after preparation",
+                    finding=impact_html(links, key))]
 
 
 _HISTORY_ROWS = 20

@@ -77,7 +77,7 @@ background:var(--chip-fill);color:var(--text)}
 details.collapsed{margin:8px 0;padding:4px 10px;background:var(--surface);\
 border:1px solid var(--rule-faint);border-radius:6px}
 details.collapsed>summary{cursor:pointer;color:var(--text-muted)}
-.provenance{font:12px/1.4 ui-monospace,monospace;color:var(--text-muted);\
+.source-line{font:12px/1.4 ui-monospace,monospace;color:var(--text-muted);\
 overflow-wrap:anywhere}
 .figure{margin:12px 0;padding:10px;background:var(--surface);\
 border:1px solid var(--rule-faint);border-radius:8px}
@@ -288,9 +288,9 @@ class ArticleSection:
     `headline`, the sentence stating its finding, or, for a section with no single finding,
     its plain `label`. The contents rail always names it by `label`, even where a Headline
     opens it. Then come its `finding`, its essential `graph`, How we know, folded, holding
-    `how_we_know` (its method and caveats) and `provenance` (its Source line, where it came
+    `how_we_know` (its method and caveats) and `source_line` (its Source line, where it came
     from), and last the Analyst `note`, if written. `anchor`, `label`, `headline` and
-    `provenance` are text, escaped here; the rest are HTML, written as given."""
+    `source_line` are text, escaped here; the rest are HTML, written as given."""
 
     anchor: str
     label: str
@@ -298,7 +298,7 @@ class ArticleSection:
     finding: str = ""
     graph: str = ""
     how_we_know: str = ""
-    provenance: str = ""
+    source_line: str = ""
     note: str = ""
 
     def html(self) -> str:
@@ -306,7 +306,7 @@ class ArticleSection:
         heading = self.headline
         if not heading:
             heading = self.label
-        parts = (self.finding, self.graph, how_we_know_html(self.how_we_know, self.provenance),
+        parts = (self.finding, self.graph, how_we_know_html(self.how_we_know, self.source_line),
                  self.note)
         return (f'<section id="{escaped_text(self.anchor)}">'
                 f"<h2>{escaped_text(heading)}</h2>\n"
@@ -325,14 +325,15 @@ def article(sections: list[ArticleSection]) -> str:
             "</article></div>")
 
 
-def how_we_know_html(method_html: str, provenance: str) -> str:
-    """How we know, folded: `method_html`, the method and its caveats as HTML, written as
-    given, then `provenance`, the Source line saying where the result came from, as text,
-    escaped here and written in small monospace; nothing where both are empty."""
-    if not method_html and not provenance:
+def how_we_know_html(method: str, source_line: str) -> str:
+    """How we know, folded: `method`, the method and its caveats as HTML, written as given,
+    so whoever built it escaped its text; then `source_line`, the Source line saying where the
+    result came from, as text, escaped here and written in small monospace. Nothing where both
+    are empty."""
+    if not method and not source_line:
         return ""
-    line = f'<p class="provenance">{escaped_text(provenance)}</p>' if provenance else ""
-    return collapsed("How we know", f"{method_html}{line}")
+    line = f'<p class="source-line">{escaped_text(source_line)}</p>' if source_line else ""
+    return collapsed("How we know", f"{method}{line}")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -486,12 +487,12 @@ def figure(artifact: ArtifactData, method: str, packet_files: list[str], data_ta
     """A graph Artifact as a figure: its graph, then its caption, carrying the Artifact's id,
     title, caption and n and a link to each of `packet_files`, its files in the Data packet as
     the page links them; then `data_table`, the HTML <table> of the data the graph draws, in a
-    closed section; then its How we know, folded: `method` (its bin or interval method, as
-    plain text, such as "Freedman–Diaconis bins of 0.25 km", which ends with a period here)
-    and its Source line, `source_line`, where the graph came from, which its SVG holds too as
-    its `<desc>`. The text is escaped here; the
-    graph and the table are written as given, so the chart file that drew them escaped their
-    text."""
+    closed section; then its How we know, folded. `method` is its bin or interval method,
+    such as "Freedman–Diaconis bins of 0.25 km": HTML, so plain text is escaped by the caller
+    first, and given its closing period here where it has none. `source_line` is where the
+    graph came from, as text, which its SVG holds too as its `<desc>`. The Artifact's text and
+    the Source line are escaped here; the method, the graph and the table are written as
+    given, so whoever built them escaped their text."""
     if artifact.svg is None:
         raise ValueError(f"The Artifact {artifact.id} has no graph to show in a figure.")
     links = []
@@ -504,7 +505,8 @@ def figure(artifact: ArtifactData, method: str, packet_files: list[str], data_ta
                f'<span class="figure-n">n = {number_text(artifact.n)}</span>. '
                f'<span class="figure-files">Data packet: {" · ".join(links)}</span>'
                "</figcaption>")
-    method_note = f'<p class="figure-method">{escaped_text(method)}.</p>' if method else ""
+    period = "" if method.endswith(".") else "."
+    method_note = f'<p class="figure-method">{method}{period}</p>' if method else ""
     return (f'<figure class="figure">{artifact.svg}{caption}'
             f'{collapsed("The data behind this graph", data_table)}'
             f"{how_we_know_html(method_note, source_line)}</figure>")

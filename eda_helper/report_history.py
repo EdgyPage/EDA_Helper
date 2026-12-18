@@ -366,7 +366,7 @@ class TopicPages:
             fields = (shared, toolbox_version(), self.plan.context, topic.question,
                       json.dumps(annotations, ensure_ascii=False, sort_keys=True))
             visible = sum(len(value.encode()) for value in fields)
-            visible += sum(len(s.body.encode()) for s in self.gallery.sections.get(key, []))
+            visible += sum(len(s.finding.encode()) for s in self.gallery.sections.get(key, []))
             estimate = max(self.sizes["preferred_page_mib"] * 2**20, visible)
             if filename in previous:
                 width = sum((old / page.filename).stat().st_size for page in record.pages)

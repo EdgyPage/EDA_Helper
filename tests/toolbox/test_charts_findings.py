@@ -816,7 +816,23 @@ def test_a_point_a_named_rule_flags_is_ringed_and_says_what_the_rule_looks_for()
     assert flags
     assert len(ringed) >= 1
     assert "8 points in a row on the same side of the centre line" in tooltip(ringed[0])
-    assert "western_electric_4" in chart.method
+    assert "Western Electric rule 4" in chart.method
+
+
+def test_a_control_chart_s_method_line_names_each_run_rule_in_words_as_a_sentence() -> None:
+    """02's beginner reader, stop 8: "run rules read: western_electric_1" made the reader
+    decode an id. The method line names each rule it read in words, with what the rule looks
+    for, and reads as a sentence with its closing period."""
+    chart = charts.control_chart(i_mr(["western_electric_4"]), "minutes", "graph:rules",
+                                 drawn_for=DRAWN_FOR)
+    for number, looks_for in ((1, "a point beyond its limits"),
+                              (4, "8 points in a row on the same side of the centre line")):
+        assert f"Western Electric rule {number}, {looks_for}" in chart.method, chart.method
+    assert "western_electric" not in chart.method and "_" not in chart.method, chart.method
+    figure = page.figure(chart.artifact, chart.method, ["graph/x.svg"], chart.data_table,
+                         chart.source_line)
+    (line,) = re.findall(r'<p class="figure-method">(.*?)</p>', figure, re.DOTALL)
+    assert line[0].isupper() and line.endswith(".") and not line.endswith(".."), line
 
 
 def test_a_p_chart_s_limits_step_with_each_subgroup_s_size() -> None:

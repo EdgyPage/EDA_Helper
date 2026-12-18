@@ -1450,9 +1450,9 @@ def shell_report(inputs: StepInputs) -> ReportPlan:
 
 
 def graph_sections(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
-    sections = [Section(key="summary", heading="Summary", body="<p>Orders</p>")]
+    sections = [Section(key="summary", label="Summary", finding="<p>Orders</p>")]
     if inputs.run_file.get("graphs"):
-        sections.append(Section(key="requests", heading="Requests", body="<p>Orders</p>"))
+        sections.append(Section(key="requests", label="Requests", finding="<p>Orders</p>"))
     return sections
 
 
@@ -1921,11 +1921,11 @@ def publication_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, workflow: s
         body = f'<a href="{destination}">Orders</a><p>Counted {count} orders</p>'
         if wider(inputs.run_file):
             body += '<a href="packet/table/preview.csv">Held-out preview</a>'
-        return [Section(key="distributions", heading="Distribution", body=body)]
+        return [Section(key="distributions", label="Distribution", finding=body)]
 
     def checks(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
         rendered.append("quality")
-        return [Section(key="source_checks", heading="Source", body="<p>Orders</p>")]
+        return [Section(key="source_checks", label="Source", finding="<p>Orders</p>")]
 
     step = Step(function=stub_step("measure", calls, measure), title="Count orders",
                 reads=("inputs",))
@@ -2144,3 +2144,15 @@ def test_rejecting_optional_explore_work_preserves_checkpoints(tmp_path: Path) -
     assert accepted["collinearity_and_pruning"] == before["collinearity_and_pruning"]
     assert accepted["models"] != before["models"]
     assert accepted["confirmation"] != before["confirmation"]
+
+
+def test_go_s_docstring_tells_where_a_note_goes_as_the_page_shows_it() -> None:
+    """Report readability build 13 (02's beginner reader, stop 3): each page lists its empty
+    notes in one control, and a graph's Source line is folded, so `go`'s help names no
+    placeholder box in each section and reads no id from a Source line."""
+    from eda_helper.run import Run
+
+    said = " ".join((Run.go.__doc__ or "").split())
+    assert "placeholder" not in said, said
+    assert "Source line" not in said, said
+    assert "notes.md" in said, said
