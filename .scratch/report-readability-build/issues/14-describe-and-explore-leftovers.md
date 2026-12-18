@@ -20,6 +20,13 @@ within D04, D37, D41 and D43:
   what it means.
 - **One precision for one number** across its Headline, its finding and its graph (07's stop
   5), in `report_claims`.
+- **"Held up" only where it means something** (09's reader stop 2): where both the estimate's
+  and Confirmation's intervals hold zero, the finding doesn't say it held up; say what each
+  gave. In `report_claims`, for every Workflow.
+- **One template for a claim stated in a graph's caption** (09's Standards): effects'
+  `_caption_stating`, experiment's inline copy and describe's use it; a `report_claims`
+  predicate over `check_estimate` replaces the try/except wrappers; one home for the
+  first-letter-capital helpers (`report_claims`, `report_library`, `charts_findings`).
 - **Intervals beside "This run makes no claim about a wider population"** (07's second
   report, stops 2 and 3): the Summary's line and an interval must not contradict. Say what
   the interval is of.
