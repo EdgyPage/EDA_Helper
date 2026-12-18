@@ -58,3 +58,5 @@ reports whether readers miss them.
 - The shared check passes on effects, experiment, forecast and periods' Reports.
 
 ## Comments
+
+- 2026-12-18, maintainer, from 04's reader (second pass, point 3): `docs/main-readme.md's Report steps say each page has the Brief, Decide and Evidence bar, what each view shows, and that Evidence shows everything.

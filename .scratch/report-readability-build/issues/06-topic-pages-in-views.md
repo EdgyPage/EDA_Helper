@@ -37,3 +37,5 @@ D40 ([the decision log](../../report-readability/decisions.md), ADR 0003).
   carries no how-sure line ("how sure it is stays with the Principal finding"), so a reader of
   the opening line alone gets the number with less doubt than the finding has: put the
   section's how-sure line right under its Headline in every view, as `c`'s Decide does.
+
+- 2026-12-18, maintainer, from 04's reader (second pass, point 7): a page printed in Brief or Decide says it left parts out and that Evidence holds them, under the view name 04 prints. Point 2 (Brief and Decide change nothing yet) is this ticket's and 05's: once each section sets `show`, check the views differ on every Workflow's pages.
