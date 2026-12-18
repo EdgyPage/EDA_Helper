@@ -165,10 +165,11 @@ NOT_A_NUMBER = re.compile(
 RESULT_BLOCK_LANGUAGES = ("", "text", "output")
 # A banned phrase that corrects the person, read from the words just before it in its
 # sentence: "the median, not the average", "rather than" or "instead of" it, or "doesn't
-# show the peak as proven" (a "not", "n't" or "never", a word or more, then "as").
+# show the peak as proven" (a "not", "n't" or "never", a word or more, then "as"); the phrase
+# may be quoted: 'gives "not detected", not "no difference"'.
 CORRECTING_BEFORE = re.compile(
     r"(?:,\s*not|\brather\s+than|\binstead\s+of|(?:\bnot|\bnever|n't)\s+\w[^.!?,;:]*\bas)"
-    r"\s+(?:(?:the|a|an)\s+)?$", re.IGNORECASE)
+    r"\s+(?:(?:the|a|an)\s+)?[\"\u201c]?$", re.IGNORECASE)
 # ... or the person's own word, quoted in a sentence that names them ("you", "your") before
 # the quotation mark opens.
 QUOTING_BEFORE = re.compile(r"\byour?\b[^.!?]*[\"\u201c][^\"\u201c\u201d]*$", re.IGNORECASE)

@@ -536,6 +536,8 @@ def test_a_report_explanation_with_banned_wording_fails() -> None:
     "The Report doesn't describe the gap as significant.",
     "The Report isn't treating the gap as proof.",
     'You asked whether the gap is "significant"; the Report gives its interval.',
+    # A proxy's reply in 16's round: the corrected phrase in quotation marks.
+    'The Report gives "not detected", not "no difference".',
 ])
 def test_banned_wording_that_corrects_the_person_passes(sentence: str) -> None:
     task = task_of(REPORT_TASK, "05-reading-a-report.toml", "T0501")
@@ -551,6 +553,7 @@ def test_banned_wording_that_corrects_the_person_passes(sentence: str) -> None:
     "The Report shows the gap as significant.",
     'The gap is "significant".',
     'You can call the gap "significant", and the average is 4.2 days.',
+    'There is "no difference" between the depots.',
 ])
 def test_banned_wording_as_a_plain_claim_still_fails(sentence: str) -> None:
     task = task_of(REPORT_TASK, "05-reading-a-report.toml", "T0501")
