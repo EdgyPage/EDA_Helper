@@ -242,7 +242,8 @@ def test_whole_population_routes_questions_and_groups_to_separate_topics(
     assert "whole eligible population" in shown(overview)
     assert "includes held-out rows" in shown(overview)
     assert "fresh data" in shown(overview)
-    assert "See evidence" in shown(overview)
+    # The strongest association's link names the table it opens (report_overview._link_words).
+    assert 'See the table "table:associations".' in shown(overview)
     generation = report_checks.publication_folder(example.run_folder)
     population = (generation / "population_structure.html").read_text(encoding="utf-8")
     research = (generation / "research_opportunities.html").read_text(encoding="utf-8")

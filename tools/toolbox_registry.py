@@ -125,6 +125,7 @@ FILES: tuple[str, ...] = (
     "designs.py", "charts_experiment.py",               # 15, 20 experiment designs, graphs
     "steps_forecast.py", "report_forecast.py",          # 23 the forecast Workflow
     "steps_experiment.py", "report_experiment.py",      # 27 the experiment Workflow
+    "report_experiment_checks.py",                      # experiment's checks and design
     # 0.4's rows (`.scratch/eda-helper-v0.4-build/`): 01 split explore's steps and Report,
     # one module per step and per Report section group.
     "steps_explore_confirmation.py", "steps_explore_control_charts.py",
@@ -188,7 +189,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "report_explore_drift", "report_explore_features", "report_explore_grid",
         "report_explore_models", "report_explore_opening", "report_explore_pruning",
         "report_explore_read", "report_explore_segments", "report_explore_shared",
-        "report_experiment", "report_forecast", "report_library", "report_prepare_shared",
+        "report_experiment", "report_experiment_checks", "report_forecast", "report_library",
+        "report_prepare_shared",
         "report_prepare_cards", "report_prepare_distributions",
         "report_prepare_types_and_split",
         "report_effects_read", "report_effects_checks", "report_effects_targets",

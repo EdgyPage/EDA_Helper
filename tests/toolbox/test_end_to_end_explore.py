@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-from eda_helper import run_file, run_plan
+from eda_helper import page, run_file, run_plan, wording
 from eda_helper.study import Study
 from end_to_end import (assert_prior_exposure, comparable_text_of, Ran, tutorial_unwritten,
                         walk_folder)
@@ -59,7 +59,9 @@ def test_explore_has_two_targets_a_declared_hypothesis_and_site_as_its_grouping(
 def test_explore_finds_the_lead_planted_at_harbour(explored: Ran) -> None:
     assert "Clean datasets: clean-orders-1." in explored.text  # prepare's, which it reads
     assert "site = harbour" in explored.text
-    assert "Partial Lead for qualitative research" in explored.text
+    # A partial Lead as the Leads part shows it (wording.PARTIAL_LEAD_SHOWN).
+    shown = page.escaped_text(f"{wording.PARTIAL_LEAD_SHOWN}for qualitative research")
+    assert shown in explored.text
 
 
 # --- A run stopped mid-search, and run again --------------------------------------------------

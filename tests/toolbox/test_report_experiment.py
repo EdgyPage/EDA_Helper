@@ -383,6 +383,18 @@ def test_design_warnings_reach_the_declared_test_and_estimate(troubled: Experime
         assert "intent to treat" in shown
 
 
+def test_design_warnings_leave_each_topic_s_headline_near_its_top(
+        troubled: Experimented) -> None:
+    # Every warning stays on each Topic page, under a one-line summary, so the Brief and
+    # Decide views reach the first Headline within about 60 words (report_checks' criterion 6).
+    folder = report_checks.publication_folder(troubled.run_folder)
+    for path in folder.glob("*.html"):
+        html_text = path.read_text(encoding="utf-8")
+        if "<h2" in html_text:
+            assert report_checks.words_before_headline_in(html_text) == [], path.name
+    assert SRM_WARNING in topic(troubled, "effect_estimation")
+
+
 def test_groups_unlike_before_treatment_are_warned_of(troubled: Experimented) -> None:
     shown = shown_text(report_text(troubled))
     assert re.search(rf"{BALANCE_COLUMN} differs between \w+ and \w+ before treatment", shown)
