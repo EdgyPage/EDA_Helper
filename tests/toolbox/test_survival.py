@@ -78,6 +78,17 @@ def inside(value: float, interval: tuple[float, float]) -> bool:
 # --- The data rules ------------------------------------------------------------------------
 
 
+def test_a_yes_no_event_as_a_clean_dataset_opens_it_counts_each_row_and_censors_a_gap(
+) -> None:
+    # A Clean dataset opens a boolean column as a category of True and False, missing values
+    # included; a missing event is censored, as in a column of ones and zeros.
+    ended = pd.Series([True, False, None, True], dtype=pd.CategoricalDtype([False, True]))
+    table = pd.DataFrame({"days": [5.0, 8.0, 3.0, 2.0], "ended": ended})
+    durations = durations_of_table(table)
+    assert durations.event.tolist() == [True, False, False, True]
+    assert durations.censored == 2
+
+
 def dates(*texts: str | None) -> pd.Series:
     return pd.to_datetime(pd.Series(texts, dtype="object"))
 

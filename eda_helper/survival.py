@@ -148,7 +148,12 @@ def durations_of(table: pd.DataFrame, target: dict[str, str], *,
             refuse("A forward Split's cut censors follow-up given as start and end dates; "
                    "give the Target's start and end columns.")
         time = pd.to_numeric(table[target["duration"]]).to_numpy(dtype=float)
-        event = table[target["event"]].fillna(0).astype(bool).to_numpy()
+        # A missing event is censored. A Clean dataset opens a yes/no column as a category
+        # of True and False, which can't be filled with a value outside it.
+        reported = table[target["event"]]
+        present = reported.notna().to_numpy()
+        event = np.zeros(len(table), dtype=bool)
+        event[present] = reported[present].astype(bool).to_numpy()
         entry = np.zeros(len(table))
     else:
         time, event, entry = _follow_up_of_dates(
