@@ -1,7 +1,8 @@
 # EDA Helper 0.5: notes to chart from
 
 Findings set aside for 0.5, to fold into its map's Destination or Not yet specified when it is
-charted. Each names where its evidence lives.
+charted. Each names where its evidence lives. Charted 2026-12-19: [the map](map.md) takes every
+item here (its D17).
 
 ## Memory grows with rows in most steps (testing-build 17)
 

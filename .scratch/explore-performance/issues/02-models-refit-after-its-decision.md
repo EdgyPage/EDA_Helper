@@ -1,6 +1,6 @@
 # 02: Accepting the models step's Decision fits every model again
 
-Status: needs-triage
+Status: out-of-scope
 Type: task
 
 ## What prompted it
@@ -49,3 +49,5 @@ from: the user's decisions. Per the 0.5 notes, this waits for the version that t
 performance.
 
 ## Comments
+
+- 2026-12-19, the maintainer: moved to the 0.5 map, `.scratch/eda-helper-v0.5/map.md`, as its ticket 04 (a fingerprint for each fit). Not resolved here.

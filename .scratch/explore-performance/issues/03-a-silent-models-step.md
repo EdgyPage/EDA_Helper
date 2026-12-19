@@ -1,6 +1,6 @@
 # 03: Explore's models step says nothing for hours
 
-Status: needs-triage
+Status: out-of-scope
 Type: task
 
 ## What prompted it
@@ -38,3 +38,5 @@ lines. Per the 0.5 notes, this waits for the version that takes up performance, 
 user takes the printed line sooner.
 
 ## Comments
+
+- 2026-12-19, the maintainer: moved to the 0.5 map, `.scratch/eda-helper-v0.5/map.md`, as its ticket 03 (Progress lines) and 04 (a stopped run keeps its fits). Not resolved here.

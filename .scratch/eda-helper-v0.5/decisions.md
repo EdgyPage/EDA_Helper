@@ -1,0 +1,123 @@
+# EDA Helper 0.5: decision log
+
+Append only: a changed decision is a new entry that says what it supersedes. D01-D18 are the
+user's answers in the charting grill of 2026-12-19; "as recommended" means the user took the
+recommendation put to them.
+
+## D01 - The version
+
+The Toolbox stays 0.4.0 unless a ticket changes what a model does (a result the byte check
+catches, D08); then it is 0.5.0, and the user raises it when that ticket opens a version item.
+Nothing is exported to `main` in this map. The user: "we're not exporting to main yet but this
+can be .5 if we change toolbox behavior of the models".
+
+## D02 - The Run summary is the one record of a run
+
+No new log. The Run summary keeps every sitting's lines, and a long step's lines for each
+Target, model fit and search stage, each written as it ends, so a stopped or crashed run's
+record holds what finished. It ships with the Toolbox in the Data packet. (As recommended.)
+
+## D03 - Progress lines
+
+A run prints a Progress line for each Target, model fit and search stage of a long step, as
+"[02:14:07] models · order_value · knn fit 9/14 (41 s)", beside each piece's line as today.
+Each Progress line is a Run summary line: a run prints no progress it doesn't record. Finer
+counts (each prediction call, each importance pass) go in the line's counted work, never as
+printed lines. The user: no "untracktable print statements except where a high level summary
+is helpful eg model x fit 2/60 timestamp".
+
+## D04 - The Runtime profile is the dev-side benchmark
+
+`tests/toolbox/test_workflow_growth.py`'s Runtime profile is the one benchmark: it gains a
+mode that names every model and runs every Target type, and its profiles are kept in a
+committed, dev-only history folder, as `ci-history/` is. The full build's `make.py` and
+`timings.py` retire into it; its comparison of Workflows and steps becomes the profile's
+report. Never exported. (As recommended.)
+
+## D05 - Optimize at low row counts
+
+The user: "optimize for performance at low row counts with scaling counts and the time will
+follow". Work is judged at the scaling tests' sizes, by how its cost grows between them.
+Memory at size is held to the standard by projection; no million-row run.
+
+## D06 - No threading
+
+The user: "We're going to avoid parallel processing and threading because I can't guarantee
+that behavior." The Toolbox stays single-threaded (its maths libraries pinned to one thread at
+import). No threading flag for tests either: they already run in separate single-threaded
+processes. (As recommended.)
+
+## D07 - A speed-up should move no number
+
+Prefer changes that leave every output the same. The user: "chunking changes may have
+unintended consequences on seed performance, so I'd prefer b but it may have unintended
+consequences on outputs for comparabiltiy." A change that moves a result is allowed only when
+it is stated where the result is read (the Model card, the Run summary) and in `CHANGES.md`,
+and it makes the version 0.5.0 (D01).
+
+## D08 - The byte check is the gate
+
+A dev tool runs a set of small runs across the seven Workflows on two commits and compares
+their Reports and Data packets once per-run noise (the Report folder's random name, times,
+memory, the hashes and fingerprints that hold them) is taken out. A pass is a pure speed-up; a
+fail is a result change, named in its ticket. Numbers equal within floating-point rounding
+count as the same only as an exception the user grants in a ticket. (As recommended.)
+
+## D09 - Random draws don't depend on chunks
+
+Chunked work draws its random numbers by row or Unit, never by chunk, so a different chunk
+size gives the same draws. Written into `docs/agents/standards.md`. (As recommended.)
+
+## D10 - The reporting schema is the Topic list
+
+"Generalize our reporting schema" means the Topic list every Report is planned from. The Data
+packet's layout (`graph/`, `table/`, `profile/`, `model-card/`, `test/`, `record/`) is
+already one layout across Workflows and stays. (As recommended.)
+
+## D11 - Every Report lists every Topic
+
+A Report's index lists every Topic the Toolbox has. A Topic the run didn't fill is a row
+giving why and what would fill it ("Model selection: run explore with a Target"); no empty
+pages. (As recommended.)
+
+## D12 - How this run ran
+
+A Report has a Topic for its Run summary, "How this run ran", rather than only the evidence
+library. (As recommended.)
+
+## D13 - Each fit is kept under its own fingerprint
+
+Explore's models step keeps each model fit under a fingerprint of its design (Target, list of
+Predictors, model, settings and the rows it read), so the pass after its Decision refits only
+what changed, and a stopped run reads back every fit it finished. No cheaper first pass: that
+would change what the Decision proposes from. The step stays one piece. (As recommended.)
+
+## D14 - The cost of permutation importance and kNN
+
+Measure first (05), then a decision ticket (06) brings the user the numbers and the options:
+importance only for the models the leaderboard keeps, a smaller stated sample for the costliest
+models, fewer shuffles. The user: "keep knn in .5": kNN's cost is decided in this map, not
+left for later. Any option chosen moves results (D07).
+
+## D15 - Memory at size: research first
+
+One research ticket finds why each step over the bound reads whole columns and which reads
+can stream or sample within the standard; task tickets by Workflow follow from it. (As
+recommended.)
+
+## D16 - A first run's estimate
+
+The Toolbox ships a rate for each method, in seconds per million Operations, from the Runtime
+profile. The Run plan estimates a run with no earlier finished runs from those rates and says
+it is on the reference machine; the Study's own finished runs replace them. The rates hold
+nothing about the work computer. (As recommended.)
+
+## D17 - The 0.5 notes drain into this map
+
+Shared Topic wording, Diagnostics and Hypothesis testing, the two module splits, the Model
+card pickle's hash and the unexplained time in `segments_and_leads` are each a ticket or part
+of one. (As recommended.)
+
+## D18 - The runtime target follows profiling
+
+No time target is set before 05 measures where the time goes. (As recommended.)

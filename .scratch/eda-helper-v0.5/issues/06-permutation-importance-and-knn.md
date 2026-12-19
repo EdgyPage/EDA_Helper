@@ -1,0 +1,28 @@
+# 06: The cost of permutation importance and kNN
+
+Type: grilling
+Status: open
+Blocked by: 05
+
+## The decision
+
+[D14](../decisions.md#d14---the-cost-of-permutation-importance-and-knn). Bring the user 05's
+numbers and the options that move results, and record their choice. kNN's cost is decided in
+this map (the user: "keep knn in .5"). Folds in
+`.scratch/explore-performance/issues/01-knn-prediction-cost.md`.
+
+Options to put, each with its saving at the profile's row counts and what a reader of the
+Model card would see change:
+
+- importance only for the models the leaderboard keeps; other cards say it wasn't measured;
+- a smaller stated sample of Validation rows for the costliest models, stated on the card;
+- a smaller kept sample for kNN (`KNN_ROWS`), stated on its card;
+- fewer shuffles than `IMPORTANCE_REPEATS` (5), with the interval that widens;
+- leaving a cost as it is, stated in the Run plan's estimate.
+
+## Done when
+
+The user's choice is a `D..` entry; this ticket writes the task tickets for it, each a result
+change (D07) with its `CHANGES.md` line, and opens the version item (D01) for the user.
+
+## Comments

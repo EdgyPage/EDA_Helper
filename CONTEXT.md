@@ -614,9 +614,17 @@ _Avoid_: comment, annotation, commentary
 
 **Run summary**:
 The record of how long each step of a run took, when it started and ended, the memory it used
-and the work it did, beside each method's stated cost. It also records Report coverage,
-size, Artifact reuse and generation cost. It holds nothing that identifies the computer.
+and the work it did, beside each method's stated cost. It keeps every sitting's lines, and a
+long step's lines for each Target, model fit and search stage, each written as it ends. It
+also records Report coverage, size, Artifact reuse and generation cost. It holds nothing that
+identifies the computer.
 _Avoid_: performance log, timings, benchmark
+
+**Progress line**:
+One line a run prints while it works: the time, the step, the Target and how far along, such
+as "models · order_value · knn fit 9/14 (41 s)". Each is a line of the Run summary too: a run
+prints no progress it doesn't record.
+_Avoid_: log line, status message
 
 **Runtime profile**:
 Measured runtimes for comparable Workflows, recorded with their data sizes, run settings and

@@ -1,6 +1,6 @@
 # 01: kNN's predictions are the single largest cost in Explore's models step
 
-Status: needs-triage
+Status: out-of-scope
 Type: task
 
 ## What prompted it
@@ -52,3 +52,5 @@ Keep the run's results the same where the sample is unchanged; a scaling test
 version that takes up performance.
 
 ## Comments
+
+- 2026-12-19, the maintainer: moved to the 0.5 map, `.scratch/eda-helper-v0.5/map.md`, as its ticket 05 and 06 (06 decides kNN's cost in 0.5). Not resolved here.

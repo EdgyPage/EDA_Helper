@@ -1,0 +1,109 @@
+# EDA Helper 0.5: runs that can be followed, fast at their size, and Reports that show the whole Toolbox
+
+Label: wayfinder:map
+Status: open
+
+Charted 2026-12-19 by /grill-with-docs, from [the 0.5 notes](notes.md) and the full prototype
+build of 2026-12-19 (`Prototype/full-build-2026-12-19/`, git-ignored: every Workflow on the
+example Study, explore with six Targets and every model named). Every decision is in
+[the decision log](decisions.md). Performance is the focus.
+
+The version stays 0.4.0 unless a ticket changes what a model does: then it is 0.5.0, the
+user's to raise when that ticket opens a version item ([D01](decisions.md#d01---the-version)).
+Nothing is exported to `main`.
+
+## Destination
+
+- **A run can be followed and its record is whole.** The Run summary keeps every sitting and
+  a line for each Target, model fit and search stage inside a long step, each written as it
+  ends; each Progress line a run prints is one of those lines. A Report shows the record in
+  its own Topic, "How this run ran".
+- **The Toolbox costs what its work needs.** The models step refits only what its Decision
+  changed, and a stopped run keeps its finished fits. The costliest work is measured and
+  either made cheaper without moving a number or brought to the user with its options.
+  Memory stays within the standard's budget, judged by how each step grows across the scaling
+  counts. A first run's Run plan states its time.
+- **A Report shows the whole Toolbox.** Every Report's index lists every Topic: filled, or
+  with the reason it isn't and what would fill it. Topic wording is shared across Workflows.
+- **The dev side measures it.** The Runtime profile is the one benchmark, with a mode that
+  names every model and a committed history; a byte check proves a speed-up moved nothing.
+- **The 0.5 notes are drained**: each item is a ticket here or is answered in one.
+
+## What the full build showed
+
+As of `03dfe81`, on 50,183 orders; the build's `performance.md` holds the numbers.
+
+- Explore took 412.5 minutes; every other Workflow 7 s to 2 minutes. The models step was 337
+  of them: a 131.5-minute first sitting the Run summary lost, then 205.9 minutes again after
+  its Decision was accepted (22 features, 9 interactions and a prune).
+- The models step printed nothing for hours: it is one piece, `run._fit_and_write_models`
+  prints nothing, and the search's own Run summary lines (`run_summary.search_rows_of`,
+  `search_cost_artifact`) are called only by tests.
+- Prediction cost more than fitting, most of it in each fit's permutation importance for its
+  Model card (`steps_explore_models._model_evidence_of`): kNN's 1,795 prediction calls took
+  41 minutes; the approximate kernel SVM, gradient boosting and random forest minutes each.
+- `segments_and_leads` took 62 minutes, about 6 of them model fits and predictions.
+- The Run plan's estimate had no earlier runs to read and gave no time.
+- A Report shows only its Workflow's Topics; a Topic it couldn't fill shows only in
+  `publication.json` (describe's Data stability: "Describe did not compare Split parts for
+  drift").
+
+## Notes
+
+**Read first, every ticket.** `AGENTS.md`; `docs/agents/standards.md`; `CONTEXT.md`'s Run
+summary, Progress line, Runtime profile, Operation, Checkpoint, Sitting, Run plan and Topic;
+`tests/toolbox/performance.md`; [the decision log](decisions.md).
+
+**The gate.** From 01 on, every ticket that changes Toolbox code runs the byte check before
+its finish ([D08](decisions.md#d08---the-byte-check-is-the-gate)). A pass is recorded in the
+ticket's Answer. A fail is a result change: the ticket names each changed output and why,
+adds its `CHANGES.md` line, and opens a version item for the user. A rounding tolerance is an
+exception the user grants in the ticket, never assumed.
+
+**Measure, don't time.** Optimize at the small sizes the scaling tests run, judged by how cost
+grows between them; the time follows ([D05](decisions.md#d05---optimize-at-low-row-counts)).
+No million-row run, and no parallel processing or threading, in the Toolbox or the tests
+([D06](decisions.md#d06---no-threading)). Wall-clock flakes are ignored.
+
+**The decision log.** A ticket that decides something appends a `D..` entry to
+`decisions.md` when it resolves and cites it in its Answer. Append only.
+
+**Who owns which file.** Tickets of one stage never share a file.
+- `eda_helper/run.py`: 03, then 04. `eda_helper/steps_explore_models.py`: 03, then 04, then
+  06's follow-on. `eda_helper/run_summary.py`: 03, then 08.
+- `eda_helper/report_topics.py`, `workflows.py`'s `topics`: 09, then 10, then 11.
+  `eda_helper/report.py`, `report_describe.py`: 09, 10 and 11 edit them; 12 splits them last.
+- `tests/toolbox/test_workflow_growth.py`, `eda_helper/runtime_growth.py`,
+  `docs/runtime-growth.md`: 02, then 08 reads them.
+- `docs/agents/standards.md`: 01 (the seed rule); later tickets add rows.
+
+**Explore cost.** Tests use the small fixtures and the example Study's walks; only 02's
+profile and 05's profiling run explore with every model named.
+
+## Stages
+
+- **Stage 1**: [01 the byte check](issues/01-the-byte-check.md),
+  [02 the Runtime profile](issues/02-the-runtime-profile.md),
+  [09 shared Topic wording](issues/09-shared-topic-wording.md).
+- **Stage 2**: [03 the whole Run summary and Progress lines](issues/03-the-whole-run-summary.md),
+  [10 every Topic in the index](issues/10-every-topic-in-the-index.md),
+  [13 the Model card pickle](issues/13-the-model-card-pickle.md).
+- **Stage 3**: [04 a fingerprint for each fit](issues/04-a-fingerprint-for-each-fit.md),
+  [11 How this run ran](issues/11-how-this-run-ran.md).
+- **Stage 4**: [05 profiling](issues/05-profiling.md),
+  [08 the first run's estimate](issues/08-the-first-runs-estimate.md),
+  [07 memory at size](issues/07-memory-at-size.md),
+  [12 splitting report.py and report_describe.py](issues/12-splitting-the-report-modules.md).
+- **Stage 5**: [06 the cost of permutation importance and kNN](issues/06-permutation-importance-and-knn.md);
+  the task tickets 06 and 07 write.
+
+## Not yet specified
+
+- The runtime target for the full build: set by 05's measurements
+  ([D18](decisions.md#d18---the-runtime-target-follows-profiling)).
+- The memory fixes by Workflow: written by 07.
+- What 06's choice changes in Model cards: written by 06.
+
+## Decisions so far
+
+- [The decision log](decisions.md): D01-D18, from the charting grill of 2026-12-19.
