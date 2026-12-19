@@ -69,6 +69,7 @@ any item is open.
 - [x] D52 (a4daeb7) | 5b58f2d | standing-docs | docs/agents/standards.md line 178 names the removed report.section_ids_of. Describe how report_pages.Section.content supplies the key that page.article uses for the contents link and section id.
 - [x] D53 (a4daeb7) | 5b58f2d | standing-docs | docs/agents/standards.md lines 612–620 still place the Report shell in report.py. Identify report_publish.publish as the shared publisher, report_overview and report_pages as the page builders, and report.py as the shared content module.
 - [x] D54 | a23ce94 | copilot | `copilot/05-reading-a-report.md` still names the Report's finding badge "Primary" (line 14 "**Primary**: about a hypothesis declared...", R3 on line 72 "Keep each claim's badge (Primary, Exploratory, Checked on Confirmation)", and the example on lines 118 and 126 "Primary. order_value by items..." / "It is a Primary claim"); a23ce94 made `report_shared_topics._status` write "Declared hypothesis" (with "Exploratory" for the rest), each explained once in the Report. Change those lines, and any `tools/copilot_tasks/05-reading-a-report.toml` text expecting "Primary", to say the badge reads "Declared hypothesis". Fixed in 98e861e.
+- [x] D55 | acfe78c | statistics-guide | `docs/guide/moods-median.md` lines 35-36 show Mood's median effect as "Cramér's V 0.12 (95% interval 0.07 to 0.17)", but acfe78c renamed the measure to "Cramer's V (Mood's median), bias-corrected" (as kruskal-wallis.md's example was updated to read "epsilon squared, bias-corrected"). Change the example to the new name and the section reference to the entry's new title "Cramer's V for Mood's median test, bias-corrected". Fixed in ddf427d.
 
 ## Reviewed commits
 
@@ -756,3 +757,6 @@ any item is open.
 - 8154c01: clean
 - 63f3754: clean
 - 25454a1: clean
+- acfe78c: D55
+- ddf427d: clean
+- 1859f0b: clean
