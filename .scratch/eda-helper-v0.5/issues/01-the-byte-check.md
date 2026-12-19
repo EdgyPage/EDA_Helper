@@ -28,6 +28,15 @@ The gate every later ticket passes ([D08](../decisions.md#d08---the-byte-check-i
 - The Model card pickle that hashes differently each run is 13's; until then the tool may
   name it as a known difference.
 
+## Files
+
+- `tools/byte_check.py` (new): the tool.
+- `tests/repo/test_byte_check.py` (new): its tests, on small fixtures.
+- `docs/agents/standards.md`: the seed rule, and the tool's row in the table of where each
+  thing is done.
+- `AGENTS.md`'s Checks section: one line naming the byte check as the gate for speed-ups.
+- This ticket.
+
 ## Done when
 
 - The tool run on `HEAD` against itself passes, and against a commit with a deliberate change

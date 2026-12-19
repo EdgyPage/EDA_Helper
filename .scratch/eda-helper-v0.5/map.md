@@ -83,19 +83,19 @@ profile and 05's profiling run explore with every model named.
 ## Stages
 
 - **Stage 1**: [01 the byte check](issues/01-the-byte-check.md),
-  [02 the Runtime profile](issues/02-the-runtime-profile.md),
-  [09 shared Topic wording](issues/09-shared-topic-wording.md).
+  [02 the Runtime profile](issues/02-the-runtime-profile.md).
 - **Stage 2**: [03 the whole Run summary and Progress lines](issues/03-the-whole-run-summary.md),
-  [10 every Topic in the index](issues/10-every-topic-in-the-index.md),
+  [09 shared Topic wording](issues/09-shared-topic-wording.md),
   [13 the Model card pickle](issues/13-the-model-card-pickle.md).
 - **Stage 3**: [04 a fingerprint for each fit](issues/04-a-fingerprint-for-each-fit.md),
-  [11 How this run ran](issues/11-how-this-run-ran.md).
+  [10 every Topic in the index](issues/10-every-topic-in-the-index.md),
+  [07 memory at size](issues/07-memory-at-size.md).
 - **Stage 4**: [05 profiling](issues/05-profiling.md),
   [08 the first run's estimate](issues/08-the-first-runs-estimate.md),
-  [07 memory at size](issues/07-memory-at-size.md),
-  [12 splitting report.py and report_describe.py](issues/12-splitting-the-report-modules.md).
-- **Stage 5**: [06 the cost of permutation importance and kNN](issues/06-permutation-importance-and-knn.md);
-  the task tickets 06 and 07 write.
+  [11 How this run ran](issues/11-how-this-run-ran.md).
+- **Stage 5**: [12 splitting report.py and report_describe.py](issues/12-splitting-the-report-modules.md),
+  [06 the cost of permutation importance and kNN](issues/06-permutation-importance-and-knn.md);
+  then the task tickets 06 and 07 write.
 
 ## Not yet specified
 

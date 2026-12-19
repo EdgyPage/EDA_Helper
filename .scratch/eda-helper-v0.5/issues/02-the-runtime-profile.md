@@ -28,10 +28,25 @@ don't add a second one.
 - Retire the full build's `make.py` and `timings.py` into it: nothing the prototype measured
   is lost.
 
+## Files
+
+- `tests/toolbox/test_workflow_growth.py`, `tests/conftest.py` (its `--workflow-growth-*`
+  options): the every-model mode and what it records.
+- `eda_helper/runtime_growth.py`, `tests/toolbox/test_runtime_growth.py`: the profile's
+  reader and its report.
+- `docs/runtime-growth.md`: how to run the mode and where its output goes.
+- `runtime-history/` (new, dev only): the committed profiles and reports.
+- `AGENTS.md`'s Claude usage section: when the profile runs.
+- `tools/export_main.py`, `tests/repo/test_export_main.py`: only if the export needs telling
+  the new folder stays off `main`.
+- This ticket.
+
 ## Done when
 
-- One profile at the default scale, every model named, is committed with its report, measured
-  on an idle machine at this ticket's commit; it is the baseline later tickets compare with.
+- One profile, every model named, is committed with its report, measured on an idle machine
+  at this ticket's commit, at a scale whose largest point is about 10,000 Raw orders
+  (mechanically sufficient: every model and Target type runs); it is the baseline later
+  tickets compare with.
 - `docs/runtime-growth.md` says how to run the mode and where its output goes.
 - The repo's checks (local paths, offline, export) pass with the new folder.
 
