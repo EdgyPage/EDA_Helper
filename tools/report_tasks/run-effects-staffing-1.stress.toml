@@ -89,8 +89,8 @@ grade = "number"
 tolerance = 0.005
 from = "table:confirmation-late"
 
-# follow-up: the late graph's caption gives n = 30,146; its source line and the data behind it
-# give the 625 rows the every-Unit estimate left out (the line said "none left out" before).
+# deep: the late graph's caption gives n = 30,146; its source line and the data behind it give
+# the 625 rows the every-Unit estimate left out (the line said "none left out" before).
 [[task]]
 id = "analyst-late-rows-left-out"
 persona = "analyst"
