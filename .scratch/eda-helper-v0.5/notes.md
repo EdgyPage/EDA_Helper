@@ -54,3 +54,16 @@ that chunking keeps memory flat, and which therefore can't bound these steps at 
 - Reproducibility: a Model card's pickle (`priority-ordered_logit-full`) hashes differently on
   each run, because the pickled model holds scipy's unseeded global random state. Found by the
   Report consolidation's byte check, 2026-12-17.
+
+## Explore's run time (the full prototype build, 2026-12-19)
+
+The build named every model that isn't always run, on the example Study's Clean orders (50,183
+rows, six Targets). Explore took 412.5 minutes; every other Workflow took 7 s to 2 minutes.
+Three findings are filed as tickets in `.scratch/explore-performance/issues/`: kNN's
+predictions for its Model cards (01), the models step fitting everything again after its
+Decision is accepted (02), and the models step saying nothing for hours (03).
+
+One more, not filed: `segments_and_leads` took 62 minutes (about 18 for order_value and for
+priority, 15 for channel), and only about 6 of them were model fits and predictions. Where the
+rest goes is unread. The build's `performance.md` and `part-times.json` hold the numbers
+(`Prototype/full-build-2026-12-19/`, git-ignored).
