@@ -231,6 +231,26 @@ comes first. The version is the one `eda_helper/version.txt` names.
   correlation ratio. The Statistics guide's bootstrap interval entry shows a worked example.
   No step reports eta squared any more, so its guide entry is now an Idea, setting out the
   measure the others correct.
+- **Epsilon squared and Cramér's V, corrected for chance and centred.** Three measures in
+  Explore's test grid and Describe's and Explore's associations read as linked by chance
+  alone. Over 150 groups of 20 rows with no real difference, each measure's interval left out
+  0 in all 40 seeded tries.
+  - Epsilon squared, Kruskal-Wallis' effect size, is now "epsilon squared (Kruskal-Wallis),
+    bias-corrected": (H - k + 1) / (n - k), with k groups and n rows, in place of
+    H / (n - 1). Uncorrected, it reads about (k - 1) / (n - 1) where groups differ by chance
+    alone (0.05 over those 150 groups); corrected, about 0. Every epsilon squared falls, most
+    where groups are many and small.
+  - Cramér's V for Mood's median test is now "Cramer's V (Mood's median), bias-corrected",
+    with Bergsma's correction, as the association matrix's Cramér's V already had. It falls
+    the same way: 0.22 over those 150 groups, now about 0.03.
+  - Both kinds of Cramér's V centre their bootstrap intervals on their estimates, in V squared,
+    where chance's share adds, as eta's interval is the root of omega squared's. Each
+    resampled table put chance's association in a second time. With 150 sparse levels against
+    3 over 3,000 rows, the association matrix's V of 0.03 had an interval of 0.19 to 0.25; now
+    it runs from 0 to about 0.12. On a small, well-filled table (4 levels against 3, 2,000
+    rows), the interval now reaches lower: where the columns are truly linked, it left out 0
+    in 39 of 40 tries before, and 26 of 40 now.
+  - Code that picks rows by the old measure names needs the new ones.
 - **Report fixes.**
   - Effects' graph of estimates counts the rows its model left out, not "none".
   - Effects lists each earlier run once under Prior exposure, and shows no empty table of

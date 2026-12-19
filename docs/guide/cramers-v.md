@@ -25,10 +25,12 @@ median test gives as its effect size is a different use, with its own entry.)
 It assumes nothing about order: an ordered column's levels are read as plain categories here. No
 analytic interval exists, so its interval is always a percentile bootstrap: 2,000 tables, each
 drawing as many rows as the table holds, each row falling in a cell with that cell's share, which
-is the same as resampling the rows. If some resampled table keeps only one level of a column, V
-can't be taken on it and the interval is left empty; the Report then shows that claim greyed,
-with the reason. A column with
-one value in the rows both have has no V, and the matrix says so.
+is the same as resampling the rows. Each drawn table puts chance's association in a second time,
+so the interval is centred on the estimate, in V squared, where that share adds (see "The
+bootstrap interval"). Without that centring, 120 unrelated levels against 3 over 2,400 rows
+gave V 0.055 with an interval of 0.190 to 0.256, wholly above it; centred, it is 0 to 0.136. If
+some resampled table keeps only one level of a column, V can't be taken on it and the interval
+is left empty; the Report then shows that claim greyed, with the reason. A column with one value in the rows both have has no V, and the matrix says so.
 
 ## Its effect size, and how to read it
 

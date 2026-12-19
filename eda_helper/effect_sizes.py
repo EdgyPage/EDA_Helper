@@ -16,8 +16,10 @@ interval: `two_sided_level_of` is the level its interval is made at, and `one_si
 the end on the side declared and opens the other. `direction_of` reads the direction back from
 the open end, and `bound_text` writes the bound, as every claim and table of one does.
 
-Cramer's V as an association between two columns is `associations.py`'s; here it is only the
-effect size of Mood's median test, on that test's own table.
+Cramer's V as an association between two columns is `associations.py`'s; here it is the
+effect size of Mood's median test, on that test's own table. Both take Bergsma's correction
+(`bias_corrected_v_of`) and the root of V squared's centred interval
+(`centred_root_interval_of`).
 """
 
 from __future__ import annotations
@@ -51,6 +53,9 @@ NO_ANALYTIC = "since no analytic interval exists"
 # used.
 FEWEST_ROWS_FOR_WOOLF = 10
 ODDS_RATIO = "odds ratio"
+# The rank measures' names, as the Report and the Statistics guide's index give them.
+EPSILON_SQUARED = "epsilon squared (Kruskal-Wallis), bias-corrected"
+MOODS_MEDIAN_V = "Cramer's V (Mood's median), bias-corrected"
 EXACT_ODDS_INTERVAL = ("exact conditional interval, since a group has under "
                        f"{number_text(FEWEST_ROWS_FOR_WOOLF)} yes or under "
                        f"{number_text(FEWEST_ROWS_FOR_WOOLF)} no")
@@ -174,22 +179,64 @@ def _share_with_bootstrap_interval(measure: str, groups: list[np.ndarray], estim
                                    replicates: np.ndarray, seed: int, level: float,
                                    reason: str) -> Effect:
     """A share, from 0 to 1, with the bootstrap's interval from its `replicates` centred on
-    its `estimate` (`intervals.centred_interval_of`) and kept within 0 to 1. Resampling
-    groups puts chance's spread between their means a second time, so with many small groups
-    the plain percentile interval can sit wholly above the estimate."""
-    low, high = centred_interval_of(replicates, estimate, level)
-    if not math.isnan(low):
-        low, high = max(low, 0.0), min(high, 1.0)
-    return Effect(measure=measure, estimate=estimate, interval=(low, high),
+    its `estimate` (`_centred_share_interval_of`)."""
+    return Effect(measure=measure, estimate=estimate,
+                  interval=_centred_share_interval_of(replicates, estimate, level),
                   interval_method=_bootstrap_method_of(seed, level, reason, centred=True),
                   standardized=True, n=_rows_in(groups))
 
 
+def _centred_share_interval_of(replicates: np.ndarray, estimate: float,
+                               level: float) -> tuple[float, float]:
+    """A share's bootstrap interval at confidence `level`: its `replicates`' percentile
+    interval centred on its `estimate` (`intervals.centred_interval_of`) and kept within 0 to
+    1. Resampling groups puts chance's spread between them a second time, so with many small
+    groups the plain percentile interval can sit wholly above the estimate."""
+    low, high = centred_interval_of(replicates, estimate, level)
+    if math.isnan(low):
+        return (low, high)
+    return (max(low, 0.0), min(high, 1.0))
+
+
+def centred_root_interval_of(replicates: np.ndarray, estimate: float,
+                             level: float) -> tuple[float, float]:
+    """The bootstrap interval at confidence `level` of a measure that is the square root of
+    a share, as Cramer's V is (`bias_corrected_v_of`): its `replicates`' and its `estimate`'s
+    squares, centred and kept within 0 to 1 (`_centred_share_interval_of`), then rooted.
+    Bergsma's correction takes chance's share out of V squared, and each resample puts it
+    in a second time there, so the centring is made in the square, as the correlation ratio
+    eta's interval is the root of omega squared's."""
+    low, high = _centred_share_interval_of(replicates ** 2, estimate ** 2, level)
+    return (math.sqrt(low), math.sqrt(high))
+
+
+def bias_corrected_v_of(table: np.ndarray) -> float:
+    """Cramer's V of a table of counts with Bergsma's (2013) correction, which takes out the
+    association chance alone puts in, its empty rows and columns left out. With r rows, c
+    columns and n counts, it is the square root of phi squared less (r - 1)(c - 1) / (n - 1),
+    set to 0 below 0, divided by one less than the smaller of r - (r - 1)^2 / (n - 1) and
+    c - (c - 1)^2 / (n - 1). NaN when fewer than two rows or columns hold a count."""
+    occupied = table[table.sum(axis=1) > 0][:, table.sum(axis=0) > 0]
+    rows, columns = occupied.shape
+    n = occupied.sum()
+    if rows < 2 or columns < 2:
+        return math.nan
+    expected = np.outer(occupied.sum(axis=1), occupied.sum(axis=0)) / n
+    phi_squared = ((occupied - expected) ** 2 / expected).sum() / n
+    corrected = max(0.0, phi_squared - (rows - 1) * (columns - 1) / (n - 1))
+    corrected_rows = rows - (rows - 1) ** 2 / (n - 1)
+    corrected_columns = columns - (columns - 1) ** 2 / (n - 1)
+    return math.sqrt(corrected / min(corrected_rows - 1, corrected_columns - 1))
+
+
 def epsilon_squared(groups: list[np.ndarray], seed: int, level: float) -> Effect:
-    """Epsilon squared, the effect size of the Kruskal-Wallis test: H / (n - 1), the share of
-    the ranks' spread that lies between the groups (Tomczak and Tomczak 2014), with the
-    bootstrap's interval at confidence `level` centred on the estimate, since no analytic
-    one exists."""
+    """Epsilon squared, bias-corrected, the effect size of the Kruskal-Wallis test: the share
+    of the ranks' spread that lies between the groups less what chance alone puts there,
+    (H - k + 1) / (n - k) with k groups and n rows (Tomczak and Tomczak 2014's eta squared
+    H), with the bootstrap's interval at confidence
+    `level` centred on the estimate, since no analytic one exists. Uncorrected, H / (n - 1)
+    reads about (k - 1) / (n - 1) where the groups differ by chance alone. As omega squared
+    is, an estimate that would fall below 0 is 0."""
     _check_groups(groups)
     if any(group.dtype.kind == "O" for group in groups):
         # Dense ranks preserve ties and order without rounding the original values to floats.
@@ -202,7 +249,7 @@ def epsilon_squared(groups: list[np.ndarray], seed: int, level: float) -> Effect
         groups = np.split(ranks, group_ends)
     _check_spread_across(groups)
     return _share_with_bootstrap_interval(
-        "epsilon squared (Kruskal-Wallis)", groups, _epsilon_squared_of(groups),
+        EPSILON_SQUARED, groups, _epsilon_squared_of(groups),
         _epsilon_squared_replicates(groups, seed, level), seed, level, NO_ANALYTIC)
 
 
@@ -227,19 +274,24 @@ def rank_biserial(first: np.ndarray, second: np.ndarray, level: float) -> Effect
 
 
 def moods_median_cramers_v(groups: list[np.ndarray], seed: int, level: float) -> Effect:
-    """Cramer's V of Mood's median test's table, its effect size: how far the groups' shares
-    above the grand median differ, from 0 to 1, read from the 2-by-k table of values above
-    and not above it (Cramer 1946), with the bootstrap's interval at confidence `level`,
-    since no analytic one exists."""
+    """Cramer's V of Mood's median test's table, bias-corrected, its effect size: how far the
+    groups' shares above the grand median differ, from 0 to 1, read from the 2-by-k table of
+    values above and not above it (Cramer 1946) with Bergsma's (2013) correction for what
+    chance alone puts in (`bias_corrected_v_of`). Its interval at confidence `level` is the
+    bootstrap's, since no analytic one exists, centred in V squared
+    (`centred_root_interval_of`)."""
     _check_groups(groups)
     _check_spread_across(groups)
-    if math.isnan(_moods_median_cramers_v_of(groups)):
+    estimate = _moods_median_cramers_v_of(groups)
+    if math.isnan(estimate):
         refuse("No value lies above the grand median, since more than half the values are "
                "the largest, so Mood's median test has nothing to compare. Show each "
                "group's share at the largest value instead.")
-    return _effect_with_bootstrap_interval(
-        "Cramer's V (Mood's median)", groups, _moods_median_cramers_v_of, seed, level,
-        standardized=True)
+    replicates = bootstrap_replicates(groups, _moods_median_cramers_v_of, seed, level)
+    return Effect(measure=MOODS_MEDIAN_V, estimate=estimate,
+                  interval=centred_root_interval_of(replicates, estimate, level),
+                  interval_method=_bootstrap_method_of(seed, level, NO_ANALYTIC, centred=True),
+                  standardized=True, n=_rows_in(groups))
 
 
 def median_difference(first: np.ndarray, second: np.ndarray, seed: int, level: float) -> Effect:
@@ -378,7 +430,7 @@ def _effect_with_bootstrap_interval(measure: str, groups: list[np.ndarray],
 
 def _bootstrap_method_of(seed: int, level: float, reason: str, centred: bool = False) -> str:
     """The percentile bootstrap's resample count, seed and reason in the Report, and, for a
-    share's, that it is centred on the estimate."""
+    share's or a Cramer's V's, that it is centred on the estimate."""
     centring = " centred on the estimate" if centred else ""
     return (f"percentile bootstrap{centring}, {number_text(resamples_of(level))} resamples, "
             f"seed {seed}, {reason}")
@@ -552,31 +604,38 @@ def _epsilon_squared_replicates(groups: list[np.ndarray], seed: int,
         rank_squares = sum(float(total) * total / len(group)
                            for total, group in zip(rank_sums, drawn, strict=True))
         h = rank_factor * rank_squares - 3 * (n + 1)
-        return float(h / tie_correction / (n - 1))
+        return _epsilon_squared_from_h(float(h / tie_correction), len(drawn), n)
 
     return bootstrap_replicates(groups_by_value, estimate, seed, level)
 
 
 def _epsilon_squared_of(groups: list[np.ndarray]) -> float:
-    """Kruskal-Wallis H over n - 1; not finite when every value is the same, as in some
-    bootstrap resamples."""
+    """Epsilon squared, bias-corrected, of `groups` (`_epsilon_squared_from_h`); not finite
+    when every value is the same, as in some bootstrap resamples."""
     values = np.concatenate(groups)
     if np.ptp(values) == 0:
         return float("nan")
-    return float(stats.kruskal(*groups).statistic / (len(values) - 1))
+    return _epsilon_squared_from_h(float(stats.kruskal(*groups).statistic), len(groups),
+                                   len(values))
+
+
+def _epsilon_squared_from_h(h: float, group_count: int, rows: int) -> float:
+    """Epsilon squared, bias-corrected, from Kruskal-Wallis' `h`: (H - k + 1) / (n - k), with
+    k `group_count` and n `rows`, set to 0 below 0. H is about k - 1 where the groups differ
+    by chance alone, and that k - 1 is taken out."""
+    return max((h - (group_count - 1)) / (rows - group_count), 0.0)
 
 
 def _moods_median_cramers_v_of(groups: list[np.ndarray]) -> float:
-    """Cramer's V of the 2-by-k table of values above and not above the grand median, the
-    table `scipy.stats.median_test` makes with its default ties; not finite when no value lies
-    above it (or none below), as in some bootstrap resamples."""
+    """Cramer's V, bias-corrected (`bias_corrected_v_of`), of the 2-by-k table of values
+    above and not above the grand median, the table `scipy.stats.median_test` makes with its
+    default ties; not finite when no value lies above it (or none below), as in some
+    bootstrap resamples."""
     values = np.concatenate(groups)
     grand_median = np.median(values)
     above = [int(np.sum(group > grand_median)) for group in groups]
     not_above = [len(group) - count for group, count in zip(groups, above, strict=True)]
-    if sum(above) == 0 or sum(not_above) == 0:
-        return float("nan")
-    return float(contingency.association(np.array([above, not_above]), method="cramer"))
+    return bias_corrected_v_of(np.array([above, not_above]))
 
 
 def _yes_count_of(values: np.ndarray) -> int:

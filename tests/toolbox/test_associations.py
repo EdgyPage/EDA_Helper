@@ -13,7 +13,7 @@ import pytest
 import statsmodels.formula.api as smf
 from scipy import stats
 
-from eda_helper import associations, effect_sizes
+from eda_helper import associations, effect_sizes, intervals
 from eda_helper.refusals import Refused
 
 RNG = np.random.default_rng(13)
@@ -161,8 +161,36 @@ def test_cramer_s_v_s_interval_is_a_seeded_bootstrap_of_the_table() -> None:
     assert association.interval == again.interval
     assert association.interval[0] < association.estimate < association.interval[1]
     assert association.interval_method == (
-        "percentile bootstrap of the table, 2,000 resamples, seed 7, since no analytic "
-        "interval exists")
+        "percentile bootstrap of the table, centred on the estimate, 2,000 resamples, seed 7, "
+        "since no analytic interval exists")
+
+
+def test_a_category_of_many_small_levels_gives_cramer_s_v_an_interval_holding_it() -> None:
+    # 120 levels against 3, unrelated, 2,400 rows. Each resampled table puts chance's
+    # association in a second time, so the plain percentile interval sat wholly above the
+    # estimate (0.05 beside 0.19 to 0.25). Centred in V squared, where chance's share adds,
+    # it holds the estimate and reaches the 0 the columns truly share.
+    rng = np.random.default_rng(5)
+    many = pd.Series(pd.Categorical(rng.integers(0, 120, 2400)), name="many")
+    three = pd.Series(pd.Categorical(rng.integers(0, 3, 2400)), name="three")
+    association = associations.cramers_v(many, three, seed=5, level=0.95)
+    low, high = association.interval
+    assert low == 0.0 and association.estimate <= high < 0.2
+
+
+def test_cramer_s_v_s_interval_is_the_root_of_its_square_s_centred_interval() -> None:
+    first, second = _table_as_columns([[30, 10, 10], [10, 30, 10]])
+    table = pd.crosstab(first, second).to_numpy()
+    estimate = associations.cramers_v(first, second, seed=7, level=0.95).estimate
+    rng = np.random.default_rng(7)
+    replicates = np.array([
+        associations.cramers_v(*_table_as_columns(
+            rng.multinomial(100, table.ravel() / 100).reshape(table.shape).tolist()),
+            seed=0, level=None).estimate
+        for _ in range(2000)])
+    low, high = intervals.centred_interval_of(replicates ** 2, estimate ** 2, 0.95)
+    assert associations.cramers_v(first, second, seed=7, level=0.95).interval == (
+        pytest.approx((math.sqrt(max(low, 0.0)), math.sqrt(min(high, 1.0)))))
 
 
 def test_cramer_s_v_s_bootstrap_covers_the_truth_about_95_in_100() -> None:

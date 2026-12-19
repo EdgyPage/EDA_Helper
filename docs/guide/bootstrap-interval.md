@@ -22,8 +22,8 @@ close to normal (the difference in means, Cohen's d, Hedges' g, omega squared) w
 has fewer than 30 rows or is too skewed for its size: Cochran's rule asks for more than 25 times the
 skew squared in rows, so that a 95% interval for a mean holds the truth at least 94 times in 100.
 The Report says beside each interval that it is a bootstrap one, with its count of resamples, its
-seed and why. For a share of spread between groups (omega and epsilon squared), it is
-centred on the estimate, and says so (see "Going further").
+seed and why. For a share of spread between groups (omega and epsilon squared) and for
+Cramér's V (both kinds), it is centred on the estimate, and says so (see "Going further").
 
 ## What it assumes, and how the Toolbox checks
 
@@ -59,13 +59,23 @@ the sample. With many small
 groups the resampled shares can all sit above the sample's, and the plain interval leaves out
 its own estimate. For omega and epsilon squared the Toolbox therefore moves the interval
 by the resamples' own bias, their mean less the estimate, so it is centred on the estimate,
-and keeps it within 0 to 1. With 60 groups of 12 rows drawn from one normal, epsilon squared,
-the share of the ranks' spread between the groups, is 0.062; the plain interval ran from
-0.102 to 0.180, above it, and the centred one runs from 0.025 to 0.103. Centring takes out
-only the bias the resampling adds, not epsilon squared's own: these groups differ by chance
-alone, so their share in the population is 0, which epsilon squared's centred interval still
-leaves out, since the estimate it is centred on sits above it. Omega squared, which takes out what chance puts between groups, reads 0 here, with an
-interval of 0 to 0.046.
+and keeps it within 0 to 1. Centring takes out only the bias the resampling adds, so it is
+made on a measure already corrected for chance. With 60 groups of 12 rows drawn from one
+normal, uncorrected epsilon squared reads 0.062 and its centred interval, 0.025 to 0.103,
+still leaves out the population's 0. Corrected, it reads 0, with an interval of 0 to 0.045,
+and omega squared reads 0, with an interval of 0 to 0.046.
+
+Cramér's V resamples the same way: each resampled table puts chance's association in a
+second time. With 120 unrelated levels against 3 over 2,400 rows, V, bias-corrected, is 0.055,
+and its plain interval ran from 0.190 to 0.256, wholly above it. Bergsma's correction takes
+chance's share out of V squared (see "Cramér's V, bias-corrected"), so that is where the
+resampling adds it back. The Toolbox therefore centres V squared's interval on the estimate's
+square, keeps it within 0 to 1 and takes its root, as the correlation ratio eta's interval is
+the root of omega squared's: 0 to 0.136.
+
+Centred means moved, not made even on both sides. An interval kept within 0 to 1 can't reach
+below 0, so an estimate at or near 0 sits at or near its interval's low end, as both examples
+here do.
 
 ## Sources
 

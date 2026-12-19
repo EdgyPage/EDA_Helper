@@ -66,8 +66,9 @@ from .associations import Association, kind_of
 from .cache import exact_quantiles, file_names_of
 # Cochran's rule and a group's skew are effect_sizes' own, used here rather than written
 # twice.
-from .effect_sizes import (GREATER, LESS, ODDS_RATIO, SMALL_OR_SKEWED, TWO_SIDED, Effect,
-                           bound_of, bound_text, direction_of, epsilon_squared, hedges_g,
+from .effect_sizes import (EPSILON_SQUARED, GREATER, LESS, MOODS_MEDIAN_V, ODDS_RATIO,
+                           SMALL_OR_SKEWED, TWO_SIDED, Effect, bound_of, bound_text,
+                           direction_of, epsilon_squared, hedges_g,
                            is_small_or_skewed, mean_difference, median_difference,
                            moods_median_cramers_v, odds_ratio, omega_squared, one_sided_of,
                            percentile_contrast, rank_biserial, risk_difference, skew_of,
@@ -183,8 +184,8 @@ EFFECT_GUIDE_ENTRIES = {
     "difference in medians": "median-difference",
     "rank-biserial correlation": "rank-biserial",
     "omega squared": "omega-squared",
-    "epsilon squared (Kruskal-Wallis)": "epsilon-squared",
-    "Cramer's V (Mood's median)": "cramers-v-moods-median",
+    EPSILON_SQUARED: "epsilon-squared",
+    MOODS_MEDIAN_V: "cramers-v-moods-median",
     "difference in shares of yes": "risk-difference",
     ODDS_RATIO: "odds-ratio",
     PERCENTILE_CHANGE: "percentile-contrast",

@@ -13,7 +13,7 @@ are not on one scale and each cell names its own:
   no and 1 for yes;
 - two categories, or a category and a yes/no or ordered column: Cramér's V with Bergsma's
   correction, which takes out the association chance alone puts in, with a bootstrap
-  interval;
+  interval centred on the estimate;
 - an ordered column against a number, a yes/no column or another ordered column: Spearman's
   rho, which reads the ordered column's levels in their order.
 
@@ -35,8 +35,8 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from .effect_sizes import omega_squared
-from .intervals import normal_reach_of, percentile_interval_of, resamples_of
+from .effect_sizes import bias_corrected_v_of, centred_root_interval_of, omega_squared
+from .intervals import normal_reach_of, resamples_of
 from .refusals import refuse
 from .suite_transforms import is_number_dtype, numbers_of
 from .text import number_text
@@ -142,8 +142,9 @@ def correlation_ratio(category: pd.Series, number: pd.Series, seed: int,
 def cramers_v(first: pd.Series, second: pd.Series, seed: int,
               level: float | None) -> Association:
     """Cramér's V between two category columns, with Bergsma's (2013) correction for the
-    association chance alone puts in, and a percentile bootstrap interval at confidence
-    `level`, seeded. Use `level=None` for the estimate alone.
+    association chance alone puts in (`effect_sizes.bias_corrected_v_of`), and a percentile
+    bootstrap interval at confidence `level`, seeded, centred on the estimate in V squared
+    (`effect_sizes.centred_root_interval_of`). Use `level=None` for the estimate alone.
 
     Each resample draws as many rows as the table holds, each falling in a cell with the
     cell's share: the same as resampling the rows, at the cost of the table's cells rather
@@ -157,12 +158,12 @@ def cramers_v(first: pd.Series, second: pd.Series, seed: int,
     interval, method = NO_INTERVAL, ""
     if level is not None:
         interval = _table_bootstrap_interval(table, seed, level)
-        method = ("percentile bootstrap of the table, "
+        method = ("percentile bootstrap of the table, centred on the estimate, "
                   f"{number_text(resamples_of(level))} resamples, "
                   f"seed {seed}, since no analytic interval exists")
     return Association(first=first.name, second=second.name,
                        measure="Cramér's V, bias-corrected",
-                       estimate=_corrected_v_of(table), interval=interval,
+                       estimate=bias_corrected_v_of(table), interval=interval,
                        interval_method=method, n=len(x))
 
 
@@ -311,27 +312,14 @@ def _table_of(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     return counts.reshape(-1, width)
 
 
-def _corrected_v_of(table: np.ndarray) -> float:
-    """Cramér's V of a table of counts with Bergsma's (2013) correction, its empty rows and
-    columns left out; NaN when fewer than two rows or columns hold a count."""
-    occupied = table[table.sum(axis=1) > 0][:, table.sum(axis=0) > 0]
-    rows, columns = occupied.shape
-    n = occupied.sum()
-    if rows < 2 or columns < 2:
-        return math.nan
-    expected = np.outer(occupied.sum(axis=1), occupied.sum(axis=0)) / n
-    phi_squared = ((occupied - expected) ** 2 / expected).sum() / n
-    corrected = max(0.0, phi_squared - (rows - 1) * (columns - 1) / (n - 1))
-    corrected_rows = rows - (rows - 1) ** 2 / (n - 1)
-    corrected_columns = columns - (columns - 1) ** 2 / (n - 1)
-    return math.sqrt(corrected / min(corrected_rows - 1, corrected_columns - 1))
-
-
 def _table_bootstrap_interval(table: np.ndarray, seed: int,
                               level: float) -> tuple[float, float]:
     """The percentile bootstrap interval at confidence `level` of the corrected Cramér's V of
     `table`, from `intervals.resamples_of(level)` tables each drawn with the table's own
-    shares and size; NaN when some resample's V can't be taken, as
+    shares and size, centred on the estimate in V squared
+    (`effect_sizes.centred_root_interval_of`): each drawn table puts chance's association in
+    a second time, so with many sparse levels the plain percentile interval sits wholly above
+    the estimate. NaN when some resample's V can't be taken, as
     `intervals.bootstrap_interval` does."""
     rng = np.random.default_rng(seed)
     rows = int(table.sum())
@@ -339,6 +327,6 @@ def _table_bootstrap_interval(table: np.ndarray, seed: int,
     replicates = np.empty(resamples_of(level))
     for resample in range(len(replicates)):
         drawn = rng.multinomial(rows, shares).reshape(table.shape)
-        replicates[resample] = _corrected_v_of(drawn)
-    return percentile_interval_of(replicates, level)
+        replicates[resample] = bias_corrected_v_of(drawn)
+    return centred_root_interval_of(replicates, bias_corrected_v_of(table), level)
 

@@ -178,13 +178,21 @@ def test_a_share_s_bootstrap_interval_is_centred_on_its_estimate(
         "percentile bootstrap centred on the estimate, 2,000 resamples, seed 41")
 
 
-def test_epsilon_squared_is_kruskal_wallis_h_over_n_less_one() -> None:
-    # Tomczak and Tomczak (2014): epsilon squared = H / ((n^2 - 1) / (n + 1)) = H / (n - 1).
-    # Worked by hand: ranks 1-3 against 4-6 give H = 12 / 42 * (36 + 225) / 3 - 21 = 27 / 7.
+def _corrected_epsilon_squared(groups: list[np.ndarray]) -> float:
+    """Kruskal-Wallis H less its chance value k - 1, over n - k, set to 0 below 0: Kelley's
+    epsilon squared of the ranks (Tomczak and Tomczak 2014's eta squared H), from SciPy's H."""
+    k, n = len(groups), sum(map(len, groups))
+    return max((stats.kruskal(*groups).statistic - (k - 1)) / (n - k), 0.0)
+
+
+def test_epsilon_squared_is_kruskal_wallis_h_less_its_chance_value_over_n_less_k() -> None:
+    # Tomczak and Tomczak (2014): (H - k + 1) / (n - k), the ranks' share between the groups
+    # less what chance alone puts there. Worked by hand: ranks 1-3 against 4-6 give
+    # H = 12 / 42 * (36 + 225) / 3 - 21 = 27 / 7, so (27 / 7 - 1) / (6 - 2) = 5 / 7.
     effect = effect_sizes.epsilon_squared(
         [np.array([1.0, 2.0, 3.0]), np.array([4.0, 5.0, 6.0])], seed=1, level=0.95)
-    assert effect.estimate == pytest.approx((27 / 7) / 5)
-    assert effect.measure == "epsilon squared (Kruskal-Wallis)"
+    assert effect.estimate == pytest.approx(5 / 7)
+    assert effect.measure == "epsilon squared (Kruskal-Wallis), bias-corrected"
     assert effect.interval_method.endswith("since no analytic interval exists")
 
 
@@ -192,8 +200,18 @@ def test_epsilon_squared_s_bootstrap_interval_holds_its_estimate() -> None:
     groups = _three_normal_groups(50, seed=4)
     effect = effect_sizes.epsilon_squared(groups, seed=2, level=0.95)
     h = stats.kruskal(*groups).statistic
-    assert effect.estimate == pytest.approx(h / 149)
+    assert effect.estimate == pytest.approx((h - 2) / 147)
     assert effect.interval[0] < effect.estimate < effect.interval[1]
+
+
+def test_groups_differing_by_chance_alone_give_an_epsilon_squared_interval_from_zero() -> None:
+    # Uncorrected, 60 groups of 12 from one normal read about (k - 1) / (n - 1) = 0.08 and
+    # the interval left out 0. Corrected, chance's share is taken out and 0 stays in.
+    groups = _many_small_groups_of_one_spread()
+    effect = effect_sizes.epsilon_squared(groups, seed=41, level=0.95)
+    assert effect.estimate == pytest.approx(_corrected_epsilon_squared(groups))
+    assert effect.estimate < 0.02
+    assert effect.interval[0] == 0.0
 
 
 @pytest.mark.parametrize("rounded", [False, True])
@@ -203,10 +221,8 @@ def test_epsilon_squared_reuses_the_value_order_across_seeded_resamples(
     groups[0] = groups[0][:-4]
     if rounded:
         groups = [np.round(group, 0) for group in groups]
+    expected = _centred_share_interval(groups, _corrected_epsilon_squared, 12, 0.95)
     kruskal = stats.kruskal
-    n = sum(map(len, groups))
-    expected = _centred_share_interval(
-        groups, lambda draw: kruskal(*draw).statistic / (n - 1), 12, 0.95)
     calls = []
 
     def run_kruskal(*values: np.ndarray) -> object:
@@ -222,12 +238,9 @@ def test_epsilon_squared_s_tied_resamples_match_scipy_s_to_the_last_bit() -> Non
     # Every value tied: the resamples' own arithmetic must match SciPy's exactly, or a limit
     # near zero lands on the other side of it.
     groups = [np.repeat([0.0, 1.0], 10), np.repeat([0.0, 1.0], 10)]
-    replicates = intervals.bootstrap_replicates(
-        groups, lambda draw: stats.kruskal(*draw).statistic / 39, 12, 0.95)
-    assert intervals.percentile_interval_of(replicates, 0.95)[0] > 0
     result = effect_sizes.epsilon_squared(groups, seed=12, level=0.95)
     np.testing.assert_array_equal(result.interval, _centred_share_interval(
-        groups, lambda draw: stats.kruskal(*draw).statistic / 39, 12, 0.95))
+        groups, _corrected_epsilon_squared, 12, 0.95))
 
 
 def test_epsilon_squared_interval_is_undefined_if_a_large_draw_is_all_tied(
@@ -310,13 +323,55 @@ def test_the_rank_biserial_interval_is_brunner_and_munzel_s_moved_onto_its_scale
     assert effect.interval_method == "Brunner-Munzel interval"
 
 
+def _bergsma_v(table: np.ndarray) -> float:
+    """Cramér's V of `table` with Bergsma's (2013) correction, from SciPy's chi-square:
+    phi squared less (r - 1)(c - 1) / (n - 1), over the smaller of the corrected rows and
+    columns less 1, each corrected as r - (r - 1)^2 / (n - 1)."""
+    n = table.sum()
+    rows, columns = table.shape
+    phi_squared = stats.chi2_contingency(table, correction=False).statistic / n
+    corrected = max(phi_squared - (rows - 1) * (columns - 1) / (n - 1), 0.0)
+    smaller = min(rows - (rows - 1) ** 2 / (n - 1), columns - (columns - 1) ** 2 / (n - 1))
+    return float(np.sqrt(corrected / (smaller - 1)))
+
+
 def test_mood_s_median_cramers_v_reads_the_table_above_and_below_the_grand_median() -> None:
     # The grand median of 1 to 8 is 4.5: the first group has 1 value above it and 3 below,
-    # the second 3 and 1. Chi-square of that table is 2, so V = sqrt(2 / 8) = 0.5.
+    # the second 3 and 1. Chi-square of that table is 2, so phi squared is 2 / 8 = 0.25.
+    # Bergsma's correction: 0.25 - 1 / 7 = 3 / 28, over 2 - 1 / 7 - 1 = 6 / 7, so
+    # V = sqrt(1 / 8) = 0.3536. Uncorrected it would be 0.5.
     effect = effect_sizes.moods_median_cramers_v(
         [np.array([1.0, 2.0, 3.0, 7.0]), np.array([4.0, 5.0, 6.0, 8.0])], seed=1, level=0.95)
-    assert effect.estimate == pytest.approx(0.5)
-    assert effect.measure == "Cramer's V (Mood's median)"
+    assert effect.estimate == pytest.approx(np.sqrt(1 / 8))
+    assert effect.measure == "Cramer's V (Mood's median), bias-corrected"
+
+
+def test_groups_differing_by_chance_alone_give_a_mood_s_median_v_interval_from_zero() -> None:
+    # Uncorrected, 60 groups of 12 from one normal read V of about 0.3 and every resample sat
+    # above it. Corrected and centred, the interval holds its estimate and reaches 0.
+    groups = _many_small_groups_of_one_spread()
+    effect = effect_sizes.moods_median_cramers_v(groups, seed=41, level=0.95)
+    low, high = effect.interval
+    assert effect.estimate < 0.15
+    assert low == 0.0 and effect.estimate <= high <= 1
+    assert effect.interval_method.startswith(
+        "percentile bootstrap centred on the estimate, 2,000 resamples, seed 41")
+
+
+def test_mood_s_median_v_s_interval_is_the_root_of_its_square_s_centred_interval() -> None:
+    # V's resamples carry chance's share a second time in V squared, where it adds, so the
+    # interval is V squared's centred one, kept within 0 to 1, then rooted.
+    groups = _three_normal_groups(25, seed=7)
+    groups[0] = groups[0] + 0.8
+
+    def v_of(drawn: list[np.ndarray]) -> float:
+        return _bergsma_v(stats.median_test(*drawn).table)
+
+    replicates = intervals.bootstrap_replicates(groups, v_of, 3, 0.95)
+    low, high = intervals.centred_interval_of(replicates ** 2, v_of(groups) ** 2, 0.95)
+    effect = effect_sizes.moods_median_cramers_v(groups, seed=3, level=0.95)
+    assert effect.interval == pytest.approx(
+        (np.sqrt(max(low, 0.0)), np.sqrt(min(high, 1.0))))
 
 
 def test_groups_split_wholly_by_the_grand_median_give_a_cramers_v_of_one() -> None:
@@ -440,12 +495,9 @@ def test_percentiles_out_of_order_are_refused() -> None:
 
 
 def test_mood_s_median_cramers_v_reads_scipy_s_own_table() -> None:
-    from scipy.stats.contingency import association
-
     groups = _three_normal_groups(25, seed=7)
     effect = effect_sizes.moods_median_cramers_v(groups, seed=1, level=0.95)
-    assert effect.estimate == pytest.approx(
-        association(stats.median_test(*groups).table, method="cramer"))
+    assert effect.estimate == pytest.approx(_bergsma_v(stats.median_test(*groups).table))
 
 
 def test_groups_each_of_one_repeated_value_still_have_an_epsilon_squared() -> None:

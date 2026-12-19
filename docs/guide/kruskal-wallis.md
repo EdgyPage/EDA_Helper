@@ -31,10 +31,11 @@ differ by this test.
 
 ## Its effect size, and how to read it
 
-Epsilon squared, the share of the ranks' spread that lies between the groups, from 0 to 1, with
-a bootstrap interval. It is standardized only: "Revenue by site: epsilon squared 0.029 (95% interval
-0.012 to 0.051). Kruskal-Wallis's test: H = 34.7, df = 2, p < 0.001, n = 1,200." Read
-Welch's ANOVA beside it for the gap in dollars.
+Epsilon squared, bias-corrected, the share of the ranks' spread that lies between the groups less
+what chance alone puts there, from 0 to 1, with a bootstrap interval. It is standardized only:
+"Revenue by site: epsilon squared, bias-corrected, 0.027 (95% interval 0.010 to 0.049).
+Kruskal-Wallis's test: H = 34.7, df = 2, p < 0.001, n = 1,200." Read Welch's ANOVA beside it for
+the gap in dollars.
 
 ## What it can't tell you
 
