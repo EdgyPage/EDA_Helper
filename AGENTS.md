@@ -63,6 +63,9 @@ among them, and runs the memory test in a job of its own, using the fixture in
 `scaling`, `tests/toolbox/test_scaling.py`'s among them): for a ticket that changes a step's
 cost or memory, run them with `.venv/Scripts/python tools/run_tests.py scaling`.
 CI's runs and the scaling tests together run every test `full` runs.
+A speed-up passes the byte check, the gate for one: `.venv/Scripts/python tools/byte_check.py
+check <base>` builds the seven Workflows' small runs at the base and at `HEAD` and compares
+their Report folders and Data packets once per-run noise is out; the ticket cites its result.
 
 Dev runs in a virtual environment on Python 3.13, in `.venv` (git-ignored): make it with
 `py -3.13 -m venv .venv`, then `.venv/Scripts/python -m pip install -r requirements-dev.txt`,
