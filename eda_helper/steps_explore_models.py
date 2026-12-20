@@ -29,7 +29,8 @@ from .augmentation import (
 from .cache import read_column_index
 from .checkpoints import inner_part, write_inner_line
 from .clean_dataset import (CONFIRMATION, PART_COLUMN, PARTS, TRAINING, VALIDATION,
-                            open_clean_dataset)
+                            open_clean_dataset, unit_key_column_of,
+                            unit_numbers_in_text_order_of)
 from .conformal import (
     MIN_LEVEL_VALIDATION_ROWS, ConformalIntervals, ConformalSets, QuantileEnds,
     calibrate_intervals, calibrate_sets, quantile_ends_of,
@@ -322,12 +323,14 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
     target = str(profile["target"])
     level = intervals.confidence_of(inputs.run_file)
     unit = profile["unit_key"]
-    names = list(dict.fromkeys(
-        [*profile["time_to_event"].values(), *sets["full"], *([unit] if unit else [])]))
-    part = open_clean_dataset(inputs.study_folder / profile["dataset"], [PART_COLUMN])
+    names = list(dict.fromkeys([*profile["time_to_event"].values(), *sets["full"]]))
+    folder = inputs.study_folder / profile["dataset"]
+    part = open_clean_dataset(folder, [PART_COLUMN])
     labels = np.asarray(part[PART_COLUMN].astype(str))
     positions = np.flatnonzero(np.isin(labels, [TRAINING, VALIDATION]))
     columns = _opened_columns(inputs.study_folder, profile, names, positions)
+    if unit:
+        columns[unit] = unit_key_column_of(folder, unit).iloc[positions].reset_index(drop=True)
     durations = survival.durations_of(pd.DataFrame(columns), profile["time_to_event"],
                                       unit=unit)
     durations = durations.at(complete_follow_up_of(durations, columns, sets["full"],
@@ -335,7 +338,8 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
     training = labels[positions][durations.rows] == TRAINING
     fits, warned = time_to_event_fits_of(durations, columns, sets, profile["types"], training,
                                          level=level, cox=chosen is None or "cox" in chosen)
-    units = (np.asarray(columns[unit]) if unit else np.arange(len(positions)))
+    units = (unit_numbers_in_text_order_of(columns[unit]) if unit
+             else np.arange(len(positions)))
     scores = time_to_event_scores_of(fits, durations.at(~training), units, level=level,
                                      seed=SEED)
     result = StepResult(lineage_entries=entries, sizes={

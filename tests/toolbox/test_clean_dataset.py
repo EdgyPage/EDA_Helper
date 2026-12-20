@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import json
+import tracemalloc
 from pathlib import Path
 
 import numpy as np
@@ -14,7 +15,7 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
-from eda_helper import cache, clean_dataset
+from eda_helper import cache, clean_dataset, intervals
 from eda_helper.refusals import Refused
 from repo.test_one_way import code_strings_of, toolbox_trees
 
@@ -322,3 +323,102 @@ def test_the_split_s_part_names_come_from_the_clean_dataset(module: str) -> None
         found += [(module, value.lineno) for value in values
                   if isinstance(value, ast.Constant) and value.value in clean_dataset.PARTS]
     assert found == []
+
+
+# --- A Unit key read as numbers ------------------------------------------------------------
+
+
+def unit_key_study(study: Path, table: pd.DataFrame, types: dict[str, dict[str, object]],
+                   *, part: pd.Series, target: str, key: str = "unit"
+                   ) -> tuple[Path, dict[str, object]]:
+    """A Clean dataset of the Raw data strings `table` in `study`, its Split `part`, and the
+    Target profile explore opens its model columns with, `key` its Unit key."""
+    name = "clean-units-1"
+    cache.write_column_cache([table], types, study / "cache-units")
+    run_file = study / "run.json"
+    run_file.write_text('{"objective": "why orders run late"}', encoding="utf-8")
+    clean_dataset.write_clean_dataset(
+        study / name, cache_folder=study / "cache-units", cached_columns=list(table),
+        new_columns={}, part=part, lineage={}, profile={"rows": len(table)},
+        run_file=run_file)
+    profile = {"dataset": name, "target": target, "unit_key": key, "derived_sets": [],
+               "top_levels": {}}
+    return study / name, profile
+
+
+def keyed_orders(rows: int = 600, seed: int = 4) -> pd.DataFrame:
+    """Orders as Raw data strings, each of 60 Units named "u<number>", so the order the rows
+    first name the Units (their codes) differs from the sorted order of their text, every
+    13th row's Unit missing; a number Target and two Predictors."""
+    rng = np.random.default_rng(seed)
+    units = rng.permutation(np.resize(np.arange(60), rows))
+    x = rng.normal(size=rows)
+    target = 3 + 2 * x + rng.normal(size=rows)
+    key = np.array([f"u{number}" for number in units], dtype=object)
+    key[::13] = None
+    return pd.DataFrame({"unit": key, "x": [f"{value:.4f}" for value in x],
+                         "site": rng.choice(["north", "south"], rows),
+                         "target": [f"{value:.4f}" for value in target]})
+
+
+KEYED_TYPES = {"unit": {"type": "identifier"}, "x": {"type": "numeric"},
+               "site": {"type": "categorical"}, "target": {"type": "numeric"}}
+
+
+def keyed_part(rows: int = 600) -> pd.Series:
+    """Every row's part, in turn."""
+    return pd.Series(np.resize(["training", "validation", "confirmation"], rows))
+
+
+def text_ranks_of(levels: list[str]) -> np.ndarray:
+    """Each level's rank among the levels sorted as text."""
+    ranks = np.empty(len(levels), dtype=np.int64)
+    ranks[np.argsort(np.array(levels, dtype=object), kind="stable")] = np.arange(len(levels))
+    return ranks
+
+
+def test_a_unit_key_s_codes_are_read_as_stored_mapped_and_minus_one_where_missing(
+        tmp_path: Path) -> None:
+    table = keyed_orders()
+    folder, _ = unit_key_study(tmp_path, table, KEYED_TYPES, part=keyed_part(),
+                               target="target")
+    key = clean_dataset.read_unit_key(folder, "unit")
+    stored = cache.cached_column(folder, "unit")
+    assert is_mapped(key.codes)
+    assert key.codes.dtype == stored.dtype
+    np.testing.assert_array_equal(key.codes, stored)
+    np.testing.assert_array_equal(key.codes < 0, table["unit"].isna().to_numpy())
+
+
+def test_a_unit_key_s_text_ranks_number_its_levels_in_sorted_text_order(
+        tmp_path: Path) -> None:
+    table = keyed_orders()
+    folder, _ = unit_key_study(tmp_path, table, KEYED_TYPES, part=keyed_part(),
+                               target="target")
+    key = clean_dataset.read_unit_key(folder, "unit")
+    levels = cache.read_levels(folder, "unit")
+    assert key.text_ranks.dtype.kind in "iu"
+    np.testing.assert_array_equal(key.text_ranks, text_ranks_of(levels))
+    # Numbering the present rows by their text ranks numbers them as their text does.
+    present = key.codes >= 0
+    text = table["unit"].to_numpy()[present]
+    np.testing.assert_array_equal(
+        intervals.unit_codes_of(key.text_ranks[key.codes[present]]),
+        intervals.unit_codes_of(text))
+
+
+def test_a_unit_key_s_numbers_keep_none_of_its_text(tmp_path: Path) -> None:
+    # A key of one distinct text a row, as an order number is: its numbers hold a few bytes a
+    # Unit, where the key opened as a Categorical keeps every text and an Index over them.
+    rows = 20_000
+    table = pd.DataFrame({"order_id": [f"order-{number:08d}" for number in range(rows)]})
+    folder, _ = unit_key_study(tmp_path, table, {"order_id": {"type": "identifier"}},
+                               part=keyed_part(rows), target="order_id", key="order_id")
+    tracemalloc.start()
+    try:
+        key = clean_dataset.read_unit_key(folder, "order_id")
+        kept = tracemalloc.get_traced_memory()[0]
+    finally:
+        tracemalloc.stop()
+    assert len(key.text_ranks) == rows
+    assert kept < 16 * rows

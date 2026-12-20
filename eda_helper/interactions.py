@@ -16,7 +16,7 @@ from scipy.special import expit
 from . import intervals, streamed_fits
 from .artifacts import id_name_of
 from .cache import exact_quantiles, stated_sample
-from .clean_dataset import PART_COLUMN
+from .clean_dataset import PART_COLUMN, unit_numbers_in_text_order_of
 from .records import LedgerEntry, Proposal, Sample
 from .refusals import Refused, refuse
 from .run_file import CENTERED_PRODUCT, FITTED_TREE_RULE
@@ -573,8 +573,10 @@ def interaction_units_of(rows: int, units: np.ndarray | None) -> np.ndarray:
 
 
 def _units_from_key(key: pd.Series) -> np.ndarray:
+    """Each row's Unit as a whole number from 0, the Units numbered in the sorted order of
+    the key's text, and each row whose key is missing a Unit of its own after them."""
     present = key.notna().to_numpy()
-    codes = intervals.unit_codes_of(key[present].to_numpy())
+    codes = intervals.unit_codes_of(unit_numbers_in_text_order_of(key)[present])
     row_units = np.empty(len(key), dtype=np.intp)
     row_units[present] = codes
     row_units[~present] = int(codes.max(initial=-1)) + 1 + np.arange((~present).sum())

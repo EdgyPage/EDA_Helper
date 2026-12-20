@@ -338,6 +338,24 @@ def test_after_prepare_the_plan_counts_rows_units_groups_cells_and_models(
     assert by_site["test_grid_cells"] == 0
 
 
+def test_the_plan_counts_the_units_the_key_s_codes_hold(tmp_path: Path) -> None:
+    # The plan counts Units from the key's codes, never its levels' text: a level no row uses
+    # is no Unit. (prepare writes only used levels, so on a Clean dataset the two agree.)
+    table = orders_table()
+    folder = write_clean_dataset(tmp_path, table, TYPES)
+    entry = cache.read_column_entry(folder, "unit_id")
+    cache.write_levels(folder, entry["file"],
+                       [*cache.read_levels(folder, "unit_id"), "U999-never-used"])
+    dataset = run_plan._opened_dataset(tmp_path, CLEAN, [])
+    assert dataset.unit_count == table["unit_id"].nunique()
+    np.testing.assert_array_equal(dataset.unit_codes,
+                                  cache.cached_column(folder, "unit_id").astype(np.int64))
+    explore = explore_run_file(targets={"revenue": ["staff"]}, grouping=[], periods=[],
+                               clean_datasets=[CLEAN])
+    sections = section_table(plan_of(tmp_path, explore))
+    assert sections.loc["revenue"]["units"] == table["unit_id"].nunique()
+
+
 def test_the_groups_table_gives_each_group_its_rows_and_units(tmp_path: Path) -> None:
     table = orders_table()
     write_clean_dataset(tmp_path, table, TYPES)

@@ -2124,15 +2124,10 @@ GROWTH_SUITE = {"only": ["baseline", "ols", "logit", "shallow_tree"], "budget": 
 # COLUMN_READERS do, and is held to their bound, a few copies of the few columns it reads.
 # models is one piece for every Target, its yes/no suite, interaction screen and search among
 # it.
-HELD_TO_COLUMN_COPIES = ("run_plan_proposal", "clean_dataset_and_objective",
+HELD_TO_COLUMN_COPIES = ("run_plan_proposal", "clean_dataset_and_objective", "distributions",
                          "predictors_against_targets", "collinearity_and_pruning",
-                         "unusual_rows_and_drift")
-# The steps whose memory grows by more than that with each row, which test_memory_budget.py's
-# small Study can't bound at a million rows: findings for 0.5, in
-# .scratch/eda-helper-v0.5/notes.md. Measured from 20,000 to 40,000 rows: distributions about
-# 460 bytes a row more, models about 325, confirmation about 315 to 370 and segments_and_leads
-# about 315 to 350.
-GROWS_PAST_COLUMN_COPIES = ("distributions", "models", "confirmation", "segments_and_leads")
+                         "unusual_rows_and_drift", "models", "segments_and_leads",
+                         "confirmation")
 
 
 def two_target_orders(rows: int) -> pd.DataFrame:
@@ -2157,8 +2152,10 @@ def two_target_orders(rows: int) -> pd.DataFrame:
 @contextlib.contextmanager
 def small_chunks() -> Iterator[None]:
     """Every chunk the Toolbox reads, caches, fits or measures at a time made small, so both of
-    GROWTH_ROWS are read in many, as a large file is: 2,000 rows a chunk or slice, and a fit's
-    or a design's chunk 20,000 values (at least streamed_fits.FEWEST_CHUNK_ROWS rows)."""
+    GROWTH_ROWS are read in many, as a large file is: 2,000 rows a chunk or slice, a fit's
+    or a design's chunk 20,000 values (at least streamed_fits.FEWEST_CHUNK_ROWS rows), and a
+    batch of Unit resamples 100,000 weights, so fewer_resamples' batch is at its cap at both
+    sizes, as a large run's 2,000 resamples are."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(read, "MOST_ROWS", 2_000)
         for module in [module for name, module in sys.modules.items()
@@ -2167,6 +2164,7 @@ def small_chunks() -> Iterator[None]:
         patch.setattr(streamed_fits, "CHUNK_VALUES", 20_000)
         patch.setattr(graph_data, "CHUNK_VALUES", 20_000)
         patch.setattr(collinearity, "DESIGN_CELLS", 20_000)
+        patch.setattr(intervals, "WEIGHT_CELLS", 100_000)
         yield
 
 
@@ -2210,7 +2208,7 @@ def test_each_step_s_memory_grows_by_a_few_column_copies_as_the_rows_double(
         print(f"{step} ({piece}): {peaks[smaller][(step, piece)]:.1f} MiB at {smaller:,} rows, "
               f"{peaks[larger][(step, piece)]:.1f} MiB at {larger:,}, {bytes_a_row:.0f} bytes "
               "a row more")
-    assert {step for step, _ in grown} >= {*HELD_TO_COLUMN_COPIES, *GROWS_PAST_COLUMN_COPIES}
+    assert {step for step, _ in grown} >= set(HELD_TO_COLUMN_COPIES)
     held = [piece for piece in grown if piece[0] in HELD_TO_COLUMN_COPIES]
     # A step that reads whole typed columns grows with them, by a few copies of the few
     # columns it reads: under 256 bytes for each row more.
