@@ -17,6 +17,7 @@ import pandas as pd
 from . import bayesian_network, intervals
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .cache import exact_quantiles
+from .checkpoints import inner_parts
 from .charts_winner import prediction_points_of
 from .clean_dataset import CONFIRMATION, PARTS, VALIDATION
 from .conformal import coverage_by_segment
@@ -48,7 +49,7 @@ from .steps_explore_models import (
 )
 from .steps_explore_segments import (
     _PartRows, _View, _best_overall_of, _class_views_of, _compared_predictions_of,
-    _found_segments_of, _leads_artifact, _models_fit_of, _part_rows_of,
+    _found_segments_of, _leads_artifact, _models_fit_of, _part_rows_of, _segments_part,
     _time_to_event_segments_of, _unusual_row_numbers, _views_from_predictions_of,
 )
 from .suite_models import (
@@ -141,9 +142,9 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     result.artifacts.append(_coverage_of(inputs, rows, held_out, scores,
                                          validation_predictions, parts))
     add_result(result, _cost_check_of(inputs, profile, fits, rows, held_out, scores))
-    segment_rules = {}
-    no_positions = np.empty(0, dtype=np.intp)
-    for view in _views_from_predictions_of(rows, parts[0].positions, validation_predictions):
+    segment_rules, no_positions = {}, np.empty(0, dtype=np.intp)
+    views = _views_from_predictions_of(rows, parts[0].positions, validation_predictions)
+    for view in inner_parts(target, f"{_segments_part(rows)} again", views):
         best = _best_overall_of(validation_scores, view)
         if best not in later_views[view.label].predicted:
             continue

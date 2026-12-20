@@ -22,8 +22,11 @@ writes what it returns; no step writes anything itself.
   records the piece's Run summary line (`run_summary.run_summary_row_of`: its sitting, its
   start and end in UTC, its seconds, the memory Python allocated at its peak, its size and
   its stated work), which its Checkpoint keeps too, and each opening of the Confirmation part,
-  warning past one; and prints its progress. A sitting is one call of `go` that runs steps:
-  a piece kept from its Checkpoint keeps the line of the sitting that ran it.
+  warning past one; and prints its progress. Each line inside the piece a long step writes
+  (`checkpoints.inner_part`) is recorded as it ends and printed as its Progress line
+  (`run_summary.progress_line`), so a run that stops keeps them. A sitting is one call of
+  `go` that runs steps: a piece kept from its Checkpoint keeps the line of the sitting that
+  ran it, and a piece run again in a later sitting adds its lines beside the earlier ones.
 - **Writes the Study items the step made** once every piece is done (a step writes
   nothing): a column cache (`cache.write_column_cache`), kept when one is already
   written under its name, which says what it is made from; a Clean dataset
@@ -109,6 +112,7 @@ from .artifacts import artifact_of, packet_files_of, write_artifact
 from .cache import is_column_folder, read_column_index, write_column_cache
 from .checkpoints import (
     fingerprint_of,
+    lines_inside,
     piece_lines,
     piece_results,
     retained_evidence,
@@ -145,8 +149,8 @@ from .records import Proposal, StepInputs
 from .records import CleaningScriptRecord, CleanDatasetToWrite, ColumnCacheToWrite
 from .records import DerivedSetToWrite, LedgerEntry, ModelToWrite, RunSummaryRow, StepResult
 from .refusals import Refused, refuse
-from .run_summary import (dataset_sizes_of, run_summary_artifact, run_summary_row_of,
-                          sizes_of)
+from .run_summary import (WHOLE_PIECE, dataset_sizes_of, inner_row_of, progress_line,
+                          run_summary_artifact, run_summary_row_of, sizes_of)
 from .run_file import (
     DECISION_KEYS,
     HISTORY_FOLDER,
@@ -493,12 +497,16 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
         inputs = StepInputs(columns=dict(columns), run_file=sections, earlier=dict(earlier),
                             study_folder=run_folder.parent)
         start = datetime.datetime.now(datetime.UTC)
-        result, seconds, peak = _take_piece_result(run_folder, step, fingerprint, inputs,
-                                                   content)
+        sizes = sizes_of(piece_content, datasets)
+        write_inner = partial(_record_inner_line, run_folder, step, sitting,
+                              (int(sizes.get("n", 0)), int(sizes.get("c", 0))))
+        with lines_inside(write_inner):
+            result, seconds, peak = _take_piece_result(run_folder, step, fingerprint, inputs,
+                                                       content)
         line = run_summary_row_of(
             workflow=workflow.name, step=name, piece=_piece_text(piece), sitting=sitting,
             start=start, seconds=round(seconds, 3), memory_peak_mib=round(peak, 1),
-            sizes=sizes_of(piece_content, datasets, step_sizes=result.sizes))
+            sizes=sizes | result.sizes)
         _record_piece(run_folder, step, line)
         columns.update(inputs.columns)
         write_piece_checkpoint(run_folder, name, fingerprint, piece, result, line=line)
@@ -628,25 +636,42 @@ def _remove_unlisted_model_files(run_folder: Path, dropped: set[str]) -> None:
 
 
 def _record_piece(run_folder: Path, step: Step, line: RunSummaryRow) -> None:
-    """Record one piece of `step` in the runner's record: its Run summary `line`, in place of
-    the line it had from an earlier sitting, with the step's title; and an opening of the
-    Confirmation part, warning past one. Print that it is done."""
-    record_file = run_folder / RECORD_FILE
-    record = _read_record(record_file)
-    record["step_times"] = [
-        entry for entry in record["step_times"]
-        if (entry["step"], entry["piece"]) != (line.step, line.piece)]
-    record["step_times"].append({**dataclasses.asdict(line), "title": step.title})
+    """Record one piece of `step` in the runner's record: its Run summary `line`, after every
+    line before it, an earlier sitting's of the same piece among them, with the step's title;
+    and an opening of the Confirmation part, warning past one. Print that it is done."""
+    record = _with_line(run_folder, step, line)
     if line.step == CONFIRMATION_STEP:
         record["confirmation_openings"].append(
             {"step": line.step, "piece": line.piece,
              "date": datetime.date.today().isoformat()})
-    _write_json(record_file, record)
+    _write_json(run_folder / RECORD_FILE, record)
     print(f"  {line.piece}: done in {duration_text(line.seconds, None)} s, Python's memory "
           f"peak {number_text(round(line.memory_peak_mib))} MiB (columns read from their files "
           "not counted).")
     if line.step == CONFIRMATION_STEP:
         _warn_past_one_opening(record, line.piece)
+
+
+def _record_inner_line(run_folder: Path, step: Step, sitting: int, size: tuple[int, int],
+                       piece: str, start: datetime.datetime, seconds: float) -> None:
+    """Record the line inside the running piece of `step` named `piece`, which started at
+    `start` and took `seconds` in this `sitting`, its piece's rows by columns `size` and
+    Python's memory peak in the piece so far, as it ends; print its Progress line."""
+    peak = tracemalloc.get_traced_memory()[1] / MEBIBYTE if tracemalloc.is_tracing() else 0.0
+    line = inner_row_of(step=step.function.__name__, piece=piece, sitting=sitting,
+                        start=start, seconds=round(seconds, 3),
+                        memory_peak_mib=round(peak, 1), rows=size[0], columns=size[1])
+    _write_json(run_folder / RECORD_FILE, _with_line(run_folder, step, line))
+    print(f"  {progress_line(line)}")
+
+
+def _with_line(run_folder: Path, step: Step, line: RunSummaryRow
+               ) -> dict[str, list[dict[str, object]]]:
+    """The runner's record of the run in `run_folder` with `line` of `step` added at its end,
+    with the step's title."""
+    record = _read_record(run_folder / RECORD_FILE)
+    record["step_times"].append({**dataclasses.asdict(line), "title": step.title})
+    return record
 
 
 def _sitting_of(record: dict[str, list[dict[str, object]]]) -> int:
@@ -717,7 +742,7 @@ def _piece_text(piece: tuple[str, ...]) -> str:
     """A piece's name as the progress and the run times say it: its Targets and Split
     folders, or "all" for a piece of everything."""
     if not piece:
-        return "all"
+        return WHOLE_PIECE
     return ", ".join(piece)
 
 

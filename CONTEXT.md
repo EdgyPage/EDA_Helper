@@ -622,8 +622,8 @@ _Avoid_: performance log, timings, benchmark
 
 **Progress line**:
 One line a run prints while it works: the time, the step, the Target and how far along, such
-as "models · order_value · knn fit 9/14 (41 s)". Each is a line of the Run summary too: a run
-prints no progress it doesn't record.
+as "[02:14:07] models · order_value · knn (full) fit 9/14 (41 s)". Each is a line of the Run
+summary too: a run prints no progress it doesn't record.
 _Avoid_: log line, status message
 
 **Runtime profile**:

@@ -14,6 +14,13 @@ The runner uses them in this order:
 - `write_checkpoint` saves the step's whole result once it finishes, with every piece's Run
   summary line.
 
+Inside a piece, a long step marks each part of its work that ends, such as one model's fit
+or one stage of the search, with `inner_part` (`inner_parts` for each turn of a loop, or
+`write_inner_line` where it timed the part itself): a line inside the piece, named
+"<Target> · <what> <k>/<n>" (`inner_piece`). The runner hands each to its writer
+(`lines_inside`), which records and prints it as it ends, so a run that stops keeps the
+lines written before; outside a run nothing is written.
+
 A step can also save small results of its own work with `write_nested_checkpoint`. These
 Checkpoints are kept below that step's files and the runner leaves them to the step to read.
 
@@ -33,10 +40,14 @@ level) is a bug in the step that made it, and raises ValueError before anything 
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import hashlib
 import json
 import shutil
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from warnings import warn
@@ -67,6 +78,66 @@ MASKED_PANDAS_TYPES = frozenset({"Int8", "Int16", "Int32", "Int64", "UInt8", "UI
                                  "UInt32", "UInt64", "Float32", "Float64", "boolean"})
 # The pandas text types, which a Checkpoint saves in its JSON, with None for a missing value.
 TEXT_PANDAS_TYPES = frozenset({"string", "str"})
+# What parts a line inside a piece's name: its Target, then what ended and its count.
+INNER = " · "
+
+# The runner's writer of the lines inside the piece it is running: given each line's piece
+# name, its start and its seconds. None outside a run, where nothing is written.
+InnerWriter = Callable[[str, datetime.datetime, float], None]
+_inner_writer: ContextVar[InnerWriter | None] = ContextVar("inner_writer", default=None)
+
+
+def inner_piece(target: str, what: str, k: int, n: int) -> str:
+    """The name of a line inside a piece: the `target` it is for, `what` ended and its count,
+    the `k`th of `n`, as "order_value · knn (full) fit 9/14"."""
+    return f"{target}{INNER}{what} {k}/{n}"
+
+
+def is_inner(piece: str) -> bool:
+    """Whether the line named `piece` is inside a piece (`inner_piece`), not a piece's own."""
+    return INNER in piece
+
+
+def target_of_inner(piece: str) -> str:
+    """The Target a line inside a piece, named `piece`, is for."""
+    return piece.partition(INNER)[0]
+
+
+@contextmanager
+def lines_inside(write: InnerWriter) -> Iterator[None]:
+    """Hand each line inside the piece that runs within to `write`, as it ends."""
+    token = _inner_writer.set(write)
+    try:
+        yield
+    finally:
+        _inner_writer.reset(token)
+
+
+def write_inner_line(target: str, what: str, k: int, n: int, *, start: datetime.datetime,
+                     seconds: float) -> None:
+    """Write the line inside the running piece for the part of `target`'s work, `what`, the
+    `k`th of `n`, which started at `start` and took `seconds`; nothing outside a run."""
+    write = _inner_writer.get()
+    if write is not None:
+        write(inner_piece(target, what, k, n), start, seconds)
+
+
+@contextmanager
+def inner_part(target: str, what: str, k: int, n: int) -> Iterator[None]:
+    """Time the part of `target`'s work within, `what`, the `k`th of `n`, and write its line
+    as it ends (`write_inner_line`); a part that raises ends no line."""
+    start = datetime.datetime.now(datetime.UTC)
+    started = time.perf_counter()
+    yield
+    write_inner_line(target, what, k, n, start=start, seconds=time.perf_counter() - started)
+
+
+def inner_parts[T](target: str, what: str, items: Sequence[T]) -> Iterator[T]:
+    """Each of `items` in turn, each turn of the loop over them one part of `target`'s work,
+    `what`, counted among them, its line written as the turn ends (`inner_part`)."""
+    for k, item in enumerate(items, start=1):
+        with inner_part(target, what, k, len(items)):
+            yield item
 
 
 def fingerprint_of(step: str, data_versions: list[str], sections: dict[str, object],

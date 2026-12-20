@@ -8,8 +8,11 @@ Workflow whole).
 
 from __future__ import annotations
 
+import datetime
+import time
 import warnings
 from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -24,7 +27,7 @@ from .augmentation import (
     RARE_CLASS_SHARE, validation_calibration_of,
 )
 from .cache import read_column_index
-from .checkpoints import keep_models_saved_under
+from .checkpoints import inner_part, keep_models_saved_under, write_inner_line
 from .clean_dataset import (CONFIRMATION, PART_COLUMN, PARTS, TRAINING, VALIDATION,
                             open_clean_dataset)
 from .conformal import (
@@ -1350,7 +1353,8 @@ def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> t
     added, at the run's confidence level, with interactions only those the models step kept
     with them; each quantile model, the slowest to fit, is rebuilt from the coefficients the
     models step fitted, which gives the same predictions, since a prediction reads only the
-    coefficients."""
+    coefficients. The fits are one line inside the calling step's piece, and each model's fit
+    one more (`fitted_models_of`)."""
     setup = artifact_of(inputs.earlier["models"],
                         artifact_id_of(MODELS_PROFILE, profile["target"])).data
     saved = setup.get("features", [])
@@ -1363,6 +1367,15 @@ def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> t
                             setup["settings"], setup["fills"], seed=SEED,
                             generated=_generated_model_names(setup),
                             unpooled=_saved_feature_names(saved, "quantile bins"))
+    with inner_part(profile["target"], "every model fitted again", 1, 1):
+        return _fitted_again(rows, columns, setup, quantile_coefficients, network)
+
+
+def _fitted_again(rows: ModelRows, columns: dict[str, pd.Series], setup: dict[str, object],
+                  quantile_coefficients: dict[str, pd.DataFrame], network: _ExploreNetwork
+                  ) -> tuple[ModelRows, ModelFits]:
+    """`rows` with every model fitted again, as `_rows_and_fits_again_of` says, from the
+    models step's `setup`, its `quantile_coefficients` and saved `network`."""
     # Every model is fitted again on the plain lists, and only the kept ones with
     # interactions, so the interaction list is set aside for the first fit. The lists are
     # the rows' own, which carry each fill's indicator where it varies, as the fits read.
@@ -1424,6 +1437,49 @@ CLASS_BALANCE = search.CLASS_BALANCE_STAGE
 PINNED_STAGES = {key: stage for stage, key in search.STAGE_PINS.items()}
 
 
+# The search's last part inside the models step, after its stages.
+HALVING_PART = "halving"
+
+
+class _SearchLines:
+    """The search's lines inside the models step for `target` (D03): one for each stage the
+    search fitted, written as the next stage or the halving begins or the search ends, then
+    one for the halving; `parts`, the stages it may run, in order, then the halving, which
+    the lines count. A stage the search read back from its Checkpoints fits nothing and has
+    no line. `open_stage` is the stage being fitted and its start, None between stages, its
+    fits taking `seconds` so far."""
+
+    def __init__(self, *, target: str, parts: list[str]) -> None:
+        self.target, self.parts = target, parts
+        self.open_stage: tuple[str, datetime.datetime] | None = None
+        self.seconds = 0.0
+
+    def fitted(self, stage: str, fit: Callable[[], object]) -> object:
+        """`fit`'s result, one fit of `stage`, its seconds counted to the stage's line."""
+        if self.open_stage is None or self.open_stage[0] != stage:
+            self.end_stage()
+            self.open_stage = stage, datetime.datetime.now(datetime.UTC)
+        started = time.perf_counter()
+        try:
+            return fit()
+        finally:
+            self.seconds += time.perf_counter() - started
+
+    def end_stage(self) -> None:
+        """Write the line of the stage being fitted, if any."""
+        if self.open_stage is not None:
+            stage, start = self.open_stage
+            write_inner_line(self.target, f"search {stage}", self.parts.index(stage) + 1,
+                             len(self.parts), start=start, seconds=self.seconds)
+        self.open_stage, self.seconds = None, 0.0
+
+    def halving(self) -> AbstractContextManager[None]:
+        """The halving's part, its line written as it ends, the last stage's first."""
+        self.end_stage()
+        return inner_part(self.target, f"search {HALVING_PART}", len(self.parts),
+                          len(self.parts))
+
+
 @dataclass(frozen=True, kw_only=True)
 class _SearchRows:
     """What one Target's search reads: `rows`, the plain fit's rows with each interaction the
@@ -1440,7 +1496,8 @@ class _SearchRows:
     search's winner of each model isn't fitted again: one fit for each model, however many
     candidates the budget buys; `path_losses`, each Validation loss the stages and the
     halving asked for, in order (None where it had none), and `halving_candidates`, each
-    candidate the halving scored: the search's path, for its Report."""
+    candidate the halving scored: the search's path, for its Report; and `lines`, the
+    search's lines inside the models step."""
 
     rows: ModelRows
     plain: dict[str, str]
@@ -1451,6 +1508,7 @@ class _SearchRows:
     pin: dict[str, dict[str, str]]
     training: np.ndarray
     validation: np.ndarray
+    lines: _SearchLines
     losses: dict[tuple[object, ...], tuple[float, tuple[float, float]] | None] = field(
         default_factory=dict)
     current: dict[tuple[object, ...], FittedModel | None] = field(default_factory=dict)
@@ -1512,6 +1570,7 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
     models = {model: model_row(model).family for model in dict.fromkeys(searched)}
     pinned = {model: found.pin[model] for model in models if model in found.pin}
     stages, candidates, past_budget = _searched_with_budget(found, suite, models, pinned, saved)
+    found.lines.end_stage()
     found.path_losses[:0] = search.stage_fit_losses(found.rows.target_type, stages)
     searched, fit_warnings = _searched_fits_of(found, _best_of_each_model(candidates),
                                                fits.fits, setup)
@@ -1681,9 +1740,11 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
         options[CLASS_BALANCE] = ["none", *(method for method in OVERSAMPLING
                                             if method in inputs.run_file["suite"]["add"])]
     pin, warnings = _pinned_choices_of(inputs.run_file["suite"]["pin"], plain, options)
+    options = {stage: listed for stage, listed in options.items() if len(listed) > 1}
+    parts = [*(stage for stage in search.STAGES if stage in options), HALVING_PART]
     return _SearchRows(
-        rows=rows, plain=plain,
-        options={stage: listed for stage, listed in options.items() if len(listed) > 1},
+        rows=rows, plain=plain, options=options,
+        lines=_SearchLines(target=rows.target, parts=parts),
         features=features, interactions=interactions, elastic_net=elastic_net, pin=pin,
         training=np.flatnonzero(rows.part == PARTS.index(TRAINING)),
         validation=np.flatnonzero(rows.part == PARTS.index(VALIDATION))), warnings
@@ -1790,7 +1851,8 @@ def _stage_loss(found: _SearchRows, stage: str, stand_in: str, choices: dict[str
     vetted = {}
     if stand_in == search.TREE_STAND_IN:
         vetted = dict(search.TREE_STAND_IN_SETTINGS)
-    return _score_on_validation(found, stand_in, choices, vetted, training, validation)
+    return found.lines.fitted(stage, partial(_score_on_validation, found, stand_in, choices,
+                                             vetted, training, validation))
 
 
 def _halve(found: _SearchRows, suite: dict[str, object],
@@ -1819,10 +1881,11 @@ def _halve(found: _SearchRows, suite: dict[str, object],
     # Every planned candidate may reach every round: the allowance the rounds spend within.
     most = sum(_fit_operations(found, candidate.model, candidate.settings,
                                len(found.training)) for candidate in planned)
-    halved = run_halving(
-        planned, found.training, found.validation,
-        fit=partial(_settings_loss, found), fit_cost=partial(_rung_operations, found),
-        allowance=most * len(RUNG_TRAINING_ROWS), units=found.rows.units, seed=SEED)
+    with found.lines.halving():
+        halved = run_halving(
+            planned, found.training, found.validation,
+            fit=partial(_settings_loss, found), fit_cost=partial(_rung_operations, found),
+            allowance=most * len(RUNG_TRAINING_ROWS), units=found.rows.units, seed=SEED)
     found.halving_candidates.extend(halved)
     return halved
 

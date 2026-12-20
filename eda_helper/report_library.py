@@ -6,9 +6,9 @@ from dataclasses import replace
 
 import pandas as pd
 
-from . import page
-from . import report, report_pages
+from . import page, report, report_pages
 from .artifacts import CHECK_METHOD
+from .checkpoints import is_inner
 from .effect_sizes import TWO_SIDED, direction_of
 from .guide import anchor_of, entries_of
 from .lineage import lineage_of
@@ -19,7 +19,7 @@ from .report_explore_cards import card_html
 from .report_pages import Section, TopicPage, render_topic
 from .report_topics import Topic
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
-from .run_summary import (SEARCH_COST_ID, operations_text, search_cost_warning, sizes_named,
+from .run_summary import (INNER_LINE_WORK, now_and_earlier, operations_text, sizes_named,
                           software_versions)
 from .steps_effects import NETWORK_CARD_ID
 from .steps_explore import PROFILE
@@ -91,9 +91,8 @@ def _dependencies(section: Section, links: report.ReportLinks) -> tuple[str, ...
     requires = report_pages.CITED.findall(section.finding)
     if section.key.startswith("card:"):
         requires.append(section.key.removeprefix("card:"))
-    if section.key == "run-summary":
-        requires.extend(key for key in (RUN_SUMMARY_ID, SEARCH_COST_ID)
-                        if key in links.artifacts)
+    if section.key == "run-summary" and RUN_SUMMARY_ID in links.artifacts:
+        requires.append(RUN_SUMMARY_ID)
     for anchor in report.RAIL_LINK.findall(section.finding):
         if anchor.startswith(("lineage-", "guide-")):
             requires.append(anchor)
@@ -385,49 +384,42 @@ def _openings_html(links: report.ReportLinks) -> str:
 
 
 def _run_summary_html(links: report.ReportLinks) -> str:
-    """The Run summary, from the runner's record: how many lines and sittings it holds, then
-    every line, collapsed, each in words (`_run_summary_table`), and each size the stated
-    costs name with what it counts; what the search cost beside what it bought, where it ran
-    (`_search_cost_html`); and the software that ran."""
+    """The Run summary, from the runner's record: the run as it is now, then earlier lines,
+    collapsed, in words (`_run_summary_table`); each size its costs name; software."""
     lines_html = "<p>The runner's Run summary wasn't given.</p>"
     if RUN_SUMMARY_ID in links.artifacts:
         artifact = links.artifacts[RUN_SUMMARY_ID]
         lines = artifact.data
-        sittings = count_of(lines["sitting"].nunique(), "sitting")
-        shown = replace(artifact, data=_run_summary_table(lines))
-        line_count = count_of(len(lines), "line")
-        opened = page.collapsed(f"Open the {line_count} of the Run summary",
+        now, earlier = now_and_earlier(lines)
+        now_count, held = count_of(len(now), "line"), ""
+        shown = replace(artifact, data=_run_summary_table(now))
+        opened = page.collapsed(f"Open the {now_count} of the Run summary",
                                 report.artifact_table_html(shown))
+        if len(earlier):
+            earlier_count = count_of(len(earlier), "earlier line")
+            held = f": {now_count} for the run as it is now and {earlier_count}"
+            opened += page.collapsed(f"Open the {earlier_count}, from sittings before the one "
+                                     "that last ran each piece", '<div class="table-scroll">'
+                                     f"{page.data_table(_run_summary_table(earlier))}</div>")
         sizes = "".join(f"<li><code>{page.escaped_text(name)}</code>: "
                         f"{page.escaped_text(meaning)}</li>"
                         for name, meaning in sizes_named(lines["big_o"].tolist()))
         lines_html = (
             "<p>When each step of this run started and ended, how long it took and Python's "
-            f"memory peak while it ran: one line for each piece of each step, {line_count} in "
-            f"{sittings}. Each line also shows the step's stated cost, the Toolbox's own big O "
-            "formula for its work, filled in with this run's sizes, and the operations that "
-            "formula estimates. The seconds show what happened in this run. For a larger "
-            "run, use the sizes in each formula to see how its work changes. A step whose "
-            "formula needs a size the Toolbox couldn't read names that size as not known, and "
-            f"its operations aren't counted.</p>{opened}")
+            "memory peak while it ran: one line for each piece of each step and for each "
+            f"part a long piece counts inside it, {count_of(len(lines), 'line')} in "
+            f"{count_of(lines['sitting'].nunique(), 'sitting')}{held}. Each line also shows "
+            "the step's stated cost, the Toolbox's own big O formula for its work, filled in "
+            "with this run's sizes, and the operations that formula estimates. The seconds "
+            "show what happened in this run. For a larger run, use the sizes in each formula "
+            "to see how its work changes. A step whose formula needs a size the Toolbox "
+            "couldn't read names that size as not known, and its operations aren't counted."
+            f"</p>{opened}")
         if sizes:
             lines_html += f"<p>The sizes the stated costs name:</p><ul>{sizes}</ul>"
     versions = "".join(f"<li>{page.escaped_text(name)}: {page.escaped_text(version)}</li>"
                        for name, version in software_versions())
-    return f"{lines_html}{_search_cost_html(links)}<h3>Software</h3><ul>{versions}</ul>"
-
-
-def _search_cost_html(links: report.ReportLinks) -> str:
-    """What the search cost beside what it bought, its warning first as a notice where it went
-    past its budget; empty where no search ran."""
-    if SEARCH_COST_ID not in links.artifacts:
-        return ""
-    artifact = links.artifacts[SEARCH_COST_ID]
-    warning = search_cost_warning(artifact)
-    notice = ""
-    if warning is not None:
-        notice = f'<p class="notice">{page.escaped_text(warning)}</p>'
-    return f"<h3>The search</h3>{notice}{report.artifact_table_html(artifact)}"
+    return f"{lines_html}<h3>Software</h3><ul>{versions}</ul>"
 
 
 def _run_summary_table(lines: pd.DataFrame) -> pd.DataFrame:
@@ -448,7 +440,9 @@ def _run_summary_cells(line: dict[str, object]) -> dict[str, object]:
             "Seconds": page.HtmlCell(html=duration_text(line["seconds"], None),
                                      css_class="num"),
             "Memory peak (MiB)": line["memory_peak_mib"], "Rows × columns": size,
-            "Stated cost": line["big_o"], "Operations": operations_text(line["operations"])}
+            "Stated cost": line["big_o"],
+            "Operations": (INNER_LINE_WORK if is_inner(line["piece"])
+                           else operations_text(line["operations"]))}
 
 
 def _ledger_html(entries: list[LedgerEntry], links: report.ReportLinks,

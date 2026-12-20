@@ -44,6 +44,7 @@ from . import intervals, leads, period_search, period_tests, segments, suite_mod
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .cache import read_column_index
 from .charts_distributions import left_out_sentence
+from .checkpoints import inner_part
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .lineage import decision_in, stands
 from .paths import RUN_FILE, next_version_name
@@ -245,23 +246,25 @@ def held_out_tests(inputs: StepInputs) -> StepResult:
     in-sample effects of those kept; recurring Periods on a held-out year, proposed only
     where the timeline's test kept Periods; and, at day grain, day-of-week groups on held-out
     weeks. Each test is a claim and a Test ledger entry, judged at the run's confidence
-    level."""
+    level. Each search's tests are one line inside the step's piece."""
     grain = inputs.run_file["periods"]["grain"]
     level = intervals.confidence_of(inputs.run_file)
     result = StepResult()
     met = []
-    for search in searches_of(inputs.earlier):
+    searches = searches_of(inputs.earlier)
+    for k, search in enumerate(searches, start=1):
         table = _time_table_of(inputs.study_folder, search, grain)
         if _too_short_sentence(table) != "":
             continue
         met.append(_table_sizes_of(table))
-        found = period_search.timeline_periods(table)
-        _add_timeline_test(result, search, table, found, level)
-        timeline_kept = artifact_of(result, _timeline_id(search)).data["kept"]
-        weekly = _weekly_table_of(inputs.study_folder, search, table)
-        _add_recurring_test(result, search, weekly, timeline_kept, level)
-        if grain == "day":
-            _add_day_groups_test(result, search, table, level)
+        with inner_part(search.target, "Periods tested", k, len(searches)):
+            found = period_search.timeline_periods(table)
+            _add_timeline_test(result, search, table, found, level)
+            timeline_kept = artifact_of(result, _timeline_id(search)).data["kept"]
+            weekly = _weekly_table_of(inputs.study_folder, search, table)
+            _add_recurring_test(result, search, weekly, timeline_kept, level)
+            if grain == "day":
+                _add_day_groups_test(result, search, table, level)
     return replace(result, sizes=gathered_sizes(met) | {"searches": len(met)})
 
 

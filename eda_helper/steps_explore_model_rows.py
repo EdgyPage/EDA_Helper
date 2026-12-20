@@ -19,7 +19,7 @@ from .run_plan import BASELINE_ROW
 from .steps_explore import SEED, _every_predictor_in, _opened_columns
 from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import (
-    FittedModel, ModelFits, ModelRows, fitted_models_of, model_row, model_rows_of, rows_for,
+    FittedModel, ModelFits, ModelRows, fitted_models_of, model_row, model_rows_of,
 )
 from .wording import joined_as_list
 
@@ -157,9 +157,8 @@ def _fit_model_rows(rows: ModelRows, added: list[str], only: list[str] | None,
     """Fit the selected rows with a single model suite and the optional graph fit."""
     named = [name for name in dict.fromkeys([*added, *(only or [])])
              if name != bayesian_network.MODEL]
-    fits = fitted_models_of(rows, named, quantile_coefficients)
-    if only is not None:
-        fits = _kept_fits(fits, {BASELINE_ROW, *named}, rows.target_type)
+    fits = fitted_models_of(rows, named, quantile_coefficients,
+                            kept=None if only is None else {BASELINE_ROW, *named})
     if network is not None:
         return _with_network_fit(rows, fits, network)
     return rows, fits
@@ -198,17 +197,6 @@ def _generated_model_names(setup: dict[str, object]) -> frozenset[str]:
     """The generated Predictors in both the catalog and the interaction variant."""
     return _saved_feature_names(setup.get("features", [])).union(
         setup.get("interaction_names", []))
-
-
-def _kept_fits(fits: ModelFits, kept: set[str], target_type: str) -> ModelFits:
-    """`fits` with only the models of the rows `kept`, and only the warnings of those: an
-    always-run model outside them was fitted and is dropped with its warnings, each of which
-    opens with its title."""
-    dropped = tuple(f"{row.title} on the " for row in rows_for(target_type)
-                    if row.name not in kept)
-    return ModelFits(fits=[fit for fit in fits.fits if fit.row in kept],
-                     warnings=[warning for warning in fits.warnings
-                               if not warning.startswith(dropped)])
 
 
 def _weight_column_of(rows: ModelRows) -> str | None:

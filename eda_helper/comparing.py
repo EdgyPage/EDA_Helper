@@ -59,6 +59,7 @@ from .refusals import refuse
 from .run_file import (changes_between, is_time_to_event, read_run_file, target_name,
                        target_units_of)
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
+from .run_summary import latest_piece_lines, packet_line_key
 from .segments import BEST_MODELS_PREFIX, error_statistics_of
 from .split import VALIDATION
 from .text import duration_text, number_text, texts_at_one_precision
@@ -675,9 +676,11 @@ def _step_times_html(this_run: _ComparedRun, earlier_run: _ComparedRun) -> str:
                 for seconds, run in [(this_seconds, this_run), (earlier_seconds, earlier_run)]]
         items.append(f"<li>{page.escaped_text(titles[step])} ({', '.join(said)})</li>")
     return ("<h3>Each step's time</h3><p>Each step's seconds in the two Run summaries, summed "
-            "over its pieces. A step kept from its Checkpoint counts the seconds it took when "
-            "it ran, not 0. A step's time varies with how busy the computer was, so it can "
-            f"change with no setting changed.</p><ul>{''.join(items)}</ul>")
+            "over its pieces, each piece from the latest sitting that ran it. A step kept from "
+            "its Checkpoint counts the seconds it took when it ran, not 0. A step's time "
+            "varies with how busy the computer was, so it can change with no setting "
+            "changed.</p>"
+            f"<ul>{''.join(items)}</ul>")
 
 
 def _seconds_text(seconds: float | None, run: _ComparedRun) -> str:
@@ -688,11 +691,12 @@ def _seconds_text(seconds: float | None, run: _ComparedRun) -> str:
 
 
 def _step_seconds_of(run_folder: Path) -> tuple[dict[str, float], dict[str, str]]:
-    """Each step's seconds in the run's Run summary, summed over its pieces, and its title,
-    each by the step's name."""
+    """Each step's seconds in the run's Run summary, summed over its pieces' latest lines
+    (`run_summary.latest_piece_lines`), and its title, each by the step's name."""
     seconds: dict[str, float] = {}
     titles = {}
-    for line in _packet_lines(run_folder, RUN_SUMMARY_ID):
+    lines = latest_piece_lines(_packet_lines(run_folder, RUN_SUMMARY_ID), key=packet_line_key)
+    for line in lines:
         seconds[line["step"]] = seconds.get(line["step"], 0.0) + float(line["seconds"])
         titles[line["step"]] = line["title"]
     return seconds, titles
