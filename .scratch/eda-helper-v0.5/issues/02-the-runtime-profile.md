@@ -71,3 +71,9 @@ don't add a second one.
   smaller runs found. Its partial baseline put explore at 4,306 of the sweep's 4,460 seconds at
   9,941 orders: segments_and_leads 1,866, models 1,120, confirmation 134, and 1,133 outside its
   steps and Reports.
+
+Baseline measured on `a559956` at scale 0.05 (2,504, 5,010 and 9,941 Raw orders), every model,
+17 passed in 3h29m: `runtime-history/2026-12-19-a559956.json` and `.md`. Explore is 5,865 of the
+sweep's 6,060 seconds at 9,941 orders: `models` 2,189, `segments_and_leads` 1,980,
+`confirmation` 154 and 1,479 outside its steps (its third sitting). Periods 81, forecast 44,
+describe 40. Ticket 03's long steps come from this table.
