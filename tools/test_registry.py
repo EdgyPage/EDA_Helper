@@ -173,6 +173,7 @@ NON_PYTHON_TESTS: dict[str, tuple[str, ...]] = {
                        "tests/toolbox/test_dashboard_graph_and_plan.py"),
     "rules.json": ("tests/toolbox/test_rules.py", "tests/toolbox/test_costs.py",
                    "tests/repo/test_build_guide.py"),
+    "rates.json": ("tests/toolbox/test_run_plan.py", "tests/toolbox/test_runtime_growth.py"),
 }
 
 # The levels tests run at, each holding the one before it, with the walk sizes each reads.

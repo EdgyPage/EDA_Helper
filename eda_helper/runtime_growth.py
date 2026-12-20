@@ -19,8 +19,8 @@ import bisect
 import json
 import math
 from dataclasses import dataclass
-from pathlib import Path
 from itertools import chain
+from pathlib import Path
 from statistics import median
 
 from .run_summary import MILLION, REFERENCE_MACHINE
@@ -511,7 +511,7 @@ def rates_from_profile(path: Path) -> dict[str, object]:
     profile = _read_profile(path)
     if profile.revision is None:
         raise ValueError("The runtime profile needs its reported revision to write rates.")
-    observed: dict[object, dict[str, list[float]]] = {}
+    observed: dict[str, dict[str, list[float]]] = {}
     for run in chain.from_iterable(_measured_runs(profile).values()):
         for step, rate in _run_rates(run).items():
             observed.setdefault(run["workflow"], {}).setdefault(step, []).append(rate)

@@ -1,7 +1,7 @@
 # 08: A first run's estimate
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 02, 03, 04
 
 ## What to build
@@ -82,3 +82,18 @@ explore, seven hours long, stated no time.
     measured) is compared once it lands.
   - The byte check is the finish phase's: run `tools/byte_check.py check <base>` on the
     ticket's commit and list the changed outputs in the Answer.
+- Implement phase (maintainer's answers): `run_summary.estimate_text` from shipped rates sums the steps they cover ("for the 2 of 9 steps it has rates for" where only some; None where none), gives the range its unit ("about 3 hours on the reference machine (1 to 6 hours)"), and reads "under a minute" (with "on the reference machine" when shipped) wherever even the highest is under a minute, for a Study's runs too; `run_plan._estimate_sentence` says the range is the spread of the reference machine's measured runs, not an interval, names the steps the shipped rates miss, adds "A slower or busier computer takes longer" and that the Study's runs replace these, explains no range after "under a minute", and its no-rate fallbacks now name the unrated steps or say neither source has rates; `rates_from` is blank where a step has no seconds; `component_estimate`'s fewer-than-two-runs sentence says the comparison needs two runs and the estimate doesn't depend on them (keeps "need a baseline"). Added the `CONTEXT.md` "Reference machine" entry, `docs/runtime-growth.md`'s `--rates` step and `tools/test_registry.py`'s `rates.json` row. Choice left open: the range's unit is the shipped estimate's only (a Study-runs estimate keeps "about 3 hours (2 to 5)", which `test_an_estimate_of_hours_reads_in_hours` pins). Updated `test_run_plan.py`'s `REFERENCE` pattern to the maintainer's wording: a unit in the range, or "under a minute on the reference machine", which the 1,000-row fixtures now give.
+
+Review fixes (standards and spec):
+- Fixed: `runtime_growth.py`'s imports put in order; `observed` annotated `dict[str, ...]`.
+- Fixed: `estimate_text` split; the shipped branch is `_shipped_estimate_text`, with a comment saying why its range names its unit, and each docstring now reads in one pass.
+- Fixed: the comment above `RATES_FILE` rewritten as two sentences.
+- Fixed: one `TIME_UNITS` table now holds the hour/minute/second ladder for both `_time_text` and `_unit_of`. `report_run.py`'s own minute ladder is outside Files and stays as it was.
+- Fixed: `_no_total_sentence` takes the counted steps and works out for itself which sentence applies, so its flag and pre-joined `tail` are gone; the caller appends the shares.
+- Declined, rates_from as display text: the writer (`_estimate_artifact`) and the reader (`is_from_shipped_rates`) both use the one `REFERENCE_MACHINE` constant, so rewording it changes both together. The table shows exactly that value to the reader, so a separate code would be a second name for the same thing.
+- Declined, repeated Study-or-shipped switch: there are only two rate sources, and each site switches on a different thing (the text, the sentence, the writer). A third source is not planned.
+- Declined, layering: `run_summary` is the shipped rates' one reader and owns `MILLION`, `REFERENCE_MACHINE` and `RATES_FILE`. `runtime_growth` imports them so that writer and reader share one definition, and the registry allows the import.
+- Declined, renaming `_spread`: it is private, and it returns each step's spread, so the name already says what it returns.
+- Spec, still to do and not this phase's: the Answer comparing the full build's every-model explore with 02's measured time on 04's code, and the byte check with its list of changed outputs. The list will include the hours wording in every Run summary sentence. Both fall to the finish step or the maintainer. The models step's pass after its Decision is counted once a profile measured on 04's code is written to `rates.json`, as declared.
+- Wording phase, round 2: the beginner reader's second report is appended to [reports/08-beginner-reader.md](../reports/08-beginner-reader.md). Fixed its small stops: the shipped sentence leads with its scope, "For {whose}, the Run plan estimates ...", and the partial-rates scope reads "for the 1 of 2 steps the shipped rates cover", ending the "for for" (stop 2); "The other 1 step needs" agrees (stop 2); the range "runs from the fastest to the slowest of that profile's measured runs, a spread, not a confidence interval and not a range for this computer" (stop 3); `CONTEXT.md` says the Toolbox calls it only "the reference machine" (stop 5); the Run summary's no-comparison sentence names "a baseline run" and "that comparison" (stop 7); `estimate_text`'s docstring finishes its "under a minute" clause and gives the shipped form itself (stop 8); `shipped_rates`' docstring says the file holds seconds per million Operations (stop 9); "The middle multiplies each step's operations by the median ..." in both sentences (stop 10). Left for the user, as they change what a sentence claims: stop 1 (a first explore's estimate counts only its 3 cheap steps, and projected work's scope replaces the "3 of 9" count), stop 4, stop 6, stop 11, and the four over-claiming sentences.
+- Finish phase (round 2): the suite passed; status resolved and committed. Every review finding above is fixed or declined with its reason.

@@ -699,8 +699,10 @@ def test_a_folder_s_column_types_are_read_from_its_index(tmp_path: Path) -> None
 ESTIMATE_COLUMNS = {"step", "operations", "share", "seconds", "low_seconds", "high_seconds"}
 SHARE = re.compile(r"([a-z_]+): (\d+\.\d)% of the work")
 RANGE = re.compile(r"about (\d+) minutes \((\d+) to (\d+)\)")
-REFERENCE = re.compile(r"about [\d.,]+ (?:seconds?|minutes?|hours?) on the reference "
-                       r"machine \([\d.,]+ to [\d.,]+\)")
+# A first run's estimate from the shipped rates; a small fixture's is under a minute.
+REFERENCE = re.compile(r"(?:about [\d.,]+ (?:seconds?|minutes?|hours?) on the reference "
+                       r"machine \([\d.,]+ to [\d.,]+ (?:seconds?|minutes?|hours?)\)"
+                       r"|under a minute on the reference machine)")
 
 
 def estimate_plan(study: Path) -> StepResult:
