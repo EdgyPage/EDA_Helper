@@ -70,3 +70,4 @@ output stays the same, held by the byte check
 - explore's scaling test (`test_each_step_s_memory_grows_by_a_few_column_copies_as_the_rows_double`, same way), 20,000 to 40,000 rows: distributions 79 bytes a row more for both late and order_value (was about 460); 20 takes it off `GROWS_PAST_COLUMN_COPIES`.
 - Byte check not run in this phase: `tools/byte_check.py check` builds committed commits, and this phase does not commit; the finish phase runs `check fb93904` on the ticket's commit and records it here.
 - Standards smell "Primitive Obsession" (the Monday as an `int64` day number) is answered by the ticket's own design: the day number is what saves the memory, and the comment says the text labels sort as the day numbers do.
+- Finish phase: the byte check (`tools/byte_check.py check fb93904`) on the ticket's commit ceae786 passes: 1964 files the same once per-run noise is out.
