@@ -1251,7 +1251,23 @@ class _OrderedLogit(OrderedModel):
     per parameter), and its logistic distribution worked out by SciPy's `expit` directly,
     without `stats.logistic`'s checks on every call. The optimum agrees with statsmodels' to
     its tolerance (the user, 2026-12-09: a 4th significant digit may move); the standard errors
-    still come from statsmodels' numerical Hessian at that optimum."""
+    still come from statsmodels' numerical Hessian at that optimum.
+
+    Its saved file leaves out the distribution, `stats.logistic`, which would carry SciPy's
+    global random state into the file and so make two identical runs save different bytes;
+    a loaded fit takes the same distribution back."""
+
+    def __getstate__(self) -> dict[str, object]:
+        """The model's attributes without its distribution, which holds the global random
+        state and nothing the fit needs saved."""
+        state = dict(self.__dict__)
+        del state["distr"]
+        return state
+
+    def __setstate__(self, state: dict[str, object]) -> None:
+        """The saved attributes, with the logistic distribution the model was made with."""
+        self.__dict__.update(state)
+        self.distr = stats.logistic
 
     def cdf(self, x: np.ndarray) -> np.ndarray:
         """The logistic distribution's cumulative chance at `x`, 0 at -inf and 1 at inf."""

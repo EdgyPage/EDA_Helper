@@ -19,7 +19,8 @@ from collections.abc import Callable
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
-from typing import NoReturn
+from tempfile import TemporaryDirectory
+from typing import NamedTuple, NoReturn
 
 import numpy as np
 import pandas as pd
@@ -45,8 +46,8 @@ from statsmodels.miscmodels.ordinal_model import OrderedModel
 from statsmodels.regression.quantile_regression import QuantReg, QuantRegResults
 from statsmodels.tools.numdiff import approx_fprime
 
-from eda_helper import (costs, intervals, missing_data, rules, run_file, segments,
-                        suite_models, understanding)
+from eda_helper import (costs, intervals, missing_data, predictions, rules, run_file,
+                        segments, suite_models, understanding)
 from eda_helper.clean_dataset import PARTS
 from eda_helper.refusals import Refused
 from eda_helper.text import number_text
@@ -200,6 +201,70 @@ def test_each_fittable_row_fits_and_predicts_each_target_type_it_reads(row: str)
         predicted = suite_models.predictions_of(fit, rows, validation)
         assert len(predicted) == validation.size, target_type
         assert np.isfinite(predicted).all(), target_type
+
+
+@pytest.mark.per_model
+@pytest.mark.parametrize("row", FITTABLE)
+def test_each_fittable_row_saves_the_same_bytes_whatever_the_global_random_state(
+        row: str) -> None:
+    """A saved model file is the same for the same run: two fits of the same rows, each after
+    the global random state is seeded differently, as each new process seeds it, pickle to
+    the same bytes. No fit keeps a random state it doesn't need to predict."""
+    for target_type in suite_models.model_row(row).target_types:
+        if target_type == suite_models.TIME_TO_EVENT:
+            continue
+        rows = shared_rows(target_type)
+        saved = [saved_after_global_seed(row, rows, seed) for seed in (1, 2)]
+        assert saved[0] == saved[1], target_type
+
+
+def test_the_ordered_logit_loaded_from_its_saved_bytes_predicts_as_statsmodels_does() -> None:
+    """Whatever the ordered Logit drops from its saved file, a loaded fit predicts each
+    Validation row's chances as the fit did, and as statsmodels' own model does at its
+    parameters."""
+    rows = shared_rows("ordinal")
+    fit = quiet_fit("ordered_logit", rows)
+    validation = validation_rows(rows)
+    loaded = saved_and_loaded(fit).loaded
+    predicted = suite_models.predictions_of(loaded, rows, validation)
+    np.testing.assert_array_equal(predicted, suite_models.predictions_of(fit, rows, validation))
+    model = fit.estimator.model
+    direct = OrderedModel(model.endog, model.exog, distr="logit")
+    design = design_of(planted_columns("ordinal"), validation, constant=False)
+    np.testing.assert_allclose(
+        predicted, direct.predict(np.asarray(fit.estimator.params), exog=design),
+        rtol=1e-10, atol=1e-12)
+
+
+class SavedFit(NamedTuple):
+    """A fit's saved model file: its bytes, and what the Toolbox's loader reads back."""
+
+    file: bytes
+    loaded: object
+
+
+def saved_and_loaded(fit: suite_models.FittedModel) -> SavedFit:
+    """`fit` saved as a run saves it, in a run of a throwaway Study, and loaded back."""
+    with TemporaryDirectory() as folder:
+        study = Path(folder)
+        run = study / "run-explore-saved-1"
+        run.mkdir()
+        (run / "run.json").write_text("{}", encoding="utf-8")
+        path = (run / predictions.MODELS_FOLDER
+                / predictions.model_path_of("target", "fit", "full"))
+        sha256 = predictions.write_model_file(path, fit)
+        return SavedFit(path.read_bytes(), predictions.load_model_file(study, path, sha256))
+
+
+def saved_after_global_seed(row: str, rows: suite_models.ModelRows, seed: int) -> bytes:
+    """`row` fitted on the full Predictors and pickled as a run saves it, both while NumPy's
+    global random state is seeded with `seed`, the state put back after."""
+    state = np.random.get_state()
+    try:
+        np.random.seed(seed)
+        return saved_and_loaded(quiet_fit(row, rows)).file
+    finally:
+        np.random.set_state(state)
 
 
 @pytest.mark.parametrize(("target_type", "names"), [

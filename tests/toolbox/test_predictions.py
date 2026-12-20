@@ -38,7 +38,7 @@ import eda_helper as eh
 from eda_helper import (model_cards, period_search, predictions, read, search, steps_explore,
                         suite_models)
 from eda_helper.artifacts import artifact_id_of, citation_file_of
-from eda_helper.clean_dataset import open_clean_dataset
+from eda_helper.clean_dataset import PARTS, VALIDATION, open_clean_dataset
 from eda_helper.read import raw_chunks
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
@@ -785,3 +785,63 @@ def test_the_loader_never_opens_a_file_outside_the_study_s_runs(
     path, sha256 = written(places[where], FORTY_TWO)
     with pytest.raises(Refused, match="from .*run"):
         predictions.load_model_file(changed.study_folder, path, sha256)
+
+
+# The two run folders the same fit is saved into, as two identical runs save it.
+SAME_RUNS = ("run-explore-same-1", "run-explore-same-2")
+
+
+def test_two_identical_fits_save_the_same_file_and_load_to_the_same_predictions(
+        tmp_path: Path) -> None:
+    """The same rows fitted in two runs save byte-identical model files, whatever each process's
+    global random state, and each loads to a fit that predicts as the fit saved did. The
+    ordered Logit is the model whose file differed (statsmodels kept SciPy's global state)."""
+    rows = ordinal_rows()
+    validation = np.flatnonzero(rows.part == PARTS.index(VALIDATION))
+    hashes, files, predicted = [], [], []
+    for seed, run in zip((1, 2), SAME_RUNS, strict=True):
+        run_folder = tmp_path / "study" / run
+        run_folder.mkdir(parents=True)
+        (run_folder / "run.json").write_text("{}", encoding="utf-8")
+        path = (run_folder / predictions.MODELS_FOLDER
+                / predictions.model_path_of("grade", "ordered_logit", "full"))
+        state = np.random.get_state()
+        try:
+            np.random.seed(seed)
+            fit = suite_models.model_row("ordered_logit").fit(rows, "full")
+            hashes.append(predictions.write_model_file(path, fit))
+        finally:
+            np.random.set_state(state)
+        files.append(path.read_bytes())
+        loaded = predictions.load_model_file(tmp_path / "study", path, hashes[-1])
+        predicted.append(suite_models.predictions_of(loaded, rows, validation))
+        np.testing.assert_array_equal(predicted[-1],
+                                      suite_models.predictions_of(fit, rows, validation))
+    assert files[0] == files[1]
+    assert hashes[0] == hashes[1] == hashlib.sha256(files[0]).hexdigest()
+    np.testing.assert_array_equal(predicted[0], predicted[1])
+
+
+def ordinal_rows(count: int = 600) -> suite_models.ModelRows:
+    """A small ordered Target, `grade`, planted from two numbers and a site, as the models
+    read it: Units from `unit` and the Split's parts 60/20/20."""
+    rng = np.random.default_rng(3)
+    x1, x2 = rng.normal(size=count), rng.normal(size=count)
+    site = rng.integers(0, 3, count)
+    latent = x1 - 0.8 * x2 + np.array([0.0, 1.0, -0.5])[site] + rng.logistic(size=count)
+
+    def categories(codes: np.ndarray, levels: list[str], ordered: bool = False) -> pd.Series:
+        return pd.Series(pd.Categorical.from_codes(
+            codes, dtype=pd.CategoricalDtype(levels, ordered=ordered)))
+
+    columns = {
+        "x1": pd.Series(x1), "x2": pd.Series(x2),
+        "site": categories(site, ["north", "south", "east"]),
+        "unit": categories(rng.integers(0, 40, count), [f"U{n}" for n in range(40)]),
+        "part": categories(rng.choice(3, size=count, p=[0.6, 0.2, 0.2]), PARTS),
+        "grade": categories(np.searchsorted([-1.0, 0.5, 2.0], latent),
+                            ["poor", "fair", "good", "great"], ordered=True),
+    }
+    return suite_models.model_rows_of(columns, "grade", "ordinal",
+                                      {"full": ["x1", "x2", "site"]}, unit_key="unit",
+                                      seed=7, level=0.95)
