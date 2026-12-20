@@ -442,20 +442,23 @@ def cox_card_of(fit: FittedModel, *, target: str, dataset: str, seed: int, level
         n=fit.rows_used, data=card)
 
 
-def cox_term_text_of(predictor: str, level: str) -> str:
-    """A cox term as its formula writes it: a number Predictor by its name, a category's
-    level as "[region = south]", which is 1 on its rows and 0 on the rest."""
-    return f"[{predictor} = {level}]" if level else predictor
+def cox_terms_text_of(table: pd.DataFrame) -> pd.Series:
+    """Each of cox's terms in `table` (its "predictor" and "level" columns) as its formula
+    writes it: a number Predictor by its name, a category's level as "[region = south]",
+    which is 1 on its rows and 0 on the rest."""
+    predictors = table["predictor"].astype(str)
+    levels = table["level"].astype(str)
+    return predictors.where(levels == "", "[" + predictors + " = " + levels + "]")
 
 
 def _centred_right_side_of(table: pd.DataFrame) -> str:
     """cox's coefficients as its formula's right side: each coefficient times its term less
-    the term's centre, "+" or "-" between them (`cox_term_text_of`)."""
+    the term's centre, "+" or "-" between them (`cox_terms_text_of`)."""
     right_side = ""
-    for row in table.to_dict("records"):
+    for row in table.assign(term=cox_terms_text_of(table)).to_dict("records"):
         coefficient = float(row["coefficient"])
         size = (f"{number_text(abs(coefficient), pastable=True)} × "
-                f"({cox_term_text_of(str(row['predictor']), str(row['level']))} - "
+                f"({row['term']} - "
                 f"{number_text(float(row['centre']), pastable=True)})")
         if not right_side:
             right_side = size if coefficient >= 0 else f"-{size}"

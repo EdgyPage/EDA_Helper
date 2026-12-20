@@ -10,7 +10,7 @@ import pandas as pd
 
 from . import intervals, page, report
 from .artifacts import artifact_id_of, packet_path_of
-from .model_cards import card_id_of, cox_term_text_of, terms_text_of
+from .model_cards import card_id_of, cox_terms_text_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Sample, StepInputs
 from .report_explore_shared import MODELS, _artifacts_from, _guide_links
@@ -311,8 +311,7 @@ def _cox_formula_html(data: dict[str, object], links: report.ReportLinks) -> str
                          "1), the data don't show whether that term brings the event sooner "
                          "or later.")
     shown = _cox_coefficients_shown(table, level)
-    if any(np.isinf(shown[column]).any() for column in shown.columns
-           if column.startswith("hazard ratio")):
+    if np.isinf(shown.filter(like="hazard ratio").to_numpy(dtype=float)).any():
         sentences.append("A hazard ratio shown as endless is too large to write: its "
                          "coefficient is above about 709, and e to that power is past the "
                          "largest number the table can hold. A coefficient that large means "
@@ -335,19 +334,18 @@ def _cox_coefficients_shown(table: pd.DataFrame, level: str) -> pd.DataFrame:
     coefficient, interval, hazard ratio, the ratio's interval and its centre. A coefficient
     past survival.LARGEST_LOG_RATIO has a hazard ratio past the largest number a float holds,
     so it is endless, with no overflow warning."""
-    terms = [cox_term_text_of(predictor, level_name) for predictor, level_name
-             in zip(table["predictor"], table["level"], strict=True)]
     with np.errstate(over="ignore"):
         ratios = {key: np.exp(table[key])
                   for key in ("coefficient", "interval_low", "interval_high")}
     return pd.DataFrame({
-        "term": terms, "coefficient": table["coefficient"],
+        "term": cox_terms_text_of(table), "coefficient": table["coefficient"],
         f"{level} interval low": table["interval_low"],
         f"{level} interval high": table["interval_high"],
         "hazard ratio": ratios["coefficient"],
         f"hazard ratio's {level} interval low": ratios["interval_low"],
         f"hazard ratio's {level} interval high": ratios["interval_high"],
         "centre": table["centre"]})
+
 
 def _card_importances_html(data: dict[str, object], links: report.ReportLinks) -> str:
     """Read the Validation score drops, their paired intervals and the saved findings."""
