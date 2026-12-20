@@ -93,20 +93,23 @@ profile and 05's profiling run explore with every model named.
 - **Stage 4**: [05 profiling](issues/05-profiling.md),
   [08 the first run's estimate](issues/08-the-first-runs-estimate.md),
   [11 How this run ran](issues/11-how-this-run-ran.md),
-  [14 the verification harness](issues/14-the-verification-harness.md).
+  [14 the verification harness](issues/14-the-verification-harness.md),
+  [19 weekly charts by day number](issues/19-weekly-charts-by-day-number.md).
 - **Stage 5**: [12 splitting report.py and report_describe.py](issues/12-splitting-the-report-modules.md),
   [15 the reduction procedure](issues/15-verifying-the-reduction-procedure.md),
   [16 S1, one rung](issues/16-verifying-one-rung-when-the-rungs-coincide.md),
-  [17 S2, models that stop themselves](issues/17-verifying-models-that-stop-themselves.md).
+  [17 S2, models that stop themselves](issues/17-verifying-models-that-stop-themselves.md),
+  [20 explore's Unit keys as codes](issues/20-explore-unit-keys-as-codes.md).
 - **Stage 6**: [18 S3 and S5](issues/18-verifying-picks-by-interval-and-a-noise-cap.md),
   [06 the cost of permutation importance and kNN](issues/06-permutation-importance-and-knn.md),
-  which reads 05's and 15 to 18's findings; then the task tickets 06, 07 and 15 to 18 write.
+  which reads 05's and 15 to 18's findings,
+  [21 effects' Unit table by codes](issues/21-effects-unit-table-by-codes.md);
+  then the task tickets 05, 06 and 15 to 18 write.
 
 ## Not yet specified
 
 - The runtime target for the full build: set by 05's measurements
   ([D18](decisions.md#d18---the-runtime-target-follows-profiling)).
-- The memory fixes by Workflow: written by 07.
 - What 06's choice changes in Model cards: written by 06.
 
 ## Decisions so far
