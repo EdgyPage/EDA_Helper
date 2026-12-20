@@ -59,6 +59,9 @@ LEVEL_PLACES = 12
 # The most cells, resamples times rows, one batch of `unit_resampled_intervals_of`'s weights
 # holds: 4 MB as whole numbers, and a few copies while a statistic measures them.
 WEIGHT_CELLS = 2**20
+# The most Units a batch of `unit_count_batches`'s draws is counted for in one `np.bincount`
+# over the whole batch; above it, counting one resample at a time is quicker.
+ONE_COUNT_UNITS = 1_000
 # How near, as a share of a set's rows, a weighted quantile's summed weights must come to a
 # whole place to count as at it: far wider than the rounding of a million weights' sum, and
 # far narrower than the places a row of any likely weight fills.
@@ -264,7 +267,7 @@ def unit_resampled_interval(values: np.ndarray, units: np.ndarray,
     rng = np.random.default_rng(seed)
     replicates = np.empty(resamples_of(level))
     for resample in range(len(replicates)):
-        drawn = _units_drawn(rng, len(unit_sizes))
+        drawn = _units_drawn(rng, len(unit_sizes), 1)[0]
         rows = rows_by_unit[_runs_of_rows(unit_starts[drawn], unit_sizes[drawn])]
         replicates[resample] = statistic(values[rows])
     return percentile_interval_of(replicates, level)
@@ -311,13 +314,23 @@ def unit_resampled_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.
 
 def unit_count_batches(unit_count: int, row_count: int, draws: int, seed: int
                        ) -> Iterator[np.ndarray]:
-    """Yield the seeded whole-Unit draws as bounded batches of Unit multiplicities."""
+    """Yield the seeded whole-Unit draws as bounded batches of Unit multiplicities.
+
+    Each batch's Units are drawn in one `_units_drawn` call. Up to `ONE_COUNT_UNITS` Units a
+    batch is counted in one `np.bincount`, each resample's draws lifted above the last's;
+    above it, where that one large count is slower, one resample at a time."""
     batch_size = max(1, WEIGHT_CELLS // row_count)
     rng = np.random.default_rng(seed)
     for first in range(0, draws, batch_size):
         resamples = min(batch_size, draws - first)
-        yield np.array([np.bincount(_units_drawn(rng, unit_count), minlength=unit_count)
-                        for _ in range(resamples)], dtype=np.int32)
+        drawn = _units_drawn(rng, unit_count, resamples)
+        if unit_count <= ONE_COUNT_UNITS:
+            drawn += np.arange(resamples)[:, np.newaxis] * unit_count
+            counts = np.bincount(drawn.ravel(), minlength=resamples * unit_count)
+            yield counts.reshape(resamples, unit_count).astype(np.int32)
+        else:
+            yield np.array([np.bincount(row, minlength=unit_count) for row in drawn],
+                           dtype=np.int32)
 
 
 def resampled_quantiles_of(values: np.ndarray, unit_codes: np.ndarray, unit_counts: np.ndarray,
@@ -448,10 +461,12 @@ def _check_two_units(unit_codes: np.ndarray) -> None:
                "that resamples rows.")
 
 
-def _units_drawn(rng: np.random.Generator, unit_count: int) -> np.ndarray:
-    """One resample's Units, as many as there are, drawn with replacement: the one draw both
-    Unit-resampled intervals make, so the same seed gives both the same resamples."""
-    return rng.integers(0, unit_count, unit_count)
+def _units_drawn(rng: np.random.Generator, unit_count: int, resamples: int) -> np.ndarray:
+    """`resamples` resamples' Units, one row each, as many as there are, drawn with
+    replacement in one call: the one draw every Unit-resampled interval makes, so the same
+    seed gives them all the same resamples. One call of many rows draws the same numbers as
+    as many one-row calls (numpy's generator keeps its spare bits between calls)."""
+    return rng.integers(0, unit_count, (resamples, unit_count))
 
 
 def estimate_with_unit_interval_of(values: np.ndarray, units: np.ndarray,
