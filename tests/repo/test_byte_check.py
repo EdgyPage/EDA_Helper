@@ -97,6 +97,15 @@ def test_the_dashboard_s_seconds_per_operation_is_noise(tmp_path):
     assert comparison.passed, byte_check.result_text(comparison)
 
 
+def test_a_run_s_own_record_of_its_time_is_left_out(tmp_path):
+    before = {"compare/run-compare-1/report-abcd1234/how_this_run_ran.html": "<p>3.1 s</p>\n",
+              "compare/run-compare-1/packet/graph/run-step-times.csv": "step,seconds\na,3.1\n"}
+    after = {"compare/run-compare-1/report-abcd1234/how_this_run_ran.html": "<p>4.2 s</p>\n",
+             "compare/run-compare-1/packet/graph/run-step-times.csv": "step,seconds\na,4.2\n"}
+    comparison = _pair(tmp_path, before, after)
+    assert comparison.passed, byte_check.result_text(comparison)
+
+
 def test_hashes_and_fingerprints_are_noise(tmp_path):
     name = "forecast/run-forecast-1/report-abcd1234/publication.json"
 

@@ -142,10 +142,23 @@ def without_noise(text: str) -> str:
     return text
 
 
+# Files that are a run's own record of its time and memory, left out whole: their numbers, and
+# the order and choice of what they show (the longest lines, the step at the peak), are
+# measured each run, so no pattern takes the noise out and leaves the rest to compare.
+PER_RUN_FILES = {
+    "how_this_run_ran.html": "The Topic How this run ran shows the run's times, shares, "
+                             "longest lines and memory peak, measured each run.",
+    "run-step-times.csv": "The data of How this run ran's graph: each step's seconds.",
+    "run-step-times.svg": "How this run ran's graph of each step's seconds.",
+}
+
+
 def _files_by_path(build: Path) -> dict[str, Path]:
-    """Each file in `build`, by its path from `build` with the noise out."""
+    """Each file in `build`, by its path from `build` with the noise out, but those
+    PER_RUN_FILES names."""
     return {without_noise(file.relative_to(build).as_posix()): file
-            for file in sorted(build.rglob("*")) if file.is_file()}
+            for file in sorted(build.rglob("*"))
+            if file.is_file() and file.name not in PER_RUN_FILES}
 
 
 def _text_of(file: Path) -> str | None:
