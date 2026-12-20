@@ -50,6 +50,7 @@ from . import (
     report_forecast,
     report_periods,
     report_prepare,
+    report_run,
     steps_describe,
     steps_effects,
     steps_experiment,
@@ -192,6 +193,7 @@ PREPARE = Workflow(
         Contribution(key="preparation_impact", renderer=report_prepare.preparation_impact,
                      required=("raw_data_profile", "clean_dataset_export"),
                      optional=("cleaning_scripts",)),
+        report_run.CONTRIBUTION,
     ),
     report_reads=("inputs", "compare_with", "decisions"),
 )
@@ -276,6 +278,7 @@ EXPLORE = Workflow(
                      required=("segments_and_leads",)),
         Contribution(key="confirmation", renderer=report_explore.confirmation,
                      required=("confirmation",)),
+        report_run.CONTRIBUTION,
     ),
     report_reads=("objective", "inputs", "suite", "graphs", "compare_with", "decisions",
                   "analysis.compare_preparation"),
@@ -343,6 +346,7 @@ EFFECTS = Workflow(
                      required=("confirmation", "graphs_and_units"),
                      optional=("node_effects",),
                      question="How did the estimates compare on rows set aside for checking?"),
+        report_run.CONTRIBUTION,
     ),
     report_reads=("objective", "inputs", "effects.what_if", "graphs", "compare_with",
                   "decisions"),
@@ -392,6 +396,7 @@ PERIODS = Workflow(
                      required=("dated_clean_dataset",),
                      optional=("period_column_proposal",),
                      question="Where do prediction errors differ across Periods?"),
+        report_run.CONTRIBUTION,
     ),
     report_reads=("objective", "inputs", "graphs", "compare_with", "decisions"),
 )
@@ -443,6 +448,7 @@ DESCRIBE = Workflow(
                      renderer=report_describe.research_opportunities,
                      required=("associations", "collinearity"),
                      optional=("distributions",)),
+        report_run.CONTRIBUTION,
     ),
     report_reads=("objective", "inputs", "graphs", "compare_with",
                   "analysis.compare_preparation"),
@@ -499,6 +505,7 @@ EXPERIMENT = Workflow(
                      required=("experiment_effects",)),
         Contribution(key="diagnostics", renderer=report_experiment.diagnostics,
                      required=("experiment_effects",)),
+        report_run.CONTRIBUTION,
     ),
     report_reads=("objective", "inputs", "experiment", "compare_with", "decisions"),
 )
@@ -538,6 +545,7 @@ FORECAST = Workflow(
                      required=("forecasts",),
                      optional=("weekly_series",),
                      question="How accurately did the selected method predict unseen weeks?"),
+        report_run.CONTRIBUTION,
     ),
     report_reads=("objective", "inputs", "forecast", "compare_with", "decisions"),
 )

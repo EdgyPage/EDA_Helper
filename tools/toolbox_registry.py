@@ -126,6 +126,8 @@ FILES: tuple[str, ...] = (
     "steps_forecast.py", "report_forecast.py",          # 23 the forecast Workflow
     "steps_experiment.py", "report_experiment.py",      # 27 the experiment Workflow
     "report_experiment_checks.py",                      # experiment's checks and design
+    # 0.5's rows (`.scratch/eda-helper-v0.5/`), each with the ticket that writes it.
+    "report_run.py",                                    # 11 the Topic "How this run ran"
     # 0.4's rows (`.scratch/eda-helper-v0.4-build/`): 01 split explore's steps and Report,
     # one module per step and per Report section group.
     "steps_explore_confirmation.py", "steps_explore_control_charts.py",
@@ -195,7 +197,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "report_prepare_types_and_split",
         "report_effects_read", "report_effects_checks", "report_effects_targets",
         "report_periods_shared", "report_periods_searches", "report_periods_weeks",
-        "report_explore_curves", "report_explore_leaderboards", "report_explore_settings")),
+        "report_explore_curves", "report_explore_leaderboards", "report_explore_settings",
+        "report_run")),
     ("L6 running and the Study", (
         "report_exposure", "report_publish", "report_share",
         "workflows", "run", "notebooks", "study", "dashboard", "example", "predictions",
