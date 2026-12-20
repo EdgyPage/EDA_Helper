@@ -1044,13 +1044,7 @@ def describe_peaks_of(folder: Path, rows: int) -> dict[str, float]:
 # The steps held here. Each reads whole typed columns of the Clean dataset on its part's rows,
 # never in chunks, so each grows with the rows by the copies of the columns it holds.
 GROWN_STEPS = ("distributions", "missingness", "associations", "collinearity", "row_groups",
-               "unusual_rows_and_drift")
-# A finding for 0.5, left out of the bound (testing-build 17; .scratch/eda-helper-v0.5/
-# notes.md): weekly_charts grows about 470 bytes for each row more on
-# `write_described_columns`' four charted columns, near twice the bound, as `weekly_chart_of`
-# turns every row's week into a text label (`astype(str)`) before grouping the rows by it.
-# 10,000 to 40,000 rows: 4.6 MiB to 18.0 MiB.
-GROWS_PAST_THE_BOUND = "weekly_charts"
+               "unusual_rows_and_drift", "weekly_charts")
 
 
 @pytest.mark.scaling
@@ -1064,11 +1058,13 @@ def test_each_step_s_memory_grows_only_by_a_few_copies_of_its_columns_as_the_row
     for number, rows in enumerate((10_000, 40_000, 40_000)):
         measured = describe_peaks_of(tmp_path / str(number), rows)
         scaling.keep_smaller_peaks(peaks, rows, measured)
-    assert {*GROWN_STEPS, GROWS_PAST_THE_BOUND} <= set(peaks[10_000])
+    assert set(GROWN_STEPS) <= set(peaks[10_000])
     rows_more = 40_000 - 10_000
     for step in GROWN_STEPS:
         small, large = peaks[10_000][step], peaks[40_000][step]
         # A step that reads whole typed columns grows with them, by a few copies of the
         # columns it reads, as prepare's column readers do: under 256 bytes for each row more.
         grew = scaling.bytes_a_row_more(small, large, rows_more)
+        print(f"{step}: {small:.1f} MiB at 10,000 rows, {large:.1f} MiB at 40,000, "
+              f"{grew:.0f} bytes a row more")
         assert grew < scaling.COLUMN_COPIES_BYTES, (step, small, large)

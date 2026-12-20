@@ -138,6 +138,10 @@ TOPICS = {topic.key: topic for topic in (
           name="Forecasts",
           question="What values and ranges should we plan for in each future week?",
           sections=("weekly_forecasts", "prediction_intervals")),
+    Topic(key="how_this_run_ran",
+          name="How this run ran",
+          question="How long did each part of this run take, and how much memory did it use?",
+          sections=("step_times", "sittings", "inside_steps", "memory", "estimate")),
 )}
 
 

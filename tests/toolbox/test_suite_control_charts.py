@@ -8,14 +8,18 @@ from __future__ import annotations
 import ast
 import dataclasses
 import math
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from eda_helper import suite_control_charts as charts
 from eda_helper.refusals import Refused
 from eda_helper.text import number_text
+
+import scaling
 
 REPO = Path(__file__).resolve().parents[2]
 GUIDE = REPO / "docs" / "guide"
@@ -290,6 +294,46 @@ def test_weeks_label_the_subgroups_in_time_order() -> None:
     chart = charts.xbar_r_chart(values, subgroups, rules=[])
     assert [str(week) for week in chart.subgroups] == ["2025-03-03", "2025-03-10", "2025-03-17"]
     assert chart.panels[0].points == pytest.approx([1.5, 4.5, 7.5])
+
+
+def test_a_weekly_chart_whose_weeks_cross_a_year_s_end_gives_the_same_table() -> None:
+    # Five weeks from Monday 2025-12-15 to Sunday 2026-01-18, two rows a day (one with no
+    # value, one with no date), each week's values its own: the table's weeks are each week's
+    # Monday as ISO text, in time order across the year's end, as before the weeks were
+    # grouped by day number.
+    days = pd.date_range("2025-12-15", "2026-01-18", freq="D").repeat(2)
+    week = (np.arange(len(days)) // 14).astype(float)
+    values = pd.Series(10.0 * week + np.tile([0.0, 1.0], len(days) // 2))
+    dates = pd.Series(days)
+    values[3] = np.nan
+    dates[4] = pd.NaT
+    chart = charts.weekly_chart_of(values, dates, rules=[])
+    table = charts.chart_table_of(chart)
+    mondays = ["2025-12-15", "2025-12-22", "2025-12-29", "2026-01-05", "2026-01-12"]
+    assert list(table["week"]) == mondays
+    assert all(isinstance(label, str) for label in table["week"])
+    assert list(table["rows"]) == [12, 14, 14, 14, 14]
+    assert table["rows_missing"].iloc[0] == 1
+    assert table["value"].to_numpy() == pytest.approx(
+        [(6 * 0.0 + 6 * 1.0) / 12, 10.5, 20.5, 30.5, 40.5])
+
+
+@pytest.mark.scaling
+def test_a_weekly_chart_grows_by_a_few_copies_of_its_columns_as_the_rows_grow() -> None:
+    # A weekly chart groups its rows by each row's Monday as a day number and writes only the
+    # weeks' labels as text: a row's week as text, 112 bytes, sorted to group it, would grow
+    # the chart by hundreds of bytes for each row more.
+    def job_at(rows: int) -> Callable[[], object]:
+        generator = np.random.default_rng(19)
+        dates = pd.Series(pd.Timestamp("2020-01-06")
+                          + pd.to_timedelta(generator.integers(0, 7 * 200, rows), unit="D"))
+        values = pd.Series(generator.normal(50.0, 8.0, rows))
+        return lambda: charts.weekly_chart_of(values, dates, rules=[])
+
+    smaller, larger = scaling.ROWS
+    peaks = [scaling._peak_bytes_of(job_at(rows)) / 2**20 for rows in (smaller, larger)]
+    grew = scaling.bytes_a_row_more(*peaks, larger - smaller)
+    assert grew < scaling.COLUMN_COPIES_BYTES / 2, (grew, peaks)
 
 
 # The run rules: rule 1 always, the others when the Run file names them

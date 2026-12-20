@@ -33,6 +33,7 @@ import build_guide
 import eda_helper as eh
 import report_checks
 from test_report_overview import published_index_problems
+from test_report_run import how_this_run_ran_problems
 from test_chart_contract import report_contract_problems_in
 from test_refusals import worded_in_rules
 from test_report import assert_claim_ledger_row, claim_blocks_of, graph_request
@@ -922,3 +923,8 @@ def test_the_index_lists_every_topic_filled_or_with_its_reason(finished: Finishe
     entry = report_checks.report_path(finished.run_folder)
     assert published_index_problems(entry, "effects") == []
 
+
+def test_the_report_shows_how_this_run_ran(finished: Finished) -> None:
+    """D12: effects's small walk publishes "How this run ran", its numbers the Run
+    summary's."""
+    assert how_this_run_ran_problems(finished.run_folder, "effects") == []

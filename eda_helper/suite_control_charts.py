@@ -241,10 +241,14 @@ def weekly_chart_of(values: pd.Series, dates: pd.Series,
     days = dates.to_numpy().astype("datetime64[D]")
     dated = ~np.isnat(days)
     numbers = numbers_of(values)[dated]
-    weeks = mondays_of(days[dated].astype(np.int64)).astype("datetime64[D]").astype(str)
-    if len(np.unique(weeks[~np.isnan(numbers)])) < 2:
+    # Grouped by each week's Monday as a day number, a copy of 8 bytes a row; only the weeks'
+    # labels become text, which sorts as the day numbers do.
+    monday_day_numbers = mondays_of(days[dated].astype(np.int64))
+    if len(np.unique(monday_day_numbers[~np.isnan(numbers)])) < 2:
         return None
-    return i_mr_chart_of_means(numbers, weeks, rules)
+    chart = i_mr_chart_of_means(numbers, monday_day_numbers, rules)
+    labels = chart.subgroups.astype("datetime64[D]").astype(str)
+    return replace(chart, subgroups=labels)
 
 
 def chart_table_of(chart: ControlChart) -> pd.DataFrame:

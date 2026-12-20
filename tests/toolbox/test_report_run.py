@@ -1,0 +1,267 @@
+"""The Topic "How this run ran" (D12): every Workflow's Report shows its Run summary as a
+Topic of its own, beside the full table the evidence library keeps.
+
+It is tested through the Topic every Workflow contributes, rendered from a Run summary made
+here, and, through `how_this_run_ran_problems`, on each Workflow's small walk in its own
+Report test.
+"""
+
+import csv
+import os
+import platform
+import re
+from pathlib import Path
+
+import pandas as pd
+import pytest
+import report_checks
+
+from eda_helper import report, run_plan, workflows
+from eda_helper.checkpoints import is_inner
+from eda_helper.records import ArtifactData, RunSummaryRow, StepInputs, StepResult
+from eda_helper.report_pages import Section
+from eda_helper.report_topics import TOPICS
+from eda_helper.run_summary import (ARTIFACT_ID, estimate_text, now_and_earlier,
+                                    run_summary_artifact)
+from eda_helper.text import duration_text
+
+NAME = "How this run ran"
+REPO = Path(workflows.__file__).parents[1]
+
+
+def topic_key() -> str:
+    """The key of the Topic named "How this run ran"."""
+    keys = [key for key, topic in TOPICS.items() if topic.name == NAME]
+    assert len(keys) == 1, f"TOPICS holds {len(keys)} Topics named {NAME!r}"
+    return keys[0]
+
+
+def _plain(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _time_forms(seconds: float) -> list[str]:
+    """How a page may write a time of `seconds`: in seconds, or in minutes from one up."""
+    return [duration_text(seconds), duration_text(seconds / 60, "minute")]
+
+
+def _user_name() -> str:
+    """The user running the tests, read as `getpass.getuser` reads it, from the first of its
+    environment variables that is set (the code audit refuses an import of `getpass`)."""
+    names = [os.environ.get(variable, "") for variable in ("LOGNAME", "USER", "LNAME",
+                                                            "USERNAME")]
+    return next((name for name in names if name), "")
+
+
+def _computer_names() -> list[str]:
+    """What would name the computer that ran the tests: its network name and its user."""
+    return [name for name in (platform.node(), _user_name()) if len(name) > 2]
+
+
+def _run_summary_lines(run_folder: Path) -> pd.DataFrame:
+    """The run's Run summary, as the runner wrote it into the Data packet beside the run."""
+    with (run_folder / "packet" / "table" / "run-summary.csv").open(
+            encoding="utf-8", newline="") as file:
+        lines = pd.DataFrame(list(csv.DictReader(file)))
+    return lines.astype({"sitting": int, "seconds": float})
+
+
+def how_this_run_ran_problems(run_folder: Path, workflow: str) -> list[str]:
+    """What keeps the published Report of the run at `run_folder`, a run of the Workflow
+    named `workflow`, from showing "How this run ran" from its Run summary: its page, each
+    step of the run as it is now by its title and its time, the whole time, a Citation of the
+    Run summary that opens its file, and nothing that names the computer."""
+    key = topic_key()
+    folder = report_checks.publication_folder(run_folder)
+    pages = sorted(folder.glob(f"{key}*.html"))
+    if not pages:
+        return [f"No page {key}.html in {folder.name}"]
+    html = "\n".join(page.read_text(encoding="utf-8") for page in pages)
+    text = _plain(report_checks.text_of(report_checks.tree_of(html)))
+    problems = []
+    for page in pages:
+        problems += report_checks.unresolved_citations_in(page.read_text(encoding="utf-8"),
+                                                          folder)
+    if ARTIFACT_ID not in html:
+        problems.append(f"The page cites no {ARTIFACT_ID}")
+    lines = _run_summary_lines(run_folder)
+    steps = {step.function.__name__ for step in workflows.WORKFLOWS[workflow].steps}
+    others = sorted(set(lines["step"]) - steps)
+    if others:
+        problems.append(f"The Run summary holds steps {workflow} doesn't have: {others}")
+    now, _ = now_and_earlier(lines)
+    now = now[~now["piece"].map(is_inner)]
+    for step, group in now.groupby("step", sort=False):
+        title = str(group["title"].iloc[0])
+        seconds = float(group["seconds"].sum())
+        if _plain(title) not in text:
+            problems.append(f"{step}: its title {title!r} isn't on the page")
+        if not any(form in text for form in _time_forms(seconds)):
+            problems.append(f"{step}: its time, {duration_text(seconds)}, isn't on the page")
+    total = float(now["seconds"].sum())
+    if not any(form in text for form in _time_forms(total)):
+        problems.append(f"The run's whole time, {duration_text(total)}, isn't on the page")
+    problems += [f"The page names the computer: {name}" for name in _computer_names()
+                 if name.lower() in html.lower()]
+    return problems
+
+
+# --- A Run summary made here ----------------------------------------------------------------
+
+TITLES = {"profile": "Profile each column", "models": "Fit the models",
+          "drift": "Check for drift"}
+
+
+def _line(step: str, piece: str, sitting: int, seconds: float, memory: float = 100.0
+          ) -> RunSummaryRow:
+    return RunSummaryRow(step=step, piece=piece, sitting=sitting, start="2026-12-05T14:00:00Z",
+                         end="2026-12-05T14:01:00Z", seconds=seconds, memory_peak_mib=memory,
+                         rows=500, columns=8, big_o="O(n·p), n = 500, p = 8",
+                         operations=4000.0)
+
+
+# A run that stopped after its first sitting and carried on: sitting 1 profiled (12 s) and
+# fitted yield's models (20 s), sitting 2 fitted yield's again (18 s), and scrap's (17 s),
+# and checked for drift (5 s). As it is now, the steps took 12, 35 and 5 seconds, 52 in all;
+# sitting 1 ran for 32 seconds and sitting 2 for 40.
+LINES = [
+    _line("profile", "all", 1, 12.0, 150.0),
+    _line("models", "yield · ridge fit 1/2", 1, 8.0, 250.0),
+    _line("models", "yield", 1, 20.0, 300.0),
+    _line("models", "yield · ridge fit 1/2", 2, 7.0, 260.0),
+    _line("models", "yield · forest fit 2/2", 2, 9.0, 330.0),
+    _line("models", "yield · forest search stage 1/2", 2, 2.0, 330.0),
+    _line("models", "yield", 2, 18.0, 340.0),
+    _line("models", "scrap", 2, 17.0, 412.0),
+    _line("drift", "all", 2, 5.0, 120.0),
+]
+NOW_SECONDS = {"profile": 12.0, "models": 35.0, "drift": 5.0}
+SITTING_SECONDS = (32.0, 40.0)
+ESTIMATE = pd.DataFrame({"step": ["profile", "models", "drift"],
+                         "operations": [1e5, 1e6, 1e5], "seconds": [8.0, 40.0, 2.0],
+                         "low_seconds": [6.0, 30.0, 2.0], "high_seconds": [12.0, 56.0, 4.0]})
+
+
+def _inputs() -> StepInputs:
+    summary = run_summary_artifact(LINES, TITLES, estimate=ESTIMATE)
+    estimate = ArtifactData(id=run_plan.ESTIMATE_ARTIFACT_ID, kind="table",
+                            title="The Run plan's estimate", caption="", n=len(ESTIMATE),
+                            data=ESTIMATE)
+    return StepInputs(run_file={report.RUN_FOLDER_SECTION: "run-explore-orders-1"},
+                      earlier={run_plan.STEP: StepResult(artifacts=[estimate]),
+                               report.RUN_RECORD: StepResult(artifacts=[summary])})
+
+
+def _rendered(workflow: str = "explore") -> tuple[list[Section], report.ReportLinks]:
+    key = topic_key()
+    contribution = next(item for item in workflows.WORKFLOWS[workflow].topics
+                        if item.key == key)
+    inputs = _inputs()
+    links = report.links_of(inputs, [])
+    return list(contribution.renderer(inputs, links)), links
+
+
+def _html(sections: list[Section]) -> str:
+    return "\n".join(value for section in sections for value in vars(section).values()
+                     if isinstance(value, str))
+
+
+def _text(sections: list[Section]) -> str:
+    return _plain(report_checks.text_of(report_checks.tree_of(_html(sections))))
+
+
+def _holds(frame: pd.DataFrame, names: tuple[str, ...], seconds: float) -> bool:
+    """Whether a row of `frame` names one of `names` and holds `seconds`."""
+    for _, row in frame.iterrows():
+        named = any(str(value) in names for value in row.to_numpy())
+        timed = any(isinstance(value, int | float) and abs(float(value) - seconds) < 0.05
+                    for value in row.to_numpy())
+        if named and timed:
+            return True
+    return False
+
+
+# --- The Topic ------------------------------------------------------------------------------
+
+
+def test_the_topic_is_named_how_this_run_ran_and_asks_its_question() -> None:
+    topic = TOPICS[topic_key()]
+    assert topic.question.endswith("?")
+    assert re.search(r"\blong\b|\btime\b|\btake\b", topic.question), topic.question
+    assert topic.sections and len(set(topic.sections)) == len(topic.sections)
+
+
+@pytest.mark.parametrize("workflow", workflows.WORKFLOWS)
+def test_every_workflow_contributes_the_topic(workflow: str) -> None:
+    key = topic_key()
+    contributions = [item for item in workflows.WORKFLOWS[workflow].topics if item.key == key]
+    assert len(contributions) == 1, f"{workflow} contributes {key} {len(contributions)} times"
+    assert contributions[0].applies is None or contributions[0].applies({})
+
+
+def test_every_workflow_renders_it_with_one_renderer() -> None:
+    key = topic_key()
+    renderers = {item.renderer for workflow in workflows.WORKFLOWS.values()
+                 for item in workflow.topics if item.key == key}
+    assert len(renderers) == 1, renderers
+
+
+def test_the_glossary_defines_the_topic_beside_the_others() -> None:
+    glossary = (REPO / "CONTEXT.md").read_text(encoding="utf-8")
+    assert re.search(rf"^\*\*{NAME}\*\*:\n(?:The|A) Topic that", glossary, re.MULTILINE)
+
+
+# --- What its page shows --------------------------------------------------------------------
+
+
+def test_the_page_shows_each_step_s_time_and_the_whole_time() -> None:
+    sections, _ = _rendered()
+    text = _text(sections)
+    for step, seconds in NOW_SECONDS.items():
+        assert TITLES[step] in text, step
+        assert duration_text(seconds) in text, (step, duration_text(seconds))
+    assert duration_text(sum(NOW_SECONDS.values())) in text
+
+
+def test_a_graph_draws_each_step_s_time_and_its_data_goes_in_the_data_packet() -> None:
+    sections, links = _rendered()
+    assert any(section.graph for section in sections)
+    assert links.drawn, "the Topic drew no graph for the Data packet"
+    assert any(all(_holds(chart.artifact.data, (step, TITLES[step]), seconds)
+                   for step, seconds in NOW_SECONDS.items())
+               for chart in links.drawn.values()), "no graph's data holds each step's time"
+
+
+def test_the_page_shows_each_sitting() -> None:
+    text = _text(_rendered()[0])
+    assert re.search(r"\bsittings?\b", text, re.IGNORECASE)
+    for seconds in SITTING_SECONDS:
+        assert duration_text(seconds) in text, duration_text(seconds)
+
+
+def test_the_page_names_the_long_step_s_targets_fits_and_search_stages() -> None:
+    text = _text(_rendered()[0])
+    for part in ("yield", "scrap", "ridge fit", "forest fit", "forest search stage"):
+        assert part in text, part
+
+
+def test_the_page_shows_the_peak_memory() -> None:
+    text = _text(_rendered()[0])
+    assert re.search(r"\b412(\.0)? MiB\b", text), "no peak memory of 412 MiB"
+
+
+def test_the_page_sets_the_run_plan_s_estimate_beside_the_time_taken() -> None:
+    text = _text(_rendered()[0])
+    estimated = estimate_text(ESTIMATE)
+    assert estimated is not None and estimated in text, estimated
+    assert duration_text(sum(NOW_SECONDS.values())) in text
+
+
+def test_the_page_cites_the_full_run_summary_in_the_evidence_library() -> None:
+    sections, _ = _rendered()
+    assert ARTIFACT_ID in _html(sections)
+
+
+def test_the_page_names_nothing_of_the_computer() -> None:
+    html = _html(_rendered()[0]).lower()
+    assert [name for name in _computer_names() if name.lower() in html] == []

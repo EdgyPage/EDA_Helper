@@ -31,6 +31,7 @@ import pytest
 
 import report_checks
 from test_report_overview import published_index_problems
+from test_report_run import how_this_run_ran_problems
 from eda_helper import (forecasting, report, report_claims, report_forecast, steps_forecast,
                         workflows)
 from eda_helper.artifacts import artifact_id_of
@@ -400,3 +401,8 @@ def test_the_index_lists_every_topic_filled_or_with_its_reason(example: Forecast
     entry = report_checks.report_path(example.run_folder)
     assert published_index_problems(entry, "forecast") == []
 
+
+def test_the_report_shows_how_this_run_ran(example: Forecasted) -> None:
+    """D12: forecast's small walk publishes "How this run ran", its numbers the Run
+    summary's."""
+    assert how_this_run_ran_problems(example.run_folder, "forecast") == []

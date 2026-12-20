@@ -1,7 +1,7 @@
 # 14: The verification harness: planted data and a reference search
 
 Type: research
-Status: open
+Status: resolved
 Blocked by: 03
 
 ## The question
@@ -43,5 +43,38 @@ Each scenario's generator plants its answer and a check confirms it: TwoNN or Le
 recover (a)'s dimension near 3 and the swiss roll's near 2; the reference search finds (e)'s
 clear winner in at least 19 of 20 seeds. The harness runs a rule on a scenario in a few
 minutes at 20k rows.
+
+## Answer
+
+Yes. [The findings](../research/14-verification-harness.md) were measured on
+`research/14-verification-harness` from `fb93904`. The harness is `research/verification/`,
+which calls the Toolbox's own functions. Its record, `research/verification/trials.csv`,
+holds 2,052 trials. Every check of Done when passes:
+
+- **Dimension.** TwoNN recovers (a)'s dimension of 3 (3.06 to 3.54) and the swiss roll's 2
+  (1.86 to 2.10) within ±20% in 60 of 60 seeds each. Levina-Bickel does too (2.83 to 2.94;
+  1.76 to 1.84).
+- **The clear winner.** The reference search picks (e)'s clear winner, kNN at 5
+  neighbours, in **20 of 20 seeds** at 2,000, 5,000 and 20,000 rows. Its margin over the
+  runner-up is at least 1.8 Validation SEs. On the tie, its picks spread over 6 to 8 of the
+  8 tied candidates, each within one SE of the best population loss.
+- **Cost.** Today's halving on (a) at 20,000 rows (23 candidates over four models) takes 29
+  seconds and 23 fits.
+
+Each other planted answer is confirmed too. kNN is meaningful against the baseline exactly
+where planted, in 240 of 240 runs. (a) and (d)'s best number of components is 3 in 120 of
+120. (b)'s is 12 within ±1 in 56 of 60.
+
+Changed from the plan: (e) states its own candidate grid, since a clear winner can't be
+planted in the halving's random plan. Findings for later tickets:
+
+- **For 15:** the dimension of (c), 40, and of (b), 12, reads low, as these estimators do in
+  high dimension, though (c) stays above step 5's ~20. Levina-Bickel misreads (d) above
+  2,000 rows, so use TwoNN. Parallel analysis over-counts on one-hot designs: it keeps 5 to
+  13 components on (d), against a planted 3. Its 0 on (b) has to mean "don't reduce". The
+  relative contrast grows with the rows, so its threshold needs a fixed sample size.
+- **For 16:** under 25,000 Training rows, explore's loss cache already makes each halving
+  candidate's fit once (35 scores asked, 24 fits). S1 would change the allowance charged and
+  the path counted, not the fits or seconds.
 
 ## Comments

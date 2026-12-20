@@ -31,3 +31,8 @@ or rejected, and for a verified procedure writes the task ticket that would ship
 change ([D07](../decisions.md#d07---a-speed-up-should-move-no-number)) with its `CHANGES.md` line.
 
 ## Comments
+
+- From 14: use TwoNN for the intrinsic dimension (Levina-Bickel misreads scenario (d) above
+  2k rows and (b) at 2k). Both read high dimensions low (scenario (c), 40, reads 22-30), still
+  above the refuse-near-20 line. Parallel analysis over-counts on one-hot columns ((d): 5-13
+  for 3) and returns 0 on (b), which must read as "don't reduce".
