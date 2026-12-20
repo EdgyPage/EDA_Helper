@@ -105,6 +105,7 @@ profile and 05's profiling run explore with every model named.
   which reads 05's and 15 to 18's findings,
   [21 effects' Unit table by codes](issues/21-effects-unit-table-by-codes.md);
   then the task tickets 05, 06 and 15 to 18 write:
+  [27 verifying the noise funnel](issues/27-verifying-the-noise-funnel.md) (D25), then its task tickets.
   [30 kNN reduced or refused by its geometry](issues/30-knn-reduced-or-refused-by-its-geometry.md)
   (from 15; a result change, its refusal's behaviour the user's to choose).
 

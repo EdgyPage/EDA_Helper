@@ -173,3 +173,17 @@ The reduction procedure, S1, S2, S3 and S5. S4 (racing), S6 (Makarova-style term
 (Hyperband brackets) and S8 (adaptive importance repeats) wait: they need new scoring code or
 a statistics review first. The exact rank-one kNN distance update for permutation importance
 goes to 05, as a speed-up that must move no number.
+
+## D25 - A funnel that only removes, and a shuffle test for noise
+
+The user, 2026-12-20: explore is an exhaustive EDA on correct leads, and knowing a Target or a
+Predictor is noise is honest information. Iterative searches are fine so long as the search
+space shrinks. So explore may run in rounds, each of which can only remove Targets,
+Predictors or models, never add them; the rounds stop when one removes nothing or after a cap.
+The costly resampled intervals (05: importance's and the Segment tables') run on the survivors
+only. Rounds read Training and Validation rows only; Confirmation chooses nothing. A rule in
+the Run file sets the rounds (a level, a cap, or `off`, which is today's single pass), and the
+Report says what each round ruled out and why. Noise is judged by a seeded shuffle
+(permutation) test with a stated error rate, never by a cut-off tuned on planted data; one
+module holds it for every caller (the Target gate, Predictor screening, kNN's refusal and
+permutation importance). Verified first (D19): research ticket 27.

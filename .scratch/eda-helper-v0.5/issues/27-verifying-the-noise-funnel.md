@@ -1,0 +1,71 @@
+# 27: Verifying the noise funnel: a shuffle test, Predictor screening and rounds that shrink
+
+Type: research
+Status: open
+Blocked by: 14
+
+## The question
+
+[D25](../decisions.md#d25---a-funnel-that-only-removes-and-a-shuffle-test-for-noise). Can
+explore rule out noise early, honestly and reproducibly, and spend its costly intervals only on
+what survives? Three parts, each with a pass criterion fixed before it runs.
+
+**1. The shuffle test (one module, every caller).** A seeded Monte Carlo permutation test:
+a statistic on the real rows, the same statistic on B copies with the Target (or one Predictor)
+shuffled, p = (1 + number at least as good) / (B + 1), the decision p <= alpha. Its seeds come
+from the run's seed. Shuffles keep a Predictor's one-hot block, and a collinear cluster,
+together. Measure:
+- the false-keep rate on pure noise Targets, at alpha = 0.05 and B = 99, near 5% (Wilson
+  interval holding 0.05);
+- its power: how often it keeps good scenarios and real Targets, by rows (2k, 5k, 20k) and
+  effect strength;
+- whether B = 19, 49 or 99 changes decisions, and its cost, where each shuffle reuses work
+  (kNN's neighbour table re-averaged; a linear fit's projection reused) rather than refitting.
+
+**2. Choosing Predictors without the full models.** Compare, on every scenario and the
+orders data, each Target, these screens against what the final models use (permutation
+importance of the full search's best model on Validation, and Confirmation scores of models
+refitted on each screen's survivors):
+- (a) the test grid's existing adjusted one-Predictor tests (`predictors_against_targets`);
+- (b) mutual information per Predictor, with the shuffle test and Benjamini-Hochberg;
+- (c) ReliefF, which scores Predictors by nearest neighbours and so sees interactions, with
+  the shuffle test;
+- (d) shadow Predictors (Boruta's idea): one gradient boosting fit with a shuffled copy of
+  every Predictor added; keep the Predictors whose importance beats the best shadow's in most
+  of a few seeded fits;
+- (e) stability selection: an L1 (lasso or logistic lasso) path on many half-samples; keep
+  the Predictors chosen in at least a fixed share, with its stated bound on false keeps.
+For each: false keeps on planted noise Predictors, misses of planted ones (an interaction-only
+pair among them, which (a) and (b) should miss), cost, and whether its survivors' models are
+no worse on Confirmation.
+
+**3. The rounds.** Round 0 the Target gate (the shuffle test on the whole design); round 1 the
+best screen from part 2 with VIF pruning; round 2 search and fit on the survivors; round 3 drop
+models not better than the baseline by the paired Validation interval; round 4 drop Predictors
+whose importance interval holds 0 in every surviving model; back to round 2; stop when a round
+removes nothing or after 3 rounds. Compare with today's single pass on everything: the final
+pick's Confirmation score, the Leads found (planted ones kept, spurious ones), the rounds run,
+how far each shrinks, and the count of resampled intervals (05's cost unit) saved.
+
+## Files
+
+`research/27/` scripts on 14's harness (`research/verification/`), the harness's record under
+ticket "27", findings in `.scratch/eda-helper-v0.5/research/27-noise-funnel.md`, this ticket's
+Answer, and task tickets numbered 50 onward. Nothing under `eda_helper/`, `tests/`, `tools/`
+or `docs/`.
+
+## Done when
+
+- Part 1: the false-keep rate on noise with its interval, power by rows and strength, B's
+  effect, cost per decision.
+- Part 2: each screen's false keeps, misses (the interaction pair named), cost and
+  Confirmation result; a recommended screen, or a combination, with its reason.
+- Part 3: the funnel against the single pass on each scenario and the orders data: picks,
+  Confirmation scores, Leads, rounds, shrinkage, intervals saved. The funnel passes when its
+  pick is no worse on Confirmation (paired interval) in at least 90% of samples, it keeps every
+  planted Lead in at least 90%, and it saves intervals.
+- Task tickets for what passes: the shuffle-test module, the Target gate, the screen, the
+  rounds and their Run file rule and Report section, and ticket 30's refusal moved onto the
+  module. Each states whether it changes results (D07).
+
+## Comments

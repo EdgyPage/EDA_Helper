@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 15
+Blocked by: 15, 27
 
 ## What to build
 
@@ -82,3 +82,4 @@ The report allows both.
   scores and pick can differ from 0.4's.
 
 ## Comments
+- 2026-12-20, maintainer: the refusal becomes 27's shuffle test (D25), a Proposal: refuse kNN where its neighbour table doesn't predict the Target better than 95 of 99 seeded shuffles of it. The contrast is reported, no longer a gate. Waits on 27.
