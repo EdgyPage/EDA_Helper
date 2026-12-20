@@ -46,7 +46,7 @@ from .records import (
     ArtifactData, Claim, LineageEntry, ModelToWrite, Proposal, Sample, SearchCandidate,
     SearchStageResult, StepInputs, StepResult,
 )
-from .refusals import refuse
+from .refusals import Refused, refuse
 from .run_file import FILLS, OUT, SETTINGS
 from .run_plan import BASELINE_ROW, BEST, add_result, best_of_latest_run, column_types_of
 from .run_summary import model_sizes_of
@@ -1216,14 +1216,16 @@ def _model_details_of(run_file: dict[str, object], rows: ModelRows, fits: ModelF
             "Each proposed model's check, its measure and why it was "
             "or wasn't proposed."))
     result.proposals.extend(model_proposals_of(result.artifacts[-1].data, checks_id))
-    if fits.warnings:
+    tables, table_warnings = _fit_tables_and_warnings_of(rows, plain)
+    warnings = [*fits.warnings, *table_warnings]
+    if warnings:
         result.artifacts.append(_table_artifact(
                 artifact_id_of("table:model-warnings", target),
                 f"Warnings from fitting {target}'s models",
-                pd.DataFrame({"warning": fits.warnings}),
+                pd.DataFrame({"warning": warnings}),
                 "Each fit refused or warned about, with what to do "
                 "instead."))
-    result.artifacts.extend(_fit_tables_of(rows, plain))
+    result.artifacts.extend(tables)
     result.artifacts.extend(_combination_artifacts(run_file, target, plain))
     for name, curve in scores.calibration.items():
         result.artifacts.append(_table_artifact(
@@ -1279,11 +1281,15 @@ def _samples_of(rows: ModelRows, fits: ModelFits) -> list[Sample]:
     return list(samples.values())
 
 
-def _fit_tables_of(rows: ModelRows, fits: ModelFits) -> list[ArtifactData]:
+def _fit_tables_and_warnings_of(rows: ModelRows, fits: ModelFits
+                                ) -> tuple[list[ArtifactData], list[str]]:
     """Each explanatory model's coefficients, each shallow tree's nodes, and the elastic
-    net's intervals from the Validation part."""
+    net's intervals from the Validation part, with a warning for each intervals table that
+    part can't give: a term kept on the Training part can be a combination of the others, or
+    never vary, on the smaller Validation part."""
     target = rows.target
     artifacts = []
+    warnings = []
     for fit in fits.fits:
         if fit.coefficients is not None:
             artifacts.append(_table_artifact(
@@ -1299,14 +1305,23 @@ def _fit_tables_of(rows: ModelRows, fits: ModelFits) -> list[ArtifactData]:
                     "Each node of the shallow tree, fitted on the Training "
                     "part."))
         if fit.row == "elastic_net":
+            try:
+                inference = elastic_net_inference_of(fit, rows)
+            except Refused:
+                warnings.append(
+                    f"{fit.name}'s intervals table for {target} was left out. On the "
+                    "Validation part, smaller than the Training part, a term it kept never "
+                    "varies or repeats the other terms (or it kept none), so the least-squares "
+                    "refit there can't be made. The model, its scores and its place on the "
+                    "Leaderboard are unaffected, so nothing needs to change.")
+                continue
             artifacts.append(_table_artifact(
                     artifact_id_of("table:elastic-net-intervals", target, fit.name),
-                    f"Intervals for the terms {fit.name} kept",
-                    elastic_net_inference_of(fit, rows),
+                    f"Intervals for the terms {fit.name} kept", inference,
                     "The terms elastic net kept, refitted by least squares on "
                     "the Validation part, which played no part in picking "
                     "them, with HC3 standard errors."))
-    return artifacts
+    return artifacts, warnings
 
 
 def _combination_artifacts(run_file: dict[str, object], target: str,

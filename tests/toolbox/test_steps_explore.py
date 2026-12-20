@@ -34,6 +34,7 @@ import warnings
 from collections.abc import Callable, Iterator
 from functools import cache
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -2375,3 +2376,22 @@ def test_each_saved_model_refits_from_its_card_to_its_pickle_s_predictions(
             suite_models.predictions_of(refit, design, positions),
             suite_models.predictions_of(saved._fit, design, positions),
             rtol=1e-9, atol=1e-12, err_msg=path)
+
+
+def test_elastic_net_s_intervals_refused_on_validation_become_a_warning(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    def refused(fit: object, rows: object) -> pd.DataFrame:
+        raise Refused("The term 'channel=(missing)' is a combination of the terms before it.")
+
+    monkeypatch.setattr(steps_explore_models, "elastic_net_inference_of", refused)
+    fit = SimpleNamespace(name="elastic_net-all", row="elastic_net", coefficients=None,
+                          tree=None)
+    rows = SimpleNamespace(target="order_value", level=0.95)
+
+    tables, fit_warnings = steps_explore_models._fit_tables_and_warnings_of(
+        rows, SimpleNamespace(fits=[fit]))
+
+    assert tables == []
+    assert len(fit_warnings) == 1
+    assert "elastic_net-all" in fit_warnings[0] and "Validation part" in fit_warnings[0]
+    assert "nothing needs to change" in fit_warnings[0]
