@@ -36,3 +36,7 @@ changes (for 06). They propose the runtime target for the full build
 ([D18](../decisions.md#d18---the-runtime-target-follows-profiling)) for the user to set.
 
 ## Comments
+
+- From D24: the exact rank-one kNN distance update for permutation importance (the research
+  report's §2, [research/model-cost-and-search-stopping.md](../research/model-cost-and-search-stopping.md))
+  is a candidate pure speed-up for this ticket, judged by the byte check.

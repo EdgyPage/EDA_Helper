@@ -92,10 +92,15 @@ profile and 05's profiling run explore with every model named.
   [07 memory at size](issues/07-memory-at-size.md).
 - **Stage 4**: [05 profiling](issues/05-profiling.md),
   [08 the first run's estimate](issues/08-the-first-runs-estimate.md),
-  [11 How this run ran](issues/11-how-this-run-ran.md).
+  [11 How this run ran](issues/11-how-this-run-ran.md),
+  [14 the verification harness](issues/14-the-verification-harness.md).
 - **Stage 5**: [12 splitting report.py and report_describe.py](issues/12-splitting-the-report-modules.md),
-  [06 the cost of permutation importance and kNN](issues/06-permutation-importance-and-knn.md);
-  then the task tickets 06 and 07 write.
+  [15 the reduction procedure](issues/15-verifying-the-reduction-procedure.md),
+  [16 S1, one rung](issues/16-verifying-one-rung-when-the-rungs-coincide.md),
+  [17 S2, models that stop themselves](issues/17-verifying-models-that-stop-themselves.md).
+- **Stage 6**: [18 S3 and S5](issues/18-verifying-picks-by-interval-and-a-noise-cap.md),
+  [06 the cost of permutation importance and kNN](issues/06-permutation-importance-and-knn.md),
+  which reads 05's and 15 to 18's findings; then the task tickets 06, 07 and 15 to 18 write.
 
 ## Not yet specified
 
@@ -106,4 +111,6 @@ profile and 05's profiling run explore with every model named.
 
 ## Decisions so far
 
-- [The decision log](decisions.md): D01-D18, from the charting grill of 2026-12-19.
+- [The decision log](decisions.md): D01-D18, from the charting grill of 2026-12-19; D19-D24,
+  from the grill of 2026-12-20 on verifying the reduction procedure and the search's stop rules
+  ([the research](research/model-cost-and-search-stopping.md)).

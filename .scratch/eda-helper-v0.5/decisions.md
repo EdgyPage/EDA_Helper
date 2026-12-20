@@ -121,3 +121,55 @@ of one. (As recommended.)
 ## D18 - The runtime target follows profiling
 
 No time target is set before 05 measures where the time goes. (As recommended.)
+
+## D19 - The reduction and stop rules are verified before any ships
+
+From the grill of 2026-12-20 on the research report "Model cost at scale and when to stop
+fitting variants" (kept as `research/model-cost-and-search-stopping.md`). The dimension
+reduction procedure and the search's stop rules are tested empirically, on data whose answer
+is known, before any becomes a Toolbox change. Each ends verified (a task ticket that changes
+results, with its byte check and `CHANGES.md` line, opening the version item, D01), verified
+with changes, or rejected with its evidence. Nothing reaches `eda_helper/` from the research
+itself. The user: "keep it all in .5": the tickets are this map's, in stage 4 beside 05.
+
+## D20 - The research harness lives on research branches
+
+The experiments are scripts on `research/<ticket>` branches that call the Toolbox's own
+functions (halving, search, reduction, suite_models); the findings come to dev as
+`.scratch/eda-helper-v0.5/research/*.md`. A rule that becomes a ticket brings its own tests.
+
+## D21 - Planted data carries the verdicts
+
+Three sources, none downloaded: planted synthetic scenarios with known answers (the verdicts);
+the Runtime profile's wide orders data (do the rules behave sensibly on realistic data); and
+scikit-learn's bundled offline datasets and generators (published results). Scenarios: (a) a
+low-dimensional signal inside wide data, (b) every column relevant, (c) pure noise, (d)
+unscaled and categorical columns, (e) one clear winner, and one close tie within noise. Each
+at 2k, 5k and 20k rows with 20 seeds, every rate with its interval.
+
+## D22 - Decisions small, costs across the caps
+
+The rules' choices are checked at 2k to 20k rows. Their cost is checked with single-model
+timings on each side of each row cap (kNN's 20k kept rows, the kernel SVM's 50k, the first
+halving rung's 25k, importance's 20k, gradient boosting's early stopping above 10k), at most
+one 250k run per model, in the background. Never a whole Workflow at size.
+
+## D23 - Pass criteria
+
+The reduction procedure: its intrinsic-dimension estimate within ±20% of the planted
+dimension; on low-dimensional planted data, kNN on the reduced columns no worse than on all of
+them (paired Validation interval); kNN refused in at least 90% of noise seeds and wrongly
+refused in at most 10% of good-data seeds; components kept within ±1 of the best number; its
+thresholds tuned on half the seeds and judged on the other half. Stop rules, against a
+reference search that fits every candidate, judged on a held-out Confirmation part: S1 picks
+exactly what the reference picks with about 31% fewer fits; S2, S3 and S5 pick within one
+standard error of the reference's best in at least 95% of seeds with fewer fits; S3 also
+chooses more consistently across seeds than today's "smaller loss even when the intervals
+overlap".
+
+## D24 - Which rules now
+
+The reduction procedure, S1, S2, S3 and S5. S4 (racing), S6 (Makarova-style termination), S7
+(Hyperband brackets) and S8 (adaptive importance repeats) wait: they need new scoring code or
+a statistics review first. The exact rank-one kNN distance update for permutation importance
+goes to 05, as a speed-up that must move no number.
