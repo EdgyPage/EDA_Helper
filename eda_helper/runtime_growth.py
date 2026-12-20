@@ -3,6 +3,13 @@
 Use `python -m eda_helper.runtime_growth PROFILE.json --rows N --columns P` to preview
 ratios for the same workload before running it. A ratio of 2 means twice the time of the
 named baseline. The profile is a local JSON file from a serial Workflow measurement.
+
+`python -m eda_helper.runtime_growth PROFILE.json --rates eda_helper/rates.json` writes the
+rates the Toolbox ships (`run_summary.RATES_FILE`), from which a first run's Run plan
+estimates its time: each Workflow's steps' seconds per million Operations at the lowest, the
+median and the highest of the profile's measured runs. The file names no computer, only that
+the rates were measured on the reference machine at the profile's commit. Writing them is the
+maintainer's step after a new baseline, not a user's.
 """
 
 from __future__ import annotations
@@ -12,8 +19,11 @@ import bisect
 import json
 import math
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
+from statistics import median
 
+from .run_summary import MILLION, REFERENCE_MACHINE
 from .text import duration_text, number_text
 from .workflows import BUILT_WORKFLOWS
 
@@ -38,6 +48,7 @@ class _Profile:
     toolbox: str
     python: str
     source: str
+    revision: str | None
     columns: int
     baseline_rows: int
     samples: dict[int, dict[str, float]]
@@ -164,6 +175,7 @@ def _read_profile(path: Path) -> _Profile:
         raise ValueError("The runtime profile version is unsupported.")
     software = content.get("software")
     raw_samples = content.get("samples")
+    source = content.get("source")
     if not isinstance(software, dict) or not isinstance(raw_samples, dict):
         raise ValueError("The runtime profile needs software versions and measured samples.")
     samples = {}
@@ -176,7 +188,8 @@ def _read_profile(path: Path) -> _Profile:
         measured_at=_profile_text(content.get("measured_at_utc"), "measurement date"),
         toolbox=_profile_text(software.get("The Toolbox"), "Toolbox version"),
         python=_profile_text(software.get("Python"), "Python version"),
-        source=_profile_source(content.get("source")),
+        source=_profile_source(source),
+        revision=source.get("reported_revision") if isinstance(source, dict) else None,
         columns=_positive_integer(content.get("column_count"), "The profile's column count"),
         baseline_rows=_positive_integer(content.get("baseline_rows"), "The baseline row count"),
         samples=samples,
@@ -466,23 +479,73 @@ def profile_report(path: Path) -> str:
     return "\n".join(lines)
 
 
+def _run_rates(run: dict[str, object]) -> dict[str, float]:
+    """Each step's seconds per million Operations in the measured run `run`: its pieces'
+    seconds over their Operations, a piece that counts none left out; none for a step that
+    counts none."""
+    pieces = run["pieces"]
+    if not isinstance(pieces, list) or not all(isinstance(piece, dict) for piece in pieces):
+        raise ValueError("Each measured run needs its timed pieces. Measure the profile again.")
+    seconds: dict[str, float] = {}
+    operations: dict[str, float] = {}
+    for piece in pieces:
+        if piece.get("operations") is None:
+            continue
+        step = piece["step"]
+        seconds[step] = seconds.get(step, 0.0) + piece["seconds"]
+        operations[step] = operations.get(step, 0.0) + piece["operations"]
+    return {step: MILLION * seconds[step] / operations[step] for step in seconds
+            if operations[step] > 0}
+
+
+def _spread(observed: dict[str, list[float]]) -> dict[str, dict[str, float]]:
+    """Each step's lowest, median and highest of its `observed` rates."""
+    return {step: {"low": min(values), "median": median(values), "high": max(values)}
+            for step, values in observed.items()}
+
+
+def rates_from_profile(path: Path) -> dict[str, object]:
+    """The rates the Toolbox ships, from the runtime profile at `path`: each Workflow's steps'
+    seconds per million Operations at the lowest, median and highest of its measured runs,
+    with where they were measured, on the reference machine at the profile's commit."""
+    profile = _read_profile(path)
+    if profile.revision is None:
+        raise ValueError("The runtime profile needs its reported revision to write rates.")
+    observed: dict[str, dict[str, list[float]]] = {}
+    for run in chain.from_iterable(_measured_runs(profile).values()):
+        for step, rate in _run_rates(run).items():
+            observed.setdefault(run["workflow"], {}).setdefault(step, []).append(rate)
+    rates = {name: _spread(observed[name]) for name in BUILT_WORKFLOWS if name in observed}
+    return {"measured": f"on {REFERENCE_MACHINE} at commit "
+                        f"{_profile_text(profile.revision, 'reported revision')}",
+            "unit": "seconds per million Operations", "rates": rates}
+
+
 def main() -> None:
     """Print a baseline-relative preview for the proposed number of rows and columns, or
-    write the profile's report."""
+    write the profile's report or the rates the Toolbox ships."""
     parser = argparse.ArgumentParser(description="Compare run time with a measured baseline.")
     parser.add_argument("profile", type=Path, help="A local runtime profile JSON file.")
     parser.add_argument("--rows", type=int, help="Proposed Raw order row count.")
     parser.add_argument("--columns", type=int, help="Proposed Raw order width.")
     parser.add_argument("--report", type=Path, metavar="REPORT.md",
                         help="Write the profile's report here instead of a preview.")
+    parser.add_argument("--rates", type=Path, metavar="RATES.json",
+                        help="Write the rates the Toolbox ships here instead of a preview "
+                             "(the maintainer's step after a new baseline).")
     args = parser.parse_args()
-    if args.report is None and (args.rows is None or args.columns is None):
-        parser.error("Pass --rows and --columns for a preview, or --report for the report.")
+    is_preview = args.report is None and args.rates is None
+    if is_preview and (args.rows is None or args.columns is None):
+        parser.error("Pass --rows and --columns for a preview, --report for the report, or "
+                     "--rates for the shipped rates.")
     try:
-        if args.report is None:
-            print(_preview(args.profile, args.rows, args.columns))
-        else:
+        if args.report is not None:
             args.report.write_text(profile_report(args.profile) + "\n", encoding="utf-8")
+        if args.rates is not None:
+            args.rates.write_text(json.dumps(rates_from_profile(args.profile), indent=1) + "\n",
+                                  encoding="utf-8")
+        if is_preview:
+            print(_preview(args.profile, args.rows, args.columns))
     except OSError:
         parser.error("The runtime profile could not be read.")
     except ValueError as error:

@@ -29,10 +29,14 @@ work. Where the Workflow has finished runs in the Study, the plan reads the Run 
 the last 3 (`run_summary.earlier_rates`) for each step's seconds per operation in them. It
 turns each step's operations into seconds three times: at the median of those rates, at the
 lowest and at the highest. A missing rate prevents a total. The Proposal says
-"about 25 minutes (15 to 40)" (`run_summary.estimate_text`); with no
-finished run, each step's share of the work and no minutes; and where the time at the highest
-rates is more than 3 times the time at the lowest, that it can't estimate yet, with the
-shares. A step whose count reads a size known only once it runs is left out. An explore
+"about 25 minutes (15 to 40)" (`run_summary.estimate_text`), and where the time at the
+highest rates is more than 3 times the time at the lowest, that it can't estimate yet, with the
+shares. With no finished run, it reads the rates the Toolbox ships instead
+(`run_summary.shipped_rates`, the Runtime profile's lowest, median and highest on the
+reference machine) and says so: "about 3 hours on the reference machine (1 to 6 hours)",
+for the steps they cover, naming those they don't. The 3-times rule is not applied to the
+shipped rates, so their range, the spread of the profile's runs, is stated however wide. A
+step whose count reads a size known only once it runs is left out. An explore
 plan's estimate names, as the models step's projected work, the interaction fits for the
 `suite.interaction_models` best compared models, which the plan reads; they are outside the
 counted shares and seconds.
@@ -127,10 +131,12 @@ from .halving import RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS
 from .run_file import (OUT, RUN_PLAN_ID, fits_models, is_time_to_event, models_fitted_by,
                        read_run_file, target_name)
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
-from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, EarlierRun,
-                          component_estimate, dataset_dimensions_of, dataset_sizes_of,
-                          earlier_rates, estimate_text, gathered_sizes, operations_text,
-                          projected_work_of, sizes_of, step_operations_of)
+from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, RATES_FROM,
+                          REFERENCE_MACHINE, STUDY_RUNS, EarlierRun, component_estimate,
+                          dataset_dimensions_of, dataset_sizes_of, earlier_rates,
+                          estimate_text, gathered_sizes, is_from_shipped_rates,
+                          operations_text, projected_work_of, shipped_rates, sizes_of,
+                          step_operations_of)
 from .segments import FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of
 from .split import unit_codes_for
 from .steps_prepare import DUPLICATES_ID, SPLIT_PROPOSAL_ID, WAS_MISSING_SHARE, _is_going_ahead
@@ -1048,23 +1054,32 @@ def _estimate_artifact(sizes: dict[str, float], study_folder: Path, workflow: st
                        ) -> tuple[ArtifactData, str]:
     """Each step's counted operations at the run's `sizes` (`run_summary.sizes_of`),
     its share of the counted work, and its seconds at the median, lowest and highest
-    historical rates for `workflow` in `study_folder`. Projected work has its own column,
+    historical rates for `workflow` in `study_folder`, or, before the Study has a finished
+    run of it, at the rates the Toolbox ships (`run_summary.shipped_rates`), which its
+    `RATES_FROM` column names. Projected work has its own column,
     an explore run's models step's naming the interaction fits of the Run file's `suite`
     (`_interaction_fits_text`). Shares and seconds are NaN when the counted total is zero.
     Returns the table's artifact and, second, the sentence comparing the run with earlier
     measured runs of its settings, which the Proposal says under the table."""
     operations = pd.Series(step_operations_of(workflow, sizes), dtype=float)
     history = earlier_rates(study_folder, workflow, EARLIER_RUNS)
-    rates = pd.DataFrame([run.rates for run in history],
-                         columns=operations.index, dtype=float)
-    per_step = pd.DataFrame(dict(zip(ESTIMATE_SECONDS,
-                                     [rates.median(), rates.min(), rates.max()])))
+    if history:
+        rates = pd.DataFrame([run.rates for run in history],
+                             columns=operations.index, dtype=float)
+        per_step = pd.DataFrame(dict(zip(ESTIMATE_SECONDS,
+                                         [rates.median(), rates.min(), rates.max()])))
+    else:
+        # A step the profile measured no rate for gets NaN, so its seconds are missing and,
+        # as with a Study's runs, the Proposal states no total.
+        per_step = shipped_rates(workflow).reindex(operations.index)
     total = operations.sum()
     table = pd.DataFrame({"step": operations.index, "operations": operations,
                           "share": operations / (total or np.nan)})
     for column in ESTIMATE_SECONDS:
         seconds = (operations * per_step[column]).mask(operations == 0, 0.0)
-        table[column] = seconds if total and history else np.nan
+        table[column] = seconds if total else np.nan
+    table[RATES_FROM] = np.where(table["seconds"].notna(),
+                                 STUDY_RUNS if history else REFERENCE_MACHINE, "")
     projected = projected_work_of(workflow, sizes)
     interaction_fits = _interaction_fits_text(suite)
     if workflow == "explore" and interaction_fits:
@@ -1086,7 +1101,10 @@ def _estimate_artifact(sizes: dict[str, float], study_folder: Path, workflow: st
                 "a size known only during the run. Shares and seconds are empty when the "
                 "counted total is zero. The seconds scale the counted operations by the "
                 "median, lowest and highest rates from up to "
-                f"{number_text(EARLIER_RUNS)} finished runs of this Workflow in the Study. "
+                f"{number_text(EARLIER_RUNS)} finished runs of this Workflow in the Study, "
+                "or, before it has one, from the Runtime profile's runs on the reference "
+                "machine, which the Toolbox ships; rates_from says which, and is empty "
+                "where a step has no seconds. "
                 "Each rate is the step's observed elapsed seconds divided by its stated "
                 "operations in that run. Missing step rates leave seconds empty."
                 + (" The projected_work column describes extra work that may run. "
@@ -1264,8 +1282,9 @@ def _estimate_sentence(estimate: pd.DataFrame) -> str:
     left_out = ""
     whose = "this run"
     if len(counted) < len(estimate):
-        left_out = (f" The other {count_of(len(estimate) - len(counted), 'step')} need "
-                    "sizes known only during the run.")
+        uncounted = len(estimate) - len(counted)
+        left_out = (f" The other {count_of(uncounted, 'step')} "
+                    f"{'needs' if uncounted == 1 else 'need'} sizes known only during the run.")
         whose = (f"the {number_text(len(counted))} of this run's "
                  f"{count_of(len(estimate), 'step')} it can count")
     if projected:
@@ -1275,21 +1294,50 @@ def _estimate_sentence(estimate: pd.DataFrame) -> str:
     shares = ", ".join(f"{step}: {percent_text(share)} of the work counted"
                        for step, share in zip(counted["step"], counted["share"]))
     by_cost = f"The shares use rough operation counts at this run's sizes ({shares})."
+    unrated = ", ".join(counted.loc[counted["seconds"].isna(), "step"])
     if estimated is None:
-        if counted["seconds"].notna().any():
-            return ("Some counted steps lack earlier rates. The table gives seconds for "
-                    f"supported steps only. {by_cost}{left_out} ")
-        return ("The Study holds no finished run of this Workflow yet that counted its steps' "
-                "operations, so the Run plan has no seconds per operation from which to "
-                f"estimate the time for {whose}. {by_cost}{left_out} ")
+        return f"{_no_total_sentence(counted, whose)} {by_cost}{left_out} "
     if estimated == CANT_ESTIMATE:
         return (f"The Run plan {estimated}. For {whose}, the slowest historical rates give "
                 f"more than {number_text(MOST_RATE_SPREAD)} times the estimate at the "
                 f"fastest rates. {by_cost}{left_out} ")
-    return (f"The Run plan estimates {estimated} for {whose}. The middle uses each "
-            "step's operations at the median of its seconds per operation in this "
-            f"Workflow's last finished runs in the Study (up to {number_text(EARLIER_RUNS)}), "
-            f"and the range runs from its fastest to its slowest.{left_out} ")
+    if not is_from_shipped_rates(estimate):
+        return (f"The Run plan estimates {estimated} for {whose}. The middle multiplies each "
+                "step's operations by the median of its seconds per operation in this "
+                f"Workflow's last finished runs in the Study (up to "
+                f"{number_text(EARLIER_RUNS)}), and the range runs from its fastest to its "
+                f"slowest.{left_out} ")
+    return _shipped_rates_sentence(estimated, whose, unrated, left_out)
+
+
+def _no_total_sentence(counted: pd.DataFrame, whose: str) -> str:
+    """Why the Run plan gives no total time for its `counted` steps, `whose` it counts: the
+    steps no seconds per operation is known for, or that none is known for any."""
+    unrated = counted["seconds"].isna()
+    if not unrated.all():
+        steps = ", ".join(counted.loc[unrated, "step"])
+        return (f"No seconds per operation is known for {steps}, so the Run plan gives no "
+                "total; the table gives seconds for the other steps only.")
+    return ("Neither this Workflow's finished runs in the Study nor the rates the Toolbox "
+            "ships give a seconds per operation for its counted steps, so the Run plan can't "
+            f"estimate the time for {whose}.")
+
+
+def _shipped_rates_sentence(estimated: str, whose: str, unrated: str, left_out: str) -> str:
+    """What the Proposal says of the time estimate `estimated` for `whose` steps when it is
+    from the rates the Toolbox ships, naming the `unrated` steps they hold no rate for."""
+    no_rate = f" The shipped rates have none for {unrated}." if unrated else ""
+    # "under a minute" states no range, so the sentence explains none.
+    has_range = estimated.startswith("about")
+    middle = "The middle multiplies" if has_range else "It multiplies"
+    spread = ("; the range runs from the fastest to the slowest of that profile's measured "
+              "runs, a spread, not a confidence interval and not a range for this computer"
+              if has_range else "")
+    return (f"For {whose}, the Run plan estimates {estimated}. {middle} each step's "
+            "operations by the median of its seconds per operation in the Runtime profile "
+            f"the Toolbox ships, measured on the reference machine{spread}.{no_rate} A slower "
+            "or busier computer takes longer. The Study holds no finished run of this "
+            f"Workflow yet; once it does, its runs' rates replace these.{left_out} ")
 
 
 def _sections_words(section_count: int, roles: _Roles, workflow: str) -> str:

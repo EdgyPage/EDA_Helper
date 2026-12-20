@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from eda_helper import runtime_growth
+from eda_helper.costs import COSTS
 from eda_helper.runtime_growth import compare_rows, main
 from eda_helper.workflows import BUILT_WORKFLOWS
 
@@ -336,3 +337,110 @@ def test_the_docs_say_how_to_run_the_every_model_mode_and_where_its_output_goes(
     assert "--workflow-growth-every-model" in guide
     assert "runtime-history/" in guide
     assert "runtime-history/" in agents
+
+
+# --- The shipped rates (08, D16) ------------------------------------------------------------
+# The profile's tool writes the rates the Toolbox ships, `eda_helper/rates.json`: for each
+# Workflow's step, its seconds per million Operations at the lowest, median and highest of the
+# profile's measured runs. The file names no computer: only that the rates were measured on
+# the reference machine at a commit.
+
+# Seconds per million Operations of explore's models step at each measured row count.
+MODELS_RATES = {100: 2.0, 200: 5.0, 400: 3.0}
+DESCRIBE_RATE = 7.0
+
+
+def _rated_run(workflow: str, rows: int) -> dict[str, object]:
+    """One run's observation with counted pieces: explore's models step at `MODELS_RATES`
+    over two counted pieces and one piece that counts no operations, its distributions at
+    0.5 throughout; describe's distributions at `DESCRIBE_RATE`; every other Workflow one
+    step that counts nothing."""
+    def piece(step: str, name: str, seconds: float, operations: float | None
+              ) -> dict[str, object]:
+        return {"step": step, "piece": name, "rows": rows, "columns": 4, "seconds": seconds,
+                "operations": operations, "stated_cost": "n"}
+
+    pieces = [piece("first_step", "all", 0.5, None)]
+    if workflow == "explore":
+        rate = MODELS_RATES[rows]
+        pieces = [piece("distributions", "all", 0.5 * 4, 4e6),
+                  piece("models", "late", rate * 1, 1e6),
+                  piece("models", "order_value", rate * 3, 3e6),
+                  # Its seconds have no count beside them, so they are no part of a rate.
+                  piece("models", "travel_minutes until late", 100.0, None)]
+    elif workflow == "describe":
+        pieces = [piece("distributions", "all", DESCRIBE_RATE * 2, 2e6)]
+    seconds = sum(float(each["seconds"]) for each in pieces)
+    return {"workflow": workflow, "run": workflow, "seconds": seconds, "sittings": [seconds],
+            "report_seconds": 1.0, "settings": {}, "pieces": pieces, "parts": [],
+            "decisions": {}, "model_cards": []}
+
+
+@pytest.fixture
+def rated_profile(tmp_path: Path) -> Path:
+    """A three-point profile whose pieces count their operations."""
+    path = tmp_path / "rated.json"
+    measured = []
+    for rows in MODELS_RATES:
+        runs = [_rated_run(workflow, rows) for workflow in BUILT_WORKFLOWS]
+        measured.append({"rows": rows, "runs": runs,
+                         "seconds": {run["workflow"]: run["seconds"] for run in runs}})
+    profile = {
+        "version": runtime_growth.PROFILE_VERSION,
+        "workload": "wide synthetic orders and staffing (every model named)",
+        "measured_at_utc": "2026-12-19T18:57:00+00:00",
+        "software": {"The Toolbox": "0.4.0", "Python": "3.13.77"},
+        "source": {"reported_revision": "e" * 40, "tracked_changes": False},
+        "baseline_rows": 100,
+        "column_count": 40,
+        "samples": {str(point["rows"]): point["seconds"] for point in measured},
+        "measurements": measured,
+    }
+    path.write_text(json.dumps(profile), encoding="utf-8")
+    return path
+
+
+def _write_rates(profile: Path, rates: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
+    """The rates the profile's tool writes from `profile` to `rates`, read back."""
+    monkeypatch.setattr(sys, "argv", ["runtime_growth", str(profile), "--rates", str(rates)])
+    main()
+    return json.loads(rates.read_text(encoding="utf-8"))
+
+
+def test_the_tool_writes_each_step_s_seconds_per_million_operations(
+        rated_profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rates = _write_rates(rated_profile, tmp_path / "rates.json", monkeypatch)["rates"]
+
+    # The lowest, the median and the highest of the step's rate in each measured run; a
+    # piece that counts no operations is left out of its step's rate.
+    assert rates["explore"]["models"] == pytest.approx({"low": 2.0, "median": 3.0, "high": 5.0})
+    assert rates["explore"]["distributions"] == pytest.approx(
+        {"low": 0.5, "median": 0.5, "high": 0.5})
+    assert rates["describe"]["distributions"] == pytest.approx(
+        {"low": DESCRIBE_RATE, "median": DESCRIBE_RATE, "high": DESCRIBE_RATE})
+    # A step that never counts its operations has no rate.
+    assert all("first_step" not in steps for steps in rates.values())
+
+
+def test_the_rates_say_only_the_reference_machine_and_the_commit(
+        rated_profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "rates.json"
+    _write_rates(rated_profile, path, monkeypatch)
+    text = path.read_text(encoding="utf-8")
+
+    assert "reference machine" in text
+    assert "e" * 40 in text
+    # Nothing about the computer or its software, nor when it was measured.
+    for word in ("Python", "3.13.77", "0.4.0", "The Toolbox", "2026-12-19", str(tmp_path)):
+        assert word not in text, word
+
+
+def test_the_shipped_rates_are_what_the_tool_writes_from_the_latest_profile(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    latest = sorted((REPO / "runtime-history").glob("*.json"))[-1]
+    written = _write_rates(latest, tmp_path / "rates.json", monkeypatch)
+    shipped = json.loads((REPO / "eda_helper" / "rates.json").read_text(encoding="utf-8"))
+
+    assert written == shipped
+    # Every explore step the stated costs count has a rate, so a first explore run has a time.
+    assert set(COSTS["steps"]["explore"]) <= set(shipped["rates"]["explore"])

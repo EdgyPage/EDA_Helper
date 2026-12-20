@@ -637,6 +637,14 @@ Measured runtimes for comparable Workflows, recorded with their data sizes, run 
 a named baseline for estimating runtime as a multiple of that reference.
 It distinguishes analytical work, graph generation, Report assembly and evidence verification.
 
+**Reference machine**:
+The computer the Runtime profile the Toolbox ships was measured on; the Toolbox calls it
+only "the reference machine" and names none of its hardware. A first
+run's Run plan estimates its time from that profile's rates, "about 3 hours on the reference
+machine (1 to 6 hours)", the range being the spread of its measured runs; a slower or busier
+computer takes longer, and the Study's own finished runs replace those rates.
+_Avoid_: the benchmark machine, the dev computer
+
 **Operation**:
 One basic calculation, as a method's stated cost counts them: a rough count of work from the
 cost's formula (its big O, such as n·p² for n rows and p Predictors), not an exact one. A Run

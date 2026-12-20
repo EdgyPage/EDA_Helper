@@ -72,6 +72,13 @@ explore, at each row count with how each grew between counts. Commit both files 
 runs. The folder stays on dev; the export to `main` leaves it out. Measure from a clean
 checkout of the commit the revision names.
 
+After committing a new baseline profile, write the rates the Toolbox ships from it:
+`.venv/Scripts/python -m eda_helper.runtime_growth runtime-history/<profile>.json --rates
+eda_helper/rates.json`, and commit the file. It holds each Workflow's steps' seconds per
+million Operations at the lowest, median and highest of the profile's runs, from which a
+first run's Run plan estimates its time on the reference machine. It names only the
+reference machine and the profile's commit.
+
 Quote the table with its profile name, measurement date, reported revision, baseline size,
 and measured range. The sweep ratio
 weights each Workflow by its share of the baseline runtime. If every Workflow gets the same
