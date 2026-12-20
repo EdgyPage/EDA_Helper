@@ -1,4 +1,4 @@
-# Runtime profile 2026-12-20-ea4efa2.json
+# Runtime profile profile-04-under-load.json
 
 wide synthetic orders and staffing (every model named, a Target of each type, additions accepted). Measured 2026-12-20T22:09:56+00:00 with Toolbox EDA Helper 0.4.0 and Python 3.13.16. Reported Git revision ea4efa23c5a14cd21bd845c57ac8361d56971a19. Local changes are unknown.
 
@@ -26,27 +26,27 @@ Where each run's seconds went: analysis is its steps' seconds (its Run summary),
 | 2,504 | prepare-orders | 15 | 7.8 | 2.1 | 5.3 | 2.7, 1, 2.2, 2.3, 6.6 |
 | 2,504 | prepare-staffing | 4.5 | 1 | 1.1 | 2.4 | 0.6, 0.3, 0.5, 0.6, 2.4 |
 | 2,504 | describe | 58 | 49 | 5 | 4.2 | 58 |
-| 2,504 | explore | 3,616 | 6,213 | 43 | −2,640 | 1.1, 37, 616, 2,962 |
-| 2,504 | periods | 240 | 384 | 6 | −151 | 0.7, 218, 21 |
+| 2,504 | explore | 3,616 | 3,524 | 43 | 49 | 1.1, 37, 616, 2,962 |
+| 2,504 | periods | 240 | 228 | 6 | 5.4 | 0.7, 218, 21 |
 | 2,504 | effects | 7.2 | 3.5 | 2 | 1.7 | 1, 6.1 |
 | 2,504 | experiment | 5.6 | 2.4 | 2.2 | 1 | 5.6 |
-| 2,504 | forecast | 103 | 199 | 2 | −97 | 103 |
+| 2,504 | forecast | 103 | 100 | 2 | 1.4 | 103 |
 | 5,010 | prepare-orders | 22 | 14 | 2.3 | 5.8 | 4.8, 1.1, 3.6, 3.4, 8.6 |
 | 5,010 | prepare-staffing | 5.5 | 2.1 | 1.2 | 2.2 | 1.1, 0.3, 0.7, 0.7, 2.5 |
 | 5,010 | describe | 76 | 65 | 6.1 | 5 | 76 |
-| 5,010 | explore | 7,159 | 12,120 | 76 | −5,037 | 1, 55, 1,140, 5,962 |
-| 5,010 | periods | 223 | 302 | 11 | −90 | 1.7, 221 |
+| 5,010 | explore | 7,159 | 7,004 | 76 | 79 | 1, 55, 1,140, 5,962 |
+| 5,010 | periods | 223 | 202 | 11 | 9.2 | 1.7, 221 |
 | 5,010 | effects | 15 | 8 | 3.1 | 3.7 | 2.1, 13 |
 | 5,010 | experiment | 12 | 6.2 | 4.1 | 2 | 12 |
-| 5,010 | forecast | 109 | 203 | 3.2 | −98 | 109 |
+| 5,010 | forecast | 109 | 103 | 3.2 | 2.8 | 109 |
 | 9,941 | prepare-orders | 47 | 32 | 3.8 | 11 | 8.8, 2.4, 9.2, 7.2, 18 |
 | 9,941 | prepare-staffing | 11 | 4.4 | 1.7 | 4.4 | 2.3, 0.6, 1.3, 1.4, 4.6 |
 | 9,941 | describe | 124 | 104 | 11 | 10 | 124 |
-| 9,941 | explore | 11,122 | 16,490 | 50 | −5,418 | 4, 79, 3,744, 7,294 |
-| 9,941 | periods | 171 | 234 | 7.9 | −71 | 1.2, 169 |
+| 9,941 | explore | 11,122 | 11,001 | 50 | 71 | 4, 79, 3,744, 7,294 |
+| 9,941 | periods | 171 | 156 | 7.9 | 6.5 | 1.2, 169 |
 | 9,941 | effects | 11 | 6.2 | 2.2 | 2.5 | 1.6, 9.2 |
 | 9,941 | experiment | 9 | 4.3 | 3 | 1.7 | 9 |
-| 9,941 | forecast | 85 | 160 | 2.6 | −77 | 85 |
+| 9,941 | forecast | 85 | 81 | 2.6 | 1.9 | 85 |
 
 ## Steps within each Workflow
 
@@ -75,9 +75,9 @@ Each step's seconds, its pieces and the Workflow's runs added up.
 | unusual_rows_and_drift | 5.6 | 5.9 | 12 | 1.05× | 2.04× |
 | predictors_against_targets | 25 | 42 | 52 | 1.67× | 1.24× |
 | collinearity_and_pruning | 0.3 | 0.4 | 0.6 | 1.28× | 1.34× |
-| models | 1,465 | 3,351 | 9,003 | 2.29× | 2.69× |
-| segments_and_leads | 4,417 | 8,040 | 6,738 | 1.82× | 0.84× |
-| confirmation | 295 | 676 | 672 | 2.29× | 0.99× |
+| models | 1,150 | 2,642 | 7,250 | 2.3× | 2.74× |
+| segments_and_leads | 2,191 | 3,974 | 3,334 | 1.81× | 0.84× |
+| confirmation | 148 | 334 | 339 | 2.26× | 1.01× |
 
 ### effects
 
@@ -97,10 +97,10 @@ Each step's seconds, its pieces and the Workflow's runs added up.
 | step | seconds at 2,504 rows | seconds at 5,010 rows | seconds at 9,941 rows | 2,504 to 5,010 | 5,010 to 9,941 |
 |---|---|---|---|---|---|
 | run_plan_proposal | 0.5 | 1.1 | 0.9 | 2.18× | 0.84× |
-| dated_clean_dataset | 15 | 23 | 18 | 1.56× | 0.79× |
+| dated_clean_dataset | 11 | 19 | 15 | 1.69× | 0.79× |
 | weekly_distances | 15 | 26 | 20 | 1.73× | 0.75× |
 | found_periods | 14 | 24 | 18 | 1.7× | 0.77× |
-| held_out_tests | 317 | 209 | 162 | 0.66× | 0.78× |
+| held_out_tests | 165 | 114 | 89 | 0.69× | 0.78× |
 | period_column_proposal | 23 | 18 | 14 | 0.81× | 0.76× |
 
 ### describe
@@ -130,7 +130,7 @@ Each step's seconds, its pieces and the Workflow's runs added up.
 |---|---|---|---|---|---|
 | dated_clean_dataset | 0.3 | 0.8 | 0.7 | 2.24× | 0.92× |
 | weekly_series | 0.4 | 1.1 | 0.7 | 2.65× | 0.65× |
-| forecasts | 198 | 202 | 158 | 1.02× | 0.79× |
+| forecasts | 99 | 101 | 79 | 1.02× | 0.79× |
 
 ## Models within explore
 

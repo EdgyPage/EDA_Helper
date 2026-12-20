@@ -91,11 +91,13 @@ the same; then, after the byte check was fixed to compare the run folders' own f
 (`eb03abc`, `9a871a9`), dev with 04 and 10 merged against `9a871a9` differs only in 10's
 `overview.html` and `publication.json`, so 04 moved no output. The Runtime profile on 04's
 code, against 02's baseline, follows below once measured.
-- 2026-12-20, maintainer: the Runtime profile on 04's code (`runtime-history/2026-12-20-ea4efa2`)
+- 2026-12-20, maintainer: the Runtime profile on 04's code (`research/profile-04-under-load`, kept out of `runtime-history/` as no baseline)
   was measured under heavy load (up to about 14 research and build processes beside it; 6 h 29
   min against the baseline's 3 h 29 min), so its seconds don't compare with the baseline's. A
   step 04 doesn't touch, `predictors_against_targets`, took about 2 times its baseline seconds,
-  which is the load. Explore's growth between sizes is what it reads: models 2.29× and 2.69×
-  (baseline 1.44× and 2.5×), segments_and_leads 1.82× and 0.84× (1.79× and 0.95×). No step
-  grows faster than before beyond the load's noise. The version's closing profile is measured
+  which is the load. Explore's growth between sizes, each step's own lines summed (its report first counted 03's
+  lines inside a piece twice; fixed in `runtime_growth`): models 2.3× and 2.74× (baseline 1.44×
+  and 2.5×), segments_and_leads 1.81× and 0.84× (1.79× and 0.95×). The models step grew faster
+  between the two smaller sizes than in the baseline; the load changed over the hours, so this
+  can't tell the code from the load. The version's closing profile is measured
   on an idle machine, as `docs/runtime-growth.md` says, and is the one later work compares with.

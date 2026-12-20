@@ -78,6 +78,9 @@ the `research/05-profiling` branch, measured on 04's code at 2,504 and 5,010 ord
 - **Result changes for 06**: importance's resamples, one draw per fit, importance for the
   leaderboard's fits only, fewer shuffles, a smaller sample or `KNN_ROWS` for kNN, Segment
   tables for fewer models.
+- **04's profile** (`runtime-history/2026-12-20-ea4efa2`) agrees once read by piece lines;
+  its report's step table sums 03's inner lines with the piece lines (explore's "other" comes
+  out negative), which 08 should not carry into the first run's estimate.
 - **Runtime target (D18), proposed for the user**: explore's every-model full build in 2.5
   hours or less, with 06's choices; about 5 hours with the pure speed-ups and 15 to 18's rules
   alone.
