@@ -1435,9 +1435,10 @@ def test_ranking_keys_come_from_the_existing_scoring_draws(
     draws = intervals._units_drawn
     count = []
 
-    def count_draw(rng: np.random.Generator, unit_count: int) -> np.ndarray:
-        count.append(unit_count)
-        return draws(rng, unit_count)
+    def count_draw(rng: np.random.Generator, unit_count: int,
+                   resamples: int) -> np.ndarray:
+        count.extend([unit_count] * resamples)
+        return draws(rng, unit_count, resamples)
 
     monkeypatch.setattr(intervals, "_units_drawn", count_draw)
     plain = suite_models.validation_scores_of([baseline], rows, seed=11)

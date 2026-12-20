@@ -1,0 +1,70 @@
+# 29: Predictor relevance, discovery and prediction: the design (placeholder)
+
+Type: design
+Status: open
+Blocked by: 27, 18
+
+A placeholder so the topic isn't lost. It holds the design tracts the user's reading on AutoML
+opened (2026-12-20) that research can inform but not settle. When 27 and 18 report, the
+maintainer resolves each tract from their numbers where the numbers decide it; whatever they
+leave open goes to the user as a grilling session (`/grill-with-docs`), one round per frontier.
+The outcome is decisions in `decisions.md` and the task tickets that build them.
+
+## What the reading said
+
+From the user's notes on AutoML's feature selection:
+
+- AutoML treats Predictor selection as one more part of model selection, using five kinds of
+  method: structural filtering (constants, duplicates, identifiers), filters (one Predictor
+  against the Target), embedded selection (the model chooses while it fits, as the lasso or
+  trees do), wrappers (fit models on different lists and compare) and stability selection
+  (repeat on samples and keep what is chosen consistently).
+- **AutoGluon**'s optional pruning fits every model, measures permutation importance with a
+  proxy model, removes the least important Predictors recursively, refits, and keeps the
+  shorter list separately for each model whose Validation score improves. It is off by
+  default.
+- **DataRobot** builds competing lists (raw, informative, leakage removed, univariate
+  selections, reduced by the leading model's importance) and retrains the leading model on the
+  reduced list to compare.
+- **auto-sklearn** puts selection, reduction, the model and its settings in one search space,
+  including no preprocessing at all.
+- There is no reason to expect one best list for every model: linear models want few, kNN very
+  few, forests and boosting more.
+- "Relevant" hides three questions with different answers: does the Predictor carry information
+  about the Target (association); does it improve predictions given the others (conditional
+  contribution); does this fitted model rely on it (permutation importance). Celsius beside
+  Fahrenheit: both relevant, either sufficient, one may get all the importance.
+- Finding all relevant Predictors (Boruta's aim) differs from finding a minimal predictive list.
+  EDA Helper can pursue both: discovery, prediction and interpretation.
+
+Already decided: D25 (a funnel that only removes, judged by a shuffle test), D26 (no screen
+assumed; every option measured; models read by Predictor count) and D27 (removals shorten
+prediction lists only; the record keeps every Predictor with its class).
+
+## The design tracts
+
+1. **One list per Target or one per model family?** Today the search picks one predictors-stage
+   choice per Target from stand-in models. 27 measures per-model lists (AutoGluon's acceptance)
+   against one shared list, on Confirmation, with their cost in fits.
+2. **Which competing lists are offered**, and how they are deduplicated: the full list, each
+   sound screen's survivors (27), the reduced space for kNN (30), the importance-reduced list.
+3. **How the smallest competitive list is picked**: the one-standard-error rule over list size
+   (18), and whether it is the pick or shown beside the best.
+4. **The three questions of relevance in the Report**: how each Predictor's association,
+   conditional contribution and reliance by each model are shown, and how a Predictor is
+   classed (noise, redundant with which, interaction-only with which, uncertain; D27). Where it
+   sits: explore's Report, a Topic of its own, the Leaderboard, the Model cards.
+5. **Models bucketed by Predictor count** (D26): the buckets' edges, and where the buckets are
+   shown.
+6. **What each tract costs**, against 05's cost unit (resampled intervals) and the D18 runtime
+   target, and what moves results (D07) and so the version.
+7. **Leakage**: DataRobot's "leakage removed" list. Whether explore flags a Predictor that
+   predicts the Target too well to be true, and how (not yet researched).
+
+## Done when
+
+Each tract is resolved, by 27's and 18's numbers or by the user in a grilling session, and
+recorded as a decision; the task tickets that build them are written; and this ticket's Answer
+lists each tract with its decision.
+
+## Comments

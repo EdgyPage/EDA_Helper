@@ -5,7 +5,7 @@ dev with 03 and 04 merged). Probes are on the `research/05-profiling` branch in
 `research/05/`; nothing in the Toolbox changed. Explore is the every-model run the Runtime
 profile makes (02's mode: every model named, a Target of each type, the models step's
 Proposals accepted), on the wide synthetic Study at order scale 0.05 (2,504 Raw orders) and
-0.1 (5,010).
+0.1 (5,010), and one profiled run at 0.2 (9,941).
 
 **How it was measured.** One explore run at each scale with each sitting under cProfile
 (`probe_explore.py`), then targeted probes without a profiler that rebuild a finished run's
@@ -190,7 +190,7 @@ line the second pass replaced: the third sitting is the first pass (1,449 s at 9
 against 2,189 for the second). Since 03 every sitting's lines are kept: in the probe's run at
 2,504 orders the third sitting (900.9 s) holds the models step's first-pass line (891.2 s),
 and the time outside steps is 3 s in the third sitting and 104 s in the fourth, 87 of them the
-Report. Nothing is lost there now. [Reconciled with 04's profile below.]
+Report. Nothing is lost there now; 04's profile agrees (below).
 
 ## kNN
 
@@ -277,11 +277,56 @@ draws' calls 40.5 → 46.6 million), `confirmation` 198 → 553 s (its fits agai
 The profiler roughly doubles the draws' seconds, so the unprofiled rows above are the ones to
 read.
 
+The third probe run, at 9,941 orders (scale 0.2, profiled), keeps the picture: the models
+step's second pass 4,102 s, of it importance 2,719 (66%: intervals 2,294, predictions 437)
+and the search 767; `segments_and_leads` 3,769 s, of it the Segment tables 3,497 (54.5
+million one-resample draws); the first pass's importance 2,355 s of 4,084. Importance's
+intervals in the second pass grew 646 → 700 → 2,294 s (profiled) as the Validation rows
+doubled twice, while the Segment tables grew 2,300 → 3,668 → 3,497.
+
 Toward the default scale the shares move: the Segment tables' fixed per-draw cost gives way
 to the draws' work (a 10,000-Unit overall row is 20 million draws a model and view), so 23
 matters more than 22 there; importance's intervals stay linear in n_v up to 20,000; kNN's
 predictions keep growing until both caps bind (m_k at 20,000 Training rows, about 33,000
 orders), then grow as n_v alone.
+
+## Reconciled with 04's profile (`runtime-history/2026-12-20-ea4efa2`)
+
+The maintainer's every-model profile on 04's code landed after the probes. It ran on the same
+machine while these probes ran, so its seconds are inflated: explore 3,616, 7,159 and
+11,122 s against the baseline's 2,420, 3,668 and 5,865 before 04. 04 saves nothing in this
+run, since the accepted features change every design and both passes fit in full. Read within
+itself:
+
+- **Its step table double-counts.** Since 03 a step's inner lines ("<Target> · <model> fit
+  k/n", "every model fitted again 1/1") are in the Run summary beside its piece lines, and the
+  report's "Steps within each Workflow" sums them all: `segments_and_leads` shows 4,417 s at
+  2,504 orders when its piece lines sum to 2,191, and explore's "other" is negative (−2,640 s).
+  Summing piece lines only (the inner lines have a "·" in their piece), explore's steps are:
+
+  | step | 2,504 | 5,010 | 9,941 |
+  |---|---|---|---|
+  | models (both passes) | 1,150 | 2,642 | 7,250 |
+  | segments_and_leads | 2,191 | 3,974 | 3,334 |
+  | confirmation | 148 | 334 | 339 |
+  | the rest | 36 | 54 | 78 |
+
+  This is for 08, which reads `runtime_growth.py`'s sums for the first run's estimate: the
+  estimate and the report should read each step's piece lines, never its inner lines (03's
+  `run_summary.latest_piece_lines` already does this for the Run plan's rates).
+- **Its shares agree with the probes.** At 2,504 orders `segments_and_leads` is 61% of
+  explore's steps and its fits and predictions 75 s of 2,191: the rest is the Segment tables.
+  At 9,941 orders the models step is 65%; inside it the search 1,542 s (919 of them the
+  approximate kernel SVM's fits, the iteration-cap zone S2 ends), plain fits 296, predictions
+  693 (gradient boosting 284, kNN 180, the forest 108, the kernel SVM 90), which leaves about
+  4,700 s (65% of the step) outside fits, predictions and the search: importance's and the
+  scores' intervals.
+- **Growth.** The models step 2.3× then 2.7× per doubling, against its fits' and predictions'
+  2 to 2.5: the intervals grow with the Validation rows and the kernel SVM's fits jump at
+  9,941 (60 → 919 s, the solver zone). `segments_and_leads` 1.8× then 0.84×: its Segment
+  counts move with the data. `confirmation` 2.3× then 1.0×, half of it fits again (24).
+- **Time outside steps.** Explore's sittings (1, 37, 616 and 2,962 s at 2,504 orders) now hold
+  their steps' lines; the third sitting is the models step's first pass, recorded.
 
 ## Pure speed-ups and result changes
 

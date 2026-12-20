@@ -188,6 +188,9 @@ Report says what each round ruled out and why. Noise is judged by a seeded shuff
 module holds it for every caller (the Target gate, Predictor screening, kNN's refusal and
 permutation importance). Verified first (D19): research ticket 27.
 
+Amended by D26 (no screen assumed; every option measured) and D27 (removals shorten
+prediction lists only; the record keeps every Predictor with its class).
+
 ## D26 - No screen is assumed; every one is measured, and models are read by their size
 
 The user, 2026-12-20: no assumption about which cleaning or screening works on real data.
@@ -199,3 +202,16 @@ best by Validation is kept; Confirmation stays untouched. The screens are cheap;
 fitting their survivor sets, which the funnel's rounds (D25) bound. Models are read in the
 context of how many Predictors they use: the leaderboard and Report bucket them by Predictor
 count, so a model's score sits beside the best one with fewer Predictors.
+
+## D27 - Removals shorten prediction lists; the record keeps every Predictor
+
+The user, 2026-12-20, after reading on AutoML's feature selection (AutoGluon's pruning,
+DataRobot's competing lists, auto-sklearn's search over preprocessing): explore serves three
+aims, discovery (keep every credible relationship and its evidence), prediction (each model's
+smallest competitive list) and interpretation (say which relationships survived, were
+redundant, depended on a partner, or remain uncertain). So the funnel's rounds (D25) remove
+Predictors from prediction lists only. Nothing leaves the record: every Predictor a round
+removes is classified as noise (no association), redundant (associated, but adding nothing
+given another, such as a near-copy or a collinear cluster's member), interaction-only (adding
+only with a partner) or uncertain, with its evidence, and the Report states it. Whether each
+model family keeps its own list (AutoGluon's per-model acceptance) waits on 27's measurement.

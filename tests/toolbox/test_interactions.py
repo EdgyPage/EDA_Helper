@@ -561,9 +561,10 @@ def test_a_plain_fit_and_its_interaction_use_only_one_set_of_unit_draws(
     drawn = []
     draw_units = intervals._units_drawn
 
-    def count_draw(rng: np.random.Generator, unit_count: int) -> np.ndarray:
-        drawn.append(unit_count)
-        return draw_units(rng, unit_count)
+    def count_draw(rng: np.random.Generator, unit_count: int,
+                   resamples: int) -> np.ndarray:
+        drawn.extend([unit_count] * resamples)
+        return draw_units(rng, unit_count, resamples)
 
     monkeypatch.setattr(intervals, "_units_drawn", count_draw)
     # This numeric pair makes a single feature because Training values include negatives.
