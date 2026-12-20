@@ -29,8 +29,8 @@ from .report_explore_shared import (
 )
 from .paths import PACKET_FOLDER
 from .report_pages import Section, nothing_to_draw_note
-from .report_shared_topics import Part
-from .report_prepare import impact_graph, impact_html, preparation_id, register_preparation
+from .report_shared_topics import Part, impact_graph, impact_html
+from .report_prepare import preparation_id, register_preparation
 from .report_prepare_cards import missing_shares_of
 from .run_file import population_text, whole_population
 from .run_summary import DRIFT_READ_ID
