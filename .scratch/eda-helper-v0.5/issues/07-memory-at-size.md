@@ -25,6 +25,14 @@ Measured at the scaling tests' sizes (`tools/run_tests.py scaling`), never a mil
 ([D05](../decisions.md#d05---optimize-at-low-row-counts)). Findings on a
 `research/07-memory-at-size` branch, in `.scratch/eda-helper-v0.5/research/07-memory-at-size.md`.
 
+## Files
+
+Research: no Toolbox file changes. The findings, measurements and any probe scripts go on a
+`research/07-memory-at-size` branch; the finding file
+`.scratch/eda-helper-v0.5/research/07-memory-at-size.md` and this ticket's Answer come to
+dev. Measure with `tools/run_tests.py scaling` and single-step probes at the scaling tests'
+sizes, never a million rows.
+
 ## Done when
 
 Each step over the bound has its cause and its fix sorted as pure or a result change. The

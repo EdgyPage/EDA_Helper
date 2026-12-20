@@ -27,6 +27,17 @@ compare Split parts for drift").
 - A Report view (Brief, Decide, Evidence) shows the rows as fits it; the beginner reader runs
   on the new index.
 
+## Files
+
+- `eda_helper/report_overview.py` (the index), `eda_helper/report_topics.py` (`TOPICS`,
+  `planned_topics`, each reason written once), `eda_helper/report_publish.py`
+  (`publication.json`), and `eda_helper/report_pages.py` only for how a Report view shows the
+  rows. Not the `report_*` Workflow modules, nor `report_library.py` or `report.py`, unless a
+  Topic's reason can only be read there; say so in Comments first.
+- `tests/toolbox/test_report_overview.py`, `test_report_topics.py`,
+  `test_report_publish.py`, and each Workflow's Report test where its index is asserted.
+- This ticket.
+
 ## Done when
 
 - Every Workflow's small walk publishes an index that lists every Topic, each filled or with

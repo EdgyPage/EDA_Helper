@@ -26,6 +26,20 @@ half of `03-a-silent-models-step.md`.
 - **Memory.** Fits kept for reading back live on disk, as the search's do, not in memory.
 - The step stays one piece; 03's lines say what was read back and what was fitted.
 
+## Files
+
+- `eda_helper/run.py` (`step_fingerprints_of`, the models step's piece and its search's
+  Checkpoints), `eda_helper/checkpoints.py`, `eda_helper/steps_explore_models.py`
+  (`SearchCheckpoints`, `_model_results_of`), `eda_helper/steps_explore_model_rows.py`,
+  `eda_helper/suite_models.py` (`fitted_models_of`, where a fit is read back) and
+  `eda_helper/halving.py` (the search's fits).
+- `tests/toolbox/test_run.py`, `test_checkpoints.py`, `test_steps_explore.py`,
+  `test_steps_explore_search.py`, `test_halving.py`, `test_suite_models.py`, and
+  `tests/toolbox/explore_walks.py` only for a walk stopped mid-step.
+- `runtime-history/`: the profile measured again on this ticket's commit, with its report.
+- `CONTEXT.md` (Checkpoint) only if a definition needs one word changed.
+- This ticket.
+
 ## Done when
 
 - A small explore walk that accepts its models Decision fits, in its second pass, only the
@@ -36,3 +50,8 @@ half of `03-a-silent-models-step.md`.
   time against 02's baseline.
 
 ## Comments
+
+- Maintainer: the Runtime profile in Done when is measured by the maintainer after this
+  stage merges, on an idle machine (it runs about three and a half hours, and the stage's
+  other builds would distort it). The builder leaves that one item and `runtime-history/` to
+  the maintainer; everything else in Done when is the builder's.
