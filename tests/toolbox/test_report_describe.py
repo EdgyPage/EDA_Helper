@@ -884,3 +884,15 @@ def test_the_graphs_say_what_their_rows_and_cells_are(example: Written) -> None:
     assert "no value to no value" not in shown(graphs[PARTS["eda"][1]])
     for key, graph in graphs.items():
         assert "whose file is linked here after the graph's own" not in shown(graph), key
+
+
+def test_a_cluster_of_one_column_suggests_no_question() -> None:
+    # A column can overlap on its own, with no other column flagged beside it; with no
+    # Predictors there is no question to ask of it (the every-model profile met one).
+    clusters = pd.DataFrame({"cluster": [1, 1, 2], "column": ["a", "b", "c"]})
+    links = dataclasses.make_dataclass("Links", ["artifacts", "run"])(
+        {report_describe.CLUSTERS_ID: ArtifactData(id=report_describe.CLUSTERS_ID,
+                                                   kind="table", title="", caption="", n=3,
+                                                   data=clusters)}, "describe-1")
+    questions = report_describe._cluster_questions(links)
+    assert [heading for heading, _ in questions] == ["how far does b go with a?"]

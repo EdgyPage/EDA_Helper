@@ -2046,8 +2046,15 @@ def fit_lda(rows: ModelRows, set_name: str) -> FittedModel:
 
 def fit_qda(rows: ModelRows, set_name: str) -> FittedModel:
     """QDA (quadratic discriminant analysis) of a Target of classes, on the stated sample: as
-    LDA, but each class with its own spread."""
-    return _classifier_on_design("qda", QuadraticDiscriminantAnalysis(), rows, set_name)
+    LDA, but each class with its own spread. Refused when a class has no spread along some
+    direction of its design (a column it holds at one value), where its chances are missing
+    or degenerate: a spread within `matrix_rank`'s tolerance of the class's largest."""
+    fit = _classifier_on_design("qda", QuadraticDiscriminantAnalysis(), rows, set_name)
+    if any(_has_no_spread_along_some_direction(spreads) for spreads in fit.estimator.scalings_):
+        refuse(f"a class of {rows.target} holds a Predictor at one value (or a fixed mix of "
+               "Predictors) on the stated sample, so QDA can't measure that class's own spread "
+               "and gives no chances for any row.")
+    return fit
 
 
 def fit_linear_svm(rows: ModelRows, set_name: str) -> FittedModel:
@@ -2064,6 +2071,14 @@ def _calibrated_linear_svm(seed: int, c: float) -> CalibratedClassifierCV:
     """The linear SVM at the penalty `c`, its chances calibrated by Platt's sigmoid on
     SVM_FOLDS folds."""
     return CalibratedClassifierCV(LinearSVC(C=c, random_state=seed), cv=SVM_FOLDS)
+
+
+def _has_no_spread_along_some_direction(spreads: np.ndarray) -> bool:
+    """Whether one class's spreads along its design's directions (QDA's `scalings_`) hold one
+    within `numpy.linalg.matrix_rank`'s tolerance of the largest: the class's spread isn't of
+    full rank."""
+    tolerance = spreads.max() * len(spreads) * np.finfo(float).eps
+    return bool((spreads <= tolerance).any())
 
 
 def _classifier_on_design(row: str, model: BaseEstimator, rows: ModelRows,
@@ -3602,9 +3617,10 @@ MODEL_CODE: dict[str, ModelCode] = {
     "qda": ModelCode(
         fit=fit_qda, predict=predict_on_design,
         alternative=(
-            "if a class had no row in the sample, or too few to measure its own "
-            "spread, merge it with a class like it, or name LDA in the suite, "
-            "which shares one spread across the classes.")),
+            "if a class had no row in the sample, too few to measure its own spread, "
+            "or a Predictor it holds at one value, merge it with a class like it, leave "
+            "that Predictor out, or name LDA in the Run file's suite, which shares one "
+            "spread across the classes.")),
     "knn": ModelCode(
         fit=fit_knn, predict=predict_knn,
         alternative=(

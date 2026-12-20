@@ -508,6 +508,24 @@ def test_each_named_model_gives_each_class_its_chance(kind: str, row: str) -> No
         np.testing.assert_allclose(chances.sum(axis=1), 1.0, atol=1e-6)
 
 
+def test_qda_is_set_aside_when_a_class_holds_a_column_still() -> None:
+    # A class whose rows all hold one value of a column has no spread on it, so QDA's chances
+    # for every row are missing; the run sets QDA aside with a warning rather than scoring it
+    # (the every-model profile met this on wide number columns).
+    columns = planted("yes_no")
+    still = columns["x2"].to_numpy().copy()
+    still[columns["target"].to_numpy().astype(bool)] = 3.0
+    columns["x2"] = pd.Series(still, name="x2")
+    rows = suite_models.model_rows_of(columns, "target", "boolean", SETS, unit_key="unit",
+                                      seed=7, level=0.95)
+
+    fit, warned = suite_models.fit_with_warnings(suite_models.model_row("qda"), rows, "full")
+
+    assert fit is None
+    assert len(warned) == 1 and "one value" in warned[0]
+    assert suite_models.model_row("qda").alternative in warned[0]
+
+
 def test_lda_matches_scikit_learn_on_its_stated_sample() -> None:
     rows = model_rows("yes_no")
     columns = planted("yes_no")

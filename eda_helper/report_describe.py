@@ -800,9 +800,12 @@ def _measures_of(links: report.ReportLinks) -> set[str]:
 
 def _cluster_questions(links: report.ReportLinks) -> list[tuple[str, dict[str, object]]]:
     """Each cluster of columns that overlap as a heading and the `objective` keys of a
-    suggested Target: its first column, with the others its Predictors."""
+    suggested Target: its first column, with the others its Predictors. A cluster of one
+    column, which overlaps with no other column flagged, has no Predictors to ask of."""
     questions = []
     for target, *predictors in _clusters_of(links):
+        if not predictors:
+            continue
         verb = "does" if len(predictors) == 1 else "do"
         questions.append((f"how far {verb} {joined_as_list(predictors)} go with {target}?", {
             "targets": [{"target": target, "predictors": predictors,
