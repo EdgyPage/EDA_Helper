@@ -303,6 +303,59 @@ def _units_drawn_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
     return {"units drawn": unit_counts.sum(axis=1)}
 
 
+def _per_resample_counts(unit_count: int, draws: int, seed: int) -> np.ndarray:
+    """The Unit multiplicities drawn one resample at a time, as the batches must give."""
+    rng = np.random.default_rng(seed)
+    return np.array([np.bincount(rng.integers(0, unit_count, unit_count), minlength=unit_count)
+                     for _ in range(draws)], dtype=np.int32)
+
+
+@pytest.mark.parametrize("seed", [0, 3, 2024])
+@pytest.mark.parametrize(("unit_count", "draws"), [
+    (2, 1), (2, 2000), (9, 37), (250, 2000), (999, 41), (1_000, 41), (1_001, 41),
+    (2_000, 23), (6_000, 9), (20_000, 5)])
+def test_unit_count_batches_are_the_per_resample_draws_byte_for_byte(
+        unit_count: int, draws: int, seed: int) -> None:
+    # Rows chosen so the draws split into several batches, the last one short.
+    row_count = intervals.WEIGHT_CELLS // max(1, draws // 3)
+    batches = list(intervals.unit_count_batches(unit_count, row_count, draws, seed))
+    batch_size = max(1, intervals.WEIGHT_CELLS // row_count)
+    assert [len(batch) for batch in batches] == [
+        min(batch_size, draws - first) for first in range(0, draws, batch_size)]
+    assert all(batch.dtype == np.int32 for batch in batches)
+    expected = _per_resample_counts(unit_count, draws, seed)
+    assert np.concatenate(batches).tobytes() == expected.tobytes()
+
+
+class _CountedDraws:
+    """A seeded Generator that counts its `integers` calls."""
+
+    def __init__(self, seed: int) -> None:
+        self._rng = np.random.Generator(np.random.PCG64(seed))
+        self.integer_calls = 0
+
+    def integers(self, *args: object, **kwargs: object) -> np.ndarray:
+        self.integer_calls += 1
+        return self._rng.integers(*args, **kwargs)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._rng, name)
+
+
+def test_few_units_are_drawn_in_one_call_per_batch(monkeypatch: pytest.MonkeyPatch) -> None:
+    made = []
+
+    def counted(seed: int) -> _CountedDraws:
+        made.append(_CountedDraws(seed))
+        return made[-1]
+
+    monkeypatch.setattr(intervals.np.random, "default_rng", counted)
+    batches = list(intervals.unit_count_batches(50, intervals.WEIGHT_CELLS // 500,
+                                                intervals.RESAMPLES, 7))
+    assert len(batches) == 4
+    assert [rng.integer_calls for rng in made] == [len(batches)]
+
+
 def test_several_estimates_come_from_every_unit_once_and_share_one_set_of_resamples() -> None:
     values, units = _uneven_units(6)
     unit_codes = intervals.unit_codes_of(units)
