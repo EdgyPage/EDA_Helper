@@ -1,7 +1,7 @@
 # 03: The whole Run summary, and Progress lines
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 01, 02
 
 ## What to build
@@ -109,3 +109,13 @@ visible.
   wrapper hiding `packet_line_key` (one caller) and importing the earlier lines' wording into
   the test (the test asserts the table exists, so a wording change fails loudly).
   Standard suite: 9,970 passed. Nearby slow tests: passed.
+
+## Answer
+
+Built as the Comments say, committed as `9a1380a`. The byte check against `a59ebe2`
+(`tools/byte_check.py check a59ebe2`): 18 of 1,870 files differ once per-run noise is out, all
+this ticket's change and nothing else. They are each Workflow's `packet/table/run-summary.csv`
+(in the run's packet and its Report's: the inner lines, and every sitting kept, so prepare's
+reads 16 lines in 5 sittings where it read 8 in 2) and the Run summary section of each Report's
+`library.html` (its count of lines and sittings, and the earlier lines' table). No other Report
+page, Data packet table or graph changed.
