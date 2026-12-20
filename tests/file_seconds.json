@@ -2,6 +2,7 @@
  "own": {
   "tests/repo/test_build_guide.py": 14.2,
   "tests/repo/test_build_workflow.py": 0.0,
+  "tests/repo/test_byte_check.py": 0.6,
   "tests/repo/test_ci_history.py": 0.7,
   "tests/repo/test_claude_usage.py": 0.2,
   "tests/repo/test_code_audit.py": 23.9,
