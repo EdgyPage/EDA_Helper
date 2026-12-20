@@ -318,7 +318,11 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | This run's seconds per operation from its lines so far | `run_summary.seconds_per_operation_of` (0.3's 36) |
 | The rate a plan spends its budget at, from the latest finished run | `run_plan._latest_step_rate` (0.3's 36) |
 | The Search plan Artifact | `run_plan.search_plan_artifact` (0.3's 36) |
-| What the search cost Artifact, and its warning read back | `run_summary.search_cost_artifact`, `run_summary.search_cost_warning` (0.3's 36) |
+| Which Run summary lines are the run as it is now, every sitting kept | `run_summary.latest_of` (0.5's 03) |
+| The pieces' own lines of the run as it is now | `run_summary.latest_piece_lines` (0.5's 03) |
+| A Run summary line's step, piece and sitting, read back from its Data packet | `run_summary.packet_line_key` (0.5's 03) |
+| A line's Progress line, as the runner prints it | `run_summary.progress_line` (0.5's 03) |
+| Marking one part inside a long step, for its line | `checkpoints.inner_part` (0.5's 03) |
 | The units the Objective states its costs in | `steps_explore_models._cost_units_of` (0.3's 37) |
 | The Validation rows two runs' Splits share, None where they differ | `comparing.paired_rows_of` (0.3's 45) |
 | The models a paired difference compares: each run's chosen, then each shared name and Predictor list | `comparing.models_compared` (0.3's 45) |

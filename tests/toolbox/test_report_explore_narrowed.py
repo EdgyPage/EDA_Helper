@@ -59,9 +59,15 @@ def test_a_narrowed_report_opens_saying_how_many_models_it_fit_and_which(
                                      inside_conditional=False) == []
 
 
+# The Run summary's earlier lines: the copied run's first sitting, which fit every model.
+EARLIER_LINES = re.compile(r'<details class="collapsed"><summary>Open the [^<]*earlier lines?, '
+                           r".*?</details>", re.DOTALL)
+
+
 def test_every_comparison_in_a_narrowed_report_names_only_the_models_fitted(
         narrowed: Written) -> None:
-    plain = shown(narrowed.text)
+    assert EARLIER_LINES.search(narrowed.text), "the copied run's first sitting is kept"
+    plain = shown(EARLIER_LINES.sub("", narrowed.text))
     fitted = set(fitted_in(narrowed)) | {"baseline"}
     for row in suite_models.MODELS:
         if row.name not in fitted:

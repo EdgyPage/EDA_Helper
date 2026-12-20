@@ -87,6 +87,7 @@ Predictor on a stated Validation sample.
 
 from __future__ import annotations
 
+import itertools
 import math
 import warnings
 from collections.abc import Callable, Mapping
@@ -122,6 +123,7 @@ from statsmodels.robust.norms import HuberT
 from statsmodels.robust.scale import mad
 
 from .cache import exact_quantiles, histogram_of, stated_sample
+from .checkpoints import inner_part
 from .clean_dataset import PART_COLUMN, PARTS
 from .column_types import MANY_LEVELS
 from .intervals import (estimates_with_unit_intervals_of, level_text, normal_reach_of,
@@ -925,7 +927,8 @@ def _first_five_listed(names: list[str], joining: str = "and") -> str:
 
 
 def fitted_models_of(rows: ModelRows, added: list[str] | None = None,
-                     quantile_coefficients: dict[str, pd.DataFrame] | None = None) -> ModelFits:
+                     quantile_coefficients: dict[str, pd.DataFrame] | None = None, *,
+                     kept: set[str] | None = None) -> ModelFits:
     """Every always-run model the Target's type takes, and each model `added` names (those the
     Run file's `suite` names and those whose Proposals a Decision accepted), fitted on each
     list of Predictors in turn. A fit that is refused gives no model and a warning; a fit its
@@ -938,17 +941,27 @@ def fitted_models_of(rows: ModelRows, added: list[str] | None = None,
     each quantile model is then rebuilt from its table rather than fitted again, which gives
     exactly the same predictions, since a prediction reads only the coefficients; one with no
     table (its earlier fit failed, and that call gave
-    its warning) is left out with no warning."""
+    its warning) is left out with no warning.
+
+    `kept`, where given (the Run file's `suite.only` and the baseline), names the only rows
+    fitted: an always-run row outside it is neither fitted nor warned about.
+
+    Each model's fit is one part of the running piece's work, "<model> fit <k>/<n>", its
+    line written as it ends (`checkpoints.inner_part`)."""
     if added is None:
         added = []
     fits = []
     fit_warnings = []
-    for set_name in rows.predictor_sets:
-        for row in rows_for(rows.target_type, added):
+    fitted_rows = [row for row in rows_for(rows.target_type, added)
+                   if kept is None or row.name in kept]
+    planned = list(itertools.product(rows.predictor_sets, fitted_rows))
+    for k, (set_name, row) in enumerate(planned, start=1):
+        with inner_part(rows.target, f"{model_name_of(row.name, set_name)} fit", k,
+                        len(planned)):
             fit, warnings_of_fit = fit_or_rebuild(row, rows, set_name, quantile_coefficients)
-            if fit is not None:
-                fits.append(fit)
-            fit_warnings += warnings_of_fit
+        if fit is not None:
+            fits.append(fit)
+        fit_warnings += warnings_of_fit
     for name in added:
         row = model_row(name)
         if rows.target_type not in row.target_types:

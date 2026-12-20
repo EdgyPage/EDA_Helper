@@ -26,6 +26,7 @@ import pandas as pd
 
 from . import forecasting
 from .artifacts import artifact_id_of, artifact_of, json_number_of
+from .checkpoints import inner_part
 from .clean_dataset import open_clean_dataset
 from .records import ArtifactData, StepInputs, StepResult
 from .refusals import refuse
@@ -127,17 +128,21 @@ def weekly_series(inputs: StepInputs) -> StepResult:
 def forecasts(inputs: StepInputs) -> StepResult:
     """Forecast each weekly series: compare every method on the Validation weeks by MAE and
     MASE, score the kept one once on the Confirmation weeks, and carry it `horizon` weeks
-    forward with its 80% and 95% intervals and the model's own beside them."""
+    forward with its 80% and 95% intervals and the model's own beside them. Each measure's
+    forecasts are one line inside the step's piece."""
     section = inputs.run_file["forecast"]
     built = inputs.earlier["weekly_series"]
     artifacts = []
     weeks = 0
     series_count = 0
-    for measure in section["measures"]:
+    measures = section["measures"]
+    for k, measure in enumerate(measures, start=1):
         name = measure["measure"]
         series = _series_of(artifact_of(built, artifact_id_of(WEEKS_PREFIX, name)).data)
         weeks = max([weeks, *(len(one) for one in series.values())])
-        by_level = forecasting.forecasts_of(series, measure=name, horizon=section["horizon"])
+        with inner_part(name, "forecast", k, len(measures)):
+            by_level = forecasting.forecasts_of(series, measure=name,
+                                                horizon=section["horizon"])
         series_count += len(by_level)
         for level, forecast in by_level.items():
             artifacts += _forecast_artifacts(name, level, forecast, len(series[level]))

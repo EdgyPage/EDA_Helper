@@ -878,6 +878,48 @@ def test_a_resumed_run_keeps_each_piece_s_own_sitting(
     assert {line["piece"]: line["sitting"] for line in summary_lines(run_folder)} == sittings
 
 
+def ran_twice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A one-step run of one Target whose step ran in sitting 1 and, its Checkpoint gone,
+    again in sitting 2; the run's folder."""
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("tests", Calls()), title="Test each Predictor",
+             reads=("objective",)),
+    ])
+    run, run_folder = started_run(tmp_path, [TARGETS[0]])
+    run.go()
+    (run_folder / "checkpoints" / "tests.json").unlink()
+    run.go()
+    return run_folder
+
+
+def test_a_step_that_runs_again_in_a_later_sitting_keeps_each_sitting_s_line(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 0.5 ticket 03 (D02): a later sitting adds its lines and never replaces an earlier one's.
+    run_folder = ran_twice(tmp_path, monkeypatch)
+    record = json.loads((run_folder / "run-record.json").read_text(encoding="utf-8"))
+    assert [(line["step"], line["piece"], line["sitting"])
+            for line in record["step_times"]] == [("tests", "revenue", 1),
+                                                  ("tests", "revenue", 2)]
+    assert [(line["step"], line["piece"], line["sitting"])
+            for line in summary_lines(run_folder)] == [("tests", "revenue", "1"),
+                                                       ("tests", "revenue", "2")]
+
+
+def test_the_report_shows_the_latest_sitting_s_line_as_now_and_the_earlier_one_as_earlier(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run_folder = ran_twice(tmp_path, monkeypatch)
+    text = report_checks.published_text(run_folder)
+    found = re.search(r'<section id="run-summary">.*?</section>', text, re.DOTALL)
+    assert found is not None
+    summary = found.group()
+    # The step's line from sitting 2 is the run as it is now; sitting 1's is shown after it,
+    # under what says it is earlier.
+    assert "sitting 2" in summary and "sitting 1" in summary, summary
+    now, before = summary.index("sitting 2"), summary.index("sitting 1")
+    assert now < before
+    assert re.search(r"\bearlier\b", summary[now:before], re.IGNORECASE), summary
+
+
 def user_of(study_folder: Path) -> str:
     """The user running the tests, as pytest names its folder of temporary folders,
     `pytest-of-<user>`, an ancestor of `study_folder`; "" where the folder is set otherwise."""

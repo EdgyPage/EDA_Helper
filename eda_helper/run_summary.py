@@ -20,6 +20,13 @@ named "not known", and the line counts no operations: it is never filled with a 
 line holds nothing that says which computer ran it: no host, user, path, CPU, memory size,
 operating system or time zone.
 
+Inside a long piece, each part of its work that ends has a line too (`inner_row_of`), named
+"<Target> · <what> <k>/<n>" (`checkpoints.inner_piece`), which counts no operations of its
+own: its piece's line counts them. The runner prints each as it writes it, a Progress line
+(`progress_line`). A run keeps every sitting's lines: the latest line of each piece, with
+the lines inside it, is the run as it is now (`latest_of`), and a line a later sitting ran
+again is earlier.
+
 Each Checkpoint keeps its pieces' lines; `run_summary_artifact` gathers every line into the
 `table:run-summary` Artifact, which the Report shows with the software that ran
 (`software_versions`), and beside the time its steps took, the Run plan's estimate
@@ -27,7 +34,8 @@ Each Checkpoint keeps its pieces' lines; `run_summary_artifact` gathers every li
 
 **The time per operation.** Once a run finishes, its Run summary stays in its Data packet.
 `earlier_rates` reads those of a Workflow's last finished runs in the Study, each step's
-seconds per operation in each, from which the Run plan estimates the next run's time.
+seconds per operation in each, read from each piece's latest line, from which the Run plan
+estimates the next run's time.
 `step_operations_of` is the count of operations of each step of a Workflow at given sizes,
 which the Run plan reads before the run as the runner does after each step.
 """
@@ -43,7 +51,7 @@ import json
 import math
 import platform
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
@@ -52,6 +60,7 @@ import numpy as np
 import pandas as pd
 
 from .artifacts import packet_files_of
+from .checkpoints import is_inner, target_of_inner
 from .cache import MEASURE_TYPES, is_column_folder, read_column_index
 from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, TRAINING, VALIDATION,
                             open_clean_dataset, population_parts, rows_in_parts)
@@ -61,20 +70,18 @@ from .paths import PACKET_FOLDER, toolbox_version
 from .period_search import MISSING_DAY, days_of, mondays_of
 from .records import ArtifactData, RunSummaryRow
 from .run_file import RUN_PLAN_ID, runs_of, whole_population
-from .search import SECONDS_IN_A_MINUTE, budget_text, past_budget_warning
+from .search import SECONDS_IN_A_MINUTE
 from .segments import Segment
 from .suite_models import QUANTILE_ROWS, FittedModel, ModelRows
-from .suite_models import STEP as MODELS_STEP
 from .text import duration_text, number_text
 from .wording import count_of
 
 ARTIFACT_ID = "table:run-summary"
-SEARCH_COST_ID = "table:search-cost"
-# The search's pieces are those of explore's models step (`MODELS_STEP`), which runs it.
-SEARCH_WORKFLOW = "explore"
-# A search piece's stated work: the models step's line for the Target counts it, so a piece
-# counts no operations of its own and the step's are never counted twice.
-SEARCH_PIECE_WORK = "counted in the models step's stated cost"
+# A line inside a piece's stated work: its piece's line counts it, so a line inside counts no
+# operations of its own and the step's are never counted twice.
+INNER_LINE_WORK = "counted in its piece's line"
+# The piece of a step that ran once on everything.
+WHOLE_PIECE = "all"
 DRIFT_READ_ID = "profile:drift-parts-read"
 CONFIRMATION_PREDICTORS_NOTE = (
     " Adversarial validation read Confirmation Predictor values. This Predictor-only read "
@@ -137,6 +144,75 @@ def run_summary_row_of(*, workflow: str, step: str, piece: str, sitting: int,
                          big_o=big_o, operations=operations)
 
 
+def inner_row_of(*, step: str, piece: str, sitting: int, start: datetime.datetime,
+                 seconds: float, memory_peak_mib: float, rows: int, columns: int
+                 ) -> RunSummaryRow:
+    """The line inside a piece of `step` named `piece` (`checkpoints.inner_piece`), which
+    started at `start` and took `seconds` in the `sitting` that ran it, with its piece's
+    memory peak so far, `memory_peak_mib`, and its piece's `rows` by `columns`. It counts no
+    operations of its own (`INNER_LINE_WORK`)."""
+    end = start + datetime.timedelta(seconds=seconds)
+    return RunSummaryRow(step=step, piece=piece, sitting=sitting, start=utc_text(start),
+                         end=utc_text(end), seconds=seconds, memory_peak_mib=memory_peak_mib,
+                         rows=rows, columns=columns, big_o=INNER_LINE_WORK,
+                         operations=math.nan)
+
+
+def progress_line(line: RunSummaryRow) -> str:
+    """The Progress line the runner prints of `line` as it writes it: the time it ended, on
+    this computer's clock, its step, its piece and its seconds, as
+    "[02:14:07] segments_and_leads · priority · Segments for each class 2/3 (41 s)"."""
+    end = datetime.datetime.strptime(line.end, UTC_FORMAT).replace(tzinfo=datetime.UTC)
+    return (f"[{end.astimezone().strftime('%H:%M:%S')}] {line.step} · {line.piece} "
+            f"({duration_text(line.seconds, None)} s)")
+
+
+def latest_of(lines: Sequence[tuple[str, str, int]]) -> list[bool]:
+    """Whether each line, by its step, piece and sitting, is the run as it is now
+    (`_is_now`): every other line is earlier, since a later sitting ran its piece again."""
+    latest: dict[tuple[str, str], int] = {}
+    for step, piece, sitting in lines:
+        if not is_inner(piece):
+            latest[(step, piece)] = max(sitting, latest.get((step, piece), sitting))
+    now = {(step, piece, sitting) for (step, piece), sitting in latest.items()}
+    return [_is_now(step, piece, sitting, now) for step, piece, sitting in lines]
+
+
+def _is_now(step: str, piece: str, sitting: int, now: set[tuple[str, str, int]]) -> bool:
+    """Whether the line of `step`'s `piece` in `sitting` is the run as it is now, where `now`
+    holds each piece's latest sitting: a piece's line from that sitting, and a line inside a
+    piece from that sitting of its piece (its Target's, or the step's whole piece)."""
+    if not is_inner(piece):
+        return (step, piece, sitting) in now
+    return ((step, target_of_inner(piece), sitting) in now
+            or (step, WHOLE_PIECE, sitting) in now)
+
+
+def latest_piece_lines[T](lines: Sequence[T], *, key: Callable[[T], tuple[str, str, int]]
+                          ) -> list[T]:
+    """The pieces' own lines of `lines` that are the run as it is now (`latest_of`), never an
+    earlier sitting's or a line inside a piece; `key` reads a line's step, piece and
+    sitting."""
+    keys = [key(line) for line in lines]
+    now = latest_of(keys)
+    return [line for index, line in enumerate(lines)
+            if now[index] and not is_inner(keys[index][1])]
+
+
+def packet_line_key(line: dict[str, str]) -> tuple[str, str, int]:
+    """The step, piece and sitting of a Run summary's `line` read back from its Data packet,
+    as `latest_piece_lines` reads them."""
+    return line["step"], line["piece"], int(line["sitting"])
+
+
+def now_and_earlier(lines: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The Run summary's `lines` that are the run as it is now (`latest_of`), and the earlier
+    ones, each in the order written."""
+    is_now = pd.Series(latest_of(list(zip(lines["step"], lines["piece"], lines["sitting"],
+                                          strict=True))), index=lines.index)
+    return lines[is_now], lines[~is_now]
+
+
 def seconds_per_operation_of(lines: Sequence[RunSummaryRow]) -> float | None:
     """This run's seconds per operation from its lines so far, `lines`: the seconds of those
     whose operations were counted over those operations, or None where no line counted any."""
@@ -144,62 +220,6 @@ def seconds_per_operation_of(lines: Sequence[RunSummaryRow]) -> float | None:
     if not counted:
         return None
     return sum(line.seconds for line in counted) / sum(line.operations for line in counted)
-
-
-def search_rows_of(*, target: str, sitting: int, start: datetime.datetime,
-                   stage_seconds: dict[str, float], rung_seconds: Sequence[float],
-                   memory_peak_mib: float, sizes: dict[str, float]) -> list[RunSummaryRow]:
-    """The lines of one Target's search, each a piece of explore's models step, one after the
-    other from `start`: a line for each stage of `stage_seconds`, by its name, then one for each
-    rung of successive halving, in order, each taking its `rung_seconds`. Each is read at
-    `sizes` and with the step's `memory_peak_mib`, as `run_summary_row_of` reads a line, but
-    counts no operations of its own (`SEARCH_PIECE_WORK`)."""
-    pieces = [*(f"{target}: search stage {stage}" for stage in stage_seconds),
-              *(f"{target}: rung {rung}" for rung in range(1, len(rung_seconds) + 1))]
-    lines = []
-    for piece, seconds in zip(pieces, [*stage_seconds.values(), *rung_seconds]):
-        line = run_summary_row_of(workflow=SEARCH_WORKFLOW, step=MODELS_STEP, piece=piece,
-                                  sitting=sitting, start=start, seconds=seconds,
-                                  memory_peak_mib=memory_peak_mib, sizes=sizes)
-        lines.append(dataclasses.replace(line, big_o=SEARCH_PIECE_WORK, operations=math.nan))
-        start += datetime.timedelta(seconds=seconds)
-    return lines
-
-
-def search_cost_artifact(lines: Sequence[RunSummaryRow], *, budget_minutes: float, fits: int,
-                         plain_score: float, best_score: float) -> ArtifactData:
-    """The `table:search-cost` Artifact: what the search whose lines are `lines`
-    (`search_rows_of`) cost, its `fits` and the time its pieces took against its budget of
-    `budget_minutes`, beside what it bought, the Validation loss from the plain fit's,
-    `plain_score`, to the best candidate's, `best_score`. Past the budget, its caption ends
-    with the warning (`search_cost_warning`)."""
-    table = pd.DataFrame({"piece": [line.piece for line in lines],
-                          "seconds": [line.seconds for line in lines],
-                          "budget_minutes": budget_minutes})
-    seconds = float(table["seconds"].sum())
-    caption = (f"The search made {number_text(fits)} fits in "
-               f"{seconds / SECONDS_IN_A_MINUTE:.1f} minutes, against a budget of "
-               f"{budget_text(budget_minutes)}. It bought a Validation loss of "
-               f"{number_text(best_score)} for the best candidate, against "
-               f"{number_text(plain_score)} for the plain fit, which takes every default "
-               "and makes no choice. One line for each stage and each round of successive "
-               "halving (\"rung 1\", \"rung 2\" and on), with the seconds it took.")
-    warning = past_budget_warning(budget_minutes, seconds)
-    if warning is not None:
-        caption = f"{caption} {warning}"
-    return ArtifactData(
-        id=SEARCH_COST_ID, kind="table", title="What the search cost, beside what it bought",
-        caption=caption, n=len(table), data=table)
-
-
-def search_cost_warning(artifact: ArtifactData) -> str | None:
-    """The past-budget warning of the search's cost `artifact` (`search_cost_artifact`), or
-    None where the search kept within its budget."""
-    table = artifact.data
-    if table.empty:
-        return None
-    return past_budget_warning(float(table["budget_minutes"].iloc[0]),
-                               float(table["seconds"].sum()))
 
 
 def _stated_work_of(workflow: str, step: str, sizes: dict[str, float]) -> tuple[str, float]:
@@ -501,17 +521,28 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
     return ArtifactData(
         id=ARTIFACT_ID, kind="table",
         title="The Run summary: each step's times, memory and work",
-        caption="One line for each piece of each step, as it ran. A piece is named by its "
+        caption="One line for each piece of each step, and for each part inside a piece, "
+                "in each sitting that ran it. A piece is named by its "
                 "Target or Batch folder, or is \"all\" where the step ran once on everything. "
                 "The sitting is the call of run.go() that ran the piece: a run that stopped "
-                "and carried on later keeps each piece's times from the sitting that ran it. "
-                "Times are in UTC, to the second. The memory peak is the most memory Python "
-                "had allocated while the piece ran, in MiB; a column read from the Clean "
-                "dataset's files is mapped from the disk, not copied into Python's memory, so "
-                "it isn't counted. The rows and columns are those of the dataset the piece "
-                "read: its Clean dataset, or in prepare its Raw data. The stated cost is the "
-                "step's big O, the Toolbox's own formula for its work, with each size's number "
-                "filled in and each size the Toolbox couldn't read named as not known. The "
+                "and carried on later keeps each sitting's lines, and a piece's line from a "
+                "sitting before the latest that ran it is earlier. A line named \"<Target> · "
+                "<what> <k>/<n>\" is a part inside a piece of its step: the kth of n parts "
+                "of its work for that Target (in forecast, that measure), such as one "
+                "model's fit, one stage of the search or the Segments for one class. Its "
+                "piece's line already counts its time, and a part can hold parts of its own, "
+                "such as the fits inside \"every model fitted again\", so a sum of the "
+                "seconds counts some time more than once. A part shows its piece's memory "
+                "peak so far and its piece's rows and columns. Times are in UTC, to the "
+                "second; each Progress line the run printed starts with its line's end, in "
+                "brackets, on the clock of the computer that ran it. The memory peak is the "
+                "most memory Python had allocated while the piece ran, in MiB; a column read "
+                "from the Clean dataset's files is mapped from the disk, not copied into "
+                "Python's memory, so it isn't counted. The rows and columns are those of the "
+                "dataset the piece read: its Clean dataset, or in prepare its Raw data. The "
+                "stated cost is the step's big O, the Toolbox's own formula for its work, "
+                "with each size's number filled in and each size the Toolbox couldn't read "
+                "named as not known. The "
                 "operations are what that formula comes to: a rough count, not measured, and "
                 f"not counted where a size is not known.{empty_calls} "
                 "Nothing here names the computer that "
@@ -525,9 +556,16 @@ def confirmation_predictors_read(artifacts: Sequence[ArtifactData]) -> bool:
                for artifact in artifacts if artifact.id.startswith(DRIFT_READ_ID))
 
 
-def _measured_sentence(rows: list[RunSummaryRow], estimate: pd.DataFrame | None) -> str:
-    """The pieces' total elapsed time and the scope of the Run plan's estimate."""
-    took = f"The steps took {_time_text(sum(row.seconds for row in rows))} in all."
+def _measured_sentence(lines: list[RunSummaryRow], estimate: pd.DataFrame | None) -> str:
+    """The pieces' total elapsed time, as each piece's latest sitting ran it, what earlier
+    sittings took besides, and the scope of the Run plan's estimate."""
+    now = latest_piece_lines(lines, key=lambda line: (line.step, line.piece, line.sitting))
+    now_seconds = sum(line.seconds for line in now)
+    took = f"The steps took {_time_text(now_seconds)} in all."
+    earlier = sum(line.seconds for line in lines if not is_inner(line.piece)) - now_seconds
+    if earlier > 0:
+        took = (f"{took} Earlier sittings also spent {_time_text(earlier)}, not in that "
+                "total, on pieces a later sitting ran again.")
     if estimate is None:
         return took
     if estimate["operations"].sum() == 0:
@@ -536,7 +574,7 @@ def _measured_sentence(rows: list[RunSummaryRow], estimate: pd.DataFrame | None)
     estimated = estimate_text(estimate)
     if estimated is None:
         return f"{took} The Run plan lacked rates for some or all counted steps."
-    return f"{took} {_historical_estimate_sentence(rows, estimate, estimated)}"
+    return f"{took} {_historical_estimate_sentence(now, estimate, estimated)}"
 
 
 def _historical_estimate_sentence(rows: list[RunSummaryRow], estimate: pd.DataFrame,
@@ -605,8 +643,9 @@ def earlier_rates(study_folder: Path, workflow: str, runs: int) -> list[EarlierR
     """The seconds per operation of each step in each of the last `runs` finished runs of
     `workflow` in the Study `study_folder`, the latest at the end. A run has finished once its
     Run summary is in its Data packet, which the runner writes with its Report; the latest is
-    the one whose first piece started last. A step has no rate in a run where any of its
-    lines counts no operations."""
+    the one whose first piece started last. A run's rates and seconds read each piece's
+    latest line (`latest_of`), never an earlier sitting's or a line inside a piece. A step has
+    no rate in a run where any of those lines counts no operations."""
     finished = []
     for run in runs_of(study_folder):
         if run.workflow != workflow:
@@ -617,6 +656,7 @@ def earlier_rates(study_folder: Path, workflow: str, runs: int) -> list[EarlierR
             continue
         with files[0].open(encoding="utf-8", newline="") as handle:
             lines = list(csv.DictReader(handle))
+        lines = latest_piece_lines(lines, key=packet_line_key)
         if lines:
             finished.append((min(line["start"] for line in lines), folder, lines))
     finished.sort(key=lambda run: run[0])

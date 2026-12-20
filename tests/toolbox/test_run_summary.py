@@ -15,13 +15,16 @@ import inspect
 import json
 import math
 import platform
+import re
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
-from eda_helper import intervals, run_plan, run_summary, search, suite_models, wording
+from eda_helper import (artifacts, checkpoints, intervals, run_file, run_plan, run_summary,
+                        suite_models, wording)
 from eda_helper.costs import COSTS
+from eda_helper.paths import PACKET_FOLDER, RUN_FILE
 from eda_helper.records import RunSummaryRow
 
 from test_clean_dataset import write_example
@@ -197,11 +200,12 @@ def recorded_lines(run_folder: Path) -> list[dict[str, object]]:
 
 
 def stated_work_not_counted(run_folder: Path) -> list[str]:
-    """Each line of the run in `run_folder` whose stated cost reads a size "not known" or
-    whose operations aren't counted, as "step / piece: big O"."""
+    """Each piece's line of the run in `run_folder` whose stated cost reads a size "not known"
+    or whose operations aren't counted, as "step / piece: big O". A line inside a piece counts
+    none of its own: its piece's line counts them."""
     return [f"{line['step']} / {line['piece']}: {line['big_o']}"
-            for line in recorded_lines(run_folder)
-            if "not known" in line["big_o"] or math.isnan(line["operations"])]
+            for line in recorded_lines(run_folder) if not checkpoints.is_inner(line["piece"])
+            and ("not known" in line["big_o"] or math.isnan(line["operations"]))]
 
 
 def test_the_sizes_a_step_met_are_read_beside_the_runner_s_own(tmp_path: Path) -> None:
@@ -416,62 +420,52 @@ def test_the_plan_s_sizes_count_the_interaction_screen_s_pairs(tmp_path: Path) -
     assert sizes["interaction_pairs"] == 3
 
 
-STAGE_SECONDS = {"missing_values": 4.0, "interactions": 30.0, "predictors": 12.0}
-RUNG_SECONDS = [60.0, 45.0, 90.0]
+# --- Every sitting, the lines inside a long step, and Progress lines (0.5 ticket 03) --------
 
 
-def search_lines() -> list[RunSummaryRow]:
-    """The Run summary lines of one Target's search: three stages, then three rungs."""
-    return run_summary.search_rows_of(
-        target="late", sitting=1, start=STARTED, stage_seconds=STAGE_SECONDS,
-        rung_seconds=RUNG_SECONDS, memory_peak_mib=64.0, sizes={"n": 1_000, "c": 10})
+def inner_line(piece: str, *, sitting: int = 1, end: str = "2026-12-05T02:14:07Z",
+               seconds: float = 41.0) -> RunSummaryRow:
+    """A line inside explore's models step: its piece names the Target, what ended and its
+    count, "order_value · knn fit 9/14" (D03); it counts no operations of its own."""
+    start = (datetime.datetime.fromisoformat(end) - datetime.timedelta(seconds=seconds))
+    return RunSummaryRow(step="models", piece=piece, sitting=sitting,
+                         start=run_summary.utc_text(start), end=end, seconds=seconds,
+                         memory_peak_mib=80.0, rows=1_000, columns=5,
+                         big_o=run_summary.INNER_LINE_WORK, operations=math.nan)
 
 
-def test_each_search_stage_and_rung_is_a_piece_of_the_models_step() -> None:
-    lines = search_lines()
-    assert len(lines) == len(STAGE_SECONDS) + len(RUNG_SECONDS)
-    assert {line.step for line in lines} == {"models"}
-    for line, stage in zip(lines, STAGE_SECONDS):
-        assert "late" in line.piece and stage in line.piece
-    for line, rung in zip(lines[len(STAGE_SECONDS):], (1, 2, 3)):
-        assert "late" in line.piece and f"rung {rung}" in line.piece
-    assert [line.seconds for line in lines] == [*STAGE_SECONDS.values(), *RUNG_SECONDS]
-    # Each piece starts as the one before it ends.
-    assert all(earlier.end == later.start for earlier, later in zip(lines, lines[1:]))
-    assert lines[0].start == "2026-12-05T14:03:22Z"
+def test_a_progress_line_is_its_line_s_time_step_target_count_and_seconds() -> None:
+    # D03: "[02:14:07] models · order_value · knn fit 9/14 (41 s)", the time its line ended.
+    line = inner_line("order_value · knn fit 9/14")
+    printed = run_summary.progress_line(line)
+    found = re.fullmatch(r"\[(\d\d:\d\d:\d\d)\] models · order_value · knn fit 9/14 \(41 s\)",
+                         printed)
+    assert found is not None, printed
+    end = datetime.datetime.fromisoformat(line.end)
+    assert found.group(1) in {end.strftime("%H:%M:%S"),
+                              end.astimezone().strftime("%H:%M:%S")}
 
 
-def test_the_search_s_pieces_still_name_no_computer() -> None:
-    lines = search_lines()
-    text = json.dumps([dataclasses.asdict(line) for line in lines])
-    cost = run_summary.search_cost_artifact(lines, budget_minutes=2, fits=48,
-                                            plain_score=0.42, best_score=0.31)
-    text += cost.caption + cost.data.to_csv()
-    for named in (platform.node(), platform.platform(), str(Path.cwd())):
-        assert named not in text, named
-    assert "\\" not in text
-
-
-def test_the_search_s_cost_is_shown_beside_what_it_bought() -> None:
-    lines = search_lines()
-    artifact = run_summary.search_cost_artifact(lines, budget_minutes=10, fits=48,
-                                                plain_score=0.42, best_score=0.31)
-    assert artifact.id == run_summary.SEARCH_COST_ID
-    assert artifact.n == len(lines)
-    assert artifact.data["piece"].tolist() == [line.piece for line in lines]
-    # What it cost: its fits and the time its pieces took (241 seconds, about 4 minutes).
-    assert "48 fits" in artifact.caption
-    assert "4.0 minutes" in artifact.caption
-    # What it bought: the Validation loss from the plain fit's to the best candidate's.
-    assert "0.42" in artifact.caption and "0.31" in artifact.caption
-    spent = sum(line.seconds for line in lines)
-    assert search.past_budget_warning(10, spent) is None
-    assert search.past_budget_warning(2, spent) not in artifact.caption
-
-
-def test_a_search_past_its_budget_says_so_in_its_cost() -> None:
-    lines = search_lines()
-    artifact = run_summary.search_cost_artifact(lines, budget_minutes=2, fits=48,
-                                                plain_score=0.42, best_score=0.31)
-    warning = search.past_budget_warning(2, sum(line.seconds for line in lines))
-    assert warning is not None and warning in artifact.caption
+def test_the_run_plan_s_rates_read_each_piece_s_latest_line_never_an_earlier_or_inner_one(
+        tmp_path: Path) -> None:
+    # Every sitting's lines and the lines inside a step are kept (D02), but the time a run
+    # took is its latest pass of each piece: an earlier sitting's pass and the lines inside
+    # a piece, which its own line already times, are never counted again.
+    folder = tmp_path / "run-explore-orders-1"
+    latest = dataclasses.replace(
+        row_at("models", {}), piece="all", sitting=2, start="2026-12-05T15:00:00Z",
+        end="2026-12-05T15:00:10Z", seconds=10.0, big_o="O(n)", operations=1e6)
+    earlier = dataclasses.replace(latest, sitting=1, start="2026-12-05T14:00:00Z",
+                                  end="2026-12-05T14:00:30Z", seconds=30.0)
+    inside = [inner_line("revenue · ols fit 1/2", sitting=2, end="2026-12-05T15:00:04Z",
+                         seconds=4.0),
+              inner_line("revenue · logit fit 2/2", sitting=2, end="2026-12-05T15:00:09Z",
+                         seconds=5.0)]
+    artifacts.write_artifact(
+        run_summary.run_summary_artifact([earlier, *inside, latest], {}),
+        folder / PACKET_FOLDER)
+    run_file.write_run_file(run_file.starting_run_file("explore"), folder / RUN_FILE)
+    (folder / "report.html").write_text("<html></html>", encoding="utf-8")
+    (run,) = run_summary.earlier_rates(tmp_path, "explore", 3)
+    assert run.seconds == pytest.approx(10.0)
+    assert run.rates == {"models": pytest.approx(10.0 / 1e6)}

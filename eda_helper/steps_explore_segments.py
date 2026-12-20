@@ -16,6 +16,7 @@ import pandas as pd
 from . import intervals, segments_survival, survival
 from .artifacts import artifact_id_of, artifact_of
 from .cache import read_column_index
+from .checkpoints import inner_parts
 from .clean_dataset import PART_COLUMN, PARTS, VALIDATION, open_clean_dataset
 from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
 from .records import ArtifactData, Sample, StepInputs, StepResult
@@ -112,7 +113,8 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
     result = StepResult(artifacts=[discovery])
     met = [{"K": max(1, len(rows.classes))}]
     smallest = smallest_difference_of(inputs.run_file["objective"], target)
-    for view in _views_of(rows, fits, validation.positions):
+    for view in inner_parts(target, _segments_part(rows),
+                            _views_of(rows, fits, validation.positions)):
         best = _best_overall_of(scores, view)
         kept = set(setup.get("interaction_models", []))
         augmented = {name: predicted for name, predicted in view.predicted.items()
@@ -343,6 +345,12 @@ def _compared_predictions_of(fits: ModelFits, rows: ModelRows,
     """Each compared model's predictions on these rows."""
     return {fit.name: predictions_of(fit, rows, positions) for fit in fits.fits
             if fit.row not in NOT_COMPARED_ROWS}
+
+
+def _segments_part(rows: ModelRows) -> str:
+    """What a Progress line of the Segments search counts: each class of a Target of several,
+    else the one whole Target."""
+    return "Segments for each class" if rows.target_type in CLASS_TYPES else "Segments"
 
 
 def _views_from_predictions_of(rows: ModelRows, positions: np.ndarray,
