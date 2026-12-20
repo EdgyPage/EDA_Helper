@@ -38,6 +38,7 @@ import pytest
 
 import eda_helper as eh
 import report_checks
+from test_report_overview import published_index_problems
 from eda_helper import (intervals, page, report, report_claims, report_explore,
                         report_explore_cards, report_explore_grid, report_explore_leaderboards,
                         report_explore_segments, report_explore_shared, report_pages, run_file,
@@ -2110,3 +2111,11 @@ def test_a_cox_hazard_ratio_too_large_to_write_reads_as_endless() -> None:
     data["coefficients"][0].update(coefficient=0.5, interval_low=0.1, interval_high=0.9)
     measured = report_explore_cards._cox_formula_html(data, links)
     assert "endless" not in measured and "too large to write" not in measured
+
+
+def test_the_index_lists_every_topic_filled_or_with_its_reason(example: Written) -> None:
+    """D11: explore's small walk publishes an index listing every Topic, each linking its page
+    or saying why this run didn't fill it and what would, naming the Workflow that fills a
+    Topic explore never does."""
+    assert published_index_problems(example.report_file, "explore") == []
+

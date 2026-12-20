@@ -32,6 +32,7 @@ from .report_pages import Section, nothing_to_draw_note
 from .report_shared_topics import Part, impact_graph, impact_html
 from .report_prepare import preparation_id, register_preparation
 from .report_prepare_cards import missing_shares_of
+from .report_topics import setting_reason, unmade_reason
 from .run_file import population_text, whole_population
 from .run_summary import DRIFT_READ_ID
 from .steps_explore import PSI_PARTS_ID
@@ -129,7 +130,13 @@ def describe_report(inputs: StepInputs) -> report.ReportPlan:
     findings = _principal_findings(inputs, links)
     unavailable = {}
     if DRIFT_READ_ID not in links.artifacts:
-        unavailable["data_stability"] = "Describe did not compare Split parts for drift."
+        if whole:
+            reason = unmade_reason("Describe did not compare Split parts for drift.")
+        else:
+            reason = setting_reason(
+                "Describe compares Split parts for drift only over the whole population.",
+                "analysis.describe", 'Choose "whole_population"')
+        unavailable["data_stability"] = reason
     return report.ReportPlan(
         graph_seconds=seconds,
         context=context, links=links, previews=previews, graphs=graphs,

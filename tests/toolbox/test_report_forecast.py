@@ -30,6 +30,7 @@ import pandas as pd
 import pytest
 
 import report_checks
+from test_report_overview import published_index_problems
 from eda_helper import (forecasting, report, report_claims, report_forecast, steps_forecast,
                         workflows)
 from eda_helper.artifacts import artifact_id_of
@@ -390,3 +391,12 @@ def test_the_confirmation_topic_draws_the_methods_scores_not_the_forecast_again(
     forecasts = set(graph_ids.findall(topic(run, "forecast_results")))
     drawn = set(graph_ids.findall(checked))
     assert drawn and not drawn & forecasts, drawn
+
+
+def test_the_index_lists_every_topic_filled_or_with_its_reason(example: Forecasted) -> None:
+    """D11: forecast's small walk publishes an index listing every Topic, each linking its page
+    or saying why this run didn't fill it and what would, naming the Workflow that fills a
+    Topic forecast never does."""
+    entry = report_checks.report_path(example.run_folder)
+    assert published_index_problems(entry, "forecast") == []
+

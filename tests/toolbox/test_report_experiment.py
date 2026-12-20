@@ -31,8 +31,9 @@ import pytest
 
 import offline_policy
 import report_checks
-from eda_helper import (page, report, report_claims, report_experiment, report_overview,
-                        steps_experiment, wording, workflows)
+from test_report_overview import published_index_problems, row_of
+from eda_helper import (page, report, report_claims, report_experiment, report_history,
+                        report_overview, steps_experiment, wording, workflows)
 from test_report_describe import (headlines_not_drawn_in, sections_of,
                                   topic_pages_without_a_figure)
 from test_report_explore import findings_section_of
@@ -230,6 +231,8 @@ def test_no_declarations_leave_only_exploratory_estimates(tmp_path: Path) -> Non
     overview = report_checks.report_path(run.run_folder).read_text(encoding="utf-8")
     assert "Inapplicable" in overview and "no hypothesis" in overview
     assert not report_checks.topic_path(run.run_folder, "hypothesis_testing").exists()
+    assert "objective.hypotheses" in report_checks.text_of(
+        row_of(overview, "hypothesis_testing"))
     assert "Benjamini-Hochberg" in topic(run, "effect_estimation")
 
 
@@ -353,10 +356,13 @@ def test_the_declared_hypotheses_are_adjusted_by_holm_and_the_rest_marked_explor
 
 
 def test_the_checks_come_before_any_effect(factorial: Experimented) -> None:
-    overview = report_checks.report_path(factorial.run_folder).read_text(encoding="utf-8")
-    checks = overview.index("design_integrity.html")
-    assert checks < overview.index("effect_estimation.html")
-    assert checks < overview.index("hypothesis_testing.html")
+    # The index lists every Topic in `TOPICS`' one order (D11); the Workflow's reading
+    # order, checks first, is its plan's, which publication.json records.
+    folder = report_checks.publication_folder(factorial.run_folder)
+    order = list(report_history.publication_of(folder)["overview"]["questions"])
+    checks = order.index("design_integrity")
+    assert checks < order.index("effect_estimation")
+    assert checks < order.index("hypothesis_testing")
     assert "sample ratio" in topic(factorial, "design_integrity").lower()
     for factor in FACTORS:
         assert factor_clause(factor) in topic(factorial, "effect_estimation")
@@ -589,3 +595,13 @@ def test_hypothesis_testing_draws_the_pareto_of_the_saved_effects(
                                        "hypothesis_testing").read_text(encoding="utf-8")
     assert "effects-pareto" in content
     assert "draws no graph of its own" not in shown_text(content)
+
+
+def test_the_index_lists_every_topic_filled_or_with_its_reason(
+        factorial: Experimented) -> None:
+    """D11: experiment's small walk publishes an index listing every Topic, each linking its
+    page or saying why this run didn't fill it and what would, naming the Workflow that
+    fills a Topic experiment never does."""
+    entry = report_checks.report_path(factorial.run_folder)
+    assert published_index_problems(entry, "experiment") == []
+

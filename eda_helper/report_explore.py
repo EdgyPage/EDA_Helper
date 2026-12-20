@@ -40,6 +40,7 @@ from .report_explore_shared import (
     CLASS_TYPES, CONFIRMATION, MODELS, RUN_PLAN_STEP, TESTED, YES_NO_TYPES, _View,
     _counts_figure, _openings_count_of, _openings_sentence, _partners_of,
 )
+from .report_topics import NO_HYPOTHESIS_REASON, setting_reason
 from .run_plan import BLANKET_SOURCE
 from .segments import SEGMENT_TEST_METHOD
 from .run_file import fits_models, target_name
@@ -81,7 +82,11 @@ def explore_report(inputs: StepInputs) -> report.ReportPlan:
     if not full:
         for key in ("data_stability", "feature_engineering", "model_selection",
                     "model_evaluation", "diagnostics", "segments_and_leads", "confirmation"):
-            inapplicable[key] = "EDA only uses Training rows and stops before fitting models."
+            inapplicable[key] = setting_reason(
+                "EDA only uses Training rows and stops before fitting models.",
+                "analysis.explore", 'Choose "full"')
+    if not inputs.run_file["objective"]["hypotheses"]:
+        inapplicable["hypothesis_testing"] = NO_HYPOTHESIS_REASON
     if not any(key.startswith(("table:control-chart-", "table:capability-"))
                for key in links.artifacts):
         inapplicable["process_performance"] = "No weekly charts or capability measurements."

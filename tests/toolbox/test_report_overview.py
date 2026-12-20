@@ -1,19 +1,22 @@
 """Read the overview that the publisher will place alongside the Topic pages."""
 
 import inspect
+import json
 import re
 from functools import partial
 from html import unescape
+from pathlib import Path
 from statistics import median
 
 import pytest
 import report_checks
 from scaling import allowed_growth, report_cost
 
-from eda_helper import report_claims
+from eda_helper import report_claims, workflows
 from eda_helper.page import VIEWS
 from eda_helper.paths import PACKET_FOLDER
 from eda_helper.records import Exposure
+from eda_helper.report_history import PUBLICATION
 from eda_helper.report_claims import (NO_FINDINGS, Pointer, did_not_hold, estimate_text,
                                       few_findings_text, held, how_sure_text, measured,
                                       not_checked, pointer_text)
@@ -171,15 +174,6 @@ def test_render_overview_takes_no_failed_topics() -> None:
     assert "failed" not in inspect.signature(render_overview).parameters
 
 
-def index_entries(html: str) -> dict[str, report_checks.Element]:
-    """The Topic index's entries of the overview `html`, by the text each opens with."""
-    root = report_checks.tree_of(html)
-    index, = [element for element in report_checks.elements_of(root)
-              if element.attributes.get("id") == "topics"]
-    entries = [element for element in report_checks.elements_of(index) if element.tag == "li"]
-    return {report_checks.text_of(entry).split()[0]: entry for entry in entries}
-
-
 def test_the_topic_index_names_each_topic_by_its_short_name_beside_its_question() -> None:
     """D03: the index finds a Topic by its short name and keeps its question beside it,
     whether the Topic was completed, excluded or does not apply."""
@@ -187,14 +181,13 @@ def test_the_topic_index_names_each_topic_by_its_short_name_beside_its_question(
         plans("eda", "data_stability"), pages={"eda": pages("eda")},
         index=evidence("eda"), findings=[], excluded={"data_stability"},
         inapplicable={"confirmation": "No Confirmation rows"})
-    entries = index_entries(html)
     for key in ("eda", "data_stability", "confirmation"):
         topic = TOPICS[key]
-        entry = entries[topic.name.split()[0]]
+        entry = row_of(html, key)
         text = " ".join(report_checks.text_of(entry).split())
         assert text.startswith(topic.name), key
         assert topic.question in text, key
-    link, = [element for element in report_checks.elements_of(entries["Patterns"])
+    link, = [element for element in report_checks.elements_of(row_of(html, "eda"))
              if element.tag == "a"]
     assert link.attributes["href"] == "eda.html"
     assert report_checks.text_of(link).strip() == TOPICS["eda"].name
@@ -207,7 +200,7 @@ def test_the_topic_index_keeps_a_workflow_s_own_question_beside_the_topic_s_name
                              {"summary": 42}, run_file={})
     html = render_overview(planned, pages={"confirmation": pages("confirmation")},
                            index=evidence("confirmation"), findings=[])
-    entry = index_entries(html)["Confirmation"]
+    entry = row_of(html, "confirmation")
     link, = [element for element in report_checks.elements_of(entry) if element.tag == "a"]
     assert report_checks.text_of(link).strip() == "Confirmation"
     assert own in " ".join(report_checks.text_of(entry).split())
@@ -574,3 +567,150 @@ def test_the_overview_says_how_many_declared_tests_its_findings_leave_out() -> N
         assert len(lines) == 1, (view, lines)
         assert re.search(r"\b2\b", lines[0]), lines[0]
     assert all(declared_lines_in(viewed_overview(), view) == [] for view in VIEWS)
+
+
+def index_rows(root: report_checks.Element) -> list[report_checks.Element]:
+    """The Topic index's rows under `root`, in the page's order: each list item or table row
+    of the index's section that no other row holds, a table's heading row left out."""
+    index, = [element for element in report_checks.elements_of(root)
+              if element.tag == "section" and element.attributes.get("id") == "topics"]
+
+    def rows_in(element: report_checks.Element) -> list[report_checks.Element]:
+        found = []
+        for child in element.children:
+            if isinstance(child, str):
+                continue
+            if child.tag == "li" or (child.tag == "tr" and any(
+                    item.tag == "td" for item in report_checks.elements_of(child))):
+                found.append(child)
+            else:
+                found += rows_in(child)
+        return found
+
+    return rows_in(index)
+
+
+def plain(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _reason_of(row: report_checks.Element, key: str) -> str:
+    """What a Topic's row says beyond the Topic's name and its question."""
+    text = plain(report_checks.text_of(row))
+    for part in (TOPICS[key].name, TOPICS[key].question):
+        text = text.replace(part, " ", 1)
+    return plain(text.strip(" ()—-:"))
+
+
+def _page_links(row: report_checks.Element) -> list[str]:
+    return [element.attributes.get("href", "") for element in report_checks.elements_of(row)
+            if element.tag == "a"
+            and re.search(r"(^|/)[a-z_]+(-\d+)?\.html$", element.attributes.get("href", ""))]
+
+
+def _named_in(record: object) -> set[str]:
+    """Every string a record holds, as a value or as a mapping's key."""
+    if isinstance(record, str):
+        return {record}
+    if isinstance(record, dict):
+        return set(record) | {name for value in record.values() for name in _named_in(value)}
+    if isinstance(record, list):
+        return {name for value in record for name in _named_in(value)}
+    return set()
+
+
+def index_problems(html: str, *, filled_by: str | None = None) -> list[str]:
+    """What keeps the overview `html`'s Topic index from listing every Topic of `TOPICS`, in
+    `TOPICS`' order (D11): each row opens with its Topic's name, and either links the Topic's
+    page or, unfilled, links no page and says why and what would fill it. When `filled_by`
+    names the Workflow that published it, a row for a Topic that Workflow never fills names a
+    Workflow that does."""
+    rows = index_rows(report_checks.tree_of(html))
+    problems = []
+    if len(rows) != len(TOPICS):
+        problems.append(f"{len(rows)} rows for {len(TOPICS)} Topics")
+    contributed = ({item.key for item in workflows.WORKFLOWS[filled_by].topics}
+                   if filled_by else set())
+    for (key, topic), row in zip(TOPICS.items(), rows, strict=False):
+        text = plain(report_checks.text_of(row))
+        if not text.startswith(topic.name):
+            problems.append(f"{key}: the row in its place reads {text[:60]!r}")
+            continue
+        if _page_links(row):
+            continue
+        reason = _reason_of(row, key)
+        if len(reason.split()) < 3:
+            problems.append(f"{key}: no reason, only {reason!r}")
+        if filled_by and key not in contributed:
+            fillers = [workflow.name for workflow in workflows.WORKFLOWS.values()
+                       if any(item.key == key for item in workflow.topics)]
+            if not any(re.search(rf"\b{name}\b", reason) for name in fillers):
+                problems.append(f"{key}: names none of {fillers} in {reason!r}")
+    return problems
+
+
+def published_index_problems(entry: Path, workflow: str | None = None) -> list[str]:
+    """`index_problems` of the overview at `entry`, and what keeps the Report's
+    `publication.json` from recording every Topic, so a shared copy rebuilt from it lists
+    every Topic too."""
+    problems = index_problems(entry.read_text(encoding="utf-8"), filled_by=workflow)
+    generation = report_checks.publication_folder(entry.parent)
+    record = json.loads((generation / PUBLICATION).read_text(encoding="utf-8"))["overview"]
+    named = _named_in({name: value for name, value in record.items() if name != "findings"})
+    problems += [f"{key}: not in publication.json's overview record"
+                 for key in TOPICS if key not in named]
+    return problems
+
+
+def row_of(html: str, key: str, view: str | None = None) -> report_checks.Element:
+    """The Topic index's row of the Topic `key`, as the Report view `view` shows it."""
+    root = report_checks.in_view(html, view) if view else report_checks.tree_of(html)
+    rows = [row for row in index_rows(root)
+            if plain(report_checks.text_of(row)).startswith(TOPICS[key].name + " ")
+            or plain(report_checks.text_of(row)) == TOPICS[key].name]
+    assert len(rows) == 1, (key, len(rows))
+    return rows[0]
+
+
+def test_the_index_lists_every_topic_in_the_toolbox_s_order() -> None:
+    """D11: whatever a Workflow fills, its index lists every Topic `TOPICS` holds, in
+    `TOPICS`' order, so a new Topic can't be left out. A filled Topic links its page; an
+    unfilled one is a row with no page, saying why and what would fill it."""
+    filled = ("data_stability", "eda")
+    html = render_overview(plans(*filled), pages={key: pages(key) for key in filled},
+                           index=evidence("eda"), findings=[],
+                           inapplicable={"confirmation": "No Confirmation rows"})
+    assert index_problems(html) == []
+    rows = index_rows(report_checks.tree_of(html))
+    assert [plain(report_checks.text_of(row)).startswith(topic.name)
+            for topic, row in zip(TOPICS.values(), rows, strict=True)] == [True] * len(TOPICS)
+    for key, row in zip(TOPICS, rows, strict=True):
+        links = _page_links(row)
+        if key in filled:
+            assert links == [f"{key}.html"], key
+        else:
+            assert links == [], key
+    assert "No Confirmation rows" in _reason_of(row_of(html, "confirmation"), "confirmation")
+
+
+def test_a_topic_left_out_by_the_reporting_scope_names_the_setting_that_brings_it_back(
+) -> None:
+    """D11: a Topic the Run file's Reporting scope leaves out says so, naming the setting as
+    the Run file spells it."""
+    html = render_overview(plans("eda", "data_stability"), pages={"eda": pages("eda")},
+                           index=evidence("eda"), findings=[], excluded={"data_stability"})
+    assert "report.topics" in _reason_of(row_of(html, "data_stability"), "data_stability")
+    assert _page_links(row_of(html, "data_stability")) == []
+
+
+def test_the_evidence_view_shows_every_topic_s_row_open() -> None:
+    """Evidence, the view a reader checks a Report in, shows a row for every Topic and each
+    unfilled row's reason unfolded; Brief and Decide show the rows as fits them."""
+    html = render_overview(plans("eda"), pages={"eda": pages("eda")}, index=evidence("eda"),
+                           findings=[], inapplicable={"confirmation": "No Confirmation rows"})
+    rows = index_rows(report_checks.in_view(html, "evidence"))
+    names = [plain(seen_text(row)) for row in rows]
+    assert len(names) == len(TOPICS)
+    for topic, name in zip(TOPICS.values(), names, strict=True):
+        assert name.startswith(topic.name), name
+    assert "No Confirmation rows" in seen_text(row_of(html, "confirmation", "evidence"))

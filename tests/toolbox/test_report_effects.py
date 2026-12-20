@@ -32,6 +32,7 @@ import pytest
 import build_guide
 import eda_helper as eh
 import report_checks
+from test_report_overview import published_index_problems
 from test_chart_contract import report_contract_problems_in
 from test_refusals import worded_in_rules
 from test_report import assert_claim_ledger_row, claim_blocks_of, graph_request
@@ -912,3 +913,12 @@ def test_a_finding_s_pointer_names_the_figure_it_sits_beside(finished: Finished)
         again = rows_made_again(finding, rows)
         assert any(same(float(row["estimate"]), finding.number)
                    for row in again.to_dict("records")), (finding.what, finding.pointer)
+
+
+def test_the_index_lists_every_topic_filled_or_with_its_reason(finished: Finished) -> None:
+    """D11: effects's small walk publishes an index listing every Topic, each linking its page
+    or saying why this run didn't fill it and what would, naming the Workflow that fills a
+    Topic effects never does."""
+    entry = report_checks.report_path(finished.run_folder)
+    assert published_index_problems(entry, "effects") == []
+

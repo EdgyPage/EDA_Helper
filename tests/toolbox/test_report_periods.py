@@ -35,6 +35,7 @@ import pandas as pd
 import pytest
 
 import report_checks
+from test_report_overview import published_index_problems
 from test_chart_contract import report_contract_problems_in
 from test_report import assert_claim_ledger_row, claim_blocks_of
 from test_report_describe import (headlines_not_drawn_in, sections_of,
@@ -540,3 +541,11 @@ def test_a_caption_names_where_its_source_file_is_as_explore_does(
     # 14's build: "linked here after the graph's own" is worded as explore words it now.
     written: Written = request.getfixturevalue(name)
     assert "linked here after the graph's own" not in shown_text(written.text)
+
+
+def test_the_index_lists_every_topic_filled_or_with_its_reason(planted: Written) -> None:
+    """D11: periods's small walk publishes an index listing every Topic, each linking its page
+    or saying why this run didn't fill it and what would, naming the Workflow that fills a
+    Topic periods never does."""
+    assert published_index_problems(planted.report_file, "periods") == []
+

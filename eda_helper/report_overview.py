@@ -16,7 +16,7 @@ from .report_claims import (CHECKED_ON, FEWEST_FINDINGS, HOW_SURE_WORDS, NO_FIND
                             few_findings_text, how_sure_words, pointer_place, pointer_text)
 from .report_evidence import EvidenceIndex
 from .report_pages import PageAssets, TopicPage
-from .report_topics import TOPICS, PlannedTopic, Topic
+from .report_topics import TOPICS, PlannedTopic, Topic, elsewhere_reason, scope_reason
 from .text import number_text
 
 
@@ -272,13 +272,52 @@ def _findings_section(claims: list[tuple[str, str]],
     return []
 
 
-def _unpublished(excluded: Set[str], inapplicable: Mapping[str, str] | None
-                 ) -> dict[str, str]:
-    statuses = dict.fromkeys(sorted(excluded), "Excluded")
+def _unpublished(excluded: Set[str], inapplicable: Mapping[str, str] | None,
+                 withheld: Set[str]) -> dict[str, tuple[str, str]]:
+    """Each Topic published with no page: its status and why, by key."""
+    statuses = {key: ("Excluded", scope_reason(key)) for key in sorted(excluded)}
     for key, reason in (inapplicable or {}).items():
         if key not in excluded:
-            statuses[key] = f"Inapplicable — {reason}"
+            statuses[key] = ("Inapplicable", reason)
+    statuses.update(dict.fromkeys(sorted(withheld), (
+        "Excluded from this shared copy",
+        "The Report this copy was shared from holds its page.")))
     return statuses
+
+
+def _unfilled_html(name: str, question_html: str, status: str, reason: str) -> str:
+    """An index row with no page. Evidence shows why it is unfilled; Brief and Decide fold
+    the reason under its status."""
+    return (f'<li>{escaped_text(name)} {question_html} — <details class="collapsed" '
+            f'data-open="evidence" open><summary>{escaped_text(status)}</summary>'
+            f"{escaped_text(reason)}</details></li>")
+
+
+def _index_rows(headings: Mapping[str, tuple[str, str]],
+                statuses: Mapping[str, tuple[str, str]],
+                pages: Mapping[str, Sequence[TopicPage]],
+                published: Mapping[str, list[tuple[Finding | WrittenFinding, str, int]]],
+                elsewhere: Mapping[str, Sequence[str]]) -> list[str]:
+    """One index row per Topic, in `TOPICS`' order: a published one links its page; each
+    other folds why it is unfilled under its status, from `statuses` or, for a Topic this
+    Workflow never fills, the Workflows `elsewhere` names."""
+    rows = []
+    # A reader finds a Topic by its short name: each entry opens with it, its question beside.
+    for key, topic in TOPICS.items():
+        name, question = headings.get(key, (topic.name, topic.question))
+        question_html = f'<span class="muted">({escaped_text(question)})</span>'
+        if key in statuses:
+            rows.append(_unfilled_html(name, question_html, *statuses[key]))
+        elif key not in headings:
+            reason = elsewhere_reason(elsewhere.get(key, ()))
+            rows.append(_unfilled_html(name, question_html, "Not in this Report", reason))
+        elif pages.get(key):
+            title = link_html(pages[key][0].filename, name)
+            rows.append(f"<li>{title} {question_html} — "
+                        f"Completed{_routes(published.get(key, []))}</li>")
+        else:
+            raise ValueError(f"Missing required page for Topic {key}")
+    return rows
 
 
 def render_overview(plans: Sequence[PlannedTopic | Topic], *,
@@ -289,21 +328,23 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
                     excluded: Set[str] = frozenset(),
                     withheld: Set[str] = frozenset(),
                     inapplicable: Mapping[str, str] | None = None,
+                    elsewhere: Mapping[str, Sequence[str]] | None = None,
                     exposures: Sequence[Exposure] = (),
                     comparisons: Sequence[ArticleSection] = (),
                     declared_tests_left_out: int = 0) -> str:
-    """Build the overview alongside the Topic pages, resolving only published claims. Where
-    the run's Principal findings leave out `declared_tests_left_out` of its declared tests,
-    a line under them says how many."""
-    headings = {plan.key: (plan.name, plan.question) for plan in plans}
-    statuses = _unpublished(excluded, inapplicable)
-    statuses.update(dict.fromkeys(sorted(withheld), "Excluded from this shared copy"))
-    for key in statuses:
-        headings.setdefault(key, (TOPICS[key].name, TOPICS[key].question))
+    """Build the overview alongside the Topic pages, resolving only published claims. Its
+    index lists every Topic in `TOPICS`' order: a published one links its page, and
+    each other says why this run didn't fill it and what would, a Topic this Workflow never
+    fills naming the Workflows `elsewhere` lists for it. Where the run's Principal findings
+    leave out `declared_tests_left_out` of its declared tests, a line under them says how
+    many."""
+    statuses = _unpublished(excluded, inapplicable, withheld)
+    headings = {plan.key: (plan.name, plan.question) for plan in plans
+                if plan.key not in statuses}
 
     shared: dict[tuple[str, str, str], list[Finding | WrittenFinding]] = {}
     for finding in findings:
-        if finding.topic in headings and finding.topic not in statuses:
+        if finding.topic in headings:
             identity = (finding.topic, finding.evidence, finding.text)
             shared.setdefault(identity, []).append(finding)
 
@@ -316,19 +357,8 @@ def render_overview(plans: Sequence[PlannedTopic | Topic], *,
         published.setdefault(topic, []).extend(
             (entry, destination, len(claims)) for entry in entries)
 
-    topics = []
-    # A reader finds a Topic by its short name: each entry opens with it, its question beside.
-    for key, (name, question) in headings.items():
-        question_html = f'<span class="muted">({escaped_text(question)})</span>'
-        if key in statuses:
-            title, state = escaped_text(name), escaped_text(statuses[key])
-        elif pages.get(key):
-            title = link_html(pages[key][0].filename, name)
-            state = f"Completed{_routes(published.get(key, []))}"
-        else:
-            raise ValueError(f"Missing required page for Topic {key}")
-        topics.append(f"<li>{title} {question_html} — {state}</li>")
-
+    topics = _index_rows(headings, statuses, pages, published,
+                         {} if elsewhere is None else elsewhere)
     sections = _findings_section(claims, findings, declared_tests_left_out)
     if exposures:
         sections.append(ArticleSection(anchor="exposure", label="Prior exposure",
