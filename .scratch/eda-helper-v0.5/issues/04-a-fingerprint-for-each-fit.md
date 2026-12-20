@@ -1,7 +1,7 @@
 # 04: A fingerprint for each fit in explore's models step
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 01, 02, 03
 
 ## What to build
@@ -55,3 +55,31 @@ half of `03-a-silent-models-step.md`.
   stage merges, on an idle machine (it runs about three and a half hours, and the stage's
   other builds would distort it). The builder leaves that one item and `runtime-history/` to
   the maintainer; everything else in Done when is the builder's.
+- Tests phase: `test_steps_explore.py`'s `test_the_pass_after_the_models_decision_fits_only_the_lists_it_changed`
+  and `test_a_models_step_stopped_mid_step_fits_nothing_it_had_finished` walk a 600-row
+  synthetic Study (`design_study`) and count the models step's plain fits at
+  `suite_models.fit_or_rebuild`, each by its design (`design_of`), inside
+  `steps_explore_models._models_of`; `test_steps_explore_search.py`'s
+  `test_a_changed_input_no_stage_fit_reads_makes_none_again` and
+  `test_an_input_changed_back_reads_back_every_stage_fit_made_before_its_change` (which
+  replaces `test_a_changed_input_reuses_no_stage_fit_even_once_changed_back`, whose "never read
+  again once changed back" D13 reverses) count the search's stage fits at `search.run_search`.
+- Implement phase: each plain fit is read back in `suite_models.fitted_models_of` through a
+  `KeptFits` it is handed (`steps_explore_model_rows.kept_fits_of`, set for one Target by
+  `fits_kept_by` around `_with_interaction_fits`, so `steps_explore_interactions.py` is
+  untouched); a fit's design is `FitDesigns.of` (Target, values, parts, Units, samples, seed,
+  level, the list's Predictors with their levels and values, model and settings, Toolbox
+  version), its record (file hash and warnings, a failed fit's too) a Models Checkpoint under
+  `("fits", target)`. Choice left open: pickle is not an allowed site outside
+  `predictions.py`, so the runner (`run._FitFiles`) writes each plain fit's file, as it is
+  made, to its own place under `models/` with `write_model_file` and reads it back with
+  `load_model_file`; the step's end writes no fit twice, and one Models Checkpoint per model
+  and list means a plain fit changed and changed back is fitted again. The search's input
+  fingerprint is `_search_design_of` (its budget left out) in place of the step's, and
+  `checkpoints.keep_models_saved_under` is gone; halving still saves nothing in the step, as
+  before. `SearchCheckpoints` became `steps_explore_model_rows.FitCheckpoints`
+  (`test_run.py`'s one type hint updated).
+- Fix phase: `run._FitFiles` made `frozen=True` (the one record spelling, `tests/repo/test_one_way.py`); `eda_helper/guide.html` regenerated with `tools/build_guide.py` for the changed sources.
+- Review fixes: Standards 1-2: a file a plain fit is in is a `run._FileOfFit` record (weak fit, hash, `holds`), `_FitFiles.written` is `on_disk`, and `_hold` writes the one line `save` and `load` shared. 3 declined: other Workflows' models step (`_take_piece_result`) calls `_write_step_models` with no files, so the parameter stays optional. 4 declined: `_FitFiles` is the runner's side of the pickle seam (pickle is allowed only in `predictions.py`'s readers and writers, which the step's modules can't import), so it hands `save` and `load` over as callbacks by design. 5 declined: threading `KeptFits` as a parameter would change `steps_explore_interactions._with_interaction_fits`'s signature, a file outside Files; for the maintainer to weigh. 6: `kept_fits_of` keeps nothing unless the run folder, `save` and `load` are all given. 7: `FitDesigns` is `DesignFingerprints`, `_sample` and `_hash` have docstrings. 8: `_search_design_of` is `_SearchRows.design`, beside the fields it reads. 9: `fitted_models_of` names the read result `read_back`, the fit is made in its own branch.
+- Review fixes, Spec: unit tests added in `test_suite_models.py`: a kept fit, and a failed fit's record with its warning, read back as made with nothing fitted again; a design's fingerprint changes with the Target's values, a Predictor's values, the parts, the seed, the list, the model and its settings, and not with fresh copies of the same inputs. `quantile_coefficients` is left out of the design on purpose: within the models step (`fits_kept_by`) it is always None (`_with_interaction_fits` passes None); only the later steps' `_fitted_again` passes tables, outside `fits_kept_by`, where nothing is kept. The byte check compares the ticket's commit with its base, so it runs once this ticket is committed; no phase of this workflow runs it, so it is left to the maintainer, as 03's was.
+- Fix phase 2: the two scaling failures (`test_features.py`'s quantile bins, `test_search.py`'s runner-up selection) time code this ticket doesn't touch; run alone (`--full -m scaling -n0`) they pass twice, so they were timing noise from parallel runs; nothing changed.

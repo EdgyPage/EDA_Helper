@@ -359,6 +359,19 @@ class ModelFits:
 
 
 @dataclass(frozen=True, kw_only=True)
+class KeptFits:
+    """Where `fitted_models_of` keeps each fit it makes, so a later call on the same design
+    reads it back rather than fitting it again (explore's models step, D13). `read` gives the
+    fit of the model `row` on the list of Predictors `set_name` of `rows` as it was made, None
+    where it failed, with the warnings it gave, or None where none is kept for that design;
+    `write` keeps one just made, in the same form."""
+
+    read: Callable[[ModelRow, ModelRows, str],
+                   tuple[FittedModel | None, list[str]] | None]
+    write: Callable[[ModelRow, ModelRows, str, tuple[FittedModel | None, list[str]]], None]
+
+
+@dataclass(frozen=True, kw_only=True)
 class ModelScores:
     """Models scored on one part of the Split (`part`, "validation" or "confirmation"):
     `table` has one row per model (per model and class, for a Target of several classes), each
@@ -928,7 +941,8 @@ def _first_five_listed(names: list[str], joining: str = "and") -> str:
 
 def fitted_models_of(rows: ModelRows, added: list[str] | None = None,
                      quantile_coefficients: dict[str, pd.DataFrame] | None = None, *,
-                     kept: set[str] | None = None) -> ModelFits:
+                     kept: set[str] | None = None,
+                     kept_fits: KeptFits | None = None) -> ModelFits:
     """Every always-run model the Target's type takes, and each model `added` names (those the
     Run file's `suite` names and those whose Proposals a Decision accepted), fitted on each
     list of Predictors in turn. A fit that is refused gives no model and a warning; a fit its
@@ -946,8 +960,12 @@ def fitted_models_of(rows: ModelRows, added: list[str] | None = None,
     `kept`, where given (the Run file's `suite.only` and the baseline), names the only rows
     fitted: an always-run row outside it is neither fitted nor warned about.
 
-    Each model's fit is one part of the running piece's work, "<model> fit <k>/<n>", its
-    line written as it ends (`checkpoints.inner_part`)."""
+    `kept_fits`, where given, keeps each fit under its design (`KeptFits`): a fit it holds
+    is read back, as it was made, with the warnings it gave, and each fit made is kept.
+
+    Each model's fit is one part of the running piece's work, "<model> fit <k>/<n>", or
+    "<model> read back <k>/<n>" for one `kept_fits` gave, its line written as it ends
+    (`checkpoints.inner_part`)."""
     if added is None:
         added = []
     fits = []
@@ -956,9 +974,18 @@ def fitted_models_of(rows: ModelRows, added: list[str] | None = None,
                    if kept is None or row.name in kept]
     planned = list(itertools.product(rows.predictor_sets, fitted_rows))
     for k, (set_name, row) in enumerate(planned, start=1):
-        with inner_part(rows.target, f"{model_name_of(row.name, set_name)} fit", k,
+        read_back = None if kept_fits is None else kept_fits.read(row, rows, set_name)
+        what = "fit" if read_back is None else "read back"
+        with inner_part(rows.target, f"{model_name_of(row.name, set_name)} {what}", k,
                         len(planned)):
-            fit, warnings_of_fit = fit_or_rebuild(row, rows, set_name, quantile_coefficients)
+            if read_back is None:
+                fit, warnings_of_fit = fit_or_rebuild(row, rows, set_name,
+                                                      quantile_coefficients)
+                if kept_fits is not None:
+                    kept_fits.write(row, rows, set_name, (fit, warnings_of_fit))
+            else:
+                fit, warnings_of_fit = read_back
+        del read_back
         if fit is not None:
             fits.append(fit)
         fit_warnings += warnings_of_fit
