@@ -16,7 +16,9 @@ import numpy as np
 from . import checkpoints, paths
 from .cache import stated_sample
 from .checkpoints import ModelsCheckpoints
+from .halving import scoring_note
 from .records import SearchCandidate, SearchStageResult, StageTrial
+from .refusals import Refused
 from .run_file import ALLOWED_VALUES
 from .suite_models import CHANCE_TYPES, EXPLANATORY_ROWS
 from .text import duration_text
@@ -158,8 +160,13 @@ class _StageFits:
 
     def trial_fields(self, stage: str, stand_in: str, option: str,
                      choices: dict[str, str], settings: dict[str, int]) -> dict[str, object]:
-        score = self.fit(stage, stand_in, {**choices, stage: option}, settings.copy(),
-                         self.training, self.validation)
+        """The trial's fields, None where it has no usable score, with the refusal that
+        stopped its scoring, such as a fit predicting missing values, where one did."""
+        try:
+            score = self.fit(stage, stand_in, {**choices, stage: option}, settings.copy(),
+                             self.training, self.validation)
+        except Refused as refusal:
+            return {"trial": None, "refusal": str(refusal)}
         return {"trial": _trial_fields(option, stand_in, score)}
 
 
@@ -325,8 +332,10 @@ def _stage_result(
             if fit["trial"] is not None:
                 trials.append(_trial_from(fit["trial"]))
             else:
-                warn(f"{stand_in} has no Validation score and interval for {option} in "
-                     f"{stage.replace('_', ' ')}. The search skips this option.", stacklevel=2)
+                warn(f"{stand_in} has no Validation score and interval with option {option} "
+                     f"at the {stage.replace('_', ' ')} stage. The search skips this option."
+                     f"{scoring_note(fit.get('refusal', ''))}",
+                     stacklevel=2)
 
     chosen = {}
     for stand_in in stand_ins:

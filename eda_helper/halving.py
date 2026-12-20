@@ -17,6 +17,7 @@ from .cache import nested_sample_positions
 from .checkpoints import ModelsCheckpoints
 from .intervals import unit_codes_of
 from .records import SearchCandidate
+from .refusals import Refused
 from .run_file import SETTINGS, ModelSetting
 from .text import number_text
 
@@ -275,11 +276,17 @@ class _RungFits:
         return _operation_charge(self.cost(candidate.model, candidate.settings.copy(),
                                            len(self.training), len(self.validation)))
 
-    def score_of(self, candidate: HalvingCandidate) -> tuple[float, tuple[float, float]] | None:
-        return _validation_score(self.score(
-            candidate.model, candidate.stage_choices.copy(), candidate.settings.copy(),
-            self.training, self.validation,
-        ))
+    def score_and_refusal_of(self, candidate: HalvingCandidate
+                              ) -> tuple[tuple[float, tuple[float, float]] | None, str]:
+        """The candidate's usable score or None, with the refusal that stopped its scoring,
+        such as a fit predicting missing values, or "" where none did."""
+        try:
+            return _validation_score(self.score(
+                candidate.model, candidate.stage_choices.copy(), candidate.settings.copy(),
+                self.training, self.validation,
+            )), ""
+        except Refused as refusal:
+            return None, str(refusal)
 
 
 def _validation_score(value: object) -> tuple[float, tuple[float, float]] | None:
@@ -507,20 +514,32 @@ def _fit_candidate(
     )
     _warn_about_charge(candidate, rung, len(fits.training), operations, allowance)
     if result is None:
-        score = fits.score_of(candidate)
+        score, refusal = fits.score_and_refusal_of(candidate)
         if saved.run_folder is not None:
-            saved.write(name, fingerprint, {"score": score, "operations": operations,
-                                            "candidate": asdict(candidate), "round": rung})
+            payload = {"score": score, "operations": operations,
+                       "candidate": asdict(candidate), "round": rung}
+            if refusal:
+                payload["refusal"] = refusal
+            saved.write(name, fingerprint, payload)
     else:
         score = _validation_score(result.get("score"))
+        refusal = result.get("refusal", "")
     if score is None:
         charge = "Its stated operation cost is unavailable."
         if operations is not None:
             charge = f"It used {number_text(operations)} stated operations."
         warn(f"{_candidate_name(candidate)} has no usable Validation loss and interval in "
              f"successive halving round {rung}. {charge} The search continues with the "
-             "scored fits.", stacklevel=3)
+             f"scored fits.{scoring_note(refusal)}", stacklevel=3)
     return score, operations
+
+
+def scoring_note(refusal: str) -> str:
+    """What a refused scoring said, for the end of a skipped fit's warning, or "" where none
+    was refused."""
+    if not refusal:
+        return ""
+    return f" The Validation scoring was refused: {refusal}"
 
 
 def _candidate_name(candidate: HalvingCandidate) -> str:

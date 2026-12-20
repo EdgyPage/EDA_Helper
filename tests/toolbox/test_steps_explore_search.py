@@ -334,6 +334,83 @@ def test_a_search_within_its_budget_carries_no_warning(tmp_path: Path) -> None:
     assert path_item(result, SEARCH_PROFILE)["past_budget"] is None
 
 
+# --- A search fit whose chances are missing: skipped, not a stop ------------------------------
+
+
+def class_study(folder: Path) -> StepInputs:
+    """A Target of three classes that `staff` sorts with noise, so the multinomial Logit, its
+    explanatory stand-in, fits and predicts every chance."""
+    table = _rote_feature_rows(320, 0)
+    rng = np.random.default_rng(91)
+    staff = rng.normal(size=len(table))
+    table["staff"] = staff
+    noisy = staff + rng.normal(scale=0.8, size=len(table))
+    table["value"] = np.select([noisy < -0.5, noisy < 0.5], ["low", "middle"], "high")
+    inputs = _rote_feature_inputs(folder, table, ["staff", "site"], split_date=None,
+                                  kinds={"value": "categorical"})
+    inputs.run_file["suite"]["add"] = ["multinomial_logit"]
+    return inputs
+
+
+def search_fits_predict_missing_chances(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make each of the search's own multinomial Logit fits (its list named "search") predict
+    a missing chance for every row, as the multinomial Logit does on a Target its Predictors
+    sort exactly (scikit-learn's wine data); the plain fit's chances stay as they are."""
+    rows = list(suite_models.MODELS)
+    place = [row.name for row in rows].index("multinomial_logit")
+    plain = rows[place]
+
+    def predict(fit: suite_models.FittedModel, model_rows: suite_models.ModelRows,
+                positions: np.ndarray) -> np.ndarray:
+        chances = plain.predict(fit, model_rows, positions)
+        if fit.predictor_set == "search":
+            return np.full(np.shape(chances), np.nan)
+        return chances
+    rows[place] = dataclasses.replace(plain, predict=predict)
+    monkeypatch.setattr(suite_models, "MODELS", tuple(rows))
+
+
+def trials_of(result: StepResult, stand_in: str) -> pd.DataFrame:
+    """The search stages table's rows of `stand_in`, in a fixed order."""
+    table = path_item(result, STAGES_TABLE)
+    own = table[table["stand_in"] == stand_in].astype({"option": str})
+    return own.sort_values(["stage", "option"]).reset_index(drop=True)
+
+
+def path_text(result: StepResult) -> str:
+    """Everything the search's path Artifacts say: their captions and their data."""
+    items = [artifact_of(result, artifact_id_of(prefix, "value"))
+             for prefix in (STAGES_TABLE, RUNGS_TABLE, PATH_TABLE, SEARCH_PROFILE)]
+    return "\n".join(f"{item.caption}\n{item.data}" for item in items)
+
+
+def test_a_search_fit_that_predicts_missing_chances_is_skipped_not_a_stop(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "every").mkdir()
+    (tmp_path / "missing").mkdir()
+    every = searched(class_study(tmp_path / "every"))
+    search_fits_predict_missing_chances(monkeypatch)
+    result = searched(class_study(tmp_path / "missing"))
+    board = board_in(result, "value-low")
+    assert "multinomial_logit (full)" in set(board["model"]), "the plain fit, still ranked"
+    assert board["auc"].notna().all(), "every candidate ranked was scored"
+    logit = trials_of(result, "multinomial_logit")
+    assert logit["validation_score"].notna().all()
+    before = trials_of(every, "multinomial_logit")
+    assert len(logit) < len(before), "the stand-in's trial with missing chances, skipped"
+    kept = set(zip(logit["stage"], logit["option"]))
+    assert kept < set(zip(before["stage"], before["option"]))
+    pd.testing.assert_frame_equal(trials_of(result, search.TREE_STAND_IN),
+                                  trials_of(every, search.TREE_STAND_IN))
+    baseline = board_in(every, "value-low").query("model == 'baseline (full)'")
+    pd.testing.assert_frame_equal(board.query("model == 'baseline (full)'")
+                                  .drop(columns=["slot"]).reset_index(drop=True),
+                                  baseline.drop(columns=["slot"]).reset_index(drop=True))
+    said = path_text(result)
+    assert "multinomial" in said and "missing" in said, (
+        "the search's path says which fit it skipped, and why")
+
+
 # --- Model cards: every stage's choice, and the exact refit from a card -----------------------
 
 
