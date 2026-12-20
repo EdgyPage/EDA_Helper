@@ -105,6 +105,8 @@ profile and 05's profiling run explore with every model named.
   which reads 05's and 15 to 18's findings,
   [21 effects' Unit table by codes](issues/21-effects-unit-table-by-codes.md);
   then the task tickets 05, 06 and 15 to 18 write:
+  [35 the kernel SVM's columns capped by its fold's rows](issues/35-kernel-columns-capped-by-the-fold-rows.md) (from 17; a result change),
+  [36 the kernel SVM within the memory bound](issues/36-the-kernel-svm-within-the-memory-bound.md) (from 17).
   [28 a search candidate with missing chances](issues/28-a-search-candidate-with-missing-chances.md) (from 16; a bug, if it reproduces).
   [27 verifying the noise funnel](issues/27-verifying-the-noise-funnel.md) (D25), then its task tickets.
   [30 kNN reduced or refused by its geometry](issues/30-knn-reduced-or-refused-by-its-geometry.md)
