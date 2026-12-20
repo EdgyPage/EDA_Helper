@@ -188,6 +188,9 @@ Report says what each round ruled out and why. Noise is judged by a seeded shuff
 module holds it for every caller (the Target gate, Predictor screening, kNN's refusal and
 permutation importance). Verified first (D19): research ticket 27.
 
+Amended by D26 (no screen assumed; every option measured) and D27 (removals shorten
+prediction lists only; the record keeps every Predictor with its class).
+
 ## D26 - No screen is assumed; every one is measured, and models are read by their size
 
 The user, 2026-12-20: no assumption about which cleaning or screening works on real data.
