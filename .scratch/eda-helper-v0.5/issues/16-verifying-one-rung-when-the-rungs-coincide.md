@@ -29,3 +29,8 @@ D23's S1 criterion is met or missed. Since S1 moves no number where it holds, a 
 task ticket is a pure speed-up held by the byte check, for 05's list, not 06's.
 
 ## Comments
+
+- From 14 (`research/14-verification-harness.md`): below 25k Training rows, explore's loss
+  cache already makes rungs 2 and 3 free (35 scores asked, 24 fits on scenario (a) at 20k), so
+  S1 saves no fits or seconds today, only the budget's charge and the search's path count.
+  Measure that, and whether the cache holds for every model, before judging S1 by fits.
