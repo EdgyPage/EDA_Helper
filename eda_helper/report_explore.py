@@ -241,7 +241,7 @@ def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
             if evidence not in links.artifacts:
                 evidence = None
             parts.append(_part(dataset, "impact", "Raw and Clean comparison",
-                               report_prepare.impact_html(links, evidence)))
+                               report_shared_topics.impact_html(links, evidence)))
         parts.append(_part(target, "read", "What explore read", _read_html(links, profile),
                            how_we_know=_eligible_html(profile)))
         parts.append(_part(target, "distributions", "Distributions",

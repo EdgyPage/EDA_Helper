@@ -205,6 +205,8 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A Topic or library page's file name, and the pattern matching every page of one | `report_pages.page_filename`, `report_pages.page_pattern` (report-consolidation 03) |
 | The Report settings | `report_pages.REPORT_DEFAULTS` (report-consolidation 03) |
 | Whether an older run folder holds a Report | `report_exposure.has_historical_report` (report-consolidation 03) |
+| A shared Topic's sections, from each Workflow's evidence as `Part`s | `report_shared_topics.data_quality`, `report_shared_topics.eda`, `report_shared_topics.data_stability`, `report_shared_topics.process_performance`, `report_shared_topics.confirmation`, `report_shared_topics.effect_estimation`, `report_shared_topics.temporal_structure`, `report_shared_topics.model_selection`, `report_shared_topics.segments_and_leads` (0.5's 09) |
+| The Raw and Clean comparison, from the preparation history saved with a Clean dataset, in words and as its graph | `report_shared_topics.impact_html`, `report_shared_topics.impact_graph` (0.5's 09; moved from `report_prepare`) |
 | A table cell given as HTML, with its class | `page.HtmlCell` (07, 10) |
 | The run's confidence level, from its Run file | `intervals.confidence_of` (13) |
 | An interval's two end shares at a level | `intervals.interval_ends_of` (13) |

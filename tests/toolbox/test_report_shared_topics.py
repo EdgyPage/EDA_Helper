@@ -360,3 +360,39 @@ def test_a_later_finding_s_label_still_reaches_its_meaning_offline() -> None:
         assert reached, status
         if reached.re.pattern.startswith("href"):
             assert f'id="{reached.group(1)}"' in explained, explained
+
+
+# v0.5's ticket 09: wording read from evidence two Workflows share is written once, in the
+# shared module, and each Workflow passes only its evidence. Describe and Explore (and
+# Prepare's own Report) compare the Raw and Clean data from one saved preparation history.
+SHARED_WORDING = ("impact_html", "impact_graph")
+
+
+@pytest.mark.parametrize("name", SHARED_WORDING)
+def test_the_preparation_comparison_is_worded_once_in_the_shared_module(name: str) -> None:
+    wording = getattr(report_shared_topics, name, None)
+    assert callable(wording), f"report_shared_topics has no {name}"
+    assert wording.__module__ == report_shared_topics.__name__
+    homes = []
+    for path in sorted(Path(eda_helper.__file__).parent.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        if any(isinstance(node, ast.FunctionDef) and node.name == name for node in tree.body):
+            homes.append(path.stem)
+    assert homes == ["report_shared_topics"]
+
+
+def test_the_preparation_comparison_without_its_history_says_why() -> None:
+    assert ("There is no saved preparation history for this Clean dataset."
+            in report_shared_topics.impact_html(LINKS, None))
+    assert ("the Raw and the Clean data can&#x27;t be drawn side by side"
+            in report_shared_topics.impact_graph(LINKS, None))
+
+
+def test_the_standard_s_one_function_table_names_the_shared_renderers() -> None:
+    text = (Path(eda_helper.__file__).parents[1] / "docs" / "agents" / "standards.md"
+            ).read_text(encoding="utf-8")
+    table = text.split("### One function per recurring task", 1)[1].split("\n### ", 1)[0]
+    rows = "\n".join(line for line in table.splitlines() if line.startswith("| "))
+    named = [name for name in (*SHARED, *SHARED_WORDING)
+             if f"`report_shared_topics.{name}`" not in rows]
+    assert named == [], f"the one-function table doesn't name {named}"

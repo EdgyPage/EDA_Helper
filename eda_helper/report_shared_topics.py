@@ -4,6 +4,10 @@ Each Workflow calls a shared Topic's renderer with its own evidence, as `Part`s,
 renderer turns the Parts into the Topic's Sections, one each, in order. The Workflows read
 different steps, so what a section says is theirs. `shared_sections` renders saved Claims
 for any Topic.
+
+Where Workflows read the same evidence, its wording is written here once and each passes
+only the evidence: `impact_html` and `impact_graph` compare the Raw and the Clean data from
+the preparation history saved with a Clean dataset, for Prepare, Describe and Explore.
 """
 
 import hashlib
@@ -11,13 +15,18 @@ import json
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 
-from . import report, wording
+import pandas as pd
+
+from . import page, report, wording
+from .charts_quality import missing_shares_chart
 from .guide import ANCHOR_PREFIX
 from .page import escaped_text
+from .paths import RAW_FOLDER
 from .records import Claim, LineageEntry
 from .report_claims import NumberClaim
-from .report_pages import Section
+from .report_pages import Section, nothing_to_draw_note
 from .report_topics import Topic
+from .text import number_text, percent_text
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -234,3 +243,129 @@ def shared_sections(topic: Topic, claims: list[SavedClaim], *, population: str,
         key = _section_key(topic, saved, population)
         sections.append(Section(key=key, label=heading, finding=body))
     return sections
+
+
+# --- The Raw and Clean comparison, from the Clean dataset's saved preparation history -------
+
+# The id of the comparison's essential graph.
+IMPACT_GRAPH_ID = "graph:raw-and-clean-missing"
+_HISTORY_ROWS = 20
+_HISTORY_CHARACTERS = 200
+
+
+def _history_cell(value: object) -> object:
+    """Keep long reasons and lists readable. The cited profile holds the whole value."""
+    if isinstance(value, (dict, list)):
+        value = json.dumps(value, ensure_ascii=False, indent=1)
+    if isinstance(value, str) and len(value) > _HISTORY_CHARACTERS:
+        return f"{value[:_HISTORY_CHARACTERS]}…"
+    return value
+
+
+def _history_html(saved: dict[str, object], citation: str) -> str:
+    """Preview the saved choices and actions, even when Training cannot be compared."""
+    shown = []
+    for key, heading, label in (("types", "Column types", "column"),
+                                ("quality_rules", "Quality rules", None),
+                                ("decisions", "Preparation decisions", "Proposal"),
+                                ("scripts", "Cleaning scripts", None)):
+        shown.append(f"<h3>{heading}</h3>")
+        history = saved.get(key)
+        if history is None:
+            shown.append("<p>This history was not saved.</p>")
+            continue
+        if not history:
+            shown.append("<p>The profile records no entries.</p>")
+            continue
+        if key == "quality_rules":
+            shown.append("<p>A row can fail several rules. Adding the exclusions can "
+                         "count the same row more than once.</p>")
+        if label is None:
+            records = history[:_HISTORY_ROWS]
+        else:
+            records = []
+            for name, fields in history.items():
+                records.append({label: name, **fields})
+                if len(records) == _HISTORY_ROWS:
+                    break
+        rows = []
+        for record in records:
+            rows.append({field.replace("_", " "): _history_cell(value)
+                         for field, value in record.items()})
+        shown.append(f"<p>Showing {number_text(len(rows))} of "
+                     f"{number_text(len(history))} entries. "
+                     f"See the full profile for values shortened with … {citation}</p>")
+        shown.append(f'<div class="table-scroll">{page.data_table(pd.DataFrame(rows))}</div>')
+    return "\n".join(shown)
+
+
+def impact_graph(links: report.ReportLinks, artifact_id: str | None) -> str:
+    """Each column's missing share in the Raw beside the Clean Training rows, from the
+    Training summaries saved with the Clean dataset, `artifact_id`'s history; a line saying
+    why there is nothing to draw where neither summary was saved."""
+    training = {}
+    if artifact_id is not None:
+        training = links.artifacts[artifact_id].data.get("training") or {}
+    records = []
+    for key, label in ((RAW_FOLDER, "Raw"), ("clean", "Clean")):
+        for column, values in (training.get(key) or {}).get("columns", {}).items():
+            records.append({"part": f"{label} Training", "column": column,
+                            "missing": values["missing"],
+                            "rows": values["missing"] + values["present"]})
+    if not records:
+        return nothing_to_draw_note("No Training summary was saved with the Clean dataset, so "
+                                    "the Raw and the Clean data can't be drawn side by side.")
+    history = links.artifacts[artifact_id]
+    chart = missing_shares_chart(pd.DataFrame(records), IMPACT_GRAPH_ID,
+                                 drawn_for=report.drawn_from(links, artifact_id))
+    caption = (f"{chart.artifact.caption} The Raw Training panel counts the Training rows "
+               "before preparation and the Clean Training panel after it, each from the "
+               "summary saved with the Clean dataset.")
+    return report.add_figure(chart, links, sources=[history], caption=caption)
+
+
+def impact_html(links: report.ReportLinks, artifact_id: str | None) -> str:
+    """Cite the packet snapshot behind population counts and Training distributions."""
+    if artifact_id is None:
+        return ("<p>Training comparisons are unavailable. There is no saved preparation "
+                "history for this Clean dataset.</p>")
+    saved = links.artifacts[artifact_id].data
+    raw_rows = sum(source["rows"] for source in saved["sources"])
+    quality = saved["quality"]
+    training = saved.get("training") or {}
+    citation = report.citation_chips([artifact_id], links)
+    shown = [f"<p>The Clean dataset profile records {number_text(raw_rows)} Raw rows, "
+             f"{number_text(quality['rows'])} checked after cleaning and "
+             f"{number_text(saved['clean_rows'])} kept after quality checks. "
+             f"The Split left {number_text(saved['split_left_out'])} of the retained rows "
+             f"out of fitting and scoring. {citation}</p>",
+             _history_html(saved, citation), "<h3>Training distributions</h3>"]
+    rows = []
+    for key, label in ((RAW_FOLDER, "Raw"), ("clean", "Clean")):
+        population = training.get(key)
+        if population is None:
+            reason = training.get("reason") if key == RAW_FOLDER else None
+            if not reason:
+                reason = "No summary was saved."
+            shown.append(f"<p>{label} Training comparison unavailable. "
+                         f"{escaped_text(reason)}</p>")
+            continue
+        for column, detail in population.get("incomplete", {}).items():
+            shown.append(f"<p>{label} Training comparison unavailable for "
+                         f"{escaped_text(column)}. The column covered "
+                         f"{number_text(detail['covered_rows'])} of "
+                         f"{number_text(population['rows'])} rows. "
+                         f"{escaped_text(detail['reason'])}</p>")
+        for column, values in population["columns"].items():
+            shares = [f"{level} ({percent_text(share)})"
+                      for level, share in values.get("shares", {}).items()]
+            rows.append({"column": column, "Training": label, "rows": population["rows"],
+                         "missing": values["missing"], "present": values["present"],
+                         "mean": number_text(values["mean"]) if "mean" in values else "–",
+                         "range": number_text(values["range"]) if "range" in values else "–",
+                         "level shares": ", ".join(shares) if shares else "–"})
+    if rows:
+        shown.append("<p>The table uses Training rows only. Means and level shares use present "
+                     "values. A dash means the profile has no summary for that measure.</p>")
+        shown.append(f'<div class="table-scroll">{page.data_table(pd.DataFrame(rows))}</div>')
+    return "\n".join(shown)

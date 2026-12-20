@@ -10,7 +10,7 @@ import pandas as pd
 
 from . import intervals, page, report
 from .artifacts import artifact_id_of, packet_path_of
-from .model_cards import card_id_of, cox_term_text_of, terms_text_of
+from .model_cards import card_id_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Sample, StepInputs
 from .report_explore_shared import MODELS, _artifacts_from, _guide_links
@@ -331,12 +331,14 @@ def _cox_formula_html(data: dict[str, object], links: report.ReportLinks) -> str
 
 
 def _cox_coefficients_shown(table: pd.DataFrame, level: str) -> pd.DataFrame:
-    """cox's coefficients table as its card shows it: each term as the formula writes it, its
-    coefficient, interval, hazard ratio, the ratio's interval and its centre. A coefficient
-    past survival.LARGEST_LOG_RATIO has a hazard ratio past the largest number a float holds,
-    so it is endless, with no overflow warning."""
-    terms = [cox_term_text_of(predictor, level_name) for predictor, level_name
-             in zip(table["predictor"], table["level"], strict=True)]
+    """cox's coefficients table as its card shows it: each term as the formula writes it
+    (`cox_term_text_of`'s wording, built a column at a time), its coefficient, interval,
+    hazard ratio, the ratio's interval and its centre. A coefficient past
+    survival.LARGEST_LOG_RATIO has a hazard ratio past the largest number a float holds, so it
+    is endless, with no overflow warning."""
+    predictors = table["predictor"].astype(str)
+    levels = table["level"].astype(str)
+    terms = predictors.where(levels == "", "[" + predictors + " = " + levels + "]")
     with np.errstate(over="ignore"):
         ratios = {key: np.exp(table[key])
                   for key in ("coefficient", "interval_low", "interval_high")}

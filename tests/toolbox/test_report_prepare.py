@@ -41,8 +41,8 @@ from test_report_describe import (
     draws_raw_against_clean, headlines_not_drawn_in, sections_of, topic_pages_without_a_figure,
 )
 from eda_helper import (clean_dataset, column_types, lineage, report, report_prepare,
-                        report_overview, report_prepare_shared, report_topics, run_file,
-                        report_publish, workflows)
+                        report_overview, report_prepare_shared, report_shared_topics,
+                        report_topics, run_file, report_publish, workflows)
 from eda_helper.records import StepInputs
 from eda_helper.report_pages import Section
 from eda_helper.refusals import Refused
@@ -902,7 +902,7 @@ def test_impact_explains_partial_raw_training_coverage(
     (tmp_path / "profile.json").write_text(profile, encoding="utf-8", newline="\n")
     links = report.links_of(example.inputs, [])
     key = report_prepare.register_preparation(tmp_path, links)
-    impact = report_prepare.impact_html(links, key)
+    impact = report_shared_topics.impact_html(links, key)
     assert "7 of 10" in impact
     assert "A source omitted &lt;region&gt;." in impact
     assert "Clean" in impact and "region" in impact
@@ -922,7 +922,7 @@ def test_impact_traces_saved_changes_to_the_packet(tmp_path: Path, example: Writ
     (tmp_path / "profile.json").write_text(profile, encoding="utf-8", newline="\n")
     links = report.links_of(example.inputs, [])
     key = report_prepare.register_preparation(tmp_path, links)
-    impact = report_prepare.impact_html(links, key)
+    impact = report_shared_topics.impact_html(links, key)
     assert key in impact and "<city>" not in impact
     assert "Column types" in impact and "categorical" in impact
     assert "Quality rules" in impact and "amount &lt; 100" in impact and ">3<" in impact
