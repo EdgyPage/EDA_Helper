@@ -137,6 +137,11 @@ before each push, and commit what it changes. `usage/baseline.json` is the user'
 loop at the top of `tools/ci_history.py`'s docstring in a scratch folder, then
 `.venv/Scripts/python tools/run_tests.py history <that folder>`, and commit what it changes.
 
+`runtime-history/` holds the Runtime profile the same way, one every-model profile and its
+report per measured commit, the baseline later work compares with. Measure one on an idle
+machine as `docs/runtime-growth.md` says at the end of each version's build and after a
+ticket that changes a step's cost, and commit both files.
+
 ## Offline
 
 The work computer has no network, so nothing the Toolbox ships reaches one: not the Toolbox,

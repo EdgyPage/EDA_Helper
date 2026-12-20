@@ -94,6 +94,9 @@ def pytest_addoption(parser: pytest.Parser) -> None:
                      help="use a reduced resample count for a verification profile")
     parser.addoption("--workflow-growth-accept-model-additions", action="store_true",
                      help="measure Explore with accepted model and fill proposals")
+    parser.addoption("--workflow-growth-every-model", action="store_true",
+                     help="measure Explore naming every model, a Target of each type, "
+                          "with its model proposals accepted and each model timed")
     parser.addoption("--workflow-growth-bound", action="append", default=[],
                      metavar="WORKFLOW=RATIO", help="assert an expected doubling bound")
 

@@ -6,7 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from eda_helper import runtime_growth
 from eda_helper.runtime_growth import compare_rows, main
+from eda_helper.workflows import BUILT_WORKFLOWS
+
+REPO = Path(__file__).resolve().parents[2]
 
 @pytest.fixture
 def samples() -> dict[int, dict[str, float]]:
@@ -208,3 +212,127 @@ def test_preview_flags_only_model_route_changes_in_compared_measurements(
     output = capsys.readouterr().out
     assert "| Serial sweep |" in output
     assert ("The compared measurements used different models" in output) is warn
+
+
+# --- The profile's report -------------------------------------------------------------------
+
+
+def _run_at(workflow: str, scale: float) -> dict[str, object]:
+    """One run's observation as the every-model profile records it: its steps' times, its
+    sittings, its Report's seconds apart from analysis, and, for explore, each model's fits
+    and predictions by step and Target (`parts`), the search's total among them."""
+    pieces = [{"step": "first_step", "piece": "all", "rows": 10, "columns": 4,
+               "seconds": 0.5 * scale, "operations": None, "stated_cost": "n"}]
+    parts: list[dict[str, object]] = []
+    if workflow == "explore":
+        pieces = [
+            {"step": "clean_dataset_and_objective", "piece": "all", "rows": 10, "columns": 4,
+             "seconds": 2.0, "operations": None, "stated_cost": "n"},
+            {"step": "models", "piece": "late", "rows": 10, "columns": 4,
+             "seconds": 2.0 * scale, "operations": None, "stated_cost": "n"},
+            {"step": "models", "piece": "order_value", "rows": 10, "columns": 4,
+             "seconds": 4.0 if scale == 1 else 11.0, "operations": None, "stated_cost": "n"},
+        ]
+        parts = [
+            {"step": "models", "what": "fit", "model": "random_forest", "target": "late",
+             "target_type": "boolean", "seconds": scale ** 2, "calls": round(4 * scale)},
+            {"step": "models", "what": "predict", "model": "knn", "target": "late",
+             "target_type": "boolean", "seconds": 2.0 if scale == 1 else 3.0, "calls": 10},
+            {"step": "models", "what": "search", "model": "", "target": "", "target_type": "",
+             "seconds": 3.0 * scale, "calls": 1},
+        ]
+    return {"workflow": workflow, "run": workflow, "seconds": 10.0 * scale,
+            "sittings": [6.0 * scale, 4.0 * scale], "report_seconds": 1.5 * scale,
+            "settings": {}, "pieces": pieces, "parts": parts, "decisions": {},
+            "model_cards": []}
+
+
+@pytest.fixture
+def every_model_profile(tmp_path: Path) -> Path:
+    """A two-point profile: every Workflow doubles but explore, which triples; explore's
+    models step grows 2.5 times, random forest's fits 4 times, kNN's predictions 1.5 times
+    and the search twice."""
+    path = tmp_path / "every-model.json"
+    measured = []
+    for rows, scale in ((100, 1.0), (200, 2.0)):
+        runs = [_run_at(workflow, scale) for workflow in BUILT_WORKFLOWS]
+        measured.append({"rows": rows, "order_rate_scale": scale, "runs": runs,
+                         "seconds": {run["workflow"]: run["seconds"] for run in runs}})
+    measured[1]["seconds"]["explore"] = 30.0
+    measured[1]["runs"][list(BUILT_WORKFLOWS).index("explore")]["seconds"] = 30.0
+    profile = {
+        "version": runtime_growth.PROFILE_VERSION,
+        "workload": "wide synthetic orders and staffing (every model named)",
+        "measured_at_utc": "2026-12-19T18:57:00+00:00",
+        "software": {"The Toolbox": "0.4.0", "Python": "3.13"},
+        "source": {"reported_revision": "f" * 40, "tracked_changes": False},
+        "baseline_rows": 100,
+        "column_count": 40,
+        "samples": {str(point["rows"]): point["seconds"] for point in measured},
+        "measurements": measured,
+    }
+    path.write_text(json.dumps(profile), encoding="utf-8")
+    return path
+
+
+def _section(text: str, heading: str) -> str:
+    """The report's text under `## heading`, up to the next heading of that level."""
+    start = text.index(f"## {heading}\n")
+    end = text.find("\n## ", start + 1)
+    return text[start:] if end == -1 else text[start:end]
+
+
+def _row(section: str, *words: str) -> str:
+    """The first table line of `section` holding every one of `words`, any case."""
+    for line in section.splitlines():
+        if line.startswith("|") and all(word.lower() in line.lower() for word in words):
+            return line
+    raise AssertionError(f"No table row holds {words}:\n{section}")
+
+
+def test_the_report_compares_the_workflows_and_how_each_grows_between_counts(
+        every_model_profile: Path) -> None:
+    report = runtime_growth.profile_report(every_model_profile)
+
+    workflows = _section(report, "Workflows against each other")
+    assert "3×" in _row(workflows, "explore")
+    assert "2×" in _row(workflows, "describe")
+    for column in ("analysis", "report", "sitting"):
+        assert column in workflows.lower(), column
+    assert "200" in workflows
+
+
+def test_the_report_compares_the_steps_within_each_workflow(every_model_profile: Path) -> None:
+    steps = _section(runtime_growth.profile_report(every_model_profile),
+                     "Steps within each Workflow")
+
+    assert "2.5×" in _row(steps, "models")
+    assert "1×" in _row(steps, "clean_dataset_and_objective")
+
+
+def test_the_report_compares_the_models_within_explore(every_model_profile: Path) -> None:
+    models = _section(runtime_growth.profile_report(every_model_profile),
+                      "Models within explore")
+
+    assert "4×" in _row(models, "random_forest", "fit")
+    assert "1.5×" in _row(models, "knn", "predict")
+    assert "2×" in _row(models, "search")
+    assert "late" in models
+
+
+def test_the_report_cites_its_profile(every_model_profile: Path) -> None:
+    report = runtime_growth.profile_report(every_model_profile)
+
+    assert "every-model.json" in report
+    assert "2026-12-19" in report
+    assert "f" * 40 in report
+    assert str(every_model_profile.parent) not in report
+
+
+def test_the_docs_say_how_to_run_the_every_model_mode_and_where_its_output_goes() -> None:
+    guide = (REPO / "docs" / "runtime-growth.md").read_text(encoding="utf-8")
+    agents = (REPO / "AGENTS.md").read_text(encoding="utf-8")
+
+    assert "--workflow-growth-every-model" in guide
+    assert "runtime-history/" in guide
+    assert "runtime-history/" in agents
