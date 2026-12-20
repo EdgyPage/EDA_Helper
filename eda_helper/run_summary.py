@@ -66,7 +66,7 @@ from .clean_dataset import (CONFIRMATION, LEFT_OUT_COLUMN, PART_COLUMN, TRAINING
                             open_clean_dataset, population_parts, rows_in_parts)
 from .costs import COSTS, StatedCost, big_o_of, method_cost_of, step_cost_of
 from .intervals import confidence_of, resamples_of
-from .paths import PACKET_FOLDER, toolbox_version
+from .paths import PACKET_FOLDER, TOOLBOX_FOLDER, toolbox_version
 from .period_search import MISSING_DAY, days_of, mondays_of
 from .records import ArtifactData, RunSummaryRow
 from .run_file import RUN_PLAN_ID, runs_of, whole_population
@@ -110,6 +110,19 @@ MOST_RATE_SPREAD = 3
 CANT_ESTIMATE = "can't estimate yet"
 # The Run plan's estimate's seconds: at the middle, the lowest and the highest earlier rate.
 ESTIMATE_SECONDS = ("seconds", "low_seconds", "high_seconds")
+# The rates the Toolbox ships, in its folder, which `runtime_growth --rates` writes from
+# the Runtime profile: each Workflow's steps' seconds per million Operations at the lowest,
+# median and highest of the profile's runs: the file's names for them, each with the
+# `ESTIMATE_SECONDS` column it fills.
+RATES_FILE = "rates.json"
+SHIPPED_COLUMNS = {"median": "seconds", "low": "low_seconds", "high": "high_seconds"}
+# Where the shipped rates were measured, the only machine the Toolbox names.
+REFERENCE_MACHINE = "the reference machine"
+# The estimate table's column saying whose rates its seconds use: the reference machine's,
+# shipped, before the Study has finished runs of the Workflow, then those runs'.
+RATES_FROM = "rates_from"
+STUDY_RUNS = "this Study's finished runs"
+SECONDS_IN_AN_HOUR = 3600
 # The sizes a step counts over every Target, which add up over its Targets
 # (`gathered_sizes`); every other size is one Target's, such as `q`, the most of them.
 SUMMED_SIZES = ("number_pairs", "two_group_pairs", "many_group_pairs", "table_pairs",
@@ -545,8 +558,9 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
                 "named as not known. The "
                 "operations are what that formula comes to: a rough count, not measured, and "
                 f"not counted where a size is not known.{empty_calls} "
-                "Nothing here names the computer that "
-                f"ran it. {_measured_sentence(rows, estimate)}{read_note}",
+                "Nothing here names the computer that ran it; the reference machine an "
+                "estimate names is the one the Toolbox's shipped rates were measured on. "
+                f"{_measured_sentence(rows, estimate)}{read_note}",
         n=len(table), data=table)
 
 
@@ -603,32 +617,45 @@ def estimate_text(estimate: pd.DataFrame) -> str | None:
     gives the run, as a person reads it: "about 25 minutes (15 to 40)", from its seconds at
     the middle, the lowest and the highest earlier time per operation, summed over its steps;
     "can't estimate yet" where the highest is more than `MOST_RATE_SPREAD` times the lowest;
-    None where any counted step lacks a time estimate.
-    The one writer of the estimate's time."""
+    None where any counted step lacks a time estimate. From the shipped rates (`RATES_FROM`),
+    "about 3 hours on the reference machine (1 to 6)": their range is the spread of the
+    reference machine's own runs, which a first run has nothing narrower than, so it is
+    stated however wide. The one writer of the estimate's time."""
     counted = estimate.dropna(subset=["operations"])
     totals = counted[list(ESTIMATE_SECONDS)].sum(min_count=1, skipna=False)
     if totals.isna().any():
         return None
     middle, low, high = totals.tolist()
-    if high > MOST_RATE_SPREAD * low:
+    is_shipped = is_from_shipped_rates(estimate)
+    if high > MOST_RATE_SPREAD * low and not is_shipped:
         return CANT_ESTIMATE
     unit = _unit_of(middle)
-    return (f"about {_time_text(middle, unit)} ({duration_text(low / unit, None)} to "
+    where = f" on {REFERENCE_MACHINE}" if is_shipped else ""
+    return (f"about {_time_text(middle, unit)}{where} ({duration_text(low / unit, None)} to "
             f"{duration_text(high / unit, None)})")
 
 
+def is_from_shipped_rates(estimate: pd.DataFrame) -> bool:
+    """Whether the Run plan's `estimate` table's seconds use the rates the Toolbox ships,
+    measured on the reference machine, as its `RATES_FROM` column says, not the Study's
+    finished runs'."""
+    return RATES_FROM in estimate and bool((estimate[RATES_FROM] == REFERENCE_MACHINE).any())
+
+
 def _time_text(seconds: float, unit: int | None = None) -> str:
-    """`seconds` in minutes, or in seconds below a minute, unless `unit` (1 or 60)
-    says which: "21 minutes", "40 seconds"."""
+    """`seconds` in hours, in minutes below an hour, or in seconds below a minute, unless
+    `unit` (1, 60 or 3600) says which: "3 hours", "21 minutes", "40 seconds"."""
     if unit is None:
         unit = _unit_of(seconds)
-    noun = "minute" if unit == SECONDS_IN_A_MINUTE else "second"
+    noun = {SECONDS_IN_AN_HOUR: "hour", SECONDS_IN_A_MINUTE: "minute"}.get(unit, "second")
     return duration_text(seconds / unit, noun)
 
 
 def _unit_of(seconds: float) -> int:
-    """The unit, in seconds, a time of `seconds` reads in: minutes (60), or seconds (1) below
-    a minute."""
+    """The unit, in seconds, a time of `seconds` reads in: hours (3600), minutes (60) below an
+    hour, or seconds (1) below a minute."""
+    if seconds >= SECONDS_IN_AN_HOUR:
+        return SECONDS_IN_AN_HOUR
     return SECONDS_IN_A_MINUTE if seconds >= SECONDS_IN_A_MINUTE else 1
 
 
@@ -637,6 +664,17 @@ class EarlierRun:
     folder: Path
     rates: dict[str, float]
     seconds: float
+
+
+def shipped_rates(workflow: str) -> pd.DataFrame:
+    """The rates the Toolbox ships for `workflow` (`RATES_FILE`): each step's seconds per
+    Operation, one row a step, in the `ESTIMATE_SECONDS` columns at the reference machine's
+    median, lowest and highest; no row for a step it has no rate for."""
+    shipped = json.loads((TOOLBOX_FOLDER / RATES_FILE).read_text(encoding="utf-8"))
+    per_million = pd.DataFrame.from_dict(shipped["rates"].get(workflow, {}), orient="index",
+                                         dtype=float)
+    per_operation = per_million.rename(columns=SHIPPED_COLUMNS) / MILLION
+    return per_operation.reindex(columns=list(ESTIMATE_SECONDS)).astype(float)
 
 
 def earlier_rates(study_folder: Path, workflow: str, runs: int) -> list[EarlierRun]:

@@ -144,6 +144,8 @@ FILES: tuple[str, ...] = (
     "report_effects_targets.py", "report_periods_shared.py", "report_periods_searches.py",
     "report_periods_weeks.py", "report_explore_curves.py", "report_explore_leaderboards.py",
     "report_explore_settings.py",
+    # 0.5's rows (`.scratch/eda-helper-v0.5/`).
+    "rates.json",                                       # 08 the shipped rates
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
