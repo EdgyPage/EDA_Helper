@@ -53,3 +53,9 @@ Blocked by: 01, 02
   them, which are this ticket's change; list them in the Answer.
 
 ## Comments
+
+The baseline (`runtime-history/2026-12-19-a559956.md`) names the long steps: explore's `models`
+(2,189 seconds at 9,941 orders), `segments_and_leads` (1,980) and `confirmation` (154), periods'
+`held_out_tests` and forecast's fitting step (about 40 each). Explore also spends 1,479 seconds
+outside its steps, almost all in its third sitting, which the whole-run summary should make
+visible.
