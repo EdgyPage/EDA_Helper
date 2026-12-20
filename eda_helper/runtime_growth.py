@@ -23,6 +23,7 @@ from itertools import chain
 from pathlib import Path
 from statistics import median
 
+from .checkpoints import is_inner
 from .run_summary import MILLION, REFERENCE_MACHINE
 from .text import duration_text, number_text
 from .workflows import BUILT_WORKFLOWS
@@ -400,7 +401,7 @@ def _workflows_section(profile: _Profile, measured: dict[int, list[dict[str, obj
     split = []
     for count, runs in measured.items():
         for run in runs:
-            analysis = math.fsum(piece["seconds"] for piece in run["pieces"])
+            analysis = math.fsum(piece["seconds"] for piece in _own_pieces(run))
             other = run["seconds"] - analysis - run["report_seconds"]
             sittings = ", ".join(duration_text(seconds, unit=None)
                                  for seconds in run["sittings"])
@@ -410,6 +411,12 @@ def _workflows_section(profile: _Profile, measured: dict[int, list[dict[str, obj
                           duration_text(other, None), sittings])
     headings = ["rows", "run", "seconds", "analysis", "Report", "other", "each sitting"]
     return [*lines, *_table(headings, split), ""]
+
+
+def _own_pieces(run: dict[str, object]) -> list[dict[str, object]]:
+    """The run's step pieces, without the lines inside a piece (a fit's or a stage's
+    summary), whose seconds their piece's own line already holds."""
+    return [piece for piece in run["pieces"] if not is_inner(str(piece["piece"]))]
 
 
 def _steps_section(measured: dict[int, list[dict[str, object]]]) -> list[str]:
@@ -423,7 +430,7 @@ def _steps_section(measured: dict[int, list[dict[str, object]]]) -> list[str]:
             for run in runs:
                 if run["workflow"] == name:
                     keyed += [(count, (piece["step"],), piece["seconds"])
-                              for piece in run["pieces"]]
+                              for piece in _own_pieces(run)]
         steps = _summed(counts, keyed)
         rows = [[step, *_growth_cells(values)] for (step,), values in steps.items()]
         lines += [f"### {name}", "", *_table(["step", *_growth_headings(counts)], rows), ""]

@@ -233,6 +233,11 @@ def _run_at(workflow: str, scale: float) -> dict[str, object]:
              "seconds": 2.0 * scale, "operations": None, "stated_cost": "n"},
             {"step": "models", "piece": "order_value", "rows": 10, "columns": 4,
              "seconds": 4.0 if scale == 1 else 11.0, "operations": None, "stated_cost": "n"},
+            # A line inside the piece above, its seconds already in the piece's own: 03's
+            # summary of one fit, which no total adds again.
+            {"step": "models", "piece": "order_value · knn (full) fit 2/9", "rows": 10,
+             "columns": 4, "seconds": 3.0 * scale, "operations": None,
+             "stated_cost": "counted in its piece's line"},
         ]
         parts = [
             {"step": "models", "what": "fit", "model": "random_forest", "target": "late",
@@ -301,6 +306,7 @@ def test_the_report_compares_the_workflows_and_how_each_grows_between_counts(
     for column in ("analysis", "report", "sitting"):
         assert column in workflows.lower(), column
     assert "200" in workflows
+    assert "−" not in workflows, "a line inside a piece was added to the analysis again"
 
 
 def test_the_report_compares_the_steps_within_each_workflow(every_model_profile: Path) -> None:
