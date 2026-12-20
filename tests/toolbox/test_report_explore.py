@@ -28,6 +28,7 @@ import json
 import math
 import re
 import shutil
+import warnings
 from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
@@ -38,7 +39,7 @@ import pytest
 import eda_helper as eh
 import report_checks
 from eda_helper import (intervals, page, report, report_claims, report_explore,
-                        report_explore_grid, report_explore_leaderboards,
+                        report_explore_cards, report_explore_grid, report_explore_leaderboards,
                         report_explore_segments, report_explore_shared, report_pages, run_file,
                         search, segments, steps_explore,
                         steps_explore_model_rows, steps_explore_models, suite_models,
@@ -2089,3 +2090,23 @@ def test_a_section_whose_headline_states_a_number_draws_the_graph_beside_it(
     # number and interval in their Headline, as the prototypes do.
     assert "hypothesis_testing" in headlined, headlined
     assert len(headlined.get("confirmation", [])) >= len(TARGETS), headlined
+
+
+def test_a_cox_hazard_ratio_too_large_to_write_reads_as_endless() -> None:
+    links = report.ReportLinks(artifacts={}, predictors=[], step_titles={}, guide_titles={},
+                               run="run-explore-orders-1", datasets=["clean-orders-1"],
+                               units={}, made_by={}, level=0.95)
+    data = {"level": 0.95, "first_levels": {}, "formula": "log hazard ratio = 800 × items",
+            "coefficients": [{"predictor": "items", "level": "", "coefficient": 800.0,
+                              "interval_low": 1.0, "interval_high": 1600.0, "centre": 2.0}],
+            "baseline": [{"horizon": 7, "share": 0.9}]}
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        shown = report_explore_cards._cox_formula_html(data, links)
+
+    assert "endless" in shown
+    assert "too large to write" in shown
+    data["coefficients"][0].update(coefficient=0.5, interval_low=0.1, interval_high=0.9)
+    measured = report_explore_cards._cox_formula_html(data, links)
+    assert "endless" not in measured and "too large to write" not in measured

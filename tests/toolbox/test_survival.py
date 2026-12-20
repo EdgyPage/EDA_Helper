@@ -13,6 +13,7 @@ are also held to statsmodels' reference computations, and Harrell's C to a pair-
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 
 import numpy as np
@@ -474,3 +475,10 @@ def test_the_curves_scale_along_their_count_and_their_peak_stays_flat() -> None:
         return curves_job(100_000, groups)
     scaling.check_time_scales(job_at, (4, 8))
     scaling.check_peak_flat(job_at, (4, 8))
+
+
+
+def test_a_hazard_ratio_too_large_for_a_float_is_endless() -> None:
+    assert survival.ratio_of(800.0) == math.inf
+    assert survival.ratio_of(math.log(2.0)) == pytest.approx(2.0)
+    assert survival.ratio_of(-800.0) == 0.0

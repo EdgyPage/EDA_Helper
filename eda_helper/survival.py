@@ -10,6 +10,7 @@ prediction) is as long as the table, read at the rows `Durations.rows` kept."""
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass
 
 import numpy as np
@@ -27,6 +28,9 @@ KAPLAN_MEIER_LEVELS = 8
 # The days at which each curve's share without the event is read.
 HORIZON_DAYS = (30, 90, 365)
 DAY = pd.Timedelta(days=1)
+# The largest log a float's e to the power of can hold, about 709.8: past it, a hazard ratio
+# is endless.
+LARGEST_LOG_RATIO = math.log(sys.float_info.max)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -328,8 +332,16 @@ def _one_term_cox(follow_up: _FollowUp, values: np.ndarray, level: float) -> Est
     Wald interval at confidence `level` and its p-value."""
     fit = _cox_fit(follow_up, values)
     low, high = _wald_interval(float(fit.params[0]), float(fit.bse[0]), level)
-    return Estimate(estimate=math.exp(float(fit.params[0])),
-                    interval=(math.exp(low), math.exp(high)), p_value=float(fit.pvalues[0]))
+    return Estimate(estimate=ratio_of(float(fit.params[0])),
+                    interval=(ratio_of(low), ratio_of(high)), p_value=float(fit.pvalues[0]))
+
+
+def ratio_of(log_ratio: float) -> float:
+    """e to the power of `log_ratio`, endless past the largest number a float holds, where
+    `math.exp` would refuse with an overflow."""
+    if log_ratio > LARGEST_LOG_RATIO:
+        return math.inf
+    return math.exp(log_ratio)
 
 
 def hazard_ratio_of(durations: Durations, groups: pd.Series | np.ndarray, of: object,

@@ -310,16 +310,15 @@ def _cox_formula_html(data: dict[str, object], links: report.ReportLinks) -> str
         sentences.append("Where a coefficient's interval holds 0 (its hazard ratio's holds "
                          "1), the data don't show whether that term brings the event sooner "
                          "or later.")
-    table["term"] = [cox_term_text_of(predictor, level_name) for predictor, level_name
-                     in zip(table.pop("predictor"), table.pop("level"), strict=True)]
-    shown = pd.DataFrame({
-        "term": table["term"], "coefficient": table["coefficient"],
-        f"{level} interval low": table["interval_low"],
-        f"{level} interval high": table["interval_high"],
-        "hazard ratio": np.exp(table["coefficient"]),
-        f"hazard ratio's {level} interval low": np.exp(table["interval_low"]),
-        f"hazard ratio's {level} interval high": np.exp(table["interval_high"]),
-        "centre": table["centre"]})
+    shown = _cox_coefficients_shown(table, level)
+    if any(np.isinf(shown[column]).any() for column in shown.columns
+           if column.startswith("hazard ratio")):
+        sentences.append("A hazard ratio shown as endless is too large to write: its "
+                         "coefficient is above about 709, and e to that power is past the "
+                         "largest number the table can hold. A coefficient that large means "
+                         "the data hardly pin the term down, often because few Units are at "
+                         "that level. Read the term as unmeasured, not as a huge effect, and "
+                         "consider leaving it out of the Predictors.")
     reference = pd.DataFrame(data["baseline"]).rename(columns={
         "horizon": "horizon (days)", "share": "reference Unit's share without the event"})
     return (f"<p>Its formula, which gives each Unit's log hazard ratio: "
@@ -329,6 +328,26 @@ def _cox_formula_html(data: dict[str, object], links: report.ReportLinks) -> str
             f"<p>The reference Unit's share without the event at each horizon:</p>"
             f"{page.data_table(reference)}")
 
+
+
+def _cox_coefficients_shown(table: pd.DataFrame, level: str) -> pd.DataFrame:
+    """cox's coefficients table as its card shows it: each term as the formula writes it, its
+    coefficient, interval, hazard ratio, the ratio's interval and its centre. A coefficient
+    past survival.LARGEST_LOG_RATIO has a hazard ratio past the largest number a float holds,
+    so it is endless, with no overflow warning."""
+    terms = [cox_term_text_of(predictor, level_name) for predictor, level_name
+             in zip(table["predictor"], table["level"], strict=True)]
+    with np.errstate(over="ignore"):
+        ratios = {key: np.exp(table[key])
+                  for key in ("coefficient", "interval_low", "interval_high")}
+    return pd.DataFrame({
+        "term": terms, "coefficient": table["coefficient"],
+        f"{level} interval low": table["interval_low"],
+        f"{level} interval high": table["interval_high"],
+        "hazard ratio": ratios["coefficient"],
+        f"hazard ratio's {level} interval low": ratios["interval_low"],
+        f"hazard ratio's {level} interval high": ratios["interval_high"],
+        "centre": table["centre"]})
 
 def _card_importances_html(data: dict[str, object], links: report.ReportLinks) -> str:
     """Read the Validation score drops, their paired intervals and the saved findings."""
