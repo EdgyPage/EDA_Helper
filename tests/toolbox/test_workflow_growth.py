@@ -31,10 +31,11 @@ import end_to_end
 import test_memory_budget as wide
 from explore_walks import (decide_the_dates, edit_run_file, experiment_on_the_orders,
                            forecast_the_orders, new_run, printed_by)
-from eda_helper import (example, intervals, model_cards, run_file, run_summary, search,
-                        steps_explore_models, suite_models, workflows)
+from eda_helper import (bayesian_network, example, intervals, model_cards, run_file,
+                        run_summary, search, steps_explore_models, suite_models, workflows)
 from eda_helper import run as run_module
-from eda_helper.graph import write_causal_graph
+from eda_helper.graph import (AttachedDataset, CausalGraph, Node, check_causal_graph,
+                              write_causal_graph)
 from eda_helper.paths import PACKET_FOLDER, RAW_FOLDER, RUN_FILE
 from eda_helper.report_history import PUBLICATION
 from eda_helper.run import Run
@@ -68,6 +69,20 @@ EVERY_MODEL_TARGETS = (
     ("channel", ["site", "priority", "items", "distance_km"]),
     ("priority", ["site", "channel", "items"]),
     ({"duration": "travel_minutes", "event": "late"}, ["site", "channel", "priority", "items"]),
+)
+# The every-model mode's Causal graph of the orders alone, drawn before explore so its suite
+# can fit the Bayesian network: the order's measures, then its value and whether it was late,
+# each Target's type as the suite reads it. The effects run's graph spans staffing too, so
+# explore, on the orders, can't use it; this one takes the next version.
+NETWORK_TARGET_TYPES = {"order_value": "numeric", "late": "boolean"}
+EVERY_MODEL_GRAPH = CausalGraph(
+    version="causal-graph-2",
+    nodes=[Node(name=name,
+                datasets=[AttachedDataset(dataset="clean-orders-1", columns=columns)])
+           for name, columns in (("order", ["site", "channel", "priority", "items",
+                                            "distance_km"]),
+                                 ("value", ["order_value"]), ("lateness", ["late"]))],
+    edges=[("order", "value"), ("order", "lateness")],
 )
 
 
@@ -256,6 +271,14 @@ def _search_target(args: tuple[object, ...], kwargs: dict[str, object]) -> tuple
     return str(kwargs.get("checkpoint_scope", "")), str(args[0])
 
 
+def _network_target(args: tuple[object, ...], kwargs: dict[str, object]) -> tuple[str, str]:
+    """The network's Target, the column it keeps rows for, and that Target's type."""
+    target = kwargs.get("keep_rows_for")
+    if target is None:
+        return "", ""
+    return str(target), NETWORK_TARGET_TYPES.get(str(target), "")
+
+
 def _time_to_event_target(args: tuple[object, ...], kwargs: dict[str, object]
                           ) -> tuple[str, str]:
     """The time-to-event fits and scores read one Target, named by the step's piece."""
@@ -303,6 +326,9 @@ def _model_timers() -> Iterator[list[dict[str, object]]]:
             patch.setattr(run_module, "_take_piece_result", take_piece)
             patch.setattr(search, "run_search",
                           timed(search.run_search, "search", "", _search_target))
+            patch.setattr(bayesian_network, "fit_network",
+                          timed(bayesian_network.fit_network, "fit", bayesian_network.MODEL,
+                                _network_target))
             for what, name in (("fit", "time_to_event_fits_of"),
                                ("score", "time_to_event_scores_of")):
                 patch.setattr(steps_explore_models, name, timed(
@@ -334,6 +360,8 @@ def _run_named(study: eh.Study, name: str, *, accept_explore_additions: bool = F
     workflow, slug, change = RUNS[name]
     if workflow == "effects":
         write_causal_graph(wide.wide_staffing_graph(), study._folder)
+    if workflow == "explore" and every_model:
+        write_causal_graph(EVERY_MODEL_GRAPH, study._folder)
     run = new_run(study._folder, workflow, slug)
 
     def configure(content: dict[str, object]) -> None:
@@ -598,6 +626,16 @@ def test_every_model_names_each_model_neither_always_run_nor_out_and_a_target_of
         {"duration": target["duration"], "event": target["event"]}
         for target in targets if isinstance(target, dict)]
     assert sum(isinstance(target, dict) for target in targets) == 1
+
+
+def test_the_every_model_graph_is_drawn_on_the_every_model_targets_columns() -> None:
+    check_causal_graph(EVERY_MODEL_GRAPH)
+    columns = {name for target, predictors in EVERY_MODEL_TARGETS
+               for name in ([target] if isinstance(target, str) else []) + predictors}
+    drawn = bayesian_network.graph_columns_of(EVERY_MODEL_GRAPH)
+    assert set(drawn) <= columns
+    assert set(NETWORK_TARGET_TYPES) <= set(drawn)
+    assert _network_target((), {"keep_rows_for": "late"}) == ("late", "boolean")
 
 
 def _part(what: str, model: str, target_type: str) -> dict[str, object]:

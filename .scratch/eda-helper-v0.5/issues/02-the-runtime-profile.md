@@ -62,3 +62,12 @@ don't add a second one.
   `test_the_every_model_mode_is_an_option` asserted the option is off, so the profile's own
   command always failed it; it now asserts the option is a flag. Two Toolbox faults the
   build's trial runs met are fixed as toolbox-faults 04 and 05.
+- Second follow-up: the baseline on de1897e measured every Workflow, then its every-model check
+  failed: "bayesian_network was never fitted". The only Causal graph was drawn just before
+  effects, after explore, and spans staffing, so explore on the orders had none, and
+  `bayesian_network.fit_network` wasn't timed. The every-model mode now draws
+  `EVERY_MODEL_GRAPH`, the orders alone, before explore, and times the network's fit. A smoke
+  profile at scale 0.03 with 20 resamples then passed, after toolbox-faults 06 and 07, which
+  smaller runs found. Its partial baseline put explore at 4,306 of the sweep's 4,460 seconds at
+  9,941 orders: segments_and_leads 1,866, models 1,120, confirmation 134, and 1,133 outside its
+  steps and Reports.
