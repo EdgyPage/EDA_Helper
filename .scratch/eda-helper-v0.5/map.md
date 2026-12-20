@@ -104,7 +104,9 @@ profile and 05's profiling run explore with every model named.
   [06 the cost of permutation importance and kNN](issues/06-permutation-importance-and-knn.md),
   which reads 05's and 15 to 18's findings,
   [21 effects' Unit table by codes](issues/21-effects-unit-table-by-codes.md);
-  then the task tickets 05, 06 and 15 to 18 write.
+  then the task tickets 05, 06 and 15 to 18 write:
+  [30 kNN reduced or refused by its geometry](issues/30-knn-reduced-or-refused-by-its-geometry.md)
+  (from 15; a result change, its refusal's behaviour the user's to choose).
 
 ## Not yet specified
 
