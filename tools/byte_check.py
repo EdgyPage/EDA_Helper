@@ -83,8 +83,10 @@ NOISE = (
           pattern=re.compile(rf'("(?:seconds|graph_seconds|assembly_seconds|'
                              rf'verification_seconds)": ){NUMBER}|'
                              rf"((?:Graph|Assembly|Verification) seconds )(?:below )?{NUMBER}|"
-                             rf"(The steps took ){NUMBER} (?:seconds|minutes|hours)"),
-          replacement=r"\1\2\3<seconds>"),
+                             rf"(The steps took ){NUMBER} (?:seconds|minutes|hours)|"
+                             rf"(Earlier sittings also spent ){NUMBER} "
+                             rf"(?:seconds|minutes|hours)"),
+          replacement=r"\1\2\3\4<seconds>"),
     Noise(name="memory",
           reason="A step's peak memory, in MiB, is measured each run.",
           pattern=re.compile(rf'("memory_peak_mib": ){NUMBER}'),
@@ -251,7 +253,8 @@ def result_text(comparison: Comparison) -> str:
 
 def walk(folder: Path) -> None:
     """Make the runs into the new `folder` with the code `build` runs this in, a commit's
-    worktree: each run's Report folders and Data packet, in the folder of its Workflow."""
+    worktree: each run's Report folders, its Data packet and the files of the run folder
+    itself (the Report's overview page among them), in the folder of its Workflow."""
     import explore_walks as walks
     import pytest
     from eda_helper import example as example_data
@@ -274,8 +277,12 @@ def walk(folder: Path) -> None:
                                     partial(walks.go_to_the_end, decide=walks.decide_the_dates))
         for run_folder in sorted(study.glob("run-*")):
             workflow = run_folder.name.split("-")[1]
+            copied = folder / workflow / run_folder.name
             for part in [*run_folder.glob("report-*"), run_folder / "packet"]:
-                shutil.copytree(part, folder / workflow / run_folder.name / part.name)
+                shutil.copytree(part, copied / part.name)
+            for file in run_folder.iterdir():
+                if file.is_file():
+                    shutil.copyfile(file, copied / file.name)
     finally:
         shutil.rmtree(study.parent, ignore_errors=True)
 

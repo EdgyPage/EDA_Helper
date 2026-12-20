@@ -76,6 +76,15 @@ def test_times_seconds_and_memory_are_noise(tmp_path):
     assert comparison.passed, byte_check.result_text(comparison)
 
 
+def test_the_seconds_earlier_sittings_spent_are_noise(tmp_path):
+    name = "compare/run-compare-1/report-abcd1234/library.html"
+    sentence = ("<p>The steps took {0} seconds in all. Earlier sittings also spent {1} "
+                "seconds, not in that total, on pieces a later sitting ran again.</p>\n")
+    comparison = _pair(tmp_path, {name: sentence.format("3.1", "0.9")},
+                       {name: sentence.format("4.2", "0.8")})
+    assert comparison.passed, byte_check.result_text(comparison)
+
+
 def test_hashes_and_fingerprints_are_noise(tmp_path):
     name = "forecast/run-forecast-1/report-abcd1234/publication.json"
 
