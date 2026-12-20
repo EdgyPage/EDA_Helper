@@ -7,6 +7,7 @@ import re
 import shutil
 import tempfile
 import warnings
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from time import perf_counter
@@ -28,7 +29,7 @@ from .report_history import (METRICS_SLOT, TopicPages, comparable_baseline, gene
 from .report_library import library_pages
 from .report_overview import render_overview
 from .report_pages import TopicPage, page_pattern, page_warning, render_topic
-from .report_topics import Contribution, PlannedTopic, Topic, planned_topics
+from .report_topics import TOPICS, Contribution, PlannedTopic, Topic, planned_topics
 from .rules import sentence_of
 from .run_file import hash_of_file
 from .text import number_text
@@ -128,11 +129,28 @@ def finish_overview(folder: Path, html: str, warning_page_mib: int) -> str:
     return html.replace(notice, notice.replace(slot, total).ljust(len(notice)), 1)
 
 
-def _build_overview(topics: TopicPages, plans: tuple[PlannedTopic, ...],
-                    excluded: frozenset[str],
+@dataclass(frozen=True, kw_only=True)
+class _Selection:
+    """The Topics a Report publishes: `plan` with the inapplicable Topics' reasons and only
+    the graphs placed in a published Topic, the published Topics' `plans`, the Topics the Run
+    file leaves out (`excluded`), the Workflows that fill each Topic this one never does
+    (`elsewhere`), the gallery of the published Topics, and how many Topics apply
+    (`applicable`)."""
+
+    plan: report.ReportPlan
+    plans: tuple[PlannedTopic, ...]
+    excluded: frozenset[str]
+    elsewhere: dict[str, list[str]]
+    gallery: GraphGallery
+    applicable: int
+
+
+def _build_overview(topics: TopicPages, selection: _Selection,
                     pages: list[TopicPage], index: EvidenceIndex, opening: str
                     ) -> tuple[str, dict[str, object]]:
-    """The overview's HTML and the record of it a share rebuilds it from."""
+    """The overview's HTML and the record of it a share rebuilds it from, which names every
+    Topic: as published, left out, inapplicable or filled `elsewhere`."""
+    plans, excluded = selection.plans, selection.excluded
     navigation = '<p><a href="library.html">Evidence library</a></p>'
     if topics.gallery.evidence:
         section = topics.gallery.index(pages)
@@ -149,6 +167,7 @@ def _build_overview(topics: TopicPages, plans: tuple[PlannedTopic, ...],
         "questions": {item.key: item.question for item in plans},
         "excluded": sorted(excluded),
         "inapplicable": topics.plan.inapplicable,
+        "elsewhere": selection.elsewhere,
         "exposures": [asdict(exposure) for exposure in exposures],
         "declared_tests_left_out": topics.plan.declared_tests_left_out,
         "findings": [asdict(item) for item in topics.plan.findings
@@ -156,7 +175,7 @@ def _build_overview(topics: TopicPages, plans: tuple[PlannedTopic, ...],
     html = render_overview(plans, pages=topics.pages, index=index, excluded=excluded,
                            opening=opening, assets=topics.assets,
                            inapplicable=topics.plan.inapplicable,
-                           findings=topics.plan.findings,
+                           elsewhere=selection.elsewhere, findings=topics.plan.findings,
                            exposures=exposures,
                            comparisons=_compared_with_sections(topics.inputs),
                            declared_tests_left_out=topics.plan.declared_tests_left_out)
@@ -165,23 +184,9 @@ def _build_overview(topics: TopicPages, plans: tuple[PlannedTopic, ...],
     return html, overview_record
 
 
-@dataclass(frozen=True, kw_only=True)
-class _Selection:
-    """The Topics a Report publishes: `plan` with the inapplicable Topics' reasons and only
-    the graphs placed in a published Topic, the published Topics' `plans`, the Topics the Run
-    file leaves out (`excluded`), the gallery of the published Topics, and how many Topics
-    apply (`applicable`)."""
-
-    plan: report.ReportPlan
-    plans: tuple[PlannedTopic, ...]
-    excluded: frozenset[str]
-    gallery: GraphGallery
-    applicable: int
-
-
 def _selection(inputs: StepInputs, plan: report.ReportPlan,
-               contributions: tuple[Contribution, ...], content: dict[str, object]
-               ) -> _Selection:
+               contributions: tuple[Contribution, ...], content: dict[str, object],
+               fillers: Mapping[str, Sequence[str]]) -> _Selection:
     applicable = planned_topics(contributions, inputs.earlier, run_file=content)
     chosen = content["report"]["topics"]
     excluded = frozenset(item.key for item in applicable
@@ -204,17 +209,20 @@ def _selection(inputs: StepInputs, plan: report.ReportPlan,
                           extra_topics=plan.extra_topics)
     gallery = built.for_topics({item.key for item in plans})
     visible = tuple(pair for pair in plan.graphs if gallery.placements[pair[0].artifact_id])
+    contributed = {item.key for item in contributions}
+    elsewhere = {key: list(fillers.get(key, ())) for key in TOPICS if key not in contributed}
     return _Selection(plan=replace(plan, graphs=visible), plans=plans, excluded=excluded,
-                      gallery=gallery, applicable=len(applicable_keys - reasons.keys()))
+                      elsewhere=elsewhere, gallery=gallery,
+                      applicable=len(applicable_keys - reasons.keys()))
 
 
 def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
              contributions: tuple[Contribution, ...], content: dict[str, object],
-             *, rebuilt: bool) -> None:
+             *, rebuilt: bool, fillers: Mapping[str, Sequence[str]]) -> None:
     start = perf_counter()
     settings = content["report"]
     sizes = {name: settings[name] for name in ("preferred_page_mib", "warning_page_mib")}
-    selection = _selection(inputs, plan, contributions, content)
+    selection = _selection(inputs, plan, contributions, content, fillers)
     plan, plans = selection.plan, selection.plans
     links = plan.links if plan.links is not None else report.links_of(inputs, [])
     dependencies = {item.key: item.depends_on for item in contributions}
@@ -242,8 +250,7 @@ def _prepare(folder: Path, inputs: StepInputs, plan: report.ReportPlan,
     checking = perf_counter()
     index.verify(folder, [item.key for item in entries])
     verification = perf_counter() - checking
-    overview, overview_record = _build_overview(topics, plans, selection.excluded, pages,
-                                                index, opening)
+    overview, overview_record = _build_overview(topics, selection, pages, index, opening)
     (folder / OVERVIEW).write_text(overview, encoding="utf-8", newline="\n")
     checking = perf_counter()
     verify_pages(folder, pages, overview)
@@ -286,13 +293,17 @@ def _refresh_packet(folder: Path) -> None:
 
 def publish(run_folder: Path, inputs: StepInputs, plan: report.ReportPlan,
             contributions: tuple[Contribution, ...], content: dict[str, object],
-            *, rebuilt: bool, output: Path | None = None) -> Path:
-    """The only switch is the overview. Record exposure first to cover interruption."""
+            *, rebuilt: bool, output: Path | None = None,
+            fillers: Mapping[str, Sequence[str]] | None = None) -> Path:
+    """The only switch is the overview. Record exposure first to cover interruption.
+    `fillers` names the Workflows that fill each Topic, for the index's rows of the Topics
+    this Workflow never fills."""
     destination = run_folder if output is None else output
     entry = destination / OVERVIEW
     folder = Path(tempfile.mkdtemp(prefix="report-", dir=destination))
     try:
-        _prepare(folder, inputs, plan, contributions, content, rebuilt=rebuilt)
+        _prepare(folder, inputs, plan, contributions, content, rebuilt=rebuilt,
+                 fillers={} if fillers is None else fillers)
         record_exposure(run_folder, list(plan.previews), replacing=has_report(run_folder))
         (folder / OVERVIEW).replace(entry)
     except BaseException:

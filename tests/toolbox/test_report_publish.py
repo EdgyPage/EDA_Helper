@@ -9,6 +9,7 @@ import pytest
 import report_checks
 from scaling import FLAT_PEAK_GROWTH, allowed_growth, check_time_scales, report_cost
 from test_refusals import worded_in_rules
+from test_report_overview import published_index_problems, row_of
 
 from eda_helper import read, report, report_history
 from eda_helper.paths import OVERVIEW
@@ -23,10 +24,12 @@ from eda_helper.run_file import starting_run_file
 
 
 def publication(folder: Path, count: int, *, body: str = "",
-                required: tuple[str, ...] = ()) -> Callable[[], Path]:
+                required: tuple[str, ...] = (),
+                chosen: list[str] | None = None) -> Callable[[], Path]:
     folder.mkdir()
     content = starting_run_file("explore")
-    content["report"].update(preferred_page_mib=1, warning_page_mib=2, memory_share=0.25)
+    content["report"].update(preferred_page_mib=1, warning_page_mib=2, memory_share=0.25,
+                             topics=chosen)
     inputs = StepInputs(run_file={**content, report.NOTES_SECTION: {}},
                         study_folder=folder.parent)
     plan = report.ReportPlan(context="<p>Orders</p>", links=report.links_of(inputs, []))
@@ -213,3 +216,18 @@ def test_notes_changed_while_publishing_are_refused_in_rules_words(tmp_path: Pat
     with pytest.raises(Refused) as refused:
         run()
     assert worded_in_rules(str(refused.value))
+
+
+def test_a_published_index_and_its_record_hold_every_topic(tmp_path: Path) -> None:
+    """D11: a Report filling two Topics, one of them left out by its Reporting scope, lists
+    every Topic in its index, and its publication.json records each, so a shared copy rebuilt
+    from it lists every Topic too."""
+    first, second = list(TOPICS)[:2]
+    folder = tmp_path / "orders"
+    entry = publication(folder, 2, body="<p>Orders</p>", chosen=[first])()
+    assert published_index_problems(entry) == []
+    overview = entry.read_text(encoding="utf-8")
+    assert "report.topics" in report_checks.text_of(row_of(overview, second))
+    generation, = folder.glob("report-*")
+    assert {page.stem for page in generation.glob("*.html")} == {first, "library"}
+

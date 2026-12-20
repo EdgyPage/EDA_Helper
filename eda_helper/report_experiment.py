@@ -26,6 +26,7 @@ from .report_experiment_checks import (
 )
 from .report_pages import Section, nothing_to_draw_note
 from .report_shared_topics import Part
+from .report_topics import NO_HYPOTHESIS_REASON, setting_reason
 from .steps_experiment import (
     ANOVA_PREFIX, BEST_PREFIX, CELLS_ID, CHECKS_ID, DECLARED, EFFECTS_PREFIX, FIT_PREFIX,
     READ_ID, SAMPLE_RATIO_ID, TEST_ENTRIES, claimed_term, design_and_columns_of, fitted_effects,
@@ -87,9 +88,10 @@ def experiment_report(inputs: StepInputs) -> report.ReportPlan:
     read = links.artifacts[READ_ID].data
     inapplicable = {}
     if len(read["factors"]) == 1:
-        inapplicable["interactions"] = "The design has only one Factor."
+        inapplicable["interactions"] = setting_reason(
+            "The design has only one Factor.", "experiment.factors", "Name a second Factor")
     if not inputs.run_file["objective"]["hypotheses"]:
-        inapplicable["hypothesis_testing"] = "The Objective declares no hypothesis."
+        inapplicable["hypothesis_testing"] = NO_HYPOTHESIS_REASON
     scope = ("Experiment used all eligible rows. Random assignment is taken as stated "
              "in the Run file. The rows cannot establish it.")
     opening, warnings = checks_opening_html(links)

@@ -168,6 +168,8 @@ def _write_overview(folder: Path, overview: dict[str, object],
                            excluded=set(overview["excluded"]),
                            withheld=set(overview["withheld"]),
                            inapplicable=overview["inapplicable"], exposures=exposures,
+                           # An overview an older Toolbox saved names no other Workflows.
+                           elsewhere=overview.get("elsewhere", {}),
                            opening=opening, assets=PageAssets(names=names),
                            # An overview an older Toolbox saved holds no count: its page then
                            # names no declared tests left out, as that Toolbox's page did.

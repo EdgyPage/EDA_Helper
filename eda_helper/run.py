@@ -178,7 +178,7 @@ from .suite_models import FittedModel as ModelFit
 from .text import duration_text, number_text
 from .understanding import MODEL_CURVE_ROWS, model_curve_of
 from .wording import count_of, joined_as_list
-from .workflows import Step, Workflow, run_file_sections, workflow_of
+from .workflows import WORKFLOWS, Step, Workflow, run_file_sections, workflow_of
 
 # The runner's own record of the run, in its folder: each piece's Run summary line, with its
 # step's title, and each opening of the Confirmation part.
@@ -1178,11 +1178,21 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
                         study_folder=run_folder.parent)
     plan = workflow.report(inputs)
     report_path = report_publish.publish(run_folder, inputs, plan, workflow.topics,
-                                         content, rebuilt=rebuilt, output=output)
+                                         content, rebuilt=rebuilt, output=output,
+                                         fillers=_topic_fillers())
     if rebuilt:
         print("Report rebuilt; no step ran.")
     print(f"The run is done. Its Report is {report_path}: open it in a browser.")
     return report_path
+
+
+def _topic_fillers() -> dict[str, list[str]]:
+    """The Workflows that fill each Topic, by the Topic's key, in `WORKFLOWS`' order."""
+    fillers: dict[str, list[str]] = {}
+    for name, workflow in WORKFLOWS.items():
+        for contribution in workflow.topics:
+            fillers.setdefault(contribution.key, []).append(name)
+    return fillers
 
 
 def _estimate_of(results: dict[str, StepResult]) -> pd.DataFrame | None:

@@ -1,6 +1,6 @@
 """Shared Report questions and the evidence each Workflow contributes to them."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 
@@ -207,3 +207,37 @@ def planned_topics(contributions: tuple[Contribution, ...], evidence: Mapping[st
             sections=topic.sections, renderer=item.renderer,
             missing_evidence=tuple(dict.fromkeys(missing_evidence)))
     return tuple(planned[key] for key in by_key)
+
+
+# Why a Topic's index row links no page, so a Report shows every Topic the Toolbox can fill:
+# each kind of reason written once. Another Workflow fills it, this one would with a setting,
+# the Reporting scope left it out, or the evidence couldn't be made. Each says what would
+# fill it.
+def elsewhere_reason(workflows: Sequence[str]) -> str:
+    """A Topic this Workflow never fills: the `workflows` that do, by name."""
+    if not workflows:
+        return "No Workflow covers it yet."
+    names = ", ".join(workflows[:-1]) + " or " if len(workflows) > 1 else ""
+    return f"Another Workflow covers it: the {names}{workflows[-1]} Workflow."
+
+
+def setting_reason(why: str, setting: str, change: str) -> str:
+    """A Topic this Workflow fills with another setting: `why` this run didn't, then the
+    `change` to the Run file's `setting`, spelled as the Run file spells it, that would."""
+    return f"{why} {change} in {setting} to cover it."
+
+
+# A Workflow's Hypothesis tests when the Run file declares none.
+NO_HYPOTHESIS_REASON = setting_reason("The Objective declares no hypothesis.",
+                                      "objective.hypotheses", "Declare one")
+
+
+def scope_reason(key: str) -> str:
+    """A Topic this run's Reporting scope left out, by its `key`."""
+    return (f'This run\'s report.topics left it out: add this Topic\'s key, "{key}", to '
+            "publish it.")
+
+
+def unmade_reason(what: str) -> str:
+    """A Topic whose evidence couldn't be made: `what` is missing."""
+    return f"{what} The run's warnings say why."
