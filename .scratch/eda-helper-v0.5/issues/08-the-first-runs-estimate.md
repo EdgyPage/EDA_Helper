@@ -24,6 +24,16 @@ explore, seven hours long, stated no time.
   holds.
 - The models step's estimate counts the pass after its Decision as 04 leaves it.
 
+## Files
+
+- `eda_helper/run_plan.py` and `eda_helper/run_summary.py` (the estimate and its text),
+  `eda_helper/rules.json` or a new shipped rates file beside it,
+  `eda_helper/runtime_growth.py` (the profile's tool writes the rates), and
+  `tools/toolbox_registry.py` only for a new shipped file.
+- `tests/toolbox/test_run_plan.py`, `test_run_summary.py`, `test_runtime_growth.py`,
+  `tests/repo/test_toolbox_registry.py` only as the registry needs.
+- This ticket.
+
 ## Done when
 
 - A first explore walk's Run plan states a time with its range, read from the shipped rates;

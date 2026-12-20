@@ -28,6 +28,16 @@ on 04's code, read with 03's lines. Findings on a `research/05-profiling` branch
 - **How each grows.** Each cost's growth between the profile's row counts against its stated
   cost (`rules.json`'s big O), the steps whose seconds per million Operations stand out.
 
+## Files
+
+Research: no Toolbox file changes. Probes and measurements go on a `research/05-profiling`
+branch; the findings file `.scratch/eda-helper-v0.5/research/05-profiling.md`, the task
+tickets it writes and this ticket's Answer come to dev. The every-model profile on 04's code
+is measured by the maintainer (`runtime-history/2026-12-20-ea4efa2`); read it when it lands and
+don't run a second every-model profile beside it. Measure single steps and models with
+targeted probes at the profile's row counts; judge operation counts, calls and growth over
+wall-clock time, since other work shares the machine.
+
 ## Done when
 
 The findings name each cost over a minute at the default scale with its share, its growth and

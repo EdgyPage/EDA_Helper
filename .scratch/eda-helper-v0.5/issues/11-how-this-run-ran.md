@@ -20,6 +20,18 @@ which today sits only in the evidence library (`run_summary.run_summary_artifact
 - The evidence library keeps the full Run summary table; the Topic cites it.
 - Its glossary entry in `CONTEXT.md`, beside the other Topics'.
 
+## Files
+
+- `eda_helper/report_topics.py` (the Topic in `TOPICS`), a new module for the Topic's page
+  (listed in `tools/toolbox_registry.py` with what it may import), and
+  `eda_helper/report_shared_topics.py` where every Workflow contributes it. It reads
+  `run_summary.py`, which 08 owns this stage: a change needed there goes in Comments first.
+- `CONTEXT.md`: the Topic's entry.
+- The new module's test file, `tests/toolbox/test_report_topics.py`,
+  `test_report_shared_topics.py`, and each Workflow's Report test where its index or Topics
+  are asserted.
+- This ticket.
+
 ## Done when
 
 - Every Workflow's small walk publishes the Topic, and its numbers are the Run summary's.
