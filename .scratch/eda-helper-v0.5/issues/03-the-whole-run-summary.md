@@ -28,6 +28,21 @@ Blocked by: 01, 02
   explore, `held_out_tests` in periods, `forecasts` in forecast.
 - `CONTEXT.md`'s Run summary and Progress line already say this; keep them true.
 
+## Files
+
+- `eda_helper/run.py`, `eda_helper/run_summary.py`, `eda_helper/checkpoints.py`: every
+  sitting kept; the inner lines' one shape; the printed Progress line.
+- `eda_helper/steps_explore_models.py`, and the other long steps' modules the baseline names
+  (`steps_explore_segments.py`, `steps_explore_confirmation.py`, `steps_periods.py`,
+  `steps_forecast.py`): their inner lines.
+- `eda_helper/report_library.py`: the Run summary's section, earlier sittings shown as
+  earlier. Not the other `report_*` modules, which 09 owns this stage.
+- `tests/toolbox/test_run.py`, `test_run_summary.py`, `test_checkpoints.py`,
+  `test_steps_explore.py`, `test_report_history.py`, `tests/toolbox/end_to_end.py`, and the
+  long steps' own test files.
+- `CONTEXT.md` (Run summary, Progress line) only if a definition needs one word changed.
+- This ticket.
+
 ## Done when
 
 - A small explore walk's Run summary holds a line for each Target's model fits and search

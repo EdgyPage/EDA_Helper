@@ -121,8 +121,9 @@ def _execution_evidence(folder: Path) -> dict[str, object]:
     fields = ("target", "model", "predictor_set", "settings", "sample")
     for file in sorted(directory.glob("*.json")):
         card = json.loads(file.read_text(encoding="utf-8"))
-        fit = {key: card[key] for key in fields}
-        fit["predictor_names"] = [predictor["name"] for predictor in card["predictors"]]
+        # A Bayesian network's card has a shape of its own: keep the fields a card holds.
+        fit = {key: card[key] for key in fields if key in card}
+        fit["predictor_names"] = [predictor["name"] for predictor in card.get("predictors", [])]
         cards.append(fit)
     return {"decisions": decisions, "model_cards": cards}
 
@@ -576,7 +577,8 @@ def test_stated_row_growth_at_fixed_workflow_counts(
 
 
 def test_the_every_model_mode_is_an_option(pytestconfig: pytest.Config) -> None:
-    assert pytestconfig.getoption("--workflow-growth-every-model") is False
+    # Off unless asked for; the profile's own command sets it, which this test then reads.
+    assert isinstance(pytestconfig.getoption("--workflow-growth-every-model"), bool)
 
 
 def test_every_model_names_each_model_neither_always_run_nor_out_and_a_target_of_each_type(

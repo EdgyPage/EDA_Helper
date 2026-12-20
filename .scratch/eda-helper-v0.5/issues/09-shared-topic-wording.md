@@ -21,6 +21,19 @@ shared Topic's wording into its renderer, the Workflows passing only their evide
   building it (what a Report shows is theirs).
 - This is a refactor: every Report the same, byte for byte, unless the user decides a change.
 
+## Files
+
+- `eda_helper/report_shared_topics.py`: each shared Topic's wording.
+- The `report_*` Workflow modules that contribute to a shared Topic (`report_describe.py`,
+  `report_effects.py`, `report_experiment.py`, `report_experiment_checks.py`,
+  `report_explore*.py`, `report_forecast.py`, `report_periods*.py`, `report_prepare*.py`),
+  which pass evidence instead of sentences. Not `report_library.py`, which 03 owns this
+  stage.
+- `tests/toolbox/test_report_shared_topics.py` and the Report test files of the modules
+  changed.
+- `docs/agents/standards.md`: the shared renderers' row.
+- This ticket.
+
 ## Done when
 
 - Each shared Topic's wording is in one place; a Workflow's renderer passes evidence, not
