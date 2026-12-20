@@ -50,6 +50,7 @@ from eda_helper import (costs, intervals, missing_data, predictions, rules, run_
                         segments, suite_models, understanding)
 from eda_helper.clean_dataset import PARTS
 from eda_helper.refusals import Refused
+from eda_helper.steps_explore_model_rows import DesignFingerprints
 from eda_helper.text import number_text
 from eda_helper.wording import banned_phrases_in
 
@@ -1056,6 +1057,55 @@ def test_a_quantile_model_that_failed_its_fit_is_not_fitted_again_when_reused(
              suite_models.fitted_models_of(rows, quantile_coefficients=tables).fits]
     assert "quantile_median (full)" in names
     assert "quantile_p90 (full)" not in names
+
+
+def kept_in(store: dict[tuple[str, str], tuple[object, list[str]]]) -> suite_models.KeptFits:
+    """A `KeptFits` that keeps each fit in `store`, by its model and list of Predictors."""
+    return suite_models.KeptFits(
+        read=lambda row, rows, set_name: store.get((row.name, set_name)),
+        write=lambda row, rows, set_name, made: store.__setitem__((row.name, set_name), made))
+
+
+def test_a_kept_fit_is_read_back_as_it_was_made_and_not_fitted_again(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # D13: a fit kept under its design is the one handed back, a failed fit's record with its
+    # warnings too, and nothing is fitted again.
+    rows = model_rows("numeric")
+    store = {}
+    first = suite_models.fitted_models_of(rows, kept_fits=kept_in(store))
+    assert {name for name, _ in store} == {fit.row for fit in first.fits}
+    failed = next(key for key in store if key[0] != "baseline")
+    store[failed] = None, ["Its fit failed."]
+    monkeypatch.setattr(suite_models, "fit_or_rebuild",
+                        lambda *args: pytest.fail("A kept fit was fitted again."))
+    again = suite_models.fitted_models_of(rows, kept_fits=kept_in(store))
+    assert [fit.row for fit in again.fits] == [fit.row for fit in first.fits
+                                               if fit.row != failed[0]]
+    assert all(after is store[(after.row, after.predictor_set)][0] for after in again.fits)
+    assert "Its fit failed." in again.warnings
+
+
+def test_a_fit_design_changes_with_each_input_it_reads_and_only_with_those() -> None:
+    rows = model_rows("numeric")
+    names = SETS["full"]
+    fitted = {"model": "ols", "settings": {}}
+    design = DesignFingerprints().of(rows, names, fitted)
+    assert DesignFingerprints().of(model_rows("numeric"), names, dict(fitted)) == design
+    changed_x1 = rows.predictors["x1"].copy()
+    changed_x1[0] += 1.0
+    changed_values = rows.values.copy()
+    changed_values[0] += 1.0
+    others = {
+        "target values": (replace(rows, values=changed_values), names, fitted),
+        "a Predictor's values": (replace(rows, predictors={**rows.predictors,
+                                                           "x1": changed_x1}), names, fitted),
+        "parts": (replace(rows, part=np.roll(rows.part, 1)), names, fitted),
+        "seed": (replace(rows, seed=rows.seed + 1), names, fitted),
+        "Predictors": (rows, names[:-1], fitted),
+        "model": (rows, names, {**fitted, "model": "lasso"}),
+        "settings": (rows, names, {**fitted, "settings": {"alpha": 1}})}
+    for what, (other_rows, other_names, other_fitted) in others.items():
+        assert DesignFingerprints().of(other_rows, other_names, other_fitted) != design, what
 
 
 def test_a_yes_no_target_is_scored_by_auc_and_calibration_with_a_calibration_curve() -> None:

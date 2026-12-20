@@ -1878,6 +1878,149 @@ def stop_here(*args: object, **kwargs: object) -> StepResult:
     raise RuntimeError("stop")
 
 
+# --- Each fit kept under its own design (D13) -------------------------------------------------
+
+# The Proposal the design study's models step makes to add echo's group aggregates: echo is in
+# the full list and pruned out of the pruned one, so accepting it changes the full list alone.
+ECHO_FEATURE = "feature:value:group_aggregates:echo:g"
+WAITS = "the run waits here for your Decision"
+
+
+class StoppedFit(Exception):
+    """A person's interrupt, in the middle of the models step's fits."""
+
+
+def design_study(folder: Path) -> Run:
+    """A new explore run of a Study of 600 synthetic rows in `folder`: the Target value, read
+    from amount, echo (amount again, nearly), reading and the Grouping column g, none missing.
+    The pruning step proposes to leave echo out of a pruned list, and the models step proposes
+    group aggregates of each number Predictor by g. Its suite searches nothing."""
+    eh.new_study(folder)
+    rng = np.random.default_rng(4)
+    rows = 600
+    group = rng.choice(["a", "b", "c", "d"], rows)
+    amount = rng.normal(size=rows)
+    table = pd.DataFrame({
+        "value": 2 * amount + pd.Series(group).map({"a": 0, "b": 1, "c": 2, "d": 3}).to_numpy()
+                 + rng.normal(size=rows),
+        "amount": amount, "reading": rng.normal(size=rows), "g": group,
+        "echo": amount + 0.01 * rng.normal(size=rows)})
+    types = {name: {"type": "numeric"} for name in table} | {"g": {"type": "categorical"}}
+    column_cache.write_column_cache([table.astype(str)], types, folder / "cache")
+    prepared = folder / "prepare.json"
+    run_file.write_run_file(prepare_run_file(None), prepared)
+    clean_dataset.write_clean_dataset(
+        folder / "clean-orders-1", cache_folder=folder / "cache", cached_columns=list(table),
+        new_columns={}, part=pd.Series(np.repeat(clean_dataset.PARTS, [360, 120, 120])),
+        lineage={"entries": [], "cleaning_scripts": []}, profile={}, run_file=prepared)
+    return new_explore_run(folder, {"value": ["amount", "echo", "reading", "g"]},
+                           grouping=["g"])
+
+
+def design_of(row: suite_models.ModelRow, rows: suite_models.ModelRows,
+              set_name: str) -> tuple[object, ...]:
+    """What a fit of the model `row` on the list `set_name` of `rows` reads: the Target, the
+    model, its settings, the list's Predictors with their values, and each row's part."""
+    listed = rows.predictor_sets[set_name]
+    values = hashlib.sha256()
+    for name in listed:
+        values.update(np.ascontiguousarray(rows.predictors[name]).tobytes())
+    values.update(np.ascontiguousarray(rows.part).tobytes())
+    settings = json.dumps(rows.settings.get(row.name, {}), sort_keys=True)
+    return rows.target, row.name, settings, tuple(listed), values.hexdigest()
+
+
+@contextlib.contextmanager
+def models_step_fits(stop_after: int | None = None) -> Iterator[list[tuple[object, ...]]]:
+    """The design of each plain fit the models step makes for as long as the block runs, in
+    the order it makes them (`design_of`); the later steps' fits again aren't counted. Where
+    `stop_after` is given, the step stops (`StoppedFit`) as it starts the fit after that
+    many."""
+    made: list[tuple[object, ...]] = []
+    inside = []
+    real_fit = suite_models.fit_or_rebuild
+    real_models_of = steps_explore_models._models_of
+
+    def counted(row: suite_models.ModelRow, rows: suite_models.ModelRows, set_name: str,
+                *args: object) -> object:
+        if inside:
+            if len(made) == stop_after:
+                raise StoppedFit(f"stopped after {stop_after} fits")
+            made.append(design_of(row, rows, set_name))
+        return real_fit(row, rows, set_name, *args)
+
+    def models_of(*args: object, **kwargs: object) -> StepResult:
+        inside.append(True)
+        try:
+            return real_models_of(*args, **kwargs)
+        finally:
+            inside.pop()
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(suite_models, "fit_or_rebuild", counted)
+        patch.setattr(steps_explore_models, "_models_of", models_of)
+        yield made
+
+
+def to_the_models_decision(run: Run) -> None:
+    """`go`, `accept_all` and `decide_warned` through the Run plan and the pruning, then `go`
+    to the models step's stop."""
+    for _ in range(2):
+        printed_by(run.go)
+        printed_by(run.accept_all)
+        printed_by(lambda: decide_warned(run))
+    printed = printed_by(run.go)
+    assert "Step 7 of 9" in printed and WAITS in printed, printed
+
+
+def model_scores_of(run: Run, predictor_set: str) -> list[dict[str, str]]:
+    """The Validation scores of each model on `predictor_set`, as the packet's text holds
+    them."""
+    path = run._folder / "packet" / "table" / "model-scores-value.csv"
+    with path.open(encoding="utf-8-sig", newline="") as file:
+        return [row for row in csv.DictReader(file) if row["predictor_set"] == predictor_set]
+
+
+def test_the_pass_after_the_models_decision_fits_only_the_lists_it_changed(
+        tmp_path: Path) -> None:
+    run = design_study(tmp_path / "study")
+    with fewer_resamples(), stub_report_in_place([]):
+        with models_step_fits() as first:
+            to_the_models_decision(run)
+        pruned_before = model_scores_of(run, "pruned")
+        for proposal in read_content(run._folder)["proposals"]:
+            if proposal["step"] == "models":
+                answer = "accept" if proposal["id"] == ECHO_FEATURE else "reject"
+                printed_by(lambda p=proposal, a=answer: run.decide(p["id"], a,
+                                                                   reason="A test's choice."))
+        with models_step_fits() as second:
+            printed_by(run.go)
+    full = [design for design in first if "echo" in design[3]]
+    assert first and len(full) < len(first), "fits on a pruned list leaving echo out too"
+    assert len(second) == len(full), "only the full list gained echo's aggregates"
+    assert not set(second) & set(first), "no fit of a design fitted before is made again"
+    assert all("echo_by_g_mean" in design[3] for design in second)
+    assert pruned_before
+    assert model_scores_of(run, "pruned") == pruned_before, "a fit read back, as made before"
+
+
+def test_a_models_step_stopped_mid_step_fits_nothing_it_had_finished(tmp_path: Path) -> None:
+    unstopped = design_study(tmp_path / "unstopped")
+    with fewer_resamples(), stub_report_in_place([]), models_step_fits() as whole:
+        to_the_models_decision(unstopped)
+    assert len(whole) > 3, "a models step of more fits than it stops after"
+    run = design_study(tmp_path / "stopped")
+    with fewer_resamples(), stub_report_in_place([]):
+        with models_step_fits(stop_after=3) as before, pytest.raises(StoppedFit):
+            to_the_models_decision(run)
+        with models_step_fits() as after:
+            printed = printed_by(run.go)
+    assert len(before) == 3
+    assert not set(after) & set(before), "each fit finished before the stop, read back"
+    assert sorted(map(repr, before + after)) == sorted(map(repr, whole))
+    assert WAITS in printed, printed
+
+
 def test_a_name_the_suite_lacks_is_refused_with_the_names_it_takes(tmp_path: Path) -> None:
     content = run_file.starting_run_file("explore")
     content["suite"]["add"] = ["western_electric_9"]

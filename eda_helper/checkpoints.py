@@ -43,7 +43,6 @@ import dataclasses
 import datetime
 import hashlib
 import json
-import shutil
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -258,15 +257,6 @@ class ModelsCheckpoints:
         if self.run_folder is not None:
             write_nested_checkpoint(self.run_folder, "models", self.scope,
                                     self.prefix + name, fingerprint, result)
-
-
-def keep_models_saved_under(run_folder: Path, fingerprint: str) -> None:
-    """Delete every Models Checkpoint unless it was saved under `fingerprint`, so no fit of
-    inputs since changed is read again, even once they are changed back."""
-    marker = ModelsCheckpoints(run_folder=run_folder, scope=("inputs",))
-    if marker.read(("models step",), fingerprint) is None:
-        shutil.rmtree(run_folder / CHECKPOINTS_FOLDER / "models", ignore_errors=True)
-        marker.write(("models step",), fingerprint, {})
 
 
 def saved_result(run_folder: Path, step: str, fingerprint: str) -> StepResult | None:

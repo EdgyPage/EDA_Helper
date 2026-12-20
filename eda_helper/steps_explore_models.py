@@ -27,7 +27,7 @@ from .augmentation import (
     RARE_CLASS_SHARE, validation_calibration_of,
 )
 from .cache import read_column_index
-from .checkpoints import inner_part, keep_models_saved_under, write_inner_line
+from .checkpoints import inner_part, write_inner_line
 from .clean_dataset import (CONFIRMATION, PART_COLUMN, PARTS, TRAINING, VALIDATION,
                             open_clean_dataset)
 from .conformal import (
@@ -69,7 +69,8 @@ from .steps_explore_interactions import (
     _replayed_interactions, _with_interaction_fits, tried_with_interactions_sentence,
 )
 from .steps_explore_model_rows import (
-    _ExploreNetwork, _explore_network_of, _fit_model_rows, _generated_model_names,
+    DesignFingerprints, FitCheckpoints, _ExploreNetwork, _explore_network_of, _fit_model_rows,
+    _generated_model_names, fits_kept_by, kept_fits_of,
     _left_out_column_of, _model_columns_of, _model_rows_from, _network_columns_of,
     _network_comparison_rows, _saved_feature_names, _unvarying_sentence, _weight_column_name,
     _weight_column_of, _weights_sentence_of,
@@ -139,36 +140,22 @@ SCORE_DETAIL_IDS = {
         error_histogram="graph:confirmation-error-bins")}
 
 
-@dataclass(frozen=True, kw_only=True)
-class SearchCheckpoints:
-    """Where the guided search saves each fit it makes, so a run stopped mid-search carries
-    on from them: the run's folder, and the models step's `fingerprint` as the runner made it
-    (`checkpoints.fingerprint_of`), which every input of the fits changes. Without a run
-    folder the search saves nothing."""
-
-    run_folder: Path | None
-    fingerprint: str
-
-
 def models(inputs: StepInputs) -> StepResult:
     """The full and pruned models, scored on the Validation part: every default, or only
     those the Run file's `suite.only` chooses."""
     result = StepResult()
-    for _, found in _model_results_of(inputs, SearchCheckpoints(run_folder=None,
-                                                                fingerprint="")):
+    for _, found in _model_results_of(inputs, FitCheckpoints(run_folder=None)):
         add_result(result, found)
     return result
 
 
-def _model_results_of(inputs: StepInputs, saved: SearchCheckpoints
+def _model_results_of(inputs: StepInputs, saved: FitCheckpoints
                       ) -> Iterator[tuple[str, StepResult]]:
     """Yield one Target's fits and scores at a time so the runner can release each fit. The
-    search reads the fits it saved in `saved` under the same inputs, and saves those it
-    makes."""
+    plain fits and the search's read back each fit kept in `saved` under its design, and keep
+    those they make (D13)."""
     _check_suite_names(inputs.run_file["suite"]["add"])
     only, best_from = _chosen_models_of(inputs)
-    if saved.run_folder is not None:
-        keep_models_saved_under(saved.run_folder, saved.fingerprint)
     for target in _targets_of(inputs):
         yield target, _models_of(inputs, target, only=only, best_from=best_from, saved=saved)
 
@@ -209,12 +196,13 @@ def _library_type_of(target_type: str) -> str:
 
 
 def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | None,
-               best_from: str | None, saved: SearchCheckpoints) -> StepResult:
+               best_from: str | None, saved: FitCheckpoints) -> StepResult:
     """One Target's models, on every Predictor offered and on those its pruning Decisions
     keep, scored on the Validation part, with their checks and Proposals: every default, or,
     where `only` gives the Target's list, only those (`best_from` naming the earlier run
     "best" read them from). A time-to-event Target's are the baseline and cox
-    (`_time_to_event_models_of`). The search reads and saves its fits in `saved`."""
+    (`_time_to_event_models_of`). The plain fits and the search read back and keep their
+    fits in `saved`."""
     profile = _profile_of(inputs.earlier, target)
     pruning = [proposal for proposal in inputs.earlier[PRUNING_STEP].proposals
                if proposal.id.startswith(f"prune:{target}:")]
@@ -242,8 +230,9 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
     setup = {"target": target, "predictor_sets": sets, "added": added, "only": chosen,
              "best_from": best_from, "weights": _weight_column_of(rows), "settings": settings,
              "fills": fills, "features": saved_features}
-    rows, plain = _with_interaction_fits(
-        inputs, profile, columns, rows, setup, result, network)
+    with fits_kept_by(kept_fits_of(saved)):
+        rows, plain = _with_interaction_fits(
+            inputs, profile, columns, rows, setup, result, network)
     rows, fits, path = _with_search(inputs, rows, plain, setup, result.proposals, columns,
                                     saved)
     result.artifacts.extend(path)
@@ -1517,6 +1506,19 @@ class _SearchRows:
     path_losses: list[float | None] = field(default_factory=list)
     halving_candidates: list[SearchCandidate] = field(default_factory=list)
 
+    def design(self) -> str:
+        """The fingerprint of what the search's fits read (`DesignFingerprints.of`): every
+        Predictor `rows` holds, its lists, the models' settings, and the stages' `plain`
+        choices, `options`, `features`, `interactions`, `elastic_net` and `pin`, the fields
+        above that the search reads (`training` and `validation` are `rows`' parts; the rest
+        are what it has fitted). Its budget is not one: a changed budget reads back every
+        stage fit."""
+        return DesignFingerprints().of(self.rows, sorted(self.rows.predictors), {
+            "predictor_sets": self.rows.predictor_sets, "settings": self.rows.settings,
+            "plain": self.plain, "options": self.options, "features": sorted(self.features),
+            "interactions": self.interactions, "elastic_net": self.elastic_net,
+            "pin": self.pin})
+
     def listed(self, choices: dict[str, str]) -> list[str]:
         """The Predictors a candidate with stage `choices` reads, the plain fit's at any stage
         the choices leave out. Rote features "off" leaves them out of the list; a list that
@@ -1538,7 +1540,7 @@ class _SearchRows:
 
 def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
                  setup: dict[str, object], proposals: list[Proposal],
-                 columns: dict[str, pd.Series], saved: SearchCheckpoints
+                 columns: dict[str, pd.Series], saved: FitCheckpoints
                  ) -> tuple[ModelRows, ModelFits, list[ArtifactData]]:
     """The plain fit's `fits` with the guided search's candidates beside them, on `rows` with
     each candidate's list of Predictors, and the search's path (`_search_path_artifacts`):
@@ -1550,8 +1552,8 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
     pinned model (`suite.pin`) skips the stages, its omitted choices the plain fit's, and is
     fitted whether or not `suite.only` names it. The
     choices are saved in `setup["search"]`, which the later steps replay. The stages,
-    runner-up checks and pinned fits read the fits saved in `saved` under the same inputs
-    and save those they make."""
+    runner-up checks and pinned fits read the fits saved in `saved` under the same design
+    (`_SearchRows.design`) and save those they make."""
     suite = inputs.run_file["suite"]
     plain = _plain_choices_of(rows, setup)
     choices = {fit.name: {**plain, "predictors": _plain_list_of(fit.predictor_set),
@@ -1581,13 +1583,13 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
 
 
 def _searched_with_budget(found: _SearchRows, suite: dict[str, object], models: dict[str, str],
-                          pinned: dict[str, dict[str, str]], saved: SearchCheckpoints
+                          pinned: dict[str, dict[str, str]], saved: FitCheckpoints
                           ) -> tuple[list[SearchStageResult], list[SearchCandidate],
                                      str | None]:
     """`search.run_search`'s stages and candidates for `models`, with the warning it gave
     where it went past its budget (`search.past_budget_warning`), or None: every warning it
     gave is given again, as it was. Its Checkpoints are in `saved`, under the Target's
-    name."""
+    name and the search's design (`_SearchRows.design`)."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         stages, candidates = search.run_search(
@@ -1595,7 +1597,7 @@ def _searched_with_budget(found: _SearchRows, suite: dict[str, object], models: 
             models=models, fit_stage=partial(_stage_loss, found),
             halve=partial(_halve, found, suite), check_runner_up=partial(_runner_up, found),
             pinned=pinned, fit_pinned=partial(_pinned_candidate, found), seed=SEED,
-            run_folder=saved.run_folder, input_fingerprint=saved.fingerprint,
+            run_folder=saved.run_folder, input_fingerprint=found.design(),
             checkpoint_scope=found.rows.target,
             budget_minutes=search.budget_minutes_of(suite["budget"]))
     past_budget = None

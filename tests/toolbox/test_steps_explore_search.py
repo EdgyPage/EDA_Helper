@@ -512,18 +512,32 @@ def test_a_resumed_search_makes_only_the_stage_fits_not_made_before_its_stop(
     assert after.made == whole.made - before.made, "the fits made before the stop, kept"
 
 
-def test_a_changed_input_reuses_no_stage_fit_even_once_changed_back(
+def test_a_changed_input_no_stage_fit_reads_makes_none_again(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # D13: each fit is kept under its own design, not under the models step's fingerprint.
+    run, run_folder = searching_run(tmp_path, monkeypatch)
+    with fewer_resamples():
+        with stage_fits_counted() as first:
+            run.go()
+        content = run_file.read_run_file(run_folder / "run.json")
+        content["objective"]["targets"][0]["notes"] = "Read again; no fit reads these notes."
+        run_file.write_run_file(content, run_folder / "run.json")
+        with stage_fits_counted() as changed:
+            run.go()
+    assert first.made > 0
+    assert changed.made == 0, "every stage fit's design is as it was: each one read back"
+
+
+def test_an_input_changed_back_reads_back_every_stage_fit_made_before_its_change(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run, run_folder = searching_run(tmp_path, monkeypatch)
     with fewer_resamples():
         with stage_fits_counted() as first:
             run.go()
         change_budget(run_folder, "3 minutes")
-        with stage_fits_counted() as changed:
-            run.go()
+        run.go()
         change_budget(run_folder, SMALL_BUDGET)
         with stage_fits_counted() as changed_back:
             run.go()
     assert first.made > 0
-    assert changed.made == first.made, "a changed budget: every stage fit made again"
-    assert changed_back.made == first.made, "no fit of a run since changed is read again"
+    assert changed_back.made == 0, "each stage fit of the first budget, read back"

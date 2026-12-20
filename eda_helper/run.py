@@ -90,8 +90,9 @@ import tempfile
 import time
 import tracemalloc
 import warnings
+import weakref
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 
@@ -140,10 +141,10 @@ from .paths import (CLEANING_FOLDER, DASHBOARD, OVERVIEW, PACKET_FOLDER, RAW_FOL
                     TOOLBOX_FOLDER, next_version_name, toolbox_version)
 from .model_cards import card_id_of
 from .interactions import saved_interaction_of
-from .predictions import (MODELS_FOLDER, FittedModel, _fit_name_of_path, model_path_of,
-                          model_target_folder_of, open_saved_model, paired_targets_of,
-                          read_model_hashes, read_model_rows, write_model_file,
-                          write_model_hashes)
+from .predictions import (MODELS_FOLDER, FittedModel, _fit_name_of_path, load_model_file,
+                          model_path_of, model_target_folder_of, open_saved_model,
+                          paired_targets_of, read_model_hashes, read_model_rows,
+                          write_model_file, write_model_hashes)
 from .records import ArtifactData, ChangeRecord, Decision, GraphRequest, LineageEntry
 from .records import Proposal, StepInputs
 from .records import CleaningScriptRecord, CleanDatasetToWrite, ColumnCacheToWrite
@@ -172,7 +173,8 @@ from .run_file import (
     write_run_file,
 )
 from .steps_explore_features import FEATURE_PROPOSAL_PREFIX
-from .steps_explore_models import SearchCheckpoints, _model_results_of, models as explore_models
+from .steps_explore_model_rows import FitCheckpoints
+from .steps_explore_models import _model_results_of, models as explore_models
 from .suite_models import BAYESIAN_NETWORK_ROW, VALIDATION
 from .suite_models import FittedModel as ModelFit
 from .text import duration_text, number_text
@@ -501,8 +503,7 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
         write_inner = partial(_record_inner_line, run_folder, step, sitting,
                               (int(sizes.get("n", 0)), int(sizes.get("c", 0))))
         with lines_inside(write_inner):
-            result, seconds, peak = _take_piece_result(run_folder, step, fingerprint, inputs,
-                                                       content)
+            result, seconds, peak = _take_piece_result(run_folder, step, inputs, content)
         line = run_summary_row_of(
             workflow=workflow.name, step=name, piece=_piece_text(piece), sitting=sitting,
             start=start, seconds=round(seconds, 3), memory_peak_mib=round(peak, 1),
@@ -524,18 +525,18 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
     return merged
 
 
-def _take_piece_result(run_folder: Path, step: Step, fingerprint: str, inputs: StepInputs,
+def _take_piece_result(run_folder: Path, step: Step, inputs: StepInputs,
                        content: dict[str, object]) -> tuple[StepResult, float, float]:
     """Call `step` on one piece's `inputs` and take its result. Explore's models step writes
-    each Target's model files and index during the call, and its search's fits under the
-    step's `fingerprint`. Check change records and Decisions
+    each Target's model files and index during the call, and keeps each fit under its design
+    (`_fit_and_write_models`). Check change records and Decisions
     before writing Artifacts or other Workflows' model files. Return the result, seconds and
     peak MiB from `_measured_call`."""
     name = step.function.__name__
     columns_before = dict(inputs.columns)
     run_piece = partial(step.function, inputs)
     if step.function is explore_models:
-        run_piece = partial(_fit_and_write_models, run_folder, fingerprint, inputs)
+        run_piece = partial(_fit_and_write_models, run_folder, inputs)
     result, seconds, peak = _measured_call(run_piece)
     check_change_records(name, columns_before, inputs.columns, result.change_records)
     for record in result.change_records:
@@ -556,23 +557,83 @@ def _take_piece_result(run_folder: Path, step: Step, fingerprint: str, inputs: S
     return result, seconds, peak
 
 
-def _fit_and_write_models(run_folder: Path, fingerprint: str, inputs: StepInputs) -> StepResult:
-    """Save one Target's fit files at a time before gathering the all-Target Decision. The
-    search keeps its fits in the run's Checkpoints under the step's `fingerprint`."""
+def _fit_and_write_models(run_folder: Path, inputs: StepInputs) -> StepResult:
+    """Save one Target's fit files at a time before gathering the all-Target Decision. Each
+    fit is kept under its design in the run's Checkpoints, a plain fit's file written as it
+    is made (`_FitFiles`), so the pass after the Decision, or a sitting after a stop, reads
+    it back (D13)."""
     result = StepResult()
-    saved = SearchCheckpoints(run_folder=run_folder, fingerprint=fingerprint)
+    files = _FitFiles(study_folder=inputs.study_folder, run_folder=run_folder)
+    saved = FitCheckpoints(run_folder=run_folder, save=files.save, load=files.load)
     for target, found in _model_results_of(inputs, saved):
-        _write_step_models(run_folder, found, {model_target_folder_of(target)})
+        _write_step_models(run_folder, found, {model_target_folder_of(target)}, files.on_disk)
+        files.on_disk.clear()
         run_plan.add_result(result, found)
     return result
 
 
-def _write_step_models(run_folder: Path, result: StepResult, replaced: set[Path]) -> None:
-    """Save a piece's model files one at a time and put each hash on its Model card.
+@dataclass(frozen=True, kw_only=True)
+class _FileOfFit:
+    """A model file that holds a plain fit already: a weak reference to the fit, so the fit
+    the step's end hands over is told apart from another on the same path, and the file's
+    hash."""
+
+    fit: weakref.ReferenceType[ModelFit]
+    sha256: str
+
+    def holds(self, fit: ModelFit) -> bool:
+        """Whether this file holds `fit` itself."""
+        return self.fit() is fit
+
+
+@dataclass(frozen=True, kw_only=True)
+class _FitFiles:
+    """The files of explore's models step's plain fits as it makes them (D13): each written to
+    its place under the run's `models/` folder as it is made (`save`), and read back from
+    there while it holds the bytes of the hash recorded (`load`). `on_disk` holds each file
+    one Target's fits wrote or read back, by its path under `models/`, so the step's end
+    writes no fit twice (`_write_step_models`)."""
+
+    study_folder: Path
+    run_folder: Path
+    on_disk: dict[str, _FileOfFit] = field(default_factory=dict)
+
+    def save(self, target: str, fit: ModelFit) -> str:
+        """Write `target`'s `fit` to its file and give the file's hash."""
+        relative = model_path_of(target, fit.row, fit.predictor_set)
+        sha256 = write_model_file(_model_file_path(self.run_folder, relative), fit)
+        self._hold(relative, fit, sha256)
+        return sha256
+
+    def load(self, target: str, row: str, predictor_set: str, sha256: str) -> ModelFit | None:
+        """`target`'s fit of `row` on `predictor_set` from its file, or None where the file
+        is gone, holds another fit since, or can't be read."""
+        relative = model_path_of(target, row, predictor_set)
+        try:
+            fit = load_model_file(self.study_folder,
+                                  _model_file_path(self.run_folder, relative), sha256)
+        except Refused:
+            return None
+        if not isinstance(fit, ModelFit):
+            return None
+        self._hold(relative, fit, sha256)
+        return fit
+
+    def _hold(self, relative: Path, fit: ModelFit, sha256: str) -> None:
+        """Note that the file at `relative` under `models/` holds `fit`, of hash `sha256`."""
+        self.on_disk[relative.as_posix()] = _FileOfFit(fit=weakref.ref(fit), sha256=sha256)
+
+
+def _write_step_models(run_folder: Path, result: StepResult, replaced: set[Path],
+                       on_disk: dict[str, _FileOfFit] | None = None) -> None:
+    """Save a piece's model files one at a time and put each hash on its Model card; a fit
+    whose file `on_disk` holds, written or read back already (`_FitFiles`), keeps that file.
 
     Write the index before checkpointing the piece, so a resumed models step can keep
     the files and cards of each piece it already finished.
     """
+    if on_disk is None:
+        on_disk = {}
     hashes = read_model_hashes(run_folder)
     kept = {path: sha256 for path, sha256 in hashes.items()
             if Path(path).parent not in replaced}
@@ -581,7 +642,7 @@ def _write_step_models(run_folder: Path, result: StepResult, replaced: set[Path]
     while result.study_items:
         item = result.study_items.pop()
         if isinstance(item, ModelToWrite):
-            _write_step_model(run_folder, item, result, kept)
+            _write_step_model(run_folder, item, result, kept, on_disk)
         else:
             other_items.append(item)
         del item
@@ -592,20 +653,32 @@ def _write_step_models(run_folder: Path, result: StepResult, replaced: set[Path]
 
 
 def _write_step_model(run_folder: Path, item: ModelToWrite, result: StepResult,
-                      hashes: dict[str, str]) -> None:
-    """Write one model file and record its hash on the Model card and in the index."""
+                      hashes: dict[str, str],
+                      on_disk: dict[str, _FileOfFit]) -> None:
+    """Write one model file, unless `on_disk` holds this fit's file already, and record its
+    hash on the Model card and in the index."""
     fit = item.fit
     if not isinstance(fit, ModelFit):
         raise ValueError("The models step handed the runner a value other than a fitted model.")
     relative = model_path_of(item.target, fit.row, fit.predictor_set)
-    path = run_folder.resolve() / MODELS_FOLDER / relative
-    if path.resolve() != path:
-        refuse("The models folder must be inside this run. Move it back before saving.")
-    sha256 = write_model_file(path, fit)
+    file = on_disk.get(relative.as_posix())
+    if file is not None and file.holds(fit):
+        sha256 = file.sha256
+    else:
+        sha256 = write_model_file(_model_file_path(run_folder, relative), fit)
     hashes[relative.as_posix()] = sha256
     card = artifact_of(result, card_id_of(item.target, fit.name), missing_ok=True)
     if card is not None:
         card.data["sha256"] = sha256
+
+
+def _model_file_path(run_folder: Path, relative: Path) -> Path:
+    """The model file at `relative` under the run's `models/` folder, refused where the
+    folder leads outside the run."""
+    path = run_folder.resolve() / MODELS_FOLDER / relative
+    if path.resolve() != path:
+        refuse("The models folder must be inside this run. Move it back before saving.")
+    return path
 
 
 def _model_folders_of(run_file: dict[str, object]) -> set[Path]:

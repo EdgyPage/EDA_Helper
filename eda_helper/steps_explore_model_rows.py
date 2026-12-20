@@ -1,10 +1,14 @@
 """The rows and fits explore's model steps share: the columns a Target's models read, its
-`ModelRows` and the fits on them, the Bayesian network beside them, the rows two sets of
-models are scored on together, and the weights sentence every overall score carries.
+`ModelRows` and the fits on them, each kept under its design so a later pass reads it back
+(D13), the Bayesian network beside them, the rows two sets of models are scored on together,
+and the weights sentence every overall score carries.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -12,14 +16,18 @@ import numpy as np
 import pandas as pd
 
 from . import bayesian_network
+from .checkpoints import ModelsCheckpoints, fingerprint_of, rows_fingerprint
 from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PARTS, VALIDATION, open_clean_dataset
 from .graph import CausalGraph
+from .paths import toolbox_version
+from .records import Sample
 from .refusals import Refused
 from .run_plan import BASELINE_ROW
 from .steps_explore import SEED, _every_predictor_in, _opened_columns
 from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import (
-    FittedModel, ModelFits, ModelRows, fitted_models_of, model_row, model_rows_of,
+    FittedModel, KeptFits, ModelFits, ModelRow, ModelRows, fitted_models_of, model_row,
+    model_rows_of, settings_of,
 )
 from .wording import joined_as_list
 
@@ -36,6 +44,124 @@ def _unvarying_sentence(columns: list[str]) -> str:
     the Training rows the models read, such as a free-text part or a fill's indicator."""
     return ("Left out, since each never varies on the Training rows the models read and so "
             f"tells a model nothing: {joined_as_list(columns)}.")
+
+
+# --- Each fit kept under its design (D13) -----------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class FitCheckpoints:
+    """Where explore's models step keeps each fit it makes, so the pass after its Decision,
+    or a sitting after a stop, reads back each fit whose design is unchanged (D13): the run's
+    folder, which holds each fit's record as a Models Checkpoint under its design, and the
+    runner's `save` and `load` of a fit's file, so a kept fit lives on disk, not in memory.
+    `save` writes a Target's fit and gives its file's hash; `load` gives the fit of a Target's
+    model on a list of Predictors, by their names, from a file that still has that hash, or
+    None. Without a run folder nothing is kept; without `save` and `load` no plain fit is."""
+
+    run_folder: Path | None
+    save: Callable[[str, FittedModel], str] | None = None
+    load: Callable[[str, str, str, str], FittedModel | None] | None = None
+
+
+class DesignFingerprints:
+    """The fingerprints of fits' designs (`of`), each array's hash worked out once, however
+    many fits on one Target read it."""
+
+    def __init__(self) -> None:
+        self._hashes: dict[int, tuple[np.ndarray, str]] = {}
+
+    def of(self, rows: ModelRows, names: Sequence[str], fitted: Mapping[str, object]) -> str:
+        """The fingerprint of what a fit on `rows` reads: the Target and its values, each
+        row's part, Unit, fill marks and weight, the stated samples, the seed and confidence
+        level, the causal graph's version, the Predictors `names` with each one's levels and
+        values, the fills and generated columns among them, `fitted` (JSON values, such as
+        the model and its settings) and the Toolbox's version. Two fits of one fingerprint
+        are the same fit."""
+        sections = {
+            "target": [rows.target, rows.target_type, rows.classes, self._hash(rows.values)],
+            "rows": [self._hash(rows.part), self._hash(rows.units), self._hash(rows.filled),
+                     self._hash(rows.weights)],
+            "samples": [self._sample(rows.sample), self._sample(rows.quantile_sample)],
+            "seed": int(rows.seed), "level": float(rows.level),
+            "fills": [[fill.column, fill.how, str(fill.value), fill.indicator]
+                      for fill in rows.fills if fill.column in names],
+            "generated": sorted(rows.generated.intersection(names)),
+            "graph": rows.graph_version,
+            "predictors": [[name, rows.levels.get(name), self._hash(rows.predictors[name])]
+                           for name in names],
+            "fitted": fitted}
+        return fingerprint_of("fit", [], sections, toolbox_version(), earlier_fingerprint="")
+
+    def _sample(self, sample: Sample) -> list[object]:
+        """What tells `sample` apart: its rows' hash, its population and size, its method and
+        seed."""
+        return [self._hash(sample.rows), int(sample.population), int(sample.size),
+                sample.method, int(sample.seed)]
+
+    def _hash(self, array: np.ndarray | None) -> str | None:
+        """`array`'s hash (`rows_fingerprint`), worked out once for each array, or None for
+        none."""
+        if array is None:
+            return None
+        held = self._hashes.get(id(array))
+        if held is None or held[0] is not array:
+            held = array, rows_fingerprint(array)
+            self._hashes[id(array)] = held
+        return held[1]
+
+
+def kept_fits_of(saved: FitCheckpoints) -> KeptFits | None:
+    """The plain fits' keeping in `saved` (`suite_models.KeptFits`): each fit's record, its
+    file's hash (None where it failed) and its warnings, a Models Checkpoint under its design
+    (`DesignFingerprints`), by its Target, model and list of Predictors; its fitted model, a
+    file the runner keeps. None without a run folder or the runner's `save` and `load`."""
+    if saved.run_folder is None or saved.save is None or saved.load is None:
+        return None
+    designs = DesignFingerprints()
+
+    def checkpoints_and_design(row: ModelRow, rows: ModelRows,
+                               set_name: str) -> tuple[ModelsCheckpoints, str]:
+        design = designs.of(rows, rows.predictor_sets[set_name],
+                            {"model": row.name, "settings": settings_of(rows, row.name)})
+        kept = ModelsCheckpoints(run_folder=saved.run_folder, scope=("fits", rows.target))
+        return kept, design
+
+    def read(row: ModelRow, rows: ModelRows,
+             set_name: str) -> tuple[FittedModel | None, list[str]] | None:
+        kept, design = checkpoints_and_design(row, rows, set_name)
+        record = kept.read((row.name, set_name), design)
+        if record is None:
+            return None
+        if record["sha256"] is None:
+            return None, list(record["warnings"])
+        fit = saved.load(rows.target, row.name, set_name, str(record["sha256"]))
+        return None if fit is None else (fit, list(record["warnings"]))
+
+    def write(row: ModelRow, rows: ModelRows, set_name: str,
+              made: tuple[FittedModel | None, list[str]]) -> None:
+        kept, design = checkpoints_and_design(row, rows, set_name)
+        fit, warnings = made
+        sha256 = None if fit is None else saved.save(rows.target, fit)
+        kept.write((row.name, set_name), design, {"sha256": sha256, "warnings": warnings})
+
+    return KeptFits(read=read, write=write)
+
+
+# The plain fits' keeping while explore's models step fits one Target (`fits_kept_by`), which
+# `_fit_model_rows` hands `fitted_models_of`; None outside it, where every fit is made afresh.
+_kept_fits: ContextVar[KeptFits | None] = ContextVar("kept_fits", default=None)
+
+
+@contextmanager
+def fits_kept_by(kept: KeptFits | None) -> Iterator[None]:
+    """Keep the plain fits `_fit_model_rows` makes within the block in `kept`, and read back
+    those it holds."""
+    token = _kept_fits.set(kept)
+    try:
+        yield
+    finally:
+        _kept_fits.reset(token)
 
 
 def _model_columns_of(study_folder: Path, profile: dict[str, object],
@@ -154,11 +280,13 @@ def _shared_scoring_rows(rows: ModelRows, local: ModelRows, split: str) -> Model
 def _fit_model_rows(rows: ModelRows, added: list[str], only: list[str] | None,
                     quantile_coefficients: dict[str, pd.DataFrame] | None,
                     network: _ExploreNetwork | None) -> tuple[ModelRows, ModelFits]:
-    """Fit the selected rows with a single model suite and the optional graph fit."""
+    """Fit the selected rows with a single model suite and the optional graph fit, reading
+    back each fit kept under its design within `fits_kept_by`."""
     named = [name for name in dict.fromkeys([*added, *(only or [])])
              if name != bayesian_network.MODEL]
     fits = fitted_models_of(rows, named, quantile_coefficients,
-                            kept=None if only is None else {BASELINE_ROW, *named})
+                            kept=None if only is None else {BASELINE_ROW, *named},
+                            kept_fits=_kept_fits.get())
     if network is not None:
         return _with_network_fit(rows, fits, network)
     return rows, fits
