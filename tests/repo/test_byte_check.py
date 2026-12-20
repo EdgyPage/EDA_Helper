@@ -83,6 +83,18 @@ def test_the_seconds_earlier_sittings_spent_are_noise(tmp_path):
     comparison = _pair(tmp_path, {name: sentence.format("3.1", "0.9")},
                        {name: sentence.format("4.2", "0.8")})
     assert comparison.passed, byte_check.result_text(comparison)
+    one = sentence.replace("{0} seconds", "{0} second")
+    comparison = _pair(tmp_path, {name: one.format("1", "0.9")},
+                       {name: sentence.format("2", "0.8")})
+    assert comparison.passed, byte_check.result_text(comparison)
+
+
+def test_the_dashboard_s_seconds_per_operation_is_noise(tmp_path):
+    name = "compare/run-compare-1/dashboard-run-compare-1.html"
+    line = '<script>const plan = {{"seconds_per_operation": {0}, "rows": 5010}};</script>\n'
+    comparison = _pair(tmp_path, {name: line.format("8.764358650679093e-10")},
+                       {name: line.format("8.744434326386293e-10")})
+    assert comparison.passed, byte_check.result_text(comparison)
 
 
 def test_hashes_and_fingerprints_are_noise(tmp_path):
