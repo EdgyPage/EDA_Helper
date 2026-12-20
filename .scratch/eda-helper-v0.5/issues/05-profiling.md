@@ -1,7 +1,7 @@
 # 05: Where explore's time goes
 
 Type: research
-Status: open
+Status: resolved
 Blocked by: 02, 03, 04
 
 ## The question
@@ -50,3 +50,34 @@ changes (for 06). They propose the runtime target for the full build
 - From D24: the exact rank-one kNN distance update for permutation importance (the research
   report's §2, [research/model-cost-and-search-stopping.md](../research/model-cost-and-search-stopping.md))
   is a candidate pure speed-up for this ticket, judged by the byte check.
+
+## Answer
+
+Findings: [research/05-profiling.md](../research/05-profiling.md), probes in `research/05/` on
+the `research/05-profiling` branch, measured on 04's code at 2,504 and 5,010 orders (scale
+0.05 and 0.1) and placed at the default scale by the full build of 2026-12-19.
+
+- **Explore's time is mostly Unit-resampled intervals.** Permutation importance's intervals
+  are about 90% of importance and about half of the models step (the "93 of 206 minutes" that
+  was none of fits, predictions or the search); the Segment tables' intervals are 92% of
+  `segments_and_leads` (the 56 of its 62 minutes that weren't fits), most of it 40 million
+  one-resample Unit draws.
+- **kNN** costs 41 minutes of predictions at the default scale, nearly all importance's. The
+  exact rank-one distance update is exact only with a fallback to scikit-learn for ambiguous
+  rows (97% of rows on a Target of categories) and was slower than scikit-learn's brute force
+  at every fit: rejected. Its options and trade-offs are set out for 06.
+- **Explore's time outside its steps** was the models step's first pass, which the Run
+  summary lost before 03; it is recorded now.
+- **Pure speed-ups**, each a task ticket held by the byte check, each probed byte for byte:
+  [22](22-unit-draws-in-one-call.md) one-call Unit draws (`segments_and_leads` 3.3×),
+  [23](23-segment-draws-once-for-every-model.md) each Segment's draws once for every model
+  (4.0× with 22), [24](24-later-steps-read-the-kept-fits.md) the later steps read the kept
+  fits (11 minutes), [25](25-resampled-auc-in-whole-numbers.md) the resampled AUC in whole
+  numbers (1.3 to 1.8×), [26](26-importance-predicts-each-row-once.md) importance predicts
+  each changed row once (60% of rows, about 20 minutes).
+- **Result changes for 06**: importance's resamples, one draw per fit, importance for the
+  leaderboard's fits only, fewer shuffles, a smaller sample or `KNN_ROWS` for kNN, Segment
+  tables for fewer models.
+- **Runtime target (D18), proposed for the user**: explore's every-model full build in 2.5
+  hours or less, with 06's choices; about 5 hours with the pure speed-ups and 15 to 18's rules
+  alone.
