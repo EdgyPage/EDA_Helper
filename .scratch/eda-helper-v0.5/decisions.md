@@ -187,3 +187,15 @@ Report says what each round ruled out and why. Noise is judged by a seeded shuff
 (permutation) test with a stated error rate, never by a cut-off tuned on planted data; one
 module holds it for every caller (the Target gate, Predictor screening, kNN's refusal and
 permutation importance). Verified first (D19): research ticket 27.
+
+## D26 - No screen is assumed; every one is measured, and models are read by their size
+
+The user, 2026-12-20: no assumption about which cleaning or screening works on real data.
+The search, Predictor screening included, is exhaustive and independently measured, and
+predictive performance trumps all. So no screen is chosen in advance, by research on planted
+data or otherwise: each screen 27 verifies as sound (its false keeps bounded) is an option of
+the search's predictors stage, its survivors scored on Validation like any option, and the
+best by Validation is kept; Confirmation stays untouched. The screens are cheap; the cost is
+fitting their survivor sets, which the funnel's rounds (D25) bound. Models are read in the
+context of how many Predictors they use: the leaderboard and Report bucket them by Predictor
+count, so a model's score sits beside the best one with fewer Predictors.

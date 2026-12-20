@@ -69,3 +69,4 @@ or `docs/`.
   module. Each states whether it changes results (D07).
 
 ## Comments
+- 2026-12-20, maintainer, from D26: part 2 no longer picks one screen. Judge each screen on soundness (false keeps on noise bounded, the interaction pair's misses stated) and cost; every sound screen becomes an option of the search's predictors stage, measured on Validation per Study. Part 3 runs the funnel with every sound screen as an option, and measures the gain of searching over screens against the single best one. Report models bucketed by Predictor count (bucket edges proposed from the data, e.g. by doubling: 1-2, 3-4, 5-8, 9-16, 17+), the best per bucket with its paired interval against the overall best.
