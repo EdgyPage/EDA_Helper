@@ -26,3 +26,4 @@ The user's choice is a `D..` entry; this ticket writes the task tickets for it, 
 change (D07) with its `CHANGES.md` line, and opens the version item (D01) for the user.
 
 ## Comments
+- 2026-12-20, maintainer, from 16: `_halve` divides the budget by 1.44 to pay for rounds 2 and 3, which cost no fits under 25k Training rows (the loss cache). Pricing them as free buys about 44% more candidates for the same budget. A result change: picks and Reports move. Offer it with 06's options.

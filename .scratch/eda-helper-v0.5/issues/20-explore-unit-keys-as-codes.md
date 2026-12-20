@@ -86,3 +86,4 @@ Units fall in each resample), so it needs its `CHANGES.md` line and makes the ve
 - The Run plan counts the same Units on the example Study.
 
 ## Comments
+- 2026-12-20, maintainer, from 16: each loss-cache key stores the raw row positions, 2.9 MB at 20k rows and 8.6 MB at 45k. Check it against the memory bound while here; key by a hash of the rows if it matters.
