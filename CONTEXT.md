@@ -485,6 +485,12 @@ The Topic that shows what patterns and cycles appear over time.
 **Factor interactions**:
 The Topic that shows how each Factor's effects vary across the levels of other Factors.
 
+**How this run ran**:
+The Topic that shows the run's Run summary in every Workflow's Report: how long each step
+and each sitting took, the steps' Targets, model fits and search stages, the peak
+memory, and the Run plan's estimate beside the time taken. It cites the full Run summary in
+the Evidence library and names nothing of the computer.
+
 **Evidence library**:
 The part of a Report where readers can inspect the full Test ledger, Lineage, methods
 and Run summary across Topics. It also holds the Model cards for fitted models.
