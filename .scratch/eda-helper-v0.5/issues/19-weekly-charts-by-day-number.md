@@ -1,7 +1,7 @@
 # 19: Weekly control charts grouped by day number, not text
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 
 ## What to build
@@ -62,3 +62,11 @@ output stays the same, held by the byte check
   cited here; 20 takes it off the exemption list).
 
 ## Comments
+- Tests phase: `test_suite_control_charts.py`'s `test_a_weekly_chart_whose_weeks_cross_a_year_s_end_gives_the_same_table` (passes today, pins the table through `weekly_chart_of`/`chart_table_of`) and `test_a_weekly_chart_grows_by_a_few_copies_of_its_columns_as_the_rows_grow` (`scaling`, tracemalloc on `weekly_chart_of` at 250,000 to 500,000 rows, bound 128 bytes a row: fails today at 499, the ticket's sketch measures 83); `test_steps_describe.py`'s scaling test now holds `weekly_charts` in `GROWN_STEPS` (not run here: three describe Runs, today's 470 recorded); `test_memory_budget.py`'s docstring no longer names `weekly_charts`.
+- Implement phase: `weekly_chart_of` groups by each row's Monday as an `int64` day number and turns only the chart's `subgroups` into ISO text after `i_mr_chart_of_means` (via `replace`), so `i_mr_chart_of_means` and `_subgroups_of` are unchanged and periods' call is untouched; both new tests pass (the scaling one run by node id).
+- Fix phase: `test_report.py::test_drawing_twice_the_requests_holds_one_graph_s_columns_at_a_time` (histograms on the Graphs page, tracemalloc peak at 6 and 12 requests) reaches no code the ticket changed (only `weekly_chart_of`); rerun alone by node id it passes, so the near run's 9.8 vs 5.6 MiB was that run's state, not this ticket's. No code or test changed.
+- Review fixes: the new scaling test calls `scaling._peak_bytes_of` (as `test_search.py` does) instead of its own copy, and `scaling.bytes_a_row_more` on the peaks in MiB; `weekly_chart_of` names `monday_day_numbers` and `labels`. Making `_peak_bytes_of` public is declined here: it renames callers in `scaling.py`, `test_interactions.py` and `test_search.py`, outside Files; left for the maintainer as its own refactor.
+- describe's scaling test (`tools/run_tests.py scaling`, by node id, `-n 0 -s`, which now prints each step), 10,000 to 40,000 rows, bytes a row more: distributions 126, missingness 129, associations 147, collinearity 129, row_groups 87, unusual_rows_and_drift 122, weekly_charts 94 (was 470); passes, every step under 256.
+- explore's scaling test (`test_each_step_s_memory_grows_by_a_few_column_copies_as_the_rows_double`, same way), 20,000 to 40,000 rows: distributions 79 bytes a row more for both late and order_value (was about 460); 20 takes it off `GROWS_PAST_COLUMN_COPIES`.
+- Byte check not run in this phase: `tools/byte_check.py check` builds committed commits, and this phase does not commit; the finish phase runs `check fb93904` on the ticket's commit and records it here.
+- Standards smell "Primitive Obsession" (the Monday as an `int64` day number) is answered by the ticket's own design: the day number is what saves the memory, and the comment says the text labels sort as the day numbers do.

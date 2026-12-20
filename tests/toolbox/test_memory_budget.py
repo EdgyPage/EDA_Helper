@@ -25,8 +25,8 @@ double or more:
 Most steps' memory grows with the rows: they read whole columns, not chunks, and the tests
 hold them under 256 bytes for each row more, a few copies of the columns a step reads, as
 prepare's test holds its column readers. Explore's distributions, models,
-confirmation and segments_and_leads, describe's weekly_charts and effects' steps that hold the
-Unit table grow faster; the tests name them as findings for 0.5, with their numbers in
+confirmation and segments_and_leads, and effects' steps that hold the Unit table grow faster;
+the tests name them as findings for 0.5, with their numbers in
 .scratch/eda-helper-v0.5/notes.md. These hold only a routine inside a step flat, while the
 whole step grows:
 - unusual_rows_and_drift's scoring: test_outliers.py's
