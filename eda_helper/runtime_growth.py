@@ -14,7 +14,7 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
-from .text import number_text
+from .text import duration_text, number_text
 from .workflows import BUILT_WORKFLOWS
 
 PROFILE_VERSION = 1
@@ -295,15 +295,194 @@ def _preview(path: Path, rows: int, columns: int) -> str:
     return "\n".join(lines)
 
 
+# What each measured run of a profile holds, which the profile's report reads: its pieces
+# are its steps' seconds, one per step piece, and its parts are its models' timed fits,
+# predictions, scores and searches.
+_RUN_KEYS = ("workflow", "run", "seconds", "sittings", "report_seconds", "pieces", "parts")
+# What identifies one timed part of a model's work: its step, what was timed (fit, predict,
+# score or search), the model, and its Target and the Target's type.
+_PART_KEY = ("step", "what", "model", "target", "target_type")
+
+
+def _measured_runs(profile: _Profile) -> dict[int, list[dict[str, object]]]:
+    """Each measured row count's runs, smallest count first, each run checked to hold what
+    the report reads."""
+    if not isinstance(profile.measurements, list) or not profile.measurements:
+        raise ValueError("The runtime profile needs its measurements to report them.")
+    measured = {}
+    for point in profile.measurements:
+        if not isinstance(point, dict) or point.get("rows") not in profile.samples:
+            raise ValueError("Each measurement needs a row count the samples hold.")
+        runs = point.get("runs")
+        if not isinstance(runs, list):
+            raise ValueError("Each measurement needs its runs.")
+        if not all(isinstance(run, dict) and set(_RUN_KEYS) <= run.keys() for run in runs):
+            raise ValueError("Each measured run needs its seconds, sittings, Report seconds, "
+                             "steps and timed model parts. Measure the profile again.")
+        measured[point["rows"]] = runs
+    return dict(sorted(measured.items()))
+
+
+def _table(headings: list[str], rows: list[list[str]]) -> list[str]:
+    """A Markdown table's lines: its headings, its rule, then its rows."""
+    lines = ["| " + " | ".join(headings) + " |", "|" + "---|" * len(headings)]
+    lines.extend("| " + " | ".join(row) + " |" for row in rows)
+    return lines
+
+
+def _growth_headings(counts: list[int]) -> list[str]:
+    """The headings of the seconds at each row count, then of the growth between counts."""
+    seconds = [f"seconds at {number_text(rows)} rows" for rows in counts]
+    growth = [f"{number_text(smaller)} to {number_text(larger)}"
+              for smaller, larger in zip(counts, counts[1:])]
+    return seconds + growth
+
+
+def _growth_cells(values: list[float | None]) -> list[str]:
+    """The seconds at each row count, then how many times the seconds grew between counts;
+    a count where nothing was measured is left blank."""
+    cells = ["" if value is None else duration_text(value, unit=None) for value in values]
+    for smaller, larger in zip(values, values[1:]):
+        if smaller is None or larger is None or smaller <= 0:
+            cells.append("")
+        else:
+            cells.append(f"{number_text(round(larger / smaller, 2))}×")
+    return cells
+
+
+def _summed(counts: list[int], keyed: list[tuple[int, tuple[str, ...], float]]
+            ) -> dict[tuple[str, ...], list[float | None]]:
+    """Seconds added up by key at each row count, keys in the order first seen; None where
+    a key has nothing at a count."""
+    totals: dict[tuple[str, ...], list[float | None]] = {}
+    for rows, key, seconds in keyed:
+        values = totals.setdefault(key, [None] * len(counts))
+        position = counts.index(rows)
+        if values[position] is None:
+            values[position] = seconds
+        else:
+            values[position] += seconds
+    return totals
+
+
+def _workflows_section(profile: _Profile, measured: dict[int, list[dict[str, object]]]
+                       ) -> list[str]:
+    """Each Workflow's seconds at each row count with its growth between counts, then where
+    each run's time went: its steps (analysis), its Reports and the rest, by sitting."""
+    counts = list(measured)
+    rows = []
+    for name in BUILT_WORKFLOWS:
+        seconds = [profile.samples[count][name] for count in counts]
+        rows.append([name, *_growth_cells(seconds)])
+    sweeps = [math.fsum(profile.samples[count].values()) for count in counts]
+    rows.append(["serial sweep", *_growth_cells(sweeps)])
+    lines = ["## Workflows against each other", "",
+             "Each Workflow's runs, Reports included, one after another at each Raw order "
+             "count, and how many times their seconds grew between counts.", "",
+             *_table(["Workflow", *_growth_headings(counts)], rows), "",
+             "Where each run's seconds went: analysis is its steps' seconds (its Run "
+             "summary), Report its Reports' graphs, assembly and verification, and other the "
+             "rest: the Run file, Proposals, Decisions, Checkpoints and the Dashboard. A "
+             "sitting is one call of `go`.", ""]
+    split = []
+    for count, runs in measured.items():
+        for run in runs:
+            analysis = math.fsum(piece["seconds"] for piece in run["pieces"])
+            other = run["seconds"] - analysis - run["report_seconds"]
+            sittings = ", ".join(duration_text(seconds, unit=None)
+                                 for seconds in run["sittings"])
+            split.append([number_text(count), run["run"], duration_text(run["seconds"], None),
+                          duration_text(analysis, None),
+                          duration_text(run["report_seconds"], None),
+                          duration_text(other, None), sittings])
+    headings = ["rows", "run", "seconds", "analysis", "Report", "other", "each sitting"]
+    return [*lines, *_table(headings, split), ""]
+
+
+def _steps_section(measured: dict[int, list[dict[str, object]]]) -> list[str]:
+    """Each Workflow's steps, their pieces added up, at each row count with their growth."""
+    counts = list(measured)
+    lines = ["## Steps within each Workflow", "",
+             "Each step's seconds, its pieces and the Workflow's runs added up.", ""]
+    for name in BUILT_WORKFLOWS:
+        keyed = []
+        for count, runs in measured.items():
+            for run in runs:
+                if run["workflow"] == name:
+                    keyed += [(count, (piece["step"],), piece["seconds"])
+                              for piece in run["pieces"]]
+        steps = _summed(counts, keyed)
+        rows = [[step, *_growth_cells(values)] for (step,), values in steps.items()]
+        lines += [f"### {name}", "", *_table(["step", *_growth_headings(counts)], rows), ""]
+    return lines
+
+
+def _models_section(measured: dict[int, list[dict[str, object]]]) -> list[str]:
+    """Each model's fits and predictions in explore, by step and Target, and the search's
+    total, at each row count with their growth, the slowest at the largest count first."""
+    counts = list(measured)
+    keyed = []
+    calls = {}
+    for count, runs in measured.items():
+        for run in runs:
+            if run["workflow"] != "explore":
+                continue
+            for part in run["parts"]:
+                key = tuple(str(part[name]) for name in _PART_KEY)
+                keyed.append((count, key, part["seconds"]))
+                calls[count, key] = calls.get((count, key), 0) + part["calls"]
+    parts = _summed(counts, keyed)
+    largest = counts[-1]
+    order = sorted(parts, key=lambda key: -(parts[key][-1] or 0.0))
+    rows = [[*key, str(calls.get((largest, key), "")), *_growth_cells(parts[key])]
+            for key in order]
+    headings = ["step", "what", "model", "Target", "Target type",
+                f"calls at {number_text(largest)} rows", *_growth_headings(counts)]
+    return ["## Models within explore", "",
+            "Timed around each model's fit and predict wherever a step calls them, the "
+            "search's fits included, and around the time-to-event fits and scores and the "
+            "search as a whole. The search's total holds the fits it made, so the rows "
+            "overlap and don't add up to the step.", "", *_table(headings, rows), ""]
+
+
+def profile_report(path: Path) -> str:
+    """The runtime profile at `path` as a Markdown report: the Workflows against each
+    other, the steps within each Workflow, and the models within explore, each at every
+    measured Raw order count with how it grew between counts, cited by the profile's file
+    name, measurement date, software and revision."""
+    profile = _read_profile(path)
+    _validate_samples(profile.samples)
+    measured = _measured_runs(profile)
+    counts = ", ".join(number_text(count) for count in measured)
+    lines = [
+        f"# Runtime profile {_profile_text(path.name, 'file name')}", "",
+        f"{profile.workload}. Measured {profile.measured_at} with Toolbox {profile.toolbox} "
+        f"and Python {profile.python}. {profile.source}", "",
+        f"Raw order counts {counts}, each {number_text(profile.columns)} columns wide.", "",
+    ]
+    lines += _workflows_section(profile, measured)
+    lines += _steps_section(measured)
+    lines += _models_section(measured)
+    return "\n".join(lines)
+
+
 def main() -> None:
-    """Print a baseline-relative preview for the proposed number of rows and columns."""
+    """Print a baseline-relative preview for the proposed number of rows and columns, or
+    write the profile's report."""
     parser = argparse.ArgumentParser(description="Compare run time with a measured baseline.")
     parser.add_argument("profile", type=Path, help="A local runtime profile JSON file.")
-    parser.add_argument("--rows", required=True, type=int, help="Proposed Raw order row count.")
-    parser.add_argument("--columns", required=True, type=int, help="Proposed Raw order width.")
+    parser.add_argument("--rows", type=int, help="Proposed Raw order row count.")
+    parser.add_argument("--columns", type=int, help="Proposed Raw order width.")
+    parser.add_argument("--report", type=Path, metavar="REPORT.md",
+                        help="Write the profile's report here instead of a preview.")
     args = parser.parse_args()
+    if args.report is None and (args.rows is None or args.columns is None):
+        parser.error("Pass --rows and --columns for a preview, or --report for the report.")
     try:
-        print(_preview(args.profile, args.rows, args.columns))
+        if args.report is None:
+            print(_preview(args.profile, args.rows, args.columns))
+        else:
+            args.report.write_text(profile_report(args.profile) + "\n", encoding="utf-8")
     except OSError:
         parser.error("The runtime profile could not be read.")
     except ValueError as error:

@@ -2,11 +2,15 @@
 
 Run this file with --full -n 0 -s --workflow-growth-out PROFILE.json. The three points
 use actual Raw order counts and the same width, seeded generator and Run file templates.
-Study generation is outside the measured sweep.
+Study generation is outside the measured sweep. With --workflow-growth-every-model, explore
+names every model neither always run nor out, fits a Target of each type and accepts the
+models step's Proposals, and each model's fits and predictions are timed
+(docs/runtime-growth.md).
 """
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import io
 import json
@@ -15,8 +19,9 @@ import re
 import sys
 import time
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -24,10 +29,14 @@ import pytest
 import eda_helper as eh
 import end_to_end
 import test_memory_budget as wide
-from explore_walks import decide_the_dates, edit_run_file, new_run, printed_by
-from eda_helper import example, intervals, model_cards, run_file, run_summary, workflows
+from explore_walks import (decide_the_dates, edit_run_file, experiment_on_the_orders,
+                           forecast_the_orders, new_run, printed_by)
+from eda_helper import (example, intervals, model_cards, run_file, run_summary, search,
+                        steps_explore_models, suite_models, workflows)
+from eda_helper import run as run_module
 from eda_helper.graph import write_causal_graph
 from eda_helper.paths import PACKET_FOLDER, RAW_FOLDER, RUN_FILE
+from eda_helper.report_history import PUBLICATION
 from eda_helper.run import Run
 from eda_helper.runtime_growth import compare_rows
 from eda_helper.steps_explore_models import OPTIONAL_MODEL_PROPOSAL_PREFIXES
@@ -35,10 +44,31 @@ from eda_helper.steps_explore_models import OPTIONAL_MODEL_PROPOSAL_PREFIXES
 WORKLOAD = "wide synthetic orders and staffing"
 
 
-RUNS = wide.RUNS
-RUN_ORDER = (*wide.PREPARE_RUNS, "describe", *wide.RUNS_AT_ONCE)
+# The memory test's runs, and the two Workflows it doesn't run, on the same Clean orders.
+RUNS = wide.RUNS | {
+    "experiment": ("experiment", "channel-and-priority", experiment_on_the_orders),
+    "forecast": ("forecast", "site-values", forecast_the_orders),
+}
+RUN_ORDER = (*wide.PREPARE_RUNS, "describe", *wide.RUNS_AT_ONCE, "experiment", "forecast")
 SETTING_KEYS = ("inputs", "objective", "columns", "split", "suite", "effects", "periods",
-                "combinations", "cleaning_scripts", "graphs")
+                "experiment", "forecast", "combinations", "cleaning_scripts", "graphs")
+# The Report's seconds apart from analysis, as each Report's publication.json records them.
+REPORT_METRICS = ("graph_seconds", "assembly_seconds", "verification_seconds")
+# Every model whose tier is neither "always run" nor out: the every-model mode names each.
+EVERY_MODEL = tuple(str(row["name"]) for row in run_file.MODEL_DATA
+                    if row["tier"] not in ("always run", run_file.OUT))
+# The every-model mode's Target of each type the suite fits (a number, a count, yes/no, a
+# category, an ordinal and a time to an event) with its Predictors, the full build of
+# 2026-12-19's, on the example's columns of the wide orders.
+EVERY_MODEL_TARGETS = (
+    ("order_value", ["site", "channel", "priority", "items", "distance_km", "travel_minutes",
+                     "fuel_cost"]),
+    ("items", ["site", "channel", "priority", "distance_km"]),
+    ("late", ["site", "channel", "priority", "items", "distance_km"]),
+    ("channel", ["site", "priority", "items", "distance_km"]),
+    ("priority", ["site", "channel", "items"]),
+    ({"duration": "travel_minutes", "event": "late"}, ["site", "channel", "priority", "items"]),
+)
 
 
 def raw_order_size(archive: Path) -> tuple[int, list[str]]:
@@ -128,13 +158,17 @@ def _answer_what_waits(run: Run) -> None:
     printed_by(lambda: decide_the_dates(run))
 
 
-def _go_to_the_end(run: Run, answer: Callable[[Run], None]) -> None:
-    """Call `go`, then `answer` at each stop, until the run is done."""
+def _go_to_the_end(run: Run, answer: Callable[[Run], None]) -> list[float]:
+    """Call `go`, then `answer` at each stop, until the run is done; return each sitting's
+    seconds, its call of `go`."""
     printed = []
+    sittings = []
     for _ in range(8):
+        started = time.perf_counter()
         printed.append(printed_by(run.go))
+        sittings.append(time.perf_counter() - started)
         if "The run is done" in printed[-1]:
-            return
+            return sittings
         answer(run)
     raise AssertionError("The run never finished:\n" + "\n".join(printed))
 
@@ -183,9 +217,119 @@ def test_default_profile_closes_optional_explore_work_first(
                        "answer remaining"]
 
 
-def _run_named(study: eh.Study, name: str, *,
-               accept_explore_additions: bool = False) -> dict[str, object]:
-    """Time one Workflow run, including Report generation and automatic test Decisions."""
+def _every_model(content: dict[str, object]) -> None:
+    """explore's wide Run file widened to a Target of each type the suite fits and its suite
+    naming every model neither always run nor out."""
+    content["objective"]["question"] = (
+        "What goes with each order measure, and where do the models miss?")
+    content["objective"]["targets"] = [
+        {"target": target, "predictors": predictors, "notes": ""}
+        for target, predictors in EVERY_MODEL_TARGETS]
+    content["suite"]["add"] = list(EVERY_MODEL)
+
+
+def _every_model_unmet(parts: list[dict[str, object]]) -> list[str]:
+    """What the every-model mode was to fit and didn't, by its timed `parts`: each named
+    model never fitted, and each Target type with no fit."""
+    fits = [part for part in parts if part["what"] == "fit"]
+    fitted = {part["model"] for part in fits}
+    types = {part["target_type"] for part in fits}
+    unmet = [f"{model} was never fitted." for model in EVERY_MODEL if model not in fitted]
+    unmet += [f"No {kind} Target was fitted." for kind in suite_models.TARGET_TYPES
+              if kind not in types]
+    return unmet
+
+
+def _fit_target(args: tuple[object, ...], kwargs: dict[str, object]) -> tuple[str, str]:
+    """A model fit's Target and its type, from its rows, the fit's first argument."""
+    return str(args[0].target), str(args[0].target_type)
+
+
+def _predict_target(args: tuple[object, ...], kwargs: dict[str, object]) -> tuple[str, str]:
+    """A model prediction's Target and its type, from its rows, its second argument."""
+    return str(args[1].target), str(args[1].target_type)
+
+
+def _search_target(args: tuple[object, ...], kwargs: dict[str, object]) -> tuple[str, str]:
+    """The search's Target, the scope of its Checkpoints, and the Target's type."""
+    return str(kwargs.get("checkpoint_scope", "")), str(args[0])
+
+
+def _time_to_event_target(args: tuple[object, ...], kwargs: dict[str, object]
+                          ) -> tuple[str, str]:
+    """The time-to-event fits and scores read one Target, named by the step's piece."""
+    return "", suite_models.TIME_TO_EVENT
+
+
+@contextlib.contextmanager
+def _model_timers() -> Iterator[list[dict[str, object]]]:
+    """Time each model's fit and predict wherever a step calls them, the search's fits
+    included, the time-to-event fits and scores, and the search as a whole, by step, what
+    was timed, model and Target, as the full build of 2026-12-19 did. Yield the list the
+    seconds and calls are written into on exit, when every timed call is restored. The
+    rows overlap: the search's total holds the fits it made."""
+    totals: dict[tuple[str, ...], list[float]] = {}
+    step = {"name": ""}
+
+    def timed(call: Callable[..., object], what: str, model: str,
+              target_of: Callable[..., tuple[str, str]]) -> Callable[..., object]:
+        def timed_call(*args: object, **kwargs: object) -> object:
+            started = time.perf_counter()
+            try:
+                return call(*args, **kwargs)
+            finally:
+                key = (step["name"], what, model, *target_of(args, kwargs))
+                total = totals.setdefault(key, [0.0, 0])
+                total[0] += time.perf_counter() - started
+                total[1] += 1
+        return timed_call
+
+    taken = run_module._take_piece_result
+
+    def take_piece(run_folder: Path, piece_step: object, *args: object,
+                   **kwargs: object) -> object:
+        step["name"] = piece_step.function.__name__
+        return taken(run_folder, piece_step, *args, **kwargs)
+
+    models = [(model, model.fit, model.predict) for model in suite_models.MODELS]
+    parts: list[dict[str, object]] = []
+    try:
+        for model, fit, predict in models:
+            object.__setattr__(model, "fit", timed(fit, "fit", model.name, _fit_target))
+            object.__setattr__(model, "predict",
+                               timed(predict, "predict", model.name, _predict_target))
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(run_module, "_take_piece_result", take_piece)
+            patch.setattr(search, "run_search",
+                          timed(search.run_search, "search", "", _search_target))
+            for what, name in (("fit", "time_to_event_fits_of"),
+                               ("score", "time_to_event_scores_of")):
+                patch.setattr(steps_explore_models, name, timed(
+                    getattr(steps_explore_models, name), what, "cox", _time_to_event_target))
+            yield parts
+    finally:
+        for model, fit, predict in models:
+            object.__setattr__(model, "fit", fit)
+            object.__setattr__(model, "predict", predict)
+        parts.extend({"step": key[0], "what": key[1], "model": key[2], "target": key[3],
+                      "target_type": key[4], "seconds": total[0], "calls": total[1]}
+                     for key, total in totals.items())
+
+
+def _report_seconds(run_folder: Path) -> float:
+    """The seconds of every Report the run built apart from its analysis: each
+    publication.json's graphs, assembly and verification."""
+    seconds = 0.0
+    for path in run_folder.rglob(PUBLICATION):
+        metrics = json.loads(path.read_text(encoding="utf-8"))["metrics"]
+        seconds += sum(float(metrics.get(key) or 0.0) for key in REPORT_METRICS)
+    return seconds
+
+
+def _run_named(study: eh.Study, name: str, *, accept_explore_additions: bool = False,
+               every_model: bool = False) -> dict[str, object]:
+    """Time one Workflow run, including Report generation and automatic test Decisions, with
+    its sittings, its Reports' seconds and its models' timed fits and predictions."""
     workflow, slug, change = RUNS[name]
     if workflow == "effects":
         write_causal_graph(wide.wide_staffing_graph(), study._folder)
@@ -195,34 +339,39 @@ def _run_named(study: eh.Study, name: str, *,
         change(content)
         if workflow == "prepare":
             content["split"]["seed"] = example.SEED
+        if workflow == "explore" and every_model:
+            _every_model(content)
 
     edit_run_file(run._folder, configure)
     content = run_file.read_run_file(run._folder / RUN_FILE)
-    started = time.perf_counter()
     answer = _answer_what_waits
-    if workflow == "explore" and not accept_explore_additions:
+    if workflow == "explore" and not (accept_explore_additions or every_model):
         answer = _answer_default_explore
-    _go_to_the_end(run, answer)
+    with _model_timers() as parts:
+        started = time.perf_counter()
+        sittings = _go_to_the_end(run, answer)
+        seconds = time.perf_counter() - started
     done = end_to_end.Ran(run=run, workflow=workflow)
-    seconds = time.perf_counter() - started
     print(f"  {name} completed", flush=True)
     settings = {key: content[key] for key in SETTING_KEYS if key in content}
     if "objective" in settings:
         settings["interval_resamples"] = intervals.resamples_of(
             settings["objective"]["confidence"])
-    return {"workflow": workflow, "run": name, "seconds": seconds, "settings": settings,
-            "pieces": _step_work(done), **_execution_evidence(done.folder)}
+    return {"workflow": workflow, "run": name, "seconds": seconds, "sittings": sittings,
+            "report_seconds": _report_seconds(done.folder), "settings": settings,
+            "pieces": _step_work(done), "parts": parts, **_execution_evidence(done.folder)}
 
 
-def _sample_at(folder: Path, scale: float, *,
-               accept_explore_additions: bool) -> dict[str, object]:
+def _sample_at(folder: Path, scale: float, *, accept_explore_additions: bool,
+               every_model: bool = False) -> dict[str, object]:
     """Measure the same run order at one size and keep the serial Workflow totals."""
     study, archive = _study_at(folder, scale)
     rows, columns = raw_order_size(archive)
     assert rows > 0
     assert len(columns) == 40
     print(f"Measuring {rows:,} orders with {len(columns)} Raw columns", flush=True)
-    observations = [_run_named(study, name, accept_explore_additions=accept_explore_additions)
+    observations = [_run_named(study, name, accept_explore_additions=accept_explore_additions,
+                               every_model=every_model)
                     for name in RUN_ORDER]
     seconds = dict.fromkeys(workflows.BUILT_WORKFLOWS, 0.0)
     for observation in observations:
@@ -233,11 +382,13 @@ def _sample_at(folder: Path, scale: float, *,
 
 
 def _measure_points(folder: Path, scales: tuple[float, ...], resamples: int | None, *,
-                    accept_explore_additions: bool = False) -> list[dict[str, object]]:
+                    accept_explore_additions: bool = False,
+                    every_model: bool = False) -> list[dict[str, object]]:
     """Measure every size with normal settings or the requested verification count."""
     def measure() -> list[dict[str, object]]:
         return [_sample_at(folder / f"study-{index}", scale,
-                           accept_explore_additions=accept_explore_additions)
+                           accept_explore_additions=accept_explore_additions,
+                           every_model=every_model)
                 for index, scale in enumerate(scales)]
 
     if resamples is None:
@@ -249,8 +400,7 @@ def _measure_points(folder: Path, scales: tuple[float, ...], resamples: int | No
 
 def test_verification_resamples_apply_to_each_point_and_then_reset(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def sample(folder: Path, scale: float, *,
-               accept_explore_additions: bool) -> dict[str, object]:
+    def sample(folder: Path, scale: float, **policy: bool) -> dict[str, object]:
         return {"resamples": intervals.resamples_of(0.95)}
 
     monkeypatch.setattr(sys.modules[__name__], "_sample_at", sample)
@@ -330,9 +480,13 @@ def test_serial_workflow_growth(tmp_path: Path, pytestconfig: pytest.Config) -> 
     assert scale > 0 and math.isfinite(scales[-1]), "Pass a finite positive order scale."
     resamples = pytestconfig.getoption("--workflow-growth-resamples")
     accept_additions = pytestconfig.getoption("--workflow-growth-accept-model-additions")
+    every_model = pytestconfig.getoption("--workflow-growth-every-model")
     default_resamples = intervals.resamples_of(0.95)
-    explore_policy = ("accepted Explore additions" if accept_additions
-                      else "default Explore models")
+    explore_policy = "default Explore models"
+    if accept_additions:
+        explore_policy = "accepted Explore additions"
+    if every_model:
+        explore_policy = "every model named, a Target of each type, additions accepted"
     workload = f"{WORKLOAD} ({explore_policy})"
     if resamples is not None:
         assert 2 <= resamples < default_resamples, (
@@ -340,7 +494,8 @@ def test_serial_workflow_growth(tmp_path: Path, pytestconfig: pytest.Config) -> 
         workload += f" (verification with {resamples:,} resamples)"
     bounds = _growth_bounds(pytestconfig.getoption("--workflow-growth-bound"))
     measured = _measure_points(tmp_path, scales, resamples,
-                               accept_explore_additions=accept_additions)
+                               accept_explore_additions=accept_additions,
+                               every_model=every_model)
     baseline = measured[1]
     counts = [point["rows"] for point in measured]
     assert len(set(counts)) == len(scales) and counts == sorted(counts)
@@ -375,6 +530,21 @@ def test_serial_workflow_growth(tmp_path: Path, pytestconfig: pytest.Config) -> 
         json.dump(profile, handle, indent=2, allow_nan=False)
         handle.write("\n")
     _check_growth(doublings, bounds)
+    if every_model:
+        unmet = []
+        for point in measured:
+            unmet += [f'{point["rows"]:,} rows: {line}'
+                      for line in _every_model_unmet(_explore_parts(point))]
+        assert not unmet, "\n".join(unmet)
+
+
+def _explore_parts(point: dict[str, object]) -> list[dict[str, object]]:
+    """The timed model parts of one measured point's explore runs."""
+    parts = []
+    for run in point["runs"]:
+        if run["workflow"] == "explore":
+            parts += run["parts"]
+    return parts
 
 
 @pytest.mark.parametrize(
@@ -400,3 +570,120 @@ def test_stated_row_growth_at_fixed_workflow_counts(
     before = run_summary.step_operations_of(workflow, sizes)[step]
     after = run_summary.step_operations_of(workflow, sizes | changed)[step]
     assert after - before == pytest.approx(extra_work)
+
+
+# --- The every-model mode -------------------------------------------------------------------
+
+
+def test_the_every_model_mode_is_an_option(pytestconfig: pytest.Config) -> None:
+    assert pytestconfig.getoption("--workflow-growth-every-model") is False
+
+
+def test_every_model_names_each_model_neither_always_run_nor_out_and_a_target_of_each_type(
+        ) -> None:
+    named = [str(row["name"]) for row in run_file.MODEL_DATA
+             if row["tier"] not in ("always run", run_file.OUT)]
+    content = run_file.starting_run_file("explore")
+    wide.explore_the_wide_orders(content)
+
+    _every_model(content)
+
+    assert content["suite"]["add"] == named
+    targets = [target["target"] for target in content["objective"]["targets"]]
+    assert len(targets) == len(suite_models.TARGET_TYPES)
+    assert len({json.dumps(target, sort_keys=True) for target in targets}) == len(targets)
+    assert [target for target in targets if isinstance(target, dict)] == [
+        {"duration": target["duration"], "event": target["event"]}
+        for target in targets if isinstance(target, dict)]
+    assert sum(isinstance(target, dict) for target in targets) == 1
+
+
+def _part(what: str, model: str, target_type: str) -> dict[str, object]:
+    return {"step": "models", "what": what, "model": model, "target": "a target",
+            "target_type": target_type, "seconds": 1.0, "calls": 1}
+
+
+def test_what_the_every_model_mode_left_unrun_is_named() -> None:
+    named = [str(row["name"]) for row in run_file.MODEL_DATA
+             if row["tier"] not in ("always run", run_file.OUT)]
+    every = [_part("fit", name, "numeric") for name in named]
+    every += [_part("fit", "ols", kind) for kind in suite_models.TARGET_TYPES]
+
+    assert _every_model_unmet(every) == []
+
+    missing = [part for part in every
+               if part["model"] != "knn" and part["target_type"] != "ordinal"]
+    missing.append(_part("predict", "knn", "numeric"))
+    unmet = _every_model_unmet(missing)
+    assert len(unmet) == 2
+    assert any("knn" in line for line in unmet)
+    assert any("ordinal" in line for line in unmet)
+
+
+def _models_step() -> None:
+    """Stands for explore's models step: its name is the step's name."""
+
+
+_models_step.__name__ = "models"
+
+
+def test_model_timers_add_up_each_models_fits_and_predictions_by_step_and_target(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = SimpleNamespace(target="late", target_type="boolean")
+    model = SimpleNamespace(name="knn", fit=lambda rows, *_, **__: "fitted",
+                            predict=lambda fitted, rows, *_, **__: [0])
+    fit, predict = model.fit, model.predict
+    monkeypatch.setattr(suite_models, "MODELS", (model,))
+
+    def take_piece(run_folder: Path, step: object, *args: object, **kwargs: object) -> None:
+        fitted = suite_models.MODELS[0].fit(rows, "full")
+        for _ in range(3):
+            suite_models.MODELS[0].predict(fitted, rows, None)
+        search.run_search("boolean", {}, None, None, models={}, fit_stage=None, halve=None)
+        steps_explore_models.time_to_event_fits_of(None, {}, {}, {}, None, level=0.95)
+
+    monkeypatch.setattr(run_module, "_take_piece_result", take_piece)
+    monkeypatch.setattr(search, "run_search", lambda *_, **__: None)
+    monkeypatch.setattr(steps_explore_models, "time_to_event_fits_of", lambda *_, **__: None)
+    searched = search.run_search
+
+    with _model_timers() as parts:
+        run_module._take_piece_result(Path("run-explore-1"),
+                                      SimpleNamespace(function=_models_step))
+
+    assert (model.fit, model.predict) == (fit, predict)
+    assert run_module._take_piece_result is take_piece
+    assert search.run_search is searched
+    found = {(part["step"], part["what"], part["model"], part["target"],
+              part["target_type"]): part["calls"] for part in parts}
+    assert found[("models", "fit", "knn", "late", "boolean")] == 1
+    assert found[("models", "predict", "knn", "late", "boolean")] == 3
+    assert [part["calls"] for part in parts if part["what"] == "search"] == [1]
+    assert [part["target_type"] for part in parts
+            if part["what"] == "fit" and part["model"] != "knn"] == [suite_models.TIME_TO_EVENT]
+    assert all(part["seconds"] >= 0 for part in parts)
+
+
+def test_each_sitting_of_a_run_is_timed() -> None:
+    printed = iter(["Stopped at a Decision.", "Stopped at a Decision.", "The run is done."])
+    run = SimpleNamespace(go=lambda: print(next(printed)))
+    answered = []
+
+    sittings = _go_to_the_end(run, answered.append)
+
+    assert len(sittings) == 3
+    assert all(seconds >= 0 for seconds in sittings)
+    assert answered == [run, run]
+
+
+def test_a_runs_report_time_is_every_report_it_built_apart_from_analysis(
+        tmp_path: Path) -> None:
+    for generation, seconds in (("report-1", (1.0, 2.0, 0.5)), ("report-2", (0.25, 0.25, 0.5))):
+        folder = tmp_path / "reports" / generation
+        folder.mkdir(parents=True)
+        metrics = dict(zip(("graph_seconds", "assembly_seconds", "verification_seconds"),
+                           seconds))
+        (folder / PUBLICATION).write_text(json.dumps({"metrics": metrics}), encoding="utf-8")
+
+    assert _report_seconds(tmp_path) == pytest.approx(4.5)
+    assert _report_seconds(tmp_path / "reports" / "none") == 0
