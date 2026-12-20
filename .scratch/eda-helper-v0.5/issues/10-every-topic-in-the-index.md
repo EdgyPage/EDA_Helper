@@ -59,3 +59,13 @@ compare Split parts for drift").
 - Review-fix phase, for the user (spec gaps left): explore's Process performance ("No weekly charts or capability measurements.") and Diagnostics ("No model checks were recorded for these Target types.") still name no setting: weekly charts come from the data having a date and capability from spec limits, not one Run file key this phase could name with confidence. No row names a Target or a Split: no Topic is unfilled by those settings in today's Workflows (explore's `elsewhere` rows name the Workflow, not its settings, since `Contribution` holds no setting). `report.topics` is the Run file's spelling (`run_file.py` validates `report.topics`).
 - Review-fix phase, answered: `test_the_checks_come_before_any_effect`'s change follows the one order the ticket asks for, which the index can no longer hold checks-first; the user's call above. `run.py`'s edit was noted in Comments in the Implement phase, the same phase that made it. The Answer, the byte check and the beginner reader's report are the Finish phase's.
 - Wording phase: the beginner reader's report is [reports/10-beginner-reader.md](../reports/10-beginner-reader.md), saved verbatim but for its scratch path, written `<scratchpad>` since no tracked file may hold one. Fixed: the status "Not filled" is now "Not in this Report" and the reasons say "covers it" / "to cover it", away from the glossary's **Fill** (stop 1); another Workflow's row reads "Another Workflow covers it: the explore, effects or forecast Workflow." (stop 5); the scope row reads 'This run's report.topics left it out: add this Topic's key, "eda", to publish it.' (stop 8); a shared copy's row reads "The Report this copy was shared from holds its page." (stop 10). Left for the user: stops 2, 3, 4, 6, 7, 9 and 11 and the five over-claiming sentences, each of which changes what a row claims or how the index is ordered or shown.
+
+## Answer
+
+Committed as `389e116`, merged into dev. Byte check of dev with 04 and 10 merged against
+`9a871a9` (the byte check now compares each run folder's own files, the overview page among
+them): 16 of 1,964 files differ, each Workflow run's `overview.html` (the index) and its
+Report's `publication.json` (the overview record's `elsewhere`), as the ticket allows, and
+nothing else. Open for the user: whether an Experiment Report's index should list its design
+checks before its effects again (`TOPICS`' one order puts effects first; reordering it also
+changes the Dashboard's Topic list), and the beginner reader's stops 2, 3, 4, 6, 7, 9 and 11.
