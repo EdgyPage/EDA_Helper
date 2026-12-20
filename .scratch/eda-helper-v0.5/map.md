@@ -109,6 +109,8 @@ profile and 05's profiling run explore with every model named.
   [36 the kernel SVM within the memory bound](issues/36-the-kernel-svm-within-the-memory-bound.md) (from 17).
   [28 a search candidate with missing chances](issues/28-a-search-candidate-with-missing-chances.md) (from 16; a bug, if it reproduces).
   [27 verifying the noise funnel](issues/27-verifying-the-noise-funnel.md) (D25), then its task tickets.
+  [29 Predictor relevance, discovery and prediction: the design](issues/29-predictor-relevance-design.md)
+  (a placeholder, after 27 and 18; a grilling session for what their numbers leave open).
   [30 kNN reduced or refused by its geometry](issues/30-knn-reduced-or-refused-by-its-geometry.md)
   (from 15; a result change, its refusal's behaviour the user's to choose).
 
