@@ -68,3 +68,4 @@ recorded as a decision; the task tickets that build them are written; and this t
 lists each tract with its decision.
 
 ## Comments
+- 2026-12-20, maintainer, from 18: tract 3 is settled by the numbers. The smallest list within one SE of a model's best is reported beside its best, not picked: it holds for OLS (1.00, and truly a little better) but not for gradient boosting (0.898, truly worse by 0.20 SE). Tract 2's pick between lists: 18's paired-interval rule (keep every Predictor unless another list is wholly better on Validation) passes D23 at 0.987, ticket 60, waiting on the user's call on D26's 'the best by Validation is kept'.
