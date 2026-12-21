@@ -16,11 +16,11 @@ import numpy as np
 from . import checkpoints, paths
 from .cache import stated_sample
 from .checkpoints import ModelsCheckpoints
-from .halving import scoring_note
 from .records import SearchCandidate, SearchStageResult, StageTrial
-from .refusals import Refused
 from .run_file import ALLOWED_VALUES
-from .suite_models import CHANCE_TYPES, EXPLANATORY_ROWS
+from .suite_models import (
+    CHANCE_TYPES, EXPLANATORY_ROWS, ScoreRefusal, SkippedFitWarning, scoring_note,
+)
 from .text import duration_text
 
 # The most Training rows used to fit a stage's stand-in models.
@@ -156,17 +156,16 @@ class _StageFits:
     training: np.ndarray
     validation: np.ndarray
     fit: Callable[[str, str, dict[str, str], dict[str, int], np.ndarray, np.ndarray],
-                  tuple[float, tuple[float, float]] | None]
+                  tuple[float, tuple[float, float]] | ScoreRefusal | None]
 
     def trial_fields(self, stage: str, stand_in: str, option: str,
                      choices: dict[str, str], settings: dict[str, int]) -> dict[str, object]:
         """The trial's fields, None where it has no usable score, with the refusal that
         stopped its scoring, such as a fit predicting missing values, where one did."""
-        try:
-            score = self.fit(stage, stand_in, {**choices, stage: option}, settings.copy(),
-                             self.training, self.validation)
-        except Refused as refusal:
-            return {"trial": None, "refusal": str(refusal)}
+        score = self.fit(stage, stand_in, {**choices, stage: option}, settings.copy(),
+                         self.training, self.validation)
+        if isinstance(score, ScoreRefusal):
+            return {"trial": None, "refusal": score.reason}
         return {"trial": _trial_fields(option, stand_in, score)}
 
 
@@ -175,12 +174,14 @@ def run_search(
     validation: np.ndarray, *,
     models: Mapping[str, str],
     fit_stage: Callable[[str, str, dict[str, str], dict[str, int], np.ndarray, np.ndarray],
-                        tuple[float, tuple[float, float]] | None],
+                        tuple[float, tuple[float, float]] | ScoreRefusal | None],
     halve: Callable[[dict[str, dict[str, str]]], list[SearchCandidate]],
-    check_runner_up: Callable[[SearchCandidate, dict[str, str]],
-                              tuple[SearchCandidate, tuple[float, float]] | None] | None = None,
+    check_runner_up: Callable[
+        [SearchCandidate, dict[str, str]],
+        tuple[SearchCandidate, tuple[float, float]] | ScoreRefusal | None] | None = None,
     pinned: Mapping[str, dict[str, str]] | None = None,
-    fit_pinned: Callable[[str, str, dict[str, str]], SearchCandidate | None] | None = None,
+    fit_pinned: Callable[[str, str, dict[str, str]],
+                         SearchCandidate | ScoreRefusal | None] | None = None,
     seed: int = 0, run_folder: Path | None = None, input_fingerprint: str = "",
     stage_inputs: Mapping[str, object] | None = None, checkpoint_scope: str = "",
     budget_minutes: float = DEFAULT_BUDGET_MINUTES,
@@ -188,9 +189,9 @@ def run_search(
     """Choose options for each stand-in, hand those choices to halving, and recheck runners-up.
 
     Smaller Validation loss wins a stage, even when the intervals overlap. Each stage fit
-    gets the same Training sample and all Validation rows. A fit can return None when it
-    cannot be scored. When none of a stand-in's options has a score and interval, that stage
-    adds no choice for it. Ties keep the earlier option in the supplied list. Halving gets
+    gets the same Training sample and all Validation rows. A fit can return a ScoreRefusal
+    or None when it cannot be scored. When none of a stand-in's options has a score and
+    interval, that stage adds no choice for it. Ties keep the earlier option. Halving gets
     one set of frozen choices per unpinned model. A runner-up fit returns the candidate
     and an interval for the loss reduction on the same Validation rows.
 
@@ -257,7 +258,7 @@ def _choose_stages(
     explanatory: str, options: Mapping[str, Sequence[str]], training: np.ndarray,
     validation: np.ndarray,
     fit_stage: Callable[[str, str, dict[str, str], dict[str, int], np.ndarray, np.ndarray],
-                        tuple[float, tuple[float, float]] | None],
+                        tuple[float, tuple[float, float]] | ScoreRefusal | None],
     saved: ModelsCheckpoints, fingerprint: str, stage_inputs: Mapping[str, object], seed: int,
     spent: _FitSeconds,
 ) -> tuple[list[SearchStageResult], dict[str, dict[str, str]], str]:
@@ -319,9 +320,12 @@ def _stage_result(
     finished = saved.read(name, fingerprint)
     if finished is not None:
         spent.seconds += finished["seconds"]
+        for message in finished.get("skipped", []):
+            warn(message, SkippedFitWarning, stacklevel=2)
         return _stage_from(finished["stage_result"])
 
     trials: list[StageTrial] = []
+    skipped = []
     stage_spent = _FitSeconds()
     for stand_in, settings in stand_ins.items():
         for option in options:
@@ -332,10 +336,13 @@ def _stage_result(
             if fit["trial"] is not None:
                 trials.append(_trial_from(fit["trial"]))
             else:
-                warn(f"{stand_in} has no Validation score and interval with option {option} "
-                     f"at the {stage.replace('_', ' ')} stage. The search skips this option."
-                     f"{scoring_note(fit.get('refusal', ''))}",
-                     stacklevel=2)
+                refusal = fit.get("refusal", "")
+                scope = " only for this stand-in" if refusal else ""
+                message = (f"{stand_in} has no Validation score and interval with option "
+                           f"{option} at the {stage.replace('_', ' ')} stage. The search "
+                           f"skips this option{scope}.{scoring_note(refusal)}")
+                skipped.append(message)
+                warn(message, SkippedFitWarning, stacklevel=2)
 
     chosen = {}
     for stand_in in stand_ins:
@@ -345,8 +352,10 @@ def _stage_result(
     stage_result = SearchStageResult(stage=stage, options=options, trials=trials,
                                      choices=chosen)
     if saved.run_folder is not None:
-        saved.write(name, fingerprint, {"stage_result": asdict(stage_result),
-                                        "seconds": stage_spent.seconds})
+        payload = {"stage_result": asdict(stage_result), "seconds": stage_spent.seconds}
+        if skipped:
+            payload["skipped"] = skipped
+        saved.write(name, fingerprint, payload)
     spent.seconds += stage_spent.seconds
     return stage_result
 
@@ -400,7 +409,7 @@ def _with_runner_up_checks(
     candidates: list[SearchCandidate], stages: list[SearchStageResult],
     model_stand_ins: dict[str, str],
     fit: Callable[[SearchCandidate, dict[str, str]],
-                  tuple[SearchCandidate, tuple[float, float]] | None],
+                  tuple[SearchCandidate, tuple[float, float]] | ScoreRefusal | None],
     saved: ModelsCheckpoints, fingerprint: str, spent: _FitSeconds,
 ) -> list[SearchCandidate]:
     results = candidates.copy()
@@ -423,7 +432,7 @@ def _with_runner_up_checks(
 def _runner_up_result(
     baseline: SearchCandidate, stage: str, alternative: dict[str, str],
     fit: Callable[[SearchCandidate, dict[str, str]],
-                  tuple[SearchCandidate, tuple[float, float]] | None],
+                  tuple[SearchCandidate, tuple[float, float]] | ScoreRefusal | None],
     saved: ModelsCheckpoints, fingerprint: str, spent: _FitSeconds,
 ) -> SearchCandidate:
     name = ("runner-up", baseline.model, stage)
@@ -434,6 +443,8 @@ def _runner_up_result(
         fit_baseline = replace(baseline, stage_choices=baseline.stage_choices.copy(),
                                settings=baseline.settings.copy())
         comparison = fit(fit_baseline, alternative.copy())
+        if isinstance(comparison, ScoreRefusal):
+            return {"candidate": None, "interval": None, "refusal": comparison.reason}
         if comparison is None:
             return {"candidate": None, "interval": None}
         trial, improvement = comparison
@@ -443,7 +454,8 @@ def _runner_up_result(
     interval = result["interval"]
     if interval is None or not all(map(isfinite, interval)):
         warn(f"{baseline.model} has no paired Validation interval for the runner-up in "
-             f"{stage.replace('_', ' ')}. The search keeps its current choice.", stacklevel=2)
+             f"{stage.replace('_', ' ')}.{scoring_note(result.get('refusal', ''))} "
+             "The search keeps its current choice.", SkippedFitWarning, stacklevel=2)
     elif interval[0] > 0:
         return _candidate_from_checkpoint(result["candidate"])
     return baseline
@@ -451,7 +463,8 @@ def _runner_up_result(
 
 def _pinned_candidates(
     models: Mapping[str, str], pinned: Mapping[str, dict[str, str]],
-    fit_pinned: Callable[[str, str, dict[str, str]], SearchCandidate | None] | None,
+    fit_pinned: Callable[[str, str, dict[str, str]],
+                         SearchCandidate | ScoreRefusal | None] | None,
     saved: ModelsCheckpoints, fingerprint: str, stage_inputs: Mapping[str, object],
     spent: _FitSeconds,
 ) -> list[SearchCandidate]:
@@ -471,7 +484,7 @@ def _pinned_candidates(
 
 def _pinned_result(
     model: str, family: str, choices: dict[str, str],
-    fit: Callable[[str, str, dict[str, str]], SearchCandidate | None],
+    fit: Callable[[str, str, dict[str, str]], SearchCandidate | ScoreRefusal | None],
     saved: ModelsCheckpoints, fingerprint: str, stage_inputs: Mapping[str, object],
     spent: _FitSeconds,
 ) -> SearchCandidate | None:
@@ -480,11 +493,13 @@ def _pinned_result(
 
     def candidate_fields() -> dict[str, object]:
         candidate = fit(model, family, choices.copy())
+        if isinstance(candidate, ScoreRefusal):
+            return {"candidate": None, "refusal": candidate.reason}
         return {"candidate": asdict(candidate) if candidate is not None else None}
 
     result = _saved_fit(saved, ("pinned", model), pin_fingerprint, candidate_fields, spent)
     if result["candidate"] is None:
-        warn(f"Pinned model {model} has no Validation score. The search continues.",
-             stacklevel=2)
+        warn(f"Pinned model {model} has no Validation score. The search continues."
+             f"{scoring_note(result.get('refusal', ''))}", SkippedFitWarning, stacklevel=2)
         return None
     return _candidate_from_checkpoint(result["candidate"])

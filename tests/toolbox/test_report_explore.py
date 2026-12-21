@@ -67,7 +67,7 @@ from explore_walks import (
     fewer_resamples,
 )
 from test_steps_explore_search import (PATH_TABLE, RUNGS_TABLE, SEARCH_PROFILE,
-                                       STAGES_TABLE)
+                                       STAGES_TABLE, class_study, searched)
 from test_steps_explore import (
     LEADERBOARD_VIEWS,
     MISSINGNESS_FOUND,
@@ -1179,13 +1179,18 @@ def path_artifacts(target: str, past_budget: str | None) -> list[ArtifactData]:
                      data={"candidates": PLANTED_CANDIDATES, "past_budget": past_budget})]
 
 
-def written_with_path(example: Written, folder: Path, past_budget: str | None = None
+def written_with_path(example: Written, folder: Path, past_budget: str | None = None, *,
+                      skipped: str | None = None
                       ) -> Written:
     """The Report written in `folder` from the example's inputs with order_value's search path
     planted in its models step, beside a copy of the example's Data packet holding it: the
     walks run with the search off, so they make no path of their own."""
     planted = copy.deepcopy(example.inputs)
     made = path_artifacts("order_value", past_budget)
+    if skipped is not None:
+        stages, _, _, profile = made
+        stages.data.drop(index=0, inplace=True)
+        profile.data["skipped"] = [skipped]
     models = planted.earlier["models"]
     planted.earlier["models"] = dataclasses.replace(models,
                                                     artifacts=[*models.artifacts, *made])
@@ -1234,6 +1239,36 @@ def test_the_search_s_path_shows_each_stage_the_rungs_the_graph_and_the_count(
     assert_path_graph(part)
     assert WINNERS_CURSE.format(count=PLANTED_CANDIDATES) in " ".join(shown(part).split())
     assert "past its budget" not in shown(part)
+
+
+def test_the_search_path_distinguishes_tried_options_from_scored_ones(
+        example: Written, tmp_path: Path) -> None:
+    skipped = "ols had no Validation score with option off at the rote features stage."
+    written = written_with_path(example, tmp_path, skipped=skipped)
+    path = " ".join(shown(path_part(written.text, "order_value")).split())
+    assert skipped in path
+    assert "It scored each option" not in path
+    assert "Each rote features option's Validation score" not in path
+    assert "15 candidates" in path
+
+
+def test_a_refused_fit_is_explained_in_the_comparison_search_and_card(tmp_path: Path) -> None:
+    inputs = class_study(tmp_path, noise=0.0)
+    inputs.run_file["suite"]["only"] = ["multinomial_logit", "shallow_tree"]
+    inputs.earlier["models"] = searched(inputs)
+    links = report.links_of(inputs, ["staff", "site"])
+    comparison, path = report_explore.model_selection(inputs, links)
+    search_text = shown(path.finding)
+    assert "log loss across all classes" in search_text
+    assert "only for this stand-in" in search_text
+    assert "plain fit can still rank" in search_text
+    models = shown(comparison.finding)
+    assert "Every model is fitted on the Training part and scored" not in models
+    assert "multinomial_logit (full) has no rank" in models
+    logit = links.artifacts[card_id_of("value", "multinomial_logit (full)")]
+    card = shown(report_explore_cards.card_html(logit, links, "categorical"))
+    assert "Permutation importance was not measured" in card
+    assert "did not save this fit for prediction" in card
 
 
 def test_a_search_past_its_budget_says_so_in_its_path(example: Written, tmp_path: Path) -> None:

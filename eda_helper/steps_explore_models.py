@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime
 import time
 import warnings
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass, field, replace
@@ -77,8 +78,8 @@ from .steps_explore_model_rows import (
 )
 from .suite_models import (
     CHANCE_TYPES, EXPLANATORY_ROWS, MODEL_PROPOSAL_PREFIX, MODELS, NUMBER_TYPES, QUANTILE_ROWS,
-    TIME_TO_EVENT, FittedModel, ModelFits, ModelRows, ModelScores, TimeToEventScores,
-    complete_follow_up_of,
+    TIME_TO_EVENT, FittedModel, ModelFits, ModelRows, ModelScores, ScoreRefusal,
+    SkippedFitWarning, TimeToEventScores, chance_refusal_of, complete_follow_up_of,
     complete_rows_sentence, cox_pooled_levels_of,
     elastic_net_inference_of, fill_lineage_of, fill_training_rows_of, fills_table_of,
     fit_with_warnings, fitting_rows_of, merged_fits, model_checks_of, model_name_of,
@@ -255,6 +256,11 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
     target = rows.target
     plain, fits = plain_and_every
     scores = validation_scores_of(fits.fits, rows, SEED, keep_ranking_draws=True)
+    if scores.refusals:
+        setup["refusals"] = scores.refusals
+        _drop_refused_candidates(result, setup, scores.refusals)
+    scored = _without_refusals(fits, scores.refusals)
+    scored_plain = _without_refusals(plain, scores.refusals)
     leaderboards = _leaderboard_artifacts(leaderboard_slots_of(inputs.run_file), rows, scores,
                                           setup["search"]["choices"])
     if setup.get("interaction_models"):
@@ -264,6 +270,8 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
         tried = tried_with_interactions_sentence(setup)
         leaderboards = [replace(board, caption=f"{board.caption} {tried}")
                         for board in leaderboards]
+    if scores.refusals:
+        _add_refused_rows(leaderboards, plain, scores.refusals, setup["search"]["choices"])
     mapped = _mapped_model_names_of(scores, [artifact.data for artifact in leaderboards])
     setup["ranking_draws"] = _saved_ranking_draws(scores, mapped)
     ends, unfit = _fitted_quantile_ends(rows, float(inputs.run_file["suite"]["coverage"]))
@@ -272,21 +280,45 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
     result.artifacts.append(_model_score_table_of(target, rows, scores, rows.predictor_sets))
     result.artifacts.extend(_score_details_of(rows, scores))
     result.artifacts.extend(leaderboards)
-    add_result(result, _model_details_of(inputs.run_file, rows, fits, scores, plain))
+    add_result(result, _model_details_of(inputs.run_file, rows, scored, scores, scored_plain))
     decided = _cost_decision_result(inputs, profile, rows, scores, leaderboards)
     add_result(result, decided)
     add_result(result, _fills_result(rows, fill_proposal, filled_by))
-    calibrated = _prediction_intervals_of(inputs, profile, rows, fits, scores, ends, unfit)
+    calibrated = _prediction_intervals_of(inputs, profile, rows, scored, scores, ends, unfit)
     result.artifacts.append(calibrated)
     result.artifacts.extend(_model_evidence_of(
-        inputs, profile, rows, fits, chosen=setup["only"], entries=result.lineage_entries,
+        inputs, profile, rows, fits, refusals=scores.refusals, chosen=setup["only"],
+        entries=result.lineage_entries,
         leaderboard=leaderboards[0], clusters=[proposal.columns for proposal in pruning],
         fitted_with=_fitted_with_of(profile, setup, decided, calibrated),
         searched={item["name"]: item["settings"] for item in setup["search"]["candidates"]},
         network=network))
-    result.artifacts.extend(_learning_evidence_of(inputs, profile, rows, plain, network))
-    result.study_items.extend(ModelToWrite(target=target, fit=fit) for fit in fits.fits)
+    result.artifacts.extend(_learning_evidence_of(inputs, profile, rows, scored_plain, network))
+    result.study_items.extend(ModelToWrite(target=target, fit=fit) for fit in scored.fits)
     return result
+
+
+def _without_refusals(fits: ModelFits, refusals: dict[str, str]) -> ModelFits:
+    """Keep only fits usable on Validation, also when later steps replay them."""
+    if not refusals:
+        return fits
+    return replace(fits, fits=[fit for fit in fits.fits if fit.name not in refusals])
+
+
+def _drop_refused_candidates(result: StepResult, setup: dict[str, object],
+                             refusals: dict[str, str]) -> None:
+    """A candidate can score on a sample yet fail when refitted on every Training row."""
+    searched = setup["search"]
+    kept = []
+    for candidate in searched["candidates"]:
+        name = candidate["name"]
+        if name not in refusals:
+            kept.append(candidate)
+            continue
+        del searched["choices"][name]
+        profile = artifact_of(result, artifact_id_of(SEARCH_PROFILE, setup["target"])).data
+        profile.setdefault("skipped", []).append(f"{name} was skipped. {refusals[name]}")
+    searched["candidates"] = kept
 
 
 def _fitted_with_of(profile: dict[str, object], setup: dict[str, object], decided: StepResult,
@@ -482,7 +514,7 @@ def _model_score_table_of(target: str, rows: ModelRows, scores: ModelScores,
 
 
 def _model_evidence_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
-                       fits: ModelFits, *, chosen: list[str] | None,
+                       fits: ModelFits, *, refusals: dict[str, str], chosen: list[str] | None,
                        entries: list[LineageEntry], leaderboard: ArtifactData,
                        clusters: list[list[str]], fitted_with: dict[str, FittedWith],
                        searched: dict[str, dict[str, object]],
@@ -497,6 +529,8 @@ def _model_evidence_of(inputs: StepInputs, profile: dict[str, object], rows: Mod
     board = leaderboard.data
     best = "" if board.empty else str(board.iloc[0]["model"])
     for fit in fits.fits:
+        if fit.name in refusals and fit.name not in fitted_with:
+            continue
         fitted_rows, excluded, nodes = rows, graph_pool, None
         if fit.row == bayesian_network.MODEL:
             fitted_rows, excluded, nodes = rows.graph_rows, suite_pool, network.network
@@ -504,8 +538,11 @@ def _model_evidence_of(inputs: StepInputs, profile: dict[str, object], rows: Mod
         for name in fit.predictors:
             steps[name] = [entry.reason for entry in lineage_of(lineage, name)
                            if entry.artifact_id != excluded]
-        importance = understanding.permutation_importances_of(
-            fit, fitted_rows, clusters=clusters)
+        refusal = refusals.get(fit.name)
+        importance = None
+        if refusal is None:
+            importance = understanding.permutation_importances_of(
+                fit, fitted_rows, clusters=clusters)
         card_rows = fitted_rows
         if fit.name in searched:
             card_rows = replace(fitted_rows, settings={**fitted_rows.settings,
@@ -513,8 +550,8 @@ def _model_evidence_of(inputs: StepInputs, profile: dict[str, object], rows: Mod
         artifacts.append(model_card_of(
             fit, card_rows, chosen_by_only=chosen is not None and fit.row in chosen,
             lineage=steps, transforms=profile["transform_changes"], importances=importance,
-            fitted_with=fitted_with[fit.name], network=nodes))
-        if fit.name == best:
+            fitted_with=fitted_with[fit.name], network=nodes, refusal=refusal))
+        if fit.name == best and importance is not None:
             artifacts.extend(_model_curves_of(fit, fitted_rows, importance))
     return artifacts
 
@@ -800,6 +837,24 @@ def _leaderboard_artifacts(size: int, rows: ModelRows, scores: ModelScores,
                 title=f"The leaderboard of {_whose_of(rows.target, label)}: every compared "
                 "model, best first", n=len(scores.positions), data=board, caption=caption))
     return artifacts
+
+
+def _add_refused_rows(boards: list[ArtifactData], plain: ModelFits,
+                      refusals: dict[str, str], choices: dict[str, dict[str, object]]) -> None:
+    """Show refused plain fits below the ranked models without taking a slot or a pick."""
+    refused = []
+    for fit in plain.fits:
+        if fit.name in refusals and fit.row not in NOT_COMPARED_ROWS:
+            refused.append({"model": fit.name, "family": model_row(fit.row).family,
+                            **choices[fit.name], "tied_with_winner": False,
+                            "family_best": False, "checked_on_confirmation": False,
+                            "refusal": refusals[fit.name]})
+    if not refused:
+        return
+    for index, board in enumerate(boards):
+        ranked = board.data.astype({"slot": "Int64"}).assign(refusal="")
+        table = pd.concat([ranked, pd.DataFrame(refused)], ignore_index=True)
+        boards[index] = replace(board, data=table)
 
 
 def _score_details_of(rows: ModelRows, scores: ModelScores) -> list[ArtifactData]:
@@ -1367,17 +1422,19 @@ def _fitted_again(rows: ModelRows, columns: dict[str, pd.Series], setup: dict[st
                   ) -> tuple[ModelRows, ModelFits]:
     """`rows` with every model fitted again, as `_rows_and_fits_again_of` says, from the
     models step's `setup`, its `quantile_coefficients` and saved `network`."""
-    # Every model is fitted again on the plain lists, and only the kept ones with
+    # Repeat only the eligible plain fits and the kept fits with
     # interactions, so the interaction list is set aside for the first fit. The lists are
     # the rows' own, which carry each fill's indicator where it varies, as the fits read.
     sets = rows.predictor_sets
     plain = {name: listed for name, listed in sets.items() if name != WITH_INTERACTIONS}
     plain_rows, fits = _fit_model_rows(replace(rows, predictor_sets=plain), setup["added"],
-                                       setup["only"], quantile_coefficients, network)
+                                       setup["only"], quantile_coefficients, network,
+                                       refused=frozenset(setup.get("refusals", ())))
     rows = replace(plain_rows, predictor_sets=sets)
     fits = merged_fits(fits, _kept_interaction_fits_again(rows, setup, quantile_coefficients))
     rows, searched = _searched_again(rows, columns, setup, fit=True)
-    return rows, replace(fits, fits=[*fits.fits, *searched])
+    fits = replace(fits, fits=[*fits.fits, *searched])
+    return rows, _without_refusals(fits, setup.get("refusals", {}))
 
 
 def _quantile_coefficients_of(models_result: StepResult, target: str,
@@ -1486,8 +1543,8 @@ class _SearchRows:
     best fit on every Training row so far, with what tells it apart and its loss, so the
     search's winner of each model isn't fitted again: one fit for each model, however many
     candidates the budget buys; `path_losses`, each Validation loss the stages and the
-    halving asked for, in order (None where it had none), and `halving_candidates`, each
-    candidate the halving scored: the search's path, for its Report; and `lines`, the
+    halving asked for, in order (None where it had none), and `entered`, how many candidates
+    tried each round by model; `skipped`, the fits without scores and why; and `lines`, the
     search's lines inside the models step."""
 
     rows: ModelRows
@@ -1500,13 +1557,15 @@ class _SearchRows:
     training: np.ndarray
     validation: np.ndarray
     lines: _SearchLines
-    losses: dict[tuple[object, ...], tuple[float, tuple[float, float]] | None] = field(
+    losses: dict[tuple[object, ...],
+                 tuple[float, tuple[float, float]] | ScoreRefusal | None] = field(
         default_factory=dict)
     current: dict[tuple[object, ...], FittedModel | None] = field(default_factory=dict)
     best_fits: dict[str, tuple[tuple[object, ...], float, FittedModel]] = field(
         default_factory=dict)
     path_losses: list[float | None] = field(default_factory=list)
-    halving_candidates: list[SearchCandidate] = field(default_factory=list)
+    entered: dict[str, Counter[int]] = field(default_factory=dict)
+    skipped: list[str] = field(default_factory=list)
 
     def design(self) -> str:
         """The fingerprint of what the search's fits read (`DesignFingerprints.of`): every
@@ -1589,9 +1648,9 @@ def _searched_with_budget(found: _SearchRows, suite: dict[str, object], models: 
                           ) -> tuple[list[SearchStageResult], list[SearchCandidate],
                                      str | None]:
     """`search.run_search`'s stages and candidates for `models`, with the warning it gave
-    where it went past its budget (`search.past_budget_warning`), or None: every warning it
-    gave is given again, as it was. Its Checkpoints are in `saved`, under the Target's
-    name and the search's design (`_SearchRows.design`)."""
+    where it went past its budget (`search.past_budget_warning`), or None. Skipped fits go
+    on the search's path and other warnings are given again. Its Checkpoints are under
+    the Target's name and the search's design (`_SearchRows.design`)."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         stages, candidates = search.run_search(
@@ -1604,6 +1663,9 @@ def _searched_with_budget(found: _SearchRows, suite: dict[str, object], models: 
             budget_minutes=search.budget_minutes_of(suite["budget"]))
     past_budget = None
     for given in caught:
+        if isinstance(given.message, SkippedFitWarning):
+            found.skipped.append(str(given.message))
+            continue
         warnings.warn_explicit(given.message, given.category, given.filename, given.lineno)
         if _PAST_BUDGET in str(given.message):
             past_budget = str(given.message)
@@ -1620,19 +1682,22 @@ def _search_path_artifacts(found: _SearchRows, stages: list[SearchStageResult],
     """The search's path for its Report: its stages (`_search_stages_table`), the halving's
     rounds (`_search_rungs_table`), the best Validation score so far by fits spent
     (`_search_path_table`), and how many candidates the halving tried, with the past-budget
-    warning or None (SEARCH_PROFILE)."""
+    warning or None and any fits the search skipped (SEARCH_PROFILE)."""
     target = found.rows.target
+    # Only the first round a model enters can introduce candidates.
+    tried = sum(max(rounds.values()) for rounds in found.entered.values())
+    profile = {"candidates": tried, "past_budget": past_budget}
+    if found.skipped:
+        profile["skipped"] = found.skipped
     return [
         _search_stages_table(target, stages),
-        _search_rungs_table(target, found.halving_candidates),
+        _search_rungs_table(target, found.entered),
         _search_path_table(target, found.path_losses),
         ArtifactData(id=artifact_id_of(SEARCH_PROFILE, target), kind="test result",
                      title=f"The search of {target}",
                      caption="How many candidates the halving tried, and the warning where the "
                              "search went past its budget.",
-                     n=len(found.validation),
-                     data={"candidates": len(found.halving_candidates),
-                           "past_budget": past_budget})]
+                     n=len(found.validation), data=profile)]
 
 
 def _search_stages_table(target: str, stages: list[SearchStageResult]) -> ArtifactData:
@@ -1649,23 +1714,24 @@ def _search_stages_table(target: str, stages: list[SearchStageResult]) -> Artifa
                            "chosen": stage.choices.get(trial.stand_in) == trial.option})
     table = pd.DataFrame(trials, columns=["stage", "option", "stand_in", "validation_score",
                                           "validation_low", "validation_high", "chosen"])
+    caption = ("Each option of each stage, the Validation score each stand-in model had with "
+               "it and its interval (smaller is better), and the option each stand-in chose, "
+               "frozen for the stages after it.")
+    if any(len(stage.trials) < 2 * len(stage.options) for stage in stages):
+        caption = ("Each option a stand-in model could score, its Validation score and "
+                   "interval (smaller is better), and the option it chose for later stages.")
     return _table_artifact(
         artifact_id_of(SEARCH_STAGES, target), f"The search's stages for {target}", table,
-        "Each option of each stage, the Validation score each stand-in model had with it and "
-        "its interval (smaller is better), and the option each stand-in chose, frozen for the "
-        "stages after it.")
+        caption)
 
 
-def _search_rungs_table(target: str, candidates: list[SearchCandidate]) -> ArtifactData:
-    """How many of each model's halving `candidates` entered each round and how many went on
+def _search_rungs_table(target: str, entered: dict[str, Counter[int]]) -> ArtifactData:
+    """How many of each model's halving candidates entered each round and how many went on
     (SEARCH_RUNGS)."""
     rungs = []
-    for model in dict.fromkeys(candidate.model for candidate in candidates):
-        reached = np.array([candidate.rung for candidate in candidates
-                            if candidate.model == model])
-        rungs += [{"model": model, "rung": rung, "entered": int((reached >= rung).sum()),
-                   "went_on": int((reached > rung).sum())}
-                  for rung in range(1, int(reached.max()) + 1)]
+    for model, rounds in entered.items():
+        rungs += [{"model": model, "rung": rung, "entered": count, "went_on": rounds[rung + 1]}
+                  for rung, count in rounds.items()]
     return _table_artifact(
         artifact_id_of(SEARCH_RUNGS, target), f"The halving's rounds for {target}",
         pd.DataFrame(rungs, columns=["model", "rung", "entered", "went_on"]),
@@ -1811,14 +1877,20 @@ def _fitted_choice(found: _SearchRows, model: str, set_name: str, choices: dict[
 
 
 def _validation_keys(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel]
-                     ) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
+                     ) -> Callable[[np.ndarray], dict[str, np.ndarray]] | ScoreRefusal:
     """Each of `fits`' leading ranking key (smaller better, as the leaderboards rank) on the
     rows at `positions`, by its place, as one function of a batch of Unit resamples."""
     actual = rows.values[positions]
     units = positions if rows.units is None else rows.units[positions]
     weights = None if rows.weights is None else rows.weights[positions]
-    statistics = [prediction_ranking_of(actual, predictions_of(fit, rows, positions), units,
-                                        rows.target_type, weights) for fit in fits]
+    statistics = []
+    for fit in fits:
+        predicted = predictions_of(fit, rows, positions)
+        refusal = chance_refusal_of(rows.target_type, predicted)
+        if refusal is not None:
+            return refusal
+        statistics.append(prediction_ranking_of(actual, predicted, units,
+                                                rows.target_type, weights))
 
     def keys(counts: np.ndarray) -> dict[str, np.ndarray]:
         return {str(place): ranking_keys_of(each(counts), rows.target_type)[:, 0]
@@ -1827,11 +1899,14 @@ def _validation_keys(rows: ModelRows, positions: np.ndarray, fits: list[FittedMo
 
 
 def _loss_of(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel]
-             ) -> tuple[float, tuple[float, float]] | None:
+             ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """The leading ranking key of `fits[0]` on the rows at `positions`, or, given two fits,
     the first's less the second's (above 0 where the second is better), each with its
-    interval resampling whole Units; None where it isn't finite."""
+    interval resampling whole Units. Missing chances give a ScoreRefusal, a nonfinite
+    score or interval gives None."""
     keys = _validation_keys(rows, positions, fits)
+    if isinstance(keys, ScoreRefusal):
+        return keys
 
     def loss(counts: np.ndarray) -> dict[str, np.ndarray]:
         measured = keys(counts)
@@ -1849,7 +1924,7 @@ def _loss_of(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel]
 
 def _stage_loss(found: _SearchRows, stage: str, stand_in: str, choices: dict[str, str],
                 settings: dict[str, int], training: np.ndarray, validation: np.ndarray
-                ) -> tuple[float, tuple[float, float]] | None:
+                ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """A stand-in's Validation loss at one option of a stage (`search.run_search`'s
     `fit_stage`), its settings the search's stand-in's where they are this model's."""
     vetted = {}
@@ -1864,8 +1939,8 @@ def _halve(found: _SearchRows, suite: dict[str, object],
     """Successive halving over the settings of each model the stages gave `choices`, as many
     as the `suite.budget` buys after the stages' fits, read as fits of each model at its
     defaults (`search.allowance_of`'s fits: no seconds per operation is read here yet), at
-    least each model's default; it keeps the candidates it scored in
-    `found.halving_candidates` for the search's path, and returns them."""
+    least each model's default. Counts every attempt for the path and returns eligible
+    scores."""
     models = {model: model_row(model).family for model in choices}
     allowance = search.allowance_of(suite["budget"], None)
     stage_fits = 2 * sum(len(options) for options in found.options.values())
@@ -1886,12 +1961,11 @@ def _halve(found: _SearchRows, suite: dict[str, object],
     most = sum(_fit_operations(found, candidate.model, candidate.settings,
                                len(found.training)) for candidate in planned)
     with found.lines.halving():
-        halved = run_halving(
+        return run_halving(
             planned, found.training, found.validation,
             fit=partial(_settings_loss, found), fit_cost=partial(_rung_operations, found),
-            allowance=most * len(RUNG_TRAINING_ROWS), units=found.rows.units, seed=SEED)
-    found.halving_candidates.extend(halved)
-    return halved
+            allowance=most * len(RUNG_TRAINING_ROWS), units=found.rows.units, seed=SEED,
+            entered=found.entered)
 
 
 def _fit_operations(found: _SearchRows, model: str, settings: dict[str, object],
@@ -1916,12 +1990,12 @@ def _rung_operations(found: _SearchRows, model: str, settings: dict[str, object]
 
 def _settings_loss(found: _SearchRows, model: str, choices: dict[str, str],
                    settings: dict[str, object], training: np.ndarray, validation: np.ndarray
-                   ) -> tuple[float, tuple[float, float]] | None:
+                   ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """A halving candidate's Validation loss: `model` at `settings` with stage `choices`,
     put on `found.path_losses`, the search's path counting each loss asked for, measured or
     read, as a fit spent, as the halving charges it."""
     loss = _score_on_validation(found, model, choices, settings, training, validation)
-    found.path_losses.append(None if loss is None else loss[0])
+    found.path_losses.append(loss[0] if isinstance(loss, tuple) else None)
     return loss
 
 
@@ -1938,7 +2012,8 @@ def _choice_key(found: _SearchRows, model: str, choices: dict[str, str],
 
 def _score_on_validation(found: _SearchRows, model: str, choices: dict[str, str],
                         settings: dict[str, object], training: np.ndarray,
-                        validation: np.ndarray) -> tuple[float, tuple[float, float]] | None:
+                        validation: np.ndarray
+                        ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """`model`'s loss on the Validation rows at `validation` (`_loss_of`), fitted at
     `settings` with stage `choices` on the Training rows at `training`: measured once for
     each list of Predictors, class balance, settings and rows, and read from `found.losses`
@@ -1958,7 +2033,7 @@ def _keep_if_best(found: _SearchRows, key: tuple[object, ...], fit: FittedModel)
     and was scored on every Validation row with a smaller loss than the best kept."""
     loss = found.losses.get(key)
     training, validation = key[-2:]
-    if (loss is None or training != rows_fingerprint(found.training)
+    if (not isinstance(loss, tuple) or training != rows_fingerprint(found.training)
             or validation != rows_fingerprint(found.validation)):
         return
     kept = found.best_fits.get(fit.row)
@@ -1984,7 +2059,7 @@ def _seed_plain_losses(found: _SearchRows, plain: list[FittedModel]) -> None:
 
 
 def _runner_up(found: _SearchRows, candidate: SearchCandidate, alternative: dict[str, str]
-               ) -> tuple[SearchCandidate, tuple[float, float]] | None:
+               ) -> tuple[SearchCandidate, tuple[float, float]] | ScoreRefusal | None:
     """`candidate` refitted with a stage's runner-up `alternative`, scored on Validation,
     with the paired interval of how much it lowers the loss (`search.run_search`'s
     `check_runner_up`)."""
@@ -2001,23 +2076,25 @@ def _runner_up(found: _SearchRows, candidate: SearchCandidate, alternative: dict
     if None in fits:
         return None
     alone = _loss_of(found.rows, found.validation, [fits[1]])
+    if not isinstance(alone, tuple):
+        return alone
     gain = _loss_of(found.rows, found.validation, fits)
-    if alone is None or gain is None:
-        return None
+    if not isinstance(gain, tuple):
+        return gain
     score, interval = alone
     return replace(candidate, stage_choices=alternative, validation_score=score,
                    validation_interval=interval), gain[1]
 
 
 def _pinned_candidate(found: _SearchRows, model: str, family: str, choices: dict[str, str]
-                      ) -> SearchCandidate | None:
+                      ) -> SearchCandidate | ScoreRefusal | None:
     """A pinned model fitted at its pinned `choices`, the plain fit's at any stage the pin
     leaves out, with its default settings, scored on Validation."""
     settings = {name: setting.default for name, setting in SETTINGS.get(model, {}).items()}
     fit, _ = _fitted_choice(found, model, "pinned", choices, settings, found.training)
     scored = None if fit is None else _loss_of(found.rows, found.validation, [fit])
-    if scored is None:
-        return None
+    if not isinstance(scored, tuple):
+        return scored
     return SearchCandidate(model=model, family=family, stage_choices=found.plain | choices,
                            settings=settings, rung=0, validation_score=scored[0],
                            validation_interval=scored[1])

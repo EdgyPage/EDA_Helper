@@ -17,9 +17,11 @@ from .charts_winner import PREDICTIONS_PREFIX, WINNER_PREFIXES, charts_from_tabl
 from .records import ArtifactData, SearchPath, StepInputs
 from .report_claims import ranked_text
 from .report_explore_settings import _with_setting_links
-from .report_explore_shared import _View, _figure_drawn_from, _guide_links, _table_html
+from .report_explore_shared import (
+    CLASS_TYPES, YES_NO_TYPES, _View, _figure_drawn_from, _guide_links, _table_html,
+)
 from .segments import leaderboard_slots_of, ranking_rule_of
-from .steps_explore import SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS, SEARCH_STAGES
+from .steps_explore import PROFILE, SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS, SEARCH_STAGES
 from .text import number_text
 from .winner_checks import WarningFacts, warnings_of
 from .wording import count_of, joined_as_list, level_words
@@ -39,21 +41,20 @@ def _search_path_html(links: report.ReportLinks, target: str) -> str:
     if searched is None:
         return ""
     stages = links.artifacts[artifact_id_of(SEARCH_STAGES, target)]
-    shown = [("<p>The search tried each stage's options with two stand-in models. It scored "
-              "each option on the Validation part by the measure the leaderboard ranks first, "
-              "counted so that a smaller score is better, and froze each stand-in's option "
-              "with the smallest score before the next stage, even where the intervals "
-              "overlap. Successive halving then tried settings for each model on a small "
-              "Training sample. In each round, the best third of the candidates, rounded up, "
-              "went on to be refitted on more Training rows. "
-              f"{_guide_links(('guided-search', 'successive-halving'), links)}</p>")]
+    skipped = searched.data.get("skipped", [])
+    shown = [f"<p>{_search_description(links, target, bool(skipped))} "
+             f"{_guide_links(('guided-search', 'successive-halving'), links)}</p>"]
     for stage, rows in stages.data.groupby("stage", sort=False):
         name = str(stage).replace("_", " ")
+        caption = (f"Each {name} option's Validation score and interval for each stand-in "
+                   "model; the option each chose is marked (frozen) and kept for the "
+                   "stages after it.")
+        if skipped:
+            caption = (f"Validation scores and intervals for the {name} options each "
+                       "stand-in model could score. The option it chose for later stages "
+                       "is marked (frozen).")
         shown.append(_table_html(replace(
-            stages, title=f"The {name} stage", data=_stage_as_shown(rows),
-            caption=(f"Each {name} option's Validation score and interval for each stand-in "
-                     "model; the option each chose is marked (frozen) and kept for the "
-                     "stages after it."))))
+            stages, title=f"The {name} stage", data=_stage_as_shown(rows), caption=caption)))
     rungs = links.artifacts[artifact_id_of(SEARCH_RUNGS, target)]
     shown.append(_table_html(replace(rungs, data=rungs.data.rename(columns={
         "rung": "round", "entered": "candidates entered", "went_on": "went on"}))))
@@ -66,12 +67,47 @@ def _search_path_html(links: report.ReportLinks, target: str) -> str:
                  "search found its best, not steady progress; compare scores within a round."
                  "</p>")
     count = int(searched.data["candidates"])
-    if count > 1:
+    if skipped and count:
+        shown.append(f"<p>Successive halving tried {count_of(count, 'candidate')}.</p>")
+        if count > 1:
+            shown.append("<p>Choosing among several candidates can flatter the winner's "
+                         "Validation score. Compare it with the score on Confirmation.</p>")
+    elif count > 1:
         shown.append(f"<p>{page.escaped_text(WINNERS_CURSE.format(count=number_text(count)))}"
                      "</p>")
     if searched.data["past_budget"] is not None:
         shown.append(f"<p>{page.escaped_text(searched.data['past_budget'])}</p>")
+    for message in skipped:
+        shown.append(f"<p>{page.escaped_text(message)}</p>")
     return "\n".join(shown)
+
+
+def _search_description(links: report.ReportLinks, target: str, skipped: bool) -> str:
+    """How the search compared options, including what the tables leave out."""
+    if skipped:
+        target_type = links.artifacts[artifact_id_of(PROFILE, target)].data["target_type"]
+        measure = "The search score is the median miss."
+        if target_type in CLASS_TYPES:
+            measure = ("The search score is log loss across all classes. Each class's "
+                       "leaderboard ranks models by the highest AUC for that class.")
+        elif target_type in YES_NO_TYPES:
+            measure = ("The search score is the negative of AUC, so a lower score means "
+                       "a higher AUC.")
+        return ("The search uses two stand-in models to compare a stage's options. "
+                "The stage tables show only options each stand-in could score on Validation. "
+                f"{measure} If a stand-in scores any options, it keeps the one with the "
+                "lowest score for later stages. "
+                "Even if the search skips a fit, the model's plain fit can still rank on "
+                "its own Validation score. "
+                "The successive halving counts include candidates without a score. Only "
+                "the best third of those scored in a round, rounded up, could go on.")
+    return ("The search tried each stage's options with two stand-in models. It scored "
+            "each option on the Validation part by the measure the leaderboard ranks first, "
+            "counted so that a smaller score is better, and froze each stand-in's option "
+            "with the smallest score before the next stage, even where the intervals "
+            "overlap. Successive halving then tried settings for each model on a small "
+            "Training sample. In each round, the best third of the candidates, rounded up, "
+            "went on to be refitted on more Training rows.")
 
 
 def _stage_as_shown(rows: pd.DataFrame) -> pd.DataFrame:
@@ -107,6 +143,13 @@ def _measure_words(measure: str) -> str:
     return MEASURE_WORDS.get(measure, measure.replace("_", " "))
 
 
+def _ranked_rows_of(table: pd.DataFrame) -> pd.DataFrame:
+    """The models with leaderboard slots, leaving refused fits out of comparisons."""
+    if "refusal" in table:
+        return table.dropna(subset=["slot"])
+    return table
+
+
 def _firsts_on_validation_html(links: report.ReportLinks, target: str,
                                views: list[_View]) -> str:
     """A paragraph for each view, saying which model its leaderboard puts first on the
@@ -119,8 +162,9 @@ def _firsts_on_validation_html(links: report.ReportLinks, target: str,
         measure = view.leading_measure
         if board is None or board.data.empty or measure not in board.data:
             continue
-        ranking = list(zip(board.data["model"].astype(str),
-                           board.data[measure].astype(float), strict=True))
+        ranked = _ranked_rows_of(board.data)
+        ranking = list(zip(ranked["model"].astype(str), ranked[measure].astype(float),
+                           strict=True))
         unit = "" if view.yes_no else links.units.get(target, "")
         words = _measure_words(measure) + (f" in {unit}" if unit else "")
         first = (f"For {view.whose}, on the Validation part, "
@@ -210,7 +254,7 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
     each family's best wherever it ranks, and what the ranking can't tell: the models tied
     with the winner, and a winner alone of its family among slots another family holds. A
     model whose settings changed carries a mark linking to its line (`marks`)."""
-    table = board.data
+    table = _ranked_rows_of(board.data)
     top = table[table["slot"] <= size]
     leading = view.leading_measure
     cited = (f"The leaderboard of {view.whose}: the top {number_text(len(top))} of "
@@ -224,6 +268,9 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
         'Confirmation part, on one set of resamples, and marked "Checked on Confirmation"; '
         "the winner stays the one chosen on the Validation part.", _ties_sentence(table),
         _lone_winner_sentence(top), _search_sentence(table)]
+    if "refusal" in board.data:
+        refused = board.data.loc[board.data["slot"].isna(), ["model", "refusal"]]
+        after_citation.extend(refused["model"] + " has no rank. " + refused["refusal"])
     opening = " ".join([
         f"{page.escaped_text(cited)} {report.citation_chips([board.id], links)} "
         f'(<span class="n">n = {number_text(board.n)}</span> Validation rows).',

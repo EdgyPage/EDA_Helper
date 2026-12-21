@@ -383,7 +383,8 @@ class ModelScores:
     `error_percentiles` and `error_bins` hold each model's error distribution
     (`error_distribution_of`), empty for a Target of classes. When requested,
     `ranking_draws` holds each model's two ranking keys per Unit resample. `level` is the
-    confidence level every interval of the scores is at, the rows'."""
+    confidence level every interval of the scores is at, the rows'. `refusals` gives the
+    reason for each fit left out of Validation scoring, by name."""
 
     part: str
     table: pd.DataFrame
@@ -394,6 +395,7 @@ class ModelScores:
     error_percentiles: pd.DataFrame
     error_bins: pd.DataFrame
     ranking_draws: dict[str, np.ndarray] = field(default_factory=dict)
+    refusals: dict[str, str] = field(default_factory=dict)
     level: float = DEFAULT_LEVEL
 
 
@@ -940,6 +942,7 @@ def _first_five_listed(names: list[str], joining: str = "and") -> str:
 def fitted_models_of(rows: ModelRows, added: list[str] | None = None,
                      quantile_coefficients: dict[str, pd.DataFrame] | None = None, *,
                      kept: set[str] | None = None,
+                     refused: frozenset[str] = frozenset(),
                      kept_fits: KeptFits | None = None) -> ModelFits:
     """Every always-run model the Target's type takes, and each model `added` names (those the
     Run file's `suite` names and those whose Proposals a Decision accepted), fitted on each
@@ -957,6 +960,7 @@ def fitted_models_of(rows: ModelRows, added: list[str] | None = None,
 
     `kept`, where given (the Run file's `suite.only` and the baseline), names the only rows
     fitted: an always-run row outside it is neither fitted nor warned about.
+    `refused` names the individual fits to skip on replay, including their Predictor lists.
 
     `kept_fits`, where given, keeps each fit under its design (`KeptFits`): a fit it holds
     is read back, as it was made, with the warnings it gave, and each fit made is kept.
@@ -970,7 +974,8 @@ def fitted_models_of(rows: ModelRows, added: list[str] | None = None,
     fit_warnings = []
     fitted_rows = [row for row in rows_for(rows.target_type, added)
                    if kept is None or row.name in kept]
-    planned = list(itertools.product(rows.predictor_sets, fitted_rows))
+    planned = [(name, row) for name, row in itertools.product(rows.predictor_sets, fitted_rows)
+               if not refused or model_name_of(row.name, name) not in refused]
     for k, (set_name, row) in enumerate(planned, start=1):
         read_back = None if kept_fits is None else kept_fits.read(row, rows, set_name)
         what = "fit" if read_back is None else "read back"
@@ -2432,6 +2437,32 @@ def _baseline_in(fits: list[FittedModel]) -> FittedModel:
            "it. Score them with the baseline fitted beside them.")
 
 
+@dataclass(frozen=True, kw_only=True)
+class ScoreRefusal:
+    """Why a fit has no Validation score, saved in place of its score."""
+
+    reason: str
+
+
+class SkippedFitWarning(UserWarning):
+    """A skipped candidate's explanation, for the search's path in the Report."""
+
+
+def scoring_note(refusal: str) -> str:
+    """The reason in a skipped fit's warning, when scoring supplied one."""
+    if not refusal:
+        return ""
+    return f" {refusal}"
+
+
+def chance_refusal_of(target_type: str, predicted: np.ndarray) -> ScoreRefusal | None:
+    """One missing chance, for any class, leaves the fit out of the comparison."""
+    if target_type in CHANCE_TYPES and not np.isfinite(predicted).all():
+        return ScoreRefusal(reason="A predicted chance is missing on at least one Validation "
+                            "row, so this fit can't be scored.")
+    return None
+
+
 def _scores_of(fits: list[FittedModel], rows: ModelRows, part: int, seed: int, *,
                keep_ranking_draws: bool) -> ModelScores:
     """`fits` scored on the complete rows of one part of the Split."""
@@ -2446,13 +2477,17 @@ def _scores_of(fits: list[FittedModel], rows: ModelRows, part: int, seed: int, *
     unit_count = len(np.unique(units))
     table = []
     predictions = {}
-    calibration = {}
-    confusion = {}
-    percentiles = []
-    bins = []
+    refusals = {}
+    calibration, confusion = {}, {}
+    percentiles, bins = [], []
     ranking_batches: dict[str, list[np.ndarray]] = {}
     for fit in fits:
         predicted = baseline if fit is baseline_fit else predictions_of(fit, rows, positions)
+        if part == VALIDATION:
+            refusal = chance_refusal_of(rows.target_type, predicted)
+            if refusal is not None:
+                refusals[fit.name] = refusal.reason
+                continue
         predictions[fit.name] = predicted
         observe = None
         if keep_ranking_draws:
@@ -2469,22 +2504,33 @@ def _scores_of(fits: list[FittedModel], rows: ModelRows, part: int, seed: int, *
             percentiles.append(found_percentiles)
             bins.append(found_bins)
             continue
-        for class_name, actual_here, predicted_here, _ in _scored_columns_of(
-                rows, actual, predicted, baseline):
-            calibration[_curve_name(fit.name, class_name)] = calibration_curve_of(
-                actual_here, predicted_here, weights)
-        confusion[fit.name] = confusion_matrix_of(
-            actual.astype(np.int64), predicted_classes_of(predicted, rows.target_type),
-            _class_names_of(rows))
+        _add_class_details(rows, fit.name, (actual, predicted, baseline), weights,
+                           calibration, confusion)
     error_bins = (pd.concat(bins, ignore_index=True) if bins
                   else pd.DataFrame(columns=ERROR_BIN_COLUMNS))
     ranking_draws = {name: np.concatenate(batches) if batches else np.empty((0, 2))
                      for name, batches in ranking_batches.items()}
     return ModelScores(part=PARTS[part], table=pd.DataFrame(table), positions=positions,
+                       refusals=refusals,
                        predictions=predictions, calibration=calibration, confusion=confusion,
                        error_percentiles=pd.DataFrame(percentiles,
                                                       columns=ERROR_PERCENTILE_COLUMNS),
                        error_bins=error_bins, ranking_draws=ranking_draws, level=rows.level)
+
+
+def _add_class_details(rows: ModelRows, model: str,
+                       scored: tuple[np.ndarray, np.ndarray, np.ndarray],
+                       weights: np.ndarray | None, calibration: dict[str, pd.DataFrame],
+                       confusion: dict[str, pd.DataFrame]) -> None:
+    """Record one scored model's calibration curves and confusion matrix."""
+    actual, predicted, baseline = scored
+    for class_name, actual_here, predicted_here, _ in _scored_columns_of(
+            rows, actual, predicted, baseline):
+        calibration[_curve_name(model, class_name)] = calibration_curve_of(
+            actual_here, predicted_here, weights)
+    confusion[model] = confusion_matrix_of(
+        actual.astype(np.int64), predicted_classes_of(predicted, rows.target_type),
+        _class_names_of(rows))
 
 
 def ranking_keys_of(measured: dict[str, np.ndarray], target_type: str) -> np.ndarray:

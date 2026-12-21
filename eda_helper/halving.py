@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass, replace
 from heapq import nsmallest
@@ -17,8 +18,8 @@ from .cache import nested_sample_positions
 from .checkpoints import ModelsCheckpoints
 from .intervals import unit_codes_of
 from .records import SearchCandidate
-from .refusals import Refused
 from .run_file import SETTINGS, ModelSetting
+from .suite_models import ScoreRefusal, SkippedFitWarning, scoring_note
 from .text import number_text
 
 # The Training row limits for the successive halving rungs.
@@ -269,7 +270,7 @@ class _RungFits:
     training: np.ndarray
     validation: np.ndarray
     score: Callable[[str, dict[str, str], dict[str, int | float | str], np.ndarray, np.ndarray],
-                    tuple[float, tuple[float, float]] | None]
+                    tuple[float, tuple[float, float]] | ScoreRefusal | None]
     cost: Callable[[str, dict[str, int | float | str], int, int], float]
 
     def operations_of(self, candidate: HalvingCandidate) -> int | float | None:
@@ -280,13 +281,11 @@ class _RungFits:
                               ) -> tuple[tuple[float, tuple[float, float]] | None, str]:
         """The candidate's usable score or None, with the refusal that stopped its scoring,
         such as a fit predicting missing values, or "" where none did."""
-        try:
-            return _validation_score(self.score(
-                candidate.model, candidate.stage_choices.copy(), candidate.settings.copy(),
-                self.training, self.validation,
-            )), ""
-        except Refused as refusal:
-            return None, str(refusal)
+        score = self.score(candidate.model, candidate.stage_choices.copy(),
+                           candidate.settings.copy(), self.training, self.validation)
+        if isinstance(score, ScoreRefusal):
+            return None, score.reason
+        return _validation_score(score), ""
 
 
 def _validation_score(value: object) -> tuple[float, tuple[float, float]] | None:
@@ -306,19 +305,22 @@ def _validation_score(value: object) -> tuple[float, tuple[float, float]] | None
 def run_halving(
     candidates: list[HalvingCandidate], training: np.ndarray, validation: np.ndarray, *,
     fit: Callable[[str, dict[str, str], dict[str, int | float | str], np.ndarray, np.ndarray],
-                  tuple[float, tuple[float, float]] | None],
+                  tuple[float, tuple[float, float]] | ScoreRefusal | None],
     fit_cost: Callable[[str, dict[str, int | float | str], int, int], float],
     allowance: float, units: np.ndarray | None = None, seed: int = 0,
     run_folder: Path | None = None, input_fingerprint: str = "", checkpoint_scope: str = "",
+    entered: dict[str, Counter[int]] | None = None,
 ) -> list[SearchCandidate]:
     """Fit unpinned candidates on nested Training samples and score them on Validation.
 
     `training` and `validation` hold row positions. Optional integer `units` indexed by
     row position keep each sampled Unit's rows together within each part. `fit` returns
-    a loss and its interval, or None when it cannot score the candidate. Each fit reads
-    the same rows as the others at its rung. Ties keep the earlier candidate. The return
+    a loss and its interval, or a ScoreRefusal or None when it cannot score the candidate.
+    Each fit reads the same rows at its rung. Ties keep the earlier candidate. The return
     value holds each scored candidate's last usable score and interval, in order of
-    entry. A fit without a usable score and interval warns and keeps any earlier score.
+    entry. An unavailable score warns and keeps any earlier score. A ScoreRefusal
+    warns and rules out that candidate, including its earlier score.
+    When given, `entered` counts candidates by model and round, even those without scores.
 
     `fit_cost` gives stated operations for the offered Training and Validation counts.
     Saved fits keep their scores and their original operation charges. When saving
@@ -356,7 +358,7 @@ def run_halving(
         saved = ModelsCheckpoints(run_folder=run_folder, scope=scope, prefix=(f"round {rung}",))
         fingerprint = _rung_fingerprint(saved, common, train_rows, valid_rows)
         pending, allowance = _run_rung(
-            pending, rung, fits, saved, fingerprint, allowance, latest,
+            pending, rung, fits, saved, fingerprint, allowance, latest, entered,
         )
         if not pending:
             break
@@ -462,11 +464,16 @@ def _rung_fingerprint(saved: ModelsCheckpoints, common: str,
 def _run_rung(
     pending: dict[int, HalvingCandidate], rung: int, fits: _RungFits, saved: ModelsCheckpoints,
     fingerprint: str, allowance: float, latest: dict[int, SearchCandidate],
+    entered: dict[str, Counter[int]] | None,
 ) -> tuple[dict[int, HalvingCandidate], float]:
     scores = {}
     operations = 0
     unpriced = 0
     for position, candidate in pending.items():
+        if entered is not None:
+            if candidate.model not in entered:
+                entered[candidate.model] = Counter()
+            entered[candidate.model][rung] += 1
         score, charge = _fit_candidate(candidate, rung, fits, saved, fingerprint, allowance)
         if charge is None:
             allowance = 0
@@ -474,7 +481,9 @@ def _run_rung(
         else:
             allowance = max(0, allowance - charge)
             operations += charge
-        if score is not None:
+        if isinstance(score, ScoreRefusal):
+            latest.pop(position, None)
+        elif score is not None:
             scores[position] = score[0]
             latest[position] = SearchCandidate(
                 **asdict(candidate), rung=rung, validation_score=score[0],
@@ -501,7 +510,7 @@ def _run_rung(
 def _fit_candidate(
     candidate: HalvingCandidate, rung: int, fits: _RungFits, saved: ModelsCheckpoints,
     fingerprint: str, allowance: float,
-) -> tuple[tuple[float, tuple[float, float]] | None, int | float | None]:
+) -> tuple[tuple[float, tuple[float, float]] | ScoreRefusal | None, int | float | None]:
     name = (candidate.model,)
     result = None
     if saved.run_folder is not None:
@@ -528,18 +537,17 @@ def _fit_candidate(
         charge = "Its stated operation cost is unavailable."
         if operations is not None:
             charge = f"It used {number_text(operations)} stated operations."
-        warn(f"{_candidate_name(candidate)} has no usable Validation loss and interval in "
-             f"successive halving round {rung}. {charge} The search continues with the "
-             f"scored fits.{scoring_note(refusal)}", stacklevel=3)
+        outcome = "The search continues with the scored fits."
+        if refusal:
+            outcome = "The search rules out this candidate."
+            if rung > 1:
+                outcome = "The search rules out this candidate and discards its earlier score."
+        warn(f"{_candidate_name(candidate)} has no Validation score and interval in "
+             f"successive halving round {rung}. {charge} {outcome}{scoring_note(refusal)}",
+             SkippedFitWarning, stacklevel=3)
+        if refusal:
+            return ScoreRefusal(reason=refusal), operations
     return score, operations
-
-
-def scoring_note(refusal: str) -> str:
-    """What a refused scoring said, for the end of a skipped fit's warning, or "" where none
-    was refused."""
-    if not refusal:
-        return ""
-    return f" The Validation scoring was refused: {refusal}"
 
 
 def _candidate_name(candidate: HalvingCandidate) -> str:
