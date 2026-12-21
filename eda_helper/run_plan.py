@@ -741,8 +741,8 @@ def _opened_dataset(study_folder: Path, name: str, derived_sets: list[str]) -> _
     unit_codes = None
     unit_count = 0
     if held_unit_keys:
-        # Counted from the codes, never the levels' text: prepare writes only levels a row
-        # uses, so on a Clean dataset each level is a Unit.
+        # Counted from the codes the rows use, never the levels' text, so a level no row
+        # uses is no Unit.
         unit_codes = _codes_without_names_of(columns[held_unit_keys[0]])
         unit_count = int(np.count_nonzero(np.bincount(unit_codes[unit_codes >= 0])))
     return _Dataset(name=name, folder=folder, prepare=prepare, rows=index["rows"],

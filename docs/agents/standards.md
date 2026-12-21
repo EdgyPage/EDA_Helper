@@ -78,6 +78,9 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Streaming Raw data through its Cleaning scripts | `cleaning.cleaned_raw_chunks` (33) |
 | A Cleaning script's hash | `lineage.script_hash_of` (06) |
 | Opening a Clean dataset, a Derived set or a column cache, or some of its columns | `clean_dataset.open_clean_dataset` (04, 40) |
+| A Unit key read as numbers, none of its text kept | `clean_dataset.read_unit_key`; as explore's model column, `clean_dataset.unit_key_codes_column_of` (0.5's 20) |
+| Each row's Unit as a number in the key's code order | `clean_dataset.unit_numbers_in_code_order_of` (0.5's 20) |
+| Each row's Unit as a number in the key's text order | `clean_dataset.unit_numbers_in_text_order_of`; at some rows, read from the folder, `clean_dataset.unit_key_text_ranks_of` (0.5's 20) |
 | Opening a cached column | `cache.cached_column` (04) |
 | Exact quantiles | `cache.exact_quantiles` (04) |
 | A seeded, stated sample | `cache.stated_sample` (04) |

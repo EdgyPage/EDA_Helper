@@ -19,7 +19,7 @@ from . import bayesian_network
 from .checkpoints import ModelsCheckpoints, fingerprint_of, rows_fingerprint
 from .cache import read_column_index
 from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, VALIDATION, open_clean_dataset,
-                            unit_key_column_of)
+                            unit_key_codes_column_of)
 from .graph import CausalGraph
 from .paths import toolbox_version
 from .records import Sample
@@ -170,8 +170,8 @@ def _model_columns_of(study_folder: Path, profile: dict[str, object],
                       sets: dict[str, list[str]]) -> dict[str, pd.Series]:
     """The columns the Target's models read from its Clean dataset: the Target, every
     Predictor of the lists `sets`, the part, the Split's left-out marks and weights where it
-    has them, and the Unit key, as numbers (`unit_key_column_of`) and in its place among the
-    Clean dataset's columns."""
+    has them, and the Unit key, as numbers (`unit_key_codes_column_of`) and in its place
+    among the Clean dataset's columns."""
     names = [profile["target"], *_every_predictor_in(sets), PART_COLUMN, LEFT_OUT_COLUMN,
              WEIGHT_COLUMN]
     unit = profile["unit_key"]
@@ -183,9 +183,9 @@ def _model_columns_of(study_folder: Path, profile: dict[str, object],
     folder = study_folder / profile["dataset"]
     held = [entry["name"] for entry in read_column_index(folder)["columns"]]
     ahead = set(held[:held.index(unit)])
-    placed = {name: values for name, values in columns.items() if name in ahead}
-    placed[unit] = unit_key_column_of(folder, unit)
-    return placed | {name: values for name, values in columns.items() if name not in ahead}
+    return ({name: values for name, values in columns.items() if name in ahead}
+            | {unit: unit_key_codes_column_of(folder, unit)}
+            | {name: values for name, values in columns.items() if name not in ahead})
 
 
 def _left_out_column_of(columns: dict[str, pd.Series]) -> str | None:

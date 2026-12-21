@@ -407,6 +407,19 @@ def test_a_unit_key_s_text_ranks_number_its_levels_in_sorted_text_order(
         intervals.unit_codes_of(text))
 
 
+def test_a_unit_key_read_at_some_rows_sorts_as_its_text_there(tmp_path: Path) -> None:
+    table = keyed_orders()
+    folder, _ = unit_key_study(tmp_path, table, KEYED_TYPES, part=keyed_part(),
+                               target="target")
+    positions = np.arange(1, len(table), 2)
+    numbers = clean_dataset.unit_key_text_ranks_of(folder, "unit", positions).to_numpy()
+    text = table["unit"].to_numpy()[positions]
+    missing = table["unit"].isna().to_numpy()[positions]
+    np.testing.assert_array_equal(np.isnan(numbers), missing)
+    np.testing.assert_array_equal(intervals.unit_codes_of(numbers[~missing]),
+                                  intervals.unit_codes_of(text[~missing]))
+
+
 def test_a_unit_key_s_numbers_keep_none_of_its_text(tmp_path: Path) -> None:
     # A key of one distinct text a row, as an order number is: its numbers hold a few bytes a
     # Unit, where the key opened as a Categorical keeps every text and an Index over them.

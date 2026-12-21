@@ -12,8 +12,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import (interactions, intervals, steps_explore_model_rows, suite_models,
-                        suite_transforms)
+from eda_helper import (clean_dataset, interactions, intervals, steps_explore_model_rows,
+                        steps_explore_models, suite_models, suite_transforms)
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.records import Proposal
 from scaling import ROWS, _peak_bytes_of, allowed_growth, check_peak_flat, check_time_scales
@@ -581,22 +581,9 @@ def test_explore_s_model_columns_number_the_tested_units_by_the_key_s_text(
     # explore opens the Unit key without its text; the interaction tests still number its
     # Units in the sorted order of their text, so each resample draws the same Units as it did
     # from the key opened as a Categorical of text.
-    columns = _interaction_columns()
-    units = columns["unit"].to_numpy()
-    table = pd.DataFrame({
-        "staff": columns["staff"].map("{:g}".format), "site": columns["site"].astype(str),
-        "noise_a": columns["noise_a"].map("{:g}".format),
-        "noise_b": columns["noise_b"].map("{:g}".format),
-        "target": columns["target"].map("{:.6f}".format),
-        # The Units first named in number order, so their codes aren't their text's order.
-        "unit": [f"u{number}" for number in units]})
-    types = {"staff": {"type": "numeric"}, "site": {"type": "categorical"},
-             "noise_a": {"type": "numeric"}, "noise_b": {"type": "numeric"},
-             "target": {"type": "numeric"}, "unit": {"type": "identifier"}}
-    folder, profile = unit_key_study(tmp_path, table, types, part=columns["part"].astype(str),
-                                     target="target")
+    folder, profile = _keyed_interaction_study(tmp_path)
     model_columns = steps_explore_model_rows._model_columns_of(
-        tmp_path, profile, {"full": ["staff", "site", "noise_a", "noise_b"]})
+        tmp_path, profile, {"full": PREDICTORS})
     assert not isinstance(model_columns["unit"].dtype, pd.CategoricalDtype)
     opened = open_clean_dataset(folder)
 
@@ -611,6 +598,37 @@ def test_explore_s_model_columns_number_the_tested_units_by_the_key_s_text(
     # differently in each resample.
     by_codes = dict(opened, unit=pd.Series(opened["unit"].cat.codes.to_numpy()))
     assert not tested(by_codes).table.equals(expected.table)
+
+
+def test_the_unit_key_reaches_the_interaction_tests_with_the_numbers_of_its_text(
+        tmp_path: Path) -> None:
+    # The interaction tests read the key's text ranks from the column itself, so the column
+    # the replayed models hand on must be the one `unit_key_codes_column_of` made.
+    folder, profile = _keyed_interaction_study(tmp_path)
+    setup = {"predictor_sets": {"full": PREDICTORS}}
+    columns = steps_explore_models._replay_model_columns(tmp_path, profile, setup, level=_LEVEL)
+    assert isinstance(columns["unit"].attrs.get(clean_dataset.UNIT_KEY_ATTRS_ENTRY),
+                      clean_dataset.UnitKey)
+    np.testing.assert_array_equal(
+        interactions._units_from_key(columns["unit"]),
+        interactions._units_from_key(open_clean_dataset(folder, ["unit"])["unit"]))
+
+
+def _keyed_interaction_study(tmp_path: Path) -> tuple[Path, dict[str, object]]:
+    """`_interaction_columns()` written as a Study's Clean dataset whose Unit key is text,
+    its Units first named in number order, so their codes aren't their text's order."""
+    columns = _interaction_columns()
+    table = pd.DataFrame({
+        "staff": columns["staff"].map("{:g}".format), "site": columns["site"].astype(str),
+        "noise_a": columns["noise_a"].map("{:g}".format),
+        "noise_b": columns["noise_b"].map("{:g}".format),
+        "target": columns["target"].map("{:.6f}".format),
+        "unit": [f"u{number}" for number in columns["unit"].to_numpy()]})
+    types = {"staff": {"type": "numeric"}, "site": {"type": "categorical"},
+             "noise_a": {"type": "numeric"}, "noise_b": {"type": "numeric"},
+             "target": {"type": "numeric"}, "unit": {"type": "identifier"}}
+    return unit_key_study(tmp_path, table, types, part=columns["part"].astype(str),
+                          target="target")
 
 
 def _validation_job(rows: int, count: int) -> Callable[[], object]:

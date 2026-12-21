@@ -2116,9 +2116,12 @@ def three_years_of_orders(rows: int = 9_000, seed: int = 3) -> pd.DataFrame:
 GROWTH_ROWS = (20_000, 40_000)
 # The models each Target's suite fits there, the search trying each within 2 minutes and
 # gradient boosting at the fewest iterations it takes: the yes/no suite, the number suite, the
-# interaction screen and the search all run, in seconds.
+# interaction screen and the search all run, in seconds. The elastic net that lists the
+# search's Predictors reads its stated sample at the fewest rows it takes, 10,000, so the
+# sample is at its cap at both of GROWTH_ROWS, as a large run's 50,000 is.
 GROWTH_SUITE = {"only": ["baseline", "ols", "logit", "shallow_tree"], "budget": "2 minutes",
-                "settings": {"gradient_boosting": {"iterations": 20}}}
+                "settings": {"gradient_boosting": {"iterations": 20},
+                             "elastic_net": {"rows": 10_000}}}
 # The steps the test below holds. None holds its memory flat as its rows double: each reads
 # whole columns of the Clean dataset, so its peak grows with them, as test_steps_prepare.py's
 # COLUMN_READERS do, and is held to their bound, a few copies of the few columns it reads.
