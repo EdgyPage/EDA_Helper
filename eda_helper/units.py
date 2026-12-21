@@ -23,17 +23,20 @@ left out. Each edge is checked against the times: the share of Units whose times
 run against it, and the Units that came back to an earlier Node, are warned about, never
 refused.
 
-Unit keys become integer codes, and the table is parts one column at a time by placing each
+Unit keys become integer codes, and the table is built one column at a time by placing each
 Unit's value at its code, so no join ever holds two Nodes' events side by side.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from .cache import code_dtype_of
+from .clean_dataset import read_unit_key_levels, unit_numbers_in_code_order_of
 from .records import ArtifactData, ChangeRecord, Proposal, StepResult
 from .wording import count_of
 from .refusals import refuse
@@ -69,6 +72,10 @@ class NodeEvents:
 
     `events` is the dataset's table, one row per event. `unit_key` is the column that names
     each event's Unit, None for a Node that doesn't track Units, such as staffing per day.
+    With `key_folders`, that column is read straight from each dataset in event order.
+    `part_codes` holds one Split code per event, in the same order as the rows of `events`.
+    The codes are 0 for Training, 1 for Validation, 2 for Confirmation and
+    -1 for a row left out.
     `time_column` holds when each event happened (for a Node with no Unit key, its day), None
     where the dataset has no time. `columns` are the measured columns, each offered as its last
     value per Unit. `start_column` and `end_column`, where both are named, give each Unit's
@@ -82,6 +89,8 @@ class NodeEvents:
     columns: list[str] = field(default_factory=list)
     start_column: str | None = None
     end_column: str | None = None
+    key_folders: list[Path] = field(default_factory=list)
+    part_codes: np.ndarray | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -110,7 +119,10 @@ class EdgeOrder:
 class UnitTable:
     """One row per Unit for an effects run, and what made it.
 
-    - `table`: one row per Unit, indexed by the Unit key;
+    - `table`: followed Units in first-seen order, numbered from zero;
+    - `part_codes`: each Unit's Split part, -1 for none;
+    - `graph_names` maps a Proposal column name to its name on the graph, for example
+      `{"pick: last weight": "weight"}`;
     - `predictors`: the columns offered as Predictors, each with its Proposal and change
       record in `step_result`;
     - `targets`: the Targets, "reached the end" last;
@@ -126,6 +138,8 @@ class UnitTable:
     """
 
     table: pd.DataFrame
+    part_codes: np.ndarray
+    graph_names: dict[str, str]
     predictors: list[str]
     targets: list[str]
     day_columns: list[str]
@@ -191,7 +205,9 @@ class _UnitTableParts:
     - `warnings`: plain sentences for the Report.
     """
 
+    use_graph_names: bool
     columns: dict[str, np.ndarray | pd.Series] = field(default_factory=dict)
+    graph_names: dict[str, str] = field(default_factory=dict)
     step: StepResult = field(default_factory=StepResult)
     predictors: list[str] = field(default_factory=list)
     day_columns: list[str] = field(default_factory=list)
@@ -202,7 +218,8 @@ class _UnitTableParts:
 def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, target_node: str,
                   targets: list[str], outcome_time_column: str | None,
                   follow_up_days: int | None = None, keyless_lag_days: int = 0,
-                  tolerance: pd.Timedelta = EDGE_TOLERANCE) -> UnitTable:
+                  tolerance: pd.Timedelta = EDGE_TOLERANCE,
+                  use_graph_names: bool = False) -> UnitTable:
     """One row per Unit, from each Node's events, with the Proposals, Lineage and warnings
     that made it.
 
@@ -217,20 +234,23 @@ def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, targ
     no Unit key whose edge points into pick, "staffing: staff on the day at pick" ("1 day
     before the day" with a lag of 1). "staffing: day read for pick", the day each Unit took
     staffing's values from, isn't a Predictor: it is there to cluster standard errors on.
+    With `use_graph_names`, each measured value keeps its column name on the graph.
     """
     _check_nodes(nodes, edges, target_node, targets, outcome_time_column)
     keyed_events = [node for node in nodes if node.unit_key is not None]
-    unit_keys = _unit_keys_of(keyed_events, target_node)
-    keyed = {node.node: _keyed_node_of(node, unit_keys) for node in keyed_events}
+    codes, units_count = _event_codes_and_unit_count_of(keyed_events)
+    keyed = {node.node: _keyed_node_of(node, codes[node.node], units_count)
+             for node in keyed_events}
+    part_codes = _unit_parts_of(keyed, target_node, units_count)
     outcomes = _outcomes_of(keyed[target_node], list(keyed.values()), outcome_time_column,
                             follow_up_days)
-    parts = _UnitTableParts()
+    parts = _UnitTableParts(use_graph_names=use_graph_names)
     first_counted_times: dict[str, np.ndarray] = {}
     events_left_out: dict[str, int] = {}
     for name, keyed_node in keyed.items():
         counted, left_out = _counted_events(keyed_node, outcomes)
         first_counted_times[name] = _per_unit_times(keyed_node.times, keyed_node.codes, counted,
-                                                    len(unit_keys), earliest=True)
+                                                    units_count, earliest=True)
         if outcome_time_column is None:
             _add_node_summary(parts, keyed_node, counted, None)
         else:
@@ -250,8 +270,15 @@ def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, targ
                    for source, into in edges]
     _add_time_warnings(parts, nodes, edge_orders, outcomes, follow_up_days, tolerance)
     _add_artifacts(parts, edge_orders, int(outcomes.followed.sum()), tolerance)
-    table = pd.DataFrame(parts.columns).set_axis(unit_keys)
-    return UnitTable(table=table[outcomes.followed], predictors=parts.predictors,
+    if not outcomes.followed.all():
+        part_codes = part_codes[outcomes.followed]
+        for column, values in parts.columns.items():
+            if isinstance(values, pd.Series):
+                parts.columns[column] = pd.Series(values.array[outcomes.followed], copy=False)
+            else:
+                parts.columns[column] = values[outcomes.followed]
+    return UnitTable(table=pd.DataFrame(parts.columns, copy=False), part_codes=part_codes,
+                     graph_names=parts.graph_names, predictors=parts.predictors,
                      targets=[*targets, REACHED_THE_END], day_columns=parts.day_columns,
                      events_left_out=events_left_out, edge_orders=edge_orders,
                      dropped_out_share=dropped_out_share,
@@ -307,7 +334,9 @@ def _check_columns(node: NodeEvents, targets: list[str], outcome_time_column: st
     """Refuse a column `node` names that its dataset lacks, the Node holding the Target's
     `targets` and `outcome_time_column` among them; and a time column that holds no times."""
     times = [node.time_column, node.start_column, node.end_column, outcome_time_column]
-    named = [node.unit_key, *times, *node.columns, *targets]
+    named = [*times, *node.columns, *targets]
+    if not node.key_folders:
+        named.append(node.unit_key)
     for column in named:
         if column is not None and column not in node.events.columns:
             refuse(f"{node.node}'s dataset has no column {column}: its columns are "
@@ -321,27 +350,81 @@ def _check_columns(node: NodeEvents, targets: list[str], outcome_time_column: st
 # --- Reading each Node once -------------------------------------------------------------------
 
 
-def _unit_keys_of(keyed_events: list[NodeEvents], target_node: str) -> pd.Index:
-    """Every Unit key any Node's dataset names, once each, missing keys left out: the Unit
-    whose code is `i` is the `i`-th. Named as the Target's Node names its Unit key."""
-    found = [pd.unique(node.events[node.unit_key].dropna()) for node in keyed_events]
-    unit_key = next(node.unit_key for node in keyed_events if node.node == target_node)
-    return pd.Index(np.concatenate(found)).unique().rename(unit_key)
+def _event_codes_and_unit_count_of(keyed_events: list[NodeEvents]
+                                   ) -> tuple[dict[str, np.ndarray], int]:
+    """Each Node's event codes in one shared numbering and how many Units they name.
+    Each dataset contributes its keys once, in the order events first name them. Only
+    numbers survive the join."""
+    by_dataset: dict[tuple[Path, str], int] = {}
+    sources: dict[str, list[int]] = {}
+    datasets = []
+    for node in keyed_events:
+        if not node.key_folders:
+            sources[node.node] = [len(datasets)]
+            datasets.append(_used_levels_of(*_column_key_of(node.events[node.unit_key])))
+            continue
+        sources[node.node] = []
+        for folder in node.key_folders:
+            dataset = (folder, node.unit_key)
+            if dataset not in by_dataset:
+                by_dataset[dataset] = len(datasets)
+                datasets.append(_used_levels_of(*read_unit_key_levels(*dataset)))
+            sources[node.node].append(by_dataset[dataset])
+    sizes = [len(levels) for _, levels in datasets]
+    event_codes = [codes for codes, _ in datasets]
+    # Match by object value, as when the Unit key was opened as objects at every event.
+    values = np.concatenate([levels for _, levels in datasets], dtype=object)
+    del datasets
+    # The largest dataset gives a lower bound on how many distinct Units to allow for.
+    numbers, keys = pd.factorize(values, size_hint=max(sizes))
+    count = len(keys)
+    del values, keys
+    start = 0
+    for index, size in enumerate(sizes):
+        lookup = np.full(size + 1, -1, dtype=code_dtype_of(count))
+        lookup[:size] = numbers[start:start + size]
+        event_codes[index] = lookup[event_codes[index]]
+        start += size
+    by_node = {}
+    for name, indices in sources.items():
+        pieces = [event_codes[index] for index in indices]
+        by_node[name] = pieces[0] if len(pieces) == 1 else np.concatenate(pieces)
+    return by_node, count
 
 
-def _keyed_node_of(node: NodeEvents, unit_keys: pd.Index) -> _KeyedNode:
+def _column_key_of(column: pd.Series) -> tuple[np.ndarray, np.ndarray]:
+    """An in-memory Unit key's codes and levels, as read_unit_key_levels gives them."""
+    if isinstance(column.dtype, pd.CategoricalDtype):
+        return unit_numbers_in_code_order_of(column), column.array.categories.to_numpy()
+    return pd.factorize(column.to_numpy())
+
+
+def _used_levels_of(codes: np.ndarray, levels: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Each event's code into just the levels it takes to name the Units, in order
+    of first appearance. The extra place at -1 maps a missing key straight to -1."""
+    used = pd.unique(codes)
+    used = used[used >= 0]
+    lookup = np.full(len(levels) + 1, -1, dtype=code_dtype_of(len(used)))
+    lookup[used] = np.arange(len(used))
+    values = levels[used]
+    if values.dtype.kind == "M":
+        # NumPy would turn nanosecond timestamps into integers when cast to object.
+        values = pd.DatetimeIndex(values).to_numpy(dtype=object)
+    return lookup[codes], values
+
+
+def _keyed_node_of(node: NodeEvents, codes: np.ndarray, units_count: int) -> _KeyedNode:
     """`node`'s events read once: their Unit codes and times, and each Unit's first and last
     time there."""
-    codes = unit_keys.get_indexer(node.events[node.unit_key])
     times = _seconds_of(node.events, node.time_column)
     end_times = times
     if node.end_column is not None:
         end_times = _seconds_of(node.events, node.end_column)
     named = codes >= 0
     return _KeyedNode(node_events=node, codes=codes, times=times, end_times=end_times,
-                      first_times=_per_unit_times(times, codes, named, len(unit_keys),
+                      first_times=_per_unit_times(times, codes, named, units_count,
                                                   earliest=True),
-                      last_times=_per_unit_times(times, codes, named, len(unit_keys),
+                      last_times=_per_unit_times(times, codes, named, units_count,
                                                  earliest=False))
 
 
@@ -356,14 +439,27 @@ def _per_unit_times(times: np.ndarray | None, codes: np.ndarray, mask: np.ndarra
                     units_count: int, *, earliest: bool) -> np.ndarray:
     """Each Unit's earliest (or latest) time among the events `mask` picks, by Unit code; NaT
     for a Unit with none, and everywhere where there are no times."""
-    if times is None:
-        return np.full(units_count, NO_TIME)
-    grouped = pd.Series(times[mask]).groupby(codes[mask])
-    if earliest:
-        per_unit = grouped.min()
-    else:
-        per_unit = grouped.max()
-    return per_unit.reindex(pd.RangeIndex(units_count)).to_numpy(dtype=SECONDS)
+    per_unit = np.full(units_count, NO_TIME)
+    if times is not None:
+        reduce_times = np.fmin if earliest else np.fmax
+        reduce_times.at(per_unit, codes[mask], times[mask])
+    return per_unit
+
+
+def _unit_parts_of(keyed: dict[str, _KeyedNode], target_node: str,
+                   units_count: int) -> np.ndarray:
+    """Each Node's last event overrides earlier Nodes, the Target's Node taking priority.
+    A row left out of the Split also overrides earlier parts. As in a stable time sort,
+    events with no time come last for the Split."""
+    parts = np.full(units_count, -1, dtype=np.int8)
+    others = [node for name, node in keyed.items() if name != target_node]
+    for node in [*others, keyed[target_node]]:
+        event_parts = node.node_events.part_codes
+        if event_parts is not None:
+            rows, codes = _last_event_rows(node.codes, node.times, node.codes >= 0,
+                                          missing_time_last=True)
+            parts[codes] = event_parts[rows]
+    return parts
 
 
 def _outcomes_of(target: _KeyedNode, keyed: list[_KeyedNode], outcome_time_column: str | None,
@@ -422,19 +518,25 @@ def _counted_events(node: _KeyedNode, outcomes: _Outcomes) -> tuple[np.ndarray, 
     return counted & ~too_late, int(too_late.sum())
 
 
-def _last_event_rows(codes: np.ndarray, times: np.ndarray | None, mask: np.ndarray
+def _last_event_rows(codes: np.ndarray, times: np.ndarray | None, mask: np.ndarray, *,
+                     missing_time_last: bool = False
                      ) -> tuple[np.ndarray, np.ndarray]:
     """The row of each code's last event among those `mask` keeps, by time (an event with no
     time before any with one; rows in the dataset's order where there are no times), and the
-    code of each, in code order."""
+    code of each, in code order. For the Split alone, missing times sort last."""
     rows = np.flatnonzero(mask)
     if rows.size == 0:
         return rows, rows
     row_codes = codes[rows]
+    if (row_codes[1:] > row_codes[:-1]).all():
+        return rows, row_codes
     if times is None:
         order = np.argsort(row_codes, kind="stable")
     else:
-        order = np.lexsort((times[rows].view("int64"), row_codes))
+        row_times = times[rows]
+        if not missing_time_last:
+            row_times = row_times.view("int64")
+        order = np.lexsort((row_times, row_codes))
     rows = rows[order]
     row_codes = row_codes[order]
     is_last = np.append(row_codes[1:] != row_codes[:-1], True)
@@ -532,8 +634,12 @@ def _add_predictor(parts: _UnitTableParts, *, column: str, values: np.ndarray | 
     record into the Predictor's Lineage entry (`lineage.lineage_entry_of`), so `reason` is
     what its Lineage says."""
     proposal_id = f"units:{column}"
-    parts.columns[column] = values
-    parts.predictors.append(column)
+    name = column
+    if parts.use_graph_names and made_as in (MADE_AS_LAST_VALUE, MADE_AS_VALUE_ON_THE_DAY):
+        name = raw_columns[-1]
+        parts.graph_names[column] = name
+    parts.columns[name] = values
+    parts.predictors.append(name)
     parts.step.proposals.append(Proposal(
         id=proposal_id, step=STEP, columns=[column],
         change={"column": column, "node": node, "made_as": made_as}, evidence=evidence,

@@ -12,12 +12,15 @@ from __future__ import annotations
 
 import dataclasses
 import tracemalloc
+from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import lineage, units
+import scaling
+from eda_helper import cache, lineage, units
 from eda_helper.records import Decision
 from eda_helper.refusals import Refused
 
@@ -76,18 +79,55 @@ def _unit_table(nodes: list[units.NodeEvents] | None = None, **changes: object
 
 
 def _column(result: units.UnitTable, name: str) -> list[object]:
-    """One column of the Unit table, in u1 to u4's order, missing values as None."""
-    column = result.table[name].reindex(["u1", "u2", "u3", "u4"])
-    return [None if pd.isna(value) else value for value in column]
+    """One column in the Unit table's row order, missing values as None."""
+    return [None if pd.isna(value) else value for value in result.table[name]]
 
 
 # --- Each Node's events collapsed to one row per Unit -----------------------------------------
 
 
-def test_the_table_has_one_row_per_unit_named_by_its_unit_key() -> None:
-    result = _unit_table()
-    assert sorted(result.table.index) == ["u1", "u2", "u3", "u4"]
-    assert result.table.index.is_unique
+def test_units_keep_first_seen_order_across_nodes_with_different_key_levels() -> None:
+    nodes = _nodes()
+    # order names u3, u1 and u4. We first see u2 at pick, and u5 at ship.
+    # The same code names different Units at the three Nodes.
+    nodes[0].events["order_id"] = pd.Categorical(
+        ["u3", "u1", None, "u4"], categories=["u2", "u1", "u4", "u3"])
+    nodes[1].events["order_id"] = pd.Categorical(
+        ["u1", "u2", "u1", "u3", "u2"], categories=["u3", "u2", "u1"])
+    nodes[2].events["order_id"] = pd.Categorical(
+        ["u1", "u2", "u5"], categories=["u2", "u5", "u1"])
+    result = _unit_table(nodes)
+    assert _column(result, "order: last amount") == [10.0, 20.0, 40.0, None, None]
+    assert _column(result, "pick: last weight") == [3.0, 1.5, None, 2.0, None]
+    assert _column(result, "on_time") == [None, 1.0, None, 0.0, 1.0]
+    assert result.table.index.tolist() == [0, 1, 2, 3, 4]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(("order_keys", "ship_keys", "expected"), [
+    (pd.Series(pd.to_datetime(["2026-12-01", None])),
+     pd.Series(pd.Categorical(["2026-12-01", None])), [None, 10.0]),
+    (pd.Series([0.0, 1.0, np.nan]), pd.Series(pd.Categorical([True, False, None])),
+     [20.0, 10.0]),
+])
+def test_unit_keys_match_by_value_across_types_in_either_order(
+        order_keys: pd.Series, ship_keys: pd.Series, expected: list[float | None],
+        reverse: bool) -> None:
+    # A date differs from its spelling. True and False equal 1 and 0. Missing keys
+    # name no Unit, even where the other Node has a missing key too.
+    if reverse:
+        order_keys, ship_keys = ship_keys, order_keys
+    order = pd.DataFrame({"id": order_keys})
+    ship = pd.DataFrame({"id": ship_keys, "days": [10.0, 20.0, 30.0][:len(ship_keys)]})
+    nodes = [
+        units.NodeEvents(node="order", events=order, unit_key="id", time_column=None,
+                         columns=[]),
+        units.NodeEvents(node="ship", events=ship, unit_key="id", time_column=None,
+                         columns=["days"]),
+    ]
+    result = units.unit_table_of(nodes, [("order", "ship")], target_node="ship",
+                                 targets=["days"], outcome_time_column=None)
+    assert _column(result, "days") == expected
 
 
 def test_count_and_whether_it_happened_are_always_proposed() -> None:
@@ -192,12 +232,14 @@ def test_a_follow_up_window_counts_only_outcomes_inside_it() -> None:
     # u3 now ships 8 days after it starts, outside a 2-day window.
     ship.loc[2, "shipped_at"] = pd.Timestamp("2025-01-10 08:00")
     order = nodes[0].events
-    nodes[0] = dataclasses.replace(nodes[0], events=pd.concat([order, pd.DataFrame({
-        "order_id": ["u5"], "placed_at": _times("2025-01-09 12:00"), "amount": [50.0]})],
-        ignore_index=True))
+    late = pd.DataFrame({
+        "order_id": ["u5"], "placed_at": _times("2025-01-09 12:00"), "amount": [50.0]})
+    events = pd.concat([order.iloc[:2], late, order.iloc[2:]], ignore_index=True)
+    nodes[0] = dataclasses.replace(nodes[0], events=events)
     result = _unit_table(nodes, follow_up_days=2)
     # u5 started a day before the data's last time: too late to follow for 2 days.
-    assert "u5" not in result.table.index
+    assert _column(result, "order: last amount") == [10.0, 20.0, 30.0, 40.0]
+    assert result.table.index.tolist() == [0, 1, 2, 3]
     assert result.units_left_out == 1
     assert _column(result, "reached the end") == [True, True, False, False]
     assert _column(result, "on_time") == [1.0, 0.0, None, None]
@@ -404,6 +446,36 @@ def _peak_bytes_per_unit(count: int) -> float:
         tracemalloc.stop()
     assert len(result.table) == count
     return peak / count
+
+
+@pytest.mark.scaling
+def test_joining_disjoint_datasets_scales_with_their_count(tmp_path: Path) -> None:
+    # The same 8,192 Units and 16,384 events, split into more datasets at one Node.
+    # Each file names its Units in reverse order, then again in forward order.
+    count = 8_192
+
+    def job_at(datasets: int) -> Callable[[], units.UnitTable]:
+        folders = []
+        for index, ids in enumerate(np.split(np.arange(count), datasets)):
+            folder = tmp_path / f"orders-{datasets}-{index}"
+            raw = pd.DataFrame({"id": np.concatenate([ids[::-1], ids]).astype(str)})
+            cache.write_column_cache([raw], {"id": {"type": "identifier"}}, folder)
+            folders.append(folder)
+        events = pd.DataFrame({"days": np.arange(2 * count, dtype=float)})
+        ship = units.NodeEvents(node="ship", events=events, unit_key="id", time_column=None,
+                                columns=["days"], key_folders=folders)
+
+        def build() -> units.UnitTable:
+            return units.unit_table_of([ship], [], target_node="ship", targets=["days"],
+                                       outcome_time_column=None)
+
+        # The last events, in the order each file first named the Units.
+        last = events["days"].to_numpy().reshape(datasets, 2, -1)[:, 1, ::-1]
+        np.testing.assert_array_equal(build().table["days"], last.ravel())
+        return build
+
+    scaling.check_time_scales(job_at, (8, 16))
+    scaling.check_peak_flat(job_at, (8, 16))
 
 
 @pytest.mark.scaling

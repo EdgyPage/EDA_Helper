@@ -101,14 +101,7 @@ from .run_plan import run_plan_result
 from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_tests import ledger_id_of, ledger_note_of
 from .text import number_text
-from .units import (
-    MADE_AS_LAST_VALUE,
-    MADE_AS_VALUE_ON_THE_DAY,
-    REACHED_THE_END,
-    NodeEvents,
-    UnitTable,
-    unit_table_of,
-)
+from .units import REACHED_THE_END, NodeEvents, UnitTable, unit_table_of
 from .units import STEP as UNITS_STEP
 from .wording import (
     count_of,
@@ -152,12 +145,8 @@ NO_PATH_CAPTION = ("Where a graph draws no path from a Node to the Target, the e
 # node_effects' every-Unit estimates, as the confirmation step reads them: each row a dict of
 # its columns, by its graph, Node, exposure and Target.
 EarlierEstimates = dict[tuple[str, str, str, str], dict[str, object]]
-# A Unit whose row at its last Node was left out of the Split (a buffer row) is in no part.
-LEFT_OUT_PART = "left out"
 # How a graph the search found opens its notes (graph_data's Proposal writes them so).
 SEARCHED_GRAPH_NOTES = "Found by the tiered PC-stable search"
-# The units' Proposals whose columns are the graph's own, named as the graph names them.
-GRAPH_COLUMN_KINDS = (MADE_AS_LAST_VALUE, MADE_AS_VALUE_ON_THE_DAY)
 # A keyless Node's per-day table's day column, named so no Clean dataset column can share it.
 DAY = "(day)"
 # The Statistics guide entries each effect links.
@@ -184,7 +173,7 @@ class _Units:
     """One row per Unit, as every step after the first reads it.
 
     - `table`: one row per Unit, each Node's columns named as the graph names them;
-    - `parts`: each Unit's part of the Split, "" where it has none;
+    - `parts`: each Unit's part of the Split, missing for a Unit left out;
     - `unit_table`: what `units.unit_table_of` returned, its warnings and Artifacts among it;
     - `node_columns`: each measured Node's columns a check can read, in time order;
     - `day_columns`: each keyless Node's column of the day each Unit took its values on;
@@ -194,7 +183,7 @@ class _Units:
     """
 
     table: pd.DataFrame
-    parts: np.ndarray
+    parts: pd.Categorical
     unit_table: UnitTable
     node_columns: dict[str, list[str]]
     day_columns: dict[str, str]
@@ -446,7 +435,7 @@ def node_effects(inputs: StepInputs) -> StepResult:
     built = _units_of(inputs.study_folder, graphs, read.effects)
     modelled = _modelled_graphs_of(inputs.study_folder, graphs)
     drawn = [graph for graph in modelled if not _is_searched(graph)]
-    rows = np.isin(built.parts, [TRAINING, VALIDATION])
+    rows = built.parts.isin([TRAINING, VALIDATION])
     named = _segment_columns_of(inputs.earlier)
     targets = _targets_estimated(inputs, target, built, rows)
     effects = []
@@ -528,7 +517,7 @@ def _network_columns(study_folder: Path, graph: CausalGraph, built: _Units,
                 if name in held and name not in columns:
                     types[name] = kind
                     columns[name] = _network_column(folder, name, kind, built.table[name][used])
-    columns[PART_COLUMN] = pd.Series(pd.Categorical(built.parts[used], categories=PARTS))
+    columns[PART_COLUMN] = pd.Series(built.parts[used])
     return columns, types
 
 
@@ -923,9 +912,8 @@ def _units_of(study_folder: Path, graphs: list[CausalGraph],
                           target_node=target_node, targets=targets,
                           outcome_time_column=outcome_time,
                           follow_up_days=effects["follow_up_days"],
-                          keyless_lag_days=effects["keyless_lag_days"])
-    names = _graph_names_of(built)
-    table = built.table.rename(columns=names)
+                          keyless_lag_days=effects["keyless_lag_days"], use_graph_names=True)
+    table = built.table
     day_columns = {}
     for name, node_events in events.items():
         found = [column for column in built.day_columns
@@ -944,10 +932,10 @@ def _units_of(study_folder: Path, graphs: list[CausalGraph],
     nominal = _nominal_columns_of(table)
     for frame in keyless_days.values():
         nominal += _nominal_columns_of(frame)
-    return _Units(table=table, parts=_unit_parts_of(events, target_node, table.index),
+    return _Units(table=table, parts=pd.Categorical.from_codes(built.part_codes, PARTS),
                   unit_table=built, node_columns=node_columns, day_columns=day_columns,
                   keyless_days=keyless_days, nominal=nominal,
-                  lineage_entries=_lineage_entries_of(built, names))
+                  lineage_entries=_lineage_entries_of(built))
 
 
 def _measured_nodes_of(graphs: list[CausalGraph]) -> dict[str, Node]:
@@ -1013,52 +1001,48 @@ def _node_events_of(study_folder: Path, node: Node, dates: set[str], is_target: 
     outcome time at the Target's Node, else its first date column) and its measured columns
     (none at the Target's Node, whose columns are Targets)."""
     first = node.datasets[0]
-    extra = None
-    if is_target:
-        extra = outcome_time
-    frames = [_events_table_of(study_folder, node.name, dataset, extra)
-              for dataset in node.datasets]
-    events = pd.concat(frames, ignore_index=True)
     attached_dates = [column for column in first.columns if column in dates]
     time_column = None
     if attached_dates:
         time_column = attached_dates[0]
     if is_target and outcome_time is not None:
         time_column = outcome_time
-    measured = []
-    if not is_target:
-        measured = [column for column in first.columns
-                    if column not in dates and column != first.unit_key]
+    measured = [column for column in first.columns
+                if column not in dates and (is_target or column != first.unit_key)]
+    wanted = [*measured, PART_COLUMN, LEFT_OUT_COLUMN]
+    if time_column is not None:
+        wanted.append(time_column)
+    frames = [_events_table_of(study_folder, node.name, dataset, wanted)
+              for dataset in node.datasets]
+    events = frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
+    folders = []
+    if first.unit_key is not None:
+        folders = [study_folder / dataset.dataset for dataset in node.datasets]
     return NodeEvents(node=node.name, events=events, unit_key=first.unit_key,
-                      time_column=time_column, columns=measured)
+                      time_column=time_column, columns=[] if is_target else measured,
+                      key_folders=folders,
+                      part_codes=events.pop(PART_COLUMN).to_numpy())
 
 
 def _events_table_of(study_folder: Path, node_name: str, dataset: AttachedDataset,
-                     extra: str | None) -> pd.DataFrame:
-    """One dataset's rows as events: its attached columns, its Unit key, its part of the
-    Split (marked left out for a row the Split left out) and `extra`, where named. A yes/no
-    column reads as 1 and 0, and the Unit key as text."""
-    wanted = [*dataset.columns, PART_COLUMN, LEFT_OUT_COLUMN]
-    if dataset.unit_key is not None:
-        wanted.append(dataset.unit_key)
-    if extra is not None:
-        wanted.append(extra)
-    opened = open_clean_dataset(study_folder / dataset.dataset, wanted)
+                     wanted: list[str]) -> pd.DataFrame:
+    """One dataset's measurements, time and Split codes (-1 for a row left out).
+    A yes/no column reads as 1 and 0. A key used only for matching opens separately."""
+    folder = study_folder / dataset.dataset
     needed = [column for column in [*dataset.columns, dataset.unit_key] if column is not None]
-    absent = [column for column in needed if column not in opened]
+    available = {entry["name"] for entry in read_column_index(folder)["columns"]}
+    absent = [column for column in needed if column not in available]
     if absent:
         refuse(f'The Node "{node_name}" attaches {", ".join(absent)} of {dataset.dataset}, '
                f"which has no such column. Attach columns the dataset holds, in the next "
                "version of the graph.")
+    opened = open_clean_dataset(folder, wanted)
+    parts = opened.pop(PART_COLUMN).cat.codes
+    if LEFT_OUT_COLUMN in opened:
+        parts = parts.mask(opened.pop(LEFT_OUT_COLUMN).isin([True]), -1)
     columns = {name: _event_values_of(series) for name, series in opened.items()}
-    if dataset.unit_key is not None:
-        columns[dataset.unit_key] = opened[dataset.unit_key].astype(object)
-    table = pd.DataFrame(columns)
-    table[PART_COLUMN] = table[PART_COLUMN].astype(object)
-    if LEFT_OUT_COLUMN in table.columns:
-        left_out = table.pop(LEFT_OUT_COLUMN).to_numpy() == 1.0
-        table.loc[left_out, PART_COLUMN] = LEFT_OUT_PART
-    return table
+    columns[PART_COLUMN] = parts
+    return pd.DataFrame(columns, copy=False)
 
 
 def _event_values_of(series: pd.Series) -> pd.Series:
@@ -1093,22 +1077,11 @@ def _unit_edges_of(graphs: list[CausalGraph],
     return kept
 
 
-def _graph_names_of(built: UnitTable) -> dict[str, str]:
-    """Each Unit table column made from a graph's column, such as "orders: last items", with
-    the graph's name for it, "items"."""
-    made_as = {proposal.id: proposal.change.get("made_as", "")
-               for proposal in built.step_result.proposals}
-    names = {}
-    for record in built.step_result.change_records:
-        if made_as.get(record.proposal_id, "") in GRAPH_COLUMN_KINDS:
-            names[record.column] = record.raw_columns[-1]
-    return names
-
-
-def _lineage_entries_of(built: UnitTable, names: dict[str, str]) -> list[LineageEntry]:
+def _lineage_entries_of(built: UnitTable) -> list[LineageEntry]:
     """The Lineage of each graph column the Unit table made from a Node's events: what its
     change record says, under the graph's name. The drawn graph, which names each Node's
     columns, is the Decision that accepts it, so no Proposal is asked."""
+    names = built.graph_names
     return [LineageEntry(column=names[record.column], step=UNITS_STEP, reason=record.reason,
                          raw_columns=list(record.raw_columns), artifact_id=record.artifact_id)
             for record in built.step_result.change_records if record.column in names]
@@ -1119,26 +1092,6 @@ def _nominal_columns_of(frame: pd.DataFrame) -> list[str]:
     return [column for column in frame.columns
             if isinstance(frame[column].dtype, pd.CategoricalDtype)
             and not frame[column].dtype.ordered]
-
-
-def _unit_parts_of(events: dict[str, NodeEvents], target_node: str,
-                   index: pd.Index) -> np.ndarray:
-    """Each Unit's part of the Split: that of its last event at the Target's Node, else at the
-    latest other Node with a Unit key it reached; "" for none, and for a Unit the Split left
-    out."""
-    keyed = [name for name, node in events.items() if node.unit_key is not None]
-    keyed.remove(target_node)
-    parts = pd.Series(np.nan, index=index, dtype=object)
-    for name in [target_node, *reversed(keyed)]:
-        node = events[name]
-        ordered = node.events
-        if node.time_column is not None:
-            ordered = ordered.sort_values(node.time_column, kind="stable")
-        last = ordered.groupby(node.unit_key, sort=False)[PART_COLUMN].last()
-        parts = parts.fillna(last.reindex(index))
-    parts = parts.fillna("")
-    parts[parts == LEFT_OUT_PART] = ""
-    return parts.to_numpy(dtype=object)
 
 
 def _days_of(node_events: NodeEvents) -> pd.DataFrame:
@@ -1463,7 +1416,13 @@ def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
     and with the direction that is better the Run file's `objective` names for each Target,
     at confidence `level`, over `earlier_contrasts` where given (as
     `effects_models.node_effects_of` reads them)."""
-    table = built.table[rows]
+    # Each model and Segment takes rows from this part. Leave the other Targets and
+    # the Node summaries out of those copies, and number the selected rows from zero.
+    needed = {*built.unit_table.graph_names.values(), *built.day_columns.values(),
+              *targets, REACHED_THE_END, *segment_columns}
+    columns = {name: series.array[rows] for name, series in built.table.items()
+               if name in needed}
+    table = pd.DataFrame(columns, copy=False)
     effects = node_effects_of(table, graphs, targets=targets, day_columns=built.day_columns,
                               dropped_out_share=built.unit_table.dropped_out_share,
                               segments=_segments_of(table, segment_columns),

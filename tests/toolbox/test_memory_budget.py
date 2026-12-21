@@ -25,10 +25,8 @@ double or more:
 Most steps' memory grows with the rows: they read whole columns, not chunks, and the tests
 hold them under 256 bytes for each row more, a few copies of the columns a step reads, as
 prepare's test holds its column readers, explore's every step among them. Effects' steps
-that hold the Unit table grow faster; the tests name them as findings for 0.5, with their
-numbers in
-.scratch/eda-helper-v0.5/notes.md. These hold only a routine inside a step flat, while the
-whole step grows:
+that hold the Unit table meet the same bound for each Unit more. These tests hold only
+a routine inside a step flat, while the whole step grows:
 - unusual_rows_and_drift's scoring: test_outliers.py's
   test_isolation_forest_uses_bounded_scoring_memory_as_wide_training_orders_double;
 - models' fits: test_streamed_fits.py's test_memory_stays_flat_as_the_rows_grow and
