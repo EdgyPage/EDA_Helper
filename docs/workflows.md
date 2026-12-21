@@ -102,7 +102,7 @@ flowchart TD
     s5["5. Test each Predictor against each Target, with its effect size"]
     s6{"6. Measure how much the Predictors overlap (collinearity), and propose which to prune by their variance inflation factor (VIF)"}
     s7{"7. Fit the models on every Predictor offered and on those kept after pruning, scored on the Validation part, and propose models beyond those always run (such as the Gamma model or log-OLS) where the model checks find a reason"}
-    s8["8. Find the Segments, groups of Units the models predict worse than the rest, and the Leads: Segments where every model does, pointing to something the data doesn't measure"]
+    s8["8. Find Segments and compare the top five models in each Validation ranking, or all if fewer. With at least two models, look for Leads where each of these models misses by measurably more than it does overall"]
     s9["9. Score the best models, chosen on the Validation part, once on the Confirmation part"]
     s10["10. Write the Report"]
     goal(["what relates to each Target, and where the models of each Target predict worse, in a Report"])
@@ -129,7 +129,7 @@ flowchart TD
 | 5 | Test each Predictor against each Target, with its effect size | `steps_explore_grid.predictors_against_targets` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, suite.add |  |
 | 6 | Measure how much the Predictors overlap (collinearity), and propose which to prune by their variance inflation factor (VIF) | `steps_explore_pruning.collinearity_and_pruning` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes | ◆ |
 | 7 | Fit the models on every Predictor offered and on those kept after pruning, scored on the Validation part, and propose models beyond those always run (such as the Gamma model or log-OLS) where the model checks find a reason | `steps_explore_models.models` | objective, columns.fills, columns.features, columns.locations, columns.grouping_columns, columns.period_columns, effects.outcome_time_column, suite.add, suite.only, suite.settings, suite.leaderboard, suite.search, suite.pin, suite.budget, suite.fit_weights, suite.interactions, suite.interaction_models, suite.coverage, combinations, decisions | ◆ |
-| 8 | Find the Segments, groups of Units the models predict worse than the rest, and the Leads: Segments where every model does, pointing to something the data doesn't measure | `steps_explore_segments.segments_and_leads` | objective, columns |  |
+| 8 | Find Segments and compare the top five models in each Validation ranking, or all if fewer. With at least two models, look for Leads where each of these models misses by measurably more than it does overall | `steps_explore_segments.segments_and_leads` | objective, columns |  |
 | 9 | Score the best models, chosen on the Validation part, once on the Confirmation part | `steps_explore_confirmation.confirmation` | objective |  |
 | 10 | Write the Report | `report_explore.explore_report` | objective, inputs, suite, graphs, compare_with, decisions, analysis.compare_preparation |  |
 

@@ -1,6 +1,6 @@
 """The *Segments* and *Leads* parts of each Target's section in explore's Report: for each
-view the best overall model's misses in each Segment (drawn, with intervals), the best model
-per Segment, the Segments' comparisons, and the Leads in their fixed wording.
+view the Validation Leaderboard winner's misses in each Segment (drawn, with intervals),
+the best model per Segment, the Segments' comparisons, and the Leads in their fixed wording.
 """
 
 from __future__ import annotations
@@ -22,7 +22,8 @@ from .report_explore_shared import (
 from .segments import (BEST_MODELS_PREFIX, FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS,
                        UNUSUAL_SEGMENT, found_note_of, reading_lines_of)
 from .steps_explore import MODELS_PROFILE, SEGMENTS_PROFILE
-from .steps_explore_segments import INTERACTION_SEGMENTS, TIME_TO_EVENT_SEGMENTS
+from .steps_explore_segments import (INTERACTION_SEGMENTS, SEGMENT_MODEL_LIMIT,
+                                     TIME_TO_EVENT_SEGMENTS)
 from .text import number_text
 from .wording import count_of, joined_as_list, shown_lead_sentence
 
@@ -35,8 +36,9 @@ YES_NO_MEASURES = ["auc", "calibration"]
 # says them.
 LEAD_NOT_CHECKED = ("a Lead is found by searching the Validation rows for large misses, and "
                     "the Confirmation part didn't score its Segment again")
-LEAD_WARNING = ("A Lead is a place to look, found as the worst of many Segments, so its miss "
-                "on the Validation rows looks worse partly by chance.")
+LEAD_WARNING = ("A Lead is a place to look. When the run checks many Segments, a Segment's "
+                "90th-percentile error on the Validation rows can look unusually large by "
+                "chance.")
 # The Statistics guide's entries this part links.
 SEGMENT_ENTRIES = ("segment-error-measures", "tree-on-errors-and-scan", "segment-clusters",
                    "unit-resampled-interval", "benjamini-hochberg")
@@ -44,7 +46,7 @@ SEGMENT_ENTRIES = ("segment-error-measures", "tree-on-errors-and-scan", "segment
 
 def _segments_html(links: report.ReportLinks, profile: dict[str, object], views: list[_View],
                    claims_by_table: dict[str, list[Claim]]) -> str:
-    """For each view, the best overall model's misses in each Segment of the Validation rows,
+    """For each view, the Leaderboard winner's misses in each Segment of the Validation rows,
     drawn as dots with intervals, the best model in each Segment, and the Segments under the
     floors, named as using the overall model; for a time-to-event Target, how long until the
     event in each Segment (`_time_to_event_segments_html`)."""
@@ -78,15 +80,15 @@ def _segments_html(links: report.ReportLinks, profile: dict[str, object], views:
         if best is None:
             shown.append("<p>No Segment was formed for this view.</p>")
             continue
-        overall = _overall_best_of(best)
-        table = links.artifacts[artifact_id_of("table:segments", target, view.label, overall)]
-        shown.append(f"<p>The model chosen best overall on the Validation part is "
-                     f"{page.escaped_text(overall)}; its misses in each Segment are drawn "
-                     "here.</p>")
+        winner, table = _winner_table_of(links, target, view)
+        shown.append(f"<p>The graph shows the misses of {page.escaped_text(winner)}, "
+                     "first on the Validation Leaderboard. Segment tables give each row "
+                     "equal weight, including in the overall row. This unweighted comparison "
+                     "can choose a different overall model when the Split uses weights.</p>")
         shown.append(_figure_drawn_from(_gaps_chart(table, view, VALIDATION_PART, links), table,
                                         links))
         shown += [f"<p>{page.escaped_text(line)}</p>" for line in reading_lines_of(table.data)]
-        shown.append(_best_models_html(best, overall, links))
+        shown.append(_best_models_html(best, _overall_best_of(best), links))
         shown.append(_segment_evidence_html(links, target, view, claims_by_table))
     return "\n".join(shown)
 
@@ -110,8 +112,21 @@ def _time_to_event_segments_html(links: report.ReportLinks, target: str, part: s
     return "\n".join(shown)
 
 
+def _segment_models_of(links: report.ReportLinks, target: str, view: _View) -> list[str]:
+    """The saved models with Segment tables for this view, in Validation rank order."""
+    profile = links.artifacts[artifact_id_of(SEGMENTS_PROFILE, target)].data
+    return profile["compared_models"][view.label]
+
+
+def _winner_table_of(links: report.ReportLinks, target: str, view: _View
+                     ) -> tuple[str, ArtifactData]:
+    """The Validation Leaderboard winner and its Segment table, used for a Lead's errors."""
+    winner = _segment_models_of(links, target, view)[0]
+    return winner, links.artifacts[artifact_id_of("table:segments", target, view.label, winner)]
+
+
 def _overall_best_of(best: ArtifactData) -> str:
-    """The model a best-models table chose best overall."""
+    """The model the unweighted Segment comparison chose overall."""
     table = best.data
     return str(table.loc[table["segment"] == "overall", "best_model"].iloc[0])
 
@@ -159,11 +174,13 @@ def _segment_evidence_html(links: report.ReportLinks, target: str, view: _View,
                            claims_by_table: dict[str, list[Claim]]) -> str:
     """Each compared model's Segment table and the claims about its tested found Segments:
     the models the Segments step wrote a table for, as its profile lists them."""
-    profile = links.artifacts[artifact_id_of(SEGMENTS_PROFILE, target)].data
-    models = profile["compared_models"][view.label]
+    models = _segment_models_of(links, target, view)
     ids = [artifact_id_of("table:segments", target, view.label, model) for model in models]
-    shown = (f"<p>Each compared model's misses in every Segment of "
-             f"{page.escaped_text(view.whose)}: {report.citation_chips(ids, links)}</p>")
+    shown = (f"<p>Segment tables for {page.escaped_text(view.whose)} cover the first "
+             f"{number_text(SEGMENT_MODEL_LIMIT)} models on the Validation Leaderboard, "
+             "or all ranked models if fewer. In rank order they are "
+             f"{page.escaped_text(joined_as_list(models))}. "
+             f"{report.citation_chips(ids, links)}</p>")
     tables = list(zip(models, ids, strict=True))
     shown += _unusual_segment_comparison(links, ids)
     return shown + _segment_comparisons_html(tables, claims_by_table, VALIDATION_PART, links)
@@ -186,7 +203,8 @@ def _unusual_segment_comparison(links: report.ReportLinks, ids: list[str]) -> st
     if min(gaps) == max(gaps):
         gap = number_text(gaps[0])
     return (f"<p>The share of large misses was higher in unusual rows than on Validation "
-            f"overall for {number_text(more)} of {count_of(len(gaps), 'compared model')}. "
+            f"overall for {number_text(more)} of {count_of(len(gaps), 'model')} with "
+            "Segment tables. "
             f"Subtracting the overall share gave {gap} percentage points. A large miss "
             "exceeds the model’s 90th-percentile Validation miss. These are observed "
             "differences, which can be noisy when few unusual rows are scored.</p>")
@@ -233,8 +251,10 @@ def _leads_html(links: report.ReportLinks, profile: dict[str, object],
     its Segment's rows and Units, the share of its gap the columns close, and its data
     problems; a sentence saying so where a view has none."""
     target = str(profile["target"])
-    shown = ["<p>A Lead is a Segment where every model misses by more than overall: a place "
-             "for qualitative research, not a finding. Its sentence names each check it "
+    shown = ["<p>A Lead is a place for qualitative research, not a finding. "
+             "A shared gap gives a Lead when every model with a Segment table misses by "
+             "measurably more in the Segment than overall. "
+             "Its sentence names each check it "
              "didn't pass. Beside it: the share of its gap that boosted trees on the "
              "Predictors close (a share of 0.5 or more means a column checked may explain it; "
              "1 is the whole gap; below 0, their predictions miss by more than the Segment's "
@@ -243,18 +263,32 @@ def _leads_html(links: report.ReportLinks, profile: dict[str, object],
              f"{_guide_links(('leads',), links)}</p>"]
     for view in views:
         leads = links.artifacts.get(artifact_id_of("table:leads", target, view.label))
-        shown += _interaction_leads_html(links, target, view.label)
+        interaction = _interaction_leads_html(links, target, view.label)
+        if interaction and view.label:
+            shown.append(f"<h4>{page.escaped_text(view.whose)}, against the rest</h4>")
+        shown += interaction
+        models = _segment_models_of(links, target, view)
+        whose = page.escaped_text(view.whose)
+        names = page.escaped_text(joined_as_list(models))
+        if len(models) < 2:
+            shown.append(f"<p>For {whose}, only {names} has a Segment table. "
+                         "A shared gap needs at least two models.</p>")
+            continue
+        shown.append(f"<p>For {whose}, the models selected to check for a shared gap are "
+                     f"{names}, in Validation Leaderboard order.</p>")
         if leads is None:
+            shown.append("<p>At least one selected model lacks Confirmation predictions. "
+                         "The run could not check whether a shared gap persisted, so there "
+                         "is no Leads table.</p>")
             continue
         if len(leads.data) == 0:
-            shown.append(f"<p>No Lead for {page.escaped_text(view.whose)}: no Segment is "
-                         "missed by more than overall by every model. Evidence: "
+            opening = "" if interaction else f"No Lead for {whose}. "
+            shown.append(f"<p>{opening}No Segment checked showed a measurable shared gap. "
                          f"{report.citation_chips([leads.id], links)}</p>")
             continue
-        best = links.artifacts[artifact_id_of(BEST_MODELS_PREFIX, target, view.label)]
-        segments = links.artifacts[artifact_id_of("table:segments", target, view.label,
-                                                 _overall_best_of(best))].data
-        shown += [_lead_html(row, segments, leads, links)
+        shown.append("<p>The errors below are for the first model on that Leaderboard.</p>")
+        _, table = _winner_table_of(links, target, view)
+        shown += [_lead_html(row, table.data, leads, links)
                   for row in leads.data.to_dict("records")]
     return "\n".join(shown)
 
@@ -262,20 +296,17 @@ def _leads_html(links: report.ReportLinks, profile: dict[str, object],
 def _lead_findings(links: report.ReportLinks, profile: dict[str, object],
                    views: list[_View]) -> list[report.Finding]:
     """Each view's first Lead, the first row of its Leads table, as a Principal finding: the
-    90th-percentile miss of the best model overall in its Segment, with its interval, from
-    that model's Segment table, saying it is the Lead with the largest gap of those the Leads
-    part lists (`_which_lead`), and what the Confirmation part gave where it scored the
+    90th-percentile miss of the Validation Leaderboard winner in its Segment, with its
+    interval, from that model's Segment table, and what Confirmation gave where it scored the
     Segment again (`_lead_how_sure`). A view with no Lead, or no such miss (a yes/no view's
     models give chances), gives none."""
     target = str(profile["target"])
     found = []
     for view in views:
         leads = links.artifacts.get(artifact_id_of("table:leads", target, view.label))
-        best = links.artifacts.get(artifact_id_of(BEST_MODELS_PREFIX, target, view.label))
-        if leads is None or best is None or len(leads.data) == 0:
+        if leads is None or len(leads.data) == 0:
             continue
-        model = _overall_best_of(best)
-        table = links.artifacts[artifact_id_of("table:segments", target, view.label, model)]
+        model, table = _winner_table_of(links, target, view)
         segment = str(leads.data["segment"].iloc[0])
         rows = table.data[table.data["segment"] == segment].to_dict("records")
         stated = _row_estimate_of(rows[0], "p90_error") if rows else None
@@ -284,8 +315,8 @@ def _lead_findings(links: report.ReportLinks, profile: dict[str, object],
         found.append(report.Finding(
             topic="segments_and_leads", evidence=leads.id, targets=(target,),
             what=(f"90th-percentile miss of {model} for {view.whose} at {segment} "
-                  f"({_which_lead(len(leads.data))}), where every model misses by more than "
-                  "it does on all the Validation rows"),
+                  f"({_which_lead(len(leads.data))}), where each model with a Segment "
+                  "table misses by more than it does on all the Validation rows"),
             number=stated.number, interval=stated.interval, unit=links.units.get(target, ""),
             level=links.level, pointer=_packet_pointer(table, segment),
             how_sure=_lead_how_sure(links, target, view, segment), warnings=(LEAD_WARNING,)))
@@ -293,17 +324,16 @@ def _lead_findings(links: report.ReportLinks, profile: dict[str, object],
 
 
 def _which_lead(count: int) -> str:
-    """Which of a view's `count` Leads a finding states, and why that one: the Leads part
-    lists them largest gap first, and the finding states the first."""
+    """Which of a view's `count` Leads a finding states."""
     if count == 1:
         return "the one Lead the Leads part lists for it"
-    return f"the first of the {count_of(count, 'Lead')} the Leads part lists, largest gap first"
+    return f"the first of the {count_of(count, 'Lead')} the Leads part lists for it"
 
 
 def _lead_how_sure(links: report.ReportLinks, target: str, view: _View, segment: str
                    ) -> HowSure:
     """What the Confirmation part gave for the Lead's `segment`, scored again there with the
-    best model overall, against that part's overall 90th-percentile miss, so a Lead says
+    Validation Leaderboard winner, against that part's overall 90th-percentile miss, so it says
     what the check gave rather than "Not checked" where there was a check. It
     held where the Segment's interval lies wholly above the overall miss, did not hold where
     it lies wholly below, and was measured where it holds the overall miss, which shows no
@@ -336,8 +366,8 @@ def _interaction_leads_html(links: report.ReportLinks, target: str, label: str) 
     found = compared.data.loc[compared.data["interaction_lead"]]
     units = links.units.get(target, "")
     unit = f" {page.escaped_text(units)}" if units else ""
-    shown = [f"<p>{page.escaped_text(compared.caption)} These Leads concern the paired "
-             f"Validation comparison. The all-model Leads below use a separate check. "
+    shown = [f"<p>Interaction Leads use a separate check. "
+             f"{page.escaped_text(compared.caption)} "
              f"{certificate}</p>"]
     if not found.empty:
         profile = links.artifacts[artifact_id_of(MODELS_PROFILE, target)]

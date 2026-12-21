@@ -1,15 +1,16 @@
-"""Leads: a Segment where every model does measurably worse than elsewhere, raised only when
-every check holds, in the fixed Lead wording, as a pointer to something the data doesn't
-measure.
+"""Leads from a shared gap, where every model with a Segment table does measurably worse
+than overall. The gap points to something the data may not measure. Explore checks separately
+for interaction Leads (`segments.interaction_misses_of`).
 
 A Lead is for qualitative research, not a finding: it says where to look (visit the site, ask
-the team), never that a model is broken or that a site does badly. `leads_of` reads every
-model's Segment table on the Validation part (`segments.segment_table_of`, over the same
-Segments) and makes a Segment a Lead only when every model shares its gap. Then it runs the
+the team), never that a model is broken or that a site does badly. `leads_of` reads the
+Segment tables on the Validation part (`segments.segment_table_of`, over the same
+Segments) and makes a Segment a Lead only when all those models share its gap. Then it runs the
 three checks the Lead's sentence names (`wording.LEAD_CHECKS`):
 
-1. **No column checked explains the gap.** The misses here are those of the model chosen
-   best overall (actual less predicted). Boosted trees try to predict them from the
+1. **No column checked explains the gap.** The misses here are those of the chosen model
+   (in explore, the Validation Leaderboard winner). Boosted trees try to predict the
+   misses (actual less predicted) from the
    Predictors, each group of the Segment's Units predicted by trees fitted on the other groups.
    The gap is the Segment's 90th-percentile miss less the overall one, once the Segment's own
    median miss is taken off (a shift of the whole Segment is what being in it says, not what a
@@ -19,8 +20,8 @@ three checks the Lead's sentence names (`wording.LEAD_CHECKS`):
    given, never a column the run doesn't read. The share can fall below 0, where the trees'
    predictions miss by more than the median alone; it is read as no share closed.
 2. **The gap persisted into later data.** With at least 3 years of history, a forward Split
-   puts the latest year in the Confirmation part, and the gap must show again there, in every
-   model, by the same rule as on the Validation part. With fewer years the parts share the
+   puts the latest year in the Confirmation part, and the gap must show again there, in the
+   same models, by the same rule as on the Validation part. With fewer years the parts share the
    same months, so this is "not testable with this much history" and every Lead is partial.
 3. **The data checks are clean.** A Predictor's missing values, and rows that repeat an
    earlier row exactly, must not be at least 5 percentage points more common in the Segment
@@ -74,11 +75,11 @@ CATEGORY_VALUES = 254
 
 @dataclass(frozen=True, kw_only=True)
 class Lead:
-    """A Segment where every model does measurably worse than elsewhere. `segment` is its name;
-    `error_here` and `error_overall` the 90th-percentile miss of the model chosen best overall
-    in the Segment and over every Validation row (one model's numbers, though the sentence
-    says every model misses by more, as each does); `gap_closed_by_columns` the share of the
-    gap the Predictors close when they predict the misses there (see the module's check 1):
+    """A Segment where all models with tables miss by more than overall. `segment` is its name;
+    `error_here` and `error_overall` are the chosen model's 90th-percentile misses in the
+    Segment and over every Validation row. Explore uses the Validation Leaderboard winner.
+    `gap_closed_by_columns` is the share of the gap the Predictors close when they predict
+    the misses there (see the module's check 1):
     under `GAP_SHARE_A_COLUMN_EXPLAINS`, no column checked explains it; above 1 where they
     close it and more, and below 0 where their predictions miss by more than the median did
     (no share closed; `GAP_CLOSED_WORDS` says it for a caption); `not_passed` each check it
@@ -110,8 +111,8 @@ def leads_of(segments_found: list[Segment], tables: dict[str, pd.DataFrame],
     first in the table is kept.
 
     `validation` holds the Validation rows, with `predictors` among its columns; `actual` is
-    each row's Target, `predicted` the prediction of the model chosen best overall
-    (`segments.best_models_of`'s "overall" row), and `units` each row's Unit, as given to
+    each row's Target, `predicted` the chosen model's prediction (in explore, the winner
+    on the Validation Leaderboard), and `units` each row's Unit, as given to
     `segment_table_of`. With `years_of_history` of at least `YEARS_TO_TEST_PERSISTENCE`,
     `later_tables` holds each model's `segment_table_of` on the Confirmation part, the latest
     year, over the same Segments re-formed on its rows; with fewer years, the gap's
@@ -185,16 +186,13 @@ def lead_sentence_of(lead: Lead, error_here: str, error_overall: str, *,
     """The Lead's sentence, in its fixed wording: `wording.lead_sentence` for a Lead
     that passed every check, else `wording.partial_lead_sentence` naming each check it didn't.
     `error_here` and `error_overall` are `lead.error_here` and `lead.error_overall` written in
-    the Target's units, such as "41 minutes", which only the caller knows. In a run the Run
-    file's `suite.only` narrowed, `models_fit` counts the models it fit, and the sentence says
-    its "every model" is every one of those: "among the 3 models fit"."""
-    segment = lead.segment
-    if models_fit is not None:
-        segment = f"{segment}, among the {wording.count_of(models_fit, 'model')} fit"
+    the Target's units, such as "41 minutes", which only the caller knows. Explore gives
+    `models_fit`, the number of fits with Segment tables on this Validation Leaderboard."""
     if lead.not_passed:
-        return wording.partial_lead_sentence(segment, error_here, error_overall,
-                                             lead.not_passed)
-    return wording.lead_sentence(segment, error_here, error_overall)
+        return wording.partial_lead_sentence(lead.segment, error_here, error_overall,
+                                             lead.not_passed, models_with_tables=models_fit)
+    return wording.lead_sentence(lead.segment, error_here, error_overall,
+                                 models_with_tables=models_fit)
 
 
 def _check_inputs(tables: dict[str, pd.DataFrame], validation: pd.DataFrame,

@@ -51,9 +51,11 @@ models read the Objective together. The other steps run in pieces, one for each 
    cost the rows (`missing_data.fill_proposal_of`), which its accepted Decision adds when the
    step runs again. Each fitted model has its Model card (`model_cards.model_card_of`), whose
    JSON copy travels in the step's result.
-8. `segments_and_leads`: the Segments on the large misses of the model chosen best overall,
-   every model's Segment table, the best model per Segment, and the Leads where the
-   Confirmation part can't test their persistence (under three years of history).
+8. `segments_and_leads`: the best kept model with interactions, or the best overall if
+   there is none, supplies the large misses for discovery. The first five models on each
+   Validation Leaderboard (all if fewer) get Segment tables. These models supply the best
+   model per Segment and the Leads where the Confirmation part can't test their persistence
+   (under three years of history).
 9. `confirmation`: the checked models (each leaderboard's winner and the best of each other
    family in its top `suite.leaderboard` slots, and each Segment's best model) scored once on
    the Confirmation part, together on one set of resamples, with their

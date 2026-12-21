@@ -44,7 +44,7 @@ TOPICS = {topic.key: topic for topic in (
           sections=("scores", "errors")),
     Topic(key="segments_and_leads",
           name="Segments where models miss",
-          question="Where does every model perform worse than in other groups, "
+          question="Where do the models checked for Leads all miss by more than overall, "
                    "and what might the data fail to measure?",
           sections=("segment_errors", "leads")),
     Topic(key="confirmation",

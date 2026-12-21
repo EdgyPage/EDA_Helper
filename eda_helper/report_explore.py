@@ -56,10 +56,9 @@ SEGMENTS = "segments_and_leads"
 # The two-way ANOVA has no row of the tests table; its guide entry, for the Test ledger.
 TWO_WAY_ANOVA = ("two_way_anova", "two-way-anova")
 # What a time-to-event Target's Leads part says: its models give a risk, not a miss.
-TIME_TO_EVENT_LEADS = ("<p>A Lead is a Segment where every model misses by more than overall. "
-                       "A time-to-event Target's models rank how soon each Unit has the event "
-                       "rather than missing by an amount, so the Target has no Leads: "
-                       "its Segments say how long until the event happens in each.</p>")
+TIME_TO_EVENT_LEADS = ("<p>A time-to-event Target's models rank how soon each Unit has the "
+                       "event. A Lead needs misses measured as amounts, so this Target has "
+                       "no Leads. Its Segments show the time to the event in each group.</p>")
 # How many of the Principal findings (`report_claims.FEWEST_FINDINGS` to `MOST_FINDINGS`) may
 # be declared tests, leaving room for the chosen models' scores and a Lead.
 MOST_DECLARED = 2
