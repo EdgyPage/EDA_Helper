@@ -9,7 +9,8 @@ Written 2026-12-20 when the build paused for a usage limit.
 - **Research is done.** Every research ticket (05, 07, 14 to 18, 27) is resolved; their
   findings are in `research/`. The full report on model cost and stopping rules is
   `research/model-cost-and-search-stopping.md`.
-- **Merged on dev:** 01 to 04, 08 to 11, 13, 19, 22, 23, and the user's decisions as tickets.
+- **Merged on dev:** 01 to 04, 08 to 11, 13, 19, 20, 22, 23, 25 and 50, and the user's
+  decisions as tickets.
   The byte check (`tools/byte_check.py`) strips every per-run noise found so far; its records
   are in `.scratch/byte-check/`.
 - **Dev is ahead of its upstream by about 70 commits, none pushed.** Pushing is the user's.
@@ -27,17 +28,16 @@ Written 2026-12-20 when the build paused for a usage limit.
 
 ## In flight when the build paused
 
-Each has a worktree under `.claude/worktrees/` on branch `build/v05-NN`. If a branch has its
-ticket's commit with `Status: resolved`, run its byte check against dev (`tools/byte_check.py
-check <dev's tip>` from the worktree, or from dev after merging), merge it with `--no-ff`, and
-record the result in the ticket. If not, resume it from the phase its ticket's Comments reach.
+Nothing is building. Every worktree under `.claude/worktrees/` whose branch is merged can be
+removed. One branch holds unmerged work:
 
-- **20** (explore's Unit keys as codes): its last whole suite was running.
-- **25** (resampled AUC in whole numbers): implemented, in its tests.
-- **50** (the shuffle-test module): implemented, in its tests.
 - **28** (a candidate with missing chances): its first build is set aside on `build/v05-28`
-  (a `wip` commit). Its scope was widened (see its Comments); rebuild it after 20 merges,
-  since both change `steps_explore_models.py` and `suite_models.py`.
+  (a `wip` commit). Its scope was widened (see its Comments). 20 is merged, so it is next:
+  merge dev into the branch and rebuild it from its implement phase.
+
+Open from 50 (in its Comments): `docs/guide/shuffle-test.md` says `Source checked: no`, so its
+sources need reading first-hand before any export; the beginner reader's stops 10 to 12 and
+the five sentences it said claim too much go to 66 with the other stops.
 
 ## The order to build the rest
 
@@ -45,15 +45,15 @@ Each waits on what's named; never start two tickets that change the same file.
 
 | Ticket | Waits on |
 |---|---|
-| 28 missing chances (rebuild), 24 later steps read the kept fits, 21 effects' Unit table | 20 |
-| 26 importance predicts each row once, 63 Segment tables for the top 5 | 25 |
+| 28 missing chances (rebuild), 24 later steps read the kept fits, 21 effects' Unit table | ready |
+| 26 importance predicts each row once, 63 Segment tables for the top 5 | ready |
 | 61 importance on 500 resamples | 26 |
 | 64 free rounds are free, 66 the readers' wording stops | 28 |
 | 35 the kernel SVM's columns capped, then 36 its memory bound | — |
 | 65 convergence is the stop | 28, 35 |
 | 60 lists by the paired interval | ready (D28) |
-| 52 screens as options, then 55 models by Predictor count | 50, 60 |
-| 30 kNN's reduction: rewrite first (its Comments), then 54 kNN's refusal | 50 |
+| 52 screens as options, then 55 models by Predictor count | 60 |
+| 30 kNN's reduction: rewrite first (its Comments), then 54 kNN's refusal | ready |
 | 62 importance where it's read | 61, and 53's classes |
 | 51 the Target gate, 53 the rounds and the record, 56 a list per model | the user's decisions below |
 | 12 splitting the report modules | its `## Files` to write |

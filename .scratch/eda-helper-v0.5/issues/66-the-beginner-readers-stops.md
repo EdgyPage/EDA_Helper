@@ -28,3 +28,4 @@ ticket with a table of each changed sentence, before and after.
   report is linked; the user has reviewed the table.
 
 ## Comments
+- 2026-12-20, maintainer: 50's open wording joins this ticket: its beginner reader's stops 10 to 12 and the five sentences it said claim too much ([its report](../reports/50-beginner-reader.md)).
