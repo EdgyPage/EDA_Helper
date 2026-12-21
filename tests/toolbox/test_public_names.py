@@ -38,7 +38,9 @@ from eda_helper import (  # noqa: F401 - imported to show each one imports
     group_features, halving, interactions, intervals, leads, leakage, lineage, locations,
     missing_data, model_cards, notebooks, notes, outliers, page, paths, period_search,
     period_tests, predictions, read, records, reduction, refusals, report, report_build,
-    report_describe,
+    report_describe, report_describe_distributions, report_describe_process,
+    report_describe_relationships, report_describe_shared, report_figures, report_results,
+    report_statements,
     report_effects, report_evidence, report_experiment, report_explore, report_explore_cards,
     report_explore_confirmation, report_explore_control_charts, report_explore_distributions,
     report_explore_drift, report_explore_features, report_explore_grid, report_explore_models,
@@ -172,7 +174,9 @@ def test_each_python_file_of_the_toolbox_says_its_one_job(file_name: str) -> Non
 REPORT_MODULES = ("report", "report_library", "report_publish", "report_share", "report_build",
                   "report_explore_cards", "report_describe", "report_effects",
                   "report_experiment", "report_explore", "report_forecast", "report_periods",
-                  "report_prepare")
+                  "report_prepare", "report_figures", "report_results", "report_statements",
+                  "report_describe_distributions", "report_describe_process",
+                  "report_describe_relationships", "report_describe_shared")
 
 
 def _report_trees() -> dict[str, ast.Module]:

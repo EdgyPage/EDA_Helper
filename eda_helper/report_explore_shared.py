@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from . import clean_dataset, page, report
+from .report_figures import add_figure, artifact_table_html, drawn_from, source_sentence
+from .report_results import OPENINGS_ID
 from .artifacts import packet_path_of
 from .charts_distributions import Chart, level_counts_chart_of_counts
 from .paths import PACKET_FOLDER
@@ -76,7 +78,7 @@ def _available_guide_links(entries: tuple[str, ...], links: report.ReportLinks) 
 def _openings_count_of(links: report.ReportLinks, target: str) -> int | None:
     """How many times the run opened the Confirmation part for `target`, from the runner's
     record; None where the record isn't given."""
-    openings = links.artifacts.get(report.OPENINGS_ID)
+    openings = links.artifacts.get(OPENINGS_ID)
     if openings is None:
         return None
     return int((openings.data["piece"].astype(str) == target).sum())
@@ -111,6 +113,14 @@ def _partners_of(profile: dict[str, object]) -> list[str]:
 # --- Shared parts -----------------------------------------------------------------------------
 
 
+HOW_COMPUTED = "How this was computed"
+
+
+def how_computed(body: str) -> str:
+    """"How this was computed", collapsed: `body` is its HTML."""
+    return page.collapsed(HOW_COMPUTED, body)
+
+
 def _guide_links(entries: tuple[str, ...], links: report.ReportLinks) -> str:
     """A sentence's closing links to the Statistics guide's `entries`, as a method."""
     named = ", ".join(report.guide_link(entry, links) for entry in entries)
@@ -123,22 +133,22 @@ def _table_html(artifact: ArtifactData) -> str:
     rows = len(artifact.data)
     if rows > LONG_TABLE_ROWS:
         return page.collapsed(f"{artifact.title}: {count_of(rows, 'table row')}, open to read",
-                              report.artifact_table_html(artifact))
-    return report.artifact_table_html(artifact)
+                              artifact_table_html(artifact))
+    return artifact_table_html(artifact)
 
 
 def _collapsed_table(artifact: ArtifactData) -> str:
     """A table Artifact behind a line that opens it: one a claim doesn't need."""
     return page.collapsed(f"{artifact.title}: open to read",
-                          report.artifact_table_html(artifact))
+                          artifact_table_html(artifact))
 
 
 def _figure_drawn_from(chart: Chart, source: ArtifactData, links: report.ReportLinks) -> str:
     """A graph the Report drew from the step's table Artifact `source`, as a figure
-    (`report.add_figure`) whose caption says so, linking the graph's own files and then
+    (`report_figures.add_figure`) whose caption says so, linking the graph's own files and then
     that table's file in the Data packet."""
-    caption = f"{chart.artifact.caption} {report.source_sentence('Drawn', source.id)}"
-    return report.add_figure(chart, links, sources=[source], caption=caption)
+    caption = f"{chart.artifact.caption} {source_sentence('Drawn', source.id)}"
+    return add_figure(chart, links, sources=[source], caption=caption)
 
 
 def _counts_figure(links: report.ReportLinks, counts: list[int], levels: list[str],
@@ -150,10 +160,10 @@ def _counts_figure(links: report.ReportLinks, counts: list[int], levels: list[st
     counts, and where the counts were read, linking the graph's own files and then
     `source`'s file in the Data packet."""
     chart = level_counts_chart_of_counts(
-        counts, levels, 0, column, graph, drawn_for=report.drawn_from(links, source.id),
+        counts, levels, 0, column, graph, drawn_for=drawn_from(links, source.id),
         ordered=ordered, title=title)
-    caption = f"{counted} {report.source_sentence('Counted', source.id)}"
-    return report.add_figure(chart, links, sources=[source], caption=caption)
+    caption = f"{counted} {source_sentence('Counted', source.id)}"
+    return add_figure(chart, links, sources=[source], caption=caption)
 
 
 def _with_columns_as_code(text: str, columns: list[str]) -> str:

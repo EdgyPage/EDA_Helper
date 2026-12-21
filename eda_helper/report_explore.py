@@ -7,6 +7,10 @@ from dataclasses import dataclass, replace
 import pandas as pd
 
 from . import report, report_prepare, report_shared_topics
+from .report_figures import requested_graphs
+from .report_overview import Finding
+from .report_results import exposure_scopes, folder_lineage, reasons_of, steps_lineage
+from .report_statements import claims_html
 from .report_pages import Section
 from .report_claims import FEWEST_FINDINGS, MOST_FINDINGS, NumberClaim
 from .report_shared_topics import Part
@@ -92,7 +96,7 @@ def explore_report(inputs: StepInputs) -> report.ReportPlan:
     if full and not any(key.startswith("table:model-checks-") for key in links.artifacts):
         inapplicable["diagnostics"] = "No model checks were recorded for these Target types."
     artifact_topics = _preparation_topics(inputs, links, list(datasets))
-    graphs, notices, seconds = report.requested_graphs(inputs, links)
+    graphs, notices, seconds = requested_graphs(inputs, links)
     opening = "<p>EDA only. Findings use eligible Training rows.</p>"
     context = opening
     qualifications = []
@@ -114,7 +118,7 @@ def explore_report(inputs: StepInputs) -> report.ReportPlan:
         findings=tuple(principal.findings),
         declared_tests_left_out=principal.declared_tests_left_out,
         opening=opening, links=links, graphs=graphs,
-        previews=report.exposure_scopes(inputs, datasets) if full else (),
+        previews=exposure_scopes(inputs, datasets) if full else (),
         inapplicable=inapplicable, lineage=_read_and_steps_lineage(inputs, profiles),
         rows_dropped=_rows_dropped(links, profiles), method_entries=_method_entries(links),
         data_names=_data_names(inputs, links, profiles),
@@ -144,7 +148,7 @@ def _preparation_topics(inputs: StepInputs, links: report.ReportLinks,
 class _Principal:
     """Explore's Principal findings, and how many of its declared tests they leave out."""
 
-    findings: list[report.Finding]
+    findings: list[Finding]
     declared_tests_left_out: int
 
 
@@ -185,7 +189,7 @@ def _principal_findings(inputs: StepInputs, profiles: list[dict[str, object]],
                       declared_tests_left_out=len(primary) - len(declared[:MOST_DECLARED]))
 
 
-def _stated(findings: list[report.Finding | None]) -> list[report.Finding]:
+def _stated(findings: list[Finding | None]) -> list[Finding]:
     """`findings` but those None, which have no number with its interval to state."""
     return [finding for finding in findings if finding is not None]
 
@@ -268,7 +272,7 @@ def hypothesis_testing(inputs: StepInputs, links: report.ReportLinks) -> list[Se
     body = (f"<p>These tests use eligible Training rows. {report.guide_link('holm', links)} "
             "limits false alarms across the declared tests for each Target separately.</p>")
     if claims:
-        body += report.claims_html(claims, links)
+        body += claims_html(claims, links)
     else:
         body += ("<p>The run recorded no result for the declared hypotheses. "
                  "Check the Test ledger for skipped tests.</p>")
@@ -469,7 +473,7 @@ def _read_and_steps_lineage(inputs: StepInputs, profiles: list[dict[str, object]
         datasets = dict.fromkeys(str(profile["dataset"]) for profile in profiles)
         folders = [inputs.study_folder / dataset for dataset in datasets]
     lineage: list[LineageEntry] = []
-    for entry in [*report.folder_lineage(folders), *report.steps_lineage(inputs)]:
+    for entry in [*folder_lineage(folders), *steps_lineage(inputs)]:
         add_lineage_entry(lineage, entry)
     return lineage
 
@@ -521,5 +525,5 @@ def _data_names(inputs: StepInputs, links: report.ReportLinks,
             for column in ("level", "class", "group"):
                 if column in artifact.data.columns:
                     names += artifact.data[column].dropna().astype(str).tolist()
-    names += report.reasons_of(inputs)
+    names += reasons_of(inputs)
     return [name for name in dict.fromkeys(names) if name]

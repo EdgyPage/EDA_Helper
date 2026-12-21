@@ -14,6 +14,9 @@ import math
 import pandas as pd
 
 from . import page, report, report_claims, report_shared_topics
+from .report_figures import drawn_from, requested_graphs
+from .report_overview import Finding
+from .report_results import clean_folder_of, exposure_scopes, folder_lineage
 from .artifacts import artifact_id_of
 from .charts_distributions import Chart
 from .charts_findings import weekly_line_chart
@@ -57,7 +60,7 @@ def forecast_report(inputs: StepInputs) -> report.ReportPlan:
                 raise ValueError(f"Missing Forecast scores for {measure}, {series}. "
                                  "Run Forecast again to restore the missing results.")
     dataset = str(read["clean_dataset"].iloc[0])
-    graphs, notices, seconds = report.requested_graphs(inputs, links)
+    graphs, notices, seconds = requested_graphs(inputs, links)
     scope = ("Forecast made its own Split by week from all dated rows, including "
              "rows held out in the Clean dataset. "
              "It compared methods on Validation weeks and checked the selected method on "
@@ -66,12 +69,12 @@ def forecast_report(inputs: StepInputs) -> report.ReportPlan:
     return report.plan_of(
         inputs, links, scope, notices, levels=LEVELS, graph_seconds=seconds, graphs=graphs,
         findings=tuple(_principal_findings(inputs, links)),
-        previews=report.exposure_scopes(inputs, {dataset: list(read["measure"])}),
-        lineage=report.folder_lineage([report.clean_folder_of(inputs)]),
+        previews=exposure_scopes(inputs, {dataset: list(read["measure"])}),
+        lineage=folder_lineage([clean_folder_of(inputs)]),
         rows_dropped=_rows_dropped(links), data_names=_data_names(links, scores))
 
 
-def _principal_findings(inputs: StepInputs, links: report.ReportLinks) -> list[report.Finding]:
+def _principal_findings(inputs: StepInputs, links: report.ReportLinks) -> list[Finding]:
     """The overview's Principal findings: the first week ahead of each series, in the order
     forecast made them, at most `report_claims.MOST_FINDINGS`: a forecast's use is the weeks
     ahead, and the first is the one its intervals were checked for."""
@@ -79,7 +82,7 @@ def _principal_findings(inputs: StepInputs, links: report.ReportLinks) -> list[r
             for score in scores_of(inputs)[:report_claims.MOST_FINDINGS]]
 
 
-def _ahead_finding(score: dict[str, object], links: report.ReportLinks) -> report.Finding:
+def _ahead_finding(score: dict[str, object], links: report.ReportLinks) -> Finding:
     """A series' first week ahead as a claim: its expected value with its `STATED_LEVEL`
     interval, never checked, since the week hasn't happened, with how many Confirmation weeks
     fell inside that interval said beside it."""
@@ -93,7 +96,7 @@ def _ahead_finding(score: dict[str, object], links: report.ReportLinks) -> repor
     reason = (f"the week ahead hasn't happened yet. The method was checked instead: of the "
               f"{held} Confirmation weeks held back to check {score['kept']}, "
               f"{int(score[f'inside_{STATED_LEVEL}'])} fell inside its {interval}")
-    return report.Finding(
+    return Finding(
         topic="forecast_results", evidence=f"forecast_results#{_series_key(score)}",
         what=(f"the expected {_taken_by(links, measure)} of {measure}{where} in the week of "
               f"{week:%Y-%m-%d}"),
@@ -264,7 +267,7 @@ def _weekly_chart(weeks: ArtifactData, measure: str, group: pd.Series | None,
     the table's rows as `counted`: weeks, or weekly values where it holds a week of each of
     several series."""
     date_column = str(_read_table(links)["date_column"].iloc[0])
-    drawn_for = dataclasses.replace(report.drawn_from(links, weeks.id), rows_noun=counted)
+    drawn_for = dataclasses.replace(drawn_from(links, weeks.id), rows_noun=counted)
     return weekly_line_chart(
         pd.Series(pd.to_datetime(weeks.data["week"]), name=date_column),
         weeks.data["value"].astype(float).rename(measure), graph_id, drawn_for=drawn_for,
@@ -316,7 +319,7 @@ def _forecast_figure(score: dict[str, object], links: report.ReportLinks,
     forward = _forward_of(score, links)
     chart = forecast_chart(history, _forecast_of(score, links),
                            artifact_id_of("graph:forecast", measure, series),
-                           drawn_for=report.drawn_from(links, forward.id),
+                           drawn_for=drawn_from(links, forward.id),
                            taken_by=_taken_by(links, measure))
     if headline is None:
         return _figure_drawn_from(chart, forward, links)
@@ -376,7 +379,7 @@ def _methods_figure(score: dict[str, object], links: report.ReportLinks) -> str:
     methods = links.artifacts[artifact_id_of(METHODS_PREFIX, measure, series)]
     chart = method_scores_chart(methods.data, str(score["kept"]), measure,
                                 artifact_id_of("graph:forecast-method-scores", measure, series),
-                                drawn_for=report.drawn_from(links, methods.id))
+                                drawn_for=drawn_from(links, methods.id))
     return _figure_drawn_from(chart, methods, links)
 
 

@@ -11,6 +11,7 @@ from dataclasses import replace
 import numpy as np
 
 from . import page, report
+from .report_figures import artifact_table_html
 from .artifacts import artifact_id_of
 from .clean_dataset import PARTS
 from .drift import ADVERSARIAL_AUC, ADVERSARIAL_PREDICTORS, STABILITY_INDEX_BOUNDS
@@ -65,7 +66,7 @@ def _bounded_findings_table(artifact: ArtifactData, links: report.ReportLinks, *
             page.HtmlCell(html=report.column_html(name, links)) for name in data[column_names]
         ]})
     preview = replace(artifact, caption=caption, data=data)
-    return f"{_evidence([artifact.id], links)}{report.artifact_table_html(preview)}"
+    return f"{_evidence([artifact.id], links)}{artifact_table_html(preview)}"
 
 
 def drift_html(links: report.ReportLinks, dataset: str = "") -> str:

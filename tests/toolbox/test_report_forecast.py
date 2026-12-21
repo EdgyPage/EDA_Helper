@@ -34,6 +34,7 @@ from test_report_overview import published_index_problems
 from test_report_run import how_this_run_ran_problems
 from eda_helper import (forecasting, report, report_claims, report_forecast, steps_forecast,
                         workflows)
+from eda_helper.report_overview import Finding
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.report_evidence import Evidence, EvidenceIndex
 from eda_helper.report_publish import publish
@@ -302,7 +303,7 @@ def test_every_principal_finding_is_a_number_claim(example: Forecasted) -> None:
     plan = report_forecast.forecast_report(example.inputs)
     assert plan.findings
     for finding in plan.findings:
-        assert isinstance(finding, report.Finding), finding
+        assert isinstance(finding, Finding), finding
         assert finding.text == report_claims.finding_text(finding)
 
 

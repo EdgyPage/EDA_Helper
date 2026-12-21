@@ -22,7 +22,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import charts_experiment, designs, page, report
+from eda_helper import charts_experiment, designs, page
+from eda_helper.report_figures import add_figure
 from eda_helper.charts_distributions import MOST_POINTS, Chart, DrawnFor
 from eda_helper.refusals import Refused
 import test_registry
@@ -212,7 +213,7 @@ def test_each_chart_module_s_graph_keeps_the_chart_contract(module: str, name: s
 def test_each_chart_module_s_graph_keeps_the_palette_and_shows_as_a_figure(
         module: str, name: str) -> None:
     chart = GRAPHS_OF[module][name]()
-    figure = report.add_figure(chart, links())
+    figure = add_figure(chart, links())
     document = page.page(f"{module} graphs", figure, "".join(chart.css), [])
     assert page.problems_in_page(document) == []
 

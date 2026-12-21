@@ -6,6 +6,9 @@ from __future__ import annotations
 from dataclasses import replace
 
 from . import page, report
+from .report_figures import artifact_table_html
+from .report_results import decision_of
+from .report_statements import proposal_html
 from .column_types import sampled_columns_sentence
 from .lineage import GOING_AHEAD
 from .records import Proposal, StepInputs
@@ -54,7 +57,7 @@ def _types_form_html(links: report.ReportLinks) -> str:
             "of it read as that type, its missing markers, its distinct values and up to five "
             "of its values. It holds no whole row of the data, so you can paste it into "
             f"Copilot to describe the data without pasting the data.{_sampled_sentence(links)}"
-            f"</p>{preview}{report.artifact_table_html(form)}")
+            f"</p>{preview}{artifact_table_html(form)}")
 
 
 def _sampled_sentence(links: report.ReportLinks) -> str:
@@ -83,10 +86,10 @@ def _transforms_html(inputs: StepInputs, links: report.ReportLinks) -> str:
              f'<span class="method">The Statistics guide explains each: {guide}</span>.</p>']
     for artifact_id in (POWER_TRANSFORMS_ID, DATE_COLUMNS_ID, COMBINATIONS_ID):
         if artifact_id in links.artifacts:
-            shown.append(report.artifact_table_html(links.artifacts[artifact_id]))
+            shown.append(artifact_table_html(links.artifacts[artifact_id]))
     for proposal in proposals:
-        shown.append(report.proposal_html(
-            proposal, report.decision_of(proposal.id, inputs), links))
+        shown.append(proposal_html(
+            proposal, decision_of(proposal.id, inputs), links))
     return "\n".join(shown)
 
 
@@ -111,8 +114,8 @@ def _split_html(inputs: StepInputs, links: report.ReportLinks) -> str:
              "isn't scored on days next to the ones it learned from, and a held-out Unit's "
              "rows are kept out of the parts its Unit isn't in. "
              f'<span class="method">The Statistics guide explains it: {guide}</span>.</p>',
-             report.proposal_html(_without_the_sentence(proposal),
-                                  report.decision_of(proposal.id, inputs), links),
+             proposal_html(_without_the_sentence(proposal),
+                           decision_of(proposal.id, inputs), links),
              _kept_duplicates_html(inputs, links)]
     for artifact_id in (SPLIT_COVERAGE_ID, SPLIT_CHECKS_ID, SPLIT_MERGES_ID):
         shown.append(_split_table_html(links, artifact_id))
@@ -124,7 +127,7 @@ def _kept_duplicates_html(inputs: StepInputs, links: report.ReportLinks) -> str:
     Proposal to leave them out wasn't accepted, so the Clean dataset kept them: the Split
     keeps each with the row it repeats, in one part. Empty where none was kept."""
     duplicates = links.artifacts[DATA_QUALITY_ID].data["duplicate_rows"]
-    decision = report.decision_of(DUPLICATES_ID, inputs)
+    decision = decision_of(DUPLICATES_ID, inputs)
     if duplicates == 0 or (decision is not None and decision.answer in GOING_AHEAD):
         return ""
     kept = count_of(duplicates, "duplicate row")
@@ -158,5 +161,5 @@ def _split_table_html(links: report.ReportLinks, artifact_id: str) -> str:
                 f"{report.citation_chips([artifact_id], links)}</p>")
     if table_rows > LONG_TABLE_ROWS:
         return page.collapsed(f"{artifact.title}: {count_of(table_rows, 'table row')}, open "
-                              "to read", report.artifact_table_html(artifact))
-    return report.artifact_table_html(artifact)
+                              "to read", artifact_table_html(artifact))
+    return artifact_table_html(artifact)

@@ -15,6 +15,9 @@ import numpy as np
 import pandas as pd
 
 from . import intervals, page, report, survival
+from .report_figures import add_figure, drawn_from
+from .report_overview import Finding
+from .report_statements import claim_html, claims_html
 from .artifacts import artifact_id_of
 from .report_pages import nothing_to_draw_note
 from .charts_distributions import Chart, association_heatmap_chart
@@ -22,12 +25,10 @@ from .charts_findings import effect_sizes_chart, undirected_graph_chart
 from .charts_time import kaplan_meier_chart
 from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
 from .records import ArtifactData, Claim, StepInputs, UndirectedEdge
-from .report_claims import Pointer, not_checked
+from .report_claims import Pointer, not_checked, one_sided_text
 from .report_topics import TOPICS
-from .report_explore_shared import (
-    TESTED, YES_NO_TYPES, _figure_drawn_from, _guide_links, _number_of,
-    _stated_estimate_of, _table_html,
-)
+from .report_explore_shared import (TESTED, YES_NO_TYPES, _figure_drawn_from, _guide_links,
+                                    _number_of, _stated_estimate_of, _table_html)
 from .run_plan import BLANKET_SOURCE, BLANKET_TABLE
 from .steps_explore import _event_words_of
 from .steps_explore_dataset import NUMBER_GRAPH_FIT
@@ -35,7 +36,6 @@ from .steps_explore_grid import CURVES, FOLLOW_UP, LEVELS
 from .suite_tests import TESTS
 from .text import number_text
 from .wording import count_of, joined_as_list, level_words
-
 
 # A measure's comparison of two levels, written after it in brackets: "(harbour less west)".
 COMPARED_LEVELS = re.compile(r"^(.*\S) \(([^()]*)\)$")
@@ -97,7 +97,7 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
     if named:
         shown.append("<p>The tests the Run file's suite names, each exploratory and not "
                      "adjusted with the grid's:</p>")
-        shown.append(report.claims_html(named, links))
+        shown.append(claims_html(named, links))
     missing = [claim for claim in claims if _cites_missingness(claim, target)]
     if missing:
         shown.append(f"<p>How {page.escaped_text(target)} differs on the rows missing a "
@@ -106,7 +106,7 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
                      "the Target aren't a fair sample, so dropping or filling them changes "
                      "what the rest of the run sees. Each is exploratory, adjusted with the "
                      "ranking's tests.</p>")
-        shown.append(report.claims_html(missing, links))
+        shown.append(claims_html(missing, links))
     return "\n".join(shown)
 
 
@@ -141,7 +141,7 @@ def _ranked_claims_html(inputs: StepInputs, profile: dict[str, object], ranking:
         test = _test_of(inputs, target, row)
         matched = [claim for claim in claims if test is not None and test.id in claim.citations]
         if matched:
-            claim = report.claim_html(matched[0], links)
+            claim = claim_html(matched[0], links)
             shown.append(page.collapsed(_ranked_line(row, points, links.level), claim))
     return shown
 
@@ -177,7 +177,7 @@ def _ranked_line(row: dict[str, object], points: bool, level: float) -> str:
             ends = (row[low] * times, row[high] * times)
             interval = f"{level_words(level, 'interval')} {lowest} to {highest}"
             if direction_of(ends) != TWO_SIDED:
-                interval = report.one_sided_text(ends, level)
+                interval = one_sided_text(ends, level)
             effects.append(f"{row[measure]} {value}{after} ({interval})")
     if _tests_disagree(row):
         titles = {test.name: test.title for test in TESTS}
@@ -251,13 +251,13 @@ def _effects_figure(inputs: StepInputs, links: report.ReportLinks,
     if not effects:
         return ""
     sources = list({test.id: test for test in tests}.values())
-    drawn_for = report.drawn_from(links, tests[0].id, ledger_ids=[test.id for test in sources])
+    drawn_for = drawn_from(links, tests[0].id, ledger_ids=[test.id for test in sources])
     chart = effect_sizes_chart(labels, effects, unit, artifact_id_of(graph, target),
                                drawn_for=drawn_for)
     caption = (f"{chart.artifact.caption} Drawn from each ranked test's Artifact, their files "
                f"listed after the graph's own under Data packet. "
                f"{_disagreements_sentence(rankings, links.level)}")
-    return report.add_figure(chart, links, sources=sources, caption=caption)
+    return add_figure(chart, links, sources=sources, caption=caption)
 
 
 def _effect_of(predictor: str, shown: dict[str, object], standardized: bool,
@@ -317,7 +317,7 @@ def _associations_figure(links: report.ReportLinks, target: str) -> str:
     if matrix is None:
         return ""
     chart = association_heatmap_chart(matrix.data, artifact_id_of(ASSOCIATIONS_GRAPH, target),
-                                      drawn_for=report.drawn_from(links, matrix.id))
+                                      drawn_for=drawn_from(links, matrix.id))
     return _figure_drawn_from(chart, matrix, links)
 
 
@@ -369,7 +369,7 @@ def _number_graph_html(fit: ArtifactData, links: report.ReportLinks) -> str:
     columns = data["columns"]
     sources = data["column_sources"]
     datasets = list(dict.fromkeys([data["dataset"], *(sources[name] for name in columns)]))
-    drawn_for = replace(report.drawn_from(links, fit.id), datasets=datasets)
+    drawn_for = replace(drawn_from(links, fit.id), datasets=datasets)
     edges = [UndirectedEdge(**edge) for edge in data["edges"]]
     chart = undirected_graph_chart(
         columns, edges, artifact_id_of("graph:number-columns", data["dataset"]),
@@ -383,7 +383,7 @@ def _number_graph_html(fit: ArtifactData, links: report.ReportLinks) -> str:
             "Targets that use this Clean dataset. Each arc joins two columns estimated to "
             "be related once every other "
             f"number column is adjusted for. Columns fitted: {fitted}.</p>"
-            f"{report.add_figure(chart, links, sources=[fit], method=method)}")
+            f"{add_figure(chart, links, sources=[fit], method=method)}")
 
 
 def _number_graph_columns(data: dict[str, object], links: report.ReportLinks) -> list[str]:
@@ -480,7 +480,7 @@ def _kaplan_meier_chart_of(links: report.ReportLinks, target: str, name: str,
     return kaplan_meier_chart(counted, drawn, target,
                               artifact_id_of("graph:kaplan-meier", target, name),
                               group_column=name or None,
-                              drawn_for=report.drawn_from(links, curves.id))
+                              drawn_for=drawn_from(links, curves.id))
 
 
 def _horizon_sentence(day: int, rows: list[dict[str, object]], event: str) -> str:
@@ -516,7 +516,7 @@ def _medians_sentence(rows: list[dict[str, object]], event: str) -> str:
 # --- A test as a Principal finding ------------------------------------------------------------
 
 
-def _test_finding(inputs: StepInputs, claim: Claim, level: float) -> report.Finding | None:
+def _test_finding(inputs: StepInputs, claim: Claim, level: float) -> Finding | None:
     """`claim`, a test of one Predictor against its Target, as a Principal finding: its effect
     in the Target's units, or standardized where it has none, with its interval, under
     Hypothesis testing where a declared hypothesis names it, else under EDA, at the run's
@@ -527,7 +527,7 @@ def _test_finding(inputs: StepInputs, claim: Claim, level: float) -> report.Find
     stated = _stated_estimate_of(claim.estimate, *claim.interval)
     if stated is None:
         return None
-    return report.Finding(
+    return Finding(
         topic="hypothesis_testing" if claim.primary else "eda", evidence=test.id,
         targets=(str(claim.target),), what=_test_what(claim, test.data),
         number=stated.number, interval=stated.interval, unit=claim.units, level=level,

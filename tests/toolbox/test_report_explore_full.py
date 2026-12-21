@@ -14,7 +14,8 @@ import re
 import pytest
 
 import report_checks
-from eda_helper import (report, run_file, text, wording)
+from eda_helper import run_file, text, wording
+from eda_helper.report_results import RUN_RECORD
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import (Decision)
 from eda_helper.run_plan import warning_ledger_entries
@@ -81,8 +82,8 @@ def test_a_run_plan_warning_s_reason_shows_with_its_proposal_and_in_the_ledger(
     reason = "Checked with the sites' managers: one site does most of the work."
     inputs.run_file["decisions"]["run-plan"].update(reason=reason, made_in_bulk=False)
     decision = Decision(proposal_id="run-plan", **inputs.run_file["decisions"]["run-plan"])
-    run_record = inputs.earlier[report.RUN_RECORD]
-    inputs.earlier[report.RUN_RECORD] = dataclasses.replace(
+    run_record = inputs.earlier[RUN_RECORD]
+    inputs.earlier[RUN_RECORD] = dataclasses.replace(
         run_record, ledger_entries=[*run_record.ledger_entries,
                                     *warning_ledger_entries(proposal, decision)])
     written = written_again(example_full, inputs, "warned.html")

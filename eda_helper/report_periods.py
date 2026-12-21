@@ -10,6 +10,12 @@ import math
 from dataclasses import replace
 
 from . import page, report, report_claims, report_shared_topics
+from .report_figures import add_figure, artifact_table_html, drawn_from, requested_graphs
+from .report_overview import Finding
+from .report_results import (
+    decided_lineage, decision_of, exposure_scopes, folder_lineage, reasons_of,
+)
+from .report_statements import proposal_html
 from .artifacts import artifact_id_of
 from .charts_findings import CSS as CHART_CSS
 from .charts_findings import period_timeline_chart
@@ -65,7 +71,7 @@ def periods_report(inputs: StepInputs) -> report.ReportPlan:
     """Record possible exposure to held-out results without opening Confirmation."""
     searches = searches_of(inputs.earlier)
     links = report.links_of(inputs, _predictors_of(inputs))
-    graphs, notices, seconds = report.requested_graphs(inputs, links)
+    graphs, notices, seconds = requested_graphs(inputs, links)
     scope = ("Periods searches dated rows using Predictors alone. "
              "It checks model errors on Validation rows. For a later-year check, "
              "the search fixes the boundaries before checking whether they recur "
@@ -77,7 +83,7 @@ def periods_report(inputs: StepInputs) -> report.ReportPlan:
     return report.plan_of(
         inputs, links, scope, notices, graph_seconds=seconds,
         findings=tuple(_principal_findings(inputs, links)),
-        graphs=graphs, previews=report.exposure_scopes(inputs, datasets),
+        graphs=graphs, previews=exposure_scopes(inputs, datasets),
         lineage=_read_and_decided_lineage(inputs), method_entries=METHOD_ENTRIES,
         rows_dropped=_rows_dropped(links), data_names=_data_names(inputs, links, searches),
         css=list(CHART_CSS))
@@ -122,14 +128,14 @@ def change_detection(inputs: StepInputs, links: report.ReportLinks) -> list[Sect
 
 
 def _principal_findings(inputs: StepInputs, links: report.ReportLinks
-                        ) -> list[report.Finding]:
+                        ) -> list[Finding]:
     """The overview's Principal findings, at most `report_claims.MOST_FINDINGS`: the
     in-sample changes from one Period to the next whose interval was measured
     (`effect_findings`), from the searches on every row. Each Target's changes are ranked
     strongest first (`_strength`), and the Targets take turns in the order the searches ran,
     so each Target has a finding before any has a second. The overview says when there are
     only 1 or 2, and that there are none where no Period was kept."""
-    by_target: dict[str, list[report.Finding]] = {}
+    by_target: dict[str, list[Finding]] = {}
     for search in searches_of(inputs.earlier):
         if search.segment is None:
             by_target.setdefault(search.target, []).extend(effect_findings(links, search))
@@ -140,7 +146,7 @@ def _principal_findings(inputs: StepInputs, links: report.ReportLinks
     return taken[:report_claims.MOST_FINDINGS]
 
 
-def _strength(finding: report.Finding) -> float:
+def _strength(finding: Finding) -> float:
     """How strong a change is, free of its Predictor's units, so changes of different
     Predictors compare: its distance from no change over its interval's width."""
     low, high = finding.interval
@@ -151,7 +157,7 @@ def _strength(finding: report.Finding) -> float:
 def period_comparisons(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
     sections = []
     for proposal in inputs.earlier[PROPOSAL_STEP].proposals:
-        if not stands(report.decision_of(proposal.id, inputs), ("accept",)):
+        if not stands(decision_of(proposal.id, inputs), ("accept",)):
             continue
         column = str(proposal.change["column"])
         table_id = artifact_id_of("table:targets-by-period", column)
@@ -169,7 +175,7 @@ def period_comparisons(inputs: StepInputs, links: report.ReportLinks) -> list[Se
         body = (f"<p>Accepted Period column {report.predictor_link(column)}. "
                 "The search used Predictors alone. These differences describe outcomes "
                 "in the observed rows. They cannot tell us why the outcomes differ.</p>"
-                f"{report.artifact_table_html(shown)}")
+                f"{artifact_table_html(shown)}")
         sections.append(Section(key=targets.id, label=targets.title, finding=body,
                                 graph=_period_rows_figure(links, targets, column)))
     if not sections:
@@ -245,15 +251,15 @@ def _predictors_of(inputs: StepInputs) -> list[str]:
 
 def _read_and_decided_lineage(inputs: StepInputs) -> list[LineageEntry]:
     """The Lineage the page shows: each Clean dataset's and Derived set's the run read, as
-    its folder holds it, then the run's own (`report.decided_lineage`): an entry for each
-    Period column accepted, and a "left as it was" entry for each column a rejected Proposal
-    (but the Run plan's) would have changed."""
+    its folder holds it, then the run's own (`report_results.decided_lineage`): an entry for
+    each Period column accepted, and a "left as it was" entry for each column a rejected
+    Proposal (but the Run plan's) would have changed."""
     named = inputs.run_file["inputs"]
     folders = [inputs.study_folder / name for name in [*named["clean_datasets"],
                                                        *named["derived_sets"]]]
-    read = report.folder_lineage(folder for folder in folders
-                                 if (folder / LINEAGE_FILE).is_file())
-    return read + report.decided_lineage(inputs, changing_no_column=(RUN_PLAN_ID,))
+    read = folder_lineage(folder for folder in folders
+                          if (folder / LINEAGE_FILE).is_file())
+    return read + decided_lineage(inputs, changing_no_column=(RUN_PLAN_ID,))
 
 
 # --- The Summary's opening: the timeline strip -----------------------------------------------
@@ -295,10 +301,10 @@ def _strip_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactD
     found = links.artifacts[artifact_id_of("table:period-search", search.key)]
     chart = period_timeline_chart(table, periods,
                                   artifact_id_of("graph:timeline", search.key),
-                                  drawn_for=report.drawn_from(links, found.id,
+                                  drawn_for=drawn_from(links, found.id,
                                                                ledger_ids=[test.id]))
     caption = f"{_where_long(search)}. {chart.artifact.caption}"
-    return report.add_figure(chart, links, sources=[found, test], caption=caption)
+    return add_figure(chart, links, sources=[found, test], caption=caption)
 
 
 # --- What periods searched --------------------------------------------------------------------
@@ -314,10 +320,10 @@ def _searched_html(inputs: StepInputs, links: report.ReportLinks) -> str:
              "within a Segment: each Target's strongest first, the Targets taking turns, a "
              "change's strength being its size over its interval's width.</p>"]
     for proposal in inputs.earlier[RUN_PLAN_STEP].proposals:
-        shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
-                                          links))
-    shown.append(report.artifact_table_html(links.artifacts[DATED_DATA_ID]))
-    shown.append(report.artifact_table_html(links.artifacts[PERIOD_COLUMNS_ID]))
+        shown.append(proposal_html(proposal, decision_of(proposal.id, inputs),
+                                   links))
+    shown.append(artifact_table_html(links.artifacts[DATED_DATA_ID]))
+    shown.append(artifact_table_html(links.artifacts[PERIOD_COLUMNS_ID]))
     return "\n".join(shown)
 
 
@@ -355,5 +361,5 @@ def _data_names(inputs: StepInputs, links: report.ReportLinks, searches: list[Pe
         for column in GROUP_COLUMNS:
             if column in artifact.data.columns:
                 names += artifact.data[column].dropna().astype(str).tolist()
-    names += report.reasons_of(inputs)
+    names += reasons_of(inputs)
     return [name for name in dict.fromkeys(names) if name]

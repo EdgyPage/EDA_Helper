@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from . import report
+from .report_results import claims_of
 from .artifacts import artifact_id_of
 from .period_search import PeriodSearch, TimelinePeriods, TimeTable
 from .records import ArtifactData, Claim, StepInputs
@@ -43,7 +44,7 @@ def _artifacts_starting(links: report.ReportLinks, start: str) -> list[ArtifactD
 
 def _claims_citing(inputs: StepInputs, artifact_ids: list[str]) -> list[Claim]:
     """The claims that cite any of `artifact_ids`, in step order."""
-    return [claim for claim in report.claims_of(inputs)
+    return [claim for claim in claims_of(inputs)
             if set(claim.citations) & set(artifact_ids)]
 
 

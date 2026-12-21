@@ -224,17 +224,13 @@ def test_an_import_cycle_is_found(tmp_path: Path) -> None:
 # The Report modules let past the size their `report_explore_*` siblings keep, each with why.
 # A module grows past that size only with its reason written here.
 REPORT_MODULES_PAST_THE_BAR = {
-    "report.py": ("the helpers every Workflow's Report imports; splitting its six sections"
-                  " moves every Report module's imports, a ticket of its own"),
-    "report_describe.py": ("one Workflow's parts, each section short; outside ticket 09's"
-                           " four, it splits along its dividers in a ticket of its own"),
     "report_history.py": ("the publication record's one writer, reader and checker; split,"
                           " its format would be known in two modules"),
 }
 
 # The modules split along their section dividers to the size their siblings keep.
 SPLIT_REPORT_MODULES = ("report_prepare.py", "report_effects.py", "report_periods.py",
-                        "report_explore_models.py")
+                        "report_explore_models.py", "report.py", "report_describe.py")
 
 
 def lines_of(name: str) -> int:

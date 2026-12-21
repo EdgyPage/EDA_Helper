@@ -11,6 +11,8 @@ import numpy as np
 import pandas as pd
 
 from . import page, report
+from .report_figures import add_figure, artifact_table_html, chart_notes_of, drawn_from
+from .report_statements import claim_html
 from .artifacts import artifact_id_of
 from .charts_findings import BEYOND_THE_LIMITS, control_chart, segment_gaps_chart
 from .period_search import SHORTEST_WEEKS, PeriodSearch
@@ -92,7 +94,7 @@ def _group_sizes_html(grid: ArtifactData, links: report.ReportLinks) -> str:
         weeks_with_rows=("week", "count")).reset_index()
     collapsed = page.collapsed(
         f"{grid.title}: {count_of(len(data), 'table row')}, open to read",
-        report.artifact_table_html(grid))
+        artifact_table_html(grid))
     return (f'<div class="numbers"><p><b>{page.escaped_text(grid.title)}</b>: each group\'s '
             f'size over every week (<span class="n">n = {number_text(grid.n)}</span> rows '
             f"with a date). Evidence: {report.citation_chips([grid.id], links)}</p>"
@@ -110,13 +112,23 @@ def _leads_html(inputs: StepInputs, links: report.ReportLinks, name: str, target
                     if f"{measure}_low" in misses.data.columns]
         chart = segment_gaps_chart(misses.data, measures, target,
                                    artifact_id_of("graph:segment-misses", name),
-                                   drawn_for=report.drawn_from(links, misses.id))
+                                   drawn_for=drawn_from(links, misses.id))
         caption = f"{misses.caption} {chart.artifact.caption}"
-        figure = report.add_figure(chart, links, sources=[misses], caption=caption)
+        figure = add_figure(chart, links, sources=[misses], caption=caption)
         shown.append(f"<p>{_guides([MISSES_ENTRY, UNIT_INTERVAL_ENTRY], links)}.</p>{figure}")
-    shown += [report.claim_html(claim, links) for claim in _claims_citing(inputs, [leads.id])]
-    shown.append(report.artifact_table_html(leads))
+    shown += [claim_html(claim, links) for claim in _claims_citing(inputs, [leads.id])]
+    shown.append(artifact_table_html(leads))
     return "\n".join(shown)
+
+
+def calendar_effect_sentence(span: str, seen: str) -> str:
+    """The plain sentence for a calendar effect the data can't explain: `span`
+    names when (such as "the weeks of 23 and 30 December 2024") and `seen` what the data show
+    then (such as "minutes ran 40% above the rest of the year"). It is named, never modelled
+    away."""
+    return (f"Not explained by the data: {span}, when {seen}. No column in this run accounts "
+            f"for it; its rows stay in every result above. What it was, such as a holiday "
+            f"or a staffing change, is yours to judge.")
 
 
 # --- Each Predictor week by week, and the weeks the data can't explain -----------------------
@@ -154,7 +166,7 @@ def _chart_of(artifact: ArtifactData, chart_name: str) -> ControlChart:
                                  lower=rows["lower"].to_numpy(dtype=float),
                                  upper=rows["upper"].to_numpy(dtype=float), signals=signals))
     first = data[data["panel"] == panels[0].statistic]
-    rows_missing, notes = report.chart_notes_of(first)
+    rows_missing, notes = chart_notes_of(first)
     return ControlChart(chart=chart_name, subgroups=first["week"].astype(str).to_numpy(),
                         sizes=first["rows"].to_numpy(dtype=np.int64), panels=panels,
                         n=artifact.n, rows_missing=rows_missing, notes=notes)
@@ -180,9 +192,9 @@ def _week_by_week_html(links: report.ReportLinks, searches: list[PeriodSearch]) 
         name = _chart_name_of(artifact)
         chart = control_chart(_chart_of(artifact, name), predictor,
                               artifact.id.replace("table:", "graph:", 1),
-                              drawn_for=report.drawn_from(links, artifact.id))
-        figure = report.add_figure(chart, links, sources=[artifact],
-                                   caption=artifact.caption)
+                              drawn_for=drawn_from(links, artifact.id))
+        figure = add_figure(chart, links, sources=[artifact],
+                            caption=artifact.caption)
         shown.append(f"<p>{report.predictor_link(predictor)}: "
                      f"{_beyond_html(artifact.data)} "
                      f"{_guides([guides[name], RUN_RULES_ENTRY], links)}.</p>{figure}")
@@ -251,7 +263,7 @@ def _spikes_html(predictor: str, artifact: ArtifactData, links: report.ReportLin
                 f"{number_text(float(weeks['lower'].iloc[0]))} to "
                 f"{number_text(float(weeks['upper'].iloc[0]))}")
         shown.append(f'<p class="numbers">'
-                     f"{page.escaped_text(report.calendar_effect_sentence(span, seen))} "
+                     f"{page.escaped_text(calendar_effect_sentence(span, seen))} "
                      f'<span class="n">n = {number_text(int(weeks["rows"].sum()))}</span> '
                      "rows. "
                      f"Evidence: {report.citation_chips([artifact.id], links)}</p>")

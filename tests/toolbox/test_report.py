@@ -30,6 +30,17 @@ from scaling import check_peak_flat
 from eda_helper import charts_distributions as charts
 from eda_helper import (cache, clean_dataset, lineage, page, paths, report, report_publish,
                         run_summary, steps_prepare, suite_transforms, wording)
+from eda_helper.report_explore_models import model_predictors_html
+from eda_helper.report_explore_shared import how_computed
+from eda_helper.report_figures import (
+    NOT_DRAWN_HEADING, add_figure, artifact_table_html, drawn_from, figure_preview,
+    requested_graphs,
+)
+from eda_helper.report_periods_weeks import calendar_effect_sentence
+from eda_helper.report_results import (
+    OPENINGS_ID, RUN_RECORD, TRANSFORM_PROPOSAL_PREFIX, claims_of, decision_of,
+)
+from eda_helper.report_statements import NO_LONGER_MADE, claim_html, claims_html, proposal_html
 from eda_helper.artifacts import CHECK_METHOD, packet_path_of, write_artifact
 from eda_helper.guide import entries_of
 from eda_helper.records import (ArtifactData, Claim, CleaningScriptRecord, Decision,
@@ -198,7 +209,7 @@ def _run_record() -> StepResult:
     return StepResult(artifacts=[
         run_summary.run_summary_artifact(_run_summary_lines(), {
             "distributions": "Distributions", "models": "Models"}),
-        ArtifactData(id=report.OPENINGS_ID, kind="table",
+        ArtifactData(id=OPENINGS_ID, kind="table",
                      title="Each opening of the Confirmation part", caption="By Target.",
                      n=2, data=openings)])
 
@@ -226,7 +237,7 @@ def _inputs(run_folder: Path, *, confidence: float = 0.95,
         "distributions": StepResult(artifacts=[*graphs, *_artifacts()], samples=[sample],
                                     proposals=_proposals(), cleaning_scripts=[script]),
         "models": StepResult(claims=_claims(), ledger_entries=_ledger()),
-        report.RUN_RECORD: record,
+        RUN_RECORD: record,
     }
     run_file = {
         **starting_run_file("explore"),
@@ -255,17 +266,17 @@ def _report_text(run_folder: Path, *, title: str = "explore: delivery minutes",
     if notes is not None:
         inputs.run_file[report.NOTES_SECTION] = notes
     links = report.links_of(inputs, PREDICTORS)
-    claims = report.claims_of(inputs)
+    claims = claims_of(inputs)
     target_body = (
-        "".join(report.claim_html(claim, links) for claim in claims)
+        "".join(claim_html(claim, links) for claim in claims)
         + _fixed_figures()
-        + report.artifact_table_html(links.artifacts["table:minutes-by-site"])
-        + report.model_predictors_html(["log_distance_km", AVERAGE_WAIT, "site"], _lineage(),
-                                       links)
-        + "".join(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
-                                       links) for proposal in _proposals())
-        + report.how_computed("<p>Welch's t-test on the Training part.</p>")
-        + "<p>" + page.escaped_text(report.calendar_effect_sentence(
+        + artifact_table_html(links.artifacts["table:minutes-by-site"])
+        + model_predictors_html(["log_distance_km", AVERAGE_WAIT, "site"], _lineage(),
+                                links)
+        + "".join(proposal_html(proposal, decision_of(proposal.id, inputs),
+                                links) for proposal in _proposals())
+        + how_computed("<p>Welch's t-test on the Training part.</p>")
+        + "<p>" + page.escaped_text(calendar_effect_sentence(
             "the weeks of 23 and 30 December 2024",
             "minutes ran 40% above the rest of the year")) + "</p>"
         + extra_body)
@@ -276,7 +287,7 @@ def _report_text(run_folder: Path, *, title: str = "explore: delivery minutes",
 
 
 def _fixed_figures() -> str:
-    return "".join(report.figure_preview(
+    return "".join(figure_preview(
         chart, chart.method, packet_path_of(chart.artifact, paths.PACKET_FOLDER))
         for chart in _charts())
 
@@ -290,7 +301,7 @@ def _publish(inputs: StepInputs, links: report.ReportLinks, *, body: str = "",
     notes = inputs.run_file[report.NOTES_SECTION]
     (folder / NOTES_FILE).write_text(
         "".join(f"## {key}\n{value}\n" for key, value in notes.items()), encoding="utf-8")
-    pairs, notices, seconds = report.requested_graphs(inputs, links)
+    pairs, notices, seconds = requested_graphs(inputs, links)
     plan = report.ReportPlan(
         context=page.escaped_text(title), opening=opening + report.topic_notices(inputs, links)
         + notices, links=links, graphs=pairs, graph_seconds=seconds, lineage=_lineage(),
@@ -299,7 +310,7 @@ def _publish(inputs: StepInputs, links: report.ReportLinks, *, body: str = "",
     sections = [
         Section(key="distributions", label="Minutes", finding=body),
         Section(key="relationships", label="Claims",
-                finding=report.claims_html(report.claims_of(inputs), links))]
+                finding=claims_html(claims_of(inputs), links))]
     contributions = [Contribution(key="eda", required=(),
                                   renderer=lambda inputs, links: sections)]
     if any(request.kind == "calibration" for request, _ in pairs):
@@ -424,12 +435,12 @@ def test_a_figure_file_missing_from_the_data_packet_is_found(tmp_path: Path,
 def test_two_different_graphs_under_one_id_are_refused(run_folder: Path) -> None:
     links = report.links_of(_inputs(run_folder), PREDICTORS)
     minutes, sites = _charts()
-    report.add_figure(minutes, links)
-    report.add_figure(minutes, links)
+    add_figure(minutes, links)
+    add_figure(minutes, links)
     clash = dataclasses.replace(sites, artifact=dataclasses.replace(sites.artifact,
                                                                     id="graph:minutes"))
     with pytest.raises(ValueError, match="graph:minutes"):
-        report.add_figure(clash, links)
+        add_figure(clash, links)
 
 
 def test_a_citation_with_no_artifact_in_the_results_is_found(run_folder: Path) -> None:
@@ -510,7 +521,7 @@ def test_a_missing_guide_link_is_found(report_text: str) -> None:
 
 def test_a_method_the_guide_lacks_shows_unlinked_and_is_found(run_folder: Path) -> None:
     claim = Claim(text="A claim.", n=10, primary=False, citations=[], guide_entries=[])
-    shown = report.claim_html(claim, report.links_of(_inputs(run_folder), PREDICTORS))
+    shown = claim_html(claim, report.links_of(_inputs(run_folder), PREDICTORS))
     assert report_checks.methods_without_guide_links_in(shown) != []
 
 
@@ -567,7 +578,7 @@ def test_the_claims_open_the_page_each_with_its_badge_n_chips_and_guide_links(
 
 def test_a_claim_gives_its_effect_in_units_first_then_standardized(run_folder: Path) -> None:
     links = report.links_of(_inputs(run_folder), PREDICTORS)
-    shown = report.claim_html(_claims()[0], links)
+    shown = claim_html(_claims()[0], links)
     plain = html.unescape(re.sub(r"<[^>]+>", "", shown))
     assert plain.index("1.8 minutes") < plain.index("Hedges' g 0.24")
     assert "95% interval 0.9 to 2.7" in plain
@@ -637,13 +648,17 @@ FOLDED_INTO_REPORT = {
 
 
 def _workflow_source(name: str) -> str:
-    return (Path(report.__file__).parent / f"{name}.py").read_text(encoding="utf-8")
+    folder = Path(report.__file__).parent
+    files = [folder / f"{name}.py"]
+    if name == "report_describe":
+        files.extend(sorted(folder.glob("report_describe_*.py")))
+    return "\n".join(path.read_text(encoding="utf-8") for path in files)
 
 
 @pytest.mark.parametrize("name", WORKFLOW_REPORTS)
 def test_a_workflow_s_report_takes_its_shared_jobs_from_report(name: str) -> None:
     """A section, the run's Lineage, the earlier results without the runner's record and the
-    names the Decisions' reasons give are each written once, in `report`."""
+    names the Decisions' reasons give are each written once, in `report` or `report_results`."""
     source = _workflow_source(name)
     defined = set(re.findall(r"^def (\w+)\(", source, flags=re.MULTILINE))
     assert defined.isdisjoint(FOLDED_INTO_REPORT.get(name, ())), name
@@ -684,7 +699,7 @@ def test_a_column_prepare_transformed_is_listed_as_transformed(run_folder: Path)
     entry = lineage.lineage_entry_of(made.change_record,
                                      steps_prepare.clean_dataset_export.__name__, decision)
     links = report.links_of(_inputs(run_folder), [entry.column])
-    listed = report.model_predictors_html([entry.column], [entry], links)
+    listed = model_predictors_html([entry.column], [entry], links)
     assert f"{report.predictor_link(entry.column)} (transformed)" in listed
     assert "no transform was offered" not in listed
 
@@ -695,7 +710,7 @@ def test_a_transform_proposal_is_named_as_the_report_reads_it() -> None:
                                                    level=0.95)
     proposals = suite_transforms.power_transform_proposals(table, "table:power-transforms",
                                                          level=0.95)
-    assert proposals[0].id.startswith(report.TRANSFORM_PROPOSAL_PREFIX)
+    assert proposals[0].id.startswith(TRANSFORM_PROPOSAL_PREFIX)
 
 
 def test_each_proposal_shows_inline_with_its_id_evidence_and_decision(report_text: str
@@ -850,7 +865,7 @@ def test_a_raw_beside_transformed_figure_passes_every_check(run_folder: Path) ->
     chart = charts.raw_and_transformed_chart(raw, np.log(raw), "minutes", "log_minutes",
                                              "the log", "graph:minutes-raw-and-log",
                                              drawn_for=DRAWN_FOR)
-    shown = report.add_figure(chart, report.links_of(_inputs(run_folder), PREDICTORS))
+    shown = add_figure(chart, report.links_of(_inputs(run_folder), PREDICTORS))
     assert shown.count('class="baseline"') == 2
     assert report_checks.bars_off_zero_in(shown) == []
     assert report_checks.stretched_bars_in(shown) == []
@@ -869,10 +884,10 @@ def test_a_graph_drawn_from_an_artifact_names_the_step_that_made_it(run_folder: 
     links = report.links_of(inputs, PREDICTORS)
     step, result = next((name, result) for name, result in inputs.earlier.items()
                         if result.artifacts)
-    drawn = report.drawn_from(links, result.artifacts[0].id)
+    drawn = drawn_from(links, result.artifacts[0].id)
     assert drawn.made_by == step and drawn.run == links.run
     with pytest.raises(ValueError, match="No step made"):
-        report.drawn_from(links, "table:made-by-no-step")
+        drawn_from(links, "table:made-by-no-step")
 
 
 def test_a_numpy_number_in_a_table_is_written_as_a_number() -> None:
@@ -892,8 +907,8 @@ def test_the_methods_appendix_is_collapsed_and_holds_each_entry_used(report_text
 
 
 def test_a_calendar_effect_is_named_plainly() -> None:
-    sentence = report.calendar_effect_sentence("the weeks of 23 and 30 December 2024",
-                                               "minutes ran 40% above the rest of the year")
+    sentence = calendar_effect_sentence("the weeks of 23 and 30 December 2024",
+                                        "minutes ran 40% above the rest of the year")
     assert sentence.startswith("Not explained by the data: the weeks of 23 and 30 December")
     assert "is yours to judge" in sentence
     assert wording.banned_phrases_in(sentence, is_effects=False,
@@ -962,7 +977,7 @@ def test_a_claim_checked_on_confirmation_has_its_own_badge_never_primary(
     checked = Claim(text="On the Confirmation part, ols predicts minutes.", n=40,
                     primary=False, checked_on_confirmation=True,
                     citations=["table:minutes-by-site"])
-    shown = report.claim_html(checked, links)
+    shown = claim_html(checked, links)
     assert '<span class="badge checked">Checked on Confirmation</span>' in shown
     assert "badge primary" not in shown and "badge exploratory" not in shown
     summary = _section_of(_report_text(run_folder), "relationships")
@@ -980,13 +995,13 @@ def test_a_proposal_no_longer_made_shows_its_evidence_and_says_why_beside_its_de
     (rejected,) = [proposal for proposal in _proposals()
                    if proposal.id == "transform:Average_wait"]
     kept = dataclasses.replace(rejected, no_longer_made=True)
-    shown = report.proposal_html(kept, report.decision_of(kept.id, inputs), links)
+    shown = proposal_html(kept, decision_of(kept.id, inputs), links)
     assert page.escaped_text(rejected.evidence) in shown
-    assert report.NO_LONGER_MADE in shown
+    assert NO_LONGER_MADE in shown
     assert ("Its Decision stands until you change it, such as with <code>run.decide("
             "&quot;transform:Average_wait&quot;, &quot;reject&quot;") in shown
-    assert report.NO_LONGER_MADE not in report.proposal_html(
-        rejected, report.decision_of(rejected.id, inputs), links)
+    assert NO_LONGER_MADE not in proposal_html(
+        rejected, decision_of(rejected.id, inputs), links)
 
 
 def test_a_reason_ending_in_a_period_ends_in_one(run_folder: Path) -> None:
@@ -995,11 +1010,11 @@ def test_a_reason_ending_in_a_period_ends_in_one(run_folder: Path) -> None:
     links = report.links_of(inputs, PREDICTORS)
     (rejected,) = [proposal for proposal in _proposals()
                    if proposal.id == "transform:Average_wait"]
-    shown = report.proposal_html(rejected, report.decision_of(rejected.id, inputs), links)
+    shown = proposal_html(rejected, decision_of(rejected.id, inputs), links)
     assert "The reason given: Raw minutes are read.</p>" in shown
     greyed = Claim(text="Minutes differ by site.", n=10, primary=False, citations=[],
                    greyed_reason="the groups don't overlap.")
-    assert "overlap.." not in report.claim_html(greyed, links)
+    assert "overlap.." not in claim_html(greyed, links)
 
 
 def test_the_lineage_section_is_headed_by_what_it_lists(run_folder: Path) -> None:
@@ -1042,7 +1057,7 @@ def test_a_report_at_99_writes_no_95_anywhere(run_folder: Path) -> None:
 def test_a_one_sided_claim_s_numbers_give_its_bound_never_an_endless_end(
         run_folder: Path, interval: tuple[float, float], bound: str) -> None:
     claim = dataclasses.replace(_claims()[0], interval=interval)
-    shown = report.claim_html(claim, report.links_of(_inputs(run_folder), PREDICTORS))
+    shown = claim_html(claim, report.links_of(_inputs(run_folder), PREDICTORS))
     numbers = re.search(r'<p class="claim-numbers">(.*?)</p>', shown).group(1)
     assert f"95% {bound}" in numbers
     for end in ("inf", "endless"):
@@ -1197,7 +1212,7 @@ def measure_report_costs(workloads: list[StepInputs], *, rows: int,
             **inputs.run_file, report.RUN_FOLDER_SECTION: run.name})
         requests = len(inputs.run_file["graphs"])
         links = report.links_of(inputs, [])
-        draw = partial(report.requested_graphs, inputs, links)
+        draw = partial(requested_graphs, inputs, links)
         pairs, _, _ = draw()
         graphs.append((requests, len(pairs), draw))
         gallery = graph_gallery(list(pairs), packet_folder=paths.PACKET_FOLDER,
@@ -1325,7 +1340,7 @@ def test_a_request_that_can_t_be_drawn_is_skipped_with_its_reason_and_the_rest_a
     section = written.text
     assert charts_by_id(written)["graph:box-minutes-by-site"].artifact.svg in section
     assert "graph:histogram-minutes-by-site" not in charts_by_id(written)
-    skipped = section.split(report.NOT_DRAWN_HEADING, 1)[1]
+    skipped = section.split(NOT_DRAWN_HEADING, 1)[1]
     assert "graph:histogram-minutes-by-site" in skipped
     assert "box" in skipped
 
@@ -1334,7 +1349,7 @@ def test_a_request_from_a_run_table_no_step_wrote_is_skipped_naming_the_run_s_ta
         run_folder: Path) -> None:
     written = graphs_page(run_folder, [graph_request(
         "calibration", "actual_share", "predicted_share", table="table:calibration-late-ols")])
-    skipped = written.text.split(report.NOT_DRAWN_HEADING, 1)[1]
+    skipped = written.text.split(NOT_DRAWN_HEADING, 1)[1]
     assert "table:calibration-late-ols" in skipped
     assert written.charts == [] or all(not chart.artifact.id.startswith("graph:calibration")
                                        for chart in written.charts)
@@ -1342,7 +1357,7 @@ def test_a_request_from_a_run_table_no_step_wrote_is_skipped_naming_the_run_s_ta
 
 def test_a_report_with_every_request_drawn_lists_none_as_not_drawn(run_folder: Path) -> None:
     written = graphs_page(run_folder, [graph_request("box", "minutes", "site")])
-    assert report.NOT_DRAWN_HEADING not in written.text
+    assert NOT_DRAWN_HEADING not in written.text
 
 
 def test_a_duplicate_request_is_drawn_once(run_folder: Path) -> None:

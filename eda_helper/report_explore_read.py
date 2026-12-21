@@ -6,6 +6,7 @@ the transforms prepare made and the top levels its Decisions kept.
 from __future__ import annotations
 
 from . import page, report
+from .report_figures import artifact_table_html
 from .artifacts import artifact_id_of
 from .report_explore_shared import TYPE_WORDS
 from .text import duration_text, number_text
@@ -52,7 +53,7 @@ def _read_html(links: report.ReportLinks, profile: dict[str, object]) -> str:
     shown += _top_levels_html(profile)
     by_part = links.artifacts.get(artifact_id_of("table:target-by-part", target))
     if by_part is not None:
-        shown.append(report.artifact_table_html(by_part))
+        shown.append(artifact_table_html(by_part))
     return "\n".join(shown)
 
 

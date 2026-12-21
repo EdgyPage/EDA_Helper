@@ -20,10 +20,13 @@ from .paths import PACKET_FOLDER
 from .records import ArtifactData, LineageEntry, StepInputs
 from .refusals import refuse
 from .report import (
-    ReportLinks, ReportPlan, artifact_table_html, citation_chips, decision_of, drawn_from,
-    add_figure, guide_link, ledger_entries_of, links_of, predictor_link, proposal_html,
+    ReportLinks, ReportPlan, citation_chips, guide_link, links_of, predictor_link,
     target_anchor_of, target_sections,
 )
+from .report_figures import add_figure, artifact_table_html, drawn_from, requested_graphs
+from .report_overview import Finding
+from .report_results import decision_of, exposure_scopes, ledger_entries_of, steps_lineage
+from .report_statements import proposal_html
 from .report_effects_checks import (
     GRAPH_CHECK_ENTRY, SEARCH_ENTRY, _check_sentence_html, _checks_html, _search_html,
 )
@@ -75,11 +78,11 @@ WHY_NOT_CHECKED = ("it wasn't estimated again on the Confirmation part, the rows
 
 def effects_report(inputs: StepInputs) -> ReportPlan:
     """Plan the Effects Topics and record the held-out evidence made available."""
-    lineage = report.steps_lineage(inputs)
+    lineage = steps_lineage(inputs)
     links = links_of(inputs, _predictors_of(inputs, lineage))
     read = _read_of(inputs, links)
-    graphs, notices, seconds = report.requested_graphs(inputs, links)
-    previews = report.exposure_scopes(
+    graphs, notices, seconds = requested_graphs(inputs, links)
+    previews = exposure_scopes(
         inputs, dict.fromkeys(read.record["clean_datasets"], read.targets))
     scope = ("Effects compares estimates under the drawn graphs. Passing the checks "
              "leaves open whether the graph is right and complete.")
@@ -93,7 +96,7 @@ def effects_report(inputs: StepInputs) -> ReportPlan:
         css=list(CHART_CSS), findings=tuple(_principal_findings(read, links)))
 
 
-def _principal_findings(read: _Read, links: ReportLinks) -> list[report.Finding]:
+def _principal_findings(read: _Read, links: ReportLinks) -> list[Finding]:
     """The overview's Principal findings: the first `MOST_FINDINGS` every-Unit estimates
     under the drawn graphs (`_estimates_found`), those made again on the Confirmation part
     first, each stating what that part gave; however few, the overview says so under 1 or 2
@@ -219,7 +222,7 @@ class _Estimated:
     again there; and that estimate on the Confirmation part (`again`), the Headline of the
     Target's Confirmation section, None where it wasn't made again."""
 
-    finding: report.Finding
+    finding: Finding
     again: NumberClaim | None
 
 
@@ -284,7 +287,7 @@ def _estimate_of(read: _Read, row: dict[str, object], links: ReportLinks) -> _Es
     if read.artifacts[_graph_version_id_of(GRAPH_CHECK_ID, version)].data["contradicted"]:
         warnings = (f"The data contradict {version}, so this estimate rests on a graph the "
                     "data disagree with: read it as a check of the graph.",)
-    finding = report.Finding(
+    finding = Finding(
         topic="effect_estimation", evidence=str(row["artifact_id"]),
         targets=(str(row["target"]),), measure=f"{row['exposure']} (Node \"{row['node']}\")",
         difference=True,

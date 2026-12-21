@@ -44,6 +44,10 @@ from pathlib import Path
 import pandas as pd
 
 from . import page, report, report_shared_topics
+from .report_figures import add_figure, artifact_table_html, drawn_from, requested_graphs
+from .report_overview import Finding
+from .report_results import decided_lineage, decision_of, reasons_of
+from .report_statements import proposal_html
 from .artifacts import artifact_id_of
 from .charts_distributions import CSS as CHART_CSS, split_parts_chart
 from .charts_findings import DOTS_CSS
@@ -87,7 +91,7 @@ def prepare_report(inputs: StepInputs) -> report.ReportPlan:
     """Plan the overview and library. Draw cards only when Data preparation is selected."""
     columns = _clean_dataset_columns(inputs)
     links = report.links_of(inputs, columns)
-    graphs, notices, seconds = report.requested_graphs(inputs, links)
+    graphs, notices, seconds = requested_graphs(inputs, links)
     evidence = register_preparation(_clean_folder(inputs), links)
     opening = _opening_html(inputs, links, columns, evidence)
     return report.ReportPlan(
@@ -95,13 +99,13 @@ def prepare_report(inputs: StepInputs) -> report.ReportPlan:
         graphs=graphs,
         extra_topics={request.artifact_id: ("data_preparation",) for request, _ in graphs},
         context=PREPARE_CONTEXT, qualifications=(PREPARE_SCOPE,),
-        links=links, lineage=report.decided_lineage(inputs),
+        links=links, lineage=decided_lineage(inputs),
         findings=tuple(_principal_findings()), rows_dropped=_rows_dropped(inputs, links),
         data_names=_data_names(inputs, links), css=[*CHART_CSS, DOTS_CSS, PREPARE_CSS],
         opening=f"{opening}{report.topic_notices(inputs, links)}{notices}")
 
 
-def _principal_findings() -> list[report.Finding]:
+def _principal_findings() -> list[Finding]:
     """Prepare's Principal findings: none, as it makes no claim (PREPARE_SCOPE), so its
     overview says it has none. Each Workflow chooses what leads its Report in a function of
     this name."""
@@ -126,7 +130,7 @@ def data_preparation(inputs: StepInputs, links: report.ReportLinks) -> list[Sect
                   f"{report.citation_chips([DATA_QUALITY_ID], links)}</p>")
     rules = links.artifacts[QUALITY_RULES_ID]
     if len(rules.data):
-        exclusions = f"{exclusions}{report.artifact_table_html(rules)}"
+        exclusions = f"{exclusions}{artifact_table_html(rules)}"
     exclusions = f"{exclusions}{_quality_decisions(inputs, links)}"
     lineage = ", ".join(report.predictor_link(column) for column in columns)
     return [Section(key="exclusions", label="Rows left out", finding=exclusions),
@@ -154,8 +158,8 @@ def _split_figure(links: report.ReportLinks) -> str:
     rows_by_part = {str(part).capitalize(): int(rows) for part, rows in by_part.items()}
     chart = split_parts_chart(rows_by_part, coverage.n - sum(rows_by_part.values()),
                               LEFT_OUT_COLUMN, SPLIT_GRAPH_ID,
-                              drawn_for=report.drawn_from(links, SPLIT_COVERAGE_ID))
-    return report.add_figure(chart, links, sources=[coverage])
+                              drawn_for=drawn_from(links, SPLIT_COVERAGE_ID))
+    return add_figure(chart, links, sources=[coverage])
 
 
 def _clean_folder(inputs: StepInputs) -> Path | None:
@@ -264,7 +268,7 @@ def _raw_data_html(inputs: StepInputs, links: report.ReportLinks) -> str:
     if not scripts:
         shown.append("<p>No Cleaning script ran on this Raw data.</p>")
     for artifact in scripts:
-        shown.append(report.artifact_table_html(artifact))
+        shown.append(artifact_table_html(artifact))
     return "\n".join(shown)
 
 
@@ -287,7 +291,7 @@ def _data_quality_html(inputs: StepInputs, links: report.ReportLinks) -> str:
                      "was checked against one. Evidence: "
                      f"{report.citation_chips([QUALITY_RULES_ID], links)}</p>")
     else:
-        shown.append(report.artifact_table_html(rules))
+        shown.append(artifact_table_html(rules))
     duplicates = quality["duplicate_rows"]
     found = "No duplicate row was found"
     if duplicates > 0:
@@ -309,7 +313,7 @@ def _data_quality_html(inputs: StepInputs, links: report.ReportLinks) -> str:
 
 def _quality_decisions(inputs: StepInputs, links: report.ReportLinks) -> str:
     """Keep the same Decision and evidence beside checks and exclusions."""
-    return "".join(report.proposal_html(item, report.decision_of(item.id, inputs), links)
+    return "".join(proposal_html(item, decision_of(item.id, inputs), links)
                    for item in _result(inputs, "data_quality").proposals)
 
 
@@ -354,5 +358,5 @@ def _data_names(inputs: StepInputs, links: report.ReportLinks) -> list[str]:
     clean_name = _clean_dataset_name(inputs)
     if clean_name is not None:
         names.append(clean_name)
-    names += report.reasons_of(inputs)
+    names += reasons_of(inputs)
     return [name for name in dict.fromkeys(names) if name]

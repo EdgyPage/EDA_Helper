@@ -935,7 +935,7 @@ def test_impact_traces_saved_changes_to_the_packet(tmp_path: Path, example: Writ
 
 def test_a_caption_names_where_its_source_file_is_as_explore_does(example: Written) -> None:
     # 14's build: "linked here after the graph's own" is worded as explore words it now
-    # (`report.source_sentence`).
+    # (`report_figures.source_sentence`).
     text = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", example.text)).split())
     assert "linked here after the graph's own" not in text
 

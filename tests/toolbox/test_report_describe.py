@@ -43,6 +43,12 @@ from eda_helper import (
     charts_quality, report, report_claims, report_describe, report_overview, run_file,
     workflows,
 )
+from eda_helper.paths import PACKET_FOLDER
+from eda_helper.report_describe_distributions import LEVELS_SHOWN
+from eda_helper.report_describe_relationships import CLUSTERS_ID, _cluster_questions
+from eda_helper.report_describe_shared import CHARTS_DRAWN
+from eda_helper.report_overview import Finding
+from eda_helper.report_results import proposals_of
 from eda_helper.report_claims import NumberClaim
 from eda_helper.report_pages import CITED, Section, page_pattern
 from eda_helper.artifacts import artifact_id_of, packet_path_of
@@ -283,7 +289,7 @@ def test_eda_compares_preparation_only_when_requested(example: Written) -> None:
                                 example.inputs.earlier)
     eda = report_checks.topic_path(run, "eda").read_text(encoding="utf-8")
     assert key in cited(part_of(eda, "preparation_comparison"))
-    path, = packet_path_of(plan.links.artifacts[key], report.PACKET_FOLDER)
+    path, = packet_path_of(plan.links.artifacts[key], PACKET_FOLDER)
     packet = report_checks.publication_folder(run) / path
     saved = json.loads(packet.read_text(encoding="utf-8"))
     profile = json.loads((example.clean_folder / "profile.json").read_text(encoding="utf-8"))
@@ -348,7 +354,7 @@ def test_example_drift_shows_both_psi_views_and_adversarial_validation(
 def test_example_records_confirmation_predictor_reads_as_separate_evidence(
         example: Written) -> None:
     read = artifact_of(example.inputs, "profile:drift-parts-read")
-    path, = packet_path_of(read, report.PACKET_FOLDER)
+    path, = packet_path_of(read, PACKET_FOLDER)
     folder = report_checks.publication_folder(example.run_folder)
     persisted = json.loads((folder / path).read_text(encoding="utf-8"))
     assert set(persisted["parts"]) == {"training", "validation", "confirmation"}
@@ -381,7 +387,7 @@ def test_a_dense_gaussian_graph_keeps_the_complete_drawing_in_the_packet(
     section = part_of(written.text, "gaussian-graphical-model")
     assert "gaussian-graphical-model.svg" in section
     assert "<figure" not in section
-    packet = report_checks.publication_folder(written.run_folder) / report.PACKET_FOLDER
+    packet = report_checks.publication_folder(written.run_folder) / PACKET_FOLDER
     with (packet / "graph" / "gaussian-graphical-model.csv").open(encoding="utf-8") as stream:
         assert len(list(csv.DictReader(stream))) == len(dense)
 
@@ -502,13 +508,13 @@ def test_the_weekly_charts_drawn_stay_bounded_as_the_measures_grow(
     charts = artifacts_of(example.inputs, "table:control-chart-")
     many = [dataclasses.replace(chart, id=artifact_id_of(chart.id, str(copy)))
             for copy in range(1, 4) for chart in charts]
-    assert len(many) > report_describe.CHARTS_DRAWN
+    assert len(many) > CHARTS_DRAWN
     earlier = dict(example.inputs.earlier)
     earlier["weekly_charts"] = dataclasses.replace(earlier["weekly_charts"], artifacts=many)
     written = written_again(example, dataclasses.replace(example.inputs, earlier=earlier),
                             "many-charts")
     part = part_of(written.text, "control_charts")
-    assert part.count('<figure class="figure">') == report_describe.CHARTS_DRAWN
+    assert part.count('<figure class="figure">') == CHARTS_DRAWN
     assert {chart.id for chart in many} <= cited(part)
     assert f"Of the {number_text(len(many))} weekly charts" in shown(part)
 
@@ -527,7 +533,7 @@ def test_the_levels_shown_stay_bounded_as_a_category_s_levels_grow(example: Writ
     text = shown(part_of(written.text, "distributions"))
     shown_levels = set(re.findall(r"lv\d+x", text))
     # The table's levels, and the Pareto's bars before its Other.
-    drawn = max(report_describe.LEVELS_SHOWN, charts_quality.PARETO_BARS - 1)
+    drawn = max(LEVELS_SHOWN, charts_quality.PARETO_BARS - 1)
     assert shown_levels == {f"lv{i}x" for i in range(drawn)}
     assert f"all {number_text(len(levels.data) + count)} levels" in text
 
@@ -628,7 +634,7 @@ def test_nothing_runs_from_the_questions_on_its_own(example: Written) -> None:
     objective = run_file.read_run_file(example.run_folder / "run.json")["objective"]
     assert objective["targets"] == [] and objective["hypotheses"] == []
     assert list(example.study_folder.glob("run-explore-*")) == []
-    assert report.proposals_of(example.inputs) == []
+    assert proposals_of(example.inputs) == []
     assert "<button" not in questions_of(example.text)
 
 
@@ -787,7 +793,7 @@ def tied(first: str, second: str, made: dict[str, set[str]]) -> bool:
     return bool(first_raw & second_raw)
 
 
-def led_pairs(findings: tuple[report.Finding, ...], pairs: pd.DataFrame
+def led_pairs(findings: tuple[Finding, ...], pairs: pd.DataFrame
               ) -> list[tuple[str, str]]:
     """The two columns of each pair `findings` state, read from the associations table
     `pairs`."""
@@ -893,10 +899,10 @@ def test_a_cluster_of_one_column_suggests_no_question() -> None:
     # Predictors there is no question to ask of it (the every-model profile met one).
     clusters = pd.DataFrame({"cluster": [1, 1, 2], "column": ["a", "b", "c"]})
     links = dataclasses.make_dataclass("Links", ["artifacts", "run"])(
-        {report_describe.CLUSTERS_ID: ArtifactData(id=report_describe.CLUSTERS_ID,
-                                                   kind="table", title="", caption="", n=3,
-                                                   data=clusters)}, "describe-1")
-    questions = report_describe._cluster_questions(links)
+        {CLUSTERS_ID: ArtifactData(id=CLUSTERS_ID,
+                                   kind="table", title="", caption="", n=3,
+                                   data=clusters)}, "describe-1")
+    questions = _cluster_questions(links)
     assert [heading for heading, _ in questions] == ["how far does b go with a?"]
 
 

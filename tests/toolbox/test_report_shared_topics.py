@@ -17,6 +17,8 @@ from test_report import PREDICTORS, graphs_inputs
 
 import eda_helper
 from eda_helper import report, report_claims, report_shared_topics, workflows
+from eda_helper.report_results import claims_of
+from eda_helper.report_statements import assumptions_html, claim_numbers
 from eda_helper.records import ArtifactData, Claim, LineageEntry
 from eda_helper.report_pages import Section, render_topic
 from eda_helper.report_shared_topics import SavedClaim, shared_sections
@@ -117,7 +119,7 @@ def test_saved_claim_routes_to_artifact_method_and_ledger_row(tmp_path: Path) ->
     inputs = graphs_inputs(tmp_path, [])
     links = report.links_of(inputs, PREDICTORS)
     key = "test:welch-minutes-site"
-    claim = replace(report.claims_of(inputs)[0], citations=[key], ledger_id=key,
+    claim = replace(claims_of(inputs)[0], citations=[key], ledger_id=key,
                     guide_entries=["mean-difference", "guide-mean-difference"])
     finding = SavedClaim(section="independent_checks", claim=claim)
     section, = shared_sections(TOPICS["confirmation"], [finding], population="Confirmation",
@@ -144,7 +146,8 @@ def test_section_keys_follow_findings_through_reordering_and_removal() -> None:
 
 def _workflow_module(name: str) -> bool:
     short = name.removeprefix("eda_helper.")
-    return short in WORKFLOW_REPORTS or short.startswith("report_explore_")
+    return (short in WORKFLOW_REPORTS
+            or short.startswith(("report_describe_", "report_explore_")))
 
 
 def _names(code: types.CodeType) -> set[str]:
@@ -236,12 +239,16 @@ def test_the_report_modules_hold_one_finding() -> None:
 
 
 def test_the_shared_module_reaches_only_the_report_s_public_names() -> None:
-    assert callable(report.claim_numbers) and callable(report.assumptions_html)
+    assert callable(claim_numbers) and callable(assumptions_html)
     tree = ast.parse(inspect.getsource(report_shared_topics))
     private = sorted({node.attr for node in ast.walk(tree)
                       if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
-                      and node.value.id == "report" and node.attr.startswith("_")})
+                      and node.value.id in ("report", "report_statements")
+                      and node.attr.startswith("_")})
     assert private == []
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and node.module in ("report", "report_statements"):
+            assert all(not name.name.startswith("_") for name in node.names)
 
 
 @pytest.mark.scaling

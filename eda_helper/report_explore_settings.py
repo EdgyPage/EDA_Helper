@@ -9,6 +9,8 @@ from dataclasses import dataclass, replace
 import pandas as pd
 
 from . import interactions, page, report
+from .report_results import decision_of
+from .report_statements import claim_html, proposal_html
 from .artifacts import artifact_id_of
 from .costs import reads_setting
 from .records import StepInputs
@@ -60,7 +62,7 @@ def _interactions_html(inputs: StepInputs, links: report.ReportLinks, target: st
         title = f"{count_of(len(skipped), 'comparison')} with no measured Validation gain"
         shown.append(page.collapsed(title, f"<ul>{''.join(notes)}</ul>"))
     if claims:
-        shown.extend(report.claim_html(
+        shown.extend(claim_html(
             replace(claim, guide_entries=[_interaction_guide(links)]), links,
             effect_label="Validation prediction gain") for claim in claims)
     proposals = [item for item in models.proposals
@@ -71,10 +73,10 @@ def _interactions_html(inputs: StepInputs, links: report.ReportLinks, target: st
                      "<code>run.go()</code> to rebuild its Predictors in Models using the "
                      "saved recipe. Write a separate combination to try a different one.</p>")
         for proposal in proposals:
-            decision = report.decision_of(proposal.id, inputs)
+            decision = decision_of(proposal.id, inputs)
             recipe = interactions.interaction_operation_of(proposal.change["operation"])
             displayed = replace(proposal, change={**proposal.change, "operation": recipe})
-            shown.append(report.proposal_html(displayed, decision, links))
+            shown.append(proposal_html(displayed, decision, links))
     return [page.collapsed("Interaction screen, tests and Decisions", "".join(shown))]
 
 

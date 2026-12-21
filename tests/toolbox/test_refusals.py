@@ -88,8 +88,8 @@ def test_no_report_value_error_tells_a_person_what_to_do(module: Path) -> None:
 
 def test_a_requested_graph_s_training_only_refusal_takes_its_sentence_from_rules() -> None:
     # A Graph request this analysis can't draw on Training alone is refused in rules.json's
-    # words, as report.py's other refusals are.
-    source = (Path(refusals.__file__).parent / "report.py").read_text(encoding="utf-8")
+    # words, as the other Graph request refusals are.
+    source = (Path(refusals.__file__).parent / "report_figures.py").read_text(encoding="utf-8")
     assert "eligible Training rows only" not in source
     assert any("eligible Training rows only" in sentence for section in RULES.values()
                for sentence in section.get("sentences", {}).values())

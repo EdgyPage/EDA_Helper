@@ -10,7 +10,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import charts_winner, intervals, page, report
+from eda_helper import charts_winner, intervals, page
+from eda_helper.report_figures import add_figure, add_packet_figure
 from eda_helper.charts_distributions import DrawnFor
 from test_chart_contract import contract_problems_of, links
 from test_winner_checks import looked_at, predicted_part
@@ -79,7 +80,7 @@ def test_each_winner_graph_shows_its_data_and_the_predictions_graph_names_its_mo
     for model in models:
         assert model in predictions.artifact.caption, model
     for chart in drawn:
-        shown = report.add_figure(chart, links())
+        shown = add_figure(chart, links())
         fold = shown.split("The data behind this graph</summary>", 1)[1].split("</details>")[0]
         assert "<table" in fold, chart.artifact.id
         assert ".." not in re.sub(r"<[^>]+>", "", shown), chart.artifact.id
@@ -124,10 +125,10 @@ def test_packet_registration_checks_the_chart_without_rendering_figure(
                                             target_type="numeric", rows=0, drawn_for=DRAWN_FOR)
     packet = links()
     chart = drawn[0]
-    report.add_packet_figure(chart, packet)
+    add_packet_figure(chart, packet)
     assert packet.drawn[chart.artifact.id] is chart
     with pytest.raises(ValueError, match="Source line"):
-        report.add_packet_figure(replace(chart, source_line=""), packet)
+        add_packet_figure(replace(chart, source_line=""), packet)
     other = replace(chart.artifact, svg=f"{chart.artifact.svg}<!-- changed -->")
     with pytest.raises(ValueError, match="two different graphs"):
-        report.add_packet_figure(replace(chart, artifact=other), packet)
+        add_packet_figure(replace(chart, artifact=other), packet)

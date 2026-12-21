@@ -138,8 +138,8 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A column charted week by week, each week's mean as one point on an I-MR chart | `suite_control_charts.weekly_chart_of` (0.2's 31; moved from the steps) |
 | A control chart as a table: its points, centre lines, limits and run rules | `suite_control_charts.chart_table_of` (0.2's 31) |
 | Each measure's exact quantiles, each category's levels, a measure's distribution fits, as tables | `suite_distributions.quantiles_table_of`, `levels_table_of`, `fits_table_of` (0.2's 31) |
-| A graph a Report draws, as a figure whose files the runner writes into the Data packet | `report.add_figure` (38) |
-| A control chart's rows left out and notes, read back from its table | `report.chart_notes_of` (45, 46) |
+| A graph a Report draws, as a figure whose files the runner writes into the Data packet | `report_figures.add_figure` (38) |
+| A control chart's rows left out and notes, read back from its table | `report_figures.chart_notes_of` (45, 46) |
 | Whether a column's dtype holds numbers (not True and False) | `suite_transforms.is_number_dtype` (13, 20, 28) |
 | A Clean dataset's column as numbers: floats, a missing value NaN, a category's (a yes/no's) as its codes | `suite_transforms.numbers_of` (28; moved from `missing_data`) |
 | A Segment's rows, found again from its rule | `segments.rows_meeting` (28) |
@@ -186,14 +186,14 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Any axis title in a column's units ("mean, in minutes") | `charts_distributions.in_units_of` (10) |
 | An axis title turned up a graph's side | `charts_distributions.side_title` (10) |
 | A graph's legend, one mark and its words a line | `charts_distributions.legend_marks` (10) |
-| What a graph drawn from a step's Artifact is drawn for | `report.drawn_from` (10) |
+| What a graph drawn from a step's Artifact is drawn for | `report_figures.drawn_from` (10) |
 | The run's name a Source line gives | `report.run_name_of` (10) |
 | A Workflow's ReportPlan opened by one paragraph of scope, which is also its one qualification | `report.plan_of` (report-consolidation 02) |
 | A section of a Workflow's Topic, or of one Target or dataset, keyed by its anchor | `report.section` (report-consolidation 02) |
 | An index of the Targets, then each Target's section | `report.target_sections` (report-consolidation 02) |
-| The steps' results without the runner's record | `report.results_of` (report-consolidation 02) |
-| The Lineage a Report shows: its folders', its steps', or the run's as the runner writes it | `report.folder_lineage`, `report.steps_lineage`, `report.decided_lineage` (report-consolidation 02) |
-| Each Decision's reason, among the names a page shows | `report.reasons_of` (report-consolidation 02) |
+| The steps' results without the runner's record | `report_results.results_of` (report-consolidation 02) |
+| The Lineage a Report shows: its folders', its steps', or the run's as the runner writes it | `report_results.folder_lineage`, `report_results.steps_lineage`, `report_results.decided_lineage` (report-consolidation 02) |
+| Each Decision's reason, among the names a page shows | `report_results.reasons_of` (report-consolidation 02) |
 | A link in a page, its href and label escaped | `page.link_html` (report-consolidation 03) |
 | A file's hash, block by block | `run_file.hash_of_file` (report-consolidation 03) |
 | A published generation's record, and the generation the overview links | `report_history.publication_of`, `report_history.published_folder` (25) |
@@ -203,7 +203,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The Topics and the Evidence a generation's record holds | `report_history.saved_topics`, `report_history.saved_evidence` (report-consolidation 05) |
 | The rows eligible in any of some parts of the Split | `clean_dataset.rows_in_parts` (report-consolidation 06) |
 | The profile saved with a Clean dataset | `clean_dataset.read_profile` (report-consolidation 06) |
-| The folder of the one Clean dataset a Report's Lineage reads | `report.clean_folder_of` (report-consolidation 10) |
+| The folder of the one Clean dataset a Report's Lineage reads | `report_results.clean_folder_of` (report-consolidation 10) |
 | The one Clean dataset an experiment or forecast run reads, refused otherwise | `run_file.one_clean_dataset` (report-consolidation 10) |
 | A Topic or library page's file name, and the pattern matching every page of one | `report_pages.page_filename`, `report_pages.page_pattern` (report-consolidation 03) |
 | The Report settings | `report_pages.REPORT_DEFAULTS` (report-consolidation 03) |
@@ -228,7 +228,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | An effect's interval as a one-sided bound in a declared direction | `effect_sizes.one_sided_of` (24) |
 | The direction a one-sided interval looks, read from its open end | `effect_sizes.direction_of` (24) |
 | A one-sided interval's bound, its end and value, and as text ("95% lower bound 4") | `effect_sizes.bound_of`, `effect_sizes.bound_text` (24) |
-| A one-sided interval as a Report writes it, with its direction | `report.one_sided_text` (24) |
+| A one-sided interval as a Report writes it, with its direction | `report_claims.one_sided_text` (24) |
 | A single coefficient's one-sided p-value and bound | `streamed_fits.one_sided_coefficient` (24) |
 | Predictors that, alone, predict their Target too well, or identifiers that predict it | `leakage.one_column_findings` (25) |
 | Date Predictors recorded after the outcome | `leakage.after_outcome_findings` (25) |
@@ -339,7 +339,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Reading an experiment's design (kind, aliases, cells) | `designs.design_of` (0.4's 15) |
 | A designed experiment's effects on a Target | `designs.effects_of` (0.4's 15) |
 | Words as a sentence or a heading begins, first letter a capital | `wording.sentence_start` (report-readability 14) |
-| A graph caption's sentence on the step Artifact it was read from | `report.source_sentence` (report-readability 14) |
+| A graph caption's sentence on the step Artifact it was read from | `report_figures.source_sentence` (report-readability 14) |
 | A section's line in its graph's place, saying why it has nothing to draw | `report_pages.nothing_to_draw_note` (report-readability 14) |
 | An estimate and its interval's ends written at one precision | `report_claims.estimate_and_interval_texts` (report-readability 14) |
 | Whether a number and its interval can be stated as a claim | `report_claims.is_stateable` (report-readability 14) |

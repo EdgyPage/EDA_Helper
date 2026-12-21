@@ -38,6 +38,7 @@ import eda_helper as eh
 from eda_helper import bayesian_network, checkpoints
 from eda_helper.cache import read_column_entry
 from eda_helper import charts_distributions, graph, notes, report, run_file, workflows, wording
+from eda_helper.report_figures import requested_graphs
 from eda_helper import (charts_models, clean_dataset, lineage, model_cards, steps_explore,
                         steps_explore_dataset, steps_explore_interactions,
                         steps_explore_model_rows, steps_explore_models)
@@ -1822,7 +1823,7 @@ SUMMARY_NOTE = "eda.summary"
 def shell_report(inputs: StepInputs) -> ReportPlan:
     """Exercise requested graphs with real publication and small synthetic Topics."""
     links = report.links_of(inputs, [])
-    graphs, notices, seconds = report.requested_graphs(inputs, links)
+    graphs, notices, seconds = requested_graphs(inputs, links)
     return ReportPlan(context="", links=links, graphs=graphs, graph_seconds=seconds,
                       opening=notices, lineage=[], css=charts_distributions.CSS)
 

@@ -45,6 +45,7 @@ import test_steps_periods as periods_study
 from eda_helper import (checkpoints, leads, period_search, period_tests, report_periods,
                         report_periods_searches, report_periods_weeks)
 from eda_helper import report, report_claims, run, workflows
+from eda_helper.report_overview import Finding
 from eda_helper.records import StepInputs
 from eda_helper.run import Run
 from test_report_explore import topic_text
@@ -483,7 +484,7 @@ def test_every_principal_finding_is_a_number_claim(planted: Written) -> None:
     plan = workflows.PERIODS.report(inputs_of(planted))
     assert plan.findings
     for finding in plan.findings:
-        assert isinstance(finding, report.Finding), finding
+        assert isinstance(finding, Finding), finding
         assert finding.text == report_claims.finding_text(finding)
 
 
@@ -492,7 +493,7 @@ def test_the_overview_leads_with_its_principal_findings_or_says_it_has_none(
         name: str, request: pytest.FixtureRequest) -> None:
     written: Written = request.getfixturevalue(name)
     plan = workflows.PERIODS.report(inputs_of(written))
-    assert all(isinstance(finding, report.Finding) for finding in plan.findings)
+    assert all(isinstance(finding, Finding) for finding in plan.findings)
     overview = written.report_file.read_text(encoding="utf-8")
     assert report_checks.principal_findings_problems_in(overview) == []
 

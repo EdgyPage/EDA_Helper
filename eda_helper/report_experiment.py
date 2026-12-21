@@ -10,6 +10,10 @@ from functools import cache
 import pandas as pd
 
 from . import page, report, report_claims, report_shared_topics
+from .report_figures import add_figure, artifact_table_html, drawn_from, requested_graphs
+from .report_overview import Finding
+from .report_results import claims_of, clean_folder_of, folder_lineage, ledger_entries_of
+from .report_statements import claim_html
 from .artifacts import artifact_id_of, id_name_of, packet_path_of
 from .charts_experiment import (
     CSS, effects_pareto_chart, interaction_chart, main_effects_chart, residuals_fitted_chart,
@@ -84,7 +88,7 @@ def experiment_report(inputs: StepInputs) -> report.ReportPlan:
 
     shared = report.links_of(inputs, _columns_of(section, targets))
     links = _ExperimentLinks(**vars(shared), read_design=read_design)
-    graphs, notices, seconds = report.requested_graphs(inputs, links)
+    graphs, notices, seconds = requested_graphs(inputs, links)
     read = links.artifacts[READ_ID].data
     inapplicable = {}
     if len(read["factors"]) == 1:
@@ -112,7 +116,7 @@ def experiment_report(inputs: StepInputs) -> report.ReportPlan:
         links=links, graphs=graphs, graph_seconds=seconds,
         qualifications=tuple(dict.fromkeys([scope, *warnings, *read["alias_lines"],
                                             *(warning for _, warning in fitted)])),
-        lineage=report.folder_lineage([report.clean_folder_of(inputs)]),
+        lineage=folder_lineage([clean_folder_of(inputs)]),
         method_entries=TEST_ENTRIES,
         rows_dropped=_rows_dropped(targets, links), data_names=_data_names(read, links),
         inapplicable=inapplicable, css=CSS,
@@ -164,10 +168,10 @@ def _pareto_figure(target: str, links: report.ReportLinks) -> str:
     """The Pareto of `target`'s effects, drawn from the tables the run saved, with no refit."""
     effects = links.artifacts[artifact_id_of(EFFECTS_PREFIX, target)]
     fit_table = links.artifacts[artifact_id_of(FIT_PREFIX, target)].data
-    return report.add_figure(effects_pareto_chart(
+    return add_figure(effects_pareto_chart(
         term_effects_saved(target, effects.data, fit_table),
         artifact_id_of(PARETO_PREFIX, target),
-        drawn_for=report.drawn_from(links, effects.id)), links)
+        drawn_for=drawn_from(links, effects.id)), links)
 
 
 def _declared_results(inputs: StepInputs, links: report.ReportLinks) -> str:
@@ -179,7 +183,7 @@ def _declared_results(inputs: StepInputs, links: report.ReportLinks) -> str:
 def effect_estimation(inputs: StepInputs, links: _ExperimentLinks) -> list[Section]:
     design, columns = links.read_design()
     targets = targets_of(inputs.run_file["objective"])
-    claims = report.claims_of(inputs)
+    claims = claims_of(inputs)
     headlines = {finding.targets[0]: finding  # reversed, so each Target keeps its first
                  for finding in reversed(_effect_findings(inputs, links))}
     parts = [_target_part(target, columns, design, claims, links, headlines.get(target))
@@ -194,7 +198,7 @@ def effect_estimation(inputs: StepInputs, links: _ExperimentLinks) -> list[Secti
 def _interaction_tests(inputs: StepInputs, links: report.ReportLinks, *,
                        declared_only: bool) -> str:
     parts = []
-    for entry, anchor in zip(report.ledger_entries_of(inputs), links.ledger_row_ids,
+    for entry, anchor in zip(ledger_entries_of(inputs), links.ledger_row_ids,
                              strict=True):
         if (links.made_by.get(entry.artifact_id) != "experiment_effects"
                 or len(entry.columns) < 2 or (declared_only and entry.family != DECLARED)):
@@ -215,11 +219,11 @@ def interactions(inputs: StepInputs, links: _ExperimentLinks) -> list[Section]:
     parts = [_interaction_tests(inputs, links, declared_only=False)]
     drawn = False
     for target in targets_of(inputs.run_file["objective"]):
-        drawn_for = report.drawn_from(links, artifact_id_of(EFFECTS_PREFIX, target))
+        drawn_for = drawn_from(links, artifact_id_of(EFFECTS_PREFIX, target))
         values = with_target_read(columns, target)
         for first, second in itertools.combinations(design.factors, 2):
             if len(design.levels[second]) <= MOST_LINES:
-                parts.append(report.add_figure(interaction_chart(
+                parts.append(add_figure(interaction_chart(
                     values, design, target, first, second,
                     artifact_id_of(INTERACTION_PREFIX, target, first, second),
                     drawn_for=drawn_for), links))
@@ -245,11 +249,11 @@ def diagnostics(inputs: StepInputs, links: _ExperimentLinks) -> list[Section]:
             design, columns = links.read_design()
             level = confidence_of(inputs.run_file)
             result = fitted_effects(columns, design, section, target, level)
-            drawn_for = report.drawn_from(links, artifact_id_of(EFFECTS_PREFIX, target))
-            body = report.add_figure(residuals_qq_chart(
+            drawn_for = drawn_from(links, artifact_id_of(EFFECTS_PREFIX, target))
+            body = add_figure(residuals_qq_chart(
                 result, artifact_id_of(QQ_PREFIX, target), drawn_for=drawn_for), links,
                 caption=QQ_CAPTION)
-            body += report.add_figure(residuals_fitted_chart(
+            body += add_figure(residuals_fitted_chart(
                 result, artifact_id_of(FITTED_PREFIX, target), drawn_for=drawn_for), links)
         sections.append(Section(key=f"fit-{id_name_of(target)}", label=f"Fit for {target}",
                                 finding=body))
@@ -292,7 +296,7 @@ def _data_names(read: Mapping[str, object], links: report.ReportLinks) -> list[s
 
 def _target_part(target: str, columns: Mapping[str, pd.Series], design: Design,
                  claims: list[Claim], links: report.ReportLinks,
-                 headline: report.Finding | None) -> Part:
+                 headline: Finding | None) -> Part:
     """A Target's effects: the fit's rows, each claim, the effects and ANOVA tables and the
     method, its Headline its first finding (`headline`), drawn in its main effects plot."""
     fit = links.artifacts[artifact_id_of(FIT_PREFIX, target)].data
@@ -303,16 +307,16 @@ def _target_part(target: str, columns: Mapping[str, pd.Series], design: Design,
                  "setting less the chance at the other." if fit["yes_no"] else "")
     parts.append(_claims_html(claims, effects.id, links))
     parts.append(f"<p>Each term's effect with its interval.{in_points}</p>"
-                 f"{report.artifact_table_html(effects)}")
+                 f"{artifact_table_html(effects)}")
     anova_id = artifact_id_of(ANOVA_PREFIX, target)
     if anova_id in links.artifacts:
-        parts.append(report.artifact_table_html(links.artifacts[anova_id]))
+        parts.append(artifact_table_html(links.artifacts[anova_id]))
     caption = report_claims.caption_stating(MAIN_EFFECTS_CAPTION.format(target=target),
                                             headline)
-    graph = report.add_figure(main_effects_chart(
+    graph = add_figure(main_effects_chart(
         with_target_read(columns, target), design, target,
         artifact_id_of(MAIN_EFFECTS_PREFIX, target),
-        drawn_for=report.drawn_from(links, effects.id)), links, caption=caption)
+        drawn_for=drawn_from(links, effects.id)), links, caption=caption)
     entries = ["factorial-designs", "logit" if fit["yes_no"] else "two-way-anova"]
     if fit["lenth_pse"] is not None:
         entries.append("lenth-pse")
@@ -325,14 +329,14 @@ def _target_part(target: str, columns: Mapping[str, pd.Series], design: Design,
 # --- The Principal findings -------------------------------------------------------------------
 
 
-def _principal_findings(inputs: StepInputs, links: report.ReportLinks) -> list[report.Finding]:
+def _principal_findings(inputs: StepInputs, links: report.ReportLinks) -> list[Finding]:
     """The overview's Principal findings: the first `MOST_FINDINGS` of `_effect_findings`,
     however few, the overview saying so under 1 or 2 (D44): experiment's side of the seam
     where what leads a Report is chosen (D45)."""
     return _effect_findings(inputs, links)[:MOST_FINDINGS]
 
 
-def _effect_findings(inputs: StepInputs, links: report.ReportLinks) -> list[report.Finding]:
+def _effect_findings(inputs: StepInputs, links: report.ReportLinks) -> list[Finding]:
     """Each effect on a Target the run tested with a stateable interval, as a finding read
     from its effects table: each Factor's the run claimed, at the term its claim reads, and
     each interaction's that is one term; the declared first, an interaction's among them,
@@ -341,7 +345,7 @@ def _effect_findings(inputs: StepInputs, links: report.ReportLinks) -> list[repo
     warnings = _assignment_warnings(links)
     design_factors = run_factors(links)
     found = []
-    for entry in sorted(report.ledger_entries_of(inputs), key=lambda entry:
+    for entry in sorted(ledger_entries_of(inputs), key=lambda entry:
                         entry.family != DECLARED):
         if links.made_by.get(str(entry.artifact_id)) != "experiment_effects":
             continue
@@ -357,7 +361,7 @@ def _effect_findings(inputs: StepInputs, links: report.ReportLinks) -> list[repo
 
 
 def _effect_finding(entry: LedgerEntry, row: pd.Series, links: report.ReportLinks,
-                    warnings: tuple[str, ...]) -> report.Finding | None:
+                    warnings: tuple[str, ...]) -> Finding | None:
     """The effect in `row` of the effects table a Test ledger `entry` tests, as a finding,
     None where its interval can't be stated: a Factor's level less its first, or an
     interaction's one contrast. It carries the assignment's `warnings`, each alias line that
@@ -389,7 +393,7 @@ def _effect_finding(entry: LedgerEntry, row: pd.Series, links: report.ReportLink
                    if term in aliased_terms(str(line))]
     if fit_table["intent_to_treat"]:
         limitations.append(INTENT_TO_TREAT_LIMITATION)
-    return report.Finding(
+    return Finding(
         topic="hypothesis_testing" if entry.family == DECLARED else "effect_estimation",
         evidence=effects.id, targets=(target,), measure=entry.note, difference=True,
         what=what, number=number, interval=interval,
@@ -418,7 +422,7 @@ def _best_html(targets: list[str], design: Design, claims: list[Claim],
     tables = [links.artifacts[artifact_id_of(BEST_PREFIX, target, factor)]
               for target, factor in itertools.product(targets, design.factors)]
     found = "".join(_claims_html(claims, table.id, links) for table in tables)
-    shown = "".join(report.artifact_table_html(table) for table in tables)
+    shown = "".join(artifact_table_html(table) for table in tables)
     return ("<p>Each Factor's levels compared, by Hsu's multiple comparisons with the best, "
             "with one reference level, which each table's caption names: where the Objective "
             "says which way is better, the level with the highest observed mean, or the lowest "
@@ -440,4 +444,4 @@ def _claims_html(claims: list[Claim], artifact_id: str, links: report.ReportLink
 def _result_html(claim: Claim, links: report.ReportLinks) -> str:
     """Separate the badge and Target from the sentence conditional on assignment."""
     labeled = replace(claim, text=f" result for {claim.target}. {claim.text}")
-    return report.claim_html(labeled, links)
+    return claim_html(labeled, links)

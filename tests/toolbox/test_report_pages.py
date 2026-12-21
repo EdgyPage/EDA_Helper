@@ -15,7 +15,8 @@ import pytest
 import report_checks
 import scaling
 
-from eda_helper import notes, report, report_claims, report_pages, run_file
+from eda_helper import notes, report_claims, report_pages, run_file
+from eda_helper.report_figures import artifact_table_html
 from eda_helper import page as page_module
 from eda_helper.notes import NOTES_FILE
 from eda_helper.page import ArticleSection, caption_id_of, data_table, figure
@@ -1118,7 +1119,7 @@ def test_a_table_s_caption_sits_inside_its_fold() -> None:
     """06's beginner reader, stop 7: in Brief a table's caption stayed outside the fold that
     holds its table."""
     section = Section(key="late", label="Late orders",
-                      finding=f"<p>Result 0</p>{report.artifact_table_html(LATE_ARTIFACT)}")
+                      finding=f"<p>Result 0</p>{artifact_table_html(LATE_ARTIFACT)}")
     (written,) = render_topic(COMPARISON, context=CONTEXT, sections=[section])
     brief = report_checks.in_view(written.html, "brief")
     assert folded_tables_in(brief) == [False]

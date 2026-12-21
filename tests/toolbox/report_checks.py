@@ -52,7 +52,7 @@ Report meets it only once that Workflow states its findings through `report_clai
 
 `text_outside_methods_of` reads a page's own sentences, the Methods appendix left out.
 
-What a Report's HTML must hold for the checks to read it, as `eda_helper/report.py` writes it:
+What a Report's HTML must hold for the checks to read it, as the Report modules write it:
 
 - a Citation chip is `<a class="cite" href="packet/...">`; one with no Artifact is
   `<span class="cite-missing">`;
@@ -90,6 +90,7 @@ from pathlib import Path
 
 import offline_policy
 from eda_helper import page, report, report_history, run
+from eda_helper.report_results import claims_of, ledger_entries_of, proposals_of
 from eda_helper.model_cards import CARD_PREFIX
 from eda_helper.paths import OVERVIEW
 from eda_helper.report_claims import (FEWEST_FINDINGS, MOST_FINDINGS, NO_FINDINGS,
@@ -110,7 +111,7 @@ def stub_report(inputs: StepInputs, *, links: report.ReportLinks | None = None
 
 # The id of the JSON block listing the Report's data names and Predictors.
 NAMES_ID = "report-names"
-# The Data packet's folder beside a Report, as its links name it (`report.PACKET_FOLDER`).
+# The Data packet's folder beside a Report, as its links name it (`paths.PACKET_FOLDER`).
 PACKET_FOLDER = "packet"
 # The id of the Methods appendix's section, whose guide entries may name a banned word in
 # double quotes as the word itself, such as "significant" in the entry on why a Report never
@@ -407,8 +408,8 @@ class ReportInventory:
 def report_inventory(inputs: StepInputs) -> ReportInventory:
     """Snapshot the evidence handed to a Report, preserving Claim order and multiplicity."""
     artifacts = report.links_of(inputs, []).artifacts
-    claims = report.claims_of(inputs)
-    methods = {entry.method for entry in report.ledger_entries_of(inputs)}
+    claims = claims_of(inputs)
+    methods = {entry.method for entry in ledger_entries_of(inputs)}
     missing = []
     for claim in claims:
         methods.update(claim.guide_entries)
@@ -416,7 +417,7 @@ def report_inventory(inputs: StepInputs) -> ReportInventory:
             missing.append(claim.text)
         missing.extend(key for key in claim.citations if key not in artifacts)
     warnings = []
-    for proposal in report.proposals_of(inputs):
+    for proposal in proposals_of(inputs):
         warnings.extend(proposal.warn)
         missing.extend(key for key in proposal.artifact_ids if key not in artifacts)
     return ReportInventory(

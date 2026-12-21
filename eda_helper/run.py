@@ -100,14 +100,9 @@ import pandas as pd
 
 from . import page, report_history, report_publish, report_share, run_plan
 from .report_exposure import has_historical_report
-from .report import (
-    MODEL_CURVE_SECTION,
-    NOTES_SECTION,
-    OPENINGS_ID,
-    PAIRED_SECTION,
-    RUN_FOLDER_SECTION,
-    RUN_RECORD,
-)
+from .report import NOTES_SECTION, PAIRED_SECTION, RUN_FOLDER_SECTION
+from .report_figures import MODEL_CURVE_SECTION
+from .report_results import OPENINGS_ID, RUN_RECORD
 from .notes import NOTES_FILE, read_notes
 from .artifacts import artifact_of, packet_files_of, write_artifact
 from .cache import is_column_folder, read_column_index, write_column_cache

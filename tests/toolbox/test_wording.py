@@ -507,7 +507,11 @@ def test_any_other_count_takes_the_plural_with_thousands_separators(count: int,
 
 # The modules whose user-facing strings (messages, evidence, refusals, warnings, step
 # descriptions) were reworded to pass the banned check.
-REWORDED_MODULES = ["column_types", "graph", "graph_data", "units", "workflows", "report"]
+REWORDED_MODULES = [
+    "column_types", "graph", "graph_data", "units", "workflows", "report", "report_claims",
+    "report_explore_models", "report_explore_shared", "report_figures", "report_periods_weeks",
+    "report_results", "report_statements",
+]
 
 
 def _message_strings(module: str) -> list[tuple[int, str]]:

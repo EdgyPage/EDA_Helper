@@ -17,6 +17,7 @@ import pytest
 import report_checks
 
 from eda_helper import report, run_plan, workflows
+from eda_helper.report_results import RUN_RECORD
 from eda_helper.checkpoints import is_inner
 from eda_helper.records import ArtifactData, RunSummaryRow, StepInputs, StepResult
 from eda_helper.report_pages import Section
@@ -149,7 +150,7 @@ def _inputs() -> StepInputs:
                             data=ESTIMATE)
     return StepInputs(run_file={report.RUN_FOLDER_SECTION: "run-explore-orders-1"},
                       earlier={run_plan.STEP: StepResult(artifacts=[estimate]),
-                               report.RUN_RECORD: StepResult(artifacts=[summary])})
+                               RUN_RECORD: StepResult(artifacts=[summary])})
 
 
 def _rendered(workflow: str = "explore") -> tuple[list[Section], report.ReportLinks]:

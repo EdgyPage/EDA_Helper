@@ -10,7 +10,7 @@ import pytest
 import report_checks
 
 import eda_helper as eh
-from eda_helper import report
+from eda_helper.report_figures import MODEL_CURVE_SECTION
 from eda_helper import (cache, clean_dataset, run_file, search, steps_describe, steps_explore,
                         steps_explore_dataset, steps_explore_distributions,
                         steps_explore_pruning, suite_models)
@@ -62,7 +62,7 @@ def test_requested_graphs_respect_training_scope(
         graph_request("histogram", "value", parts=["training"]),
         graph_request("histogram", "value", parts=["validation"]),
         graph_request("model_curve", "value", "amount") | {"model": "ols"}])
-    inputs.run_file[report.MODEL_CURVE_SECTION] = lambda request: pytest.fail(
+    inputs.run_file[MODEL_CURVE_SECTION] = lambda request: pytest.fail(
         "Training-only graphs opened a saved model")
     inputs.run_file["inputs"]["clean_datasets"] = [CLEAN]
     inputs.run_file["workflow"] = workflow

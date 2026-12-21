@@ -12,6 +12,10 @@ import numpy as np
 import pandas as pd
 
 from . import intervals, page, report
+from .report_figures import artifact_table_html
+from .report_overview import Finding
+from .report_results import OPENINGS_ID
+from .report_statements import claims_html
 from .artifacts import artifact_id_of
 from .records import ArtifactData, Claim, StepInputs
 from .report_claims import NumberClaim, measured
@@ -26,8 +30,8 @@ from .text import number_text
 from .wording import level_words
 from .report_explore_shared import (
     CONFIRMATION, CONFIRMATION_PART, LONG_TABLE_ROWS, _View, _artifacts_from,
-    _available_guide_links, _figure_drawn_from, _openings_count_of,
-    _openings_sentence, _packet_pointer, _row_estimate_of, _table_html,
+    _available_guide_links, _figure_drawn_from, _openings_count_of, _openings_sentence,
+    _packet_pointer, _row_estimate_of, _table_html, how_computed,
 )
 from .steps_explore_models import _interval_kind
 from .text import percent_text
@@ -48,7 +52,7 @@ class _ChosenScore:
     was chosen, with what the Confirmation part measured; and as the Headline of the
     Target's Confirmation part (`headline`), its score there."""
 
-    finding: report.Finding
+    finding: Finding
     headline: NumberClaim
 
 
@@ -75,7 +79,7 @@ def _chosen_score(links: report.ReportLinks, profile: dict[str, object],
     unit = "" if view.yes_no else links.units.get(target, "")
     words = f"{_measure_words(measure)} of {winner} for {view.whose}"
     confirmation_check = measured(confirmation_estimate.number, confirmation_estimate.interval)
-    finding = report.Finding(
+    finding = Finding(
         topic="model_selection", evidence=board.id, targets=(target,),
         what=f"{words} on the Validation part", number=validation_estimate.number,
         interval=validation_estimate.interval, unit=unit, level=links.level,
@@ -119,7 +123,7 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
                      "because the "
                      "run chose these models itself on the Validation part and only a "
                      "hypothesis the Objective declared before the run can be primary.</p>")
-        shown.append(report.claims_html(claims, links))
+        shown.append(claims_html(claims, links))
     shown += _cost_decision_html(inputs, links, CONFIRMATION,
                                  artifact_id_of(CONFIRMATION_COST_DECISION, target))
     redrawn = links.artifacts.get(artifact_id_of(CONFIRMATION_COST_CONFUSION, target))
@@ -137,8 +141,8 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
     calibration = _artifacts_from(inputs, CONFIRMATION,
                                   artifact_id_of("table:confirmation-calibration", target))
     if calibration:
-        shown.append(report.how_computed("".join(report.artifact_table_html(artifact)
-                                                 for artifact in calibration)))
+        shown.append(how_computed("".join(artifact_table_html(artifact)
+                                          for artifact in calibration)))
     return "\n".join(shown)
 
 
@@ -176,7 +180,7 @@ def _openings_html(links: report.ReportLinks, target: str) -> str:
     if count is None:
         return "<p>The runner's record of the Confirmation part wasn't given.</p>"
     return (f"<p>{page.escaped_text(_openings_sentence(count, target))} Evidence: "
-            f"{report.citation_chips([report.OPENINGS_ID], links)}</p>")
+            f"{report.citation_chips([OPENINGS_ID], links)}</p>")
 
 
 def _coverage_html(coverage: ArtifactData, profile: dict[str, object],

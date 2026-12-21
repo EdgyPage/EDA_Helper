@@ -17,6 +17,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from .effect_sizes import bound_text, direction_of
 from .intervals import level_text
 from .text import number_text, texts_at_one_precision
 from .wording import sentence_start
@@ -221,6 +222,13 @@ def estimate_and_interval_texts(number: float, interval: tuple[float, float]) ->
 def _alike(values: Sequence[float], texts: Sequence[str]) -> bool:
     """Whether two different values are written alike."""
     return len(set(texts)) < len(set(values))
+
+
+def one_sided_text(interval: tuple[float, float], level: float) -> str:
+    """The bound and declared direction of a one-sided interval at confidence `level`.
+    "95% lower bound 0.9, one-sided: greater" has an endless upper end.
+    "95% upper bound 2.7, one-sided: less" has an endless lower end."""
+    return f"{bound_text(interval, level)}, one-sided: {direction_of(interval)}"
 
 
 def estimate_text(number: float, interval: tuple[float, float], unit: str, *, level: float
