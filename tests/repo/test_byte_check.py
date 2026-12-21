@@ -8,6 +8,9 @@ write small fixtures in that layout rather than build runs.
 import json
 from pathlib import Path
 
+import pytest
+
+from eda_helper import report_publish
 from tools import byte_check
 
 HASH_A = "a" * 64
@@ -108,6 +111,51 @@ def test_the_overview_s_html_total_is_noise():
     assert byte_check.without_noise(line) == byte_check.without_noise(
         line.replace("0.4597", "0.4596"))
     assert "HTML pages total <bytes> MiB" in byte_check.without_noise(line)
+
+
+def _overview(total: str, spaces: int) -> str:
+    padding = " " * spaces
+    return (f'<h1>Forecast</h1><p class="notice">HTML pages total {total} MiB. '
+            'Check the file size limit before sharing the Report.</p>'
+            f'{padding}<p>Rows 400</p>')
+
+
+def test_the_overview_s_html_total_and_padding_share_32_characters(tmp_path: Path) -> None:
+    name = "forecast/run-forecast-1/overview.html"
+    before = _overview("0.125", 27)
+    after = _overview("0.1251", 26)
+    # Check both examples against the publisher with different sizes of the other page.
+    for size, expected in ((130_900, before), (131_000, after)):
+        (tmp_path / "other.html").write_bytes(b"x" * size)
+        html = "<h1>Forecast</h1><p>Rows 400</p>"
+        assert report_publish.finish_overview(tmp_path, html, warning_page_mib=1) == expected
+    comparison = _pair(tmp_path, {name: before}, {name: after})
+    assert comparison.passed, byte_check.result_text(comparison)
+
+
+@pytest.mark.parametrize(("original", "changed"), [
+    ("0.125", "0.1251"),  # One more digit without giving up a space.
+    ("</p> ", "</p>  "),
+    ("</p> ", "</p>\n"),
+    ("notice", "warning"),
+    ("sharing", "sending"),
+    ("Check the", "Check  the"),
+    ("400", "401"),
+])
+def test_changes_beside_the_overview_s_html_total_are_reported(
+    tmp_path: Path, original: str, changed: str,
+) -> None:
+    name = "forecast/run-forecast-1/overview.html"
+    before = _overview("0.125", 27)
+    after = before.replace(original, changed)
+    comparison = _pair(tmp_path, {name: before}, {name: after})
+    assert [difference.path for difference in comparison.differences] == [name]
+
+
+def test_only_the_complete_overview_notice_explains_the_padding() -> None:
+    before = _overview("0.125", 27).replace(" before sharing the Report", "")
+    after = _overview("0.1251", 26).replace(" before sharing the Report", "")
+    assert byte_check.without_noise(before) != byte_check.without_noise(after)
 
 
 def test_a_run_s_own_record_of_its_time_is_left_out(tmp_path):
