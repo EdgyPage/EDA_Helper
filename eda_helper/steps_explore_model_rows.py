@@ -291,14 +291,15 @@ def _shared_scoring_rows(rows: ModelRows, local: ModelRows, split: str) -> Model
 
 def _fit_model_rows(rows: ModelRows, added: list[str], only: list[str] | None,
                     quantile_coefficients: dict[str, pd.DataFrame] | None,
-                    network: _ExploreNetwork | None) -> tuple[ModelRows, ModelFits]:
+                    network: _ExploreNetwork | None, *, refused: frozenset[str] = frozenset()
+                    ) -> tuple[ModelRows, ModelFits]:
     """Fit the selected rows with a single model suite and the optional graph fit, reading
     back each fit kept under its design within `fits_kept_by`."""
     named = [name for name in dict.fromkeys([*added, *(only or [])])
              if name != bayesian_network.MODEL]
     fits = fitted_models_of(rows, named, quantile_coefficients,
                             kept=None if only is None else {BASELINE_ROW, *named},
-                            kept_fits=_kept_fits.get())
+                            refused=refused, kept_fits=_kept_fits.get())
     if network is not None:
         return _with_network_fit(rows, fits, network)
     return rows, fits

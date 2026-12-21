@@ -350,6 +350,9 @@ def _cox_coefficients_shown(table: pd.DataFrame, level: str) -> pd.DataFrame:
 def _card_importances_html(data: dict[str, object], links: report.ReportLinks) -> str:
     """Read the Validation score drops, their paired intervals and the saved findings."""
     importances = data["importances"]
+    if "refusal" in data:
+        return (f"<p>{page.escaped_text(data['refusal'])} Permutation importance was not "
+                "measured. The run did not save this fit for prediction.</p>")
     if not data["predictors"]:
         return "<p>Permutation importance has no Predictors to shuffle in this model.</p>"
     sentences = "".join(f"<p>{page.escaped_text(sentence)}</p>"

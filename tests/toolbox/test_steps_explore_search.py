@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.tree import DecisionTreeClassifier
 
 import eda_helper as eh
 from eda_helper import model_cards, run_file, search, workflows
@@ -35,6 +36,8 @@ from test_model_cards import lists_in
 from test_run import stub_report
 from test_steps_explore import (_rote_feature_inputs, _rote_feature_rows, interaction_study,
                                 SEARCH_GAIN)
+from test_steps_explore_features import STAFF_BY_SITE
+from test_suite_models import model_rows
 
 
 # --- The guided search: the plain fit beside the search's candidates --------------------------
@@ -332,6 +335,199 @@ def test_a_search_past_its_budget_carries_the_warning_into_its_path(
 def test_a_search_within_its_budget_carries_no_warning(tmp_path: Path) -> None:
     result = searched(interaction_study(tmp_path))
     assert path_item(result, SEARCH_PROFILE)["past_budget"] is None
+
+
+# --- A search fit whose chances are missing: skipped, not a stop ------------------------------
+
+
+def class_study(folder: Path, *, noise: float = 0.8) -> StepInputs:
+    """A Target of three classes that `staff` sorts exactly at zero noise. With the default
+    noise the multinomial Logit fits and predicts every chance."""
+    table = _rote_feature_rows(320, 0)
+    rng = np.random.default_rng(91)
+    staff = rng.normal(size=len(table))
+    table["staff"] = staff
+    noisy = staff + rng.normal(scale=noise, size=len(table))
+    table["value"] = np.select([noisy < -0.5, noisy < 0.5], ["low", "middle"], "high")
+    inputs = _rote_feature_inputs(folder, table, ["staff", "site"], split_date=None,
+                                  kinds={"value": "categorical"})
+    inputs.run_file["suite"]["add"] = ["multinomial_logit"]
+    return inputs
+
+
+def search_fits_predict_missing_chances(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make each of the search's own multinomial Logit fits (its list named "search") predict
+    a missing chance for every row, as the multinomial Logit does on a Target its Predictors
+    sort exactly (scikit-learn's wine data); the plain fit's chances stay as they are."""
+    rows = list(suite_models.MODELS)
+    place = [row.name for row in rows].index("multinomial_logit")
+    plain = rows[place]
+
+    def predict(fit: suite_models.FittedModel, model_rows: suite_models.ModelRows,
+                positions: np.ndarray) -> np.ndarray:
+        chances = plain.predict(fit, model_rows, positions)
+        if fit.predictor_set == "search":
+            return np.full(np.shape(chances), np.nan)
+        return chances
+    rows[place] = dataclasses.replace(plain, predict=predict)
+    monkeypatch.setattr(suite_models, "MODELS", tuple(rows))
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_validation_keeps_reasons_without_each_refused_models_predictions(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = model_rows("categorical")
+    baseline = suite_models.fit_baseline(rows, "full")
+    logit = suite_models.fit_multinomial_logit(rows, "full")
+    search_fits_predict_missing_chances(monkeypatch)
+
+    def job_at(count: int) -> Callable[[], object]:
+        fits = [dataclasses.replace(logit, name=f"variant {i}", predictor_set="search")
+                for i in range(count)]
+
+        def score() -> None:
+            scores = suite_models.validation_scores_of([baseline, *fits], rows, 7)
+            assert len(scores.refusals) == count
+            assert list(scores.predictions) == [baseline.name]
+
+        return score
+
+    with fewer_resamples():
+        scaling.check_peak_flat(job_at, (2, 16))
+
+
+def trials_of(result: StepResult, stand_in: str) -> pd.DataFrame:
+    """The search stages table's rows of `stand_in`, in a fixed order."""
+    table = path_item(result, STAGES_TABLE)
+    own = table[table["stand_in"] == stand_in].astype({"option": str})
+    return own.sort_values(["stage", "option"]).reset_index(drop=True)
+
+
+def path_text(result: StepResult) -> str:
+    """Everything the search's path Artifacts say: their captions and their data."""
+    items = [artifact_of(result, artifact_id_of(prefix, "value"))
+             for prefix in (STAGES_TABLE, RUNGS_TABLE, PATH_TABLE, SEARCH_PROFILE)]
+    return "\n".join(f"{item.caption}\n{item.data}" for item in items)
+
+
+def assert_missing_chance_reason(evidence: str) -> None:
+    """The reader can tell why the model couldn't be scored."""
+    reason = evidence.lower()
+    assert "chance" in reason and ("missing" in reason or "no chance" in reason), evidence
+    assert "scor" in reason, evidence
+
+
+@pytest.mark.parametrize("setting", ["off", "default"])
+def test_a_plain_fit_with_missing_chances_is_refused_while_other_models_score(
+        tmp_path: Path, setting: str) -> None:
+    inputs = class_study(tmp_path, noise=0.0)
+    inputs.run_file["suite"]["only"] = ["multinomial_logit", "shallow_tree"]
+    result = searched(inputs, setting)
+    logit = "multinomial_logit (full)"
+    for label in ("low", "middle", "high"):
+        board = board_in(result, f"value-{label}").set_index("model", verify_integrity=True)
+        refused = board.loc[logit]
+        assert refused["plain_fit"] and pd.isna(refused["auc"])
+        assert not refused["checked_on_confirmation"]
+        assert_missing_chance_reason(" ".join(refused.astype(str)))
+        assert board.loc[["baseline (full)", "shallow_tree (full)"], "auc"].notna().all()
+    card = card_json_of(result, "value", logit)
+    assert_missing_chance_reason(json.dumps(card))
+    assert card["importances"] == {"table": [], "sample": None, "measure": None,
+                                   "sentences": [card["refusal"]]}
+
+
+def test_a_missing_chance_excludes_a_fit_from_interactions_segments_and_confirmation(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    inputs = rare_class_inputs(tmp_path)
+    inputs.run_file["combinations"] = [STAFF_BY_SITE]
+    inputs.run_file["suite"]["only"] = ["logit", "shallow_tree"]
+    predict = DecisionTreeClassifier.predict_proba
+    fit = DecisionTreeClassifier.fit
+    refitted = []
+
+    def fit_tree(tree: DecisionTreeClassifier, *args: object, **kwargs: object
+                 ) -> DecisionTreeClassifier:
+        if "models" in inputs.earlier:
+            refitted.append(tree)
+        return fit(tree, *args, **kwargs)
+
+    def one_missing(tree: DecisionTreeClassifier, matrix: np.ndarray) -> np.ndarray:
+        chances = predict(tree, matrix)
+        chances[0, 1] = np.nan
+        return chances
+
+    monkeypatch.setattr(DecisionTreeClassifier, "predict_proba", one_missing)
+    monkeypatch.setattr(DecisionTreeClassifier, "fit", fit_tree)
+    results = through_confirmation(inputs)
+    board = board_in(results["models"]).set_index("model")
+    assert_missing_chance_reason(" ".join(board.loc["shallow_tree (full)"].astype(str)))
+    confirmed = artifact_of(results["confirmation"],
+                            artifact_id_of("table:confirmation-scores", "value")).data
+    assert "logit (full)" in set(confirmed["model"])
+    assert not confirmed["model"].str.startswith("shallow_tree").any()
+    assert not refitted, "Segments and Confirmation skip a refused plain fit before fitting"
+
+
+@pytest.mark.parametrize("last_round", [1, 2])
+def test_a_halving_refusal_counts_the_candidate_and_its_last_round(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, last_round: int) -> None:
+    inputs = class_study(tmp_path)
+    inputs.run_file["suite"]["only"] = ["multinomial_logit"]
+    run_halving = steps_explore_models.run_halving
+    attempts = []
+
+    def fit(model: str, choices: dict, settings: dict, train: np.ndarray,
+            valid: np.ndarray) -> tuple[float, tuple[float, float]] | suite_models.ScoreRefusal:
+        attempts.append(model)
+        if len(attempts) == last_round:
+            return suite_models.ScoreRefusal(reason="Missing chances on Validation.")
+        return 1.0, (0.0, 2.0)
+
+    def halve(*args: object, **options: object) -> object:
+        return run_halving(*args, **{**options, "fit": fit})
+
+    monkeypatch.setattr(steps_explore_models, "run_halving", halve)
+    result = searched(inputs)
+    assert attempts == ["multinomial_logit"] * last_round
+    profile = path_item(result, SEARCH_PROFILE)
+    assert profile["candidates"] == 1
+    assert any(f"round {last_round}" in line and "Missing chances" in line
+               for line in profile["skipped"])
+    rounds = path_item(result, RUNGS_TABLE)
+    assert rounds["model"].tolist() == attempts
+    assert rounds["rung"].tolist() == list(range(1, last_round + 1))
+    assert rounds["entered"].tolist() == [1] * last_round
+    assert rounds["went_on"].tolist() == [1] * (last_round - 1) + [0]
+
+
+def test_a_search_fit_that_predicts_missing_chances_is_skipped_not_a_stop(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "every").mkdir()
+    (tmp_path / "missing").mkdir()
+    every = searched(class_study(tmp_path / "every"))
+    search_fits_predict_missing_chances(monkeypatch)
+    result = searched(class_study(tmp_path / "missing"))
+    board = board_in(result, "value-low")
+    assert "multinomial_logit (full)" in set(board["model"]), "the plain fit, still ranked"
+    assert board["auc"].notna().all(), "every candidate ranked was scored"
+    logit = trials_of(result, "multinomial_logit")
+    assert logit["validation_score"].notna().all()
+    before = trials_of(every, "multinomial_logit")
+    assert len(logit) < len(before), "the stand-in's trial with missing chances, skipped"
+    kept = set(zip(logit["stage"], logit["option"]))
+    assert kept < set(zip(before["stage"], before["option"]))
+    pd.testing.assert_frame_equal(trials_of(result, search.TREE_STAND_IN),
+                                  trials_of(every, search.TREE_STAND_IN))
+    baseline = board_in(every, "value-low").query("model == 'baseline (full)'")
+    pd.testing.assert_frame_equal(board.query("model == 'baseline (full)'")
+                                  .drop(columns=["slot"]).reset_index(drop=True),
+                                  baseline.drop(columns=["slot"]).reset_index(drop=True))
+    search_path_text = path_text(result)
+    assert "multinomial" in search_path_text and "missing" in search_path_text, (
+        "the search's path says which fit it skipped, and why")
+    assert_missing_chance_reason(search_path_text)
 
 
 # --- Model cards: every stage's choice, and the exact refit from a card -----------------------

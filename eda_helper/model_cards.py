@@ -180,7 +180,8 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
                   transforms: dict[str, dict[str, object]] | None = None,
                   importances: Importances | None = None,
                   fitted_with: FittedWith | None = None,
-                  network: NetworkFit | None = None) -> ArtifactData:
+                  network: NetworkFit | None = None,
+                  refusal: str | None = None) -> ArtifactData:
     """The Model card of `fit`, fitted on `rows`, as an Artifact whose data is its JSON copy.
 
     `chosen_by_only` says the Run file's `suite.only` chose the model. `lineage` gives each
@@ -189,7 +190,8 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
     "lambda": 0.0}`), by the Predictor's name; a Predictor neither names has an empty Lineage
     and no transform. Pass `importances` when the same evidence also selects model curves,
     `fitted_with` for what `design_of` and `refit_of` read, and a Bayesian network's
-    `network` for its Node formulas."""
+    `network` for its Node formulas. A `refusal` explains why this fit has no Validation
+    score and its permutation importance could not be measured."""
     if lineage is None:
         lineage = {}
     if transforms is None:
@@ -215,9 +217,11 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
         card["versions"] = dict(software_versions())
     if network is not None:
         card["nodes"] = [_node_json(column, node) for column, node in network.fits.items()]
-    if importances is None:
+    if refusal is not None:
+        card["refusal"] = refusal
+    elif importances is None:
         importances = permutation_importances_of(fit, rows)
-    card["importances"] = _importances_json(importances)
+    card["importances"] = _importances_json(importances, refusal)
     return ArtifactData(
         id=card_id_of(rows.target, fit.name), kind="test result",
         title=f"The Model card of {fit.name}, for {rows.target}",
@@ -292,8 +296,11 @@ def _node_json(column: str, fit: FittedModel) -> dict[str, object]:
                                     for row in table.to_dict("records")]}
 
 
-def _importances_json(importances: Importances) -> dict[str, object]:
-    """Write the measure, Validation sample, individual and grouped drops, and intervals."""
+def _importances_json(importances: Importances | None, refusal: str | None
+                      ) -> dict[str, object]:
+    """The measured drops with intervals, or why the table is empty for a refused fit."""
+    if refusal is not None:
+        return {"table": [], "sample": None, "measure": None, "sentences": [refusal]}
     table = []
     for row in importances.table.to_dict("records"):
         predictors = row["predictors"]

@@ -214,7 +214,13 @@ def _models_opening_html(profile: dict[str, object], links: report.ReportLinks) 
                     "Target has, pull those three, so the medians lead. Each model's errors, "
                     "actual less predicted, are shown whole too: their percentiles, and a "
                     "histogram for each model chosen on the Validation part.")
-    return ("<p>Every model is fitted on the Training part and scored on the Validation part, "
+    opening = "Every model is fitted on the Training part and scored on the Validation part"
+    setup = links.artifacts.get(artifact_id_of(MODELS_PROFILE, str(profile["target"])))
+    if setup is not None and setup.data.get("refusals"):
+        opening = ("Every model is fitted on the Training part. The comparison leaves out "
+                   "fits with missing predicted chances. The remaining fits are scored on "
+                   "the Validation part")
+    return (f"<p>{opening}, "
             f"each measure with a {level_words(links.level, 'interval')} resampling whole "
             "Units, all of a model's "
             f"measures read from the same resamples. {measures} Skill is measured against the "

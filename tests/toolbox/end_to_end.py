@@ -218,7 +218,8 @@ def comparable_text_of(done: Ran) -> str:
     text = ESTIMATE_TABLE.sub(lambda table: ESTIMATE_CELLS.sub("<rates>", table[0]), text)
     text = re.sub(rf"The Run plan estimated {ESTIMATED_TIME}", "The Run plan estimated <time>",
                   text)
-    text = re.sub(rf"The steps took {DURATION}", "The steps took <time>", text)
+    text = re.sub(rf"(The steps took|Earlier sittings also spent) {DURATION}", r"\1 <time>",
+                  text)
     # The time chart, longest pieces, sittings and memory peak vary with the run.
     summary = (r'<section id="(run-summary|step_times|sittings|inside_steps|memory)">'
                r'.*?</section>')

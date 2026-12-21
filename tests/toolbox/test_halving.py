@@ -14,6 +14,7 @@ import scaling
 from eda_helper import checkpoints, halving
 from eda_helper.records import SearchCandidate, StepResult
 from eda_helper.run_file import SETTINGS
+from eda_helper.suite_models import ScoreRefusal
 
 
 FIT_COUNTS = (25_000, 75_000, 200_000)
@@ -261,6 +262,36 @@ def test_two_settings_of_one_model_keep_separate_fits_and_checkpoints(tmp_path: 
     fitted.clear()
     assert run() == results
     assert not fitted
+
+
+@pytest.mark.parametrize("refused", [True, False])
+def test_only_a_refusal_disqualifies_an_earlier_score_on_fit_and_replay(
+        tmp_path: Path, refused: bool) -> None:
+    training, validation, units = study_rows(48, 18)
+    tree = halving.HalvingCandidate(model="shallow_tree", family="single tree",
+                                    stage_choices={}, settings={"depth": 3})
+    other = replace(tree, settings={"depth": 4})
+    attempts = []
+
+    def fit(model: str, choices: dict, settings: dict, train: np.ndarray,
+            valid: np.ndarray) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
+        depth = settings["depth"]
+        attempts.append(depth)
+        if len(attempts) == 3:
+            return ScoreRefusal(reason="Missing chances") if refused else None
+        return float(depth), (2.0, 5.0)
+
+    run = partial(halving.run_halving, [tree, other], training, validation, units=units,
+                  fit=fit, fit_cost=row_cost, allowance=1_000, run_folder=tmp_path)
+    warning = "round 2.*Missing chances" if refused else "round 2"
+    expected = [other.settings] if refused else [tree.settings, other.settings]
+    for _ in range(2):
+        with pytest.warns(UserWarning, match=warning) as messages:
+            eligible = run()
+        if refused:
+            assert "earlier score" in str(messages[0].message)
+        assert attempts == [3, 4, 3]
+        assert [item.settings for item in eligible] == expected
 
 
 @pytest.mark.parametrize("changed", ["settings", "training", "validation", "seed", "scope"])

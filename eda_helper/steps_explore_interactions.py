@@ -31,7 +31,7 @@ from .steps_explore_model_rows import (
 )
 from .suite_models import (
     BAYESIAN_NETWORK_ROW, NUMBER_TYPES, FittedModel, ModelFits, ModelRows, fit_or_rebuild,
-    fit_with_warnings, model_name_of, model_row, predictions_of,
+    chance_refusal_of, fit_with_warnings, model_name_of, model_row, predictions_of,
 )
 from .suite_tests import grid_of, ledger_id_of
 from .text import number_text
@@ -287,7 +287,10 @@ def _validation_ranking_keys(rows: ModelRows, fits: list[FittedModel]
     counts = np.ones((1, len(np.unique(units))), dtype=np.int32)
     keys = {}
     for fit in fits:
-        statistics = error_statistics_of(actual, predictions_of(fit, rows, positions), units,
+        predicted = predictions_of(fit, rows, positions)
+        if chance_refusal_of(rows.target_type, predicted) is not None:
+            continue
+        statistics = error_statistics_of(actual, predicted, units,
                                          yes_no=yes_no, weights=weights)(counts)
         keys[fit.name] = ranking_values_of(statistics[leading][0], statistics[breaker][0],
                                            yes_no=yes_no)
@@ -311,7 +314,8 @@ def _better_interaction_fits(rows: ModelRows, tried: list[FittedModel]) -> list[
     keys = _validation_ranking_keys(rows, [*(fit for fit, _ in pairs),
                                            *(original for _, original in pairs)])
     return [fit for fit, original in pairs
-            if fit.name in keys and keys[fit.name] < keys[original.name]]
+            if fit.name in keys and original.name in keys
+            and keys[fit.name] < keys[original.name]]
 
 
 def tried_with_interactions_sentence(setup: dict[str, object]) -> str:
