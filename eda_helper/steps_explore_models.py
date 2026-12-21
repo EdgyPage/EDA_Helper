@@ -27,9 +27,9 @@ from .augmentation import (
     RARE_CLASS_SHARE, validation_calibration_of,
 )
 from .cache import read_column_index
-from .checkpoints import inner_part, write_inner_line
+from .checkpoints import inner_part, rows_fingerprint, write_inner_line
 from .clean_dataset import (CONFIRMATION, PART_COLUMN, PARTS, TRAINING, VALIDATION,
-                            open_clean_dataset)
+                            open_clean_dataset, unit_key_text_ranks_of)
 from .conformal import (
     MIN_LEVEL_VALIDATION_ROWS, ConformalIntervals, ConformalSets, QuantileEnds,
     calibrate_intervals, calibrate_sets, quantile_ends_of,
@@ -322,12 +322,14 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
     target = str(profile["target"])
     level = intervals.confidence_of(inputs.run_file)
     unit = profile["unit_key"]
-    names = list(dict.fromkeys(
-        [*profile["time_to_event"].values(), *sets["full"], *([unit] if unit else [])]))
-    part = open_clean_dataset(inputs.study_folder / profile["dataset"], [PART_COLUMN])
+    names = list(dict.fromkeys([*profile["time_to_event"].values(), *sets["full"]]))
+    folder = inputs.study_folder / profile["dataset"]
+    part = open_clean_dataset(folder, [PART_COLUMN])
     labels = np.asarray(part[PART_COLUMN].astype(str))
     positions = np.flatnonzero(np.isin(labels, [TRAINING, VALIDATION]))
     columns = _opened_columns(inputs.study_folder, profile, names, positions)
+    if unit is not None:
+        columns[unit] = unit_key_text_ranks_of(folder, unit, positions)
     durations = survival.durations_of(pd.DataFrame(columns), profile["time_to_event"],
                                       unit=unit)
     durations = durations.at(complete_follow_up_of(durations, columns, sets["full"],
@@ -335,7 +337,7 @@ def _time_to_event_models_of(inputs: StepInputs, profile: dict[str, object],
     training = labels[positions][durations.rows] == TRAINING
     fits, warned = time_to_event_fits_of(durations, columns, sets, profile["types"], training,
                                          level=level, cox=chosen is None or "cox" in chosen)
-    units = (np.asarray(columns[unit]) if unit else np.arange(len(positions)))
+    units = np.asarray(columns[unit]) if unit is not None else np.arange(len(positions))
     scores = time_to_event_scores_of(fits, durations.at(~training), units, level=level,
                                      seed=SEED)
     result = StepResult(lineage_entries=entries, sizes={
@@ -1941,8 +1943,8 @@ def _score_on_validation(found: _SearchRows, model: str, choices: dict[str, str]
     `settings` with stage `choices` on the Training rows at `training`: measured once for
     each list of Predictors, class balance, settings and rows, and read from `found.losses`
     after."""
-    key = (*_choice_key(found, model, choices, settings), training.tobytes(),
-           validation.tobytes())
+    key = (*_choice_key(found, model, choices, settings), rows_fingerprint(training),
+           rows_fingerprint(validation))
     if key not in found.losses:
         fit, _ = _fitted_choice(found, model, "search", choices, settings, training)
         found.losses[key] = None if fit is None else _loss_of(found.rows, validation, [fit])
@@ -1956,8 +1958,8 @@ def _keep_if_best(found: _SearchRows, key: tuple[object, ...], fit: FittedModel)
     and was scored on every Validation row with a smaller loss than the best kept."""
     loss = found.losses.get(key)
     training, validation = key[-2:]
-    if (loss is None or training != found.training.tobytes()
-            or validation != found.validation.tobytes()):
+    if (loss is None or training != rows_fingerprint(found.training)
+            or validation != rows_fingerprint(found.validation)):
         return
     kept = found.best_fits.get(fit.row)
     if kept is None or loss[0] < kept[1]:
@@ -1976,7 +1978,7 @@ def _seed_plain_losses(found: _SearchRows, plain: list[FittedModel]) -> None:
         choice = _choice_key(found, fit.row, choices, settings)
         if choice[1] != tuple(fit.predictors):
             continue
-        key = (*choice, found.training.tobytes(), found.validation.tobytes())
+        key = (*choice, rows_fingerprint(found.training), rows_fingerprint(found.validation))
         found.losses[key] = _loss_of(found.rows, found.validation, [fit])
         _keep_if_best(found, key, fit)
 

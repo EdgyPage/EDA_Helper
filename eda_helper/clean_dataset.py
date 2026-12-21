@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -124,6 +125,109 @@ def open_clean_dataset(folder: Path, columns: list[str] | None = None
         if columns is None or entry["name"] in columns:
             opened[entry["name"]] = _series_of(folder, entry)
     return opened
+
+
+@dataclass(frozen=True, kw_only=True)
+class UnitKey:
+    """A coded Unit key read as numbers, never as its text: `codes`, each row's code as
+    stored, mapped read-only from its file, -1 where the key is missing; and `text_ranks`,
+    each level's rank in the sorted order of its text, so `text_ranks[codes]` numbers the
+    Units as their text does. Read-only, so a pandas Series that carries it
+    (`unit_key_codes_column_of`) shares it rather than copying it with each operation."""
+
+    codes: np.ndarray
+    text_ranks: np.ndarray
+
+    def __deepcopy__(self, memo: dict[int, object]) -> UnitKey:
+        return self
+
+    def numbers_in_text_order(self, codes: np.ndarray) -> np.ndarray:
+        """Each of `codes`' Unit as a number that sorts as its text does, NaN where the
+        code is -1, the key missing."""
+        present = codes >= 0
+        numbers = np.full(len(codes), np.nan)
+        numbers[present] = self.text_ranks[codes[present]]
+        return numbers
+
+
+# The name of the attribute (`pd.Series.attrs`) a Unit key's column carries its UnitKey in.
+UNIT_KEY_ATTRS_ENTRY = "unit_key"
+
+
+def read_unit_key(folder: Path, column: str) -> UnitKey:
+    """The coded Unit key `column` of the column folder `folder` as numbers (`UnitKey`): its
+    levels' text is read once, for their ranks, and let go. The one reader of a Unit key that
+    keeps none of its text, a few bytes a Unit where its levels as text keep tens."""
+    levels = np.array(read_levels(folder, column), dtype=object)
+    ranks = np.empty(len(levels), dtype=np.int64)
+    ranks[np.argsort(levels, kind="stable")] = np.arange(len(levels))
+    del levels
+    ranks.flags.writeable = False
+    return UnitKey(codes=cached_column(folder, column), text_ranks=ranks)
+
+
+def unit_key_codes_column_of(folder: Path, column: str) -> pd.Series:
+    """The Unit key `column` of the column folder `folder` as a column of numbers: a coded
+    key's codes as float64, NaN where it is missing, carrying its `UnitKey` in its attrs
+    (`UNIT_KEY_ATTRS_ENTRY`) for `unit_numbers_in_text_order_of`; a measure key as
+    `open_clean_dataset` opens it. The attrs are for explore's model columns alone, which
+    travel by name through the model rows and the interaction tests; any other caller
+    reads the key with `read_unit_key` or `unit_key_text_ranks_of` instead."""
+    if read_column_entry(folder, column)["type"] not in CODED_TYPES:
+        return open_clean_dataset(folder, [column])[column]
+    key = read_unit_key(folder, column)
+    series = pd.Series(_codes_as_numbers(key.codes), name=column, copy=False)
+    series.attrs[UNIT_KEY_ATTRS_ENTRY] = key
+    return series
+
+
+def unit_numbers_in_code_order_of(key: pd.Series) -> np.ndarray:
+    """Each row's Unit as a number that sorts as the Unit key's codes do, taken as pandas holds
+    it, so no copy of the key's text is made: a category key's codes and a column from
+    `unit_key_codes_column_of`'s codes, each -1 where the key is missing, or any other
+    key's values as they are."""
+    if isinstance(key.dtype, pd.CategoricalDtype):
+        return key.array.codes
+    if UNIT_KEY_ATTRS_ENTRY in key.attrs:
+        return _numbers_as_codes(key.to_numpy())
+    return key.to_numpy()
+
+
+def unit_numbers_in_text_order_of(key: pd.Series) -> np.ndarray:
+    """Each row's Unit as a number that sorts as the Unit key's text does, NaN where the key
+    is missing (a missing text's row is left for the caller to drop): a column from
+    `unit_key_codes_column_of` numbered by its levels' text ranks, and any other key's values as
+    they are."""
+    unit_key = key.attrs.get(UNIT_KEY_ATTRS_ENTRY)
+    if unit_key is None:
+        return key.to_numpy()
+    return unit_key.numbers_in_text_order(_numbers_as_codes(key.to_numpy()))
+
+
+def _codes_as_numbers(codes: np.ndarray) -> np.ndarray:
+    """A Unit key's codes as float64, NaN where a code is -1, the key missing: how a column
+    from `unit_key_codes_column_of` holds them. `_numbers_as_codes` reads them back."""
+    numbers = codes.astype(np.float64)
+    numbers[codes < 0] = np.nan
+    return numbers
+
+
+def _numbers_as_codes(numbers: np.ndarray) -> np.ndarray:
+    """A Unit key's codes held as `_codes_as_numbers` holds them, back as codes, -1 where
+    the key is missing."""
+    return np.where(np.isnan(numbers), -1, numbers).astype(np.intp)
+
+
+def unit_key_text_ranks_of(folder: Path, column: str, positions: np.ndarray) -> pd.Series:
+    """The Unit key `column` of the column folder `folder` on the rows at `positions`,
+    numbered from 0, as numbers that sort as its text does, NaN where it is missing, read
+    straight from its `UnitKey` with none of its text kept; a measure key as
+    `open_clean_dataset` opens it."""
+    if read_column_entry(folder, column)["type"] not in CODED_TYPES:
+        opened = open_clean_dataset(folder, [column])[column]
+        return opened.iloc[positions].reset_index(drop=True)
+    key = read_unit_key(folder, column)
+    return pd.Series(key.numbers_in_text_order(np.asarray(key.codes[positions])), name=column)
 
 
 def write_clean_dataset(folder: Path, *, cache_folder: Path, cached_columns: list[str],

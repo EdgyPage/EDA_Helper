@@ -741,8 +741,10 @@ def _opened_dataset(study_folder: Path, name: str, derived_sets: list[str]) -> _
     unit_codes = None
     unit_count = 0
     if held_unit_keys:
-        unit_codes, unit_names = _codes_of(columns[held_unit_keys[0]])
-        unit_count = len(unit_names)
+        # Counted from the codes the rows use, never the levels' text, so a level no row
+        # uses is no Unit.
+        unit_codes = _codes_without_names_of(columns[held_unit_keys[0]])
+        unit_count = int(np.count_nonzero(np.bincount(unit_codes[unit_codes >= 0])))
     return _Dataset(name=name, folder=folder, prepare=prepare, rows=index["rows"],
                     columns=columns, types=types,
                     column_sources=sources,
@@ -1469,7 +1471,7 @@ def _detectable_of(section: _Section, dataset: _Dataset, roles: _Roles,
     fewest = every_row
     for column in roles.grouping_columns:
         if column in dataset.columns:
-            codes = _codes_of(dataset.columns[column])[0]
+            codes = _codes_without_names_of(dataset.columns[column])
             counted = np.bincount(codes[validation & (codes >= 0)])
             if (counted > 0).any():
                 fewest = min(fewest, int(counted[counted > 0].min()))
@@ -1557,12 +1559,19 @@ def _section_groups(dataset: _Dataset, section: _Section,
     return _groups_of(dataset, codes, names, present)
 
 
+def _codes_without_names_of(series: pd.Series) -> np.ndarray:
+    """Each row's value as a code, -1 where it is missing, as `_codes_of` gives them, with no
+    text made of the values a coded column's codes stand for."""
+    if isinstance(series.dtype, pd.CategoricalDtype):
+        return series.cat.codes.to_numpy().astype(np.int64)
+    return _codes_of(series)[0]
+
+
 def _codes_of(series: pd.Series) -> tuple[np.ndarray, list[str]]:
     """Each row's value as a code, -1 where it is missing, and the values the codes stand
     for. A coded column's codes are read as they are stored."""
     if isinstance(series.dtype, pd.CategoricalDtype):
-        names = [str(level) for level in series.cat.categories]
-        return series.cat.codes.to_numpy().astype(np.int64), names
+        return _codes_without_names_of(series), [str(level) for level in series.cat.categories]
     codes, values = pd.factorize(series)
     return codes.astype(np.int64), [str(value) for value in values]
 
@@ -1801,7 +1810,7 @@ def _identifier_refusal(column: str, dataset: _Dataset) -> str | None:
                 "Units, too small to rank models in. Remove it from the Run file's "
                 "grouping_columns; a column of a few dozen categories, such as a site or a "
                 "region, groups well.")
-    codes = _codes_of(dataset.columns[column])[0]
+    codes = _codes_without_names_of(dataset.columns[column])
     known = codes[codes >= 0]
     values = int(known.size)
     distinct = int(np.unique(known).size)

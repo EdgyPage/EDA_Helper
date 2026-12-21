@@ -17,7 +17,9 @@ import pandas as pd
 
 from . import bayesian_network
 from .checkpoints import ModelsCheckpoints, fingerprint_of, rows_fingerprint
-from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, PARTS, VALIDATION, open_clean_dataset
+from .cache import read_column_index
+from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, VALIDATION, open_clean_dataset,
+                            unit_key_codes_column_of)
 from .graph import CausalGraph
 from .paths import toolbox_version
 from .records import Sample
@@ -168,12 +170,22 @@ def _model_columns_of(study_folder: Path, profile: dict[str, object],
                       sets: dict[str, list[str]]) -> dict[str, pd.Series]:
     """The columns the Target's models read from its Clean dataset: the Target, every
     Predictor of the lists `sets`, the part, the Split's left-out marks and weights where it
-    has them, and the Unit key."""
+    has them, and the Unit key, as numbers (`unit_key_codes_column_of`) and in its place
+    among the Clean dataset's columns."""
     names = [profile["target"], *_every_predictor_in(sets), PART_COLUMN, LEFT_OUT_COLUMN,
              WEIGHT_COLUMN]
-    if profile["unit_key"] is not None:
-        names.append(profile["unit_key"])
-    return _opened_columns(study_folder, profile, names)
+    unit = profile["unit_key"]
+    columns = _opened_columns(study_folder, profile, [name for name in names if name != unit])
+    if unit is None:
+        return columns
+    # The key keeps the place it had when opened with the rest, so a reader that walks the
+    # columns in turn meets them in the order it did, and no output moves.
+    folder = study_folder / profile["dataset"]
+    held = [entry["name"] for entry in read_column_index(folder)["columns"]]
+    ahead = set(held[:held.index(unit)])
+    return ({name: values for name, values in columns.items() if name in ahead}
+            | {unit: unit_key_codes_column_of(folder, unit)}
+            | {name: values for name, values in columns.items() if name not in ahead})
 
 
 def _left_out_column_of(columns: dict[str, pd.Series]) -> str | None:
