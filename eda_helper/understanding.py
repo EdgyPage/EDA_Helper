@@ -11,6 +11,7 @@ import pandas as pd
 
 from . import suite_models
 from .cache import exact_quantiles, nested_sample_positions, stated_sample
+from .data_quality import duplicate_groups
 from .intervals import (estimates_with_unit_intervals_of, resampled_quantiles_of,
                         unit_codes_of)
 from .records import LearningCurve, ModelCurve, Sample
@@ -228,19 +229,53 @@ def permutation_importances_of(fit: FittedModel, rows: ModelRows, *,
     rng = np.random.default_rng(rows.seed)
     predictors = [(name,) for name in fit.predictors]
     predictors.extend(_clusters_in(fit.predictors, clusters))
+    independent = suite_models.model_row(fit.row).predicts_independently(fit, rows)
+    reusable_baseline = baseline if independent else None
     results = {}
     for group in predictors:
         shuffled = []
         changed = frozenset(group)
-        for _ in range(IMPORTANCE_REPEATS):
-            predictions = _predictions_with(fit, rows, positions, changed=changed,
-                                            values_from=rng.permutation(positions))
+        for predictions in _shuffled_predictions(fit, rows, positions, changed,
+                                                  reusable_baseline, rng):
             shuffled.append(scores.score_for(predictions, rows.target_type))
         results[group] = _importance_of(scores, original, shuffled, _next_seed(rng))
     table = pd.DataFrame([(list(group), *estimate) for group, estimate in results.items()],
                          columns=_IMPORTANCE_COLUMNS)
     return Importances(table=table, sample=sample, measure=measure,
                        sentences=_importance_sentences_of(results))
+
+
+def _shuffled_predictions(fit: FittedModel, rows: ModelRows, positions: np.ndarray,
+                          changed: frozenset[str], baseline: np.ndarray | None,
+                          rng: np.random.Generator) -> Iterator[np.ndarray]:
+    """For each shuffle, yield one prediction per row in the original sample order."""
+    draws = (rng.permutation(positions) for _ in range(IMPORTANCE_REPEATS))
+    if baseline is None:
+        for donors in draws:
+            yield _predictions_with(fit, rows, positions, changed=changed, values_from=donors)
+        return
+
+    # Put the baseline first. Each sample row starts with its own prediction slot.
+    # Refine these by one donor column at a time so a wide cluster needs no wide copy.
+    donors = np.concatenate([positions, *draws])
+    slots = np.tile(positions, IMPORTANCE_REPEATS + 1)
+    for name in changed:
+        values = rows.predictors[name][donors]
+        slots = duplicate_groups({"row": pd.Series(slots), "value": pd.Series(values)})
+
+    # Slots are numbered in order of first appearance, starting with the baseline.
+    # Only the first occurrence of each new slot needs a prediction.
+    size = len(positions)
+    first = ~pd.Index(slots).duplicated()
+    first[:size] = False
+    predictions = baseline
+    if first.any():
+        recipients = positions[np.flatnonzero(first) % size]
+        additions = _predictions_with(fit, rows, recipients, changed=changed,
+                                      values_from=donors[first])
+        predictions = np.concatenate([baseline, additions])
+    for indices in slots[size:].reshape(IMPORTANCE_REPEATS, size):
+        yield predictions[indices]
 
 
 def _clusters_in(predictors: list[str], clusters: Sequence[Sequence[str]]

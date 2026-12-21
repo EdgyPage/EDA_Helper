@@ -270,7 +270,8 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
         _lone_winner_sentence(top), _search_sentence(table)]
     if "refusal" in board.data:
         refused = board.data.loc[board.data["slot"].isna(), ["model", "refusal"]]
-        after_citation.extend(refused["model"] + " has no rank. " + refused["refusal"])
+        after_citation.extend(
+            refused["model"].str.cat(refused["refusal"], sep=" has no rank. "))
     opening = " ".join([
         f"{page.escaped_text(cited)} {report.citation_chips([board.id], links)} "
         f'(<span class="n">n = {number_text(board.n)}</span> Validation rows).',
