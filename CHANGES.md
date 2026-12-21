@@ -9,7 +9,8 @@ comes first. The version is the one `eda_helper/version.txt` names.
   or all models if fewer than five were compared. Each class has its own ranking. The
   Report names the models with tables. Only those models compete for best in each Segment
   and need to share a gap for a Lead. This can change which models win and which Leads
-  appear. The full Leaderboard stays in the Data packet.
+  appear. A model that reached Confirmation only by winning a Segment may lose that
+  check. The full Leaderboard stays in the Data packet.
 
 ## 0.4.0
 
