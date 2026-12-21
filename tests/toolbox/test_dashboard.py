@@ -1175,9 +1175,11 @@ def with_settings_warned() -> dict[str, object]:
     """`edited_run_file` with settings outside their ranges, and settings for a model the run
     doesn't fit: each kept, with a warning."""
     warned = edited_run_file()
+    warned["suite"]["add"] = ["approximate_kernel_svm"]
     warned["suite"]["settings"] = {
         "sample_rows": 600_000,
         "gradient_boosting": {"iterations": 5000, "learning_rate": 0.001},
+        "approximate_kernel_svm": {"components": 1_200},
         "knn": {"neighbours": 15}}
     return warned
 
@@ -1206,6 +1208,11 @@ PAGE_SETTINGS_WARNINGS = [
     "it runs best in: a larger rate lets each tree count for more, so fewer trees get as far "
     "but the fit can overshoot the best one; a smaller one needs more iterations to get as "
     "far. The run uses it as written.",
+    "suite.settings.approximate_kernel_svm.components: 1,200 is outside 100 to 1,000, the "
+    "range it runs best in: more columns follow finer bends, at memory and time that grow "
+    "with them; fewer give a coarser kernel. The Run file keeps this request as written. "
+    "For a Target of classes, the fit may use fewer kernel columns. "
+    "Check the Model card for the count it used.",
     'suite.settings.knn: "knn" runs only where suite.add or suite.only names it, so its '
     "settings change nothing; name it there to fit it, or take its settings out.",
 ]

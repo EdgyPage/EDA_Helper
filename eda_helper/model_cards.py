@@ -5,14 +5,16 @@ Data packet holds, and the one a Report's section shows in plain words. It holds
 
 Every card holds the Predictors in the model's order, each with its Lineage, its transform's
 setting (such as a Box–Cox λ), the levels pooled into "Other" for the models and its fill; every
-setting the Run file may set for its model, with its default beside it; the seed and the stated
-sample it was fitted on; and whether the Run file's `suite.only` chose it. Beyond that:
+setting the Run file may set for its model, with its default beside it, the seed, the stated
+sample of real Training rows and whether the Run file's `suite.only` chose it. Beyond that:
 
 - **a closed-form model** (CLOSED_FORMS) holds its formula written out, its link function
   and every coefficient with its interval at the run's confidence level, with each category
   Predictor's first level, the one the constant holds, so it can be rebuilt by hand; log-OLS
   also holds its smearing factor;
 - **the shallow tree** holds its rules (`suite_models.tree_rules_of`);
+- **the approximate kernel SVM** for classes also gives the number of rows it used after
+  class balancing and sampling, its kernel columns and each calibration fold's iterations;
 - **a Bayesian network** holds each Node column's formula on its parents (`nodes`);
 - **any other model** holds the libraries' versions.
 
@@ -58,11 +60,13 @@ from .run_file import SETTINGS
 from .run_summary import software_versions
 from .search import CLASS_BALANCE_STAGE
 from .split import unit_codes_for
-from .suite_models import (BAYESIAN_NETWORK_ROW, TRAINING, CoxCategory, CoxModel, CoxTerms,
-                           FittedModel, ModelRows, fit_with_warnings, fitting_rows_of,
+from .suite_models import (BAYESIAN_NETWORK_ROW, KERNEL_COLUMN_FLOOR, KERNEL_SVM,
+                           TRAINING, CoxCategory, CoxModel, CoxTerms, FittedModel, ModelRows,
+                           fit_with_warnings, fitting_rows_of,
                            log_ols_smearing_of, model_name_of, model_row, model_rows_of,
                            settings_of, target_numbers_of, tree_rules_of)
 from .text import number_text
+from .wording import count_of
 from .understanding import Importances, permutation_importances_of
 
 # The prefix of a Model card's id.
@@ -196,11 +200,12 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
         lineage = {}
     if transforms is None:
         transforms = {}
+    settings = settings_of(rows, fit.row)
     card = _card_head_of(
         fit, target=rows.target, seed=rows.seed, level=rows.level,
         chosen_by_only=chosen_by_only,
         settings=[{"setting": name, "value": value, "default": SETTINGS[fit.row][name].default}
-                  for name, value in settings_of(rows, fit.row).items()],
+                  for name, value in settings.items()],
         predictors=[_predictor_json(
             name, lineage, transforms,
             pooled=rows.pooled.loc[rows.pooled["predictor"] == name, "level"].tolist(),
@@ -214,7 +219,7 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
     elif fit.row == TREE_ROW:
         card["rules"] = tree_rules_of(fit, rows)
     else:
-        card["versions"] = dict(software_versions())
+        card |= _estimator_json(fit, settings)
     if network is not None:
         card["nodes"] = [_node_json(column, node) for column, node in network.fits.items()]
     if refusal is not None:
@@ -232,6 +237,29 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
                  "A formula or tree rules are included where available. The card holds no "
                  "data row."),
         n=fit.rows_used, data=card)
+
+
+def _estimator_json(fit: FittedModel, settings: dict[str, int | float | str]
+                    ) -> dict[str, object]:
+    """Software versions for a model without a formula or rules. For the kernel SVM
+    on classes, include the rows and columns used and the iterations per fold."""
+    evidence = {"versions": dict(software_versions())}
+    if fit.row != KERNEL_SVM or not fit.estimator.fold_iterations:
+        return evidence
+    columns = fit.estimator.kernel_columns
+    evidence["kernel_rows"] = fit.estimator.kernel_rows
+    evidence["kernel_columns"] = columns
+    evidence["fold_iterations"] = list(fit.estimator.fold_iterations)
+    if columns < settings["components"]:
+        if columns < KERNEL_COLUMN_FLOOR:
+            note = ("Each kernel column needs a different sampled row. The sample had "
+                    f"only {count_of(columns, 'row')}.")
+        else:
+            note = ("To help the solver settle, the fit limits kernel columns to one per "
+                    "four rows used to fit each calibration fold. The limit is at least "
+                    f"{number_text(KERNEL_COLUMN_FLOOR)}.")
+        evidence["kernel_column_note"] = note
+    return evidence
 
 
 def _fitted_with_json(fit: FittedModel, rows: ModelRows,

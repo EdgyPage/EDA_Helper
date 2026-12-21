@@ -254,8 +254,10 @@ SVR_EPSILON = SETTINGS["linear_svr"]["epsilon"].default
 # its kernel columns are made for at once, and the least of its columns whose spread is
 # measured at once (at least 2, so each column's sums run in the same order as over all of
 # them, and the spread is the very one scikit-learn's scaler gives).
-KERNEL_COMPONENTS = SETTINGS["approximate_kernel_svm"]["components"].default
-KERNEL_ROWS = SETTINGS["approximate_kernel_svm"]["rows"].default
+KERNEL_SVM = "approximate_kernel_svm"
+KERNEL_COMPONENTS = SETTINGS[KERNEL_SVM]["components"].default
+KERNEL_ROWS = SETTINGS[KERNEL_SVM]["rows"].default
+KERNEL_COLUMN_FLOOR = SETTINGS[KERNEL_SVM]["components"].low
 KERNEL_CHUNK_ROWS = 1000
 KERNEL_SCALE_COLUMNS = 10
 # The model checks' table, the Artifact the proposed models cite: one row per proposed model
@@ -580,11 +582,13 @@ def fitting_rows_of(rows: ModelRows, training: np.ndarray, *,
                    quantile_sample=_quantile_sample_of(sample, rows.target_type))
 
 
-def settings_of(rows: ModelRows, model: str) -> dict[str, int | float | str]:
-    """The vetted settings `model`'s fit on `rows` reads, by name: the Run file's, and each
-    default where the Run file leaves it out."""
-    return {name: held.default for name, held in SETTINGS[model].items()} | rows.settings.get(
-        model, {})
+def settings_of(rows: ModelRows, model: str, *,
+                requested: dict[str, int | float | str] | None = None
+                ) -> dict[str, int | float | str]:
+    """The Run file's settings or a candidate's own request, with omitted defaults filled in."""
+    if requested is None:
+        requested = rows.settings.get(model, {})
+    return {name: held.default for name, held in SETTINGS.get(model, {}).items()} | requested
 
 
 def _check_model_request(columns: Mapping[str, pd.Series], target: str, target_type: str,
@@ -2247,32 +2251,73 @@ class _KernelColumns:
 @dataclass(frozen=True, kw_only=True)
 class _KernelSvm:
     """The approximate kernel SVM: how it makes its kernel `columns`, and the linear SVR or the
-    linear SVM (`model`) fitted on them."""
+    linear SVM (`model`) fitted on them. For classes, `fold_iterations` counts the solver's
+    iterations for each calibration fold, in fitting order."""
 
     columns: _KernelColumns
-    model: BaseEstimator
+    model: CalibratedClassifierCV | LinearSVR
+
+    @property
+    def fold_iterations(self) -> tuple[int, ...]:
+        """Each fitted classifier records its own iteration count. A number has no folds."""
+        if isinstance(self.model, LinearSVR):
+            return ()
+        return tuple(int(fold.estimator.n_iter_) for fold in self.model.calibrated_classifiers_)
+
+    @property
+    def kernel_rows(self) -> int:
+        """The scaler saw every row of the complete, unweighted design after sampling."""
+        return int(self.columns.design_scaler.n_samples_seen_)
+
+    @property
+    def kernel_columns(self) -> int:
+        """The number actually made, at most one per sampled row."""
+        return len(self.columns.kernel.components_)
+
+
+def kernel_column_cap(sample_rows: int) -> int:
+    """The most kernel columns for a Target of classes on `sample_rows` Training rows.
+
+    The smallest calibration fit reads two thirds of the sample, rounded down. Its
+    solver can take many iterations with fewer than four rows per kernel column.
+    """
+    fold_rows = sample_rows * (SVM_FOLDS - 1) // SVM_FOLDS
+    return max(KERNEL_COLUMN_FLOOR, fold_rows // 4)
+
+
+def kernel_settings_for_classes(settings: dict[str, int | float | str], training_rows: int
+                                ) -> dict[str, int | float | str]:
+    """When the class Target's cap narrows the draw or the request, compare the rows and
+    columns actually used. Keep the requested settings for the Model card."""
+    sample = min(settings["rows"], training_rows)
+    cap = kernel_column_cap(sample)
+    if cap >= SETTINGS[KERNEL_SVM]["components"].high and settings["components"] <= cap:
+        return settings
+    return settings | {"rows": sample, "components": min(settings["components"], cap, sample)}
 
 
 def fit_approximate_kernel_svm(rows: ModelRows, set_name: str) -> FittedModel:
     """The approximate kernel SVM on its own stated sample of its `rows` setting's Training
     rows (KERNEL_ROWS by default): its scaled kernel columns (`_kernel_columns_fitted_on`, at
     its `components` and `gamma` settings) fed to the linear SVR for a number Target or to the
-    linear SVM for classes, each at its default settings."""
+    linear SVM for classes. Only the latter limits `components` by `kernel_column_cap`."""
     predictors = rows.predictor_sets[set_name]
-    chosen = settings_of(rows, "approximate_kernel_svm")
+    chosen = settings_of(rows, KERNEL_SVM)
     sample, positions = _smaller_sample_of(rows, chosen["rows"])
+    components = chosen["components"]
     if rows.target_type in NUMBER_TYPES:
         target = rows.values[positions]
         model = _linear_svr(rows.seed, SVR_C, SVR_EPSILON)
     else:
+        components = kernel_settings_for_classes(chosen, sample.size)["components"]
         target = _class_codes_of(rows, positions)
         model = _calibrated_linear_svm(rows.seed, SVM_C)
     kernel, columns = _kernel_columns_fitted_on(
         _design_of(rows, predictors, positions, constant=False), rows.seed,
-        chosen["components"], chosen["gamma"])
+        components, chosen["gamma"])
     model.fit(columns, target)
-    return _sampled_model("approximate_kernel_svm", rows, set_name,
-                          _KernelSvm(columns=kernel, model=model), sample=sample)
+    fitted = _KernelSvm(columns=kernel, model=model)
+    return _sampled_model(KERNEL_SVM, rows, set_name, fitted, sample=sample)
 
 
 def _kernel_columns_fitted_on(design: np.ndarray, seed: int, components: int,
@@ -3769,7 +3814,7 @@ MODEL_CODE: dict[str, ModelCode] = {
         alternative=(
             "read OLS and quantile regression at the median, which always run "
             "and draw the same kind of straight line.")),
-    "approximate_kernel_svm": ModelCode(
+    KERNEL_SVM: ModelCode(
         fit=fit_approximate_kernel_svm, predict=predict_approximate_kernel_svm,
         alternative=(
             "for a Target of classes, if a class had no row in the sample, "

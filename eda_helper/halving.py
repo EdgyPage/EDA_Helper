@@ -19,7 +19,7 @@ from .checkpoints import ModelsCheckpoints
 from .intervals import unit_codes_of
 from .records import SearchCandidate
 from .run_file import SETTINGS, ModelSetting
-from .suite_models import ScoreRefusal, SkippedFitWarning, scoring_note
+from .suite_models import KERNEL_SVM, ScoreRefusal, SkippedFitWarning, scoring_note
 from .text import number_text
 
 # The Training row limits for the successive halving rungs.
@@ -52,23 +52,35 @@ def candidates_of(
     one model per turn. `fit_cost` gives the first rung's positive stated operation count.
     It must be nondecreasing in each setting, as the Model library's stated costs are.
     `setting_ranges` supplies numeric limits for settings whose vetted range comes from
-    the data. Keep the default where the caller supplies no numeric limits.
+    the data. It can also narrow the kernel SVM's columns, including its default.
     """
     if setting_ranges is None:
         setting_ranges = {}
-    candidates = [_default_of(model, family, stage_choices.get(model, {}))
-                  for model, family in models.items()]
+    plans = []
+    candidates = []
+    capped = None
+    for model, family in models.items():
+        choices = stage_choices.get(model, {})
+        plan = _SettingsDraw(model, family, choices, setting_ranges.get(model, {}))
+        candidates.append(plan.default)
+        if len(models) > 1 and plan.capped_kernel:
+            # Reserve the same turns and random draws for every other model. Only
+            # the capped settings will be fitted in the kernel SVM's turns.
+            capped = plan
+            plan = _SettingsDraw(model, family, choices, {})
+        plans.append(plan)
     remaining = _balance_of(allowance)
-    for candidate in candidates:
+    kernel_allowance = 0
+    for plan in plans:
+        candidate = plan.default
         operations = _operation_charge(fit_cost(candidate.model, candidate.settings.copy()))
         if operations is None:
             warn(f"The default for {candidate.model} has no valid stated operation cost. "
                  "The plan keeps the default fits.", stacklevel=2)
             return candidates
-        remaining = max(0, remaining - operations)
+        remaining, kernel_allowance = _allowances_after_turn(
+            candidate.model, operations, remaining, kernel_allowance)
     rng = np.random.default_rng(seed)
-    plans = [_SettingsDraw(default, setting_ranges.get(default.model, {}))
-             for default in candidates]
     while plans and remaining > 0:
         affordable = []
         for plan in plans:
@@ -77,16 +89,49 @@ def candidates_of(
                 continue
             settings, operations = result
             candidates.append(replace(plan.default, settings=settings))
-            remaining = max(0, remaining - operations)
+            remaining, kernel_allowance = _allowances_after_turn(
+                plan.default.model, operations, remaining, kernel_allowance)
             affordable.append(plan)
         plans = affordable
+    if capped is not None:
+        return _capped_candidates(candidates, capped, fit_cost, kernel_allowance + remaining,
+                                  seed)
     return candidates
 
 
-def _default_of(model: str, family: str, choices: dict[str, str]) -> HalvingCandidate:
-    settings = {name: setting.default for name, setting in SETTINGS.get(model, {}).items()}
-    return HalvingCandidate(model=model, family=family, stage_choices=choices.copy(),
-                            settings=settings)
+def _allowances_after_turn(model: str, operations: float, remaining: float,
+                           kernel_allowance: float) -> tuple[float, float]:
+    """The allowance left and the part already reserved for the kernel SVM's turns."""
+    if model == KERNEL_SVM:
+        kernel_allowance += operations
+    return max(0, remaining - operations), kernel_allowance
+
+
+def _capped_candidates(
+    candidates: list[HalvingCandidate], kernel: _SettingsDraw,
+    fit_cost: Callable[[str, dict[str, int | float | str]], float], allowance: float,
+    seed: int,
+) -> list[HalvingCandidate]:
+    """Fill the reserved kernel SVM turns up to the allowance the other models left."""
+    rng = np.random.default_rng([seed, 1])
+    default = kernel.default
+    charge = _operation_charge(fit_cost(default.model, default.settings.copy()))
+    remaining = 0 if charge is None else max(0, allowance - charge)
+    planned = []
+    for candidate in candidates:
+        if candidate.model != KERNEL_SVM or candidate is default:
+            planned.append(candidate)
+            continue
+        if remaining == 0:
+            continue
+        draw = kernel.next_fit(rng, fit_cost, remaining)
+        if draw is None:
+            remaining = 0
+            continue
+        settings, operations = draw
+        planned.append(replace(default, settings=settings))
+        remaining -= operations
+    return planned
 
 
 def _operation_charge(value: object) -> int | float | None:
@@ -109,27 +154,43 @@ def _balance_of(allowance: float) -> int | float:
     return balance
 
 
-def _numeric_ranges(model: str, data_ranges: Mapping[str, tuple[float, float]]
-                    ) -> dict[str, ModelSetting]:
-    ranges = {}
-    for name, setting in SETTINGS.get(model, {}).items():
+def _draw_settings(model: str, data_ranges: Mapping[str, tuple[float, float]]
+                   ) -> dict[str, ModelSetting]:
+    """The settings for this draw, including those with only one possible value."""
+    settings = SETTINGS.get(model, {}).copy()
+    for name, setting in settings.items():
         if setting.range_from_data is not None and name in data_ranges:
             low, high = data_ranges[name]
-            setting = replace(setting, low=low, high=high)
-        bounds = (setting.low, setting.high)
-        if (None not in bounds and all(map(isfinite, bounds)) and setting.low < setting.high):
-            ranges[name] = setting
-    return ranges
+            settings[name] = replace(setting, low=low, high=high)
+    return settings
 
 
 class _SettingsDraw:
     """Draw legal settings for one model and remember the configurations already admitted."""
 
-    def __init__(self, default: HalvingCandidate, data_ranges: Mapping[str, tuple[float, float]]
-                 ) -> None:
-        self.default = default
-        self.ranges = _numeric_ranges(default.model, data_ranges)
-        self.seen = {tuple(default.settings[name] for name in self.ranges)}
+    def __init__(self, model: str, family: str, choices: dict[str, str],
+                 data_ranges: Mapping[str, tuple[float, float]]) -> None:
+        settings = _draw_settings(model, data_ranges)
+        self.capped_kernel = (model == KERNEL_SVM and "components" in data_ranges
+                              and data_ranges["components"][1] < settings["components"].high)
+        if self.capped_kernel:
+            columns = settings["components"]
+            low, high = data_ranges["components"]
+            settings["components"] = replace(columns, default=min(columns.default, high),
+                                             low=low, high=high)
+            # The cap can narrow the draw only below 6,000 Training rows. Even the
+            # smallest rows setting reads them all, so only draw the columns.
+            rows = settings["rows"]
+            settings["rows"] = replace(rows, low=rows.default, high=rows.default)
+        defaults = {name: setting.default for name, setting in settings.items()}
+        self.default = HalvingCandidate(model=model, family=family,
+                                        stage_choices=choices.copy(), settings=defaults)
+        self.ranges = {}
+        for name, setting in settings.items():
+            bounds = (setting.low, setting.high)
+            if None not in bounds and all(map(isfinite, bounds)) and setting.low < setting.high:
+                self.ranges[name] = setting
+        self.seen = {tuple(defaults[name] for name in self.ranges)}
         self.settings = tuple(self.ranges.values())
         self.lowest = tuple(setting.low for setting in self.settings)
 
@@ -310,6 +371,7 @@ def run_halving(
     allowance: float, units: np.ndarray | None = None, seed: int = 0,
     run_folder: Path | None = None, input_fingerprint: str = "", checkpoint_scope: str = "",
     entered: dict[str, Counter[int]] | None = None,
+    samples: Iterator[tuple[np.ndarray, np.ndarray]] | None = None,
 ) -> list[SearchCandidate]:
     """Fit unpinned candidates on nested Training samples and score them on Validation.
 
@@ -321,6 +383,7 @@ def run_halving(
     entry. An unavailable score warns and keeps any earlier score. A ScoreRefusal
     warns and rules out that candidate, including its earlier score.
     When given, `entered` counts candidates by model and round, even those without scores.
+    Pass `samples` from `round_samples` if planning already drew the first round.
 
     `fit_cost` gives stated operations for the offered Training and Validation counts.
     Saved fits keep their scores and their original operation charges. When saving
@@ -337,18 +400,10 @@ def run_halving(
     allowance = _balance_of(allowance)
     distinct = _distinct_candidates(candidates)
     pending = distinct
-    training_samples = _nested_samples(training, RUNG_TRAINING_ROWS, units, seed)
-    early_validation = next(
-        _nested_samples(validation, (RUNG_VALIDATION_ROWS,), units, seed + 1),
-    )
-    full_validation = _readonly(validation)
-    validation_sample = full_validation if early_validation is validation else (
-        _readonly(early_validation)
-    )
+    if samples is None:
+        samples = round_samples(training, validation, units, seed)
     latest: dict[int, SearchCandidate] = {}
-    for rung, train_rows in enumerate(training_samples, start=1):
-        final = rung == len(RUNG_TRAINING_ROWS)
-        valid_rows = full_validation if final else validation_sample
+    for rung, (train_rows, valid_rows) in enumerate(samples, start=1):
         if not len(train_rows) or not len(valid_rows):
             warn(f"Successive halving round {rung} has no Training or Validation rows "
                  "within its row limits that keep Units together.", stacklevel=2)
@@ -363,6 +418,17 @@ def run_halving(
         if not pending:
             break
     return [latest[position] for position in distinct if position in latest]
+
+
+def round_samples(training: np.ndarray, validation: np.ndarray, units: np.ndarray | None,
+                  seed: int) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """The Training and Validation rows each round offers, including empty Unit samples."""
+    training_samples = _nested_samples(training, RUNG_TRAINING_ROWS, units, seed)
+    early = next(_nested_samples(validation, (RUNG_VALIDATION_ROWS,), units, seed + 1))
+    full = _readonly(validation)
+    early = full if early is validation else _readonly(early)
+    for rung, train_rows in enumerate(training_samples, start=1):
+        yield train_rows, full if rung == len(RUNG_TRAINING_ROWS) else early
 
 
 def _distinct_candidates(candidates: list[HalvingCandidate]) -> dict[int, HalvingCandidate]:

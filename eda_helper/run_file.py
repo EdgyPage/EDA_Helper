@@ -178,7 +178,7 @@ from .refusals import refuse
 from .report_topics import TOPICS
 from .rules import RULES, sentence_of
 from .text import number_text
-from .wording import joined_as_list
+from .wording import count_of, joined_as_list
 
 # The Run file's rule data, from the shared rule data (`rules.py`), which the Dashboard's
 # check reads too: its sections and keys in their fixed order, the values each option may
@@ -520,6 +520,8 @@ class ModelSetting:
 
     def shown_as(self, value: int | float | str) -> str:
         """`value` of this setting as a sentence names it: "300 iterations"."""
+        if self.name == "components" and isinstance(value, int):
+            return count_of(value, "kernel column")
         return self.shown.format(value=_value_text(value))
 
     @property
@@ -1082,7 +1084,7 @@ def combination_needs_training(item: dict[str, object]) -> bool:
 
 def warnings_in_run_file(run_file: object) -> list[str]:
     """Every warning about a valid Run file, each a plain sentence that starts with what it is
-    about: a value the run uses as written, though outside the range it runs best in (the
+    about: a value outside the range the run works best in (the
     confidence level, the leaderboard's rows, a model's setting); a model both `suite.only` and
     `suite.add` name; a setting for a model the run doesn't fit; a graph asked for twice;
     more Graph requests than a Report draws. The Dashboard's check says the same. A Run file
@@ -1986,8 +1988,7 @@ def models_fitted_by(add: list[str], only: object) -> list[str]:
 
 def _settings_warnings(suite: dict[str, object]) -> list[str]:
     """A warning for each setting of the valid `suite` outside its range, naming the range
-    and what it trades, as the run uses it as written; and for each model it sets that this
-    run doesn't fit, whose settings then change nothing."""
+    and what it trades, and for each model it sets that this run doesn't fit."""
     settings = suite["settings"]
     warnings = []
     fitted = models_fitted_by(suite["add"], suite["only"])
@@ -2014,8 +2015,11 @@ def _setting_range_warnings(label: str, setting: ModelSetting, value: object) ->
     sets."""
     if setting.low is None or isinstance(value, str) or setting.low <= value <= setting.high:
         return []
+    use = "The run uses it as written."
+    if label == "suite.settings.approximate_kernel_svm.components":
+        use = _sentence("kernel_column_warning")
     return [f"{label}: {number_text(value)} is outside {setting.range_text}, the range it "
-            f"runs best in: {setting.trades}. The run uses it as written."]
+            f"runs best in: {setting.trades}. {use}"]
 
 
 def _combinations_problems(combinations: object) -> list[str]:
