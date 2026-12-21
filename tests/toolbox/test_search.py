@@ -475,6 +475,45 @@ def test_resuming_keeps_late_fits_and_an_accepted_interaction_flows_to_predictor
                                        "predictors": "full"}
 
 
+def test_a_changed_kernel_cap_rechecks_only_its_runner_ups(tmp_path: Path) -> None:
+    kernel = "approximate_kernel_svm"
+    models = {**MODELS, kernel: "support vector machines"}
+    checks = []
+    trials = []
+
+    def stage(*args: object) -> tuple[float, tuple[float, float]]:
+        trials.append(args[0])
+        return planted_score(*args)
+
+    def halve(choices: dict[str, dict[str, str]]) -> list[SearchCandidate]:
+        return [candidate(name, family, choices[name], 1.0) for name, family in models.items()]
+
+    def compare(baseline: SearchCandidate, alternative: dict[str, str]
+                ) -> tuple[SearchCandidate, tuple[float, float]]:
+        checks.append(baseline.model)
+        return replace(baseline, stage_choices=alternative), (-0.2, 0.2)
+
+    def inputs(model: str, choices: dict[str, str]) -> dict[str, int] | None:
+        if model == kernel:
+            assert choices["class_balance"] == "none"
+            return {"components": cap}
+        return None
+
+    run = partial(search.run_search, "boolean", OPTIONS, FIT_TRAINING, FIT_VALIDATION,
+                  models=models, fit_stage=stage, halve=halve, check_runner_up=compare,
+                  run_folder=tmp_path)
+    run()
+    assert Counter(checks) == Counter(dict.fromkeys(models, 2))
+    assert trials
+    trials.clear()
+    for cap in (200, 133):
+        checks.clear()
+        run(model_inputs=inputs)
+        run(model_inputs=inputs)
+        assert checks == [kernel, kernel], "interactions and Predictors once each"
+        assert not trials
+
+
 def test_checkpoint_writes_grow_with_new_fits_and_replay_writes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

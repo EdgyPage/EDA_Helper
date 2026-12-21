@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from . import bayesian_network
+from .augmentation import oversampled_rows_of
 from .checkpoints import ModelsCheckpoints, fingerprint_of, rows_fingerprint
 from .cache import read_column_index
 from .clean_dataset import (LEFT_OUT_COLUMN, PART_COLUMN, PARTS, VALIDATION, open_clean_dataset,
@@ -26,8 +27,9 @@ from .run_plan import BASELINE_ROW
 from .steps_explore import SEED, _every_predictor_in, _opened_columns
 from .steps_prepare import WEIGHT_COLUMN
 from .suite_models import (
-    EXPLANATORY_ROWS, FittedModel, KeptFits, ModelFits, ModelRow, ModelRows, fitted_models_of,
-    model_row, model_rows_of, settings_of,
+    CHANCE_TYPES, EXPLANATORY_ROWS, KERNEL_SVM, TRAINING, FittedModel, KeptFits, ModelFits,
+    ModelRow, ModelRows, fitted_models_of, kernel_settings_for_classes, model_row,
+    model_rows_of, settings_of,
 )
 from .text import number_text
 from .wording import joined_as_list
@@ -151,7 +153,17 @@ class TargetFits:
         model = row.name
         if model == bayesian_network.MODEL:
             model = EXPLANATORY_ROWS[rows.target_type]
-        fitted = {"model": row.name, "settings": settings_of(rows, model)}
+        settings = settings_of(rows, model)
+        if model == KERNEL_SVM and rows.target_type in CHANCE_TYPES:
+            count = rows.sample.population
+            if candidate is not None and candidate["class_balance"] != "none":
+                count = oversampled_rows_of(rows.values[rows.part == TRAINING])
+            effective = kernel_settings_for_classes(settings, count)
+            # A previously uncapped fit under this request must miss. Keep the design
+            # unchanged for a fit that already used the requested column count.
+            if effective["components"] != settings["components"]:
+                settings = effective
+        fitted = {"model": row.name, "settings": settings}
         if candidate is not None:
             fitted["class_balance"] = candidate["class_balance"]
         kept = ModelsCheckpoints(run_folder=self.saved.run_folder, scope=("fits", rows.target))

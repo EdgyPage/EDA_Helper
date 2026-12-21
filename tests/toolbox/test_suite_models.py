@@ -1930,16 +1930,16 @@ def direct_linear_svm(seed: int) -> Pipeline:
         LinearSVC(random_state=seed), cv=suite_models.SVM_FOLDS))
 
 
-def direct_kernel_svm(design: np.ndarray, seed: int, number: bool) -> Pipeline:
+def direct_kernel_svm(design: np.ndarray, seed: int, number: bool, components: int) -> Pipeline:
     """The approximate kernel SVM as scikit-learn fits it: each design column scaled, then
-    KERNEL_COMPONENTS Nystroem columns of the RBF kernel, its gamma "scale" (1 over the
+    `components` Nystroem columns of the RBF kernel, its gamma "scale" (1 over the
     columns times the scaled design's variance, as scikit-learn's SVC works it out), fed to
     the linear SVR for a number Target or to the linear SVM for classes."""
     scaled = StandardScaler().fit_transform(design)
     gamma = 1.0 / (scaled.shape[1] * scaled.var())
     then = direct_linear_svr(seed) if number else direct_linear_svm(seed)
     return make_pipeline(StandardScaler(), Nystroem(kernel="rbf", gamma=gamma,
-                                                    n_components=KERNEL_COMPONENTS,
+                                                    n_components=components,
                                                     random_state=seed), then)
 
 
@@ -1958,7 +1958,8 @@ def test_the_linear_svr_matches_scikit_learn_on_its_stated_sample() -> None:
                                direct.predict(design_of(columns, validation, constant=False)))
 
 
-@pytest.mark.parametrize("target_type", ["numeric", "boolean", "categorical"])
+@pytest.mark.parametrize("target_type", ["numeric", "integer", "boolean", "categorical",
+                                         "ordinal"])
 def test_the_approximate_kernel_svm_matches_scikit_learn_on_its_own_sample(
         target_type: str) -> None:
     rows = model_rows(target_type)
@@ -1969,7 +1970,12 @@ def test_the_approximate_kernel_svm_matches_scikit_learn_on_its_own_sample(
     design = design_of(columns, positions, constant=False)
     number = target_type in suite_models.NUMBER_TYPES
     target = rows.values[positions] if number else rows.values[positions].astype(int)
-    direct = quietly_fitted(direct_kernel_svm(design, rows.seed, number), design, target)
+    # At about 1,200 Training rows a quarter of a calibration fold (1/6 of Training)
+    # lies between 100 and the 300 requested by default. A number has no calibration.
+    components = KERNEL_COMPONENTS if number else len(training) // 6
+    assert fit.estimator.columns.kernel.components_.shape[0] == components
+    direct = quietly_fitted(direct_kernel_svm(design, rows.seed, number, components),
+                            design, target)
     validation = np.flatnonzero(rows.part == VALIDATION)
     later = design_of(columns, validation, constant=False)
     expected = direct.predict(later) if number else direct.predict_proba(later)
@@ -2074,6 +2080,24 @@ def test_each_svm_fit_at_most_2_5_times_as_long_doubling_the_rows(row: str) -> N
 def test_each_svm_fit_at_most_2_5_times_as_long_doubling_the_predictors(row: str) -> None:
     scaling.check_time_scales(lambda predictors: svm_fit_at(row, SVM_ROWS[row][0], predictors),
                               (4, 8))
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_the_capped_kernel_svm_scales_with_rows_at_the_column_floor() -> None:
+    # The larger SVM workloads above never hit the cap. Here both sizes use 100
+    # columns, so doubling the rows changes only one dimension of the design.
+    def fit_at(size: int) -> Callable[[], None]:
+        rows = replace(boolean_predictor_rows(size, 4),
+                       settings={"approximate_kernel_svm": {"components": 150}})
+
+        def fit() -> None:
+            fitted = quiet_fit("approximate_kernel_svm", rows)
+            assert fitted.estimator.columns.kernel.components_.shape[0] == 100
+
+        return fit
+
+    scaling.check_time_scales(fit_at, (400, 800))
 
 
 # --- Each model's settings --------------------------------------------------------------------
@@ -2217,6 +2241,18 @@ def test_the_linear_svr_fits_as_scikit_learn_does_at_its_c_and_epsilon() -> None
     validation = validation_rows(rows)
     np.testing.assert_allclose(suite_models.predictions_of(fit, rows, validation),
                                direct.predict(design_of(columns, validation, constant=False)))
+
+
+def test_the_kernel_svm_caps_only_requests_above_a_quarter_of_the_sampled_fold() -> None:
+    # 803 of about 1,200 Training rows. The smallest calibration fold fits 535 rows,
+    # so it allows 133 columns, even though the whole Training part would allow more.
+    for requested, expected in [(112, 112), (133, 133), (165, 133)]:
+        settings = {"approximate_kernel_svm": {"components": requested, "rows": 803}}
+        rows = rows_with_settings("boolean", settings)
+        fit = quiet_fit("approximate_kernel_svm", rows)
+        assert fit.rows_used == 803
+        assert fit.estimator.columns.kernel.components_.shape[0] == expected
+        assert suite_models.settings_of(rows, fit.row)["components"] == requested
 
 
 def test_the_approximate_kernel_svm_fits_as_scikit_learn_does_with_its_components_and_rows(

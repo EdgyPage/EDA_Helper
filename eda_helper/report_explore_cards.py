@@ -106,6 +106,18 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
         parts.append(f"<p>Its settings: {page.escaped_text('; '.join(settings))}.</p>")
     else:
         parts.append("<p>It has no settings to choose.</p>")
+    if "kernel_columns" in data:
+        parts.append(_kernel_fit_html(data, links))
+    else:
+        parts.append(_training_rows_html(data))
+    if data.get("decision") is not None:
+        parts.append(_card_decision_html(data["decision"], links))
+    parts.append(_card_fit_html(data, links, compact=compact))
+    return f'<div class="model-card">{"".join(parts)}</div>'
+
+
+def _training_rows_html(data: dict[str, object]) -> str:
+    """The Training rows or Units and the run's seed."""
     rows_text = "every complete Training row"
     if "training_units" in data:
         rows_text = (f"the {number_text(int(data['training_units']))} Training Units with "
@@ -115,12 +127,24 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
         rows_text = f"a stated sample of the complete Training rows, {sample_size_text(sample)}"
         if sample.size >= sample.population:
             rows_text = f"every complete Training row, n = {number_text(sample.size)}"
-    parts.append(f"<p>Fitted on {page.escaped_text(rows_text)}; the run's seed is "
-                 f"{data['seed']}.</p>")
-    if data.get("decision") is not None:
-        parts.append(_card_decision_html(data["decision"], links))
-    parts.append(_card_fit_html(data, links, compact=compact))
-    return f'<div class="model-card">{"".join(parts)}</div>'
+    return f"<p>Fitted on {page.escaped_text(rows_text)}; the run's seed is {data['seed']}.</p>"
+
+
+def _kernel_fit_html(data: dict[str, object], links: report.ReportLinks) -> str:
+    """The kernel SVM's actual rows, columns and iterations for a Target of classes."""
+    real = count_of(data["sample"]["population"], "complete Training row")
+    rows = count_of(data["kernel_rows"], "row")
+    columns = count_of(data["kernel_columns"], "kernel column")
+    note = page.escaped_text(data.get("kernel_column_note", ""))
+    counts = joined_as_list([number_text(count) for count in data["fold_iterations"]])
+    return (f"<p>The model started with {real}. If class balancing adds rows, the model "
+            "includes them before applying the <code>rows</code> setting. Above that "
+            "limit it samples at random without replacement. "
+            f"This fit used {rows} to set the column limit. "
+            f"The run's seed is {data['seed']}.</p>"
+            f"<p>The fit used {columns}. {note} "
+            f"The solver took {counts} iterations in the three calibration folds, in order. "
+            f"{_guide_links(('approximate-kernel-svm',), links)}</p>")
 
 
 def _card_decision_html(decision: dict[str, object], links: report.ReportLinks) -> str:

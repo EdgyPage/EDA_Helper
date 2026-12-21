@@ -5,6 +5,13 @@ comes first. The version is the one `eda_helper/version.txt` names.
 
 ## 0.5.0
 
+- **The approximate kernel SVM.** For a Target of classes, the Toolbox now limits kernel
+  columns to a quarter of the rows in the smallest calibration fit, so the solver can
+  settle in fewer iterations. The limit is at least 100, but a sample with fewer rows
+  can give only one column per row. Class balancing can add rows before the model
+  applies its `rows` setting. If the resulting sample has fewer than about 6,000 rows,
+  picks and scores can differ from 0.4's. The Model card shows the sample size and
+  says when the column limit applied.
 - **Explore.** Segment tables now cover the top five models on each Validation Leaderboard,
   or all models if fewer than five were compared. Each class has its own ranking. The
   Report names the models with tables. Only those models compete for best in each Segment

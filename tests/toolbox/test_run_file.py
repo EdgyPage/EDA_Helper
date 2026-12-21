@@ -1633,6 +1633,11 @@ def test_a_setting_outside_its_range_runs_with_a_warning_naming_the_range(
                               "outside")
     assert suite_models.SETTINGS[model][name].range_text in warning
     assert "as written" in warning
+    if (model, name) == ("approximate_kernel_svm", "components"):
+        assert "Target of classes" in warning and "fewer kernel columns" in warning
+        assert "uses it as written" not in warning
+    else:
+        assert "uses it as written" in warning
 
 
 def test_a_value_below_its_range_warns_too() -> None:

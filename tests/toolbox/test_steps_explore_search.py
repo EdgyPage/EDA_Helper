@@ -16,7 +16,7 @@ import pytest
 from sklearn.tree import DecisionTreeClassifier
 
 import eda_helper as eh
-from eda_helper import model_cards, run_file, search, workflows
+from eda_helper import halving, model_cards, run_file, search, workflows
 from eda_helper import (steps_explore_confirmation, steps_explore_dataset, steps_explore_models,
                         steps_explore_segments, suite_models)
 from eda_helper.artifacts import artifact_id_of, artifact_of
@@ -24,6 +24,8 @@ from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.model_cards import card_id_of
 from eda_helper.records import (
     ModelToWrite,
+    SearchCandidate,
+    SearchStageResult,
     StepInputs,
     StepResult,
 )
@@ -33,11 +35,11 @@ from eda_helper.workflows import Step, Workflow
 import scaling
 from explore_walks import fewer_resamples
 from test_model_cards import lists_in
-from test_run import stub_report
+from test_run import fit_writer_and_reader, stub_report
 from test_steps_explore import (_rote_feature_inputs, _rote_feature_rows, interaction_study,
                                 SEARCH_GAIN)
 from test_steps_explore_features import STAFF_BY_SITE
-from test_suite_models import model_rows
+from test_suite_models import model_rows, quiet_fit, rows_with_settings
 
 
 # --- The guided search: the plain fit beside the search's candidates --------------------------
@@ -267,6 +269,196 @@ def recorded_search(monkeypatch: pytest.MonkeyPatch) -> Recorded:
 def path_item(result: StepResult, prefix: str, target: str = "value") -> object:
     """The path's Artifact `prefix` of `target` in the models step's `result`."""
     return artifact_of(result, artifact_id_of(prefix, target)).data
+
+
+def test_the_kernel_search_draw_uses_only_the_class_target_s_training_rows(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 642 Training rows give 428 per calibration fold and a cap of 107.
+    # The same Split leaves both kinds of number Target at their usual 300.
+    model = "approximate_kernel_svm"
+    recorded = recorded_search(monkeypatch)
+    for kind, expected in [("numeric", 300), ("integer", 300), ("boolean", 107)]:
+        folder = tmp_path / kind
+        folder.mkdir()
+        table = _rote_feature_rows(642, 0)
+        if kind == "integer":
+            table["value"] = np.rint(table["value"] + 2).astype(int)
+        if kind == "boolean":
+            table["value"] = np.where(table["value"] > 10, "true", "false")
+        inputs = _rote_feature_inputs(folder, table, ["amount", "site"], split_date=None,
+                                      kinds={"value": kind})
+        inputs.run_file["suite"]["only"] = [model]
+        recorded.halved.clear()
+        result = searched(inputs)
+        draws = [fit.settings["components"] for fit in recorded.halved if fit.model == model]
+        card = card_json_of(result, "value", f"{model} (full)")
+        settings = {entry["setting"]: entry["value"] for entry in card["settings"]}
+        assert settings["components"] == 300, "the plain fit keeps the requested default"
+        assert expected in draws, kind
+        if kind == "boolean":
+            assert all(100 <= count <= expected for count in draws)
+            assert len(draws) == len(set(draws))
+            assert card["kernel_columns"] == expected
+        else:
+            assert {"kernel_columns", "fold_iterations", "kernel_column_note"}.isdisjoint(card)
+
+
+@pytest.mark.parametrize(("requested", "used"), [
+    ({}, 200), ({"rows": 803, "components": 165}, 133), ({"rows": 803, "components": 120}, 120),
+])
+def test_a_pinned_class_kernel_card_keeps_the_run_file_request_and_caps_its_sample(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, requested: dict[str, int],
+        used: int) -> None:
+    model = "approximate_kernel_svm"
+    table = _rote_feature_rows(1_200, 0)
+    table["value"] = np.where(table["value"] > 10, "true", "false")
+    inputs = _rote_feature_inputs(tmp_path, table, ["amount"], split_date=None,
+                                  kinds={"value": "boolean"})
+    inputs.run_file["suite"].update(only=[model], pin={model: {"interactions": 0}},
+                                    settings={model: requested})
+    run_search = search.run_search
+    attempts = []
+
+    def resume(*args: object, fit_pinned: Callable[..., object], **options: object) -> object:
+        def old_pin(*pin: object) -> None:
+            attempts.append("old")
+
+        def new_pin(*pin: object) -> object:
+            attempts.append("new")
+            return fit_pinned(*pin)
+
+        options["run_folder"] = tmp_path
+        if not attempts:
+            # Before the cap, a refused pin was saved with just the shared inputs.
+            with pytest.warns(suite_models.SkippedFitWarning, match="Pinned model"):
+                run_search(*args, models=options["models"], pinned=options["pinned"],
+                           fit_stage=options["fit_stage"], halve=options["halve"],
+                           fit_pinned=old_pin, seed=options["seed"], run_folder=tmp_path,
+                           input_fingerprint=options["input_fingerprint"],
+                           checkpoint_scope=options["checkpoint_scope"])
+        return run_search(*args, fit_pinned=new_pin, **options)
+
+    monkeypatch.setattr(search, "run_search", resume)
+    for _ in range(2):
+        result = searched(inputs)
+        board = board_in(result)
+        name, = board.loc[~plain_rows(board), "model"]
+        card = card_json_of(result, "value", name)
+        settings = {entry["setting"]: entry["value"] for entry in card["settings"]}
+        assert settings["rows"] == requested.get("rows", 50_000)
+        assert settings["components"] == requested.get("components", 300)
+        assert card["kernel_columns"] == used
+    assert attempts == ["old", "new"]
+
+
+def test_the_capped_kernel_search_reuses_a_plain_fit_with_a_different_row_limit(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    model = "approximate_kernel_svm"
+    table = _rote_feature_rows(600, 0)
+    table["value"] = np.where(table["value"] > 10, "true", "false")
+    inputs = _rote_feature_inputs(tmp_path, table, ["amount"], split_date=None,
+                                  kinds={"value": "boolean"})
+    inputs.run_file["suite"].update(only=[model], settings={model: {"rows": 10_000}})
+    fits = []
+    fit = model_cards.fitted_on_list
+
+    def counted(rows: suite_models.ModelRows, name: str, *args: object) -> object:
+        fits.append(name)
+        return fit(rows, name, *args)
+
+    monkeypatch.setattr(steps_explore_models, "fitted_on_list", counted)
+    result = searched(inputs)
+    assert model not in fits, "10,000 and 50,000 both use all 600 rows and 100 columns"
+    assert plain_rows(board_in(result)).all()
+    card = card_json_of(result, "value", f"{model} (full)")
+    settings = {entry["setting"]: entry["value"] for entry in card["settings"]}
+    assert settings["rows"] == 10_000 and settings["components"] == 300
+    assert card["kernel_columns"] == 100
+
+
+@pytest.mark.parametrize(("small_rows", "expected"), [(600, 100), (0, 250)])
+def test_kernel_draw_counts_whole_units_in_the_first_round_that_can_fit(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, small_rows: int, expected: int
+        ) -> None:
+    # A Unit larger than the first limit waits until the second round. If no
+    # other Unit fits, the first usable round reads all 1,500 rows.
+    limits = (700, 2_000, 3_000)
+    monkeypatch.setattr(halving, "RUNG_TRAINING_ROWS", limits)
+    monkeypatch.setattr(steps_explore_models, "RUNG_TRAINING_ROWS", limits)
+    table = _rote_feature_rows(1_500, 0)
+    table.loc[small_rows:1_499, "unit_id"] = "large"
+    table["value"] = np.where(table["amount"] % 100 >= 50, "true", "false")
+    inputs = _rote_feature_inputs(tmp_path, table, ["amount"], split_date=None,
+                                  kinds={"value": "boolean"})
+    model = "approximate_kernel_svm"
+    inputs.run_file["suite"]["only"] = [model]
+    recorded = recorded_search(monkeypatch)
+    if small_rows:
+        searched(inputs)
+    else:
+        with pytest.warns(UserWarning, match="round 1 has no Training"):
+            searched(inputs)
+    draws = [fit.settings["components"] for fit in recorded.halved if fit.model == model]
+    assert max(draws) == expected
+
+
+def test_kernel_draw_counts_added_training_rows_without_merging_distinct_fits(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    model = "approximate_kernel_svm"
+    table = _rote_feature_rows(1_200, 0)
+    table["value"] = np.where(table["amount"] % 10 == 0, "true", "false")
+    inputs = _rote_feature_inputs(tmp_path, table, ["amount"], split_date=None,
+                                  kinds={"value": "boolean"})
+    inputs.run_file["suite"].update(only=[model], add=["random_oversampling"],
+                                    search="default", budget="4 minutes")
+    # Give halving a known stage choice. Balancing 1,080 against 120 gives
+    # 2,160 fitting rows and a limit of 360, so the default keeps all 300.
+    def balanced(*args: object,
+                 halve: Callable[[dict[str, dict[str, str]]], list[SearchCandidate]],
+                 **kwargs: object) -> tuple[list[SearchStageResult], list[SearchCandidate]]:
+        return [], halve({model: {"class_balance": "random_oversampling"}})
+
+    monkeypatch.setattr(search, "run_search", balanced)
+    recorded = recorded_search(monkeypatch)
+    with fewer_resamples():
+        result = steps_explore_models.models(inputs)
+    draws = {fit.settings["components"]: fit.validation_score for fit in recorded.halved}
+    assert 300 in draws and max(draws) <= 360
+    above = [loss for count, loss in draws.items() if count > 200]
+    assert len(set(above)) == len(above) >= 2
+    board = board_in(result)
+    assert "random_oversampling" in set(board["class_balance"].astype(str))
+
+
+@pytest.mark.parametrize(("kind", "columns"), [("boolean", 120), ("boolean", 100),
+                                               ("numeric", 120)])
+def test_kernel_fit_checkpoints_reject_only_a_fit_over_the_new_cap(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, columns: int) -> None:
+    model = suite_models.model_row("approximate_kernel_svm")
+    rows = rows_with_settings(kind, {model.name: {"rows": 600, "components": columns}})
+    writer, reader = fit_writer_and_reader(tmp_path)
+
+    def unrestricted(sample_rows: int) -> int:
+        return 1_000
+
+    with monkeypatch.context() as earlier:
+        earlier.setattr(suite_models, "kernel_column_cap", unrestricted)
+        fit = quiet_fit(model.name, rows)
+        # An older fit kept the solver counts only on the calibrated estimators.
+        vars(fit.estimator).pop("fold_iterations", None)
+        writer.write(model, rows, "full", (fit, []))
+    saved = reader.read(model, rows, "full")
+    if kind == "boolean" and columns > 100:
+        assert saved is None
+        writer.write(model, rows, "full", (quiet_fit(model.name, rows), []))
+        saved = reader.read(model, rows, "full")
+        assert saved[0].estimator.kernel_columns == 100
+    card = model_cards.model_card_of(saved[0], rows)
+    if kind == "boolean":
+        assert len(card.data["fold_iterations"]) == 3
+    else:
+        assert saved[0].estimator.fold_iterations == ()
+        assert "fold_iterations" not in card.data
 
 
 def test_the_path_holds_each_stage_s_trials_with_intervals_and_each_stand_in_s_choice(

@@ -284,6 +284,19 @@ def _rare_class_rows_of(target: np.ndarray, cap: int,
     return positions, class_weights[codes[positions]], ""
 
 
+def oversampled_rows_of(target_codes: np.ndarray) -> int:
+    """The search balances each present class up to the largest (ratio 1).
+    Count those rows without making the added Predictor values."""
+    counts = np.bincount(target_codes.astype(int, copy=False))
+    counts = counts[counts > 0]
+    return len(target_codes) + int(_extra_by_class(counts, 1.0).sum())
+
+
+def _extra_by_class(counts: np.ndarray, ratio: float) -> np.ndarray:
+    """How many rows each class needs to reach `ratio` times the largest class."""
+    return np.maximum(np.ceil(counts.max() * ratio).astype(int) - counts, 0)
+
+
 def _oversampled_fit_of(
     predictors: np.ndarray, target: np.ndarray, weights: np.ndarray | None,
     classes: np.ndarray, codes: np.ndarray, counts: np.ndarray, method: str,
@@ -294,7 +307,7 @@ def _oversampled_fit_of(
         warning = ("Oversampling needs a ratio above zero and at most one. Divide the target "
                    "size for an enlarged class by the largest class's row count.")
         return _skipped_fit(predictors, target, warning)
-    extra_by_class = np.maximum(np.ceil(counts.max() * policy.ratio).astype(int) - counts, 0)
+    extra_by_class = _extra_by_class(counts, policy.ratio)
     if not extra_by_class.any():
         return _real_fit_of(predictors, target, weights)
     if method == "random_oversampling":

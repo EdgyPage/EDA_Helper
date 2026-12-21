@@ -1297,7 +1297,7 @@ function problemsInRunFile(runFile) {
 }
 
 // Every warning about a valid `runFile`, as run_file.warnings_in_run_file says each: a value
-// the run uses as written, though outside the range it runs best in, a model both suite.only
+// outside the range the run works best in, a model both suite.only
 // and suite.add name, a graph asked for twice, more Graph requests than a Report draws. A Run
 // file with problems has none.
 function warningsInRunFile(runFile) {
@@ -2353,8 +2353,7 @@ function modelsFittedBy(add, only) {
 }
 
 // A warning for each setting of the valid `suite` outside its range, naming the range and
-// what it trades, as the run uses it as written; and for each model it sets that this run
-// doesn't fit, whose settings then change nothing.
+// what it trades, and for each model it sets that this run doesn't fit.
 function settingsWarnings(suite) {
   const fitted = modelsFittedBy(suite.add, suite.only);
   const warnings = [];
@@ -2387,8 +2386,10 @@ function settingRangeWarnings(label, setting, value) {
       || (setting.low <= value && value <= setting.high)) {
     return [];
   }
+  const use = label === 'suite.settings.approximate_kernel_svm.components'
+    ? checkSentence('kernel_column_warning') : 'The run uses it as written.';
   return [`${label}: ${numberText(value)} is outside ${setting.range}, the range `
-    + `it runs best in: ${setting.trades}. The run uses it as written.`];
+    + `it runs best in: ${setting.trades}. ${use}`];
 }
 
 function combinationsProblems(combinations) {

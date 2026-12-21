@@ -15,6 +15,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass, field, replace
+from itertools import chain
 from functools import partial
 from pathlib import Path
 
@@ -25,7 +26,7 @@ from statsmodels.tools.sm_exceptions import IterationLimitWarning
 from . import bayesian_network, intervals, search, survival, understanding
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .augmentation import (
-    RARE_CLASS_SHARE, validation_calibration_of,
+    RARE_CLASS_SHARE, oversampled_rows_of, validation_calibration_of,
 )
 from .cache import read_column_index
 from .checkpoints import inner_part, rows_fingerprint, write_inner_line
@@ -38,7 +39,8 @@ from .conformal import (
 from .costs import model_cost_of
 from .error_costs import CostAssessment, CostDecision, DecisionRows, decisions_from_costs
 from .graph import read_causal_graph
-from .halving import RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS, candidates_of, run_halving
+from .halving import (RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS, candidates_of, round_samples,
+                      run_halving)
 from .interactions import saved_interaction_of
 from .lineage import decision_in, lineage_of, read_lineage, standing_ids_under, stands
 from .missing_data import FILL_PROPOSAL_PREFIX, fill_costs_of, fill_proposal_of, filled_n_text
@@ -51,7 +53,7 @@ from .records import (
     SearchStageResult, StepInputs, StepResult,
 )
 from .refusals import Refused, refuse
-from .run_file import FILLS, OUT
+from .run_file import FILLS, OUT, SETTINGS
 from .run_plan import BASELINE_ROW, BEST, add_result, best_of_latest_run, column_types_of
 from .run_summary import model_sizes_of
 from .segments import leaderboard_of, leaderboard_slots_of, ranking_measures_of, ranking_rule_of
@@ -77,13 +79,14 @@ from .steps_explore_model_rows import (
     _weight_column_of, _weights_sentence_of,
 )
 from .suite_models import (
-    CHANCE_TYPES, EXPLANATORY_ROWS, MODEL_PROPOSAL_PREFIX, MODELS, NUMBER_TYPES, QUANTILE_ROWS,
-    TIME_TO_EVENT, FittedModel, ModelFits, ModelRows, ModelScores, ScoreRefusal,
+    CHANCE_TYPES, EXPLANATORY_ROWS, KERNEL_SVM, MODEL_PROPOSAL_PREFIX, MODELS, NUMBER_TYPES,
+    QUANTILE_ROWS, TIME_TO_EVENT, FittedModel, ModelFits, ModelRows, ModelScores, ScoreRefusal,
     SkippedFitWarning, TimeToEventScores, chance_refusal_of, complete_follow_up_of,
     complete_rows_sentence, cox_pooled_levels_of,
     elastic_net_inference_of, fill_lineage_of, fill_training_rows_of, fills_table_of,
-    fit_with_warnings, fitting_rows_of, merged_fits, model_checks_of, model_name_of,
-    model_proposals_of, model_row, pooled_levels_lineage_of, pooling_lineage_of,
+    fit_with_warnings, fitting_rows_of, kernel_column_cap, kernel_settings_for_classes,
+    merged_fits, model_checks_of,
+    model_name_of, model_proposals_of, model_row, pooled_levels_lineage_of, pooling_lineage_of,
     prediction_ranking_of, predictions_of,
     quantile_model_of, ranking_keys_of, settings_of, time_to_event_fits_of,
     time_to_event_scores_of, validation_scores_of,
@@ -1603,6 +1606,17 @@ class _SearchRows:
     path_losses: list[float | None] = field(default_factory=list)
     entered: dict[str, Counter[int]] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
+    oversampled: dict[int, int] = field(default_factory=dict)
+
+    def kernel_rows(self, training: np.ndarray, balance: str) -> int:
+        """The kernel fit's Training rows, including any added by class balance. Halving
+        samples are nested, so equal counts mean identical rows. Count each sample once."""
+        count = len(training)
+        if balance not in OVERSAMPLING:
+            return count
+        if count not in self.oversampled:
+            self.oversampled[count] = oversampled_rows_of(self.rows.values[training])
+        return self.oversampled[count]
 
     def design(self) -> str:
         """The fingerprint of what the search's fits read (`DesignFingerprints.of`): every
@@ -1616,6 +1630,26 @@ class _SearchRows:
             "plain": self.plain, "options": self.options, "features": sorted(self.features),
             "interactions": self.interactions, "elastic_net": self.elastic_net,
             "pin": self.pin})
+
+    def model_inputs(self, model: str, choices: dict[str, str]
+                     ) -> dict[str, int | float | str] | None:
+        """A class kernel pin's settings if they differ from its old defaults, or the
+        column limit for a narrowed search. Both runner-up checks keep the same balance."""
+        if model != KERNEL_SVM or self.rows.target_type not in CHANCE_TYPES:
+            return None
+        balance = choices.get(CLASS_BALANCE, "none")
+        count = self.kernel_rows(self.training, balance)
+        if model not in self.pin:
+            cap = kernel_column_cap(count)
+            if cap < SETTINGS[KERNEL_SVM]["components"].high:
+                return {"components": cap}
+            return None
+        requested = settings_of(self.rows, model)
+        effective = kernel_settings_for_classes(requested, count)
+        if (requested != settings_of(self.rows, model, requested={})
+                or effective["components"] != requested["components"]):
+            return effective
+        return None
 
     def listed(self, choices: dict[str, str]) -> list[str]:
         """The Predictors a candidate with stage `choices` reads, the plain fit's at any stage
@@ -1696,7 +1730,7 @@ def _searched_with_budget(found: _SearchRows, suite: dict[str, object], models: 
             halve=partial(_halve, found, suite), check_runner_up=partial(_runner_up, found),
             pinned=pinned, fit_pinned=partial(_pinned_candidate, found), seed=SEED,
             run_folder=saved.run_folder, input_fingerprint=found.design(),
-            checkpoint_scope=found.rows.target,
+            checkpoint_scope=found.rows.target, model_inputs=found.model_inputs,
             budget_minutes=search.budget_minutes_of(suite["budget"]))
     past_budget = None
     for given in caught:
@@ -1986,14 +2020,28 @@ def _halve(found: _SearchRows, suite: dict[str, object],
                              for rung in range(len(RUNG_TRAINING_ROWS)))
     candidates = max((allowance.fits - stage_fits) / fits_per_candidate, len(models))
     first = min(len(found.training), RUNG_TRAINING_ROWS[0])
+    ranges = {}
+    defaults = {}
+    samples = None
+    if KERNEL_SVM in models and found.rows.target_type in CHANCE_TYPES:
+        columns = SETTINGS[KERNEL_SVM]["components"]
+        sample_rows, samples = _kernel_rounds(found, choices[KERNEL_SVM])
+        cap = kernel_column_cap(sample_rows)
+        if cap < columns.high:
+            ranges[KERNEL_SVM] = {"components": (columns.low, cap)}
+            # A mixed search reserves the other models' turns at the original prices.
+            if len(models) == 1:
+                first = sample_rows
+                defaults[KERNEL_SVM] = {"components": min(columns.default, cap)}
+    default_costs = {model: _fit_operations(found, model, defaults.get(model, {}), first)
+                     for model in models}
 
-    def default_fits(model: str, settings: dict[str, object]) -> float:
+    def default_fits(model: str, settings: dict[str, int | float | str]) -> float:
         """A candidate's stated cost counted in fits of its model at its defaults, so a
         setting that costs more buys fewer candidates."""
-        return (_fit_operations(found, model, settings, first)
-                / _fit_operations(found, model, {}, first))
+        return _fit_operations(found, model, settings, first) / default_costs[model]
     planned = candidates_of(models, choices, fit_cost=default_fits, allowance=candidates,
-                            seed=SEED)
+                            seed=SEED, setting_ranges=ranges)
     # Every planned candidate may reach every round: the allowance the rounds spend within.
     most = sum(_fit_operations(found, candidate.model, candidate.settings,
                                len(found.training)) for candidate in planned)
@@ -2002,23 +2050,39 @@ def _halve(found: _SearchRows, suite: dict[str, object],
             planned, found.training, found.validation,
             fit=partial(_settings_loss, found), fit_cost=partial(_rung_operations, found),
             allowance=most * len(RUNG_TRAINING_ROWS), units=found.rows.units, seed=SEED,
-            entered=found.entered)
+            entered=found.entered, samples=samples)
 
 
-def _fit_operations(found: _SearchRows, model: str, settings: dict[str, object],
+def _kernel_rounds(found: _SearchRows, choices: dict[str, str]
+                   ) -> tuple[int, Iterator[tuple[np.ndarray, np.ndarray]]]:
+    """Count the first usable round's Training rows after class balance. Hand the same
+    samples on to halving, preserving skipped rounds and drawing later ones on demand."""
+    balance = (found.plain | choices).get(CLASS_BALANCE, "none")
+    samples = round_samples(found.training, found.validation, found.rows.units, SEED)
+    prefix = []
+    count = 0
+    for training, validation in samples:
+        prefix.append((training, validation))
+        if len(training) and len(validation):
+            count = found.kernel_rows(training, balance)
+            break
+    return count, chain(iter(prefix), samples)
+
+
+def _fit_operations(found: _SearchRows, model: str, settings: dict[str, int | float | str],
                     training_rows: int) -> float:
     """The stated operations of one fit of `model` at `settings` on `training_rows`."""
     listed = found.rows.predictor_sets["full"]
     terms = 1 + sum(max(1, len(found.rows.levels.get(name, ())) - 1) for name in listed)
     validation = len(found.validation)
-    confirmation = int((found.rows.part == PARTS.index(CONFIRMATION)).sum())
+    confirmation = int(found.rows.counts.at[PARTS.index(CONFIRMATION), "complete"])
     sizes = {"n": training_rows + validation + confirmation, "n_tv": training_rows + validation,
              "n_tr": training_rows, "n_v": validation, "n_c": confirmation, "c": len(listed),
              "p": len(listed), "q": terms, "K": max(1, len(found.rows.classes))}
     return model_cost_of(model, sizes, {model: dict(settings)}).operations
 
 
-def _rung_operations(found: _SearchRows, model: str, settings: dict[str, object],
+def _rung_operations(found: _SearchRows, model: str, settings: dict[str, int | float | str],
                      training_rows: int, _validation_rows: int) -> float:
     """A halving round's stated operations for one fit (`halving.run_halving`'s
     `fit_cost`), which its Training rows set."""
@@ -2026,7 +2090,8 @@ def _rung_operations(found: _SearchRows, model: str, settings: dict[str, object]
 
 
 def _settings_loss(found: _SearchRows, model: str, choices: dict[str, str],
-                   settings: dict[str, object], training: np.ndarray, validation: np.ndarray
+                   settings: dict[str, int | float | str], training: np.ndarray,
+                   validation: np.ndarray
                    ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """A halving candidate's Validation loss: `model` at `settings` with stage `choices`,
     put on `found.path_losses`, the search's path counting each loss asked for, measured or
@@ -2036,25 +2101,38 @@ def _settings_loss(found: _SearchRows, model: str, choices: dict[str, str],
     return loss
 
 
+def _search_settings(found: _SearchRows, model: str, settings: dict[str, int | float | str],
+                     balance: str = "none", training: np.ndarray | None = None
+                     ) -> dict[str, int | float | str]:
+    """Settings used on the Training rows, so a capped default reuses the plain fit."""
+    read = settings_of(found.rows, model, requested=settings)
+    if model == KERNEL_SVM and found.rows.target_type in CHANCE_TYPES:
+        if training is None:
+            training = found.training
+        return kernel_settings_for_classes(read, found.kernel_rows(training, balance))
+    return read
+
+
 def _choice_key(found: _SearchRows, model: str, choices: dict[str, str],
-                settings: dict[str, object]) -> tuple[object, ...]:
+                settings: dict[str, int | float | str], training: np.ndarray | None = None
+                ) -> tuple[object, ...]:
     """What tells two of the search's fits apart: the model, its Predictors, its class
     balance and its settings."""
-    read = settings_of(found.rows, model, requested=settings)
-    return (model, tuple(found.listed(choices)),
-            (found.plain | choices).get(CLASS_BALANCE, "none"),
+    balance = (found.plain | choices).get(CLASS_BALANCE, "none")
+    read = _search_settings(found, model, settings, balance, training)
+    return (model, tuple(found.listed(choices)), balance,
             tuple(sorted((name, str(value)) for name, value in read.items())))
 
 
 def _score_on_validation(found: _SearchRows, model: str, choices: dict[str, str],
-                        settings: dict[str, object], training: np.ndarray,
+                        settings: dict[str, int | float | str], training: np.ndarray,
                         validation: np.ndarray
                         ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """`model`'s loss on the Validation rows at `validation` (`_loss_of`), fitted at
     `settings` with stage `choices` on the Training rows at `training`: measured once for
     each list of Predictors, class balance, settings and rows, and read from `found.losses`
     after."""
-    key = (*_choice_key(found, model, choices, settings), rows_fingerprint(training),
+    key = (*_choice_key(found, model, choices, settings, training), rows_fingerprint(training),
            rows_fingerprint(validation))
     if key not in found.losses:
         fit, _ = _fitted_choice(found, model, "search", choices, settings, training)
@@ -2125,8 +2203,12 @@ def _runner_up(found: _SearchRows, candidate: SearchCandidate, alternative: dict
 def _pinned_candidate(found: _SearchRows, model: str, family: str, choices: dict[str, str]
                       ) -> SearchCandidate | ScoreRefusal | None:
     """A pinned model fitted at its pinned `choices`, the plain fit's at any stage the pin
-    leaves out, with its default settings, scored on Validation."""
-    settings = settings_of(found.rows, model, requested={})
+    leaves out, scored on Validation. For a class Target the kernel SVM also reads
+    the Run file's settings. Other pins keep their defaults."""
+    if model == KERNEL_SVM and found.rows.target_type in CHANCE_TYPES:
+        settings = settings_of(found.rows, model)
+    else:
+        settings = settings_of(found.rows, model, requested={})
     fit, _ = _fitted_choice(found, model, "pinned", choices, settings, found.training)
     scored = None if fit is None else _loss_of(found.rows, found.validation, [fit])
     if not isinstance(scored, tuple):
@@ -2161,9 +2243,11 @@ def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
     for candidate in best:
         choices = found.plain | candidate.stage_choices
         listed = found.listed(choices)
+        requested = found.rows.settings.get(candidate.model, {})
         if (candidate.rung > 0 and (candidate.model, tuple(listed)) in plain_lists
                 and choices.get(CLASS_BALANCE, "none") == "none"
-                and candidate.settings == settings_of(found.rows, candidate.model)):
+                and _search_settings(found, candidate.model, candidate.settings)
+                == _search_settings(found, candidate.model, requested)):
             continue
         named = [name for name, held in lists.items() if held == listed]
         set_name = named[0] if named else f"{SEARCHED_SET} {len(lists) + 1}"

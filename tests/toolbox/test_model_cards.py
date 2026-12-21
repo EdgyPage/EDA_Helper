@@ -33,6 +33,8 @@ from __future__ import annotations
 import importlib.metadata
 import json
 import math
+import re
+import warnings
 from collections.abc import Callable
 from dataclasses import replace
 from functools import cache
@@ -45,13 +47,15 @@ import scaling
 from scipy import special
 
 import build_guide
-from eda_helper import (artifacts, bayesian_network, intervals, model_cards, suite_models,
-                        understanding)
+import report_checks
+from eda_helper import (artifacts, bayesian_network, intervals, model_cards, report,
+                        report_explore_cards, suite_models, understanding)
+from eda_helper.clean_dataset import PARTS
 from eda_helper.text import number_text
 from test_bayesian_network import drawn_graph, split_columns
 from test_suite_models import (SETS, SITE_SHIFTS, SITES, TRAINING, VALIDATION, _categories,
                                coefficient, many_predictor_rows, planted_columns,
-                               with_missing_x1)
+                               quiet_fit, rows_with_settings, with_missing_x1)
 
 # The closed-form models, each with the Target type its planted data has ("positive" is a
 # number Target above zero, for the Gamma model and log-OLS).
@@ -243,9 +247,95 @@ def test_every_setting_is_listed_with_its_default_beside_it() -> None:
                         "learning_rate": (0.1, 0.1), "min_leaf_rows": (20, 20)}
 
 
+@pytest.mark.parametrize(("sample", "requested", "used"), [
+    (803, 165, 133), (803, 112, 112), (75, 165, 75),
+])
+def test_the_kernel_card_saves_and_shows_the_columns_used_and_each_fold_s_iterations(
+        tmp_path: Path, sample: int, requested: int, used: int) -> None:
+    model = "approximate_kernel_svm"
+    rows = rows_with_settings("boolean", {model: {"rows": sample, "components": requested}})
+    with warnings.catch_warnings():
+        # Nystroem makes at most one column per sampled row, even below 100 rows.
+        warnings.filterwarnings("ignore", message="n_components > n_samples")
+        fit = quiet_fit(model, rows)
+    folds = fit.estimator.model.calibrated_classifiers_
+    iterations = [fold.estimator.n_iter_ for fold in folds]
+    assert len(iterations) == 3
+    card = model_cards.model_card_of(fit, rows)
+    written = artifacts.write_artifact(card, tmp_path)
+    saved = json.loads(written.read_text(encoding="utf-8"))
+    links = report.ReportLinks(artifacts={}, predictors=[], step_titles={}, guide_titles={},
+                               run="run-explore-orders-1", datasets=["clean-orders-1"],
+                               units={}, made_by={}, level=rows.level)
+    body = report_explore_cards.card_html(replace(card, data=saved), links, "boolean")
+    words = report_checks.text_of(report_checks.tree_of(body))
+
+    settings = {entry["setting"]: entry["value"] for entry in saved["settings"]}
+    assert settings["components"] == requested
+    assert saved["kernel_columns"] == used == fit.estimator.columns.kernel.components_.shape[0]
+    assert saved["fold_iterations"] == iterations
+    assert f"{requested} kernel columns" in words
+    assert f"{used} kernel columns" in words
+    assert "iteration" in words.lower() and "fold" in words.lower()
+    counts = r"\D+".join(rf"\b{number_text(count)}\b" for count in iterations)
+    assert re.search(counts, words)
+    if used < requested:
+        note = saved["kernel_column_note"]
+        assert note in words
+        reason = "row" if sample < 100 else "fold"
+        assert reason in note.lower()
+    else:
+        assert not saved.get("kernel_column_note")
+
+
 def test_a_model_with_no_settings_lists_none() -> None:
     fit, rows = fitted("numeric", "ols")
     assert card_of(fit, rows)["settings"] == []
+
+
+@pytest.mark.parametrize(("limit", "used", "columns"), [(50_000, 2_160, 360), (803, 803, 133)])
+def test_the_kernel_card_distinguishes_real_training_rows_from_the_sample_after_balancing(
+        tmp_path: Path, limit: int, used: int, columns: int) -> None:
+    model = "approximate_kernel_svm"
+    settings = {"rows": limit, "components": 450}
+    planted = planted_columns("boolean", rows=1_260)
+    planted["part"] = _categories(np.repeat([TRAINING, VALIDATION], [1_200, 60]), PARTS, "part")
+    yes = np.arange(1_260) % 10 == 0
+    planted["target"] = _categories(yes.astype(int), [False, True], "target")
+    rows = suite_models.model_rows_of(planted, "target", "boolean", {"full": ["x1"]},
+                                      seed=7, level=0.95, settings={model: settings})
+    # Of the 1,200 real Training rows, 120 say yes. Balancing brings both classes to 1,080.
+    fit, messages = model_cards.fitted_on_list(
+        rows, model, "full", ["x1"], "random_oversampling", settings, np.arange(1_200))
+    assert fit is not None, messages
+    card = model_cards.model_card_of(fit, rows)
+    saved = json.loads(artifacts.write_artifact(card, tmp_path).read_text(encoding="utf-8"))
+    assert saved["sample"]["population"] == 1_200
+    assert saved["kernel_rows"] == used
+    assert saved["kernel_columns"] == columns
+    links = report.ReportLinks(artifacts={}, predictors=[], step_titles={}, guide_titles={},
+                               run="run-explore-orders-1", datasets=["clean-orders-1"],
+                               units={}, made_by={}, level=rows.level)
+    body = report_explore_cards.card_html(replace(card, data=saved), links, "boolean")
+    words = report_checks.text_of(report_checks.tree_of(body))
+    assert "1,200 complete Training rows" in words
+    assert "class balancing" in words
+    assert f"{number_text(used)} rows to set the column limit" in words
+    assert "450 kernel columns" in words
+    assert f"{columns} kernel columns" in words
+    assert "Fitted on every complete Training row" not in words
+
+
+def test_the_kernel_card_names_a_single_column_in_the_request_and_fit() -> None:
+    model = "approximate_kernel_svm"
+    rows = rows_with_settings("boolean", {model: {"components": 1}})
+    card = model_cards.model_card_of(quiet_fit(model, rows), rows)
+    links = report.ReportLinks(artifacts={}, predictors=[], step_titles={}, guide_titles={},
+                               run="run-explore-orders-1", datasets=["clean-orders-1"],
+                               units={}, made_by={}, level=rows.level)
+    body = report_explore_cards.card_html(card, links, "boolean")
+    assert "1 kernel columns" not in body
+    assert "The fit used 1 kernel column." in body
 
 
 def test_the_seed_and_the_sample_fitted_on_are_on_the_card() -> None:

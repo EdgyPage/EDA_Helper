@@ -184,6 +184,7 @@ def run_search(
                          SearchCandidate | ScoreRefusal | None] | None = None,
     seed: int = 0, run_folder: Path | None = None, input_fingerprint: str = "",
     stage_inputs: Mapping[str, object] | None = None, checkpoint_scope: str = "",
+    model_inputs: Callable[[str, dict[str, str]], object] | None = None,
     budget_minutes: float = DEFAULT_BUDGET_MINUTES,
 ) -> tuple[list[SearchStageResult], list[SearchCandidate]]:
     """Choose options for each stand-in, hand those choices to halving, and recheck runners-up.
@@ -197,7 +198,9 @@ def run_search(
 
     For Checkpoints, supply a distinct `checkpoint_scope` per Target and an `input_fingerprint`
     covering the data and common fit inputs. Put JSON values read by just one stage under its
-    name in `stage_inputs`, and final model settings under "models". Reusing a fingerprint
+    name in `stage_inputs`, and final model settings under "models". For a change affecting
+    just one model, `model_inputs` gives its additional inputs at its chosen stages and
+    None for a model whose previous Checkpoints still apply. Reusing a fingerprint
     reuses completed fits, including fits within an interrupted stage. Changed stage inputs
     invalidate that stage and the stages after it. The halving callback manages its own
     Checkpoints.
@@ -224,6 +227,8 @@ def run_search(
                 "validation": checkpoints.rows_fingerprint(validation),
             }, paths.toolbox_version(), earlier_fingerprint="",
         )
+    else:
+        model_inputs = None
 
     if unpinned:
         explanatory = EXPLANATORY_ROWS[target_type]
@@ -243,11 +248,11 @@ def run_search(
             candidates = _with_runner_up_checks(
                 candidates, stages, model_stand_ins, check_runner_up, saved,
                 _fingerprint_after(earlier, "models", inputs=stage_inputs.get("models")),
-                spent,
+                spent, model_inputs,
             )
 
     candidates += _pinned_candidates(models, pinned, fit_pinned, saved, fingerprint,
-                                     stage_inputs, spent)
+                                     stage_inputs, spent, model_inputs)
     warning = past_budget_warning(budget_minutes, spent.seconds)
     if warning is not None:
         warn(warning, stacklevel=2)
@@ -411,12 +416,15 @@ def _with_runner_up_checks(
     fit: Callable[[SearchCandidate, dict[str, str]],
                   tuple[SearchCandidate, tuple[float, float]] | ScoreRefusal | None],
     saved: ModelsCheckpoints, fingerprint: str, spent: _FitSeconds,
+    model_inputs: Callable[[str, dict[str, str]], object] | None,
 ) -> list[SearchCandidate]:
     results = candidates.copy()
     checks = [stage for stage in stages if stage.stage in RUNNER_UP_STAGES]
     for position in _best_model_positions(candidates):
         candidate = candidates[position]
         stand_in = model_stand_ins[candidate.model]
+        current = _model_fingerprint(fingerprint, candidate.model, candidate.stage_choices,
+                                     model_inputs)
         for stage in checks:
             runner_up = _best_trial(stage.trials, stand_in,
                                     exclude_option=stage.choices.get(stand_in))
@@ -424,7 +432,7 @@ def _with_runner_up_checks(
                 continue
             alternative = {**candidate.stage_choices, stage.stage: runner_up.option}
             candidate = _runner_up_result(candidate, stage.stage, alternative, fit, saved,
-                                          fingerprint, spent)
+                                          current, spent)
         results[position] = candidate
     return results
 
@@ -461,12 +469,23 @@ def _runner_up_result(
     return baseline
 
 
+def _model_fingerprint(earlier: str, model: str, choices: dict[str, str],
+                       model_inputs: Callable[[str, dict[str, str]], object] | None) -> str:
+    """Extend only the affected model's Checkpoints, keeping earlier stage fits valid."""
+    if model_inputs is None:
+        return earlier
+    inputs = model_inputs(model, choices)
+    if inputs is None:
+        return earlier
+    return _fingerprint_after(earlier, model, inputs=inputs)
+
+
 def _pinned_candidates(
     models: Mapping[str, str], pinned: Mapping[str, dict[str, str]],
     fit_pinned: Callable[[str, str, dict[str, str]],
                          SearchCandidate | ScoreRefusal | None] | None,
     saved: ModelsCheckpoints, fingerprint: str, stage_inputs: Mapping[str, object],
-    spent: _FitSeconds,
+    spent: _FitSeconds, model_inputs: Callable[[str, dict[str, str]], object] | None,
 ) -> list[SearchCandidate]:
     candidates = []
     for model, family in models.items():
@@ -475,8 +494,9 @@ def _pinned_candidates(
         if fit_pinned is None:
             warn(f"No fit was supplied for pinned model {model}.", stacklevel=3)
             continue
+        current = _model_fingerprint(fingerprint, model, pinned[model], model_inputs)
         candidate = _pinned_result(model, family, pinned[model], fit_pinned, saved,
-                                   fingerprint, stage_inputs, spent)
+                                   current, stage_inputs, spent)
         if candidate is not None:
             candidates.append(candidate)
     return candidates

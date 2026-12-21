@@ -16,25 +16,48 @@ drawn in those columns is a bent one in the Predictors.
 ## When the Toolbox runs or proposes it
 
 explore runs it only when the Run file's suite names it (`"add": ["approximate_kernel_svm"]`), for a
-Target of any type, beside the always-run models, never in place of one. It keeps its own stated,
-seeded sample of at most 50,000 Training rows, since its new columns are held for every row it
-reads; the Report states that sample's size, how many rows it was drawn from, and its seed. Each
-design column is scaled to the same spread, then 300 new columns are made from 300 rows picked from
-that sample, scaled as well, and fed to the linear SVM for a yes/no, category or ordered-category
-Target, its chances calibrated on three folds as that model's are, or to the linear SVR for a
-number. Its settings are `components` 300 (from 100 to 1,000), the new columns; `rows` 50,000 (from
-10,000 to 200,000), the most Training rows it reads; and `gamma` "scale", how fast likeness falls
-with distance, set from the data as 1 over the product of the number of design columns and their
-variance, which comes to about 1 over the number of design columns since each is scaled. Its new
-columns take the rows times the columns times 8 bytes: 120 MB at the defaults.
+Target of any type, beside the always-run models. By default it samples up to 50,000 Training
+rows. If class balancing adds rows, the model includes them before applying its `rows`
+setting. Above that limit it draws a random sample without replacement.
+Each design column is scaled to the same spread. The model makes one kernel column per row
+picked from the sample, then scales these columns too. By default it asks for 300 columns.
+At 50,000 rows and 300 columns they take 120 MB, at 8 bytes per value.
+
+For a yes/no, category or ordered-category Target, the linear SVM uses the new columns.
+To turn its distances into chances, it splits the sample into three parts, called folds.
+It fits on two parts and calibrates on the third, taking each part in turn. With too few
+rows per column the solver can take many iterations to settle. The Toolbox limits the
+columns to a quarter of the rows in the smallest of these fits, rounded down. The limit
+is at least 100. The search draws only up to the limit.
+
+The sample the model actually fits determines this limit. For example, 1,200 rows
+give 800 rows per fit and a limit of 200 columns. Suppose 1,080 say no and 120 say yes.
+Random oversampling brings both classes to 1,080 rows. With all 2,160 rows, each fit
+uses 1,440 rows and the limit rises to 360 columns. If you set `rows` to 803, the
+model samples 803 of the 2,160 rows. The smallest fit uses 535 rows and the limit
+falls to 133 columns.
+
+The Model card shows the real Training row count, the sample size that set the limit,
+the seed, how many columns the fit used, why it used fewer than requested and how many
+iterations the solver took in each fold. For a number or count, the linear SVR uses
+the columns without this limit. For any Target, the model can make only one column
+per sampled row.
+
+These are the model's defaults and ranges.
+
+- `components` 300 (100 to 1,000) sets how many kernel columns the model requests.
+- `rows` 50,000 (10,000 to 200,000) limits the number of Training rows the model reads.
+- `gamma` "scale" controls how fast likeness falls with distance. The default is 1 over
+  the product of the number of design columns and their variance. This comes to about
+  1 over the number of design columns since each is scaled.
 
 The Run file's `suite.settings` may change them under `"approximate_kernel_svm"`. More
 `components` follow finer bends, at memory and time that grow with them, and fewer give a coarser
 kernel; more `rows` give the new columns more to learn from, at memory that grows with the rows
 times the columns, and fewer save memory but loosen the fit; a larger `gamma` makes likeness fall
 faster with distance and follows the Training rows more closely, and a smaller one gives a
-smoother fit. A value outside its range runs as written, with a warning, and the Run plan warns
-when the new columns would pass 600 MB or 1 GB.
+smoother fit. A value outside its range gives a warning. The same column limit applies to
+settings in the Run file. The Run plan warns when the new columns would pass 600 MB or 1 GB.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -63,7 +86,7 @@ sample.
 ## Going further
 
 The RBF kernel scores two rows' likeness as exp(−gamma × their squared distance). With n rows
-read and k rows picked (the `components`), Nyström's method works out the k × k table of the
+read and k rows picked (the columns actually used), Nyström's method works out the k × k table of the
 picked rows' likenesses and its inverse square root, and maps each row's likeness to those k rows
 through it, so the new columns' products approximate the full n × n table of likenesses. It takes
 time n × k × the design columns, plus k³ for the table, and memory (3 + K) × n × k numbers,

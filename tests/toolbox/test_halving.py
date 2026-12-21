@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -11,7 +12,7 @@ import numpy as np
 import pytest
 
 import scaling
-from eda_helper import checkpoints, halving
+from eda_helper import checkpoints, costs, halving
 from eda_helper.records import SearchCandidate, StepResult
 from eda_helper.run_file import SETTINGS
 from eda_helper.suite_models import ScoreRefusal
@@ -158,6 +159,100 @@ def test_integral_vetted_settings_stay_in_range_when_budget_allows_more_variants
     assert len(values) > 1
     assert len(values) == len(set(values))
     assert all(isinstance(value, int) and depth.low <= value <= depth.high for value in values)
+
+
+@pytest.mark.parametrize(("cap", "allowance", "default"), [
+    (100, 900, 100), (103, 406, 103), (103, 900, 103), (301, 45_000, 300),
+])
+def test_the_kernel_draw_charges_the_capped_default_and_each_distinct_fit_once(
+        cap: int, allowance: int, default: int) -> None:
+    # With 600, 618 or 1,806 Training rows, every vetted rows setting reads every row.
+    # At one operation per column, 406 buys the four distinct fits at 618 rows exactly.
+    model = "approximate_kernel_svm"
+    plan = partial(halving.candidates_of, {model: "support vector machines"}, {},
+                   fit_cost=lambda model, settings: settings["components"], seed=29,
+                   setting_ranges={model: {"components": (100, cap)}})
+    candidates = plan(allowance=allowance)
+    assert candidates == plan(allowance=allowance)
+    assert candidates[0].settings["components"] == default
+    columns = [candidate.settings["components"] for candidate in candidates]
+    assert sorted(columns) == list(range(100, cap + 1))
+    assert all(candidate.settings["gamma"] == "scale" for candidate in candidates)
+    assert all(10_000 <= candidate.settings["rows"] <= 200_000 for candidate in candidates)
+
+
+def test_a_capped_kernel_draw_preserves_the_other_models_settings_and_order() -> None:
+    # A yes/no Target with 1,204 Training rows, no stages and a budget of 60 default fits.
+    kernel = "approximate_kernel_svm"
+    models = {"random_forest": "forests", kernel: "support vector machines",
+              "knn": "nearest neighbours"}
+    sizes = {"n_tr": 1_204, "n_v": 1_204, "n_c": 1_204, "n": 3_612, "n_tv": 2_408,
+             "p": 2, "c": 2, "q": 3, "K": 2}
+    allowance = 60 / (1 + 1 / 3 + 1 / 9)
+
+    def price(model: str, settings: dict[str, int | float | str]) -> float:
+        default = costs.model_cost_of(model, sizes, {}).operations
+        return costs.model_cost_of(model, sizes, {model: settings}).operations / default
+
+    plan = partial(halving.candidates_of, models, {}, fit_cost=price, allowance=allowance,
+                   seed=41)
+    original = plan()
+    assert plan(setting_ranges={kernel: {"components": (100, 1_000)}}) == original
+    capped = plan(setting_ranges={kernel: {"components": (100, 200)}})
+    assert [fit.model for fit in capped] == [fit.model for fit in original]
+    assert [fit for fit in capped if fit.model != kernel] == [
+        fit for fit in original if fit.model != kernel]
+    counts = [fit.settings["components"] for fit in capped if fit.model == kernel]
+    assert counts[0] == 200
+    assert len(counts) == len(set(counts))
+    assert all(100 <= count <= 200 for count in counts)
+    assert sum(price(fit.model, fit.settings) for fit in capped) <= allowance
+
+
+def one_operation(model: str, settings: dict[str, int | float | str]) -> float:
+    return 1
+
+
+def test_a_mixed_search_draws_replacement_kernel_columns_on_a_separate_stream() -> None:
+    kernel = "approximate_kernel_svm"
+    models = {kernel: "support vector machines", "linear_svm": "linear"}
+
+    plan = partial(halving.candidates_of, stage_choices={}, fit_cost=one_operation, seed=41,
+                   setting_ranges={kernel: {"components": (100, 200)}})
+    mixed = plan(models, allowance=12)
+    alone = plan({kernel: models[kernel]}, allowance=6)
+    assert mixed == plan(models, allowance=12)
+    assert [fit for fit in mixed if fit.model != kernel] == [
+        fit for fit in plan(models, allowance=12, setting_ranges={}) if fit.model != kernel]
+    replacements = [fit.settings for fit in mixed if fit.model == kernel]
+    assert len(replacements) == len(alone) == 6
+    assert replacements != [fit.settings for fit in alone]
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_mixed_kernel_planning_scales_with_the_number_of_candidates() -> None:
+    # At one operation per fit, only the candidate count changes. A 4,500-row
+    # class Target leaves 651 column counts to choose from.
+    kernel = "approximate_kernel_svm"
+    models = {kernel: "support vector machines", "linear_svm": "linear"}
+    plan = partial(halving.candidates_of, models, {}, fit_cost=one_operation, seed=41,
+                   setting_ranges={kernel: {"components": (100, 750)}})
+
+    def job_at(count: int) -> Callable[[], list[halving.HalvingCandidate]]:
+        return partial(plan, allowance=count)
+
+    counts = (64, 128)
+    for count in counts:
+        planned = job_at(count)()
+        assert len(planned) == count
+        assert sum(fit.model == kernel for fit in planned) == count // 2
+    scaling.check_time_scales(job_at, counts)
+    # The returned list keeps one settings record per candidate. Bound the
+    # extra storage for each record and the draw's bookkeeping together.
+    small, large = (scaling._peak_bytes_of(job_at(count)) for count in counts)
+    print(f"Planning peak at {counts}: {small} to {large} bytes")
+    assert large - small <= 2_048 * (counts[1] - counts[0])
 
 
 class FitInterrupted(KeyboardInterrupt):
