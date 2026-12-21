@@ -20,7 +20,7 @@ from .report_explore_settings import _with_setting_links
 from .report_explore_shared import (
     CLASS_TYPES, YES_NO_TYPES, _View, _figure_drawn_from, _guide_links, _table_html,
 )
-from .segments import leaderboard_slots_of, ranking_rule_of
+from .segments import leaderboard_slots_of, ranked_rows_of, ranking_rule_of
 from .steps_explore import PROFILE, SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS, SEARCH_STAGES
 from .text import number_text
 from .winner_checks import WarningFacts, warnings_of
@@ -143,13 +143,6 @@ def _measure_words(measure: str) -> str:
     return MEASURE_WORDS.get(measure, measure.replace("_", " "))
 
 
-def _ranked_rows_of(table: pd.DataFrame) -> pd.DataFrame:
-    """The models with leaderboard slots, leaving refused fits out of comparisons."""
-    if "refusal" in table:
-        return table.dropna(subset=["slot"])
-    return table
-
-
 def _firsts_on_validation_html(links: report.ReportLinks, target: str,
                                views: list[_View]) -> str:
     """A paragraph for each view, saying which model its leaderboard puts first on the
@@ -162,7 +155,7 @@ def _firsts_on_validation_html(links: report.ReportLinks, target: str,
         measure = view.leading_measure
         if board is None or board.data.empty or measure not in board.data:
             continue
-        ranked = _ranked_rows_of(board.data)
+        ranked = ranked_rows_of(board.data)
         ranking = list(zip(ranked["model"].astype(str), ranked[measure].astype(float),
                            strict=True))
         unit = "" if view.yes_no else links.units.get(target, "")
@@ -254,7 +247,7 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
     each family's best wherever it ranks, and what the ranking can't tell: the models tied
     with the winner, and a winner alone of its family among slots another family holds. A
     model whose settings changed carries a mark linking to its line (`marks`)."""
-    table = _ranked_rows_of(board.data)
+    table = ranked_rows_of(board.data)
     top = table[table["slot"] <= size]
     leading = view.leading_measure
     cited = (f"The leaderboard of {view.whose}: the top {number_text(len(top))} of "

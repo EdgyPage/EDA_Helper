@@ -25,7 +25,7 @@ from .run_plan import add_result, is_period_set
 from .run_summary import gathered_sizes, segment_sizes_of
 from .segments import (
     BEST_MODELS_PREFIX, PeriodReader, Segment, best_models_of, cluster_segments_of,
-    interaction_misses_of, large_misses_of, naive_segments_of, scan_segments_of,
+    interaction_misses_of, large_misses_of, naive_segments_of, ranked_rows_of, scan_segments_of,
     segment_tables_of, segment_tests_of, tree_segments_of, unusual_segment_of,
     winners_curse_sentence,
 )
@@ -371,7 +371,7 @@ def _ranked_leaderboard_of(inputs: StepInputs, target: str, label: str) -> pd.Da
     """The Validation Leaderboard in rank order, leaving out refused fits without a slot."""
     board = artifact_of(inputs.earlier["models"],
                         artifact_id_of("table:leaderboard", target, label)).data
-    return board[board["slot"].notna()]
+    return ranked_rows_of(board)
 
 
 def _best_overall_of(ranked: list[str], view: _View) -> str:
