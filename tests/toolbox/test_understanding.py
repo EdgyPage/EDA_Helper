@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 import scaling
 from sklearn.base import BaseEstimator
+from sklearn.pipeline import make_pipeline
 
 from eda_helper import intervals, segments, suite_models, understanding
 from eda_helper.clean_dataset import PARTS
@@ -17,8 +18,9 @@ from eda_helper.records import LearningCurve, ModelCurve
 from eda_helper.split import CONFIRMATION, TRAINING, VALIDATION
 
 
-def rows_of(predictors: dict[str, np.ndarray | pd.Categorical], target: np.ndarray,
-            *, training: int, validation: int, units: np.ndarray | None = None
+def rows_of(predictors: dict[str, np.ndarray | pd.Categorical],
+            target: np.ndarray | pd.Categorical, *, training: int, validation: int,
+            units: np.ndarray | None = None, target_type: str = "numeric"
             ) -> suite_models.ModelRows:
     """Make the model's rows with known Training, Validation and Confirmation parts."""
     part = np.full(len(target), CONFIRMATION)
@@ -31,8 +33,9 @@ def rows_of(predictors: dict[str, np.ndarray | pd.Categorical], target: np.ndarr
     if units is not None:
         unit_key = "unit"
         columns[unit_key] = pd.Series(units)
-    return suite_models.model_rows_of(columns, "target", "numeric", {"full": list(predictors)},
-                                     unit_key=unit_key, seed=7, level=0.95)
+    return suite_models.model_rows_of(columns, "target", target_type,
+                                     {"full": list(predictors)}, unit_key=unit_key,
+                                     seed=7, level=0.95)
 
 
 def importance_for(table: pd.DataFrame, *predictors: str) -> pd.Series:
@@ -149,6 +152,177 @@ def fixture_fit(rows: suite_models.ModelRows, name: str) -> suite_models.FittedM
                                   rows_used=used, estimator=np.empty(0))
 
 
+@pytest.fixture(scope="module", params=["gradient_boosting", "random_forest", "shallow_tree",
+                                        "knn", "naive_bayes"])
+def independent_fit(request: pytest.FixtureRequest
+                    ) -> tuple[suite_models.FittedModel, suite_models.ModelRows]:
+    """Distinct Units, repeated donor values and one Predictor constant on Validation."""
+    unit = np.arange(480)
+    x = np.random.default_rng(17).normal(size=len(unit))
+    site = pd.Categorical.from_codes(unit % 3, categories=["north", "south", "west"])
+    flag = (unit % 2).astype(float)
+    fixed = np.where(unit < 320, x, 0.0)
+    predictors = {"site": site, "flag": flag, "fixed": fixed, "x": x}
+    target = x + site.codes + flag
+    target_type = "numeric"
+    if request.param == "naive_bayes":
+        target = pd.Categorical.from_codes(np.digitize(target, [1, 2]), ["low", "mid", "high"])
+        target_type = "categorical"
+    rows = rows_of(predictors, target, training=320, validation=129, units=unit,
+                   target_type=target_type)
+    return suite_models.model_row(request.param).fit(rows, "full"), rows
+
+
+def assert_independent_predictions(fit: suite_models.FittedModel, rows: suite_models.ModelRows,
+                                   *, stride: int = 1) -> None:
+    positions = np.flatnonzero(rows.part == VALIDATION)
+    predict = suite_models.predictions_of
+    whole = predict(fit, rows, positions)
+    assert predict(fit, rows, positions[::-1])[::-1].tobytes() == whole.tobytes()
+    parts = [predict(fit, rows, positions[start:start + 37])
+             for start in range(0, len(positions), 37)]
+    assert np.concatenate(parts).tobytes() == whole.tobytes()
+    alone = [predict(fit, rows, np.array([row])) for row in positions[::stride]]
+    assert np.concatenate(alone).tobytes() == whole[::stride].tobytes()
+
+
+def test_prediction_bytes_are_independent_of_batch(
+        independent_fit: tuple[suite_models.FittedModel, suite_models.ModelRows]) -> None:
+    assert_independent_predictions(*independent_fit, stride=11)
+
+
+def multiclass_rows(classes: int) -> suite_models.ModelRows:
+    rng = np.random.default_rng(1)
+    columns = rng.normal(size=(5, 595))
+    columns[0] = np.arange(595) % 5
+    predictors = {f"x{i}": x for i, x in enumerate(columns)}
+    target = pd.Categorical.from_codes(rng.integers(0, classes, size=595),
+                                       categories=[f"c{i}" for i in range(classes)])
+    return rows_of(predictors, target, training=512, validation=83, target_type="categorical")
+
+
+@pytest.mark.parametrize("model", ["gradient_boosting", "naive_bayes"])
+def test_seven_class_prediction_bytes_are_independent_of_batch(model: str) -> None:
+    rows = multiclass_rows(7)
+    fit = suite_models.model_row(model).fit(rows, "full")
+    assert_independent_predictions(fit, rows)
+
+
+def assert_same_importance(found: understanding.Importances,
+                           expected: understanding.Importances) -> None:
+    pd.testing.assert_frame_equal(found.table, expected.table, check_exact=True)
+    for name in ("importance", "interval_low", "interval_high"):
+        previous = expected.table[name].to_numpy().tobytes()
+        assert found.table[name].to_numpy().tobytes() == previous
+    assert found.sentences == expected.sentences
+    np.testing.assert_array_equal(found.sample.rows, expected.sample.rows)
+
+
+def full_shuffle_reference(fit: suite_models.FittedModel,
+                           monkeypatch: pytest.MonkeyPatch) -> suite_models.FittedModel:
+    """Give the same estimator the OLS row's batch-sensitive treatment."""
+    model_with_adapter(monkeypatch, fixture_fit, suite_models.model_row(fit.row).predict)
+    return replace(fit, row="ols", name="ols (full)")
+
+
+def assert_original_importance_batches(fit: suite_models.FittedModel,
+                                       rows: suite_models.ModelRows,
+                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "RESAMPLES", 40)
+    predict = suite_models.predictions_of
+    batches = []
+
+    def observe(model: suite_models.FittedModel, batch: suite_models.ModelRows,
+                positions: np.ndarray) -> np.ndarray:
+        values = predict(model, batch, positions)
+        batches.append((values.shape, values.tobytes()))
+        return values
+
+    monkeypatch.setattr(suite_models, "predictions_of", observe)
+    reference = full_shuffle_reference(fit, monkeypatch)
+    expected = understanding.permutation_importances_of(reference, rows)
+    original = batches.copy()
+    batches.clear()
+    found = understanding.permutation_importances_of(fit, rows)
+    assert_same_importance(found, expected)
+    assert batches == original
+
+
+def test_importance_preserves_batches_for_brute_force_knn(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # The wide design selects brute force. Repeated bits give many tied neighbours.
+    rng = np.random.default_rng(7)
+    bits = [rng.integers(0, 2, size=449).astype(float) for _ in range(2)]
+    predictors = {f"x{i}": bits[i % 2] for i in range(16)}
+    predictors["x0"] = rng.integers(0, 23, size=449).astype(float)
+    rows = rows_of(predictors, rng.normal(size=449), training=320, validation=129)
+    fit = suite_models.model_row("knn").fit(rows, "full")
+    assert_original_importance_batches(fit, rows, monkeypatch)
+
+
+def test_importance_preserves_batches_for_unknown_knn_search(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    x = np.arange(449, dtype=float) % 11
+    rows = rows_of({"x": x}, x, training=320, validation=129)
+    fit = suite_models.model_row("knn").fit(rows, "full")
+    # A wrapper still predicts with the fitted estimator but hides its choice of search.
+    wrapped = replace(fit, estimator=make_pipeline(fit.estimator))
+    assert_original_importance_batches(wrapped, rows, monkeypatch)
+
+
+@pytest.mark.parametrize("model", ["gradient_boosting", "naive_bayes"])
+def test_importance_preserves_batches_for_eight_classes(model: str,
+                                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = multiclass_rows(8)
+    fit = suite_models.model_row(model).fit(rows, "full")
+    # Each original shuffle ends with one row alone after the first 82.
+    monkeypatch.setattr(understanding, "CHUNK_VALUES", 82 * (6 + len(rows.classes)))
+    assert_original_importance_batches(fit, rows, monkeypatch)
+
+
+def test_importance_predicts_each_distinct_change_once(
+        independent_fit: tuple[suite_models.FittedModel, suite_models.ModelRows],
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    fit, rows = independent_fit
+    clusters = [["site", "flag"]]
+    monkeypatch.setattr(intervals, "RESAMPLES", 40)
+    monkeypatch.setattr(understanding, "IMPORTANCE_ROWS", 83)
+    # Six design terms including the constant. A full shuffle fits in one batch.
+    monkeypatch.setattr(understanding, "CHUNK_VALUES", 83 * (6 + len(rows.classes)))
+    predict = suite_models.predictions_of
+    batches = []
+
+    def observe(model: suite_models.FittedModel, batch: suite_models.ModelRows,
+                positions: np.ndarray) -> np.ndarray:
+        columns = [batch.predictors[name][positions] for name in model.predictors]
+        batches.append(np.column_stack([batch.units[positions], *columns]))
+        return predict(model, batch, positions)
+
+    monkeypatch.setattr(suite_models, "predictions_of", observe)
+    reference = full_shuffle_reference(fit, monkeypatch)
+    expected = understanding.permutation_importances_of(reference, rows, clusters=clusters)
+    assert [len(batch) for batch in batches] == [83] * (1 + 5 * 5)
+    baseline, *shuffles = batches
+    required = [baseline]
+    for first in range(0, len(shuffles), 5):
+        group = shuffles[first:first + 5]
+        changes = [batch[(batch != baseline).any(axis=1)] for batch in group]
+        required.append(np.unique(np.concatenate(changes), axis=0))
+
+    batches.clear()
+    found = understanding.permutation_importances_of(fit, rows, clusters=clusters)
+    assert_same_importance(found, expected)
+    assert max(map(len, batches)) <= 83
+    assert sum(map(len, batches)) == sum(map(len, required))
+    for group in required:
+        if len(group):
+            count = (len(group) + 82) // 83
+            actual = np.concatenate(batches[:count])
+            del batches[:count]
+            assert len(actual) == len(group)
+            np.testing.assert_array_equal(np.unique(actual, axis=0), group)
+
+
 def learning_rows(training: int, mixed: bool) -> suite_models.ModelRows:
     """Nine Validation Units with different misses, repeated equally within each Unit."""
     # The confirmation targets would give a quite different curve if read.
@@ -209,15 +383,34 @@ def predict_first(fit: suite_models.FittedModel, rows: suite_models.ModelRows,
     return rows.predictors[fit.predictors[0]][positions]
 
 
-def importance_job(validation: int, width: int) -> Callable[[], object]:
+def importance_job(validation: int, width: int, model: str = "ols", *,
+                   cluster_width: int = 0) -> Callable[[], object]:
     """Make the synthetic input first so the baseline and doubled jobs time only importance."""
     rng = np.random.default_rng(9)
     predictors = {f"x{i}": rng.normal(size=240 + validation) for i in range(width)}
     units = np.arange(240 + validation) % 40
     rows = rows_of(predictors, predictors["x0"], training=240, validation=validation,
                    units=units)
-    fit = fixture_fit(rows, "full")
-    return lambda: understanding.permutation_importances_of(fit, rows)
+    fit = suite_models.model_row(model).fit(rows, "full")
+    clusters = [list(predictors)[:cluster_width]] if cluster_width else []
+    return lambda: understanding.permutation_importances_of(fit, rows, clusters=clusters)
+
+
+@pytest.mark.scaling
+def test_importance_reuse_scales_with_rows_and_width(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Isolate the work of finding distinct changes from the model's own cost per Predictor.
+    monkeypatch.setattr(suite_models, "predictions_of", predict_first)
+    monkeypatch.setattr(intervals, "RESAMPLES", 40)
+    scaling.check_time_scales(lambda n: importance_job(n, 4, "shallow_tree"), (2000, 4000))
+    scaling.check_time_scales(lambda width: importance_job(2000, width, "shallow_tree"), (4, 8))
+    scaling.check_peak_flat(lambda width: importance_job(4000, width, "shallow_tree"), (8, 16))
+
+    # Hold the 16 individual Predictors fixed while one cluster doubles in width.
+    def cluster_job(width: int) -> Callable[[], object]:
+        return importance_job(4000, 16, "shallow_tree", cluster_width=width)
+
+    scaling.check_time_scales(cluster_job, (8, 16))
+    scaling.check_peak_flat(cluster_job, (8, 16))
 
 
 @pytest.mark.scaling

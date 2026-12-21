@@ -111,7 +111,7 @@ from sklearn.linear_model import ElasticNetCV
 from sklearn.model_selection import GroupKFold
 from sklearn.naive_bayes import GaussianNB
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
-from sklearn.pipeline import make_pipeline
+from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC, LinearSVR
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
@@ -163,6 +163,9 @@ MOST_LEVELS = MANY_LEVELS
 POOLED_LEVEL = "Other"
 # The most classes a multinomial Logit is fitted for: up to about six.
 MOST_CLASSES = 6
+# For boosting and naive Bayes, tests of one row alone and in batches matched through
+# seven classes. At eight the library's class probabilities changed in their last bits.
+_MAX_BATCH_INDEPENDENT_CLASSES = 7
 # The shallow tree: how deep it grows, and the fewest rows a leaf holds, at least
 # TREE_LEAF_ROWS and TREE_LEAF_SHARE of the rows it is fitted on.
 TREE_DEPTH = SETTINGS["shallow_tree"]["depth"].default
@@ -412,7 +415,9 @@ class ModelRow:
     refusal says; its Statistics guide entry's file name in docs/guide/, without `.md`; and
     `alternative`, what its warning proposes instead when it fails or its library warns, or,
     for an out row, what to run instead. Its stated cost is its entry, under its name, in the
-    rule data's costs section (`costs.big_o_of`)."""
+    rule data's costs section (`costs.big_o_of`). Its `batch_independent` rule is a fixed
+    answer or a check on the fit and its rows. When true, predicting a row alone gives
+    exactly the same bytes as predicting it alongside other rows."""
 
     name: str
     title: str
@@ -426,17 +431,25 @@ class ModelRow:
     out_reason: str | None
     guide_entry: str
     alternative: str
+    batch_independent: bool | Callable[[FittedModel, ModelRows], bool]
+
+    def predicts_independently(self, fit: FittedModel, rows: ModelRows) -> bool:
+        """Can permutation importance reuse this fit's predictions across batches?"""
+        if callable(self.batch_independent):
+            return self.batch_independent(fit, rows)
+        return self.batch_independent
 
 
 @dataclass(frozen=True, kw_only=True)
 class ModelCode:
-    """The part of a models table's row written in Python, not in the shared rule data: its
-    `fit` and `predict` functions and its `alternative`, as ModelRow holds them (the
-    multinomial Logit's names MOST_CLASSES, so the alternatives stay here)."""
+    """The part of a ModelRow written in Python, including whether predictions are
+    independent of the batch. The advice in each warning stays here because the
+    multinomial Logit warning uses the class limit set by `MOST_CLASSES`."""
 
     fit: Callable[[ModelRows, str], FittedModel]
     predict: Callable[[FittedModel, ModelRows, np.ndarray], np.ndarray]
     alternative: str
+    batch_independent: bool | Callable[[FittedModel, ModelRows], bool] = False
 
 
 # --- The rows a model reads -------------------------------------------------------------------
@@ -1499,6 +1512,12 @@ def predict_gradient_boosting(fit: FittedModel, rows: ModelRows,
     return _predicted_by(fit.estimator, rows, _matrix_of(rows, fit.predictors, positions, {}))
 
 
+def _within_batch_independent_classes(fit: FittedModel, rows: ModelRows) -> bool:
+    """Gradient boosting and naive Bayes can reuse predictions for Targets with up to
+    seven classes. Gradient boosting can also reuse them for number Targets."""
+    return len(rows.classes) <= _MAX_BATCH_INDEPENDENT_CLASSES
+
+
 @dataclass(frozen=True, kw_only=True)
 class _ShallowTree:
     """The shallow tree and, for each category, each level's rank, the order its levels are
@@ -2173,6 +2192,15 @@ def predict_knn(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -> np.
     """kNN's value or chances, its distances worked out within KNN_WORKING_MEGABYTES at once."""
     with config_context(working_memory=KNN_WORKING_MEGABYTES):
         return predict_on_design(fit, rows, positions)
+
+
+def _knn_uses_tree(fit: FittedModel, rows: ModelRows) -> bool:
+    """Brute force can break ties differently after a change in batch size."""
+    if not isinstance(fit.estimator, Pipeline) or not fit.estimator.steps:
+        return False
+    # The fitted search method is private to scikit-learn. Keep the original batches
+    # if the library no longer tells us which search its automatic choice fitted.
+    return getattr(fit.estimator[-1], "_fit_method", None) in ("kd_tree", "ball_tree")
 
 
 def fit_linear_svr(rows: ModelRows, set_name: str) -> FittedModel:
@@ -3606,8 +3634,8 @@ def rows_for(target_type: str, added: list[str] | None = None) -> list[ModelRow]
             and (row.tier == ALWAYS_RUN or row.name in added)]
 
 
-# Each row's code, by its name: its fit and predict functions and what its warning proposes
-# instead; the rest of each row is the shared rule data's (MODEL_DATA).
+# Only opt into batch independence where the prediction bytes have been checked.
+# Even a change in batch size can affect the last bits of a matrix product.
 MODEL_CODE: dict[str, ModelCode] = {
     "baseline": ModelCode(
         fit=fit_baseline, predict=predict_baseline,
@@ -3656,9 +3684,10 @@ MODEL_CODE: dict[str, ModelCode] = {
             "shallow tree still predict it meanwhile.")),
     "gradient_boosting": ModelCode(
         fit=fit_gradient_boosting, predict=predict_gradient_boosting,
+        batch_independent=_within_batch_independent_classes,
         alternative="read the explanatory model and the shallow tree, which still run."),
     "shallow_tree": ModelCode(
-        fit=fit_shallow_tree, predict=predict_shallow_tree,
+        fit=fit_shallow_tree, predict=predict_shallow_tree, batch_independent=True,
         alternative=(
             "read the explanatory model and gradient boosting, which still run; "
             "the tree's combination candidates are missing from this run.")),
@@ -3701,10 +3730,11 @@ MODEL_CODE: dict[str, ModelCode] = {
             "read the pruned list's OLS, which leaves out Predictors that repeat "
             "others; gradient boosting still reads every Predictor.")),
     "random_forest": ModelCode(
-        fit=fit_random_forest, predict=predict_random_forest,
+        fit=fit_random_forest, predict=predict_random_forest, batch_independent=True,
         alternative="read gradient boosting, which always runs and fits the same shapes."),
     "naive_bayes": ModelCode(
         fit=fit_naive_bayes, predict=predict_on_design,
+        batch_independent=_within_batch_independent_classes,
         alternative=(
             "read the explanatory model and gradient boosting, which always run "
             "and give each class's chance.")),
@@ -3722,7 +3752,7 @@ MODEL_CODE: dict[str, ModelCode] = {
             "that Predictor out, or name LDA in the Run file's suite, which shares one "
             "spread across the classes.")),
     "knn": ModelCode(
-        fit=fit_knn, predict=predict_knn,
+        fit=fit_knn, predict=predict_knn, batch_independent=_knn_uses_tree,
         alternative=(
             "read gradient boosting, which always runs and also reads shapes no "
             "straight line fits.")),
@@ -3786,6 +3816,7 @@ def _row_of(data: dict[str, object]) -> ModelRow:
     code = MODEL_CODE[data["name"]]
     return ModelRow(name=data["name"], title=data["title"], purpose=data["purpose"],
                     fit=code.fit, predict=code.predict,
+                    batch_independent=code.batch_independent,
                     target_types=tuple(data["target_types"]), tier=data["tier"],
                     family=data["family"], settings=tuple(SETTINGS[data["name"]].values()),
                     out_reason=data.get("out_reason"), guide_entry=data["guide_entry"],
