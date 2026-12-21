@@ -32,6 +32,20 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
 
 ## Comments
 
+- From 35's reader. In `approximate-kernel-svm.md` an advantage over
+  the linear SVM or SVR cannot by itself establish that a bend helps.
+  State which direction is better for an error and for AUC. Describe the
+  remaining uncertainty and include the revised sentences in the review.
+
+- From 12's review. The Run and Report test for an open Proposal in
+  several places. A missing or stale Decision leaves it open. Give the
+  predicate a single home beside `decision_in` in `lineage.py`, use it
+  in both Run paths and in the Report, and update 12's table entry and
+  tests to point there. Keep `stands` for checking a specific answer.
+  Do this as its own behaviour-preserving refactor before the wording
+  changes. Include `lineage.py`, the affected Report modules and their
+  imports and registry entries in Files.
+
 - 61 makes importance an exception to `confidence-level.md`'s counts. Say which
   intervals use the usual level-dependent count, state the 500 Unit resamples
   for importance and explain in `permutation-importance.md` that at high confidence

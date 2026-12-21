@@ -10,7 +10,7 @@ The decisions below supersede the questions at that pause.
   findings are in `research/`. The full report on model cost and stopping rules is
   `research/model-cost-and-search-stopping.md`. The [leakage audit](research/67-leakage.md)
   could not tell an early reading from an identical late one. Any Toolbox change is deferred.
-- **Merged on dev:** 01 to 04, 08 to 11, 13, 19 to 26, 28, 50, 61 and 63, and the user's
+- **Merged on dev:** 01 to 04, 08 to 13, 19 to 26, 28, 50, 61, 63 and 68, and the user's
   decisions as tickets.
   The byte check (`tools/byte_check.py`) strips every per-run noise found so far; its records
   are in `.scratch/byte-check/`.
@@ -54,6 +54,16 @@ The decisions below supersede the questions at that pause.
   against its design and file hash. The [four changed files](../byte-check/4b58c40-bd542e2.md)
   record only Progress labels and counts. Each step read 22 fits. Predictions
   and scores matched. The Report and Segments now share one ranked-row filter.
+- **12** merged in `78fec94`. Seven smaller modules now handle the Report's
+  evidence, figures, statements and Describe sections. The first check found
+  a space in the padding of Forecast's file size. The
+  [repeat](../byte-check/59a903d-a7a20ac.md) matched all 1,930 files.
+  The Report and Run still need one test for whether a Proposal is open.
+  That refactor is in 66.
+- **[68](issues/68-overview-size-padding.md)** merged in `697ff1b`. The
+  byte check now counts the displayed file size and its padding together.
+  Any difference in their combined width still fails the check. The
+  publisher itself is unchanged.
 - **67** finished on `research/67-leakage` at `8792635`. Only its findings and ticket
   came to dev. Never merge the research branch.
 
@@ -67,9 +77,8 @@ Each waits on what's named; never start two tickets that change the same file.
 
 | Ticket | Waits on |
 |---|---|
-| 12 splitting the Report modules | started at `59a903d` |
-| 35 the kernel SVM's columns capped, then 36 its memory bound | 35 started at `59a903d`, 17's original reference on `research/35-draw` |
-| 64 free rounds are free | after 35 releases `halving.py` |
+| 35 the kernel SVM's columns capped, then 36 its memory bound | 35 started at `59a903d`. Both draws finished on `research/35-draw`. All 50 choices passed D23. |
+| 64 free rounds are free | after 36 releases `halving.py` |
 | 66 the readers' wording stops and guide corrections | coordinate the guide and Report edits |
 | 65 convergence is the stop | 28, 35 |
 | 60 lists by the paired interval | ready (D28) |

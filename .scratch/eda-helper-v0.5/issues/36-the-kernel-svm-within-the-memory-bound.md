@@ -17,10 +17,11 @@ the dropped pairs to have been drawn (D07): state it in `CHANGES.md` beside 35's
 
 ## Files
 
-- `eda_helper/suite_models.py` (the kernel SVM's draw) and `eda_helper/search.py` if the
-  path names the bound.
-- `tests/toolbox/test_scaling.py` or the model's own test: the largest pair left within the
-  bound, measured by peak memory on a small multiple.
+- `eda_helper/halving.py` (the draw), `steps_explore_models.py` (the Training
+  counts and costs) and `suite_models.py` or `costs.py` as needed. The search
+  record and its path in `report_explore_leaderboards.py`, if needed.
+- Tests for the planner, real search and its path. Measure the largest allowed
+  pair by peak memory on a small multiple in the model's own scaling test.
 - `CHANGES.md`, this ticket.
 
 ## Done when
@@ -31,3 +32,24 @@ the dropped pairs to have been drawn (D07): state it in `CHANGES.md` beside 35's
 - The scaling test for the kernel SVM runs (`tools/run_tests.py scaling`, that test only).
 
 ## Comments
+
+- Maintainer. Limit the draw, including its default, for all Target types.
+  Preserve explicit Run file pins and the existing plain fits. Use the
+  number of rows a fit can actually read, the lesser of all its Training
+  rows and the setting. A cheap first round may grow into an expensive
+  full fit. Keep the draw unchanged where all pairs fit.
+- Use the Model library's existing memory estimate (`model_cost_of`), which
+  includes class count and the solver's copy. Apply the 1 GiB per-step
+  ceiling, leaving room below the process limit of 2 GiB. Keep the check
+  monotone in each setting so the current search for the largest affordable
+  value applies. Avoid a table of all possible pairs, redraws or charging
+  for rejected pairs. If even the minimum is too large, skip the draw for
+  this model alone with a reason. Show the restriction only where relevant.
+  An explanation of the memory limit is independent of a fit failing.
+  Reusing the Report's skipped-fit list to hold an ordinary limit would
+  change the rest of the Report's explanation. Avoid that side effect.
+- Test the upper and lower boundaries and a full fit growing beyond its
+  first round with counts. On small samples (no more than the example
+  Study) measure growth of actual fits, distinguish traced memory from the
+  process peak and compare the extrapolation with 17's measured peak. No
+  large fit is needed. D30 has already set the version to 0.5.0.

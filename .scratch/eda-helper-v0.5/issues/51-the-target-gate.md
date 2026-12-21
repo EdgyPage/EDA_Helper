@@ -54,7 +54,11 @@ relationship. Do not claim to have ruled out every possible model.
 
 - `eda_helper/steps_explore.py` (or the search's entry in `steps_explore_models.py`): the
   gate before the search, its record and its Report sentence.
-- `eda_helper/shuffle_test.py` (50): the gate's statistic as a caller.
+- Use `eda_helper/shuffle_test.py` (50) as a caller. Keep the gate logic
+  together in `eda_helper/target_gate.py`, register it in the Toolbox registry
+  and test the statistic directly.
+- The Explore Run file rule, its checks and settings, the Run plan, Dashboard
+  and generated files and their tests. Share the one setting with 53.
 - The Run summary and Report writers for the refusal sentence.
 - `tests/toolbox/test_steps_explore_search.py`: a seeded noise Target is refused, a planted
   relation is kept, a run repeats exactly; the gate's two fits are counted.
@@ -74,3 +78,24 @@ relationship. Do not claim to have ruled out every possible model.
   with a baseline and repeats the comparison on shuffled data. When the evidence is weak,
   Explore shows the scores and skips the search for that Target. A weak relationship can
   go undetected. Set `rounds` to `off` to search without this check.
+
+## Comments
+
+- The gate uses the scores in 27's `gate.py`. The class check uses the Brier
+  score summed across classes then averaged over Validation rows. The actual
+  yes/no Leaderboard ranks by AUC. Do not conflate the two. The baseline is
+  the Training median or Training class shares. Use the same Training design
+  with an intercept for least squares and without it for kNN. Check that
+  numeric, integer, boolean, ordered and unordered cases agree with simple
+  direct calculations, including clipping class estimates as in 27.
+- Shuffle Training only, keeping whole Units with 50. Count ties. Bound the
+  copies of the Validation predictions and neighbour gathers as well as the
+  shuffled Targets. Reuse the pseudo-inverse and neighbour indices. Make a
+  missing comparison explicit where the check cannot run. Leave the usual
+  search available then. No Confirmation scores enter the check. Honour
+  explicit selections and keep plain fits separate from search results.
+- Use `rounds` once in Explore's suite settings. For this intermediate
+  ticket provide `off` and `gate`. Add `one` and `shrink` in 53, which
+  sets the final default (`one`, D33). Keep old Run files readable. D30
+  has already set 0.5.0. D34 governs the Report. Include tests for disabled,
+  unavailable, passing and stopped searches, their saved records and links.

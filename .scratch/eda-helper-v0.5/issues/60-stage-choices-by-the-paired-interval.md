@@ -58,6 +58,9 @@ the paired interval. Every option is still measured and reported.
   `_stage_loss`), and the search stages table's wording where it says why an option was
   chosen.
 - The Model card and Run summary writers that state the result change.
+- `records.py`, the search's Stage and Trial evidence, its Checkpoints and
+  `report_explore_leaderboards.py`, plus directly affected tests. Rebuild
+  the guide after changing its source.
 - `tests/toolbox/test_search.py` and `test_steps_explore_search.py`. Test the rule on stub
   scores: a better list whose paired interval holds 0 is not chosen, and one wholly above 0
   is. Test it on a small planted sample like 18's (a), where OLS's pruned list ties "full".
@@ -83,3 +86,20 @@ the paired interval. Every option is still measured and reported.
   chooses change less from one run to the next.
 
 ## Comments
+
+- D30 has already set 0.5.0. Apply D28 only to the Predictor stage. Leave
+  the other stages and pins alone. Keep every option and its score visible.
+  Preserve the direction of the paired gain (full minus alternative). A
+  lower endpoint equal to zero keeps full. Missing evidence differs from a
+  tie. Preserve 28's distinction between an explicit refusal and no score.
+- Reuse the existing paired loss calculation, same Training sample, Validation
+  rows and Units. Include the actual comparison and reason for the choice in
+  the saved stage so a resumed search gives the same answer and wording.
+  Check a stop within the stage as well as between stages, including when
+  a loss was already in the cache. Avoid retaining all options' models or
+  predictions. Count fits at the cache boundary. The rule itself must not
+  require an extra fit on a small uninterrupted search.
+- Distinguish the stage's decision from the later runner-up comparison.
+  Explain any wording-only differences separately in D08. Check the frozen
+  choice and the option scores directly when the winning list has not
+  changed.
