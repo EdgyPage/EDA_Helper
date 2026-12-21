@@ -386,7 +386,7 @@ def _openings_html(links: report.ReportLinks) -> str:
         else:
             shown.append(f"<p>For {page.escaped_text(str(piece))}, the Confirmation part was "
                          f"opened {times}.</p>")
-    return "".join(shown) + report.citation_chips([OPENINGS_ID], links)
+    return f"{''.join(shown)}{report.citation_chips([OPENINGS_ID], links)}"
 
 
 def _run_summary_html(links: report.ReportLinks) -> str:

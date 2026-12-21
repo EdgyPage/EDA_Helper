@@ -14,7 +14,9 @@ import numpy as np
 import pandas as pd
 
 from . import intervals, page, report
-from .report_figures import add_figure, artifact_table_html, drawn_from, source_sentence
+from .report_figures import (
+    add_figure, artifact_table_html, collapsed_table, drawn_from, source_sentence,
+)
 from .report_results import TRANSFORM_PROPOSAL_PREFIX, decision_of
 from .report_statements import proposal_html
 from .artifacts import artifact_id_of
@@ -35,7 +37,7 @@ from .report_explore_settings import (
 )
 from .report_explore_shared import (
     CLASS_TYPES, CONFIRMATION_PART, MODELS, NOT_COMPARED_ROWS, VALIDATION_PART, YES_NO_TYPES,
-    _View, _artifacts_from, _collapsed_table, _figure_drawn_from, _guide_links, _table_html,
+    _View, _artifacts_from, _figure_drawn_from, _guide_links, _table_html,
     _with_columns_as_code, how_computed,
 )
 from .run_plan import BASELINE_ROW
@@ -409,7 +411,7 @@ def _checks_html(inputs: StepInputs, links: report.ReportLinks,
     for proposal in _model_proposals_of(inputs, target):
         shown.append(proposal_html(proposal, decision_of(proposal.id, inputs),
                                    links))
-    shown.append(_collapsed_table(checks))
+    shown.append(collapsed_table(checks))
     warnings = links.artifacts.get(artifact_id_of("table:model-warnings", target))
     if warnings is not None:
         items = "".join(f"<li>{_with_columns_as_code(str(warning), columns)}</li>"
@@ -437,7 +439,7 @@ def _fills_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> l
         if proposal.id == f"fill:{target}":
             shown.append(proposal_html(proposal, decision_of(proposal.id, inputs),
                                        links))
-            shown += [_collapsed_table(links.artifacts[cited])
+            shown += [collapsed_table(links.artifacts[cited])
                       for cited in proposal.artifact_ids]
     if shown and FILL_ENTRY in links.guide_titles:
         shown.append(f"<p>{_guide_links((FILL_ENTRY,), links)}</p>")
@@ -467,8 +469,7 @@ def _fit_details_html(inputs: StepInputs, target: str) -> list[str]:
                    "table:calibration"):
         details += _artifacts_from(inputs, MODELS, artifact_id_of(prefix, target))
     if details:
-        shown.append(how_computed("".join(artifact_table_html(artifact)
-                                          for artifact in details)))
+        shown.append(how_computed(details))
     return shown
 
 

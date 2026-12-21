@@ -15,7 +15,7 @@ from .report_describe_shared import (
     CHARTS_DRAWN, MISSING_IDS, artifacts_with_prefix, clean_dataset_of,
 )
 from .report_explore_shared import _evidence, _figure_drawn_from, _guide_links, _table_html
-from .report_figures import artifact_table_html, drawn_from
+from .report_figures import collapsed_table, drawn_from
 from .report_prepare_cards import missing_shares_of
 from .text import number_text
 from .wording import count_of, joined_as_list
@@ -121,7 +121,7 @@ def _best_fit_item(fit: ArtifactData, links: report.ReportLinks) -> str:
                     "continuous families and the count families apart")
     elif best:
         best_fit = f"fits best as the {best[0]} family"
-    table = page.collapsed(f"{fit.title}: open to read", artifact_table_html(fit))
+    table = collapsed_table(fit)
     return (f"<li><code>{page.escaped_text(measure)}</code> {best_fit}. "
             f"{report.citation_chips([fit.id], links)}{table}</li>")
 

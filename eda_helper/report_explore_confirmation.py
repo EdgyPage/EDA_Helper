@@ -12,7 +12,6 @@ import numpy as np
 import pandas as pd
 
 from . import intervals, page, report
-from .report_figures import artifact_table_html
 from .report_overview import Finding
 from .report_results import OPENINGS_ID
 from .report_statements import claims_html
@@ -141,8 +140,7 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
     calibration = _artifacts_from(inputs, CONFIRMATION,
                                   artifact_id_of("table:confirmation-calibration", target))
     if calibration:
-        shown.append(how_computed("".join(artifact_table_html(artifact)
-                                          for artifact in calibration)))
+        shown.append(how_computed(calibration))
     return "\n".join(shown)
 
 

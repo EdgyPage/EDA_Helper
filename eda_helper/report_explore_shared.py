@@ -116,8 +116,9 @@ def _partners_of(profile: dict[str, object]) -> list[str]:
 HOW_COMPUTED = "How this was computed"
 
 
-def how_computed(body: str) -> str:
-    """"How this was computed", collapsed: `body` is its HTML."""
+def how_computed(tables: list[ArtifactData]) -> str:
+    """The calculation's tables in order under a collapsed "How this was computed"."""
+    body = "".join(artifact_table_html(table) for table in tables)
     return page.collapsed(HOW_COMPUTED, body)
 
 
@@ -135,12 +136,6 @@ def _table_html(artifact: ArtifactData) -> str:
         return page.collapsed(f"{artifact.title}: {count_of(rows, 'table row')}, open to read",
                               artifact_table_html(artifact))
     return artifact_table_html(artifact)
-
-
-def _collapsed_table(artifact: ArtifactData) -> str:
-    """A table Artifact behind a line that opens it: one a claim doesn't need."""
-    return page.collapsed(f"{artifact.title}: open to read",
-                          artifact_table_html(artifact))
 
 
 def _figure_drawn_from(chart: Chart, source: ArtifactData, links: report.ReportLinks) -> str:

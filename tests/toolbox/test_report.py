@@ -33,8 +33,7 @@ from eda_helper import (cache, clean_dataset, lineage, page, paths, report, repo
 from eda_helper.report_explore_models import model_predictors_html
 from eda_helper.report_explore_shared import how_computed
 from eda_helper.report_figures import (
-    NOT_DRAWN_HEADING, add_figure, artifact_table_html, drawn_from, figure_preview,
-    requested_graphs,
+    NOT_DRAWN_HEADING, add_figure, drawn_from, figure_preview, requested_graphs,
 )
 from eda_helper.report_periods_weeks import calendar_effect_sentence
 from eda_helper.report_results import (
@@ -270,12 +269,11 @@ def _report_text(run_folder: Path, *, title: str = "explore: delivery minutes",
     target_body = (
         "".join(claim_html(claim, links) for claim in claims)
         + _fixed_figures()
-        + artifact_table_html(links.artifacts["table:minutes-by-site"])
+        + how_computed([links.artifacts["table:minutes-by-site"]])
         + model_predictors_html(["log_distance_km", AVERAGE_WAIT, "site"], _lineage(),
                                 links)
         + "".join(proposal_html(proposal, decision_of(proposal.id, inputs),
                                 links) for proposal in _proposals())
-        + how_computed("<p>Welch's t-test on the Training part.</p>")
         + "<p>" + page.escaped_text(calendar_effect_sentence(
             "the weeks of 23 and 30 December 2024",
             "minutes ran 40% above the rest of the year")) + "</p>"

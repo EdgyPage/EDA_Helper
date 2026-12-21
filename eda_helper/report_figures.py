@@ -53,9 +53,11 @@ def drawn_from(links: ReportLinks, source_id: str, *,
     if source_id not in links.made_by:
         raise ValueError(f"No step made the Artifact {source_id}, so no Source line can name "
                          "the step a graph of it was drawn by.")
+    if ledger_ids is None:
+        ledger_ids = []
     return DrawnFor(run=links.run, datasets=links.datasets, made_by=links.made_by[source_id],
                     units=links.units, level=links.level,
-                    tests=_source_tests_of(links, ledger_ids or []))
+                    tests=_source_tests_of(links, ledger_ids))
 
 
 def _source_tests_of(links: ReportLinks, ledger_ids: list[str]) -> tuple[tuple[str, str], ...]:
@@ -115,7 +117,9 @@ def figure_preview(chart: Chart, method: str, files: list[str]) -> str:
     data it draws: its own table, or, where it made none, its Artifact's data's."""
     artifact = chart.artifact
     inline = artifact if chart.inline_svg is None else replace(artifact, svg=chart.inline_svg)
-    table = chart.data_table or page.data_table(artifact.data)
+    table = chart.data_table
+    if not table:
+        table = page.data_table(artifact.data)
     return page.figure(inline, page.escaped_text(method), files, table, chart.source_line)
 
 
@@ -150,6 +154,11 @@ def artifact_table_html(artifact: ArtifactData) -> str:
             f"{page.escaped_text(artifact.title)}. {page.escaped_text(artifact.caption)} "
             f'<span class="n">n = {number_text(artifact.n)}</span>. Data packet: {link}</p>'
             f'<div class="table-scroll">{table}</div></div>')
+
+
+def collapsed_table(artifact: ArtifactData) -> str:
+    """A table Artifact behind a line that opens it."""
+    return page.collapsed(f"{artifact.title}: open to read", artifact_table_html(artifact))
 
 
 def chart_notes_of(table: pd.DataFrame) -> tuple[int, list[str]]:

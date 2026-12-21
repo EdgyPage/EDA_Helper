@@ -12,7 +12,7 @@ import pandas as pd
 
 from . import page, report
 from .report_figures import add_figure, artifact_table_html, drawn_from
-from .report_results import decision_of
+from .report_results import decision_of, is_open
 from .report_statements import proposal_html
 from .charts_distributions import Chart
 from .charts_quality import missing_shares_chart
@@ -124,7 +124,7 @@ def _open_proposal_links(proposals: list[Proposal], inputs: StepInputs) -> list[
     pending = []
     for proposal in proposals:
         decision = decision_of(proposal.id, inputs)
-        if decision is None or decision.stale:
+        if is_open(decision):
             pending.append(f'<a href="#{report.proposal_anchor_of(proposal.id)}">'
                            f'{page.escaped_text(proposal.id)}</a>')
     return pending
