@@ -348,44 +348,75 @@ def _resampled_yes_no_measures_of(actual: np.ndarray, predicted: np.ndarray,
                                   ) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
     """A yes/no Target's error measures on every resample of a batch at once, from the
     resamples' Unit counts, each the same as the measure's own statistic on the resample's
-    rows, weighted by `weights` where given. The AUC counts, for each yes, the no rows with
-    a lower chance and half those with the same chance: the pairs the Mann-Whitney U counts,
-    each pair counting as its two rows' weights multiplied."""
+    rows, weighted by `weights` where given: the AUC as `resampled_auc_of` gives it."""
     unit_codes = unit_codes_of(units)
     unit_rows = np.bincount(unit_codes, weights=weights)
     is_large_miss = np.abs(actual - predicted) > overall_p90
     unit_large_misses = np.bincount(unit_codes, weights=_weighted(is_large_miss, weights))
     unit_yes = np.bincount(unit_codes, weights=_weighted(actual, weights))
     unit_chances = np.bincount(unit_codes, weights=_weighted(predicted, weights))
-    order = np.argsort(predicted, kind="stable")
-    # Where each run of equal chances starts among the rows sorted by chance.
-    run_starts = np.flatnonzero(np.concatenate([[True], np.diff(predicted[order]) != 0]))
-    is_yes = actual[order].astype(np.int32)
-    sorted_row_weights = None
-    sums_as = np.int64
-    if weights is not None:
-        sorted_row_weights = weights[order]
-        sums_as = np.float64
+    aucs_of = _resampled_aucs_of(actual, predicted, unit_codes, weights)
 
     def measures_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
         rows = unit_counts @ unit_rows
-        sorted_weights = _weighted(np.take(unit_counts, unit_codes[order], axis=1),
-                                   sorted_row_weights)
-        rows_by_chance = np.add.reduceat(sorted_weights, run_starts, axis=1, dtype=sums_as)
-        yes_by_chance = np.add.reduceat(sorted_weights * is_yes, run_starts, axis=1,
-                                        dtype=sums_as)
-        no_by_chance = rows_by_chance - yes_by_chance
-        no_below = np.cumsum(no_by_chance, axis=1) - no_by_chance
-        pairs_in_order = (yes_by_chance * (no_below + no_by_chance / 2)).sum(axis=1)
-        pairs = yes_by_chance.sum(axis=1) * no_by_chance.sum(axis=1)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            auc = pairs_in_order / pairs
-        return {"auc": np.where(pairs == 0, math.nan, auc),
+        return {"auc": aucs_of(unit_counts),
                 "calibration": (unit_counts @ unit_yes / rows
                                 - unit_counts @ unit_chances / rows),
                 "large_miss_share": unit_counts @ unit_large_misses / rows}
 
     return measures_of
+
+
+def resampled_auc_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
+                     weights: np.ndarray | None = None
+                     ) -> Callable[[np.ndarray], np.ndarray]:
+    """A yes/no Target's AUC alone as one function of a batch of Unit resamples' counts
+    (`intervals.unit_resampled_intervals_of`), giving each resample's AUC at once, the same
+    as `error_statistics_of`'s, for a caller that reads no other yes/no measure, as the
+    permutation importance does. Refuses rows it can't measure, as `error_measures_of`
+    does."""
+    _check_rows(actual, predicted, units, True, weights)
+    return _resampled_aucs_of(actual, predicted, unit_codes_of(units), weights)
+
+
+def _resampled_aucs_of(actual: np.ndarray, predicted: np.ndarray, unit_codes: np.ndarray,
+                       weights: np.ndarray | None) -> Callable[[np.ndarray], np.ndarray]:
+    """Each resample's AUC from its Unit counts: for each yes, the no rows with a lower
+    chance and half those with the same chance, the pairs the Mann-Whitney U counts, each
+    pair counting as its two rows' weights multiplied; no AUC where a resample has no yes
+    or no row. Unweighted, every count is a whole number and every tied pair a half, so
+    the pairs are counted twice over in whole numbers and halved once: the same float any
+    order of summing gives, quicker. Weighted, the same sums run in floats, where doubling
+    and halving are exact too, so they give the bytes summing the halves would."""
+    order = np.argsort(predicted, kind="stable")
+    sorted_codes = unit_codes[order]
+    # Where each run of equal chances starts among the rows sorted by chance.
+    run_starts = np.flatnonzero(np.concatenate([[True], np.diff(predicted[order]) != 0]))
+    any_tie = len(run_starts) < len(predicted)
+    is_yes = actual[order].astype(np.int32)
+    sorted_weights = None if weights is None else weights[order]
+
+    def aucs_of(unit_counts: np.ndarray) -> np.ndarray:
+        sorted_counts = np.take(unit_counts, sorted_codes, axis=1)
+        if sorted_weights is None:
+            rows = sorted_counts.astype(np.int64, copy=False)
+        else:
+            rows = (sorted_counts * sorted_weights).astype(np.float64, copy=False)
+        if any_tie:
+            rows_by_chance = np.add.reduceat(rows, run_starts, axis=1)
+            yes_by_chance = np.add.reduceat(rows * is_yes, run_starts, axis=1)
+        else:
+            rows_by_chance = rows
+            yes_by_chance = rows * is_yes
+        no_by_chance = rows_by_chance - yes_by_chance
+        no_below = np.cumsum(no_by_chance, axis=1) - no_by_chance
+        pairs_in_order = (yes_by_chance * (2 * no_below + no_by_chance)).sum(axis=1) / 2
+        pairs = yes_by_chance.sum(axis=1) * no_by_chance.sum(axis=1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            auc = pairs_in_order / pairs
+        return np.where(pairs == 0, math.nan, auc)
+
+    return aucs_of
 
 
 def _check_rows(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,

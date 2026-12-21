@@ -11,7 +11,7 @@ import pytest
 import scaling
 from sklearn.base import BaseEstimator
 
-from eda_helper import intervals, suite_models, understanding
+from eda_helper import intervals, segments, suite_models, understanding
 from eda_helper.clean_dataset import PARTS
 from eda_helper.records import LearningCurve, ModelCurve
 from eda_helper.split import CONFIRMATION, TRAINING, VALIDATION
@@ -370,3 +370,29 @@ def test_importance_caps_work_as_validation_population_doubles(
     model_with_adapter(monkeypatch, fixture_fit, count_predictions)
     monkeypatch.setattr(intervals, "RESAMPLES", 40)
     scaling.check_time_scales(checked_job, scaling.ROWS)
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_the_importance_s_auc_reads_the_auc_alone(monkeypatch: pytest.MonkeyPatch,
+                                                  weighted: bool) -> None:
+    # The importance's intervals read only the AUC: scoring a batch builds no other yes/no
+    # measure, and gives the AUC to the byte, with Split weights and without.
+    rng = np.random.default_rng(25)
+    units = rng.integers(0, 60, 400)
+    actual = (rng.random(400) < 0.4).astype(float)
+    predicted = np.round(np.clip(0.3 + 0.3 * actual + rng.normal(0, 0.2, 400), 0, 1), 2)
+    weights = rng.choice([0.5, 1.0, 3.0], size=400) if weighted else None
+    counts = rng.multinomial(60, np.full(60, 1 / 60), size=30)
+    expected = segments.resampled_auc_of(actual, predicted, units, weights=weights)(counts)
+
+    def every_yes_no_measure(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the importance built every yes/no measure for the AUC alone")
+
+    monkeypatch.setattr(understanding, "error_statistics_of", every_yes_no_measure,
+                        raising=False)
+    monkeypatch.setattr(segments, "error_statistics_of", every_yes_no_measure)
+    validation = understanding._Validation(measure="auc", actual=actual,
+                                           units=intervals.unit_codes_of(units),
+                                           weights=weights, level=0.95)
+    aucs = validation.score_for(predicted, "boolean")(counts)
+    assert aucs.tobytes() == expected.tobytes()
