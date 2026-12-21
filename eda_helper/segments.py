@@ -13,12 +13,13 @@ The Confirmation part is scored once, elsewhere. The work runs in this order:
 3. `segment_table_of` gives one model's measures in every Segment, by
    `error_measures_of` (the one function for a Segment's error measures), each with an
    interval resampling whole Units; `error_statistics_of` gives the same measures for a
-   caller that measures more on the same resamples, as the models' overall scores do. It
-   ranks only Segments with at least 100 Validation rows and 5 Units, never one found by
-   clustering, adjusts their p-values by Benjamini-Hochberg, and marks the worst-looking
-   one, which `winners_curse_sentence` cautions about. A Segment's measures count each row
-   once; the models' overall scores (`suite_models`) weigh theirs by the Split's stratum
-   weights, through the same measures (`error_statistics_of`).
+   caller that measures more on the same resamples, as the models' overall scores do and
+   `segment_tables_of` does, building every compared model's table on each Segment's one
+   set of resamples. It ranks only Segments with at least 100 Validation rows and 5
+   Units, never one found by clustering, adjusts their p-values by Benjamini-Hochberg, and
+   marks the worst-looking one, which `winners_curse_sentence` cautions about. A Segment's
+   measures count each row once; the models' overall scores (`suite_models`) weigh theirs by
+   the Split's stratum weights, through the same measures (`error_statistics_of`).
 4. `best_models_of` chooses the best model overall and in each ranked Segment from every
    model's table; a Segment that isn't ranked uses the overall best. `leaderboard_of` ranks
    every model by the same rule, marks each family's best and the models tied with the
@@ -347,44 +348,75 @@ def _resampled_yes_no_measures_of(actual: np.ndarray, predicted: np.ndarray,
                                   ) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
     """A yes/no Target's error measures on every resample of a batch at once, from the
     resamples' Unit counts, each the same as the measure's own statistic on the resample's
-    rows, weighted by `weights` where given. The AUC counts, for each yes, the no rows with
-    a lower chance and half those with the same chance: the pairs the Mann-Whitney U counts,
-    each pair counting as its two rows' weights multiplied."""
+    rows, weighted by `weights` where given: the AUC as `resampled_auc_of` gives it."""
     unit_codes = unit_codes_of(units)
     unit_rows = np.bincount(unit_codes, weights=weights)
     is_large_miss = np.abs(actual - predicted) > overall_p90
     unit_large_misses = np.bincount(unit_codes, weights=_weighted(is_large_miss, weights))
     unit_yes = np.bincount(unit_codes, weights=_weighted(actual, weights))
     unit_chances = np.bincount(unit_codes, weights=_weighted(predicted, weights))
-    order = np.argsort(predicted, kind="stable")
-    # Where each run of equal chances starts among the rows sorted by chance.
-    run_starts = np.flatnonzero(np.concatenate([[True], np.diff(predicted[order]) != 0]))
-    is_yes = actual[order].astype(np.int32)
-    sorted_row_weights = None
-    sums_as = np.int64
-    if weights is not None:
-        sorted_row_weights = weights[order]
-        sums_as = np.float64
+    aucs_of = _resampled_aucs_of(actual, predicted, unit_codes, weights)
 
     def measures_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
         rows = unit_counts @ unit_rows
-        sorted_weights = _weighted(np.take(unit_counts, unit_codes[order], axis=1),
-                                   sorted_row_weights)
-        rows_by_chance = np.add.reduceat(sorted_weights, run_starts, axis=1, dtype=sums_as)
-        yes_by_chance = np.add.reduceat(sorted_weights * is_yes, run_starts, axis=1,
-                                        dtype=sums_as)
-        no_by_chance = rows_by_chance - yes_by_chance
-        no_below = np.cumsum(no_by_chance, axis=1) - no_by_chance
-        pairs_in_order = (yes_by_chance * (no_below + no_by_chance / 2)).sum(axis=1)
-        pairs = yes_by_chance.sum(axis=1) * no_by_chance.sum(axis=1)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            auc = pairs_in_order / pairs
-        return {"auc": np.where(pairs == 0, math.nan, auc),
+        return {"auc": aucs_of(unit_counts),
                 "calibration": (unit_counts @ unit_yes / rows
                                 - unit_counts @ unit_chances / rows),
                 "large_miss_share": unit_counts @ unit_large_misses / rows}
 
     return measures_of
+
+
+def resampled_auc_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
+                     weights: np.ndarray | None = None
+                     ) -> Callable[[np.ndarray], np.ndarray]:
+    """A yes/no Target's AUC alone as one function of a batch of Unit resamples' counts
+    (`intervals.unit_resampled_intervals_of`), giving each resample's AUC at once, the same
+    as `error_statistics_of`'s, for a caller that reads no other yes/no measure, as the
+    permutation importance does. Refuses rows it can't measure, as `error_measures_of`
+    does."""
+    _check_rows(actual, predicted, units, True, weights)
+    return _resampled_aucs_of(actual, predicted, unit_codes_of(units), weights)
+
+
+def _resampled_aucs_of(actual: np.ndarray, predicted: np.ndarray, unit_codes: np.ndarray,
+                       weights: np.ndarray | None) -> Callable[[np.ndarray], np.ndarray]:
+    """Each resample's AUC from its Unit counts: for each yes, the no rows with a lower
+    chance and half those with the same chance, the pairs the Mann-Whitney U counts, each
+    pair counting as its two rows' weights multiplied; no AUC where a resample has no yes
+    or no row. Unweighted, every count is a whole number and every tied pair a half, so
+    the pairs are counted twice over in whole numbers and halved once: the same float any
+    order of summing gives, quicker. Weighted, the same sums run in floats, where doubling
+    and halving are exact too, so they give the bytes summing the halves would."""
+    order = np.argsort(predicted, kind="stable")
+    sorted_codes = unit_codes[order]
+    # Where each run of equal chances starts among the rows sorted by chance.
+    run_starts = np.flatnonzero(np.concatenate([[True], np.diff(predicted[order]) != 0]))
+    any_tie = len(run_starts) < len(predicted)
+    is_yes = actual[order].astype(np.int32)
+    sorted_weights = None if weights is None else weights[order]
+
+    def aucs_of(unit_counts: np.ndarray) -> np.ndarray:
+        sorted_counts = np.take(unit_counts, sorted_codes, axis=1)
+        if sorted_weights is None:
+            rows = sorted_counts.astype(np.int64, copy=False)
+        else:
+            rows = (sorted_counts * sorted_weights).astype(np.float64, copy=False)
+        if any_tie:
+            rows_by_chance = np.add.reduceat(rows, run_starts, axis=1)
+            yes_by_chance = np.add.reduceat(rows * is_yes, run_starts, axis=1)
+        else:
+            rows_by_chance = rows
+            yes_by_chance = rows * is_yes
+        no_by_chance = rows_by_chance - yes_by_chance
+        no_below = np.cumsum(no_by_chance, axis=1) - no_by_chance
+        pairs_in_order = (yes_by_chance * (2 * no_below + no_by_chance)).sum(axis=1) / 2
+        pairs = yes_by_chance.sum(axis=1) * no_by_chance.sum(axis=1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            auc = pairs_in_order / pairs
+        return np.where(pairs == 0, math.nan, auc)
+
+    return aucs_of
 
 
 def _check_rows(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
@@ -563,15 +595,46 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     clustering. Each of `TABLE_READINGS` then adds its columns, read from the finished
     table at `level` against the Objective's `smallest_difference` for the Target (None where
     it states none)."""
-    overall_p90 = p90_miss_of(actual - predicted)
+    # The one model compared, under a name that only keys it here.
+    return segment_tables_of(segments, actual, {"model": predicted}, units, periods,
+                             yes_no=yes_no, seed=seed, level=level,
+                             smallest_difference=smallest_difference, part=part)["model"]
+
+
+def segment_tables_of(segments: list[Segment], actual: np.ndarray,
+                      predictions: Mapping[str, np.ndarray], units: np.ndarray,
+                      periods: np.ndarray | None, *, yes_no: bool, seed: int, level: float,
+                      smallest_difference: float | None = None,
+                      part: str = "Validation") -> dict[str, pd.DataFrame]:
+    """Each model's Segment table (`segment_table_of`) of the same `segments` and rows, by
+    model in the order of `predictions`, each model's predictions by name: every table the
+    same as that model's built alone. Built Segment by Segment, each Segment's Unit resamples
+    are drawn once and every model's measures read from each batch before the next, so the
+    draws cost the same whatever the models compared."""
+    overall_p90s = {model: p90_miss_of(actual - predicted)
+                    for model, predicted in predictions.items()}
     period_codes = None
     if periods is not None:
         period_codes = _codes_and_labels_of(periods)[0]
     segments = _first_of_each_name(segments)
     everything = Segment(name="overall", kind="overall", columns=[],
                          rows=np.arange(len(actual)))
-    rows = [_table_row(segment, actual, predicted, units, period_codes, overall_p90, yes_no,
-                       seed, level, part) for segment in [everything, *segments]]
+    rows: dict[str, list[dict[str, object]]] = {model: [] for model in predictions}
+    for segment in [everything, *segments]:
+        for model, row in _table_rows(segment, actual, predictions, units, period_codes,
+                                      overall_p90s, yes_no, seed, level, part).items():
+            rows[model].append(row)
+    return {model: _segment_table_from_rows(model_rows, segments, actual, predictions[model],
+                                            units, yes_no, level, smallest_difference)
+            for model, model_rows in rows.items()}
+
+
+def _segment_table_from_rows(rows: list[dict[str, object]], segments: list[Segment],
+                             actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
+                             yes_no: bool, level: float,
+                             smallest_difference: float | None) -> pd.DataFrame:
+    """One model's Segment table from its `rows`, the overall one then `segments`' in order:
+    with its gaps and ranks, in `segment_table_of`'s order, and each reading's columns."""
     table = pd.DataFrame(rows)
     table["periods"] = table["periods"].astype("Int64")
     _add_gaps_and_ranks(table, units, actual, predicted, segments, yes_no)
@@ -655,29 +718,56 @@ def _first_of_each_name(segments: list[Segment]) -> list[Segment]:
     return kept
 
 
-def _table_row(segment: Segment, actual: np.ndarray, predicted: np.ndarray,
-               units: np.ndarray, period_codes: np.ndarray | None, overall_p90: float,
-               yes_no: bool, seed: int, level: float, part: str) -> dict[str, object]:
-    """One Segment's row of the Segment table, before its gap and ranks, each interval at
-    confidence `level`."""
+def _table_rows(segment: Segment, actual: np.ndarray,
+                predictions: Mapping[str, np.ndarray], units: np.ndarray,
+                period_codes: np.ndarray | None, overall_p90s: Mapping[str, float],
+                yes_no: bool, seed: int, level: float, part: str
+                ) -> dict[str, dict[str, object]]:
+    """One Segment's row of each model's Segment table, before its gap and ranks, each
+    interval at confidence `level`, every model measured on the same Unit resamples."""
     positions = segment.positions
     units_here = units[positions]
     unit_count = len(np.unique(units_here))
     periods = None
     if period_codes is not None:
         periods = len(np.unique(period_codes[positions]))
-    row = {"segment": segment.name, "kind": segment.kind,
-           "columns": ", ".join(segment.columns), "rows": len(segment.rows),
-           "units": unit_count, "periods": periods,
-           "ranked": _is_rankable(segment, unit_count),
-           "note": _note_of(segment, unit_count, part)}
-    measures = error_measures_of(actual[positions], predicted[positions], units_here,
-                                 seed, level=level, overall_p90=overall_p90, yes_no=yes_no)
-    for name, (estimate, low, high) in measures.items():
-        row[name] = estimate
-        row[f"{name}_low"] = low
-        row[f"{name}_high"] = high
-    return row
+    described = {"segment": segment.name, "kind": segment.kind,
+                 "columns": ", ".join(segment.columns), "rows": len(segment.rows),
+                 "units": unit_count, "periods": periods,
+                 "ranked": _is_rankable(segment, unit_count),
+                 "note": _note_of(segment, unit_count, part)}
+    rows = {model: dict(described) for model in predictions}
+    measures = _error_measures_by_model_of(
+        actual[positions], {model: predicted[positions]
+                            for model, predicted in predictions.items()},
+        units_here, seed, level=level, overall_p90s=overall_p90s, yes_no=yes_no)
+    for (model, name), (estimate, low, high) in measures.items():
+        rows[model][name] = estimate
+        rows[model][f"{name}_low"] = low
+        rows[model][f"{name}_high"] = high
+    return rows
+
+
+def _error_measures_by_model_of(actual: np.ndarray, predictions: Mapping[str, np.ndarray],
+                                units: np.ndarray, seed: int, *, level: float,
+                                overall_p90s: Mapping[str, float], yes_no: bool
+                                ) -> dict[tuple[str, str], tuple[float, float, float]]:
+    """`error_measures_of`'s measures of a Segment's rows for each model of `predictions`, by
+    model and measure, each model's the same as its own call's: every model's statistics are
+    read from each batch of the one seeded set of Unit resamples, drawn once."""
+    statistics = {model: error_statistics_of(actual, predicted, units,
+                                             overall_p90=overall_p90s[model], yes_no=yes_no)
+                  for model, predicted in predictions.items()}
+
+    def statistics_of_every_model(unit_counts: np.ndarray
+                                  ) -> dict[tuple[str, str], np.ndarray]:
+        by_model_and_measure: dict[tuple[str, str], np.ndarray] = {}
+        for model, measures_of in statistics.items():
+            by_model_and_measure.update({(model, name): values
+                                         for name, values in measures_of(unit_counts).items()})
+        return by_model_and_measure
+
+    return estimates_with_unit_intervals_of(statistics_of_every_model, units, seed, level)
 
 
 def _is_rankable(segment: Segment, unit_count: int) -> bool:

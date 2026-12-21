@@ -425,9 +425,10 @@ def _interaction_main_effects(columns: dict[str, pd.Series], rows: ModelRows,
     found = {name: [] for name in names}
     if not np.any(training) or rows.target_type not in (*NUMBER_TYPES, "boolean"):
         return found
-    selected = {name: columns[name][training] for name in [rows.target, *names]}
+    # .iloc, since a mask through [] makes each column's index cache its every row's label.
+    selected = {name: columns[name].iloc[training] for name in [rows.target, *names]}
     if unit_key is not None:
-        selected[unit_key] = columns[unit_key][training]
+        selected[unit_key] = columns[unit_key].iloc[training]
     grid = grid_of(selected, {rows.target: names}, rows.seed, unit_key, level=rows.level)
     for entry in grid.ledger_entries:
         if entry.target != rows.target or entry.interval is None:

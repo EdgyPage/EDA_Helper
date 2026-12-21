@@ -146,6 +146,9 @@ FILES: tuple[str, ...] = (
     "report_effects_targets.py", "report_periods_shared.py", "report_periods_searches.py",
     "report_periods_weeks.py", "report_explore_curves.py", "report_explore_leaderboards.py",
     "report_explore_settings.py",
+    # 0.5's rows (`.scratch/eda-helper-v0.5/`).
+    "rates.json",                                       # 08 the shipped rates
+    "shuffle_test.py",                                  # 50 the shuffle test
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -169,7 +172,8 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "graphical_models", "bayesian_network", "interactions", "search", "halving",
         "outliers", "drift", "understanding", "conformal", "error_costs", "capability",
         "best_level", "survival", "text_features", "locations", "forecasting", "designs",
-        "segments_detectable", "segments_best_level", "segments_survival")),
+        "segments_detectable", "segments_best_level", "segments_survival",
+        "shuffle_test")),
     ("L3 pages and graphs", (
         "page", "notes", "charts_distributions", "charts_findings", "report",
         "report_evidence", "report_pages", "report_build", "report_gallery",

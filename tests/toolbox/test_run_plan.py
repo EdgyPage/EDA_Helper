@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import json
 import math
 import re
 from collections.abc import Callable
@@ -335,6 +336,24 @@ def test_after_prepare_the_plan_counts_rows_units_groups_cells_and_models(
     assert by_site["groups_meeting_floors"] == 2
     assert by_site["model_fits"] == 2
     assert by_site["test_grid_cells"] == 0
+
+
+def test_the_plan_counts_the_units_the_key_s_codes_hold(tmp_path: Path) -> None:
+    # The plan counts Units from the key's codes, never its levels' text: a level no row uses
+    # is no Unit. (prepare writes only used levels, so on a Clean dataset the two agree.)
+    table = orders_table()
+    folder = write_clean_dataset(tmp_path, table, TYPES)
+    entry = cache.read_column_entry(folder, "unit_id")
+    cache.write_levels(folder, entry["file"],
+                       [*cache.read_levels(folder, "unit_id"), "U999-never-used"])
+    dataset = run_plan._opened_dataset(tmp_path, CLEAN, [])
+    assert dataset.unit_count == table["unit_id"].nunique()
+    np.testing.assert_array_equal(dataset.unit_codes,
+                                  cache.cached_column(folder, "unit_id").astype(np.int64))
+    explore = explore_run_file(targets={"revenue": ["staff"]}, grouping=[], periods=[],
+                               clean_datasets=[CLEAN])
+    sections = section_table(plan_of(tmp_path, explore))
+    assert sections.loc["revenue"]["units"] == table["unit_id"].nunique()
 
 
 def test_the_groups_table_gives_each_group_its_rows_and_units(tmp_path: Path) -> None:
@@ -698,6 +717,10 @@ def test_a_folder_s_column_types_are_read_from_its_index(tmp_path: Path) -> None
 ESTIMATE_COLUMNS = {"step", "operations", "share", "seconds", "low_seconds", "high_seconds"}
 SHARE = re.compile(r"([a-z_]+): (\d+\.\d)% of the work")
 RANGE = re.compile(r"about (\d+) minutes \((\d+) to (\d+)\)")
+# A first run's estimate from the shipped rates; a small fixture's is under a minute.
+REFERENCE = re.compile(r"(?:about [\d.,]+ (?:seconds?|minutes?|hours?) on the reference "
+                       r"machine \([\d.,]+ to [\d.,]+ (?:seconds?|minutes?|hours?)\)"
+                       r"|under a minute on the reference machine)")
 
 
 def estimate_plan(study: Path) -> StepResult:
@@ -781,8 +804,14 @@ def plant_runs(study: Path, total_seconds: list[float], **options: object) -> No
         plant_finished_run(study, version, seconds / total, operations, **options)
 
 
-def test_with_no_finished_run_the_plan_shows_each_step_s_share_of_the_work(
-        tmp_path: Path) -> None:
+def shipped_rates() -> dict[str, dict[str, float]]:
+    """The seconds per million Operations the Toolbox ships for each explore step, at the
+    lowest, median and highest of the Runtime profile's runs (D16)."""
+    path = Path(run_plan.__file__).with_name("rates.json")
+    return json.loads(path.read_text(encoding="utf-8"))["rates"]["explore"]
+
+
+def test_a_first_run_s_plan_states_a_time_from_the_shipped_rates(tmp_path: Path) -> None:
     write_clean_dataset(tmp_path, orders_table(), TYPES)
     result = estimate_plan(tmp_path)
     table = estimate_table(result)
@@ -793,25 +822,40 @@ def test_with_no_finished_run_the_plan_shows_each_step_s_share_of_the_work(
     assert counted["share"].sum() == pytest.approx(1)
     assert counted["share"].tolist() == pytest.approx(
         (counted["operations"] / counted["operations"].sum()).tolist())
-    # No earlier run, so no seconds to scale the operations by.
-    assert table[["seconds", "low_seconds", "high_seconds"]].isna().all().all()
+    # No earlier run, so each step's operations scale by its shipped rate: the median in the
+    # middle, the lowest and the highest for the range.
+    rates = shipped_rates()
+    for column, which in [("seconds", "median"), ("low_seconds", "low"),
+                          ("high_seconds", "high")]:
+        expected = [operations * rates[step][which] / 1e6
+                    for step, operations in counted["operations"].items()]
+        assert counted[column].tolist() == pytest.approx(expected), column
     evidence = result.proposals[0].evidence
-    shares = SHARE.findall(evidence)
-    assert shares, evidence
-    for step, percent in shares:
-        expected = 100 * table.loc[step, "share"]
-        assert float(percent) == pytest.approx(expected, abs=0.05), evidence
-    assert "minute" not in evidence
+    assert REFERENCE.search(evidence) is not None, evidence
+    assert REFERENCE.search(run_summary.estimate_text(table.reset_index())), table
+    assert "can't estimate yet" not in evidence
 
 
-def test_a_finished_run_of_another_workflow_gives_no_estimate(tmp_path: Path) -> None:
+def test_a_first_run_s_summary_says_its_plan_estimated_on_the_reference_machine(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    estimate = estimate_table(estimate_plan(tmp_path)).reset_index()
+    start = datetime.datetime(2026, 11, 1, 9, tzinfo=datetime.UTC)
+    line = RunSummaryRow(
+        step="models", piece="all", sitting=1, start=run_summary.utc_text(start),
+        end=run_summary.utc_text(start + datetime.timedelta(seconds=60)), seconds=60.0,
+        memory_peak_mib=1.0, rows=1000, columns=5, big_o="O(n)", operations=1e6)
+    caption = run_summary.run_summary_artifact([line], {}, estimate=estimate).caption
+    assert REFERENCE.search(caption) is not None, caption
+
+
+def test_a_finished_run_of_another_workflow_leaves_the_shipped_rates(tmp_path: Path) -> None:
     write_clean_dataset(tmp_path, orders_table(), TYPES)
     operations = planned_operations(tmp_path)
     for version in (1, 2, 3):
         plant_finished_run(tmp_path, version, 1e-6, operations, workflow="effects")
     evidence = estimate_plan(tmp_path).proposals[0].evidence
-    assert SHARE.search(evidence), evidence
-    assert "minute" not in evidence
+    assert REFERENCE.search(evidence) is not None, evidence
 
 
 def test_after_three_runs_the_plan_shows_a_range_from_the_lowest_and_highest_rates(
@@ -826,6 +870,8 @@ def test_after_three_runs_the_plan_shows_a_range_from_the_lowest_and_highest_rat
     evidence = result.proposals[0].evidence
     assert RANGE.search(evidence) is not None, evidence
     assert RANGE.search(evidence).groups() == ("25", "15", "40")
+    # The Study's own runs replace the shipped rates.
+    assert "reference machine" not in evidence
     table = estimate_table(result)
     counted = table[np.isfinite(table["operations"])]
     total = counted["operations"].sum()

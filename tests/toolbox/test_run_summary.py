@@ -322,6 +322,12 @@ def test_the_run_summary_shows_the_plan_s_estimate_beside_the_measured_time() ->
     assert "21 minutes" in artifact.caption
 
 
+def test_an_estimate_of_hours_reads_in_hours() -> None:
+    # A first explore run is hours long: the plan says "about 3 hours (2 to 5)" (08).
+    estimate = plan_estimate(3 * 3600, 2 * 3600, 5 * 3600)
+    assert run_summary.estimate_text(estimate) == "about 3 hours (2 to 5)"
+
+
 def test_a_plan_that_couldn_t_estimate_yet_is_shown_so_beside_the_measured_time() -> None:
     artifact = run_summary.run_summary_artifact(
         lines_taking([600, 660]), {}, estimate=plan_estimate(1500, 600, 2400))

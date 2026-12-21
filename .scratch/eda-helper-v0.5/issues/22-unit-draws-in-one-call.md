@@ -1,7 +1,7 @@
 # 22: Each batch of Unit resamples drawn in one call
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: -
 
 ## What to build
@@ -50,3 +50,40 @@ same, held by the byte check ([D08](../decisions.md#d08---the-byte-check-is-the-
 
 - The seconds above were measured with other work on the machine; the counts and the 3.3
   times are the evidence, not the seconds.
+- Tests phase: `tests/toolbox/test_intervals.py`'s
+  `test_unit_count_batches_are_the_per_resample_draws_byte_for_byte` (Unit counts 2 to 20,000
+  across the switch, three seeds, draw counts that leave a short last batch; passes now, the
+  pin the change must keep) and `test_few_units_are_drawn_in_one_call_per_batch` (50 Units:
+  one `rng.integers` call per batch, counted through `np.random.default_rng`; fails now, 2,000
+  calls for 4 batches), both at the seam `intervals.unit_count_batches`. The Done-when seconds
+  at the profile's three order counts are left for the Answer.
+- Implement phase: `unit_count_batches` now draws every batch in one `_units_drawn(rng,
+  unit_count, resamples)` call (`_units_drawn` takes an optional resample count, its
+  one-resample form unchanged for the other two callers). The choice left open: at or below
+  `ONE_COUNT_UNITS = 1_000` Units the batch is counted with one lifted `np.bincount`; above it
+  each row of the same one draw is counted on its own, so the draw is one call on both sides
+  and only the count switches. Both tests pass (31 cases).
+- Fix phase: updated the `_units_drawn` spies in `tests/toolbox/test_suite_models.py`
+  (`test_ranking_keys_come_from_the_existing_scoring_draws`) and
+  `tests/toolbox/test_interactions.py`
+  (`test_a_plain_fit_and_its_interaction_use_only_one_set_of_unit_draws`) to the new optional
+  `resamples` argument, each still recording one entry per resample drawn, so their
+  assertions stand unchanged.
+- Review fixes: `_units_drawn(rng, unit_count, resamples)` now always takes the resample
+  count and returns one row per resample (Standards: one return shape, no `None` flag);
+  `unit_resampled_interval` takes `_units_drawn(rng, units, 1)[0]`, the same numbers. The two
+  spies (`test_interactions.py`, `test_suite_models.py`) follow the signature and lose their
+  `None` branch. 47 cases pass by node id and `-k`.
+- Declined: the spy shared between `test_interactions.py` and `test_suite_models.py` stays
+  in each (now a two-line wrapper, each test's own count; a shared helper for two would be
+  more than it saves). The `(rng, unit_count, resamples)` "clump" is a draw's three inputs at
+  one private function, not a type worth making.
+- Answered (Spec and Standards, Done-when): the byte check builds committed commits
+  (`HEAD` in a worktree of its own), and this phase does not commit; it and the Segment
+  table's seconds at the profile's three order counts (full explore runs) belong to the
+  finish phase's Answer, with the measured 830 s to 251 s at scale 0.05 above as the
+  research's evidence until then.
+- Finish phase: the byte check passes, 0665e86 against the ticket's commit: 1,964 files the
+  same once per-run noise is out (`.scratch/byte-check/`). The Segment table's seconds at the
+  profile's three order counts (full explore runs) were not measured here; the 830 s to
+  251 s at scale 0.05 above stands as the evidence until a Runtime profile is taken.

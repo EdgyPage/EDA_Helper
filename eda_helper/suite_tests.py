@@ -73,6 +73,7 @@ from .effect_sizes import (EPSILON_SQUARED, GREATER, LESS, MOODS_MEDIAN_V, ODDS_
                            moods_median_cramers_v, odds_ratio, omega_squared, one_sided_of,
                            percentile_contrast, rank_biserial, risk_difference, skew_of,
                            two_sided_level_of)
+from .clean_dataset import unit_numbers_in_code_order_of
 from .intervals import (benjamini_hochberg_adjusted, bootstrap_interval, interval_ends_of,
                         level_text, normal_reach_of, resamples_of, significance_level_of,
                         unit_codes_of)
@@ -342,22 +343,12 @@ def pair_of(columns: dict[str, pd.Series], target: str, predictor: str,
     units = None
     if unit_key is not None:
         present &= columns[unit_key].notna().to_numpy()
-        units = unit_codes_of(_unit_key_numbers_of(columns[unit_key])[present])
+        units = unit_codes_of(unit_numbers_in_code_order_of(columns[unit_key])[present])
     target_rows = _rows_of(columns[target], present)
     predictor_rows = _rows_of(columns[predictor], present)
     if GRID[kinds][0] in (TWO_MEASURES, ORDERED_PAIR, TABLE):
         return _two_columns_pair_of(target_rows, predictor_rows, kinds, units)
     return _groups_pair_of(target_rows, predictor_rows, kinds, units)
-
-
-def _unit_key_numbers_of(column: pd.Series) -> np.ndarray:
-    """The Unit key as one number per Unit, taken as pandas holds it, so no Pair makes its
-    own copy of the key's text: a category key's codes, or a number key's values as they are
-    (a Clean dataset reads every key that isn't a measure in as a category). These only tell
-    Units apart; `intervals.unit_codes_of` makes them the Pair's Unit codes."""
-    if isinstance(column.dtype, pd.CategoricalDtype):
-        return column.array.codes
-    return column.to_numpy()
 
 
 def _rows_of(column: pd.Series, present: np.ndarray) -> pd.Series:

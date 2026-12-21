@@ -27,7 +27,7 @@ from .run_summary import gathered_sizes, segment_sizes_of
 from .segments import (
     BEST_MODELS_PREFIX, PeriodReader, Segment, best_models_of, cluster_segments_of,
     interaction_misses_of, large_misses_of, naive_segments_of, scan_segments_of,
-    segment_table_of, segment_tests_of, tree_segments_of, unusual_segment_of,
+    segment_tables_of, segment_tests_of, tree_segments_of, unusual_segment_of,
     winners_curse_sentence,
 )
 from .steps_explore import (
@@ -128,10 +128,9 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
         if sample is not None:
             result.samples.append(sample)
         met.append(segment_sizes_of(found, len(view.predicted)))
-        tables = {name: segment_table_of(found, view.actual, predicted, validation.units,
-                                         validation.periods, yes_no=view.yes_no, seed=SEED,
-                                         level=rows.level, smallest_difference=smallest)
-                  for name, predicted in view.predicted.items()}
+        tables = segment_tables_of(found, view.actual, view.predicted, validation.units,
+                                   validation.periods, yes_no=view.yes_no, seed=SEED,
+                                   level=rows.level, smallest_difference=smallest)
         discovery.data["compared_models"][view.label] = list(tables)
         interaction = _interaction_segments_of(
             setup, view, found, validation, interaction_best, rows.level)

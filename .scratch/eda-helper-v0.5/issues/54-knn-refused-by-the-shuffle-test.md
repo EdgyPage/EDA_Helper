@@ -1,0 +1,43 @@
+# 54: kNN refused by the shuffle test, not by the contrast
+
+Type: task
+Status: open
+Blocked by: 30, 50
+
+## What to build
+
+[D25](../decisions.md#d25---a-funnel-that-only-removes-and-a-shuffle-test-for-noise) names
+kNN's refusal among the shuffle test's callers; [30](30-knn-reduced-or-refused-by-its-geometry.md)'s
+Comment moves its refusal onto it. Within 30's **result change**
+([D07](../decisions.md#d07---a-speed-up-should-move-no-number)): which kNN fits are refused
+can move from 30's rule, and the ticket's byte check lists them; 30's `CHANGES.md` line is
+reworded to match.
+
+Step 4 of 30 becomes: refuse kNN on a Target where its neighbour table, on the space kNN
+would read (as is or reduced), doesn't predict the Validation rows better than 95 of 99
+seeded shuffles of the Training Target. One call of 50's module: the table is found once
+and re-averaged for each copy, no refit. The relative contrast is still measured and
+reported on the Model card, no longer a gate. The refusal's sentence gives p, B and the seed.
+
+What 27 measured, with kNN at 25 neighbours on the full design (the gate's kNN stand-in
+alone; 1,820 samples, 20 seeds at 2k, 5k and 20k rows):
+
+- On five pure-noise Targets, kNN alone kept 57/1,100 = 0.052: the test's stated rate.
+- It keeps the interaction-only scenario `e_clear` in 60 of 60, where a linear fit keeps 1.
+- Cost: one neighbour search, then 99 re-averagings.
+
+Where the gate (51) has refused the Target, kNN is not fitted at all, and this test does
+not run.
+
+## Files
+
+- `eda_helper/steps_explore_models.py` (30's refusal) and `eda_helper/shuffle_test.py`
+  (its caller).
+- `tests/toolbox/test_steps_explore_search.py`: kNN is refused on a seeded noise Target and
+  kept on a planted relation that only a neighbourhood sees.
+- 30's `CHANGES.md` line and Model card wording, and this ticket.
+
+## Done when
+
+- The tests pass; the byte check's differences are in kNN's refusals only, listed here.
+- The beginner reader has read the refusal's wording, and its report is linked here.

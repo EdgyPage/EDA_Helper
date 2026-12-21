@@ -339,6 +339,13 @@ as measured, with an interval at the run's Confidence level. A level whose inter
 smallest's is tied for most consistent.
 _Avoid_: most stable, least variable
 
+**Shuffle test**:
+A test of whether a relation beats noise: the measure on the real rows against the same measure on
+copies whose Target (or Predictor) is shuffled, whole Units, and a Predictor's one-hot columns or a
+cluster of closely correlated Predictors, moving together. Its p is (1 + the copies at least as
+good) / (copies + 1), and it keeps the relation where p is at most alpha.
+_Avoid_: randomization test
+
 **Shift and spread reading**:
 Each level's place on two measures side by side, whether it is best (or tied) and whether it is
 the most consistent (or tied): Benchmark when both, Erratic best when best but not consistent,
@@ -636,6 +643,14 @@ _Avoid_: log line, status message
 Measured runtimes for comparable Workflows, recorded with their data sizes, run settings and
 a named baseline for estimating runtime as a multiple of that reference.
 It distinguishes analytical work, graph generation, Report assembly and evidence verification.
+
+**Reference machine**:
+The computer the Runtime profile the Toolbox ships was measured on; the Toolbox calls it
+only "the reference machine" and names none of its hardware. A first
+run's Run plan estimates its time from that profile's rates, "about 3 hours on the reference
+machine (1 to 6 hours)", the range being the spread of its measured runs; a slower or busier
+computer takes longer, and the Study's own finished runs replace those rates.
+_Avoid_: the benchmark machine, the dev computer
 
 **Operation**:
 One basic calculation, as a method's stated cost counts them: a rough count of work from the

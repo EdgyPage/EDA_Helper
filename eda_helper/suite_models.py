@@ -124,7 +124,7 @@ from statsmodels.robust.scale import mad
 
 from .cache import exact_quantiles, histogram_of, stated_sample
 from .checkpoints import inner_part
-from .clean_dataset import PART_COLUMN, PARTS
+from .clean_dataset import PART_COLUMN, PARTS, unit_numbers_in_code_order_of
 from .column_types import MANY_LEVELS
 from .intervals import (estimates_with_unit_intervals_of, level_text, normal_reach_of,
                         percentile_interval_of, significance_level_of, unit_codes_of,
@@ -487,9 +487,7 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     if unit_key is not None:
         key = columns[unit_key]
         complete &= key.notna().to_numpy()
-        if isinstance(key.dtype, pd.CategoricalDtype):
-            key = key.cat.codes
-        units = unit_codes_of(key.to_numpy())
+        units = unit_codes_of(unit_numbers_in_code_order_of(key))
     marked = np.zeros(len(values), dtype=bool)
     if left_out is not None:
         marked = columns[left_out].isin([True]).to_numpy()

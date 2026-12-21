@@ -83,3 +83,5 @@ The report allows both.
 
 ## Comments
 - 2026-12-20, maintainer: the refusal becomes 27's shuffle test (D25), a Proposal: refuse kNN where its neighbour table doesn't predict the Target better than 95 of 99 seeded shuffles of it. The contrast is reported, no longer a gate. Waits on 27.
+- 2026-12-20, maintainer, from D26 and D27: rewritten when 27 reports. The reduced space becomes one of kNN's competing Predictor lists, measured on Validation like the others (with the q <= 15 'as is' list and the full list), not a special path; the refusal is 27's shuffle test. Don't build from this text until then.
+- 2026-12-20, maintainer, from 27: the refusal now lives in 54 (on the shuffle-test module, 50). Rewrite this ticket to the reduction alone: kNN's reduced space as one of its competing lists (D26, D28), measured on Validation beside the full list.

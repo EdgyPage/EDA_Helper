@@ -46,13 +46,16 @@ from statsmodels.miscmodels.ordinal_model import OrderedModel
 from statsmodels.regression.quantile_regression import QuantReg, QuantRegResults
 from statsmodels.tools.numdiff import approx_fprime
 
+from eda_helper import cache as column_cache
 from eda_helper import (costs, intervals, missing_data, predictions, rules, run_file,
-                        segments, suite_models, understanding)
+                        segments, steps_explore_model_rows, suite_models, suite_tests,
+                        understanding)
 from eda_helper.clean_dataset import PARTS
 from eda_helper.refusals import Refused
 from eda_helper.steps_explore_model_rows import DesignFingerprints
 from eda_helper.text import number_text
 from eda_helper.wording import banned_phrases_in
+from test_clean_dataset import KEYED_TYPES, keyed_orders, keyed_part, unit_key_study
 
 GUIDE = Path(__file__).resolve().parents[2] / "docs" / "guide"
 
@@ -1432,9 +1435,10 @@ def test_ranking_keys_come_from_the_existing_scoring_draws(
     draws = intervals._units_drawn
     count = []
 
-    def count_draw(rng: np.random.Generator, unit_count: int) -> np.ndarray:
-        count.append(unit_count)
-        return draws(rng, unit_count)
+    def count_draw(rng: np.random.Generator, unit_count: int,
+                   resamples: int) -> np.ndarray:
+        count.extend([unit_count] * resamples)
+        return draws(rng, unit_count, resamples)
 
     monkeypatch.setattr(intervals, "_units_drawn", count_draw)
     plain = suite_models.validation_scores_of([baseline], rows, seed=11)
@@ -1500,6 +1504,29 @@ def test_a_number_unit_key_s_units_are_numbered_as_unit_codes_of_numbers_them() 
     assert not np.any(complete[::97])
     np.testing.assert_array_equal(rows.units[complete],
                                   intervals.unit_codes_of(keys)[complete])
+
+
+def test_explore_s_model_columns_hold_the_unit_key_as_numbers_numbered_by_its_codes(
+        tmp_path: Path) -> None:
+    # explore opens the Unit key without its text; the model rows and a Pair number its Units
+    # from the key's codes, as they did from the Categorical's codes.
+    folder, profile = unit_key_study(tmp_path, keyed_orders(), KEYED_TYPES, part=keyed_part(),
+                                     target="target")
+    sets = {"full": ["x", "site"]}
+    columns = steps_explore_model_rows._model_columns_of(tmp_path, profile, sets)
+    assert not isinstance(columns["unit"].dtype, pd.CategoricalDtype)
+    assert columns["unit"].dtype.kind in "iuf"
+    codes = np.asarray(column_cache.cached_column(folder, "unit"))
+    rows = suite_models.model_rows_of(columns, "target", "numeric", sets, unit_key="unit",
+                                      seed=7, level=0.95)
+    complete = rows.part >= 0
+    assert not np.any(complete[codes < 0])
+    np.testing.assert_array_equal(rows.units[complete],
+                                  intervals.unit_codes_of(codes)[complete])
+    pair = suite_tests.pair_of(columns, "target", "x", unit_key="unit")
+    present = ((codes >= 0) & columns["target"].notna().to_numpy()
+               & columns["x"].notna().to_numpy())
+    np.testing.assert_array_equal(pair.units, intervals.unit_codes_of(codes[present]))
 
 
 def test_confirming_a_model_that_was_not_fitted_is_refused() -> None:

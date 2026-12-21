@@ -120,6 +120,95 @@ def test_a_yes_no_target_gets_auc_and_calibration_as_scikit_learn_and_hand_give_
     assert measures["auc"][0] == pytest.approx(15 / 16)
 
 
+def _float_summed_aucs(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
+                       unit_counts: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
+    """Each resample's AUC as the Toolbox summed it before counting in whole numbers: the
+    pairs in order summed in floats over every run of equal chances. The bytes a quicker
+    count must give."""
+    unit_codes = intervals.unit_codes_of(units)
+    order = np.argsort(predicted, kind="stable")
+    run_starts = np.flatnonzero(np.concatenate([[True], np.diff(predicted[order]) != 0]))
+    is_yes = actual[order].astype(np.int32)
+    sorted_weights = np.take(unit_counts, unit_codes[order], axis=1)
+    sums_as = np.int64
+    if weights is not None:
+        sorted_weights = sorted_weights * weights[order]
+        sums_as = np.float64
+    rows_by_chance = np.add.reduceat(sorted_weights, run_starts, axis=1, dtype=sums_as)
+    yes_by_chance = np.add.reduceat(sorted_weights * is_yes, run_starts, axis=1,
+                                    dtype=sums_as)
+    no_by_chance = rows_by_chance - yes_by_chance
+    no_below = np.cumsum(no_by_chance, axis=1) - no_by_chance
+    pairs_in_order = (yes_by_chance * (no_below + no_by_chance / 2)).sum(axis=1)
+    pairs = yes_by_chance.sum(axis=1) * no_by_chance.sum(axis=1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        auc = pairs_in_order / pairs
+    return np.where(pairs == 0, math.nan, auc)
+
+
+def _yes_no_rows(rows: int, rows_per_unit: int, ties: bool, seed: int
+                 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Synthetic yes/no Validation rows, their Units and a batch of Unit resamples' counts:
+    chances rounded to two places where `ties`, else every chance its own."""
+    rng = np.random.default_rng(seed)
+    units = np.repeat(np.arange(rows // rows_per_unit + 1), rows_per_unit)[:rows]
+    rng.shuffle(units)
+    actual = (rng.random(rows) < 0.35).astype(float)
+    predicted = np.clip(0.3 + 0.3 * actual + rng.normal(0, 0.2, rows), 0, 1)
+    if ties:
+        predicted = np.round(predicted, 2)
+    else:
+        predicted = (np.argsort(np.argsort(predicted + rng.random(rows) * 1e-9)) + 0.5) / rows
+    unit_total = len(np.unique(units))
+    counts = rng.multinomial(unit_total, np.full(unit_total, 1 / unit_total), size=40)
+    return actual, predicted, units, counts
+
+
+@pytest.mark.parametrize("rows", [562, 2_504, 10_000])
+@pytest.mark.parametrize("rows_per_unit", [1, 4])
+@pytest.mark.parametrize("ties", [True, False])
+def test_the_resampled_auc_counted_in_whole_numbers_gives_the_float_sum_s_bytes(
+        rows: int, rows_per_unit: int, ties: bool) -> None:
+    # Unweighted, every count is a whole number and every tied half-pair a half, so counting
+    # in whole numbers must give each resample's AUC to the last byte, alone or among the
+    # other yes/no measures.
+    actual, predicted, units, counts = _yes_no_rows(rows, rows_per_unit, ties, seed=rows)
+    expected = _float_summed_aucs(actual, predicted, units, counts, None)
+    alone = segments.resampled_auc_of(actual, predicted, units)(counts)
+    among = segments.error_statistics_of(actual, predicted, units, yes_no=True)(counts)["auc"]
+    assert alone.dtype == among.dtype == np.float64
+    assert alone.tobytes() == expected.tobytes()
+    assert among.tobytes() == expected.tobytes()
+
+
+def test_a_resample_with_no_yes_or_no_rows_has_no_auc() -> None:
+    # Units 0 and 1 hold only no rows, 2 and 3 only yes rows: a resample of only the one or
+    # the other has no yes-and-no pair to order.
+    actual = np.array([0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0])
+    predicted = np.array([0.1, 0.2, 0.2, 0.7, 0.6, 0.9, 0.2, 0.4])
+    units = np.array([0, 0, 1, 2, 2, 3, 4, 4])
+    counts = np.array([[2, 3, 0, 0, 0], [0, 0, 4, 1, 0], [1, 1, 1, 1, 1], [0, 0, 0, 0, 5]])
+    expected = _float_summed_aucs(actual, predicted, units, counts, None)
+    alone = segments.resampled_auc_of(actual, predicted, units)(counts)
+    among = segments.error_statistics_of(actual, predicted, units, yes_no=True)(counts)["auc"]
+    assert np.isnan(alone[[0, 1]]).all()
+    assert not np.isnan(alone[[2, 3]]).any()
+    assert alone.tobytes() == expected.tobytes()
+    assert among.tobytes() == expected.tobytes()
+
+
+@pytest.mark.parametrize("ties", [True, False])
+def test_the_weighted_resampled_auc_keeps_its_float_sums(ties: bool) -> None:
+    actual, predicted, units, counts = _yes_no_rows(900, 3, ties, seed=4)
+    weights = np.random.default_rng(5).choice([0.4, 1.0, 2.5], size=len(actual))
+    expected = _float_summed_aucs(actual, predicted, units, counts, weights)
+    alone = segments.resampled_auc_of(actual, predicted, units, weights=weights)(counts)
+    among = segments.error_statistics_of(actual, predicted, units, yes_no=True,
+                                         weights=weights)(counts)["auc"]
+    assert alone.tobytes() == expected.tobytes()
+    assert among.tobytes() == expected.tobytes()
+
+
 def _measures_one_resample_at_a_time(actual: np.ndarray, predicted: np.ndarray,
                                      units: np.ndarray, seed: int,
                                      yes_no: bool) -> dict[str, tuple[float, float]]:
@@ -658,6 +747,91 @@ def test_a_yes_no_target_s_best_model_has_the_highest_auc() -> None:
     sharp = tables["sharp"].set_index("segment")
     assert sharp.loc["overall", "auc"] > 0.8
     assert sharp["periods"].isna().all()
+
+
+# --- Every compared model's Segment tables, each Segment's resamples drawn once -------------
+
+def compared_rows(yes_no: bool) -> tuple[pd.DataFrame, list[str]]:
+    """The planted rows with three models' predictions, for a number Target or, with `yes_no`,
+    a yes/no one whose predictions are each row's chance of a yes, and the models' names."""
+    rows = with_a_site_aware_model(planted_rows())
+    rows["shifted"] = rows["predicted"] + 3.0
+    models = ["predicted", "site_aware", "shifted"]
+    if yes_no:
+        rng = np.random.default_rng(13)
+        rows["actual"] = (rng.random(len(rows)) < 0.3).astype(float)
+        for spread, model in zip([0.1, 0.2, 0.3], models, strict=True):
+            rows[model] = np.clip(0.3 + 0.4 * (rows["actual"] - 0.3)
+                                  + rng.normal(0, spread, len(rows)), 0, 1)
+    return rows, models
+
+
+def compared_tables_of(rows: pd.DataFrame, found: list[segments.Segment],
+                       models: list[str], yes_no: bool) -> dict[str, pd.DataFrame]:
+    """Every model of `models`' Segment table of `found`, built together."""
+    return segments.segment_tables_of(
+        found, rows["actual"].to_numpy(), {model: rows[model].to_numpy() for model in models},
+        rows["unit"].to_numpy(), rows["order_date"].to_numpy(), yes_no=yes_no, seed=5,
+        level=0.95, smallest_difference=2.0)
+
+
+@pytest.mark.parametrize("yes_no", [False, True])
+def test_every_model_s_table_built_together_equals_its_table_built_alone(yes_no: bool) -> None:
+    rows, models = compared_rows(yes_no)
+    found = segments.naive_segments_of(rows, ["site", "weekday"], "order_date")
+    together = compared_tables_of(rows, found, models, yes_no)
+    assert list(together) == models
+    for model in models:
+        alone = segments.segment_table_of(
+            found, rows["actual"].to_numpy(), rows[model].to_numpy(), rows["unit"].to_numpy(),
+            rows["order_date"].to_numpy(), yes_no=yes_no, seed=5, level=0.95,
+            smallest_difference=2.0)
+        pd.testing.assert_frame_equal(together[model], alone, check_exact=True)
+
+
+def test_a_confirmation_table_built_together_names_its_part_as_one_built_alone() -> None:
+    rows, models = compared_rows(False)
+    found = segments.naive_segments_of(rows, ["site"], None)
+    together = segments.segment_tables_of(
+        found, rows["actual"].to_numpy(), {model: rows[model].to_numpy() for model in models},
+        rows["unit"].to_numpy(), None, yes_no=False, seed=5, level=0.95,
+        part="Confirmation")
+    alone = segments.segment_table_of(
+        found, rows["actual"].to_numpy(), rows["shifted"].to_numpy(), rows["unit"].to_numpy(),
+        None, yes_no=False, seed=5, level=0.95, part="Confirmation")
+    pd.testing.assert_frame_equal(together["shifted"], alone, check_exact=True)
+
+
+def resamples_drawn_by(build: Callable[[], object], monkeypatch: pytest.MonkeyPatch) -> int:
+    """How many Unit resamples `build` draws (`intervals._units_drawn`, the one draw every
+    Unit-resampled interval makes), however they are batched."""
+    drawn = []
+    real = intervals._units_drawn
+
+    def counted(rng: np.random.Generator, unit_count: int, resamples: int) -> np.ndarray:
+        drawn.append(resamples)
+        return real(rng, unit_count, resamples)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(intervals, "_units_drawn", counted)
+        build()
+    return sum(drawn)
+
+
+@pytest.mark.parametrize("yes_no", [False, True])
+def test_each_segment_s_resamples_are_drawn_once_whatever_the_models_compared(
+        yes_no: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    rows, models = compared_rows(yes_no)
+    found = segments.naive_segments_of(rows, ["site"], None)
+    one = resamples_drawn_by(
+        lambda: compared_tables_of(rows, found, models[:1], yes_no), monkeypatch)
+    every = resamples_drawn_by(
+        lambda: compared_tables_of(rows, found, models, yes_no), monkeypatch)
+    # Every Segment here, the overall row too, holds at least two Units, so each draws its
+    # resamples, and draws them once.
+    drawing = 1 + len(found)
+    assert one == drawing * intervals.resamples_of(0.95)
+    assert every == one
 
 
 # --- The leaderboard: every candidate ranked, each family's best, ties and Confirmation ------

@@ -188,6 +188,9 @@ Report says what each round ruled out and why. Noise is judged by a seeded shuff
 module holds it for every caller (the Target gate, Predictor screening, kNN's refusal and
 permutation importance). Verified first (D19): research ticket 27.
 
+Amended by D26 (no screen assumed; every option measured) and D27 (removals shorten
+prediction lists only; the record keeps every Predictor with its class).
+
 ## D26 - No screen is assumed; every one is measured, and models are read by their size
 
 The user, 2026-12-20: no assumption about which cleaning or screening works on real data.
@@ -199,3 +202,54 @@ best by Validation is kept; Confirmation stays untouched. The screens are cheap;
 fitting their survivor sets, which the funnel's rounds (D25) bound. Models are read in the
 context of how many Predictors they use: the leaderboard and Report bucket them by Predictor
 count, so a model's score sits beside the best one with fewer Predictors.
+
+## D27 - Removals shorten prediction lists; the record keeps every Predictor
+
+The user, 2026-12-20, after reading on AutoML's feature selection (AutoGluon's pruning,
+DataRobot's competing lists, auto-sklearn's search over preprocessing): explore serves three
+aims, discovery (keep every credible relationship and its evidence), prediction (each model's
+smallest competitive list) and interpretation (say which relationships survived, were
+redundant, depended on a partner, or remain uncertain). So the funnel's rounds (D25) remove
+Predictors from prediction lists only. Nothing leaves the record: every Predictor a round
+removes is classified as noise (no association), redundant (associated, but adding nothing
+given another, such as a near-copy or a collinear cluster's member), interaction-only (adding
+only with a partner) or uncertain, with its evidence, and the Report states it. Whether each
+model family keeps its own list (AutoGluon's per-model acceptance) waits on 27's measurement.
+
+## D28 - Lists are picked by the paired interval
+
+The user, 2026-12-20, on 18's findings: D26's "the best by Validation is kept" becomes "the
+full Predictor list is kept unless another list is clearly better by the paired Validation
+interval" (18: 0.987 within one Confirmation SE, steadier across seeds, no cost on truth rows).
+The smallest list within one SE of a model's best is shown beside it, never picked (18). Ticket
+60.
+
+## D29 - 06's choices: importance, Segment tables, the budget, convergence
+
+The user, 2026-12-20, on 05's to 18's findings (the maintainer's recommendations, but 6):
+
+- Permutation importance's intervals use 500 Unit resamples, not 2,000.
+- Permutation importance is measured for the Leaderboard's models, and for any other fit D27's
+  classes (redundant with which, interaction-only with which) need; every other Model card
+  says it wasn't measured.
+- Segment tables are made for the Leaderboard's top 5 models, not every compared model.
+- The search's budget counts the halving's repeat rounds as free where the loss cache makes
+  them free of fits (16: about 44% more candidates for the same budget).
+- **Convergence is a fit's stop condition.** An iteration limit stays only for the edge case
+  where a fit doesn't converge, and the Model card then says the fit stopped at the limit
+  without converging (LinearSVR, from 17; any model with the same limit).
+- `KNN_ROWS` and the importance sample stay as they are.
+
+Each is a result change (D07) with its `CHANGES.md` line.
+
+## D30 - No cap on run times; the version is 0.5.0
+
+The user, 2026-12-20: no hard cap on run times, except strictly for testing iteration. 05's
+2.5-hour figure for explore's every-model full build is a benchmark the Runtime profile reports
+against, not a limit the Toolbox enforces (D18). The version is 0.5.0: the first result-changing
+ticket to merge raises `eda_helper/version.txt` and opens `CHANGES.md`'s 0.5.0 section. 07's
+optional numbering of explore's Units by code everywhere is not taken: 20's memory fix stands
+alone. The beginner readers' wording stops (03, 08, 09, 10, 11, 28) are applied by the
+maintainer and shown to the user to review: a first explore run's estimate says plainly which
+steps it counts ("this counts 3 of 9 steps; the model steps aren't estimated yet"), and an
+Experiment Report's index lists its checks before its effects.
