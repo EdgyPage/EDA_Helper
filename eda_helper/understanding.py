@@ -13,7 +13,7 @@ from . import suite_models
 from .cache import exact_quantiles, nested_sample_positions, stated_sample
 from .data_quality import duplicate_groups
 from .intervals import (estimates_with_unit_intervals_of, resampled_quantiles_of,
-                        unit_codes_of)
+                        resamples_of, unit_codes_of)
 from .records import LearningCurve, ModelCurve, Sample
 from .refusals import refuse
 from .segments import ranking_measures_of, resampled_auc_of
@@ -27,6 +27,8 @@ from .wording import joined_as_list
 IMPORTANCE_ROWS = 20_000
 # The number of times each Predictor or collinear cluster is permuted.
 IMPORTANCE_REPEATS = 5
+# The most whole-Unit resamples used for each permutation importance interval.
+IMPORTANCE_RESAMPLES = 500
 # The number of values of a Predictor evaluated in a model curve.
 MODEL_CURVE_POINTS = 20
 # The Predictor quantiles that bound the values evaluated in a model curve.
@@ -46,11 +48,13 @@ _SCORE_NAMES = {"median_error": "median miss", "auc": "AUC", "log_loss": "log lo
 
 @dataclass(frozen=True, kw_only=True)
 class Importances:
-    """Each Predictor or collinear cluster's score drop, interval and Validation sample."""
+    """Each score drop and interval, the Validation sample and the number of Unit
+    resamples per interval."""
 
     table: pd.DataFrame
     sample: Sample
     measure: str
+    resamples: int
     sentences: list[str]
 
 
@@ -110,14 +114,15 @@ class _Validation:
 
         return means
 
-    def estimate_of(self, statistic: Callable[[np.ndarray], np.ndarray], seed: int
+    def estimate_of(self, statistic: Callable[[np.ndarray], np.ndarray], seed: int, *,
+                    resamples: int | None = None
                     ) -> tuple[float, float, float]:
         """The score or paired difference and its interval at the run's level."""
         def scored_batch(counts: np.ndarray) -> dict[str, np.ndarray]:
             return {"score": statistic(counts)}
 
         return estimates_with_unit_intervals_of(
-            scored_batch, self.units, seed, self.level)["score"]
+            scored_batch, self.units, seed, self.level, resamples=resamples)["score"]
 
 
 def _main_measure_of(rows: ModelRows) -> str:
@@ -221,7 +226,7 @@ def permutation_importances_of(fit: FittedModel, rows: ModelRows, *,
     measure = _main_measure_of(rows)
     if not len(positions):
         return Importances(table=pd.DataFrame(columns=_IMPORTANCE_COLUMNS), sample=sample,
-                           measure=measure,
+                           measure=measure, resamples=0,
                            sentences=["Permutation importance needs complete Validation rows."])
     scores = _validation_of(rows, positions)
     baseline = _predictions_with(fit, rows, positions)
@@ -229,6 +234,9 @@ def permutation_importances_of(fit: FittedModel, rows: ModelRows, *,
     rng = np.random.default_rng(rows.seed)
     predictors = [(name,) for name in fit.predictors]
     predictors.extend(_clusters_in(fit.predictors, clusters))
+    resamples = min(IMPORTANCE_RESAMPLES, resamples_of(rows.level))
+    if not predictors or scores.units.max() == 0:
+        resamples = 0
     independent = suite_models.model_row(fit.row).predicts_independently(fit, rows)
     reusable_baseline = baseline if independent else None
     results = {}
@@ -238,10 +246,10 @@ def permutation_importances_of(fit: FittedModel, rows: ModelRows, *,
         for predictions in _shuffled_predictions(fit, rows, positions, changed,
                                                   reusable_baseline, rng):
             shuffled.append(scores.score_for(predictions, rows.target_type))
-        results[group] = _importance_of(scores, original, shuffled, _next_seed(rng))
+        results[group] = _importance_of(scores, original, shuffled, _next_seed(rng), resamples)
     table = pd.DataFrame([(list(group), *estimate) for group, estimate in results.items()],
                          columns=_IMPORTANCE_COLUMNS)
-    return Importances(table=table, sample=sample, measure=measure,
+    return Importances(table=table, sample=sample, measure=measure, resamples=resamples,
                        sentences=_importance_sentences_of(results))
 
 
@@ -292,13 +300,13 @@ def _clusters_in(predictors: list[str], clusters: Sequence[Sequence[str]]
 
 def _importance_of(validation: _Validation, original: Callable[[np.ndarray], np.ndarray],
                    shuffled: list[Callable[[np.ndarray], np.ndarray]],
-                   seed: int) -> tuple[float, float, float]:
+                   seed: int, resamples: int) -> tuple[float, float, float]:
     """Average the score drops, comparing each shuffle with its own matched baseline."""
     def score_drop(counts: np.ndarray) -> np.ndarray:
         shuffled_mean = np.mean([score(counts) for score in shuffled], axis=0)
         return _improvement_of(validation, original(counts), shuffled_mean)
 
-    return validation.estimate_of(score_drop, seed)
+    return validation.estimate_of(score_drop, seed, resamples=resamples)
 
 
 def _importance_sentences_of(results: dict[tuple[str, ...], tuple[float, float, float]]

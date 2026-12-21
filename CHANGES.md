@@ -11,6 +11,14 @@ comes first. The version is the one `eda_helper/version.txt` names.
   and need to share a gap for a Lead. This can change which models win and which Leads
   appear. A model that reached Confirmation only by winning a Segment may lose that
   check. The full Leaderboard stays in the Data packet.
+- **Explore.** Each permutation importance interval now uses 500 Unit resamples at every
+  confidence level. At 95% confidence this is a quarter of the previous 2,000 resamples.
+  The five shuffles and the importance estimates stay the same. The interval limits can
+  move. At 99.9% confidence the lower limit falls between the two smallest resampled
+  score drops and the upper limit between the two largest. A single resample can move
+  either limit, so treat a limit near zero with caution. If the lower limit crosses zero,
+  the Model card can change which Predictors it says the model leans on. The card shows
+  the count above the importance table.
 
 ## 0.4.0
 

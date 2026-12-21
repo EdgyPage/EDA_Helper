@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 
 import numpy as np
@@ -41,6 +41,53 @@ def rows_of(predictors: dict[str, np.ndarray | pd.Categorical],
 def importance_for(table: pd.DataFrame, *predictors: str) -> pd.Series:
     matches = table["predictors"].map(tuple) == predictors
     return table.loc[matches].iloc[0]
+
+
+@pytest.mark.parametrize(("level", "usual"), [(0.95, 2000), (0.99, 5000), (0.999, 25_000)])
+def test_only_importance_uses_500_unit_resamples(
+        level: float, usual: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    x = np.tile(np.arange(8.0), 10)
+    y = np.repeat(np.arange(10.0), 8)
+    rows = rows_of({"x": x, "y": y}, x + 3 * y, training=48, validation=32,
+                   units=np.arange(80) // 2)
+    fit = suite_models.model_row("ols").fit(rows, "full")
+    batches = intervals.unit_count_batches
+    measured = []
+
+    def counted(unit_count: int, row_count: int, draws: int, seed: int) -> Iterator[np.ndarray]:
+        total = 0
+        for batch in batches(unit_count, row_count, draws, seed):
+            total += len(batch)
+            yield batch
+        measured.append((seed, total))
+
+    monkeypatch.setattr(intervals, "unit_count_batches", counted)
+    with monkeypatch.context() as short_walk:
+        short_walk.setattr(intervals, "RESAMPLES", 20)
+        understanding.permutation_importances_of(fit, rows)
+    assert [count for _, count in measured] == [20, 20]
+
+    # Both learning points and their gain still use the level's count. An interaction's
+    # requested draw count can still raise that count, never lower it.
+    measured.clear()
+    rows = replace(rows, level=level)
+    monkeypatch.setattr(understanding, "LEARNING_CURVE_ROWS", (24, 48))
+    understanding.learning_curve_of(fit, rows)
+    assert [count for _, count in measured] == [usual] * 3
+    measured.clear()
+    for requested in (500, usual + 1):
+        intervals.unit_resampled_intervals_of(
+            lambda counts: {"first": counts[:, 0]}, np.arange(4), 7, level,
+            draw_count=requested)
+    assert [count for _, count in measured] == [usual, usual + 1]
+
+    measured.clear()
+    found = understanding.permutation_importances_of(fit, rows, clusters=[["x", "y"]])
+    # Seed 7, five shuffles apiece. Keep the same median misses and interval seeds.
+    assert found.table["importance"].tolist() == pytest.approx([2.3, 3.6, 4.7])
+    assert [seed for seed, _ in measured] == [
+        8920367989857522168, 1531182626821720442, 5944662714942972658]
+    assert [count for _, count in measured] == [500, 500, 500]
 
 
 def test_closed_form_importance_reads_median_miss_and_ignores_noise() -> None:

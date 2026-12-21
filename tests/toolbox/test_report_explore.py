@@ -33,6 +33,7 @@ from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -40,7 +41,7 @@ import eda_helper as eh
 import report_checks
 from test_report_overview import published_index_problems
 from test_report_run import how_this_run_ran_problems
-from eda_helper import (intervals, page, report, report_claims, report_explore,
+from eda_helper import (intervals, model_cards, page, report, report_claims, report_explore,
                         report_explore_cards, report_explore_grid, report_explore_leaderboards,
                         report_explore_segments, report_explore_shared, report_pages, run_file,
                         search, segments, steps_explore,
@@ -54,6 +55,8 @@ from eda_helper.records import (ArtifactData, Claim, LedgerEntry, StepInputs,
                                 StepResult)
 from test_report import assert_claim_ledger_row, claim_blocks_of
 from test_segments import LONE_WINNER, number_candidates
+from test_suite_models import many_predictor_rows
+from test_understanding import rows_of as model_rows_of
 from explore_walks import (
     Written,
     decide_warned,
@@ -354,6 +357,56 @@ def test_a_three_class_target_s_report_sets_the_rule_s_cost_against_the_most_lik
     assert COST_CURVE_TITLE not in models
     section = flat_text_of(target_sections(example.text, "priority"))
     assert re.search(r"Checked on Confirmation[^.]*expected cost", section)
+
+
+def test_the_importance_table_reads_the_saved_unit_resample_count(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = many_predictor_rows(100, 1)
+    fit = suite_models.model_row("ols").fit(rows, "full")
+    links = report.ReportLinks(artifacts={}, predictors=[], step_titles={}, guide_titles={},
+                               run="run-explore-orders-1", datasets=["clean-orders-1"],
+                               units={}, made_by={}, level=rows.level)
+
+    def caption(card: ArtifactData) -> str:
+        body = report_explore_cards.card_html(card, links, "numeric")
+        return shown(body.split("<table", 1)[0])
+
+    counts = re.compile(r"\b(\d[\d,]*) (?:(?:whole[- ])?Unit )?resamples\b")
+    with monkeypatch.context() as short_walk:
+        short_walk.setattr(intervals, "RESAMPLES", 20)
+        saved = model_cards.model_card_of(fit, rows)
+    assert counts.findall(caption(saved)) == ["20"]
+    usual = model_cards.model_card_of(fit, rows)
+    assert counts.findall(caption(usual)) == ["500"]
+
+    # A card from before counts were saved cannot tell us how many draws it used.
+    del saved.data["importances"]["resamples"]
+    assert not counts.search(caption(saved))
+    refused = model_cards.model_card_of(fit, rows, refusal="Fit failed.")
+    one_unit = dataclasses.replace(rows, units=rows.part)
+    for card in (refused, model_cards.model_card_of(fit, one_unit)):
+        words = caption(card)
+        assert "500" not in counts.findall(words)
+        assert "same resampled Units" not in words
+
+
+def test_the_importance_table_explains_blank_intervals_after_unit_resampling() -> None:
+    # Validation has one yes and one no. Drawing the same Unit twice leaves no AUC.
+    rows = model_rows_of({"x": np.tile(np.arange(4.0), 16)}, pd.Categorical([False, True] * 32),
+                         training=60, validation=2, target_type="boolean")
+    fit = suite_models.model_row("logit").fit(rows, "full")
+    card = model_cards.model_card_of(fit, rows)
+    entry, = card.data["importances"]["table"]
+    assert entry["importance"] is not None
+    assert entry["interval_low"] is None and entry["interval_high"] is None
+    links = report.ReportLinks(artifacts={}, predictors=[], step_titles={}, guide_titles={},
+                               run="run-explore-orders-1", datasets=["clean-orders-1"],
+                               units={}, made_by={}, level=rows.level)
+    body = report_explore_cards.card_html(card, links, "boolean")
+    caption = shown(body.split("<table", 1)[0])
+    assert "drew 500 Unit resamples" in caption
+    assert "blank interval" in caption and "at least one resample" in caption
+    assert "AUC needs both a yes and a no" in caption
 
 
 def test_every_model_s_report_card_reads_its_validation_importance(example: Written) -> None:

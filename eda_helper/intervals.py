@@ -8,10 +8,13 @@ read; each interval function here takes it as `level`. A claim is judged against
 level (`significance_level_of`), so for a test and its own interval, "its interval leaves out
 0" and "its p-value is below 1 minus the level" say the same; a claim that sets one test's
 p-value beside another measure's interval, or an adjusted p-value beside any interval, may
-not. Every interval here is a percentile interval from `resamples_of(level)` resamples,
-seeded, so the Report states the seed and the count beside it; the block bootstrap also gives
-the block length it chose. `centred_interval_of` centres one on its estimate, for a measure
-whose resamples sit well to one side of it. Each resample is drawn and
+not. Percentile intervals use `resamples_of(level)` seeded resamples by default. Permutation
+importance uses at most `understanding.IMPORTANCE_RESAMPLES` per Predictor or group.
+For interactions, `interactions.validation_interaction_draws_of` may raise the count based
+on how many comparisons are possible. The Report states the seed and the count beside it.
+The block bootstrap also gives the block length it chose.
+`centred_interval_of` centres an interval on its estimate for a measure whose resamples
+sit well to one side of it. Each resample is drawn and
 measured one at a time, so memory stays at one resample's rows however many resamples there
 are; `unit_resampled_intervals_of` measures the same Unit resamples a batch at a time, as
 weights, its memory held to `WEIGHT_CELLS`, and `estimates_with_unit_intervals_of` gives
@@ -43,9 +46,9 @@ from .refusals import refuse
 from .text import number_text
 from .wording import ALIKE_JUDGED_AT, DETECTABLE_POWER, level_words
 
-# How many resamples a bootstrap draws, which the Report states with the seed: enough that
-# each end of the interval rests on at least 25 resamples, so the count follows the level.
-# RESAMPLES up to MOST_LEVEL_AT_RESAMPLES (25 in each 2.5% end), MORE_RESAMPLES up to
+# The default count follows the confidence level so that each end of the interval rests
+# on at least 25 resamples up to 99.8% confidence.
+# RESAMPLES up to MOST_LEVEL_AT_RESAMPLES (25 in each 1.25% end), MORE_RESAMPLES up to
 # MOST_LEVEL_AT_MORE_RESAMPLES (25 in each 0.5% end), and MOST_RESAMPLES above: 25 in each
 # end up to 99.8%, and 12 or 13 at 99.9%, the highest level the Run file expects.
 RESAMPLES = 2000
@@ -108,7 +111,7 @@ def level_text(level: float) -> str:
 
 
 def resamples_of(level: float) -> int:
-    """How many resamples a bootstrap draws at confidence `level`: 2,000 up to 97.5% and
+    """The default number of resamples at confidence `level` is 2,000 up to 97.5% and
     5,000 up to 99%, so each end of the interval rests on at least 25 of them, and 25,000
     above 99%, which gives 25 at each end up to 99.8% and 12 or 13 at 99.9%, the highest
     level a Run file takes."""
@@ -298,11 +301,19 @@ def unit_resampled_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.
     unit_codes = unit_codes_of(units)
     _check_two_units(unit_codes)
     unit_count = int(unit_codes.max()) + 1
-    every_resample = resamples_of(level)
+    draws = resamples_of(level)
     if draw_count is not None:
-        every_resample = max(every_resample, draw_count)
+        draws = max(draws, draw_count)
+    return _unit_intervals_of(statistics, unit_count, len(units), seed, level, draws, observe)
+
+
+def _unit_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.ndarray]],
+                       unit_count: int, row_count: int, seed: int, level: float, draws: int,
+                       observe: Callable[[dict[str, np.ndarray]], None] | None
+                       ) -> dict[str, tuple[float, float]]:
+    """Measure each statistic on the same `draws` whole-Unit resamples in batches."""
     replicates = {}
-    for unit_counts in unit_count_batches(unit_count, len(units), every_resample, seed):
+    for unit_counts in unit_count_batches(unit_count, row_count, draws, seed):
         measured = statistics(unit_counts)
         if observe is not None:
             observe(measured)
@@ -486,6 +497,7 @@ def estimate_with_unit_interval_of(values: np.ndarray, units: np.ndarray,
 def estimates_with_unit_intervals_of(
         statistics: Callable[[np.ndarray], dict[str, np.ndarray]], units: np.ndarray,
         seed: int, level: float, *,
+        resamples: int | None = None,
         observe: Callable[[dict[str, np.ndarray]], None] | None = None
         ) -> dict[str, tuple[float, float, float]]:
     """Each statistic `statistics` gives, by name, as its estimate and its interval at
@@ -494,14 +506,20 @@ def estimates_with_unit_intervals_of(
     statistics with their Unit-resampled intervals. `statistics` takes a batch of resamples'
     Unit counts, as `unit_resampled_intervals_of` gives them. Each estimate is its statistic
     on the rows as they are, each Unit counted once. With one Unit, which can't be
-    resampled, each estimate alone, `(estimate, nan, nan)`. If given, `observe` receives
-    measured resamples only."""
+    resampled, each estimate alone, `(estimate, nan, nan)`. Otherwise, `resamples` sets the
+    number of resamples and defaults to `resamples_of(level)`. Each resample keeps a
+    Unit's rows together. For example, if a Unit is a customer, selecting that customer
+    twice counts all that customer's rows twice.
+    If given, `observe` receives measured resamples only."""
     unit_count = int(unit_codes_of(units).max()) + 1
     every_unit_once = np.ones((1, unit_count), dtype=np.int32)
     estimates = {name: float(values[0]) for name, values in statistics(every_unit_once).items()}
     if unit_count < 2:
         return {name: (estimate, math.nan, math.nan) for name, estimate in estimates.items()}
-    found = unit_resampled_intervals_of(statistics, units, seed, level, observe=observe)
+    if resamples is None:
+        resamples = resamples_of(level)
+    found = _unit_intervals_of(statistics, unit_count, len(units), seed, level,
+                               resamples, observe)
     return {name: (estimate, *found[name]) for name, estimate in estimates.items()}
 
 

@@ -309,7 +309,8 @@ def _importances_json(importances: Importances | None, refusal: str | None
                       "interval_low": json_number_of(row["interval_low"]),
                       "interval_high": json_number_of(row["interval_high"])})
     return {"sample": _sample_json(importances.sample), "measure": importances.measure,
-            "table": table, "sentences": importances.sentences}
+            "resamples": importances.resamples, "table": table,
+            "sentences": importances.sentences}
 
 
 def _sample_json(sample: Sample | None) -> dict[str, object] | None:
