@@ -1,8 +1,8 @@
 """explore's `models` step (a Decision): the models on every Predictor offered ("full") and
 on those the pruning Decisions keep ("pruned"), scored on the Validation part, with each
 view's leaderboard, the checks that propose more models, the fills, each fit's details and
-Model card, the curves, and the decision from the stated costs; and the models fitted again,
-with the same rows, lists and seed, for the steps after it (`steps_explore` describes the
+Model card, the curves, and the decision from the stated costs. Later steps read the models
+back or fit them again on the same rows, lists and seed (`steps_explore` describes the
 Workflow whole).
 """
 
@@ -70,8 +70,8 @@ from .steps_explore_interactions import (
     _replayed_interactions, _with_interaction_fits, tried_with_interactions_sentence,
 )
 from .steps_explore_model_rows import (
-    DesignFingerprints, FitCheckpoints, _ExploreNetwork, _explore_network_of, _fit_model_rows,
-    _generated_model_names, fits_kept_by, kept_fits_of,
+    DesignFingerprints, FitCheckpoints, TargetFits, _ExploreNetwork, _explore_network_of,
+    _fit_model_rows, _generated_model_names,
     _left_out_column_of, _model_columns_of, _model_rows_from, _network_columns_of,
     _network_comparison_rows, _saved_feature_names, _unvarying_sentence, _weight_column_name,
     _weight_column_of, _weights_sentence_of,
@@ -231,9 +231,9 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
     setup = {"target": target, "predictor_sets": sets, "added": added, "only": chosen,
              "best_from": best_from, "weights": _weight_column_of(rows), "settings": settings,
              "fills": fills, "features": saved_features}
-    with fits_kept_by(kept_fits_of(saved)):
-        rows, plain = _with_interaction_fits(
-            inputs, profile, columns, rows, setup, result, network)
+    records = TargetFits(saved)
+    rows, plain = _with_interaction_fits(
+        inputs, profile, columns, rows, setup, result, network, records)
     rows, fits, path = _with_search(inputs, rows, plain, setup, result.proposals, columns,
                                     saved)
     result.artifacts.extend(path)
@@ -241,8 +241,28 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
     result.sizes.update(network.sizes)
     if rows.graph_rows is not None:
         setup["causal_graph"] = network.version
-    return _scored_models_of(inputs, profile, rows, (plain, fits), setup, result, pruning,
-                             fill_proposal, filled_by, network)
+    scored = _scored_models_of(inputs, profile, rows, (plain, fits), setup, result, pruning,
+                               fill_proposal, filled_by, network)
+    _keep_final_fits(records, scored, rows, setup, network)
+    return scored
+
+
+def _keep_final_fits(records: TargetFits, result: StepResult, rows: ModelRows,
+                     setup: dict[str, object], network: _ExploreNetwork) -> None:
+    """Keep the designs of the additional fits that survived scoring under their final names."""
+    candidates = {item["name"]: item for item in setup["search"]["candidates"]}
+    for item in result.study_items:
+        if not isinstance(item, ModelToWrite):
+            continue
+        fit = item.fit
+        candidate = candidates.get(fit.name)
+        if fit.row == bayesian_network.MODEL:
+            records.write(model_row(fit.row), rows.graph_rows, fit.predictor_set,
+                          (fit, list(network.warnings)))
+        elif candidate is not None or fit.predictor_set == WITH_INTERACTIONS:
+            messages = records.interaction_warnings.get(fit.name, [])
+            records.write(model_row(fit.row), rows, fit.predictor_set, (fit, messages),
+                          candidate=candidate)
 
 
 def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
@@ -1175,11 +1195,26 @@ def _named_network_of(study_folder: Path, profile: dict[str, object], added: lis
 
 
 def _saved_network_of(study_folder: Path, profile: dict[str, object],
-                      setup: dict[str, object], level: float) -> _ExploreNetwork:
-    """Refit the graph recorded by the models step, even if a newer version now exists."""
+                      setup: dict[str, object], level: float,
+                      reader: TargetFits | None = None) -> _ExploreNetwork:
+    """Read the saved Target regression for the recorded graph. Fit the network again
+    only if the step cannot recover a matching fit."""
     version = setup.get("causal_graph")
     if version is None:
         return _ExploreNetwork()
+    if reader is not None and reader.saved.load is not None:
+        try:
+            rows = _network_curve_rows_of(study_folder, profile, setup, version,
+                                          seed=SEED, level=level)
+        except Refused:
+            # Let the full network fit give its usual warning for an unavailable Node.
+            pass
+        else:
+            read_back = reader.read(model_row(bayesian_network.MODEL), rows, "full")
+            if read_back is not None and read_back[0] is not None:
+                fit, messages = read_back
+                return _ExploreNetwork(version=version, rows=rows, fit=fit.estimator,
+                                       warnings=tuple(messages))
     types = column_types_of(read_column_index(study_folder / profile["dataset"]))
     graph = read_causal_graph(study_folder, version)
     return _explore_network_of(study_folder, profile, graph, types, level, setup["settings"])
@@ -1200,7 +1235,7 @@ def _model_rows_again_of(study_folder: Path, profile: dict[str, object],
     rows = _model_rows_from(columns, profile, sets, level, setup["settings"], setup["fills"],
                             seed=seed, generated=_generated_model_names(setup),
                             unpooled=_saved_feature_names(saved, "quantile bins"))
-    return _searched_again(rows, columns, setup, fit=False)[0]
+    return _searched_again(rows, columns, setup, reader=None)[0]
 
 
 def _curve_rows_again_of(study_folder: Path, profile: dict[str, object],
@@ -1393,46 +1428,48 @@ def _combination_artifacts(run_file: dict[str, object], target: str,
             "combination in the Run file's combinations.")]
 
 
-def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> tuple[ModelRows,
-                                                                           ModelFits]:
-    """The Target's models fitted again from the models step's lists of Predictors and models
-    added, at the run's confidence level, with interactions only those the models step kept
-    with them; each quantile model, the slowest to fit, is rebuilt from the coefficients the
-    models step fitted, which gives the same predictions, since a prediction reads only the
-    coefficients. The fits are one line inside the calling step's piece, and each model's fit
-    one more (`fitted_models_of`)."""
-    setup = artifact_of(inputs.earlier["models"],
-                        artifact_id_of(MODELS_PROFILE, profile["target"])).data
-    saved = setup.get("features", [])
+def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object],
+                            saved: FitCheckpoints | None = None) -> tuple[ModelRows, ModelFits]:
+    """The Target's rows and models from the models step's lists of Predictors and settings.
+    Read back each fit the runner can verify, fitting the others again or rebuilding a
+    quantile model from its coefficients. The fits are one line inside the calling step's
+    piece, and each plain fit one more (`fitted_models_of`)."""
+    models_result = inputs.earlier["models"]
+    setup = artifact_of(models_result, artifact_id_of(MODELS_PROFILE, profile["target"])).data
+    features = setup.get("features", [])
     level = intervals.confidence_of(inputs.run_file)
-    network = _saved_network_of(inputs.study_folder, profile, setup, level)
     columns = _replay_model_columns(inputs.study_folder, profile, setup, level=level)
     quantile_coefficients = _quantile_coefficients_of(
-        inputs.earlier["models"], profile["target"], setup["predictor_sets"])
+        models_result, profile["target"], setup["predictor_sets"])
     rows = _model_rows_from(columns, profile, setup["predictor_sets"], level,
                             setup["settings"], setup["fills"], seed=SEED,
                             generated=_generated_model_names(setup),
-                            unpooled=_saved_feature_names(saved, "quantile bins"))
-    with inner_part(profile["target"], "every model fitted again", 1, 1):
-        return _fitted_again(rows, columns, setup, quantile_coefficients, network)
+                            unpooled=_saved_feature_names(features, "quantile bins"))
+    if saved is None:
+        saved = FitCheckpoints(run_folder=None)
+    reader = TargetFits(replace(saved, save=None))
+    with inner_part(rows.target, reader.progress, 1, 1):
+        network = _saved_network_of(inputs.study_folder, profile, setup, level, reader)
+        return _fitted_again(rows, columns, setup, quantile_coefficients, network, reader)
 
 
 def _fitted_again(rows: ModelRows, columns: dict[str, pd.Series], setup: dict[str, object],
-                  quantile_coefficients: dict[str, pd.DataFrame], network: _ExploreNetwork
+                  quantile_coefficients: dict[str, pd.DataFrame], network: _ExploreNetwork,
+                  reader: TargetFits
                   ) -> tuple[ModelRows, ModelFits]:
-    """`rows` with every model fitted again, as `_rows_and_fits_again_of` says, from the
-    models step's `setup`, its `quantile_coefficients` and saved `network`."""
-    # Repeat only the eligible plain fits and the kept fits with
-    # interactions, so the interaction list is set aside for the first fit. The lists are
+    """Recover the models step's fits on `rows` from their designs and files, fitting
+    them again or using `quantile_coefficients` when a check fails."""
+    # Set aside the interaction list until the eligible plain fits are ready. The lists are
     # the rows' own, which carry each fill's indicator where it varies, as the fits read.
     sets = rows.predictor_sets
     plain = {name: listed for name, listed in sets.items() if name != WITH_INTERACTIONS}
     plain_rows, fits = _fit_model_rows(replace(rows, predictor_sets=plain), setup["added"],
-                                       setup["only"], quantile_coefficients, network,
+                                       setup["only"], quantile_coefficients, network, reader,
                                        refused=frozenset(setup.get("refusals", ())))
     rows = replace(plain_rows, predictor_sets=sets)
-    fits = merged_fits(fits, _kept_interaction_fits_again(rows, setup, quantile_coefficients))
-    rows, searched = _searched_again(rows, columns, setup, fit=True)
+    augmented = _kept_interaction_fits_again(rows, setup, quantile_coefficients, reader)
+    fits = merged_fits(fits, augmented)
+    rows, searched = _searched_again(rows, columns, setup, reader=reader)
     fits = replace(fits, fits=[*fits.fits, *searched])
     return rows, _without_refusals(fits, setup.get("refusals", {}))
 
@@ -2149,7 +2186,7 @@ def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
                  "class_balance": choices.get(CLASS_BALANCE, "none"),
                  "settings": dict(candidate.settings)}
         if candidate.model in QUANTILE_ROWS:
-            # The later steps rebuild a quantile model, the slowest to fit, from its terms.
+            # A later step can rebuild a missing quantile model from its terms.
             saved["coefficients"] = {
                 "term": fit.coefficients["term"].tolist(),
                 "coefficient": [float(value) for value in fit.coefficients["coefficient"]]}
@@ -2166,11 +2203,10 @@ def _with_lists(rows: ModelRows, setup: dict[str, object]) -> ModelRows:
 
 
 def _searched_again(rows: ModelRows, columns: dict[str, pd.Series], setup: dict[str, object],
-                    *, fit: bool) -> tuple[ModelRows, list[FittedModel]]:
-    """The rows and, where `fit`, the searched candidates the models step saved in
-    `setup["search"]`, fitted again with the same interactions, lists, settings and class
-    balance, on the same Training rows, so the later steps read the same models; a quantile
-    model is rebuilt from the coefficients it saved, not fitted again."""
+                    *, reader: TargetFits | None) -> tuple[ModelRows, list[FittedModel]]:
+    """Rebuild the search's rows, interactions and lists. With a reader, also recover each
+    searched fit, using its saved settings and class balance or quantile coefficients where
+    the fit file is unavailable."""
     saved = setup.get("search", {})
     if not saved.get("candidates"):
         return rows, []
@@ -2178,11 +2214,17 @@ def _searched_again(rows: ModelRows, columns: dict[str, pd.Series], setup: dict[
     if len(kept) != len(saved["interactions"]):
         refuse("The search's interactions could not be rebuilt.")
     rows = _with_lists(rows, setup)
-    if not fit:
+    if reader is None:
         return rows, []
-    training = np.flatnonzero(rows.part == PARTS.index(TRAINING))
+    training = None
     fitted = []
     for item in saved["candidates"]:
+        read_back = reader.read(model_row(item["model"]), rows, item["set"], candidate=item)
+        if read_back is not None and read_back[0] is not None:
+            fitted.append(read_back[0])
+            continue
+        if training is None:
+            training = np.flatnonzero(rows.part == PARTS.index(TRAINING))
         if "coefficients" in item:
             fitting = fitting_rows_of(replace(rows, settings={**rows.settings,
                                                               item["model"]: item["settings"]}),

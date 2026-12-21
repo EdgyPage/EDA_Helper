@@ -19,6 +19,12 @@ comes first. The version is the one `eda_helper/version.txt` names.
   either limit, so treat a limit near zero with caution. If the lower limit crosses zero,
   the Model card can change which Predictors it says the model leans on. The card shows
   the count above the importance table.
+- **Explore.** Segments and Confirmation now reuse saved models when the
+  model inputs and saved files match their records. The Progress line
+  counts the fits read back across all models. If the step cannot recover
+  a quantile model, it can rebuild it from saved coefficients without
+  estimating them again. The step uses Training rows to refit any other
+  model it cannot recover.
 
 ## 0.4.0
 

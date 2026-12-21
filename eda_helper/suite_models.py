@@ -985,15 +985,18 @@ def fitted_models_of(rows: ModelRows, added: list[str] | None = None,
         added = []
     fits = []
     fit_warnings = []
+
+    def fit_line() -> str:
+        action = "fit" if read_back is None else "read back"
+        return f"{model_name_of(row.name, set_name)} {action}"
+
     fitted_rows = [row for row in rows_for(rows.target_type, added)
                    if kept is None or row.name in kept]
     planned = [(name, row) for name, row in itertools.product(rows.predictor_sets, fitted_rows)
                if not refused or model_name_of(row.name, name) not in refused]
     for k, (set_name, row) in enumerate(planned, start=1):
-        read_back = None if kept_fits is None else kept_fits.read(row, rows, set_name)
-        what = "fit" if read_back is None else "read back"
-        with inner_part(rows.target, f"{model_name_of(row.name, set_name)} {what}", k,
-                        len(planned)):
+        with inner_part(rows.target, fit_line, k, len(planned)):
+            read_back = None if kept_fits is None else kept_fits.read(row, rows, set_name)
             if read_back is None:
                 fit, warnings_of_fit = fit_or_rebuild(row, rows, set_name,
                                                       quantile_coefficients)
@@ -1001,7 +1004,6 @@ def fitted_models_of(rows: ModelRows, added: list[str] | None = None,
                     kept_fits.write(row, rows, set_name, (fit, warnings_of_fit))
             else:
                 fit, warnings_of_fit = read_back
-        del read_back
         if fit is not None:
             fits.append(fit)
         fit_warnings += warnings_of_fit

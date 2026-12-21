@@ -1757,15 +1757,20 @@ def test_a_refused_fit_on_a_short_leaderboard_gets_no_segment_table(tmp_path: Pa
     ranked = board["model"].tolist()
     assert len(ranked) == 2
     refused = "shallow_tree (full)"
+    board["refusal"] = ""
     board.loc[len(board)] = {"model": refused, "slot": np.nan, "plain_fit": True,
                              "checked_on_confirmation": False, "family_best": False,
-                             "tied_with_winner": False}
+                             "tied_with_winner": False, "refusal": "No score on Validation."}
     with fewer_resamples():
         inputs.earlier["segments_and_leads"] = steps_explore_segments.segments_and_leads(inputs)
         confirmation = steps_explore_confirmation.confirmation(inputs)
     check_segment_tables(inputs, "", ranked)
     scores = artifact_of(confirmation, "table:confirmation-scores-value").data
     assert refused not in scores["model"].tolist()
+    comparison = report_explore.model_selection(inputs, report.links_of(inputs, ["amount"]))[0]
+    shown = report_checks.text_of(report_checks.tree_of(comparison.finding))
+    assert "top 2 of 2 compared models" in shown
+    assert f"{refused} has no rank. No score on Validation." in shown
 
 
 @pytest.mark.parametrize("with_history", [False, True])
@@ -2554,8 +2559,15 @@ def explored_peaks(folder: Path) -> dict[tuple[str, str], float]:
     with stub_report_in_place([]), fewer_resamples():
         go_to_the_end(run, decide_warned)
     record = json.loads((run._folder / "run-record.json").read_text(encoding="utf-8"))
-    return {(entry["step"], entry["piece"]): entry["memory_peak_mib"]
-            for entry in record["step_times"]}
+    peaks = {}
+    for entry in record["step_times"]:
+        step, piece = entry["step"], entry["piece"]
+        # The same Target can have different numbers of fits read back at the two sizes.
+        if (step in ("segments_and_leads", "confirmation")
+                and "every model fitted again" in piece):
+            piece = re.sub(r"\([\d,]+ read back", "(N read back", piece)
+        peaks[step, piece] = entry["memory_peak_mib"]
+    return peaks
 
 
 @pytest.mark.scaling

@@ -1364,6 +1364,11 @@ def leaderboard_of(scores: pd.DataFrame, *, size: int, yes_no: bool) -> pd.DataF
     return board
 
 
+def ranked_rows_of(board: pd.DataFrame) -> pd.DataFrame:
+    """The Leaderboard's ranked models in order, leaving out refused fits without a slot."""
+    return board[board["slot"].notna()]
+
+
 def _best_model_in(segment: str, by_segment: dict[str, pd.DataFrame], yes_no: bool) -> str:
     """The model whose measures in `segment` come first by `best_models_of`'s order."""
     return min(by_segment, key=lambda model: _ranking_key_of(by_segment[model].loc[segment],
