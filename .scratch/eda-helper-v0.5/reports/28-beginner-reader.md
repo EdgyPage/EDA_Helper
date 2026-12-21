@@ -61,3 +61,32 @@ THREE COSTLIEST STOPS
 1. The refusal from segments.py:404-406, appended as the warning's reason (stops 1 and 2). It talks about "A Segment's error measures" in a search that has no Segment, and tells me to leave out and count rows I can't touch. A reason naming the model and "predicted missing chances" would end the stop.
 2. The Report's search path and stages table silently drop the skipped option, with no reason (stop 7). The ticket's own comments mark this as blocked: it needs `_searched_with_budget` and `_search_path_artifacts` in eda_helper/steps_explore_models.py, which is outside the ticket's Files.
 3. "for off in rote features" together with the unclear "Its scoring said:" (stops 4 and 5). The warning's first sentence doesn't parse until I map option and stage to the table's columns.
+
+# Beginner reader report for ticket 28
+
+I read the current wording against `91da10e`, using the synthetic explore notebook and Report for context. The example has no missing predictions, so I checked the refusal wording in the Report templates and ticket tests. No public docstring changed.
+
+## Stops
+
+1. **Stuck.** `docs/guide/successive-halving.md:60–61` says “A candidate that misses a score in a later round keeps its earlier result.” `eda_helper/halving.py:540–542` says “The search continues with the scored fits.” I expected the round-one winner to remain eligible. With missing chances in round two, the search discards its earlier score too. I couldn't tell that from the warning or guide.
+
+2. **Stuck.** `eda_helper/search.py:339–341` says “The search skips this option.” `eda_helper/suite_models.py:2461–2462` adds “This model can't be scored because its predicted chances are missing for one or more rows. The comparison leaves it out.” I expected the option to disappear for both stand-ins and the model to disappear from the leaderboard. The other stand-in can still score that option, and the same model’s plain fit can still rank. `eda_helper/search.py:454–456` makes this especially confusing when “The search keeps its current choice” is followed by “The comparison leaves it out.”
+
+3. **A reread.** `eda_helper/report_explore_cards.py:358` says “Permutation importance on Validation.” The refusal immediately follows. I expected an importance result and wondered whether only the shuffle failed. The model had no original Validation score, so importance was never measured. The card also left me expecting I could open this plain fit through `run.model()` under `eda_helper/run.py:392–393`, “Load one of the models this run fitted”. The run saves only scored fits.
+
+4. **A reread.** `eda_helper/report_explore_leaderboards.py:87–88` says “From those options it kept the one with the lowest score for later stages.” For a Target with several classes, I had just read that the highest AUC wins on each class’s leaderboard. I needed the name of the search measure, log loss across all classes, to understand why lower wins here.
+
+5. **A moment.** `eda_helper/halving.py:539` says “It used {number_text(operations)} stated operations.” I had to check the search budget guide to understand that this is an estimate of work. This wording predates the ticket.
+
+## Claims beyond the evidence
+
+- `eda_helper/report_explore_models.py:217` says “Every model is fitted on the Training part and scored on the Validation part”. A refused plain fit was fitted and has no score.
+- `docs/guide/permutation-importance.md:18` says “The Model card uses this method for each fitted model.” A refused fit has a card with no importance measurement.
+- `docs/guide/guided-search.md:45` says “After successive halving, the search takes one candidate per model.” A model can have no eligible candidate left.
+- I found no new claim of causation or statistical significance. The new “can flatter the winner’s Validation score” appropriately describes a risk.
+
+## Three costliest stops
+
+1. Whether a later refusal cancels an earlier winning score.
+2. Whether the skip affects one fit, both stand-ins or the entire model.
+3. Whether a refused plain fit has measured importance or can be opened for prediction.
