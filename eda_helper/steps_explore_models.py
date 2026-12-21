@@ -51,7 +51,7 @@ from .records import (
     SearchStageResult, StepInputs, StepResult,
 )
 from .refusals import Refused, refuse
-from .run_file import FILLS, OUT, SETTINGS
+from .run_file import FILLS, OUT
 from .run_plan import BASELINE_ROW, BEST, add_result, best_of_latest_run, column_types_of
 from .run_summary import model_sizes_of
 from .segments import leaderboard_of, leaderboard_slots_of, ranking_measures_of, ranking_rule_of
@@ -85,8 +85,8 @@ from .suite_models import (
     fit_with_warnings, fitting_rows_of, merged_fits, model_checks_of, model_name_of,
     model_proposals_of, model_row, pooled_levels_lineage_of, pooling_lineage_of,
     prediction_ranking_of, predictions_of,
-    quantile_model_of, ranking_keys_of, time_to_event_fits_of, time_to_event_scores_of,
-    validation_scores_of,
+    quantile_model_of, ranking_keys_of, settings_of, time_to_event_fits_of,
+    time_to_event_scores_of, validation_scores_of,
 )
 from .text import number_text, percent_text
 
@@ -2040,8 +2040,7 @@ def _choice_key(found: _SearchRows, model: str, choices: dict[str, str],
                 settings: dict[str, object]) -> tuple[object, ...]:
     """What tells two of the search's fits apart: the model, its Predictors, its class
     balance and its settings."""
-    read = {name: setting.default for name, setting in SETTINGS.get(model, {}).items()}
-    read |= settings
+    read = settings_of(found.rows, model, requested=settings)
     return (model, tuple(found.listed(choices)),
             (found.plain | choices).get(CLASS_BALANCE, "none"),
             tuple(sorted((name, str(value)) for name, value in read.items())))
@@ -2127,7 +2126,7 @@ def _pinned_candidate(found: _SearchRows, model: str, family: str, choices: dict
                       ) -> SearchCandidate | ScoreRefusal | None:
     """A pinned model fitted at its pinned `choices`, the plain fit's at any stage the pin
     leaves out, with its default settings, scored on Validation."""
-    settings = {name: setting.default for name, setting in SETTINGS.get(model, {}).items()}
+    settings = settings_of(found.rows, model, requested={})
     fit, _ = _fitted_choice(found, model, "pinned", choices, settings, found.training)
     scored = None if fit is None else _loss_of(found.rows, found.validation, [fit])
     if not isinstance(scored, tuple):
@@ -2162,11 +2161,9 @@ def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
     for candidate in best:
         choices = found.plain | candidate.stage_choices
         listed = found.listed(choices)
-        defaults = {name: setting.default
-                    for name, setting in SETTINGS.get(candidate.model, {}).items()}
         if (candidate.rung > 0 and (candidate.model, tuple(listed)) in plain_lists
-                and dict(candidate.settings) == defaults | found.rows.settings.get(
-                    candidate.model, {}) and choices.get(CLASS_BALANCE, "none") == "none"):
+                and choices.get(CLASS_BALANCE, "none") == "none"
+                and candidate.settings == settings_of(found.rows, candidate.model)):
             continue
         named = [name for name, held in lists.items() if held == listed]
         set_name = named[0] if named else f"{SEARCHED_SET} {len(lists) + 1}"

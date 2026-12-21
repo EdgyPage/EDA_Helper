@@ -337,18 +337,9 @@ def run_halving(
     allowance = _balance_of(allowance)
     distinct = _distinct_candidates(candidates)
     pending = distinct
-    training_samples = _nested_samples(training, RUNG_TRAINING_ROWS, units, seed)
-    early_validation = next(
-        _nested_samples(validation, (RUNG_VALIDATION_ROWS,), units, seed + 1),
-    )
-    full_validation = _readonly(validation)
-    validation_sample = full_validation if early_validation is validation else (
-        _readonly(early_validation)
-    )
+    samples = round_samples(training, validation, units, seed)
     latest: dict[int, SearchCandidate] = {}
-    for rung, train_rows in enumerate(training_samples, start=1):
-        final = rung == len(RUNG_TRAINING_ROWS)
-        valid_rows = full_validation if final else validation_sample
+    for rung, (train_rows, valid_rows) in enumerate(samples, start=1):
         if not len(train_rows) or not len(valid_rows):
             warn(f"Successive halving round {rung} has no Training or Validation rows "
                  "within its row limits that keep Units together.", stacklevel=2)
@@ -363,6 +354,17 @@ def run_halving(
         if not pending:
             break
     return [latest[position] for position in distinct if position in latest]
+
+
+def round_samples(training: np.ndarray, validation: np.ndarray, units: np.ndarray | None,
+                  seed: int) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """The Training and Validation rows each round offers, including empty Unit samples."""
+    training_samples = _nested_samples(training, RUNG_TRAINING_ROWS, units, seed)
+    early = next(_nested_samples(validation, (RUNG_VALIDATION_ROWS,), units, seed + 1))
+    full = _readonly(validation)
+    early = full if early is validation else _readonly(early)
+    for rung, train_rows in enumerate(training_samples, start=1):
+        yield train_rows, full if rung == len(RUNG_TRAINING_ROWS) else early
 
 
 def _distinct_candidates(candidates: list[HalvingCandidate]) -> dict[int, HalvingCandidate]:

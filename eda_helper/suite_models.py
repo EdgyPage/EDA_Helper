@@ -580,11 +580,13 @@ def fitting_rows_of(rows: ModelRows, training: np.ndarray, *,
                    quantile_sample=_quantile_sample_of(sample, rows.target_type))
 
 
-def settings_of(rows: ModelRows, model: str) -> dict[str, int | float | str]:
-    """The vetted settings `model`'s fit on `rows` reads, by name: the Run file's, and each
-    default where the Run file leaves it out."""
-    return {name: held.default for name, held in SETTINGS[model].items()} | rows.settings.get(
-        model, {})
+def settings_of(rows: ModelRows, model: str, *,
+                requested: dict[str, int | float | str] | None = None
+                ) -> dict[str, int | float | str]:
+    """The Run file's settings or a candidate's own request, with omitted defaults filled in."""
+    if requested is None:
+        requested = rows.settings.get(model, {})
+    return {name: held.default for name, held in SETTINGS.get(model, {}).items()} | requested
 
 
 def _check_model_request(columns: Mapping[str, pd.Series], target: str, target_type: str,
