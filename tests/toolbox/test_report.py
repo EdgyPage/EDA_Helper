@@ -792,6 +792,7 @@ def test_the_run_summary_shows_every_line_collapsed_never_trimmed(report_text: s
         assert html.escape(shown, quote=False) in table, shown
     assert "table:run-summary" in summary and "run-summary.csv" in summary
     assert "in 2 sittings" in summary
+    assert "Each line also shows the step's stated cost" not in summary
     # Each size a stated cost names is said in words, once, after the table.
     after = summary.split("</details>", 1)[1]
     for name in ("n", "c", "n_tr", "q"):

@@ -22,9 +22,9 @@ the stated, seeded sample of at most 200,000 Training rows; a category Predictor
 
 - Each class a bell curve over the Predictors, as LDA's: a 0/1 column is not one, and its
   calibration curve on the Validation part shows how far its chances stray.
-- Enough rows in every class to measure its own spread: a class with few rows, or a 0/1 column
-  that never changes within a class, makes its spread unmeasurable, and scikit-learn's warning is
-  shown with a proposal to merge the class with one like it, or to name LDA in the suite.
+- Enough variation within each class to measure its spread. If a class in the sample holds
+  a Predictor or a combination of Predictors fixed, the Toolbox refuses the QDA fit and
+  explains why. Check the other models' Validation scores.
 - Every class with rows in the sample, or the fit is refused.
 
 ## Its effect size, and how to read it

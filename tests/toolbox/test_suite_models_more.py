@@ -322,6 +322,7 @@ def test_many_predictors_propose_elastic_net_and_a_few_do_not() -> None:
 
     assert many["proposed"] and many["estimate"] == 26
     assert not few["proposed"] and few["estimate"] == 4
+    assert "only if OLS" in many["reason"] and "Validation" in many["reason"]
 
 
 def test_the_overdispersion_check_finds_the_planted_spread_and_none_in_poisson_counts() -> None:

@@ -733,7 +733,13 @@ open.
   Open "Model evaluation" for "Validation performance".
 - **Model checks** is the Topic on whether the model's statistical assumptions hold. Open
   "Model checks"; its one section is called "Model checks" too.
-- A **Lead** is a Segment where every model misses by more than it does overall.
+- A **Lead** points to a Segment to investigate. The **Validation Leaderboard**
+  ranks models by how well they predict on Validation. Explore makes Segment
+  tables for the top five on each ranking, or all ranked models if fewer.
+  A shared gap requires at least two models with tables, each missing by
+  measurably more there than overall. A separate check can give a Lead if
+  adding interactions measurably reduces one model's median miss there and
+  closes at least half the gap with its overall median miss.
   **Segments where models miss** is the Topic that shows the Segments the run found and the
   Leads among them. Open it for "Segments" and "Leads".
 - Open "Confirmation" for "The Confirmation part".
@@ -749,8 +755,8 @@ whether a Lead's extra miss persists into later data is tested only with three y
 Several of `order_value`'s Leads name the site `harbour`, where the example hides
 something no column holds. The Data packet holds `order_value`'s Leads in
 `packet/table/leads-order_value.csv`, each with its 90th-percentile miss there and overall.
-`late` has no Lead here: its "Leads" part says `No Lead for late`, since there is no Segment
-where every model misses by more than it does overall, and `packet/table/leads-late.csv` holds
+For `late`, the Report says `No Lead for late`. The models with Segment tables showed
+no shared gap that met the Lead checks. The file `packet/table/leads-late.csv` holds
 only its header.
 
 Done when you have read each part; go to step 21.

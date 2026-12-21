@@ -36,14 +36,17 @@ the Report names each setting changed.
   more for its units. The coefficients shown are turned back into business units.
 - The Target picked which terms it kept, so intervals worked out on the same rows would be too
   narrow (see "Why the Toolbox never picks Predictors by stepwise p-values"). Its coefficients
-  come with no standard errors or intervals. For intervals, OLS on the kept terms is fitted on the
-  Validation part, which played no part in picking them.
+  come with no standard errors or intervals. For intervals the Toolbox tries OLS on the kept
+  terms on the Validation part, which played no part in picking them. If no term was kept or
+  OLS cannot fit those terms, the Toolbox gives a warning and leaves out the intervals.
+  The fitted elastic net and its scores stay the same.
 
 ## Its effect size, and how to read it
 
-Each kept term's coefficient in business units, shrunk towards 0, so smaller than OLS's: read it
-for which terms are kept, not for its size. The intervals to quote come from OLS on the kept terms
-over the Validation part: "x1: $1.95 (95% interval $1.60 to $2.30, n = 20,000 Validation rows)".
+Use the coefficient table to see which terms elastic net kept. The penalty pulls
+coefficients towards zero. When available, the intervals come from fitting OLS on
+those terms using the Validation rows. For example, the OLS estimate for x1 might
+be $1.95 with a 95% interval of $1.60 to $2.30 on 20,000 Validation rows.
 
 ## What it can't tell you
 
@@ -57,8 +60,8 @@ mix of the sum of the absolute coefficients (the lasso's part, which sets some t
 the sum of their squares (ridge's part, which keeps a group of related terms together where the
 lasso alone would keep one of them). The Toolbox gives each part half; λ is the
 one of a hundred strengths that predicts the left-out folds best. Picking terms with the Target
-and then testing them on the same rows overstates them, the problem stepwise selection has; the
-Validation part, which played no part in choosing the terms, gives the intervals and avoids it.
+and then testing them on the same rows can overstate the evidence for them. Fitting OLS on
+separate Validation rows avoids reusing the rows that selected the terms.
 
 ## Sources
 

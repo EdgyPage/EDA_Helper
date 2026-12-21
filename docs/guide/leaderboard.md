@@ -7,11 +7,14 @@ Source checked: yes
 
 ## What it is
 
-A ranking of every model explore compared for a Target, best first, so no model vanishes behind
-the one chosen. Each model is listed at its slot with its Validation score, the interval around
+A ranking of the models Explore could score for a Target, best first.
+Each ranked model is listed at its slot with its Validation score, the interval around
 that score, and its family, the kind of model it is (boosted trees, forests, linear models,
 neighbours and so on). Beside the ranking sits each family's best model, wherever it ranks, so
 a whole family that does well is never hidden by one winner from another family.
+If a plain fit gives missing chances on Validation, the Report explains the refusal
+above the ranked table. The Data packet lists that fit below the ranked fits with
+the reason and no slot or score.
 
 ## When the Toolbox runs or proposes it
 
@@ -19,8 +22,7 @@ explore always ranks one, in its models step, for each Target: for a number Targ
 one, a single leaderboard; for a Target of several classes, one for each class against the rest.
 The Report shows the top 10 slots, or as many as the Run file's `suite.leaderboard` names (from
 5 to 50 with no warning; outside that, the Run file warns); the Data packet table holds every
-model. A model a Decision adds joins the
-ranking when the models step runs again.
+model. A model a Decision adds joins the ranking if it scores when the models step runs again.
 
 With the Run file's `suite.search` at "default", the board ranks two kinds of model together.
 Each model's **plain fit** is that model fitted on the Run file's choices and the Proposals you
@@ -51,7 +53,7 @@ first.
 
 ## What it assumes, and how the Toolbox checks
 
-That the Validation part's rows are like the rows the model will meet. Every model is scored
+That the Validation part's rows are like the rows the model will meet. Ranked models are scored
 on the same Validation rows, each interval resampling whole Units, so the scores can be set
 side by side.
 

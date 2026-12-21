@@ -42,8 +42,11 @@ has losses of 0.82 with the median fill and 0.91 with the mean fill, the search
 carries the median fill forward for tree models. The search warns and skips an
 option it cannot score. If none can be scored, the stage adds no choice for that stand-in.
 
-After successive halving, the search takes one candidate per model. It orders them
-by the furthest round reached, then by the lowest Validation loss within that round.
+After successive halving, the search takes one candidate per model that still
+has an eligible score. A refusal for missing chances rules out that candidate
+even if it scored earlier. A model may have no candidate left. The search orders
+the remaining candidates by the furthest round reached, then by the lowest
+Validation loss within that round.
 Validation rows can differ across rounds. For up to three models, the search tries
 the runner-up for interactions and the runner-up for Predictors. Each comparison
 measures the reduction in loss on the same Validation rows as the current choice.

@@ -5,6 +5,13 @@ comes first. The version is the one `eda_helper/version.txt` names.
 
 ## 0.5.0
 
+- **Reading the Report.** The Run summary explains how each piece counts
+  the work inside it. Each sitting shows time spent on recorded steps.
+  The estimate identifies whether it uses earlier runs in the Study or the
+  reference machine. The first run uses updated rates measured with every
+  model on the reference machine. The Statistics guide explains which models contribute
+  to a shared Lead, when a fit can have a Model card without a score and
+  why an elastic net can have scores without coefficient intervals.
 - **The approximate kernel SVM.** For a Target of classes, the Toolbox now limits kernel
   columns to a quarter of the rows in the smallest calibration fit, so the solver can
   settle in fewer iterations. The limit is at least 100, but a sample with fewer rows

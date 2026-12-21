@@ -15,7 +15,9 @@ Predictor. This applies to fitted formulas as well as to models such as gradient
 
 ## When the Toolbox runs or proposes it
 
-The Model card uses this method for each fitted model. The method reads a seeded sample of
+If a plain fit gives missing chances on Validation, its Model card explains why
+it has no importance estimates. A search candidate refused for missing chances
+drops out of the search. For a scored fit the method reads a seeded sample of
 up to 20,000 complete Validation rows and measures each Predictor five times. It shuffles a
 category's whole column, so all the terms made from that category move together. It also
 shuffles each collinear cluster as a group. A cluster is a
@@ -25,8 +27,10 @@ preserving the combinations of values inside the cluster.
 ## What it assumes, and how the Toolbox checks
 
 The Validation rows represent the cases the model will predict. The Toolbox measures the
-original and shuffled predictions on those same rows. The interval resamples whole Units,
-keeping related rows together, and compares the scores on the same Units in each resample.
+original and shuffled predictions on those same rows. The interval uses 500 resamples
+of whole Units at every confidence level. It compares the scores on the same Units
+in each resample. At 99.9% each limit lies between the two most extreme draws at its
+end. A single draw can move a limit across zero, so read a limit near zero cautiously.
 The estimate and interval describe this fitted model and the five shuffles.
 
 ## Its effect size, and how to read it

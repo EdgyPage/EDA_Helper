@@ -2007,8 +2007,8 @@ def fit_elastic_net(rows: ModelRows, set_name: str) -> FittedModel:
     coefficient shrunk and the weakest set to 0, its penalty chosen on ELASTIC_NET_FOLDS folds
     of the sample (each Unit's rows in one fold). Its coefficients are given in the Target's
     units with no standard error or interval: the Target picked which terms it kept, so
-    intervals from the same rows would be too narrow. `elastic_net_inference_of` gives them on
-    the Validation part."""
+    intervals from the same rows would be too narrow. `elastic_net_inference_of` gives
+    intervals for the terms elastic net kept only if OLS can fit them on the Validation part."""
     predictors = rows.predictor_sets[set_name]
     chosen = settings_of(rows, "elastic_net")
     sample, positions = _smaller_sample_of(rows, chosen["rows"])
@@ -3538,9 +3538,10 @@ def many_predictors_check_of(rows: ModelRows) -> dict[str, object]:
     if proposed:
         reason = (f"{found}, at least {number_text(MANY_TERMS)}. Elastic net, which shrinks "
                   "every coefficient and sets the weakest to 0, is proposed to find a shorter "
-                  "list. Its terms are chosen by how well they predict the Target, so its own "
-                  "coefficients come with no intervals: for those, OLS on the terms it keeps "
-                  "is refitted on the Validation part, which played no part in choosing them.")
+                  "list. Elastic net uses the Target to choose terms, so its own coefficients "
+                  "come with no intervals. The Report gives intervals for the terms it keeps "
+                  "only if OLS can fit them on the Validation part. Those rows played no part "
+                  "in choosing the terms.")
     else:
         reason = (f"{found}, fewer than {number_text(MANY_TERMS)}, so OLS reads them all and "
                   "nothing is proposed.")

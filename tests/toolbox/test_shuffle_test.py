@@ -234,12 +234,36 @@ def test_a_family_is_kept_by_benjamini_hochberg() -> None:
 # The Report's sentence
 
 
-def test_the_sentence_says_what_was_shuffled_the_copies_the_seed_p_and_what_it_means() -> None:
+@pytest.mark.parametrize(("alpha", "bound"), [
+    (0.05, "5%"), (0.1, "10%"),
+    (0.0001, "the chosen threshold"), (0.01234, "the chosen threshold"),
+])
+def test_the_sentence_says_what_was_shuffled_the_copies_the_seed_p_and_what_it_means(
+        alpha: float, bound: str) -> None:
     gain = _least_squares_gain(np.arange(40.0)[:, None])
-    result = shuffle_test.run(gain, np.arange(40.0), seed=SEED, name="Yield")
+    result = shuffle_test.run(gain, np.arange(40.0), seed=SEED, name="Yield", alpha=alpha)
     sentence = result.sentence("the Training rows of Yield")
     assert "the Training rows of Yield" in sentence
     assert "99" in sentence
     assert str(SEED) in sentence
     assert "p = 0.01" in sentence
-    assert "in 95 of 100 runs on data with no relation, this test would not keep it" in sentence
+    assert f"at {alpha}." in sentence
+    assert f"at most {bound}" in sentence
+    assert ("%" in sentence) == ("%" in bound)
+    assert "this test alone" in sentence and "no relation" in sentence
+    assert "as likely" in sentence
+
+
+@pytest.mark.parametrize(("p", "alpha", "verdict"), [
+    (0.05, 0.05, "p = 0.050, kept at 0.05"),
+    (0.0001, 0.00015, "p < 0.001, kept at 0.00015"),
+    (0.0002, 0.00015, "p < 0.001, not kept at 0.00015"),
+])
+def test_the_sentence_distinguishes_equal_scores_from_p_at_the_threshold(
+        p: float, alpha: float, verdict: str) -> None:
+    result = shuffle_test.ShuffleTest(name="Yield", seed=SEED, copies=9999, alpha=alpha,
+                                      statistic=1.0, p=p)
+    sentence = result.sentence("the Training rows of Yield")
+    assert verdict in sentence
+    assert "shuffled scores equal to the real score" in sentence
+    assert "unrounded p is at or below the threshold" in sentence

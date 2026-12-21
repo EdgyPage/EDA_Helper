@@ -2,9 +2,10 @@
 
 A shuffle test asks whether a statistic of the real rows beats what the same statistic gives
 once the rows' link is broken. Its p is `(1 + the copies at least as good) / (copies + 1)`,
-ties counted as at least as good, and it keeps the relation where `p <= alpha`. Under no
-relation the real rows are just one more shuffle, so P(p <= alpha) <= alpha at any number of
-copies: the test is exact, and its floor is 1 / (copies + 1).
+ties counted as at least as good, and it keeps the relation where `p <= alpha`. If there is
+no relation and each allowed shuffle is as likely as the real order (exchangeability), the
+chance that this test alone keeps a relation is at most `alpha` for any number of copies.
+The smallest possible p is 1 / (copies + 1). If all scores tie, p is 1.
 
 A statistic is a gain, larger is better. It is called with a stack of shuffled values, one
 copy per row of its first axis, and returns one score for each, so a caller computes its fixed
@@ -35,7 +36,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .intervals import benjamini_hochberg_adjusted, unit_codes_of
-from .text import number_text, p_value_text
+from .text import number_text, p_value_text, percent_text
 
 # The copies a shuffle test draws by default: p's floor is then 1 / 100.
 DEFAULT_COPIES = 99
@@ -66,12 +67,20 @@ class ShuffleTest:
 
     def sentence(self, what: str) -> str:
         """The Report's sentence on this test, `what` naming what was shuffled."""
-        held = number_text(round((1 - self.alpha) * 100, 6))
         verdict = "kept" if self.kept else "not kept"
+        threshold = number_text(self.alpha, pastable=True)
+        if math.isfinite(self.alpha) and float(threshold) != self.alpha:
+            threshold = f"about {threshold}"
+        # A percentage with one decimal place could round the upper bound down to zero.
+        bound = (percent_text(self.alpha, whole_bare=True) if self.alpha == round(self.alpha, 3)
+                 else "the chosen threshold")
         return (f"A shuffle test shuffled {what} {number_text(self.copies)} times from seed "
-                f"{self.seed}: {p_value_text(self.p)}, {verdict} at "
-                f"{number_text(self.alpha)}. Its cut is set so that in {held} of 100 runs on "
-                "data with no relation, this test would not keep it.")
+                f"{self.seed}: {p_value_text(self.p)}, {verdict} at {threshold}. "
+                "To calculate p, the test counts shuffled scores equal to the real score "
+                "as well as higher scores. It keeps the relation if the unrounded p is at "
+                "or below the threshold. "
+                "If there is no relation and each allowed shuffle is as likely as the real "
+                f"order, the chance that this test alone keeps a relation is at most {bound}.")
 
 
 def p_value(real: float, copies: np.ndarray) -> float:

@@ -27,9 +27,13 @@ Workflow's steps read it once and pass it down, and these follow it:
   p-values of the declared hypotheses and the Benjamini–Hochberg false discovery rate;
 - how far a normal interval reaches either side of its estimate: 1.96 standard errors at 95%,
   2.576 at 99%;
-- how many resamples a bootstrap draws: 2,000 up to 97.5%, 5,000 up to 99%, and 25,000 above
-  99%. Up to 99.8%, each end of a percentile interval then rests on at least 25 resamples; at
-  99.9%, the highest level that runs with no warning, it rests on 12 or 13.
+- how many resamples most bootstrap intervals use. The usual counts are 2,000 up to
+  97.5%, 5,000 above 97.5% through 99%, and 25,000 above 99%. At 99.9% each end of a
+  percentile interval based on 25,000 draws rests on 12 or 13 draws.
+
+Permutation importance uses 500 resamples of whole Units at every confidence level.
+At 99.9% each limit lies between the two most extreme draws at its end. A single
+draw can move that limit. Treat a limit near zero with caution.
 
 A Report's Summary states the level once, such as "Every interval here is a 99% interval; a
 claim is judged at 1%."

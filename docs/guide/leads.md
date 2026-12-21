@@ -1,4 +1,4 @@
-# Leads: where every model does worse
+# Leads from a shared gap
 
 Level: Black Belt
 Kind: Method
@@ -7,20 +7,21 @@ Source checked: yes
 
 ## What it is
 
-A model that misses at one site, on one kind of order or in one stretch of weeks is rarely
-broken. More often the data doesn't hold what makes those rows different: a local road closure,
-a competitor opening, a manager's practice. A Lead is a Segment, a group of Units the Toolbox
-analyses apart from the rest, where every model does measurably worse than elsewhere. The
-Report gives it as a pointer for qualitative research (visit the site, ask the team), never as
-a finding and never as a broken model. What the research finds may come back as new Predictors,
-and the gap shrinks.
+A Lead points to a Segment worth investigating outside the Toolbox. A Segment is a group
+of rows analysed separately, such as one site's orders. A shared gap means every model
+with a Segment table misses by measurably more there than overall. Explore makes tables
+for the first five models on the Validation Leaderboard, or all ranked models when there
+are fewer. Each class has its own ranking. The Report names the models checked. A shared
+gap needs at least two.
 
-Every Lead is worded the same way: "Lead for qualitative research, not a finding: at the
-harbour site, every model misses by more (90th-percentile error 3.4 days here, against 1.9
-overall). No column checked explains the gap, it persisted into later data, and the data checks
-are clean. Something here may not be measured." In a run that fits only some models (the Run
-file's `suite.only`), "every model" is every model the run fit, and the Lead names them: "at the
-harbour site, among the 3 models fit, every model misses by more".
+For example, all three models with Segment tables may miss delivery time by more at
+the harbour site. The Report gives the Validation Leaderboard winner's errors. Its
+90th-percentile error might be 3.4 days there against 1.9 days overall. Ask the team
+what differs at that site. The gap alone cannot explain why deliveries differ.
+
+A separate check can give a Lead for one model. Adding interactions must
+measurably reduce its median miss in the Segment and close at least half
+the gap between that Segment's median miss and the overall median miss.
 
 ## When the Toolbox runs or proposes it
 
@@ -34,8 +35,8 @@ Validation rows and 5 Units is ranked.
 
 ## What it assumes, and how the Toolbox checks
 
-A Segment can be a Lead only when **every model shares the gap**, so it isn't one model's
-weakness. A model's gap counts as measurably worse when the Segment is ranked, misses more than
+A shared gap requires **every model with a Segment table** to meet the same test.
+A model's gap counts as measurably worse when the Segment is ranked, misses more than
 overall (its 90th-percentile error above the overall one; for a yes-or-no Target, its AUC
 below), and its share of large misses (those beyond the overall 90th percentile, so 10% of all
 rows) is above that 10% with a p-value under 0.05 once adjusted across the ranked Segments
@@ -51,8 +52,8 @@ Then three checks, the ones its sentence names:
   column checked may explain it, and a better model might close it. The share closed can
   fall below 0, where the trees' predictions miss by more than the Segment's median miss
   alone: that is read as none of the gap closed;
-- **it persisted**: the gap shows again, in every model and by the same rule, in later data
-  than the data it was found on;
+- **Persistence.** The same models with Segment tables must show the gap again under
+  the same rule on later data.
 - **the data checks are clean**: no Predictor's missing values, and no rows that repeat an
   earlier row exactly, are at least 5 percentage points more common in the Segment than in
   the other Validation rows, since either can make a gap that is really how the data were

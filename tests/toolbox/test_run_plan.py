@@ -833,6 +833,7 @@ def test_a_first_run_s_plan_states_a_time_from_the_shipped_rates(tmp_path: Path)
     evidence = result.proposals[0].evidence
     assert REFERENCE.search(evidence) is not None, evidence
     assert REFERENCE.search(run_summary.estimate_text(table.reset_index())), table
+    assert "Runtime profile, measured on the reference machine" in evidence
     assert "can't estimate yet" not in evidence
 
 
@@ -870,6 +871,7 @@ def test_after_three_runs_the_plan_shows_a_range_from_the_lowest_and_highest_rat
     evidence = result.proposals[0].evidence
     assert RANGE.search(evidence) is not None, evidence
     assert RANGE.search(evidence).groups() == ("25", "15", "40")
+    assert "the range runs from its fastest to its slowest" in evidence
     # The Study's own runs replace the shipped rates.
     assert "reference machine" not in evidence
     table = estimate_table(result)
@@ -880,6 +882,14 @@ def test_after_three_runs_the_plan_shows_a_range_from_the_lowest_and_highest_rat
     for column, seconds in [("seconds", 1500), ("low_seconds", 900), ("high_seconds", 2400)]:
         assert counted[column].tolist() == pytest.approx(
             (counted["operations"] * seconds / total).tolist()), column
+
+
+def test_a_study_estimate_under_a_minute_explains_no_range(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    plant_runs(tmp_path, [20, 30, 40])
+    evidence = estimate_plan(tmp_path).proposals[0].evidence
+    assert "under a minute" in evidence and "finished runs in the Study" in evidence
+    assert "The middle" not in evidence and "the range" not in evidence
 
 
 def test_the_estimate_reads_only_the_last_three_finished_runs(tmp_path: Path) -> None:

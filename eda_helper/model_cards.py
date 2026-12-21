@@ -23,8 +23,9 @@ formula, each coefficient with its interval and the Training mean its term is ce
 the reference Unit's share without the event at each horizon (a Unit at every centre, read
 from Breslow's estimate); `cox_fit_of` rebuilds the fit from it.
 
-Every other card holds its permutation importances on a stated Validation sample
-(`understanding.permutation_importances_of`).
+Every other card gives permutation importances on a stated Validation sample
+(`understanding.permutation_importances_of`). If the Toolbox refused to score the model
+on Validation, the card gives the reason instead and leaves the importance table empty.
 
 A card made with what its model was fitted with (`FittedWith`) also holds the Clean dataset
 (`dataset`), the weights (`weights`), the rows left out (`left_out`), the components'
@@ -233,9 +234,10 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
         caption=("What the model is and how it was fitted, so it can be read, checked and "
                  "fitted again: its Predictors in order with their transforms, pooled levels "
                  "and fills, its settings beside their defaults, its seed and sample, its "
-                 "features, each search stage's choice, and its permutation importances. "
-                 "A formula or tree rules are included where available. The card holds no "
-                 "data row."),
+                 "features and each search stage's choice. The card gives permutation "
+                 "importances or, if the Toolbox refused to score the model on Validation, "
+                 "the reason it couldn't measure them. A formula or tree rules are included "
+                 "where available. The card holds no data row."),
         n=fit.rows_used, data=card)
 
 

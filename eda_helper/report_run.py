@@ -1,11 +1,12 @@
-"""The Topic "How this run ran" (D12), which every Workflow's Report shows from its Run summary
+"""The Topic "How this run ran", which every Workflow's Report shows from its Run summary
 (`run_summary.run_summary_artifact`): each step's time and its share of the whole, drawn as a
-graph; each sitting's time; the Targets, model fits and search stages inside the steps;
+graph; the step time recorded in each sitting; the Targets, model fits and search stages;
 the peak memory; and the Run plan's estimate beside the time taken.
 
-Its times are the run as it is now (`run_summary.now_and_earlier`): each piece's line from
-the latest sitting that ran it, never a line inside a piece, which its piece's line already
-counts. The Run summary names nothing of the computer that ran it, and neither does this page.
+The step totals use each piece's line from the latest sitting that ran it
+(`run_summary.now_and_earlier`). The table of sittings counts only completed pieces, even
+those a later sitting ran again. Neither total adds the lines inside a piece, which its own
+line already counts. The Run summary and this page name nothing of the computer that ran it.
 Each section cites the full Run summary, which the Evidence library keeps.
 
 Every Workflow contributes the Topic the same way, `CONTRIBUTION`.
@@ -26,7 +27,8 @@ from .page import escaped_text
 from .records import ArtifactData, StepInputs
 from .report_pages import Section
 from .report_topics import Contribution
-from .run_summary import (ARTIFACT_ID, CANT_ESTIMATE, WHOLE_PIECE, estimate_text,
+from .run_summary import (ARTIFACT_ID, CANT_ESTIMATE, STUDY_RUNS, WHOLE_PIECE,
+                          estimate_has_range, estimate_text, is_from_shipped_rates,
                           now_and_earlier)
 from .text import duration_text, number_text, percent_text
 from .wording import count_of
@@ -154,15 +156,19 @@ def _sittings_section(all_piece_lines: pd.DataFrame, now_piece_lines: pd.DataFra
                           "time": [time_text(float(seconds)) for seconds in sittings]})
     earlier = float(all_piece_lines["seconds"].sum() - now_piece_lines["seconds"].sum())
     if len(sittings) == 1:
-        said = (f"The run ran in one sitting, a single call of run.go(), which took "
-                f"{time_text(float(sittings.iloc[0]))}.")
+        count = "one sitting"
+        recorded = f"The recorded steps took {time_text(float(sittings.iloc[0]))}."
     else:
-        said = (f"The run ran in {count_of(len(sittings), 'sitting')}, each a call of "
-                "run.go() that carried on where the one before stopped.")
+        count = count_of(len(sittings), "sitting")
+        recorded = "The table adds up the recorded step times in each sitting."
+    repeated = ""
     if earlier > 0:
-        said += (f" Earlier sittings also spent {time_text(earlier)} on pieces a later "
-                 "sitting ran again, which the whole time leaves out.")
-    finding = f"<p>{said} {cite}</p>{page.data_table(shown)}"
+        repeated = (f" Earlier sittings spent {time_text(earlier)} on pieces a later sitting "
+                    "ran again. The totals above count only the latest time for each piece.")
+    finding = (f"<p>A sitting is one call of run.go(). The Run summary has {count} with "
+               f"completed pieces. {recorded} The step times leave out work between steps "
+               f"and time spent writing the Report.{repeated} {cite}</p>"
+               f"{page.data_table(shown)}")
     return Section(key="sittings", label="Each sitting", finding=finding)
 
 
@@ -214,7 +220,7 @@ def _estimate_section(inputs: StepInputs, links: report.ReportLinks, total: floa
                       cite: str) -> Section:
     estimate = links.artifacts.get(run_plan.ESTIMATE_ARTIFACT_ID)
     if estimate is not None:
-        said = _estimate_said(estimate_text(estimate.data))
+        said = _estimate_said(estimate.data)
         cite = report.citation_chips([ARTIFACT_ID, run_plan.ESTIMATE_ARTIFACT_ID], links)
     elif run_plan.STEP in inputs.earlier:
         said = ("This run's Run plan made no time estimate, as no Clean dataset was named "
@@ -227,13 +233,18 @@ def _estimate_section(inputs: StepInputs, links: report.ReportLinks, total: floa
                    finding=f"<p>{said} The steps took {time_text(total)}. {cite}</p>")
 
 
-def _estimate_said(estimated: str | None) -> str:
-    """What the Run plan said of the time, from `estimate_text`'s reading of its estimate."""
+def _estimate_said(estimate: pd.DataFrame) -> str:
+    """The Run plan's estimate of counted work and the source of its rates."""
+    estimated = estimate_text(estimate)
     if estimated is None:
-        return ("The Run plan stated no time, as earlier runs hadn't timed some of the steps "
-                "it counts.")
+        return "The Run plan had too little information to estimate the time."
     if estimated == CANT_ESTIMATE:
-        return (f"The Run plan said it {CANT_ESTIMATE}, as the earlier runs' times per "
-                "operation varied too widely.")
-    return (f"The Run plan estimated {estimated}; the range in brackets runs from the "
-            "fastest to the slowest time per operation in earlier runs.")
+        return (f"The Run plan said it {CANT_ESTIMATE}. Times per operation in "
+                f"{STUDY_RUNS} varied too widely.")
+    source = "the Runtime profile" if is_from_shipped_rates(estimate) else STUDY_RUNS
+    spread = ""
+    if estimate_has_range(estimated):
+        spread = (" The range in brackets shows the totals at each step's fastest and "
+                  "slowest recorded times per operation.")
+    return (f"The Run plan estimated {estimated}. It used rates from {source} for "
+            f"the work it could count.{spread}")

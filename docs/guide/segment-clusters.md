@@ -17,10 +17,14 @@ in different groups.
 
 ## When the Toolbox runs or proposes it
 
-explore always runs it, in its Segments step, on the number Predictors, then shows how far each
-model misses in each group beside the other Segments. A group is description only: it is
-never ranked, gets no p-value, is never named the worst-looking, and always uses the model
-chosen best overall.
+Explore groups the rows by their number Predictors. For each group the Report shows
+how far the top five models on the Validation Leaderboard miss, or all ranked models
+if fewer than five. Each class has its own ranking.
+
+The group describes rows with similar Predictors. It gets no rank or p-value.
+You can read each model's errors for the group in its Segment table. The table
+of best models gives the group the same model as its overall row because the
+Toolbox does not pick a separate winner for an unranked group.
 
 ## What it assumes, and how the Toolbox checks
 

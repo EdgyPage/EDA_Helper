@@ -134,9 +134,9 @@ from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, RATES_FROM,
                           REFERENCE_MACHINE, STUDY_RUNS, EarlierRun, component_estimate,
                           dataset_dimensions_of, dataset_sizes_of, earlier_rates,
-                          estimate_text, gathered_sizes, is_from_shipped_rates,
-                          operations_text, projected_work_of, shipped_rates, sizes_of,
-                          step_operations_of)
+                          estimate_has_range, estimate_text, gathered_sizes,
+                          is_from_shipped_rates, operations_text, projected_work_of,
+                          shipped_rates, sizes_of, step_operations_of)
 from .segments import FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of
 from .split import unit_codes_for
 from .steps_prepare import DUPLICATES_ID, SPLIT_PROPOSAL_ID, WAS_MISSING_SHARE, _is_going_ahead
@@ -1071,8 +1071,7 @@ def _estimate_artifact(sizes: dict[str, float], study_folder: Path, workflow: st
         per_step = pd.DataFrame(dict(zip(ESTIMATE_SECONDS,
                                          [rates.median(), rates.min(), rates.max()])))
     else:
-        # A step the profile measured no rate for gets NaN, so its seconds are missing and,
-        # as with a Study's runs, the Proposal states no total.
+        # Missing rates leave gaps. The Proposal estimates the steps the shipped rates cover.
         per_step = shipped_rates(workflow).reindex(operations.index)
     total = operations.sum()
     table = pd.DataFrame({"step": operations.index, "operations": operations,
@@ -1103,10 +1102,10 @@ def _estimate_artifact(sizes: dict[str, float], study_folder: Path, workflow: st
                 "a size known only during the run. Shares and seconds are empty when the "
                 "counted total is zero. The seconds scale the counted operations by the "
                 "median, lowest and highest rates from up to "
-                f"{number_text(EARLIER_RUNS)} finished runs of this Workflow in the Study, "
-                "or, before it has one, from the Runtime profile's runs on the reference "
-                "machine, which the Toolbox ships; rates_from says which, and is empty "
-                "where a step has no seconds. "
+                f"{number_text(EARLIER_RUNS)} finished runs of this Workflow in the Study. "
+                "Before the first run finishes, the Toolbox uses the rates it ships from "
+                "the Runtime profile on the reference machine. The rates_from column names "
+                "the source and is empty where a step has no seconds. "
                 "Each rate is the step's observed elapsed seconds divided by its stated "
                 "operations in that run. Missing step rates leave seconds empty."
                 + (" The projected_work column describes extra work that may run. "
@@ -1303,13 +1302,8 @@ def _estimate_sentence(estimate: pd.DataFrame) -> str:
         return (f"The Run plan {estimated}. For {whose}, the slowest historical rates give "
                 f"more than {number_text(MOST_RATE_SPREAD)} times the estimate at the "
                 f"fastest rates. {by_cost}{left_out} ")
-    if not is_from_shipped_rates(estimate):
-        return (f"The Run plan estimates {estimated} for {whose}. The middle multiplies each "
-                "step's operations by the median of its seconds per operation in this "
-                f"Workflow's last finished runs in the Study (up to "
-                f"{number_text(EARLIER_RUNS)}), and the range runs from its fastest to its "
-                f"slowest.{left_out} ")
-    return _shipped_rates_sentence(estimated, whose, unrated, left_out)
+    return _rates_sentence(estimated, whose, unrated, left_out,
+                           shipped=is_from_shipped_rates(estimate))
 
 
 def _no_total_sentence(counted: pd.DataFrame, whose: str) -> str:
@@ -1325,19 +1319,24 @@ def _no_total_sentence(counted: pd.DataFrame, whose: str) -> str:
             f"estimate the time for {whose}.")
 
 
-def _shipped_rates_sentence(estimated: str, whose: str, unrated: str, left_out: str) -> str:
-    """What the Proposal says of the time estimate `estimated` for `whose` steps when it is
-    from the rates the Toolbox ships, naming the `unrated` steps they hold no rate for."""
-    no_rate = f" The shipped rates have none for {unrated}." if unrated else ""
-    # "under a minute" states no range, so the sentence explains none.
-    has_range = estimated.startswith("about")
+def _rates_sentence(estimated: str, whose: str, unrated: str, left_out: str, *,
+                    shipped: bool) -> str:
+    """How the Proposal explains its time estimate, the rates used and any missing steps."""
+    has_range = estimate_has_range(estimated)
     middle = "The middle multiplies" if has_range else "It multiplies"
+    if not shipped:
+        spread = ", and the range runs from its fastest to its slowest" if has_range else ""
+        return (f"The Run plan estimates {estimated} for {whose}. {middle} each step's "
+                "operations by the median of its seconds per operation in this Workflow's "
+                f"last finished runs in the Study (up to {number_text(EARLIER_RUNS)})"
+                f"{spread}.{left_out} ")
+    no_rate = f" The shipped rates have none for {unrated}." if unrated else ""
     spread = ("; the range runs from the fastest to the slowest of that profile's measured "
               "runs, a spread, not a confidence interval and not a range for this computer"
               if has_range else "")
     return (f"For {whose}, the Run plan estimates {estimated}. {middle} each step's "
-            "operations by the median of its seconds per operation in the Runtime profile "
-            f"the Toolbox ships, measured on the reference machine{spread}.{no_rate} A slower "
+            "operations by the median of its seconds per operation in the Runtime profile, "
+            f"measured on the reference machine{spread}.{no_rate} A slower "
             "or busier computer takes longer. The Study holds no finished run of this "
             f"Workflow yet; once it does, its runs' rates replace these.{left_out} ")
 

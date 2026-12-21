@@ -22,8 +22,8 @@ from eda_helper.checkpoints import is_inner
 from eda_helper.records import ArtifactData, RunSummaryRow, StepInputs, StepResult
 from eda_helper.report_pages import Section
 from eda_helper.report_topics import TOPICS
-from eda_helper.run_summary import (ARTIFACT_ID, estimate_text, now_and_earlier,
-                                    run_summary_artifact)
+from eda_helper.run_summary import (ARTIFACT_ID, REFERENCE_MACHINE, STUDY_RUNS, estimate_text,
+                                    now_and_earlier, run_summary_artifact)
 from eda_helper.text import duration_text
 
 NAME = "How this run ran"
@@ -143,21 +143,22 @@ ESTIMATE = pd.DataFrame({"step": ["profile", "models", "drift"],
                          "low_seconds": [6.0, 30.0, 2.0], "high_seconds": [12.0, 56.0, 4.0]})
 
 
-def _inputs() -> StepInputs:
-    summary = run_summary_artifact(LINES, TITLES, estimate=ESTIMATE)
+def _inputs(lines: list[RunSummaryRow], estimated: pd.DataFrame) -> StepInputs:
+    summary = run_summary_artifact(lines, TITLES, estimate=estimated)
     estimate = ArtifactData(id=run_plan.ESTIMATE_ARTIFACT_ID, kind="table",
-                            title="The Run plan's estimate", caption="", n=len(ESTIMATE),
-                            data=ESTIMATE)
+                            title="The Run plan's estimate", caption="", n=len(estimated),
+                            data=estimated)
     return StepInputs(run_file={report.RUN_FOLDER_SECTION: "run-explore-orders-1"},
                       earlier={run_plan.STEP: StepResult(artifacts=[estimate]),
                                RUN_RECORD: StepResult(artifacts=[summary])})
 
 
-def _rendered(workflow: str = "explore") -> tuple[list[Section], report.ReportLinks]:
+def _rendered(workflow: str = "explore", *, lines: list[RunSummaryRow] = LINES,
+              estimate: pd.DataFrame = ESTIMATE) -> tuple[list[Section], report.ReportLinks]:
     key = topic_key()
     contribution = next(item for item in workflows.WORKFLOWS[workflow].topics
                         if item.key == key)
-    inputs = _inputs()
+    inputs = _inputs(lines, estimate)
     links = report.links_of(inputs, [])
     return list(contribution.renderer(inputs, links)), links
 
@@ -235,9 +236,21 @@ def test_a_graph_draws_each_step_s_time_and_its_data_goes_in_the_data_packet() -
 
 def test_the_page_shows_each_sitting() -> None:
     text = _text(_rendered()[0])
-    assert re.search(r"\bsittings?\b", text, re.IGNORECASE)
+    assert "2 sittings with completed pieces" in text
     for seconds in SITTING_SECONDS:
         assert duration_text(seconds) in text, duration_text(seconds)
+    assert "carried on where the one before stopped" not in text
+
+
+def test_one_sitting_times_the_recorded_steps_only() -> None:
+    # The second sitting stopped after a fit, before the piece finished.
+    lines = [line for line in LINES if line.sitting == 1]
+    lines.append(_line("models", "scrap · ridge fit 1/2", 2, 7.0))
+    sections, _ = _rendered(lines=lines)
+    text = _text([section for section in sections if section.key == "sittings"])
+    assert "one sitting with completed pieces" in text
+    assert "32 seconds" in text and "7 seconds" not in text
+    assert "recorded" in text and "run.go(), which took" not in text
 
 
 def test_the_page_names_the_long_step_s_targets_fits_and_search_stages() -> None:
@@ -251,11 +264,26 @@ def test_the_page_shows_the_peak_memory() -> None:
     assert re.search(r"\b412(\.0)? MiB\b", text), "no peak memory of 412 MiB"
 
 
-def test_the_page_sets_the_run_plan_s_estimate_beside_the_time_taken() -> None:
-    text = _text(_rendered()[0])
-    estimated = estimate_text(ESTIMATE)
+@pytest.mark.parametrize(("source", "rates"), [
+    (STUDY_RUNS, STUDY_RUNS), (REFERENCE_MACHINE, "the Runtime profile"),
+])
+@pytest.mark.parametrize("has_range", [True, False])
+def test_the_page_sets_the_run_plan_s_estimate_beside_the_time_taken(
+        source: str, rates: str, has_range: bool) -> None:
+    estimate = ESTIMATE.assign(rates_from=source)
+    if not has_range:
+        estimate["high_seconds"] = [10.0, 45.0, 3.0]
+    sections, _ = _rendered(estimate=estimate)
+    text = _text([section for section in sections if section.key == "estimate"])
+    estimated = estimate_text(estimate)
     assert estimated is not None and estimated in text, estimated
     assert duration_text(sum(NOW_SECONDS.values())) in text
+    assert f"rates from {rates} for the work it could count" in text
+    assert (REFERENCE_MACHINE in text) == (source == REFERENCE_MACHINE)
+    if has_range:
+        assert "range in brackets" in text and "fastest and slowest" in text
+    else:
+        assert "under a minute" in text and "brackets" not in text
 
 
 def test_the_page_cites_the_full_run_summary_in_the_evidence_library() -> None:

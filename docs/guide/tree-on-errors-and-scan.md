@@ -25,10 +25,14 @@ ones but only one or two columns deep.
 
 ## When the Toolbox runs or proposes it
 
-In Explore’s Segments step, both searches use the Validation misses of the model chosen best
-overall. Each saved Period column supplies one Segment per level. The searches run when the
-run has a Predictor or Grouping column beyond those saved Period columns. The Report scores
-each model on the Segments with the guide’s measures of how far models miss. If the scan and
+Explore keeps an interaction fit when it beats its plain fit on Validation.
+On each Validation Leaderboard, the tree and scan use the misses of the highest
+ranked of those kept fits. If none appears, they use the Leaderboard winner.
+The model used to find Segments can rank below fifth. Only the top five get
+Segment tables, or all ranked models if there are fewer. Each class has its own ranking.
+
+Each saved Period column supplies one Segment per level. The searches run when the run
+has a Predictor or Grouping column beyond those saved Period columns. If the scan and
 the naive method both find "site = harbour", the Report shows it once.
 
 ## What it assumes, and how the Toolbox checks

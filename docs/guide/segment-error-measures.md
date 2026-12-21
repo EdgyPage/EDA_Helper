@@ -44,12 +44,14 @@ overall row counted the same way.
 
 ## When the Toolbox runs or proposes it
 
-explore always runs it, in its Segments step, for every model and every Segment: the naive
-Segments of each Grouping column (and of each by calendar month), the Segments the tree and
-the scan find where the large misses gather, and the clusters. One row per Segment, drawn as
-dots with intervals, never as bars. The ranked Segments come first, sorted by their gap: how
-much larger their 90th-percentile error is than the overall one (for a yes/no Target, how much
-lower their AUC is).
+Explore makes Segment tables for the top five models on each Validation Leaderboard,
+or all ranked models when there are fewer. Each class has its own ranking. The tables
+cover the naive Segments of each Grouping column (and of each by calendar month), the
+Segments the tree and scan find where the large misses gather, and the clusters.
+The graph draws each Segment as a dot with an interval. The ranked Segments come first,
+sorted by their gap. For a number Target the gap shows how much the Segment's
+90th-percentile error exceeds the overall one. For a yes/no Target it shows how far
+the Segment's AUC falls below the overall AUC.
 
 Explore makes a Segment for each level of a selected column from a Period set saved by a
 periods run, such as `Period 1` or `outside` for rows without an assigned Period.
@@ -60,10 +62,11 @@ it falls under and says it uses the model chosen best overall. A cluster is neve
 describes rows alike in their Predictors, isn't used to find where models miss, and also uses
 the model chosen best overall.
 
-The best model is chosen on the Validation part, overall and in each ranked Segment: for a
-number Target the smallest median error, then the smallest 90th-percentile error; for a yes/no
-Target the largest AUC, then the calibration nearest 0. The chosen models are scored once on
-the Confirmation part.
+The Segment comparison uses unweighted Validation scores from the models with tables.
+It picks a winner overall and in each ranked Segment.
+For a number Target the smallest median error wins, with the smallest 90th-percentile error
+breaking ties. For a yes/no Target the largest AUC wins, with calibration nearest 0 breaking
+ties. The chosen models are scored once on the Confirmation part.
 
 ## What it assumes, and how the Toolbox checks
 

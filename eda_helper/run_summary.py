@@ -545,9 +545,10 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
                 "<what> <k>/<n>\" is a part inside a piece of its step: the kth of n parts "
                 "of its work for that Target (in forecast, that measure), such as one "
                 "model's fit, one stage of the search or the Segments for one class. Its "
-                "piece's line already counts its time, and a part can hold parts of its own, "
-                "such as the fits inside \"every model fitted again\", so a sum of the "
-                "seconds counts some time more than once. A part shows its piece's memory "
+                "piece's line already counts its time. A part can hold parts of its own. "
+                "For example, the time for all models of a Target includes the time to "
+                "read back a saved fit such as \"ols (full) read back\". Adding every line's "
+                "seconds can count time more than once. A part shows its piece's memory "
                 "peak so far and its piece's rows and columns. Times are in UTC, to the "
                 "second; each Progress line the run printed starts with its line's end, in "
                 "brackets, on the clock of the computer that ran it. The memory peak is the "
@@ -616,13 +617,19 @@ def _historical_estimate_sentence(rows: list[RunSummaryRow], estimate: pd.DataFr
 
 def estimate_text(estimate: pd.DataFrame) -> str | None:
     """The time the Run plan's estimate table `estimate` (`run_plan.ESTIMATE_ARTIFACT_ID`)
-    gives the run, as a person reads it, from its seconds at the middle, the lowest and the
-    highest time per operation, summed over its steps: "about 25 minutes (15 to 40)";
-    "under a minute" where even the highest is under a minute; `CANT_ESTIMATE` where the
-    highest is more than `MOST_RATE_SPREAD` times the lowest; None where any counted step
-    lacks a time. From the shipped rates, a first run's case, it names the reference machine
-    and the range's unit: "about 3 hours on the reference machine (1 to 6 hours)". The one
-    writer of the estimate's time."""
+    gives the run. Sum the steps' seconds at their median, lowest and highest rates.
+
+    With rates from this Study's finished runs, return None if any counted step lacks a
+    time and `CANT_ESTIMATE` if the highest total exceeds `MOST_RATE_SPREAD` times the
+    lowest. Otherwise the estimate can read "about 25 minutes (15 to 40)".
+
+    With shipped rates, use the counted steps they cover, however wide the spread, and
+    return None if they cover none. Name the reference machine and say how many steps
+    the rates cover if they cover only some. A range includes its unit, as in
+    "about 3 hours on the reference machine (1 to 6 hours)".
+
+    With either source, if the estimate passes these checks and even the highest total
+    is under a minute, write "under a minute" without a range."""
     counted = estimate.dropna(subset=["operations"])
     if is_from_shipped_rates(estimate):
         return _shipped_estimate_text(counted)
@@ -660,6 +667,11 @@ def _shipped_estimate_text(counted: pd.DataFrame) -> str | None:
     # Study's runs' range keeps the form its earlier Proposals had, "(15 to 40)".
     return (f"about {_time_text(middle, unit)} on {REFERENCE_MACHINE} "
             f"({duration_text(low / unit, None)} to {_time_text(high, unit)}){scope}")
+
+
+def estimate_has_range(estimated: str) -> bool:
+    """Whether the time from `estimate_text` includes a range to explain."""
+    return estimated.startswith("about ")
 
 
 def is_from_shipped_rates(estimate: pd.DataFrame) -> bool:

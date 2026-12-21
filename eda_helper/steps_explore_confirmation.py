@@ -219,7 +219,8 @@ def _cost_check_of(inputs: StepInputs, profile: dict[str, object], fits: ModelFi
     Confirmation part: its expected cost per row beside the most likely class's, its
     confusion matrix redrawn at it, and its Claim, marked "Checked on Confirmation". Nothing
     where the models step chose no decision. `rows` are the model rows the decision was
-    chosen on, `held_out` the Confirmation part's, and `fits` the models fitted again."""
+    chosen on and `held_out` the Confirmation part's. `fits` holds the models reused from
+    verified fits, rebuilt from quantile coefficients or fitted again as needed."""
     result = StepResult()
     target = rows.target
     matrix = _cost_matrix_of(inputs.run_file, rows)

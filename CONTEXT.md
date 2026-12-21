@@ -648,11 +648,11 @@ a named baseline for estimating runtime as a multiple of that reference.
 It distinguishes analytical work, graph generation, Report assembly and evidence verification.
 
 **Reference machine**:
-The computer the Runtime profile the Toolbox ships was measured on; the Toolbox calls it
-only "the reference machine" and names none of its hardware. A first
-run's Run plan estimates its time from that profile's rates, "about 3 hours on the reference
-machine (1 to 6 hours)", the range being the spread of its measured runs; a slower or busier
-computer takes longer, and the Study's own finished runs replace those rates.
+The computer used to measure the Runtime profile. The Toolbox ships the rates from that
+profile and names none of the computer's hardware. A first run's Run plan uses those rates
+to estimate its time. For example, “about 3 hours on the reference machine (1 to 6 hours)”
+shows the spread across measured runs. A slower or busier computer takes longer.
+The Study's own finished runs replace the shipped rates.
 _Avoid_: the benchmark machine, the dev computer
 
 **Operation**:

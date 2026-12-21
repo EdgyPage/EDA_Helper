@@ -386,7 +386,7 @@ class Run:
         print(_accepted_in_bulk_text(accepted, left))
 
     def model(self, target: str, model: str, predictors: str = "full") -> FittedModel:
-        """Load one of the models this run fitted, after the run, to read its Model card or to
+        """Load one of the models this run saved, after the run, to read its Model card or to
         predict on new data.
 
         `target` is the Target the model predicts, such as "delivery_days". `model` is the
@@ -397,7 +397,8 @@ class Run:
         on the columns of the Nodes with arrows into its Node. The Leaderboard's "ols (full)"
         is `model="ols"`, `predictors="full"`. A search's candidate, such as the
         Leaderboard's "ols (searched 1)", can't be opened here: its Model card in the Report
-        says what it was fitted with.
+        says what it was fitted with. If a Model card says why the Toolbox refused to score
+        a fit on Validation, the run didn't save that fit for `run.model()` to open.
 
         It loads the model the run saved in its `models/` folder, when the file is the same as
         the run left it and the installed libraries can read it. If they can't read it, it

@@ -3040,4 +3040,5 @@ def test_elastic_net_s_intervals_refused_on_validation_become_a_warning(
     assert tables == []
     assert len(fit_warnings) == 1
     assert "elastic_net-all" in fit_warnings[0] and "Validation part" in fit_warnings[0]
+    assert "smaller than the Training part" not in fit_warnings[0]
     assert "nothing needs to change" in fit_warnings[0]

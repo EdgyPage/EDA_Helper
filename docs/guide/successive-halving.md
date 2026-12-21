@@ -57,8 +57,9 @@ candidates send three to the second round and one to the last. Each scored resul
 shows the score and interval from its last usable round. Check the round numbers
 before comparing results. A fit that gives no usable score and interval gets a
 warning with its settings, round and stated cost. Find candidates that never
-score in the warnings. A candidate that misses a score in a later round keeps
-its earlier result.
+score in the warnings. If a later round has no usable score, the last usable
+score stands unless the fit was refused for missing chances. That refusal
+removes the candidate and its earlier score from consideration.
 
 ## What it can't tell you
 

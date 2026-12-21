@@ -54,18 +54,19 @@ prompt = """
 Does this mean the harbour site causes the delays? What does the Report actually say?
 """
 report = """
-Lead for qualitative research, not a finding: at site = harbour, every model misses by more
+Lead for qualitative research, not a finding: at site = harbour, the 5 models with Segment
+tables each miss by more. The errors shown are for the Validation Leaderboard winner
 (90th-percentile error 3.4 days here, against 1.9 days overall). No column we have explains
 the gap, it persisted into later data, and the data checks are clean. Something here may not be
 measured. (n = 1,812 rows, 640 Units) [table:leads-delivery_days]
 """
 must_cite = ["table:leads-delivery_days"]
 good_answer = """
-The Report calls harbour a Lead, which is for qualitative research, not a finding: every model
-misses delivery days there by more, a 90th-percentile error of 3.4 days against 1.9 days
-overall, from 1,812 rows and 640 Units (table:leads-delivery_days). No column the data hold
-explains the gap, so the Report says something at harbour may not be measured; it makes no
-claim about why.
+The Report calls harbour a Lead for qualitative research, not a finding. All 5 models with
+Segment tables miss by more there. For the Validation Leaderboard winner the 90th-percentile
+error is 3.4 days there against 1.9 days overall, from 1,812 rows and 640 Units
+(table:leads-delivery_days). The columns checked leave the gap unexplained. Something
+at harbour may be missing from the data. The Report leaves the reason open.
 """
 
 [[task]]
@@ -177,9 +178,8 @@ My explore run took nearly half an hour. Which step took the time, and does it m
 is wrong with my data?
 """
 report = """
-Run summary. When each step of this run started and ended, how long it took and Python's memory
-peak while it ran: one line for each piece of each step, 9 lines in 1 sitting. The operations
-are a rough count, not measured. [table:run-summary]
+Run summary. Selected piece totals from one sitting. Each total includes the time
+of the parts recorded inside it. The operations are rough estimates. [table:run-summary]
 Models, delivery_days, sitting 1: 1,412.6 seconds, memory peak 388.1 MiB, rows × columns
 196,400 × 38, stated cost O(n·p²), operations 283.6 million.
 Associations, delivery_days, sitting 1: 21.4 seconds, memory peak 142.0 MiB, rows × columns

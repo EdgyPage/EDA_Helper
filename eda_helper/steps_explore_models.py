@@ -1373,7 +1373,7 @@ def _fit_tables_and_warnings_of(rows: ModelRows, fits: ModelFits
     """Each explanatory model's coefficients, each shallow tree's nodes, and the elastic
     net's intervals from the Validation part, with a warning for each intervals table that
     part can't give: a term kept on the Training part can be a combination of the others, or
-    never vary, on the smaller Validation part."""
+    never vary, on the Validation part."""
     target = rows.target
     artifacts = []
     warnings = []
@@ -1396,11 +1396,11 @@ def _fit_tables_and_warnings_of(rows: ModelRows, fits: ModelFits
                 inference = elastic_net_inference_of(fit, rows)
             except Refused:
                 warnings.append(
-                    f"{fit.name}'s intervals table for {target} was left out. On the "
-                    "Validation part, smaller than the Training part, a term it kept never "
-                    "varies or repeats the other terms (or it kept none), so the least-squares "
-                    "refit there can't be made. The model, its scores and its place on the "
-                    "Leaderboard are unaffected, so nothing needs to change.")
+                    f"{fit.name}'s intervals table for {target} was left out. The "
+                    "least-squares fit on the Validation part couldn't give intervals. This "
+                    "can happen if elastic net kept no terms or a term never varies there. "
+                    "The model, its scores and its place on the Leaderboard are unaffected, "
+                    "so nothing needs to change.")
                 continue
             artifacts.append(_table_artifact(
                     artifact_id_of("table:elastic-net-intervals", target, fit.name),

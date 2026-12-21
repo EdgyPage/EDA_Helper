@@ -157,16 +157,37 @@ def named_run(request: pytest.FixtureRequest, name: str) -> Ran:
 # The first Run plan uses shipped rates. A later one uses the Study's finished runs.
 # Keep the scope of the counted work, the other steps and any extra work in the comparison.
 DURATION = r"[\d.,]+ (?:seconds?|minutes?|hours?)"
-ESTIMATED_TIME = (rf"(?:under a minute|about {DURATION})(?: on the reference machine)?"
-                  r"(?: \([\d.,]+ to [\d.,]+(?: (?:seconds?|minutes?|hours?))?\))?")
+STUDY_RANGE = rf"about {DURATION} \([\d.,]+ to [\d.,]+\)"
+SHIPPED_SHORT = "under a minute on the reference machine"
+SHIPPED_RANGE = rf"about {DURATION} on the reference machine \([\d.,]+ to {DURATION}\)"
+ESTIMATED_TIME = rf"(?:{SHIPPED_SHORT}|{SHIPPED_RANGE}|under a minute|{STUDY_RANGE})"
+COUNTED = "the work counted in the Run plan"
+MEDIAN = r"multiplies each step&#x27;s operations by the median of its seconds per operation"
+STUDY_MEDIAN = (rf"{MEDIAN} in this Workflow&#x27;s last finished runs in the Study "
+                r"\(up to 3\)")
+SHIPPED_MEDIAN = rf"{MEDIAN} in the Runtime profile, measured on the reference machine"
 ESTIMATE_SENTENCE = re.compile(
-    rf"For the work counted in the Run plan, the Run plan estimates {ESTIMATED_TIME}\. "
-    r"(?:It|The middle) multiplies each step&#x27;s operations [^.<]+\. "
+    rf"For {COUNTED}, the Run plan estimates "
+    rf"(?:{SHIPPED_SHORT}\. It {SHIPPED_MEDIAN}"
+    rf"|{SHIPPED_RANGE}\. The middle {SHIPPED_MEDIAN}; the range runs [^.<]+)\. "
     r"A slower or busier computer takes longer\. The Study holds no finished run of this "
     r"Workflow yet; once it does, its runs&#x27; rates replace these\."
-    rf"|The Run plan estimates {ESTIMATED_TIME} for the work counted in the Run plan\. "
-    r"The middle multiplies each step&#x27;s operations [^.<]+, "
-    r"and the range runs from its fastest to its slowest\.")
+    rf"|The Run plan estimates (?:under a minute for {COUNTED}\. It {STUDY_MEDIAN}"
+    rf"|{STUDY_RANGE} for {COUNTED}\. The middle {STUDY_MEDIAN}, "
+    r"and the range runs from its fastest to its slowest)\.")
+# In "How this run ran", only a stated range has an explanation. Keep any limit on
+# coverage, whether the reference machine's estimate states a range or not.
+STUDY_RATES = r"It used rates from this Study's finished runs for the work it could count\."
+SHIPPED_RATES = r"It used rates from the Runtime profile for the work it could count\."
+PARTIAL_COVERAGE = r"( for the [\d,]+ of [\d,]+ steps the shipped rates cover)?"
+RANGE_EXPLANATION = (r"The range in brackets shows the totals at each step's fastest and "
+                     r"slowest recorded times per operation\.")
+TOPIC_ESTIMATE = re.compile(
+    rf"The Run plan estimated (?:under a minute\. {STUDY_RATES}"
+    rf"|{SHIPPED_SHORT}{PARTIAL_COVERAGE}\. {SHIPPED_RATES}"
+    rf"|{STUDY_RANGE}\. {STUDY_RATES} {RANGE_EXPLANATION}"
+    rf"|{SHIPPED_RANGE}{PARTIAL_COVERAGE}\. {SHIPPED_RATES} {RANGE_EXPLANATION})"
+    r"(?= The steps took )")
 ESTIMATE_TABLE = re.compile(
     r'<div class="artifact-table numbers"><p><b>table:run-plan-estimate</b>.*?</div></div>',
     re.DOTALL)
@@ -216,6 +237,7 @@ def comparable_text_of(done: Ran) -> str:
     text = ESTIMATE_SENTENCE.sub("<estimate>", text)
     text = SEARCH_ALLOWANCE.sub("<allowance>", text)
     text = ESTIMATE_TABLE.sub(lambda table: ESTIMATE_CELLS.sub("<rates>", table[0]), text)
+    text = TOPIC_ESTIMATE.sub(r"The Run plan estimated <time>\1\2.", text)
     text = re.sub(rf"The Run plan estimated {ESTIMATED_TIME}", "The Run plan estimated <time>",
                   text)
     text = re.sub(rf"(The steps took|Earlier sittings also spent) {DURATION}", r"\1 <time>",

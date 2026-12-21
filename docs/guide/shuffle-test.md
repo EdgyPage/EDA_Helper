@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `shuffle_test.run`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -15,10 +15,10 @@ on noise alone. If the real rows beat nearly every copy, the relation is unlikel
 
 ## When the Toolbox runs or proposes it
 
-Every shuffle test the Toolbox makes is this one method, and the Report section that uses it
-says what was shuffled. Its sentence there gives what was shuffled, the number of copies, the
-run's seed (so the copies repeat exactly), p, and how rarely the test keeps noise: "in 95 of 100
-runs on data with no relation, this test would not keep it".
+The test reports what was shuffled, the number of copies, the seed, the p-value and
+the threshold. For a single test at 0.05, if there is no relation and the shuffles
+are valid, the chance of keeping a relation is at most 5%. The actual chance can be
+lower. A screen that checks several Predictors also adjusts for the number of tests.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -42,19 +42,28 @@ measure itself, in its own section.
 
 ## What it can't tell you
 
-How large or important the relation is, or why it is there. A kept relation is beyond noise
-on these rows; one not kept may still be real but too small for these rows to show.
+How large or important the relation is, or why it is there. A relation can pass by
+chance. A real relation can also be too weak for these rows to show.
 
 ## Going further
 
-The test is exact at any number of copies. With no relation the real rows are just one more shuffle,
-equally likely to fall anywhere in the order of the copies, so the chance that p is at most alpha is
-at most alpha, whether 19 copies are drawn or 9,999. More copies don't make it more honest; they
-make p finer and the decision less often a near miss. The floor, 1 / (copies + 1), limits what a
-screen can keep. A screen of k Predictors is decided as one family with the Benjamini-Hochberg
-adjustment (see that entry): a Predictor is kept where its adjusted p, not its own p, is at most
-alpha. For any to be kept the smallest p has to sit at or below alpha / k, so a screen draws at
-least k / alpha - 1 copies (999 for 50 Predictors at 0.05).
+Call the threshold alpha. If the rows or whole Units being exchanged are equally
+likely in each allowed order under no relation, the chance that a single p-value is
+at most alpha is no greater than alpha. The formula counts ties against the real
+rows. If all scores tie, p is 1. Drawing more copies allows finer p-values.
+
+For k Predictors the Benjamini-Hochberg adjustment orders the p-values from
+smallest to largest. Find the last position i whose p-value is at most i times
+alpha / k. Keep that Predictor and all those before it. If none qualifies, keep
+none. Under independent tests this controls the expected share of false discoveries
+among the ones kept, counting that share as zero when none are kept.
+
+To allow a single discovery, the lowest possible p-value, 1 / (copies + 1), must
+reach alpha / k or below. For 50 Predictors at 0.05 this takes at least 999 copies.
+Several Predictors can pass together even when none meets that first threshold.
+For example, suppose you test just two Predictors and both have p = 0.04.
+At alpha 0.05, both pass because the second meets 0.05, even though the
+first exceeds 0.025.
 
 The copies are drawn from the run's seed and the name of what was shuffled, so a run repeats
 exactly. The Toolbox never refits a model for each copy: the work that doesn't change when the rows

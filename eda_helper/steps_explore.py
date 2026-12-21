@@ -65,8 +65,10 @@ models read the Objective together. The other steps run in pieces, one for each 
    Confirmation part, so a gap there is a gap that lasted; with fewer, the parts
    share the same months, and every Lead says its persistence wasn't testable.
 
-Segments and Confirmation fit the models again with the same rows, lists and seed: a fit
-costs far less than a score, and no step hands another a model.
+Segments and Confirmation reuse saved fits when the runner verifies that the model inputs
+and saved file match the Checkpoint. For the rest, they rebuild quantile models from saved
+coefficients where available and refit other models as needed with the same Training rows,
+Predictor lists and seed.
 
 **Rows.** Discovery uses eligible Training rows. Full Explore's unusual-row and drift
 step can read Confirmation Predictor values for marking unusual rows and comparing parts.
