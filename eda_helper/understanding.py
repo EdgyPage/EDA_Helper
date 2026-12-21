@@ -15,7 +15,7 @@ from .intervals import (estimates_with_unit_intervals_of, resampled_quantiles_of
                         unit_codes_of)
 from .records import LearningCurve, ModelCurve, Sample
 from .refusals import refuse
-from .segments import error_statistics_of, ranking_measures_of
+from .segments import ranking_measures_of, resampled_auc_of
 from .split import TRAINING, VALIDATION
 from .streamed_fits import CHUNK_VALUES
 from .suite_models import NUMBER_TYPES, FittedModel, ModelRows
@@ -92,13 +92,7 @@ class _Validation:
                   ) -> Callable[[np.ndarray], np.ndarray]:
         """The main score on a batch of Unit resamples, including any Split weights."""
         if self.measure == "auc":
-            measures = error_statistics_of(self.actual, predicted, self.units, yes_no=True,
-                                           weights=self.weights)
-
-            def aucs(counts: np.ndarray) -> np.ndarray:
-                return measures(counts)[self.measure]
-
-            return aucs
+            return resampled_auc_of(self.actual, predicted, self.units, weights=self.weights)
         losses = suite_models.row_losses_of(self.actual, predicted, target_type)
         if self.measure == "median_error":
             def medians(counts: np.ndarray) -> np.ndarray:
