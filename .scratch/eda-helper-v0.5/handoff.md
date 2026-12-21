@@ -10,29 +10,41 @@ The decisions below supersede the questions at that pause.
   findings are in `research/`. The full report on model cost and stopping rules is
   `research/model-cost-and-search-stopping.md`. The [leakage audit](research/67-leakage.md)
   could not tell an early reading from an identical late one. Any Toolbox change is deferred.
-- **Merged on dev:** 01 to 04, 08 to 11, 13, 19, 20, 22, 23, 25 and 50, and the user's
+- **Merged on dev:** 01 to 04, 08 to 11, 13, 19 to 23, 25, 26, 28, 50 and 63, and the user's
   decisions as tickets.
   The byte check (`tools/byte_check.py`) strips every per-run noise found so far; its records
   are in `.scratch/byte-check/`.
 - **Dev was 82 commits ahead of its upstream at the pause.** Pushing is the user's.
   Before a push: the drift review over every commit it sends (`.claude/hooks/drift-reviewer.md`
   is the brief), then `tools/claude_usage.py` and the CI-history refresh, as AGENTS.md says.
-- **The version is 0.5.0 (D30, the user's).** The first result-changing ticket to merge raises
-  `eda_helper/version.txt` and opens `CHANGES.md`'s 0.5.0 section. None has merged yet.
+- **The version is 0.5.0 (D30, the user's).** Ticket 63 raised `eda_helper/version.txt`,
+  updated the Copilot headings and opened the 0.5.0 section in `CHANGES.md`.
 - **Known local-only failure:** `tests/repo/test_review_output.py` fails while the git-ignored
   `Prototype/feedback` folder exists. The folder is the user's; leave it.
 - **The Runtime profile.** The baseline is `runtime-history/2026-12-19-a559956`. A profile on
   04's code ran under heavy load, so it is kept as `research/profile-04-under-load` and is no
   baseline. The version's closing profile must be measured on an idle machine
   (`docs/runtime-growth.md`); `eda_helper/rates.json` is then regenerated from it with
-  `runtime_growth --rates`.
+  `runtime_growth --rates`. The post-26 profile at `058058f` is owed. After the tests
+  stopped, two CPU checks averaged 57% and 75%. Wait for an idle window.
 
 ## Resumed work
 
-- **28** on `build/v05-28`. The branch has the widened Comments, the first build and the
-  merge of dev at `91da10e`. Regressions now cover plain and searched fits. A fit predicting
-  missing chances must leave a readable refusal and let other models finish.
-- **21** on `codex/v05-21` takes up the memory cost of Effects' Unit table.
+- **28** merged in `eed7dd0`. A plain or searched fit predicting missing chances leaves a
+  readable refusal and other models finish. An explicitly refused candidate loses its
+  earlier score. [All 1,964 files matched](../byte-check/91da10e-38d109c.md).
+- **21** merged in `a4544e1`. No Effects step exceeds 235.9 bytes per additional Unit.
+  [All 1,964 files matched](../byte-check/91da10e-15fbfc9.md). The shared walk comparison
+  checks each Report's own timing record, preserving the measured step times on a rebuild.
+- **63** merged in `4bc0716`. Each Validation Leaderboard supplies up to five models
+  for Segment tables. [All 111 differences](../byte-check/eed7dd0-26a45ca.md) are
+  explained in [the ticket](issues/63-segment-tables-for-the-top-five.md). The example
+  kept all five Leaderboards and all 21 retained tables byte for byte. Four related
+  guide entries are listed in 66.
+- **26** merged in `058058f`. Reuse a prediction across shuffles only for fits tested
+  to keep the same bytes. Brute-force kNN with ties changed a point estimate. At eight
+  classes and above, boosting and naive Bayes can change their probabilities with the
+  batch. All three keep the old batches in these cases. [All 1,930 files matched](../byte-check/4bc0716-ba1004a.md).
 - **67** finished on `research/67-leakage` at `8792635`. Only its findings and ticket
   came to dev. Never merge the research branch.
 
@@ -46,10 +58,10 @@ Each waits on what's named; never start two tickets that change the same file.
 
 | Ticket | Waits on |
 |---|---|
-| 28 missing chances (rebuild), 24 later steps read the kept fits, 21 effects' Unit table | ready |
-| 26 importance predicts each row once, 63 Segment tables for the top 5 | ready |
-| 61 importance on 500 resamples | 26 |
-| 64 free rounds are free, 66 the readers' wording stops | 28 |
+| 24 later steps read the kept fits | ready |
+| 61 importance on 500 resamples | ready |
+| 64 free rounds are free | ready |
+| 66 the readers' wording stops and guide corrections | ready, after 24 releases `run.py` |
 | 35 the kernel SVM's columns capped, then 36 its memory bound | — |
 | 65 convergence is the stop | 28, 35 |
 | 60 lists by the paired interval | ready (D28) |

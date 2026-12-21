@@ -37,6 +37,8 @@ same, held by the byte check ([D08](../decisions.md#d08---the-byte-check-is-the-
   `FitCheckpoints`), `eda_helper/run.py` (handing the later steps the runner's `load`, as the
   models step has it), `eda_helper/steps_explore_segments.py`,
   `eda_helper/steps_explore_confirmation.py`.
+- `eda_helper/segments.py`, `report_explore_leaderboards.py` and, if needed for their
+  imports, `tools/toolbox_registry.py`, for the shared ranking filter in Comments.
 - `tests/toolbox/test_steps_explore.py`, `test_run.py`: a walk's later steps fit nothing the
   models step kept (count the fits at `suite_models.fit_or_rebuild` and `fitted_on_list`),
   and fit again what they can't read.
@@ -49,6 +51,14 @@ same, held by the byte check ([D08](../decisions.md#d08---the-byte-check-is-the-
   models step kept.
 
 ## Comments
+
+- Maintainer, after 28 and 63. When taking up the later steps, consolidate the two
+  filters for ranked Leaderboard rows. `report_explore_leaderboards._ranked_rows_of`
+  and `steps_explore_segments._ranked_leaderboard_of` both leave out refused rows
+  with no slot. Keep the Artifact lookup in the steps and the filter beside
+  `segments.leaderboard_of`, called by the Report and the steps. Check the rules for
+  imports in `tools/toolbox_registry.py`. Test a short board with a refusal, and
+  commit this refactor separately.
 
 - `steps_explore_models.py` is 20's, then 06's follow-on's ([the map](../map.md), "Who owns
   which file"); this ticket goes after 20 and in a different stage from 06's follow-on.

@@ -22,7 +22,8 @@ The writers of the sentences each stop names (`run_summary.py`, `run_plan.py`,
 `report_run.py`, the Report index's order, `segments.py`'s refusal), their tests, and this
 ticket with a table of each changed sentence, before and after. For 50's remaining stops
 include `eda_helper/shuffle_test.py`, `tests/toolbox/test_shuffle_test.py`,
-`docs/guide/shuffle-test.md` and the rebuilt guide.
+`docs/guide/shuffle-test.md` and the rebuilt guide. Include the `run.model()` docstring
+in `eda_helper/run.py` and the guide entries in the Comments below.
 
 ## Done when
 
@@ -30,6 +31,28 @@ include `eda_helper/shuffle_test.py`, `tests/toolbox/test_shuffle_test.py`,
   report is linked; the user has reviewed the table.
 
 ## Comments
+
+- 26's reader found three existing overstatements. In the Report's tie sentence and
+  `leaderboard.md`, intervals overlapping the winner's interval need not contain each
+  other's point estimates. A paired difference interval that includes zero can still
+  allow an important gain or loss. Also correct `random-forest.md`. Differences in
+  predictive scores alone cannot establish a nonlinear effect or interaction.
+  Include these writers in Files and the before-and-after review.
+
+- 28's second reader found three guide explanations and the model loader's docstring
+  that need the same qualification as the Report. In `successive-halving.md`, distinguish
+  an unavailable score, which allows the last usable score to stand, from an explicit
+  refusal for missing chances, which drops the candidate's earlier score too. In
+  `guided-search.md`, a model may have no eligible candidate. In
+  `permutation-importance.md` and `run.model()`, a refused fit has a Model card but
+  neither an importance measurement nor a saved model to open.
+- 63 changes which models need to share the gap for a Lead. Correct `leads.md` and
+  `segment-error-measures.md`, `tree-on-errors-and-scan.md` and `segment-clusters.md`
+  in the same rebuild. State the top five ranked models for
+  each Target or class, or all ranked models when there are fewer. For a persistence
+  check, read the same models on later data. The tree and scan use the best retained
+  interaction model if available, which can differ from the Leaderboard winner.
+  Explain that the checks leave the cause open. Include these sentences in the review.
 - 2026-12-21, maintainer, first-hand source check for 50. [Phipson and Smyth](https://arxiv.org/pdf/1603.05766),
   sections 5 and 6.2, distinguish sampling without replacement from the valid, potentially
   conservative plus-one calculation with replacement. State the bound under exchangeability,

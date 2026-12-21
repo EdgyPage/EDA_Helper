@@ -8,8 +8,8 @@ build of 2026-12-19 (`Prototype/full-build-2026-12-19/`, git-ignored: every Work
 example Study, explore with six Targets and every model named). Every decision is in
 [the decision log](decisions.md). Performance is the focus.
 
-The user chose 0.5.0 in D30. The first result-changing ticket to merge raises the version
-from 0.4.0 and opens the change notes.
+The user chose 0.5.0 in D30. Ticket 63 raised the version from 0.4.0 and opened the
+change notes.
 Nothing is exported to `main`.
 
 ## Destination
