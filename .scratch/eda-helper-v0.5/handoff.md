@@ -10,7 +10,7 @@ The decisions below supersede the questions at that pause.
   findings are in `research/`. The full report on model cost and stopping rules is
   `research/model-cost-and-search-stopping.md`. The [leakage audit](research/67-leakage.md)
   could not tell an early reading from an identical late one. Any Toolbox change is deferred.
-- **Merged on dev:** 01 to 04, 08 to 11, 13, 19 to 23, 25, 26, 28, 50 and 63, and the user's
+- **Merged on dev:** 01 to 04, 08 to 11, 13, 19 to 26, 28, 50, 61 and 63, and the user's
   decisions as tickets.
   The byte check (`tools/byte_check.py`) strips every per-run noise found so far; its records
   are in `.scratch/byte-check/`.
@@ -26,7 +26,8 @@ The decisions below supersede the questions at that pause.
   baseline. The version's closing profile must be measured on an idle machine
   (`docs/runtime-growth.md`); `eda_helper/rates.json` is then regenerated from it with
   `runtime_growth --rates`. The post-26 profile at `058058f` is owed. After the tests
-  stopped, two CPU checks averaged 57% and 75%. Wait for an idle window.
+  stopped, CPU checks averaged 57%, 75% and 51%. The next two cost changes
+  are 61 at `4b58c40` and 24 at `59a903d`. Wait for an idle window.
 
 ## Resumed work
 
@@ -45,6 +46,14 @@ The decisions below supersede the questions at that pause.
   to keep the same bytes. Brute-force kNN with ties changed a point estimate. At eight
   classes and above, boosting and naive Bayes can change their probabilities with the
   batch. All three keep the old batches in these cases. [All 1,930 files matched](../byte-check/4bc0716-ba1004a.md).
+- **61** merged in `4b58c40`. Importance uses 500 Unit resamples at each confidence
+  level. The [45 changed files](../byte-check/058058f-695240d.md) hold the saved
+  counts and captions. All 480 rows matched on the 20-draw walk. The normal
+  count was verified separately. Ticket 66 covers the guide's exception.
+- **24** merged in `59a903d`. Segments and Confirmation reuse each fit verified
+  against its design and file hash. The [four changed files](../byte-check/4b58c40-bd542e2.md)
+  record only Progress labels and counts. Each step read 22 fits. Predictions
+  and scores matched. The Report and Segments now share one ranked-row filter.
 - **67** finished on `research/67-leakage` at `8792635`. Only its findings and ticket
   came to dev. Never merge the research branch.
 
@@ -58,18 +67,16 @@ Each waits on what's named; never start two tickets that change the same file.
 
 | Ticket | Waits on |
 |---|---|
-| 24 later steps read the kept fits | ready |
-| 61 importance on 500 resamples | ready |
-| 64 free rounds are free | ready |
-| 66 the readers' wording stops and guide corrections | ready, after 24 releases `run.py` |
-| 35 the kernel SVM's columns capped, then 36 its memory bound | — |
+| 12 splitting the Report modules | started at `59a903d` |
+| 35 the kernel SVM's columns capped, then 36 its memory bound | 35 started at `59a903d`, 17's original reference on `research/35-draw` |
+| 64 free rounds are free | after 35 releases `halving.py` |
+| 66 the readers' wording stops and guide corrections | coordinate the guide and Report edits |
 | 65 convergence is the stop | 28, 35 |
 | 60 lists by the paired interval | ready (D28) |
 | 52 screens as options, then 55 models by Predictor count | 52 after 60, 55 after 53 |
 | 30 kNN's reduction as a competing list, then 54 kNN's refusal | 60 |
 | 62 importance where it's read | 61, and 53's classes |
 | 51 the Target gate, 53 the rounds and the record, 56 a list per Family | 51 ready, 53 after 51 and 52, 56 after 53 and 60 |
-| 12 splitting the report modules | ready, coordinate with other Report edits |
 
 66 ends with the user reviewing a before-and-after table of every changed sentence.
 

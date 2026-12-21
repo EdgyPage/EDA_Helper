@@ -32,6 +32,13 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
 
 ## Comments
 
+- 61 makes importance an exception to `confidence-level.md`'s counts. Say which
+  intervals use the usual level-dependent count, state the 500 Unit resamples
+  for importance and explain in `permutation-importance.md` that at high confidence
+  each end depends on very few draws. At 99.9% it lies between the two most
+  extreme draws at each end. Avoid claiming the same precision as the usual
+  count. Include this in the review table.
+
 - 26's reader found three existing overstatements. In the Report's tie sentence and
   `leaderboard.md`, intervals overlapping the winner's interval need not contain each
   other's point estimates. A paired difference interval that includes zero can still
