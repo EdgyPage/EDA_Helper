@@ -33,7 +33,7 @@ import sys
 import tempfile
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -60,7 +60,14 @@ class Noise:
     name: str
     reason: str
     pattern: re.Pattern[str]
-    replacement: str
+    replacement: str | Callable[[re.Match[str]], str]
+
+
+def _overview_with_total_as_padding(match: re.Match[str]) -> str:
+    """Move the total's width into the padding so a change to their sum still shows."""
+    notice = match.expand(r"\1<bytes>\3")
+    padding = " " * len(match[2])
+    return f"{notice}{padding}"
 
 
 # Applied in this order, each to every line of every text file and to each file's path.
@@ -95,6 +102,13 @@ NOISE = (
           reason="A step's peak memory, in MiB, is measured each run.",
           pattern=re.compile(rf'("memory_peak_mib": ){NUMBER}'),
           replacement=r"\1<memory>"),
+    Noise(name="overview total and padding",
+          reason="The overview reserves 32 characters for its measured MiB total and the "
+                 "spaces after the notice. Count them together before replacing other sizes.",
+          pattern=re.compile(rf'(<p class="notice">HTML pages total )({NUMBER})'
+                             r"( MiB\. Check the file size limit before sharing "
+                             r"the Report\.</p>)"),
+          replacement=_overview_with_total_as_padding),
     Noise(name="sizes of the noise",
           reason="The Report's page and packet sizes, in bytes, count the characters of the "
                  "seconds and memory above, whose lengths differ run to run.",

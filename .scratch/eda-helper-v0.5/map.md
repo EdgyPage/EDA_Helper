@@ -84,6 +84,7 @@ profile and 05's profiling run explore with every model named.
 
 - **Stage 1**: [01 the byte check](issues/01-the-byte-check.md),
   [02 the Runtime profile](issues/02-the-runtime-profile.md).
+  Follow-up from 12, [68 the overview's size and padding](issues/68-overview-size-padding.md).
 - **Stage 2**: [03 the whole Run summary and Progress lines](issues/03-the-whole-run-summary.md),
   [09 shared Topic wording](issues/09-shared-topic-wording.md),
   [13 the Model card pickle](issues/13-the-model-card-pickle.md).
