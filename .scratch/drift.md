@@ -71,6 +71,28 @@ any item is open.
 - [x] D54 | a23ce94 | copilot | `copilot/05-reading-a-report.md` still names the Report's finding badge "Primary" (line 14 "**Primary**: about a hypothesis declared...", R3 on line 72 "Keep each claim's badge (Primary, Exploratory, Checked on Confirmation)", and the example on lines 118 and 126 "Primary. order_value by items..." / "It is a Primary claim"); a23ce94 made `report_shared_topics._status` write "Declared hypothesis" (with "Exploratory" for the rest), each explained once in the Report. Change those lines, and any `tools/copilot_tasks/05-reading-a-report.toml` text expecting "Primary", to say the badge reads "Declared hypothesis". Fixed in 98e861e.
 - [x] D55 | acfe78c | statistics-guide | `docs/guide/moods-median.md` lines 35-36 show Mood's median effect as "Cramér's V 0.12 (95% interval 0.07 to 0.17)", but acfe78c renamed the measure to "Cramer's V (Mood's median), bias-corrected" (as kruskal-wallis.md's example was updated to read "epsilon squared, bias-corrected"). Change the example to the new name and the section reference to the entry's new title "Cramer's V for Mood's median test, bias-corrected". Fixed in ddf427d.
 
+- [x] D56 | c2ab7f1 | statistics-guide | `docs/guide/quadratic-discriminant-analysis.md` lines 25–28 say a column constant within a class brings a scikit-learn warning. `fit_qda` now refuses a class with a singular spread and `fit_with_warnings` returns the failed-fit warning. Explain when the run sets QDA aside. Fixed in e253ced.
+- [x] D57 | 74d2246 | statistics-guide | `docs/guide/elastic-net.md` lines 39–40 and 60–61 say the Validation refit gives intervals. A run now finishes without that table when no kept terms can be fitted there. Describe the warning and the unchanged model and scores. Fixed in e253ced.
+- [x] D58 | 74d2246 | docstring | `eda_helper/suite_models.py` lines 2010–11 and 3542–43 promise a Validation refit for elastic net. Qualify the promise when the kept terms cannot be fitted. The new warning in `eda_helper/steps_explore_models.py` lines 1399–1402 calls Validation smaller than Training without checking the sizes. A custom Split need not have that order. Fixed in e253ced.
+- [x] D59 | 78eee31 | docstring | `eda_helper/report_library.py` lines 417–20 say each Run summary line gives a cost formula and estimated operations. For lines inside a piece, both cells say the work is counted in the piece’s line (`run_summary.inner_row_of`). Restrict that description to piece totals. Fixed in e253ced.
+- [x] D60 | 78eee31 | copilot | `tools/copilot_tasks/05-reading-a-report.toml` T0509, lines 180–82, still shows one line per piece and nine lines for a full explore run. Include the lines inside the models step or label the extract as selected piece totals. Fixed in e253ced.
+- [x] D61 | 4c8b0c7 | docstring | `eda_helper/report_run.py` lines 152–61 call the sum of step times the duration of `run.go()` and say each call continued where the last stopped. The sum leaves out time between steps and Report writing, and later calls can rerun pieces. Describe the measured step time in each sitting. Fixed in e253ced.
+- [x] D62 | 4c8b0c7 | docstring | `eda_helper/report_run.py` lines 231–39 always explain a range in brackets for a time estimate. `estimate_text` also returns “under a minute” with no range, and a first run can use shipped rates. Explain a range only when shown and identify its source. Fixed in e253ced.
+- [x] D63 | c3cfd27 | docstring | `eda_helper/run_summary.py` lines 617–25 say any missing counted step prevents an estimate and a more than threefold spread stops one. Lines 627–28 and 642–63 use the covered steps and allow any spread for shipped rates. Limit those two rules to Study rates. Fixed in e253ced.
+- [x] D64 | 4fc74e0 | docstring | `eda_helper/shuffle_test.py` lines 71–74 tell a reader that exactly 95 in 100 null runs would discard the relation at 0.05. The code gives a bound under exchangeability. With all scores tied, p is always 1. State the bound and update the sentence expected by `tests/toolbox/test_shuffle_test.py` line 245. Fixed in e253ced.
+- [x] D65 | 4fc74e0 | statistics-guide | `docs/guide/shuffle-test.md` lines 19–21 and 50–52 give an exact null rate and assume all ranks are equally likely. Ties count as at least as good, so the chance of keeping a null relation can be below the threshold. Explain the bound under exchangeability. Fixed in e253ced.
+- [x] D66 | 4fc74e0 | statistics-guide | `docs/guide/shuffle-test.md` lines 54–57 require the smallest p to meet alpha/k for any discovery. `kept_in_family` applies Benjamini–Hochberg, which can keep two p-values of 0.04 together at 0.05 even though neither meets 0.025. Explain that the copy count allows a lone discovery. Fixed in e253ced.
+- [x] D67 | eed7dd0 | statistics-guide | `docs/guide/successive-halving.md` lines 56–61 say an absent later score always preserves the earlier one. A refusal for missing chances now discards it, whereas an unavailable score without a refusal preserves it. In `docs/guide/guided-search.md` lines 45–46 qualify the choice of one candidate per model by whether any candidate remains eligible. Fixed in e253ced.
+- [x] D68 | eed7dd0 | statistics-guide | `docs/guide/leaderboard.md` lines 10–12 and 54–55 describe every listed model as ranked and scored. `_add_refused_rows` now also lists plain fits with missing Validation chances below the ranked fits, with a reason and no slot or score. Fixed in e253ced.
+- [x] D69 | eed7dd0 | statistics-guide | `docs/guide/permutation-importance.md` line 18 says every fitted model gets an importance measurement. A plain fit refused for missing Validation chances has a Model card with the reason and no measurement. Fixed in e253ced.
+- [x] D70 | eed7dd0 | docstring | `eda_helper/model_cards.py` lines 26–27 and 233–37 promise permutation importances even on cards whose table is empty because Validation scoring was refused. Explain that the refusal replaces the measurement. In `eda_helper/run.py` lines 389–402 distinguish these cards from fits saved for `run.model()`. Fixed in e253ced.
+- [x] D71 | 4bc0716 | statistics-guide | `docs/guide/leads.md` lines 1, 13, 18–23, 37 and 54 say every fitted model must share the gap. Explore checks the same two to five models with Segment tables for the gap and its persistence. Update the example to give the count and the Validation Leaderboard winner’s errors. Fixed in e253ced.
+- [x] D72 | 4bc0716 | statistics-guide | `docs/guide/segment-error-measures.md` lines 47 and 63–66, `docs/guide/segment-clusters.md` lines 20–21 and `docs/guide/tree-on-errors-and-scan.md` lines 30–31 describe scores for every model. Explore now compares the first five ranked fits per Validation Leaderboard, or all if fewer, for the Segment tables and each Segment’s best model. Fixed in e253ced.
+- [x] D73 | 4bc0716 | standing-docs | `docs/main-readme.md` lines 736–38 and 752–54 still describe a Lead as a gap shared by every fitted model. In Explore the shared gap concerns the models with Segment tables, the first five on each Validation Leaderboard or all if fewer, with at least two needed. Fixed in e253ced.
+- [x] D74 | 4bc0716 | copilot | The Explore excerpts and answers in `tools/copilot_tasks/05-reading-a-report.toml` T0503 (lines 57–66) and `tools/copilot_tasks/15-a-lead.toml` T1501 and T1502 (lines 14–23 and 36–45) still say every model misses by more. Give the count of models with Segment tables and attribute the errors to the Validation Leaderboard winner, as `copilot/15-a-lead.md` does. Fixed in e253ced.
+- [x] D75 | 4b58c40 | statistics-guide | `docs/guide/confidence-level.md` lines 30–32 give level-dependent bootstrap counts and tail counts for every interval. `eda_helper/understanding.py` now uses 500 Unit resamples for permutation importance at every level. Explain this exception and its effect on extreme limits there and in `docs/guide/permutation-importance.md` lines 27–30. Fixed in e253ced.
+- [x] D76 | 59a903d | docstring | `eda_helper/steps_explore.py` lines 68–69 and `eda_helper/steps_explore_confirmation.py` line 222 still say the later steps fit the models again. `eda_helper/run_summary.py` line 549 quotes the old Progress line. Describe reuse of verified fits, rebuilding from quantile coefficients where possible and refitting as needed. Fixed in e253ced.
+
 ## Reviewed commits
 
 <!-- one line per review: `- <commit>: <items opened>` or `- <commit>: clean` -->
@@ -760,3 +782,36 @@ any item is open.
 - acfe78c: D55
 - ddf427d: clean
 - 1859f0b: clean
+- b3efa50: clean
+- f4b0712: clean
+- 6e51a9c: clean
+- 7b3b7b2: clean
+- fc903fb: clean
+- c2ab7f1: D56
+- 74d2246: D57, D58
+- 31b19a6: clean
+- 8999da4: clean
+- a59ebe2: clean
+- ca6ba54: clean
+- 78eee31: D59, D60
+- ff4d7d7: clean
+- a1987b6: clean
+- c0bc065: clean
+- 4c8b0c7: D61, D62
+- c3cfd27: D63
+- d06a18f: clean
+- eb2b0df: clean
+- a7827c7: clean
+- 8aded29: clean
+- ce6db4e: clean
+- 1bc9333: clean
+- 4fc74e0: D64, D65, D66
+- a4544e1: clean
+- eed7dd0: D67, D68, D69, D70
+- 4bc0716: D71, D72, D73, D74
+- 058058f: clean
+- 4b58c40: D75
+- 59a903d: D76
+- 78fec94: clean
+- 88104c7: clean
+- e253ced: clean
