@@ -1706,6 +1706,67 @@ def test_a_yes_no_segment_compares_the_median_miss_in_predicted_chances() -> Non
     assert north.interaction_lead
 
 
+@dataclasses.dataclass(frozen=True)
+class BuiltTables:
+    """One `segments.segment_tables_of` call the Segments step made: its arguments, the
+    tables it returned, and the resamples drawn for every model and for its first alone."""
+    found: list[segments.Segment]
+    actual: np.ndarray
+    predictions: dict[str, np.ndarray]
+    args: tuple[object, ...]
+    kwargs: dict[str, object]
+    tables: dict[str, pd.DataFrame]
+    drawn_for_every_model: int
+    drawn_for_one_model: int
+
+
+def test_the_segments_step_draws_each_segment_s_resamples_once_for_every_model_compared(
+        explored: Explored, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Segments step builds a view's compared models' Segment tables together
+    (`segments.segment_tables_of`): each table the same as that model's built alone, and each
+    Segment's Unit resamples drawn once for the view, as many as for one model alone."""
+    built: list[BuiltTables] = []
+    real = segments.segment_tables_of
+
+    def drawn_by(build: Callable[[], dict[str, pd.DataFrame]]
+                 ) -> tuple[dict[str, pd.DataFrame], int]:
+        drawn = []
+        real_draw = intervals._units_drawn
+
+        def counted(rng: np.random.Generator, unit_count: int, resamples: int) -> np.ndarray:
+            drawn.append(resamples)
+            return real_draw(rng, unit_count, resamples)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(intervals, "_units_drawn", counted)
+            tables = build()
+        return tables, sum(drawn)
+
+    def recorded(found: list[segments.Segment], actual: np.ndarray,
+                 predictions: dict[str, np.ndarray], *args: object,
+                 **kwargs: object) -> dict[str, pd.DataFrame]:
+        tables, every = drawn_by(lambda: real(found, actual, predictions, *args, **kwargs))
+        first = next(iter(predictions))
+        _, one = drawn_by(lambda: real(found, actual, {first: predictions[first]}, *args,
+                                       **kwargs))
+        built.append(BuiltTables(found, actual, predictions, args, kwargs, tables, every, one))
+        return tables
+
+    monkeypatch.setattr(steps_explore_segments, "segment_tables_of", recorded)
+    inputs = StepInputs(run_file=read_content(explored.run_folder),
+                        earlier=dict(explored.results), study_folder=explored.study_folder)
+    with fewer_resamples():
+        steps_explore_segments.segments_and_leads(inputs)
+        assert any(len(call.predictions) > 1 for call in built)
+        for call in built:
+            assert call.drawn_for_every_model == call.drawn_for_one_model > 0
+            assert list(call.tables) == list(call.predictions)
+            for model, predicted in call.predictions.items():
+                alone = segments.segment_table_of(call.found, call.actual, predicted,
+                                                  *call.args, **call.kwargs)
+                pd.testing.assert_frame_equal(call.tables[model], alone, check_exact=True)
+
+
 # --- Each step's stated work ------------------------------------------------------------------
 
 

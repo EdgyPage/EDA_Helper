@@ -660,6 +660,91 @@ def test_a_yes_no_target_s_best_model_has_the_highest_auc() -> None:
     assert sharp["periods"].isna().all()
 
 
+# --- Every compared model's Segment tables, each Segment's resamples drawn once -------------
+
+def compared_rows(yes_no: bool) -> tuple[pd.DataFrame, list[str]]:
+    """The planted rows with three models' predictions, for a number Target or, with `yes_no`,
+    a yes/no one whose predictions are each row's chance of a yes, and the models' names."""
+    rows = with_a_site_aware_model(planted_rows())
+    rows["shifted"] = rows["predicted"] + 3.0
+    models = ["predicted", "site_aware", "shifted"]
+    if yes_no:
+        rng = np.random.default_rng(13)
+        rows["actual"] = (rng.random(len(rows)) < 0.3).astype(float)
+        for spread, model in zip([0.1, 0.2, 0.3], models, strict=True):
+            rows[model] = np.clip(0.3 + 0.4 * (rows["actual"] - 0.3)
+                                  + rng.normal(0, spread, len(rows)), 0, 1)
+    return rows, models
+
+
+def compared_tables_of(rows: pd.DataFrame, found: list[segments.Segment],
+                       models: list[str], yes_no: bool) -> dict[str, pd.DataFrame]:
+    """Every model of `models`' Segment table of `found`, built together."""
+    return segments.segment_tables_of(
+        found, rows["actual"].to_numpy(), {model: rows[model].to_numpy() for model in models},
+        rows["unit"].to_numpy(), rows["order_date"].to_numpy(), yes_no=yes_no, seed=5,
+        level=0.95, smallest_difference=2.0)
+
+
+@pytest.mark.parametrize("yes_no", [False, True])
+def test_every_model_s_table_built_together_equals_its_table_built_alone(yes_no: bool) -> None:
+    rows, models = compared_rows(yes_no)
+    found = segments.naive_segments_of(rows, ["site", "weekday"], "order_date")
+    together = compared_tables_of(rows, found, models, yes_no)
+    assert list(together) == models
+    for model in models:
+        alone = segments.segment_table_of(
+            found, rows["actual"].to_numpy(), rows[model].to_numpy(), rows["unit"].to_numpy(),
+            rows["order_date"].to_numpy(), yes_no=yes_no, seed=5, level=0.95,
+            smallest_difference=2.0)
+        pd.testing.assert_frame_equal(together[model], alone, check_exact=True)
+
+
+def test_a_confirmation_table_built_together_names_its_part_as_one_built_alone() -> None:
+    rows, models = compared_rows(False)
+    found = segments.naive_segments_of(rows, ["site"], None)
+    together = segments.segment_tables_of(
+        found, rows["actual"].to_numpy(), {model: rows[model].to_numpy() for model in models},
+        rows["unit"].to_numpy(), None, yes_no=False, seed=5, level=0.95,
+        part="Confirmation")
+    alone = segments.segment_table_of(
+        found, rows["actual"].to_numpy(), rows["shifted"].to_numpy(), rows["unit"].to_numpy(),
+        None, yes_no=False, seed=5, level=0.95, part="Confirmation")
+    pd.testing.assert_frame_equal(together["shifted"], alone, check_exact=True)
+
+
+def resamples_drawn_by(build: Callable[[], object], monkeypatch: pytest.MonkeyPatch) -> int:
+    """How many Unit resamples `build` draws (`intervals._units_drawn`, the one draw every
+    Unit-resampled interval makes), however they are batched."""
+    drawn = []
+    real = intervals._units_drawn
+
+    def counted(rng: np.random.Generator, unit_count: int, resamples: int) -> np.ndarray:
+        drawn.append(resamples)
+        return real(rng, unit_count, resamples)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(intervals, "_units_drawn", counted)
+        build()
+    return sum(drawn)
+
+
+@pytest.mark.parametrize("yes_no", [False, True])
+def test_each_segment_s_resamples_are_drawn_once_whatever_the_models_compared(
+        yes_no: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    rows, models = compared_rows(yes_no)
+    found = segments.naive_segments_of(rows, ["site"], None)
+    one = resamples_drawn_by(
+        lambda: compared_tables_of(rows, found, models[:1], yes_no), monkeypatch)
+    every = resamples_drawn_by(
+        lambda: compared_tables_of(rows, found, models, yes_no), monkeypatch)
+    # Every Segment here, the overall row too, holds at least two Units, so each draws its
+    # resamples, and draws them once.
+    drawing = 1 + len(found)
+    assert one == drawing * intervals.resamples_of(0.95)
+    assert every == one
+
+
 # --- The leaderboard: every candidate ranked, each family's best, ties and Confirmation ------
 
 # A number Target's candidates as (model, family, median miss, its interval's low and high), in

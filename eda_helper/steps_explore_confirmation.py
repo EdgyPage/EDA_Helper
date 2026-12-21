@@ -29,7 +29,7 @@ from .run_plan import add_result
 from .run_summary import gathered_sizes, segment_sizes_of
 from .segments import (
     BEST_MODELS_PREFIX, Segment, leaderboard_of, naive_segments_of, ranking_measures_of,
-    rows_meeting, segment_table_of, segment_tests_of,
+    rows_meeting, segment_table_of, segment_tables_of, segment_tests_of,
 )
 from .steps_explore import (
     MODELS_PROFILE, NOT_COMPARED_ROWS, SEED, SEGMENTS_PROFILE,
@@ -634,12 +634,11 @@ def _persisting_leads(found: list[Segment], tables: dict[str, pd.DataFrame],
     names = {segment.name for segment in reformable} | {"overall"}
     kept = [segment for segment in found if segment.name in names]
     shown = {model: table[table["segment"].isin(names)] for model, table in tables.items()}
-    later_tables = {model: segment_table_of(reformable, later.actual, predicted,
-                                            parts[1].units, parts[1].periods,
-                                            yes_no=view.yes_no, seed=SEED, level=level,
-                                            smallest_difference=smallest_difference,
-                                            part="Confirmation")
-                    for model, predicted in later.predicted.items() if model in tables}
+    later_tables = segment_tables_of(
+        reformable, later.actual,
+        {model: predicted for model, predicted in later.predicted.items() if model in tables},
+        parts[1].units, parts[1].periods, yes_no=view.yes_no, seed=SEED, level=level,
+        smallest_difference=smallest_difference, part="Confirmation")
     leads = leads_of(kept, shown, parts[0].table, view.actual, view.predicted[best],
                      parts[0].units, profile["predictors"],
                      years_of_history=profile["years_of_history"], later_tables=later_tables,
