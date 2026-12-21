@@ -27,7 +27,7 @@ from .steps_explore import (
 )
 from .steps_explore_features import _feature_proposal_id
 from .steps_explore_model_rows import (
-    _ExploreNetwork, _fit_model_rows, _model_rows_from, _saved_feature_names,
+    TargetFits, _ExploreNetwork, _fit_model_rows, _model_rows_from, _saved_feature_names,
 )
 from .suite_models import (
     BAYESIAN_NETWORK_ROW, NUMBER_TYPES, FittedModel, ModelFits, ModelRows, fit_or_rebuild,
@@ -46,7 +46,7 @@ ACCEPTED_INTERACTIONS = "table:accepted-interactions"
 def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
                            columns: dict[str, pd.Series], rows: ModelRows,
                            setup: dict[str, object], result: StepResult,
-                           network: _ExploreNetwork
+                           network: _ExploreNetwork, records: TargetFits
                            ) -> tuple[ModelRows, ModelFits]:
     """Fit the plain Predictor sets on rows shared with the interactions, then the accepted
     interactions for the `suite.interaction_models` best compared models on Validation alone,
@@ -61,7 +61,7 @@ def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
     plain_sets = {name: listed for name, listed in expanded.predictor_sets.items()
                   if name != WITH_INTERACTIONS}
     scored, fits = _fit_model_rows(replace(expanded, predictor_sets=plain_sets),
-                                   setup["added"], setup["only"], None, network)
+                                   setup["added"], setup["only"], None, network, records)
     if inputs.run_file["suite"].get("interactions", interactions.DEFAULT_INTERACTIONS):
         made = _proposed_feature_names(rows.target, setup["features"], result.proposals)
         screened = rows if not made else replace(rows, predictor_sets={
@@ -89,6 +89,7 @@ def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
             fit, fit_warnings = fit_with_warnings(model_row(name), expanded, WITH_INTERACTIONS)
             if fit is not None:
                 augmented.append(fit)
+                records.interaction_warnings[fit.name] = fit_warnings
             warnings += fit_warnings
         kept = _better_interaction_fits(scored, [*fits.fits, *augmented])
         setup["interaction_models"] = [fit.name for fit in kept]
@@ -348,22 +349,26 @@ def _listed_title(name: str) -> str:
 
 
 def _kept_interaction_fits_again(rows: ModelRows, setup: dict[str, object],
-                                 quantile_coefficients: dict[str, pd.DataFrame]) -> ModelFits:
+                                 quantile_coefficients: dict[str, pd.DataFrame],
+                                 records: TargetFits) -> ModelFits:
     """Only the models the models step kept with interactions (`setup`'s
-    `interaction_models`, those that beat their plain fits on Validation), fitted again on
-    `rows` for a later step; each quantile one is rebuilt from its table in
-    `quantile_coefficients` (`fit_or_rebuild`)."""
+    `interaction_models`, those that beat their plain fits on Validation). Read each back,
+    fitting it again or rebuilding it from `quantile_coefficients` if unavailable."""
     kept = set(setup.get("interaction_models", []))
     fits, warnings = [], []
     for name in setup.get("tried_with_interactions", []):
         model = model_name_of(name, WITH_INTERACTIONS)
         if model not in kept:
             continue
-        fit, fit_warnings = fit_or_rebuild(model_row(name), rows, WITH_INTERACTIONS,
-                                           quantile_coefficients)
+        read_back = records.read(model_row(name), rows, WITH_INTERACTIONS)
+        if read_back is None or read_back[0] is None:
+            fit, fit_warnings = fit_or_rebuild(model_row(name), rows, WITH_INTERACTIONS,
+                                               quantile_coefficients)
+        else:
+            fit, fit_warnings = read_back
+        warnings += fit_warnings
         if fit is not None:
             fits.append(fit)
-        warnings += fit_warnings
     return ModelFits(fits=fits, warnings=warnings)
 
 

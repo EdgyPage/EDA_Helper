@@ -35,6 +35,7 @@ from .steps_explore import (
     _event_words_of, _for_each_target, _profile_of, _table_artifact, _whose_of,
 )
 from .steps_explore_dataset import _persistence_profile
+from .steps_explore_model_rows import FitCheckpoints
 from .steps_explore_models import _rows_and_fits_again_of
 from .suite_models import CLASS_TYPES, NUMBER_TYPES, ModelFits, ModelRows, predictions_of
 from .text import number_text
@@ -51,9 +52,10 @@ LEAD_COLUMNS = ["segment", "sentence", "error_here", "error_overall", "gap_close
                 "not_passed", "data_problems"]
 
 
-def segments_and_leads(inputs: StepInputs) -> StepResult:
+def segments_and_leads(inputs: StepInputs, *, saved: FitCheckpoints | None = None
+                       ) -> StepResult:
     """Segments and Leads, with the best model per Segment."""
-    return _for_each_target(inputs, _segments_of_kind)
+    return _for_each_target(inputs, partial(_segments_of_kind, saved=saved))
 
 
 # --- Segments and Leads -----------------------------------------------------------------------
@@ -88,23 +90,24 @@ class _PartRows:
     unusual: Segment | None = None
 
 
-def _segments_of_kind(inputs: StepInputs, target: str) -> StepResult:
+def _segments_of_kind(inputs: StepInputs, target: str, *, saved: FitCheckpoints | None
+                      ) -> StepResult:
     """One Target's Segments, read by its kind: by the compared models' misses
     (`_segments_of`), or for a time-to-event Target, by how long until the event happens in
     each (`_time_to_event_segments_of`)."""
     profile = _profile_of(inputs.earlier, target)
     if profile["time_to_event"] is None:
-        return _segments_of(inputs, target)
+        return _segments_of(inputs, target, saved)
     grouping = _grouping_of(inputs.run_file)
     segments = _time_to_event_segments_of(inputs, profile, VALIDATION, grouping)
     return StepResult(artifacts=[_segment_profile_of(target, grouping, {}, segments.n),
                                  segments], sizes={"K": 1})
 
 
-def _segments_of(inputs: StepInputs, target: str) -> StepResult:
+def _segments_of(inputs: StepInputs, target: str, saved: FitCheckpoints | None) -> StepResult:
     """Find Segments before limiting their tables and Leads to each Leaderboard's top fits."""
     profile = _persistence_profile(inputs, _profile_of(inputs.earlier, target))
-    rows, fits = _rows_and_fits_again_of(inputs, profile)
+    rows, fits = _rows_and_fits_again_of(inputs, profile, saved)
     validation, grouping, period_columns = _validation_segment_rows_of(inputs, profile, rows)
     setup = artifact_of(inputs.earlier["models"], artifact_id_of(MODELS_PROFILE, target)).data
     discovery = _segment_profile_of(target, grouping, period_columns, len(validation.positions))

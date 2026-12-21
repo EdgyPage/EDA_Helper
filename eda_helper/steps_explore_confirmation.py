@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator
 from dataclasses import asdict, replace
+from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -37,7 +38,7 @@ from .steps_explore import (
     _whose_of,
 )
 from .steps_explore_dataset import _persistence_profile
-from .steps_explore_model_rows import _shared_scoring_rows, _weights_sentence_of
+from .steps_explore_model_rows import FitCheckpoints, _shared_scoring_rows, _weights_sentence_of
 from .error_costs import CostAssessment, decision_with_confirmation
 from .steps_explore_models import (
     CONFIRMATION_COST_CONFUSION, CONFIRMATION_COST_DECISION, COST_DECISION,
@@ -84,9 +85,9 @@ RANKED_SENTENCE = ("The compared_for_first column marks the models compared for 
 CONFIRMATION_ENTRIES = ["skill-against-baseline", "unit-resampled-interval"]
 
 
-def confirmation(inputs: StepInputs) -> StepResult:
+def confirmation(inputs: StepInputs, *, saved: FitCheckpoints | None = None) -> StepResult:
     """The chosen models scored once on the Confirmation part."""
-    return _for_each_target(inputs, _confirmation_of)
+    return _for_each_target(inputs, partial(_confirmation_of, saved=saved))
 
 
 # --- Confirmation -----------------------------------------------------------------------------
@@ -108,7 +109,8 @@ def _segment_parts_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
     return segment_profile, parts
 
 
-def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
+def _confirmation_of(inputs: StepInputs, target: str, *, saved: FitCheckpoints | None
+                     ) -> StepResult:
     """The chosen models scored once on the Confirmation part, the decision from the stated
     costs checked there, the found and worst-looking Segments scored there again, and, with
     three years or more, the Leads. A time-to-event Target has no model to score: its
@@ -120,7 +122,7 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
         return StepResult(artifacts=[
             _time_to_event_segments_of(inputs, profile, CONFIRMATION, grouping)])
     profile = _persistence_profile(inputs, profile)
-    rows, fits = _rows_and_fits_again_of(inputs, profile)
+    rows, fits = _rows_and_fits_again_of(inputs, profile, saved)
     persistence = profile["years_of_history"] >= YEARS_TO_TEST_PERSISTENCE
     chosen, scored, boards = _confirmation_candidates_of(inputs, rows, fits, persistence)
     held_out, scored, unavailable = _confirmation_scope(rows, scored)

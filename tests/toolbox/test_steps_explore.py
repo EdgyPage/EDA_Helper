@@ -2559,8 +2559,15 @@ def explored_peaks(folder: Path) -> dict[tuple[str, str], float]:
     with stub_report_in_place([]), fewer_resamples():
         go_to_the_end(run, decide_warned)
     record = json.loads((run._folder / "run-record.json").read_text(encoding="utf-8"))
-    return {(entry["step"], entry["piece"]): entry["memory_peak_mib"]
-            for entry in record["step_times"]}
+    peaks = {}
+    for entry in record["step_times"]:
+        step, piece = entry["step"], entry["piece"]
+        # The same Target can have different numbers of fits read back at the two sizes.
+        if (step in ("segments_and_leads", "confirmation")
+                and "every model fitted again" in piece):
+            piece = re.sub(r"\([\d,]+ read back", "(N read back", piece)
+        peaks[step, piece] = entry["memory_peak_mib"]
+    return peaks
 
 
 @pytest.mark.scaling

@@ -122,12 +122,15 @@ def write_inner_line(target: str, what: str, k: int, n: int, *, start: datetime.
 
 
 @contextmanager
-def inner_part(target: str, what: str, k: int, n: int) -> Iterator[None]:
+def inner_part(target: str, what: str | Callable[[], str], k: int, n: int) -> Iterator[None]:
     """Time the part of `target`'s work within, `what`, the `k`th of `n`, and write its line
-    as it ends (`write_inner_line`); a part that raises ends no line."""
+    as it ends (`write_inner_line`). A callable gives the name when the part ends, so it can
+    include a count made during the work. A part that raises ends no line."""
     start = datetime.datetime.now(datetime.UTC)
     started = time.perf_counter()
     yield
+    if callable(what):
+        what = what()
     write_inner_line(target, what, k, n, start=start, seconds=time.perf_counter() - started)
 
 
@@ -215,18 +218,22 @@ def write_nested_checkpoint(run_folder: Path, step: str, scope: tuple[str, ...],
 
 
 def nested_result(run_folder: Path, step: str, scope: tuple[str, ...], name: tuple[str, ...],
-                  fingerprint: str) -> dict[str, object] | None:
-    """Read a step's own saved result when its inputs and files still match."""
+                  fingerprint: str, *, quiet: bool = False) -> dict[str, object] | None:
+    """Read a step's own saved result when its inputs and files still match. A later step
+    that can make its own fit uses `quiet` to leave an unreadable Checkpoint alone."""
     folder = _nested_folder_of(run_folder, step, scope)
     key = _nested_key_of(name)
     path = folder / f"{key}.json"
     try:
         step_file = _read_checkpoint_json(path)
-    except json.JSONDecodeError:
-        warn(f"A Checkpoint for {', '.join(name)} in {step} cannot be read. "
-             "This part will run again.", stacklevel=2)
-        return None
-    if step_file is None or not _is_current(folder, key, step_file, fingerprint):
+        if (not isinstance(step_file, dict) or step_file.get("finished") is not True
+                or not isinstance(step_file.get("result"), dict)
+                or not _is_current(folder, key, step_file, fingerprint)):
+            return None
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        if not quiet:
+            warn(f"A Checkpoint for {', '.join(name)} in {step} cannot be read. "
+                 "This part will run again.", stacklevel=2)
         return None
     return step_file["result"]
 
@@ -247,11 +254,12 @@ class ModelsCheckpoints:
     scope: tuple[str, ...]
     prefix: tuple[str, ...] = ()
 
-    def read(self, name: tuple[str, ...], fingerprint: str) -> dict[str, object] | None:
+    def read(self, name: tuple[str, ...], fingerprint: str, *,
+             quiet: bool = False) -> dict[str, object] | None:
         if self.run_folder is None:
             return None
         return nested_result(self.run_folder, "models", self.scope, self.prefix + name,
-                             fingerprint)
+                             fingerprint, quiet=quiet)
 
     def write(self, name: tuple[str, ...], fingerprint: str, result: dict[str, object]) -> None:
         if self.run_folder is not None:
@@ -451,7 +459,8 @@ def _is_current(folder: Path, name: str, step_file: dict[str, object],
     """Whether `step_file`, one step's Checkpoint JSON, was saved under `fingerprint` with the
     arrays its .npz holds now. Not one written before its arrays moved to a .npz, which has no
     "arrays"."""
-    return step_file["fingerprint"] == fingerprint and _arrays_intact(folder, name, step_file)
+    return (step_file.get("fingerprint") == fingerprint
+            and _arrays_intact(folder, name, step_file))
 
 
 def _arrays_intact(folder: Path, name: str, step_file: dict[str, object]) -> bool:

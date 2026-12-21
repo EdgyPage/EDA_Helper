@@ -172,9 +172,11 @@ from .run_file import (
     warnings_in_run_file,
     write_run_file,
 )
+from .steps_explore_confirmation import confirmation as explore_confirmation
 from .steps_explore_features import FEATURE_PROPOSAL_PREFIX
 from .steps_explore_model_rows import FitCheckpoints
 from .steps_explore_models import _model_results_of, models as explore_models
+from .steps_explore_segments import segments_and_leads
 from .suite_models import BAYESIAN_NETWORK_ROW, VALIDATION
 from .suite_models import FittedModel as ModelFit
 from .text import duration_text, number_text
@@ -537,6 +539,10 @@ def _take_piece_result(run_folder: Path, step: Step, inputs: StepInputs,
     run_piece = partial(step.function, inputs)
     if step.function is explore_models:
         run_piece = partial(_fit_and_write_models, run_folder, inputs)
+    elif step.function in (segments_and_leads, explore_confirmation):
+        files = _FitFiles(study_folder=inputs.study_folder, run_folder=run_folder)
+        saved = FitCheckpoints(run_folder=run_folder, load=files.load)
+        run_piece = partial(step.function, inputs, saved=saved)
     result, seconds, peak = _measured_call(run_piece)
     check_change_records(name, columns_before, inputs.columns, result.change_records)
     for record in result.change_records:
@@ -574,7 +580,7 @@ def _fit_and_write_models(run_folder: Path, inputs: StepInputs) -> StepResult:
 
 @dataclass(frozen=True, kw_only=True)
 class _FileOfFit:
-    """A model file that holds a plain fit already: a weak reference to the fit, so the fit
+    """A model file that holds a fit already: a weak reference to the fit, so the fit
     the step's end hands over is told apart from another on the same path, and the file's
     hash."""
 
@@ -588,8 +594,8 @@ class _FileOfFit:
 
 @dataclass(frozen=True, kw_only=True)
 class _FitFiles:
-    """The files of explore's models step's plain fits as it makes them (D13): each written to
-    its place under the run's `models/` folder as it is made (`save`), and read back from
+    """The files of explore's models step: each fit written to
+    its place under the run's `models/` folder (`save`), and read back from
     there while it holds the bytes of the hash recorded (`load`). `on_disk` holds each file
     one Target's fits wrote or read back, by its path under `models/`, so the step's end
     writes no fit twice (`_write_step_models`)."""
@@ -612,9 +618,10 @@ class _FitFiles:
         try:
             fit = load_model_file(self.study_folder,
                                   _model_file_path(self.run_folder, relative), sha256)
-        except Refused:
+        except (OSError, Refused):
             return None
-        if not isinstance(fit, ModelFit):
+        if (not isinstance(fit, ModelFit) or fit.row != row
+                or fit.predictor_set != predictor_set):
             return None
         self._hold(relative, fit, sha256)
         return fit
