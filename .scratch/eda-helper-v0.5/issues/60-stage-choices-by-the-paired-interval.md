@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 18, 27, and the user's decision on D26's "the best by Validation is kept"
+Blocked by: 27 (D28 settles D26's clause)
 
 ## What to build
 

@@ -109,6 +109,7 @@ profile and 05's profiling run explore with every model named.
   [36 the kernel SVM within the memory bound](issues/36-the-kernel-svm-within-the-memory-bound.md) (from 17).
   [28 a search candidate with missing chances](issues/28-a-search-candidate-with-missing-chances.md) (from 16; a bug, if it reproduces).
   [27 verifying the noise funnel](issues/27-verifying-the-noise-funnel.md) (D25), then its task tickets.
+  From 06 (D29, D30): [61](issues/61-importance-intervals-on-500-resamples.md), [62](issues/62-importance-where-it-is-read.md), [63](issues/63-segment-tables-for-the-top-five.md), [64](issues/64-the-budget-counts-free-rounds-as-free.md), [65](issues/65-convergence-is-the-stop.md), [66](issues/66-the-beginner-readers-stops.md).
   [60 stage choices by the paired interval](issues/60-stage-choices-by-the-paired-interval.md) (from 18; a result change, after 27 and the user's call on D26).
   [29 Predictor relevance, discovery and prediction: the design](issues/29-predictor-relevance-design.md)
   (a placeholder, after 27 and 18; a grilling session for what their numbers leave open).
