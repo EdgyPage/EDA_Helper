@@ -13,7 +13,8 @@ from .artifacts import artifact_id_of
 from .effects_models import effects_table_of
 from .graph import CausalGraph, read_causal_graph
 from .records import ArtifactData, Claim, StepInputs
-from .report import ReportLinks, claims_of
+from .report import ReportLinks
+from .report_results import claims_of
 from .steps_effects import CONFIRMATION_ID, GRAPHS_READ_ID, NODE_EFFECTS_ID, GRAPH_VERSION_STEM
 from .units import REACHED_THE_END
 

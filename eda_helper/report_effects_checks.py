@@ -14,10 +14,10 @@ from .charts_findings import causal_graph_chart
 from .graph import CausalGraph, Node
 from .graph_data import FLOORS_IN_A_THRESHOLD, THRESHOLD
 from .records import Proposal, StepInputs
-from .report import (
-    ReportLinks, artifact_table_html, citation_chips, decision_of, drawn_from, add_figure,
-    guide_link, proposal_html,
-)
+from .report import ReportLinks, citation_chips, guide_link
+from .report_figures import add_figure, artifact_table_html, drawn_from
+from .report_results import decision_of
+from .report_statements import proposal_html
 from .report_effects_read import _Read, _graph_version_id_of
 from .steps_effects import GRAPH_CHECK_ID, GRAPH_CHECKS_ID, GRAPH_SEARCH_ID, SEARCH_LINKS_ID
 from .text import number_text

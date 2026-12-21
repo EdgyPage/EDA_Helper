@@ -8,7 +8,7 @@ from .graph_menu import guide_entry_of
 from .guide import anchor_of
 from .page import escaped_text, link_html
 from .records import GraphRequest
-from .report import figure_preview, register_drawing
+from .report_figures import figure_preview, register_drawing
 from .report_evidence import Evidence, artifact_evidence
 from .report_pages import Section, TopicPage
 from .report_topics import TOPICS

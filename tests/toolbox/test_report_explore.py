@@ -47,6 +47,8 @@ from eda_helper import (intervals, model_cards, page, report, report_claims, rep
                         search, segments, steps_explore,
                         steps_explore_model_rows, steps_explore_models, suite_models,
                         suite_tests, text, wording)
+from eda_helper.report_overview import Finding, WrittenFinding
+from eda_helper.report_results import OPENINGS_ID, RUN_RECORD, claims_of
 from eda_helper import report_publish, workflows
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.charts_distributions import Chart
@@ -614,7 +616,7 @@ def test_the_summary_counts_the_declared_hypotheses_apart_from_the_scores(
               if claim.checked_on_confirmation]
     assert scored
     assert not any(claim.primary for claim in scored)
-    claims = report.claims_of(example.inputs)
+    claims = claims_of(example.inputs)
     declared = len(HYPOTHESES)
     assert (f"Of its {wording.count_of(len(claims), 'claim')}: {declared} primary, on a "
             f"declared hypothesis; {len(scored)} checked on the Confirmation part, the chosen "
@@ -626,12 +628,12 @@ def test_the_summary_counts_the_declared_hypotheses_apart_from_the_scores(
 def test_a_second_opening_of_the_confirmation_part_is_said_everywhere(
         example: Written) -> None:
     inputs = copy.deepcopy(example.inputs)
-    run_record = inputs.earlier[report.RUN_RECORD]
-    (openings,) = [item for item in run_record.artifacts if item.id == report.OPENINGS_ID]
+    run_record = inputs.earlier[RUN_RECORD]
+    (openings,) = [item for item in run_record.artifacts if item.id == OPENINGS_ID]
     again = openings.data[openings.data["piece"] == "late"]
     twice = dataclasses.replace(openings,
                                 data=pd.concat([openings.data, again], ignore_index=True))
-    inputs.earlier[report.RUN_RECORD] = dataclasses.replace(
+    inputs.earlier[RUN_RECORD] = dataclasses.replace(
         run_record, artifacts=[twice if item is openings else item
                                for item in run_record.artifacts])
     written = written_again(example, inputs, "opened-twice.html")
@@ -1983,24 +1985,24 @@ def assert_each_topic_draws_its_essential_graph(written: Written) -> None:
         assert draws_a_figure(report_checks.tree_of(text)), key
 
 
-def lead_findings_of(written: Written) -> list[report.Finding | report.WrittenFinding]:
+def lead_findings_of(written: Written) -> list[Finding | WrittenFinding]:
     """The Principal findings explore's Report states about a Lead, found on Validation rows."""
     return lead_findings_in(written.inputs)
 
 
-def lead_findings_in(inputs: StepInputs) -> list[report.Finding | report.WrittenFinding]:
+def lead_findings_in(inputs: StepInputs) -> list[Finding | WrittenFinding]:
     """The Principal findings explore's Report of `inputs` states about a Lead."""
     plan = workflows.EXPLORE.report(inputs)
     return [finding for finding in plan.findings
             if finding.topic == "segments_and_leads" and "leads" in finding.evidence]
 
 
-def rescored_id_of(lead: report.Finding) -> str:
+def rescored_id_of(lead: Finding) -> str:
     """The id of the table the Confirmation part re-scored the Segments of `lead`'s view in."""
     return lead.evidence.replace("table:leads", "table:segments-confirmation", 1)
 
 
-def rescored_rows_of(inputs: StepInputs, lead: report.Finding) -> pd.DataFrame:
+def rescored_rows_of(inputs: StepInputs, lead: Finding) -> pd.DataFrame:
     """The rows of `lead`'s Segment the Confirmation part re-scored, none where it didn't."""
     found = [item for result in inputs.earlier.values() for item in result.artifacts
              if item.id == rescored_id_of(lead)]
@@ -2017,7 +2019,7 @@ def assert_each_lead_finding_says_what_confirmation_gave(written: Written) -> No
     found on (08's reader, stop 1)."""
     findings = findings_section_of(written.report_file.read_text(encoding="utf-8"))
     for finding in lead_findings_of(written):
-        assert isinstance(finding, report.Finding), finding
+        assert isinstance(finding, Finding), finding
         assert " ".join(finding.text.split()) in findings
         rows = rescored_rows_of(written.inputs, finding)
         if rows.empty:
@@ -2038,7 +2040,7 @@ RESCORED = {"held": (3.0, 2.0, 4.0, 0.0001), "did not hold": (0.25, 0.125, 0.5, 
             "measured": (1.0, 0.5, 2.0, math.nan)}
 
 
-def with_lead_rescored(inputs: StepInputs, lead: report.Finding, kind: str
+def with_lead_rescored(inputs: StepInputs, lead: Finding, kind: str
                        ) -> tuple[StepInputs, tuple[float, tuple[float, float]]]:
     """`inputs` whose Confirmation part re-scored `lead`'s Segment as `RESCORED[kind]`
     plants it, scaled by that part's overall miss, with the number and interval planted."""
@@ -2068,7 +2070,7 @@ def test_every_principal_finding_is_a_number_claim(example: Written) -> None:
     plan = workflows.EXPLORE.report(example.inputs)
     assert plan.findings
     for finding in plan.findings:
-        assert isinstance(finding, report.Finding), finding
+        assert isinstance(finding, Finding), finding
         assert finding.text == report_claims.finding_text(finding)
 
 

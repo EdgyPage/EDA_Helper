@@ -7,10 +7,16 @@ from dataclasses import replace
 import pandas as pd
 
 from . import page, report, report_pages
+from .report_claims import one_sided_text
+from .report_figures import artifact_table_html
+from .report_results import (
+    OPENINGS_ID, decision_of, ledger_entries_of, results_of, steps_lineage,
+)
+from .report_statements import value_text
 from .artifacts import CHECK_METHOD
 from .checkpoints import is_inner
 from .effect_sizes import TWO_SIDED, direction_of
-from .guide import anchor_of, entries_of
+from .guide import anchor_of, entries_of, ANCHOR_PREFIX
 from .lineage import lineage_of
 from .model_cards import CARD_PREFIX
 from .records import LedgerEntry, LineageEntry, StepInputs
@@ -43,7 +49,7 @@ INPUT_WORDS = {"clean_datasets": "Clean datasets", "raw_data_sources": "Raw data
 def _ledger_sections(inputs: StepInputs, links: report.ReportLinks,
                      method_entries: dict[str, str], preferred_page_mib: int) -> list[Section]:
     """Give even anonymous tests anchors. Break long tables only between complete rows."""
-    entries = report.ledger_entries_of(inputs)
+    entries = ledger_entries_of(inputs)
     if not entries:
         return [Section(key="ledger", label="Test ledger",
                         finding=_ledger_html([], links, method_entries, {}))]
@@ -207,7 +213,7 @@ def library_pages(inputs: StepInputs, links: report.ReportLinks, *,
     if rows_dropped is None:
         rows_dropped = []
     if lineage is None:
-        lineage = report.steps_lineage(inputs)
+        lineage = steps_lineage(inputs)
     sections = [
         Section(key=LINEAGE_KEY, label="Where each column came from",
                 finding=_lineage_html(links, lineage, "column")),
@@ -217,7 +223,7 @@ def library_pages(inputs: StepInputs, links: report.ReportLinks, *,
                 finding=generation_html + _run_summary_html(links)),
         *_card_sections(links),
         *_ledger_sections(inputs, links, method_entries, preferred_page_mib)]
-    linked = [key.removeprefix(report.ANCHOR_PREFIX) for key in guide_keys]
+    linked = [key.removeprefix(ANCHOR_PREFIX) for key in guide_keys]
     for section in sections:
         linked.extend(report.GUIDE_LINK.findall(section.finding))
     sections.append(Section(key=METHODS_KEY, label="Methods",
@@ -305,7 +311,7 @@ def _rows_dropped_html(inputs: StepInputs, rows_dropped: list[tuple[str, int, in
                        ) -> str:
     """A table of each drop of rows: each Cleaning script's, then `rows_dropped`."""
     drops = []
-    for result in report.results_of(inputs).values():
+    for result in results_of(inputs).values():
         for script in result.cleaning_scripts:
             drops.append((f"Cleaning script {script.file_name}", script.rows_in,
                           script.rows_out, f"dropped by the Cleaning script for "
@@ -320,7 +326,7 @@ def _rows_dropped_html(inputs: StepInputs, rows_dropped: list[tuple[str, int, in
 
 def _decisions_html(inputs: StepInputs) -> str:
     """A table of every Decision the Run file holds, and how many were accepted in bulk."""
-    decisions = [report.decision_of(proposal_id, inputs)
+    decisions = [decision_of(proposal_id, inputs)
                  for proposal_id in inputs.run_file.get("decisions", {})]
     if not decisions:
         return "<p>No Decision has been made in this run.</p>"
@@ -328,7 +334,7 @@ def _decisions_html(inputs: StepInputs) -> str:
     for decision in decisions:
         new_value = ""
         if decision.answer == "change":
-            new_value = report.value_text(decision.new_value)
+            new_value = value_text(decision.new_value)
         how = "one by one"
         if decision.made_in_bulk:
             how = "in bulk, by run.accept_all()"
@@ -350,7 +356,7 @@ def _decisions_html(inputs: StepInputs) -> str:
 def _samples_html(inputs: StepInputs, links: report.ReportLinks) -> str:
     """Each sample a step drew, with its step, size, population, method and seed."""
     items = []
-    for name, result in report.results_of(inputs).items():
+    for name, result in results_of(inputs).items():
         title = links.step_titles.get(name, name.replace("_", " "))
         for sample in result.samples:
             items.append(f"<li>{page.escaped_text(sentence_start(title))} step: "
@@ -363,9 +369,9 @@ def _samples_html(inputs: StepInputs, links: report.ReportLinks) -> str:
 def _openings_html(links: report.ReportLinks) -> str:
     """How many times the Confirmation part was opened for each Target or Batch folder, with
     a notice where it was opened more than the once it is meant for."""
-    if report.OPENINGS_ID not in links.artifacts:
+    if OPENINGS_ID not in links.artifacts:
         return "<p>The runner's record of the Confirmation part wasn't given.</p>"
-    openings = links.artifacts[report.OPENINGS_ID].data
+    openings = links.artifacts[OPENINGS_ID].data
     if len(openings) == 0:
         return "<p>The Confirmation part was not opened in this run.</p>"
     shown = []
@@ -380,7 +386,7 @@ def _openings_html(links: report.ReportLinks) -> str:
         else:
             shown.append(f"<p>For {page.escaped_text(str(piece))}, the Confirmation part was "
                          f"opened {times}.</p>")
-    return "".join(shown) + report.citation_chips([report.OPENINGS_ID], links)
+    return f"{''.join(shown)}{report.citation_chips([OPENINGS_ID], links)}"
 
 
 def _run_summary_html(links: report.ReportLinks) -> str:
@@ -394,7 +400,7 @@ def _run_summary_html(links: report.ReportLinks) -> str:
         now_count, held = count_of(len(now), "line"), ""
         shown = replace(artifact, data=_run_summary_table(now))
         opened = page.collapsed(f"Open the {now_count} of the Run summary",
-                                report.artifact_table_html(shown))
+                                artifact_table_html(shown))
         if len(earlier):
             earlier_count = count_of(len(earlier), "earlier line")
             held = f": {now_count} for the run as it is now and {earlier_count}"
@@ -493,7 +499,7 @@ def _ledger_row(entry: LedgerEntry, links: report.ReportLinks, method_entries: d
         low, high = entry.interval
         interval = f"{number_text(low)} to {number_text(high)}"
         if direction_of(entry.interval) != TWO_SIDED:
-            interval = report.one_sided_text(entry.interval, links.level)
+            interval = one_sided_text(entry.interval, links.level)
         estimate += f" ({interval})"
     target = ""
     if entry.target is not None:

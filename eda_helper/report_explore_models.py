@@ -14,6 +14,11 @@ import numpy as np
 import pandas as pd
 
 from . import intervals, page, report
+from .report_figures import (
+    add_figure, artifact_table_html, collapsed_table, drawn_from, source_sentence,
+)
+from .report_results import TRANSFORM_PROPOSAL_PREFIX, decision_of
+from .report_statements import proposal_html
 from .artifacts import artifact_id_of
 from .cache import Histogram
 from .charts_distributions import histogram_chart_of, in_units_of
@@ -32,8 +37,8 @@ from .report_explore_settings import (
 )
 from .report_explore_shared import (
     CLASS_TYPES, CONFIRMATION_PART, MODELS, NOT_COMPARED_ROWS, VALIDATION_PART, YES_NO_TYPES,
-    _View, _artifacts_from, _collapsed_table, _figure_drawn_from, _guide_links, _table_html,
-    _with_columns_as_code,
+    _View, _artifacts_from, _figure_drawn_from, _guide_links, _table_html,
+    _with_columns_as_code, how_computed,
 )
 from .run_plan import BASELINE_ROW
 from .segments import BEST_MODELS_PREFIX
@@ -83,7 +88,7 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
         shown.append(f"<p>{page.escaped_text(WEIGHTS_SENTENCE)}</p>")
     rows = links.artifacts.get(artifact_id_of("table:model-rows", target))
     if rows is not None:
-        shown.append(report.artifact_table_html(rows))
+        shown.append(artifact_table_html(rows))
     if scores is not None:
         marks = _setting_marks_of(changed, fitted, target)
         shown += [_errors_figure(scores, view, links) for view in views]
@@ -249,7 +254,7 @@ def _score_details_html(links: report.ReportLinks, target: str, part_name: str,
     ids = SCORE_DETAIL_IDS[part_name.lower()]
     matrices = [links.artifacts.get(artifact_id_of(ids.confusion, target, model))
                 for model in matrix_models]
-    tables = "".join(report.artifact_table_html(matrix) for matrix in matrices
+    tables = "".join(artifact_table_html(matrix) for matrix in matrices
                      if matrix is not None)
     shown = []
     if tables and part_name == VALIDATION_PART:
@@ -278,7 +283,7 @@ def _error_histogram(bins: ArtifactData, target: str, model: str, links: report.
     counts = rows["rows"].to_numpy(dtype=np.int64)
     histogram = Histogram(edges=edges, counts=counts, n=int(counts.sum()),
                           rule=str(rows["bins"].iloc[0]))
-    drawn = report.drawn_from(links, bins.id)
+    drawn = drawn_from(links, bins.id)
     chart = histogram_chart_of(
         histogram, histogram.n, f"{model}'s errors",
         artifact_id_of(SCORE_DETAIL_IDS[part_name.lower()].error_histogram, target, model),
@@ -286,8 +291,8 @@ def _error_histogram(bins: ArtifactData, target: str, model: str, links: report.
         x_title=in_units_of(f"{target}'s actual less predicted value", target, drawn),
         added_caption=(f"Each error is {target}'s actual value less {model}'s prediction, on "
                        f"the {part_name} part: above 0 where the model predicts too low. "
-                       f"{report.source_sentence('Bins', bins.id)}"))
-    return report.add_figure(chart, links, sources=[bins])
+                       f"{source_sentence('Bins', bins.id)}"))
+    return add_figure(chart, links, sources=[bins])
 
 
 def _model_lists_html(links: report.ReportLinks, lineage: list[LineageEntry],
@@ -301,8 +306,8 @@ def _model_lists_html(links: report.ReportLinks, lineage: list[LineageEntry],
     for name, predictors in setup.data["predictor_sets"].items():
         shown.append(f"<p>The {page.escaped_text(name)} models read "
                      f"{count_of(len(predictors), 'Predictor')}:</p>")
-        shown.append(report.model_predictors_html([str(column) for column in predictors],
-                                                  lineage, links))
+        shown.append(model_predictors_html([str(column) for column in predictors],
+                                           lineage, links))
     if "pruned" not in setup.data["predictor_sets"]:
         sentence = "No pruning Decision drops a Predictor"
         if len(setup.data["predictor_sets"]) == 1:
@@ -314,6 +319,39 @@ def _model_lists_html(links: report.ReportLinks, lineage: list[LineageEntry],
                      "suite or by an accepted model Proposal: "
                      f"{page.escaped_text(', '.join(str(name) for name in added))}.</p>")
     return shown
+
+
+def model_predictors_html(predictors: list[str], lineage: list[LineageEntry],
+                          links: report.ReportLinks) -> str:
+    """A model's Predictors, each linking its Lineage, saying which were transformed and
+    which were left as they were, and why, from each Predictor's own Lineage entries on a
+    transform's Proposal; a model on a mix of the two says so first."""
+    items = []
+    kinds = set()
+    for predictor in predictors:
+        kind, reason = _transform_of(predictor, lineage)
+        kinds.add(kind)
+        items.append(f"<li>{report.predictor_link(predictor)} ({kind}): "
+                     f"{page.escaped_text(reason)}</li>")
+    opening = "This model's Predictors, and whether each was transformed:"
+    if "transformed" in kinds and len(kinds) > 1:
+        opening = ("Some of this model's Predictors were transformed (such as by a log) and "
+                   "some were not, so their coefficients are in different units and can't be "
+                   "compared by size. Which is which, and why:")
+    return f'<div class="model-predictors"><p>{opening}</p><ul>{"".join(items)}</ul></div>'
+
+
+def _transform_of(predictor: str, lineage: list[LineageEntry]) -> tuple[str, str]:
+    """Whether `predictor` was "transformed", "left as it was" when a transform was offered,
+    or never offered one, with the reason its Lineage gives."""
+    for entry in reversed(lineage):
+        on_a_transform = (entry.decision_id is not None
+                          and entry.decision_id.startswith(TRANSFORM_PROPOSAL_PREFIX))
+        if entry.column == predictor and on_a_transform:
+            if entry.left_as_it_was:
+                return "left as it was", entry.reason
+            return "transformed", entry.reason
+    return "used as it was read", "no transform was offered for it"
 
 
 def _errors_figure(scores: ArtifactData, view: _View, links: report.ReportLinks) -> str:
@@ -336,7 +374,7 @@ def _errors_figure(scores: ArtifactData, view: _View, links: report.ReportLinks)
     if scores.id.startswith(CONFIRMATION_SCORES):
         part = CONFIRMATION_PART
     chart = model_errors_chart(tables, baselines[0], view.whose, graph_id, yes_no=view.yes_no,
-                               drawn_for=report.drawn_from(links, scores.id),
+                               drawn_for=drawn_from(links, scores.id),
                                part=part)
     return _figure_drawn_from(chart, scores, links)
 
@@ -371,9 +409,9 @@ def _checks_html(inputs: StepInputs, links: report.ReportLinks,
     if items:
         shown.append(f"<ul>{''.join(items)}</ul>")
     for proposal in _model_proposals_of(inputs, target):
-        shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
-                                          links))
-    shown.append(_collapsed_table(checks))
+        shown.append(proposal_html(proposal, decision_of(proposal.id, inputs),
+                                   links))
+    shown.append(collapsed_table(checks))
     warnings = links.artifacts.get(artifact_id_of("table:model-warnings", target))
     if warnings is not None:
         items = "".join(f"<li>{_with_columns_as_code(str(warning), columns)}</li>"
@@ -399,9 +437,9 @@ def _fills_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> l
         shown.append(f'<p class="warning">{page.escaped_text(warning.data["warning"])}</p>')
     for proposal in inputs.earlier[MODELS].proposals:
         if proposal.id == f"fill:{target}":
-            shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
-                                              links))
-            shown += [_collapsed_table(links.artifacts[cited])
+            shown.append(proposal_html(proposal, decision_of(proposal.id, inputs),
+                                       links))
+            shown += [collapsed_table(links.artifacts[cited])
                       for cited in proposal.artifact_ids]
     if shown and FILL_ENTRY in links.guide_titles:
         shown.append(f"<p>{_guide_links((FILL_ENTRY,), links)}</p>")
@@ -425,14 +463,13 @@ def _fit_details_html(inputs: StepInputs, target: str) -> list[str]:
         shown.append("<p>Pairs of Predictors a shallow tree splits on one below the other: "
                      "candidates for a combination you may write in the Run file's "
                      "combinations, which prepare would make.</p>")
-        shown.append(report.artifact_table_html(artifact))
+        shown.append(artifact_table_html(artifact))
     details = []
     for prefix in ("table:coefficients", "table:tree", "table:elastic-net-intervals",
                    "table:calibration"):
         details += _artifacts_from(inputs, MODELS, artifact_id_of(prefix, target))
     if details:
-        shown.append(report.how_computed("".join(report.artifact_table_html(artifact)
-                                                 for artifact in details)))
+        shown.append(how_computed(details))
     return shown
 
 

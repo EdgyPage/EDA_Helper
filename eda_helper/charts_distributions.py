@@ -11,7 +11,7 @@ caption states, the HTML table of its data for the figure's closed section, the 
 its classes name, its axis titles, its series and legend, and its Source line. A page takes
 `CSS`, every piece once, after the page module's; `artifacts.write_artifact` takes a chart's
 own `css` as its `graph_css`, so the standalone SVG file draws as the Report does. A Report
-shows a chart as a figure with `report.add_figure`.
+shows a chart as a figure with `report_figures.add_figure`.
 
 What every graph keeps:
 
@@ -187,15 +187,16 @@ class Chart:
     draws (its Data packet CSV file) and its SVG. `method` is what its caption states of how it
     was drawn, such as its bins or its sample, for `page.figure`; `data_table` is the HTML table
     of its data, for the figure's closed section, or "" where the figure makes it from
-    `artifact`'s data only when a page shows it (`report.figure_preview`); `css` are the pieces
-    of `CSS` its classes name, for its standalone SVG file. `x_title` and `y_title` are its
-    axes' titles, across and up, a Target's with its units; `y_title` is empty only for a
+    `artifact`'s data only when a page shows it (`report_figures.figure_preview`); `css` are the
+    pieces of `CSS` its classes name, for its standalone SVG file. `x_title` and `y_title` are
+    its axes' titles, across and up, a Target's with its units; `y_title` is empty only for a
     diagram with nothing measured up its side, the Causal graph. `series` names each series it
     draws (panels side by side, each under its own heading, are one series), and `legend` what
     its legend names, empty where it draws one series. `source_line` is where it came from
-    (`records.source_line_text`), which its SVG holds as its `<desc>`; `report.add_figure`
-    refuses a chart with none, or with two series or more and no legend. `inline_svg` can
-    shorten repeated tooltip wording in the page while retaining the full SVG in the packet."""
+    (`records.source_line_text`), which its SVG holds as its `<desc>`;
+    `report_figures.add_figure` refuses a chart with none, or with two series or more and no
+    legend. `inline_svg` can shorten repeated tooltip wording in the page while retaining the
+    full SVG in the packet."""
 
     artifact: ArtifactData
     method: str

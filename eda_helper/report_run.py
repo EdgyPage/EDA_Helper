@@ -16,6 +16,7 @@ from dataclasses import replace
 import pandas as pd
 
 from . import page, report, run_plan
+from .report_figures import add_figure, drawn_from
 from .charts_distributions import (
     BAR_ROW_HEIGHT, BARS_CSS, FRAME_CSS, WIDTH, Chart, Frame, bar_row, label_width, line_mark,
     nice_range, side_title, source_line_of, svg_start, x_axis, x_of,
@@ -99,8 +100,8 @@ def _step_times_section(steps: pd.DataFrame, total: float, links: report.ReportL
            "data where the step ran once on everything. The time the runner spent between "
            "steps, and writing this Report, is not in it.</p>")
     return Section(key="step_times", label="Each step's time", finding=finding,
-                   graph=report.add_figure(_step_times_chart(steps, links), links,
-                                           sources=[links.artifacts[ARTIFACT_ID]]),
+                   graph=add_figure(_step_times_chart(steps, links), links,
+                                    sources=[links.artifacts[ARTIFACT_ID]]),
                    how_we_know=how)
 
 
@@ -128,7 +129,7 @@ def _step_times_chart(steps: pd.DataFrame, links: report.ReportLinks) -> Chart:
     x_title = "seconds"
     parts += x_axis(frame, ticks, x_title)
     title = "Seconds by step"
-    drawn_for = replace(report.drawn_from(links, ARTIFACT_ID), rows_noun="steps")
+    drawn_for = replace(drawn_from(links, ARTIFACT_ID), rows_noun="steps")
     source = source_line_of(drawn_for, ["step", "seconds"], len(data), 0,
                             STEP_TIMES_GRAPH_ID)
     height = frame.top + frame.height + 48

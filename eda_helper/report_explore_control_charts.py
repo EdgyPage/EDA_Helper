@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 
 from . import page, report
+from .report_figures import chart_notes_of, drawn_from
 from .artifacts import artifact_id_of
 from .charts_findings import CONTROL_CHART_WORDS, control_chart
 from .charts_quality import capability_chart
@@ -49,7 +50,7 @@ def _control_charts_html(inputs: StepInputs, links: report.ReportLinks,
         name = table.title.removesuffix(" week by week")
         chart = _control_chart_of(table)
         drawn = control_chart(chart, name, table.id.replace("table:", "graph:", 1),
-                              drawn_for=report.drawn_from(links, table.id),
+                              drawn_for=drawn_from(links, table.id),
                               reference_preview=True)
         shown.append(f"<p>{page.escaped_text(table.caption)} "
                      f"{_guide_links(CONTROL_CHART_ENTRIES, links)}</p>")
@@ -76,7 +77,7 @@ def _capability_html(request: CapabilityAsked, inputs: StepInputs, links: report
     columns = _analysis_columns(inputs.study_folder, profile, names)
     values, capability = _capability_of(request, columns, units, date, links.level)
     chart = capability_chart(values, capability, request.column, request.graph_id,
-                             drawn_for=report.drawn_from(links, table.id))
+                             drawn_for=drawn_from(links, table.id))
     guide = _available_guide_links(CAPABILITY_ENTRIES, links)
     return "\n".join([f"<p>{guide}</p>" if guide else "",
                       _figure_drawn_from(chart, table, links), _evidence([table.id], links),
@@ -109,7 +110,7 @@ def _control_chart_of(table: ArtifactData) -> ControlChart:
             upper=data[f"{statistic} upper limit"].to_numpy(dtype=np.float64),
             signals=panel_signals))
     sizes = data["rows"].to_numpy(dtype=np.int64)
-    rows_missing, notes = report.chart_notes_of(data)
+    rows_missing, notes = chart_notes_of(data)
     return ControlChart(chart=chart_names[0], subgroups=data["week"].astype(str).to_numpy(),
                         sizes=sizes, panels=panels, n=int(sizes.sum()),
                         rows_missing=rows_missing, notes=notes)

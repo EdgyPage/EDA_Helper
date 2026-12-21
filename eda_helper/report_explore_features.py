@@ -9,6 +9,9 @@ places.
 from __future__ import annotations
 
 from . import page, report
+from .report_figures import drawn_from
+from .report_results import decision_of
+from .report_statements import proposal_html
 from .artifacts import artifact_id_of
 from .charts_place import hexbin_chart, target_by_distance_chart
 from .features import FEATURE_CATALOG
@@ -42,8 +45,8 @@ def _features_html(inputs: StepInputs, links: report.ReportLinks, target: str) -
         used.update(made.data["feature"])
     for proposal in inputs.earlier[MODELS].proposals:
         if proposal.id.startswith(f"{FEATURE_PROPOSAL_PREFIX}{target}:"):
-            shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
-                                              links))
+            shown.append(proposal_html(proposal, decision_of(proposal.id, inputs),
+                                       links))
             used.add(proposal.change["feature"])
     warning_prefix = f"{artifact_id_of('test:feature-warning', target)}-"
     for key, artifact in links.artifacts.items():
@@ -95,13 +98,13 @@ def _locations_html(links: report.ReportLinks, target: str) -> str:
                                  str(place.data["longitude"]),
                                  artifact_id_of("graph:place-hexagons", target, name, colour),
                                  target=by_target,
-                                 drawn_for=report.drawn_from(links, hexagons.id))
+                                 drawn_for=drawn_from(links, hexagons.id))
             shown.append(_figure_drawn_from(chart, hexagons, links))
         by_distance = links.artifacts.get(artifact_id_of(TARGET_BY_DISTANCE, target, name))
         if by_distance is not None:
             chart = target_by_distance_chart(
                 by_distance.data, target, by_distance.id.replace("table:", "graph:", 1),
-                drawn_for=report.drawn_from(links, by_distance.id))
+                drawn_for=drawn_from(links, by_distance.id))
             shown.append(_figure_drawn_from(chart, by_distance, links))
         if place.data["warning"]:
             shown.append(f'<p class="warning">{page.escaped_text(place.data["warning"])}</p>')

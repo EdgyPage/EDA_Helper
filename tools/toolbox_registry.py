@@ -147,6 +147,10 @@ FILES: tuple[str, ...] = (
     "report_periods_weeks.py", "report_explore_curves.py", "report_explore_leaderboards.py",
     "report_explore_settings.py",
     # 0.5's rows (`.scratch/eda-helper-v0.5/`).
+    # 12 the Report shell and Describe split along their sections.
+    "report_results.py", "report_statements.py", "report_figures.py",
+    "report_describe_shared.py", "report_describe_distributions.py",
+    "report_describe_relationships.py", "report_describe_process.py",
     "rates.json",                                       # 08 the shipped rates
     "shuffle_test.py",                                  # 50 the shuffle test
 )
@@ -176,6 +180,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "shuffle_test")),
     ("L3 pages and graphs", (
         "page", "notes", "charts_distributions", "charts_findings", "report",
+        "report_results", "report_statements", "report_figures",
         "report_evidence", "report_pages", "report_build", "report_gallery",
         "report_overview", "report_claims", "report_shared_topics", "report_history",
         "graph_menu", "comparing", "charts_winner", "charts_models", "charts_quality",
@@ -190,7 +195,9 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "steps_forecast")),
     ("L5 Workflow Reports", (
         "report_prepare", "report_explore", "report_periods", "report_effects",
-        "report_describe", "report_explore_cards", "report_explore_confirmation",
+        "report_describe", "report_describe_shared", "report_describe_distributions",
+        "report_describe_relationships", "report_describe_process",
+        "report_explore_cards", "report_explore_confirmation",
         "report_explore_control_charts", "report_explore_distributions",
         "report_explore_drift", "report_explore_features", "report_explore_grid",
         "report_explore_models", "report_explore_opening", "report_explore_pruning",

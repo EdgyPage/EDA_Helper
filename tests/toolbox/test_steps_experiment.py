@@ -37,6 +37,7 @@ from eda_helper import (
     steps_experiment,
     workflows,
 )
+from eda_helper.report_results import RUN_RECORD
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.intervals import holm_adjusted
 from eda_helper.records import ArtifactData, Claim, LedgerEntry, StepInputs, StepResult
@@ -244,7 +245,7 @@ def test_no_step_reads_the_split_since_every_row_answers_the_hypotheses() -> Non
 
 def test_a_factorial_run_reads_end_to_end(factorial: Experimented) -> None:
     names = [step.function.__name__ for step in workflows.WORKFLOWS["experiment"].steps]
-    assert list(factorial.inputs.earlier) == [*names, report.RUN_RECORD]
+    assert list(factorial.inputs.earlier) == [*names, RUN_RECORD]
     assert artifacts_of(factorial.inputs.earlier)
 
 

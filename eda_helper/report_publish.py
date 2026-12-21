@@ -14,6 +14,9 @@ from time import perf_counter
 
 from . import page as html_page
 from . import report, run_file
+from .guide import ANCHOR_PREFIX
+from .report_figures import register_drawing
+from .report_results import claims_of, ledger_entries_of, proposals_of
 from .artifacts import write_artifact
 from .comparing import compared_with_html
 from .notes import NOTES_FILE, add_note_headings, read_notes
@@ -43,7 +46,7 @@ def _write_packet(folder: Path, links: report.ReportLinks,
     """Only this run's results belong to the candidate, even after a scope change."""
     packet = folder / PACKET_FOLDER
     for _, chart in plan.graphs:
-        report.register_drawing(chart, links.drawn)
+        register_drawing(chart, links.drawn)
     entries = []
     for artifact in links.artifacts.values():
         write_artifact(artifact, packet)
@@ -58,11 +61,11 @@ def _write_library(topics: TopicPages, pages: list[TopicPage],
                    links: report.ReportLinks) -> tuple[list[Evidence], str]:
     """Resolve guide and ledger links only once the library has its final page breaks."""
     guides = dict.fromkeys(anchor for anchor in _LIBRARY_LINK.findall(topics.plan.opening)
-                           if anchor.startswith(report.ANCHOR_PREFIX))
+                           if anchor.startswith(ANCHOR_PREFIX))
     for page in pages:
         html = (topics.folder / page.filename).read_text(encoding="utf-8")
         for anchor in _LIBRARY_LINK.findall(html):
-            if anchor.startswith(report.ANCHOR_PREFIX):
+            if anchor.startswith(ANCHOR_PREFIX):
                 guides[anchor] = None
     plan = topics.plan
     library, entries = library_pages(topics.inputs, links, method_entries=plan.method_entries,
@@ -345,13 +348,13 @@ def _names_json(inputs: StepInputs, links: report.ReportLinks, lineage: list[Lin
     for values in inputs.run_file.get("inputs", {}).values():
         if isinstance(values, list):
             names += values
-    for proposal in report.proposals_of(inputs):
+    for proposal in proposals_of(inputs):
         names += proposal.columns
     for entry in lineage:
         names += [entry.column, *entry.raw_columns]
-    for ledger_entry in report.ledger_entries_of(inputs):
+    for ledger_entry in ledger_entries_of(inputs):
         names += [*ledger_entry.columns, *_listed(ledger_entry.target)]
-    for claim in report.claims_of(inputs):
+    for claim in claims_of(inputs):
         names += _listed(claim.target)
     return html_page.json_in_script({"data_names": sorted(set(names)),
                                      "predictors": links.predictors})

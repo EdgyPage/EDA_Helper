@@ -1,14 +1,15 @@
 """The Chart contract: every graph a Report shows carries a title, both axis titles (with the
 Target's units where it draws a Target), a legend where it shows two series or more, and a
 Source line, under the graph and in its SVG's `<desc>` (`charts_distributions.Chart`,
-`report.add_figure`).
+`report_figures.add_figure`).
 
 The tests build every fixed graph the four Workflows' Reports draw, each from the chart
 function its Report calls, and every kind of the Graph menu, each as `graph_menu` draws it for
 a Graph request, on synthetic data, and check each SVG with `contract_problems_of`;
 `report_contract_problems_in` reads a whole Report the same way, and each Workflow's Report
 test runs it on its example run. A planted chart with no Source line, no axis title, or two
-series and no legend fails the check, and `report.add_figure` refuses the first and last.
+series and no legend fails the check, and `report_figures.add_figure` refuses the first
+and last.
 
 The contract finds its chart modules by itself: every `charts_*.py` file of the Toolbox, and
 every public function of one that returns a Chart (`chart_function_names_in`, read from the
@@ -36,6 +37,7 @@ import pytest
 
 from eda_helper import charts_distributions as charts
 from eda_helper import charts_findings, charts_models, charts_winner, graph_menu, page, report
+from eda_helper.report_figures import add_figure
 from eda_helper.associations import association_matrix
 from eda_helper.cache import histogram_of
 from eda_helper.records import GRAPH_REQUEST, SourceLine, source_line_text
@@ -284,7 +286,7 @@ def test_every_fixed_graph_s_source_line_names_where_it_came_from(name: str) -> 
 def test_new_fixed_graphs_have_a_source_line_under_them_and_keep_the_palette(
         name: str) -> None:
     chart = FIXED_GRAPHS[name]()
-    figure = report.add_figure(chart, links())
+    figure = add_figure(chart, links())
     assert report_contract_problems_in(figure) == []
     source_line = page.escaped_text(chart.source_line)
     assert f'<p class="source-line">{source_line}</p>' in figure
@@ -491,17 +493,17 @@ def links() -> report.ReportLinks:
 
 def test_add_figure_refuses_a_chart_with_no_source_line() -> None:
     with pytest.raises(ValueError, match="Source line"):
-        report.add_figure(_without_desc(_levels()), links())
+        add_figure(_without_desc(_levels()), links())
 
 
 def test_add_figure_refuses_two_series_and_no_legend() -> None:
     with pytest.raises(ValueError, match="legend"):
-        report.add_figure(_two_series_no_legend(_histogram()), links())
+        add_figure(_two_series_no_legend(_histogram()), links())
 
 
 def test_add_figure_shows_the_source_line_under_the_graph() -> None:
     chart = _levels()
-    figure = report.add_figure(chart, links())
+    figure = add_figure(chart, links())
     assert report_contract_problems_in(figure) == []
     source = page.escaped_text(chart.source_line)
     assert f'<p class="source-line">{source}</p>' in figure
@@ -510,13 +512,13 @@ def test_add_figure_shows_the_source_line_under_the_graph() -> None:
 
 
 def test_a_report_with_a_figure_missing_its_source_line_fails_the_check() -> None:
-    figure = report.add_figure(_levels(), links())
+    figure = add_figure(_levels(), links())
     planted = re.sub(r'<p class="source-line">.*?</p>', "", figure)
     assert report_contract_problems_in(planted) != []
 
 
 def test_a_figure_whose_desc_differs_from_the_line_under_it_fails_the_check() -> None:
-    figure = report.add_figure(_levels(), links())
+    figure = add_figure(_levels(), links())
     planted = figure.replace("<desc>Source: ", "<desc>Source: another run; ", 1)
     assert report_contract_problems_in(planted) != []
 

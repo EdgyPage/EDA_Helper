@@ -11,6 +11,9 @@ import json
 import pandas as pd
 
 from . import page, report
+from .report_figures import add_figure, artifact_table_html, drawn_from
+from .report_results import decision_of, is_open
+from .report_statements import proposal_html
 from .charts_distributions import Chart
 from .charts_quality import missing_shares_chart
 from .column_types import sample_sentence
@@ -47,14 +50,14 @@ def missing_shares_of(table: ArtifactData, part: str, rows: pd.Series | int,
     counts = pd.DataFrame({"part": part, "column": table.data["column"],
                            "missing": table.data["missing"], "rows": rows})
     return missing_shares_chart(counts, MISSING_GRAPH_ID,
-                                drawn_for=report.drawn_from(links, table.id))
+                                drawn_for=drawn_from(links, table.id))
 
 
 def missing_shares_figure(links: report.ReportLinks) -> str:
     """Each column's missing share of the rows checked, once its type is decided."""
     summary = links.artifacts[COLUMN_SUMMARY_ID]
     chart = missing_shares_of(summary, "Rows checked", summary.data["rows_checked"], links)
-    return report.add_figure(chart, links, sources=[summary])
+    return add_figure(chart, links, sources=[summary])
 
 
 def _columns_html(inputs: StepInputs, links: report.ReportLinks) -> str:
@@ -103,7 +106,7 @@ def _patterns_html(links: report.ReportLinks) -> str:
             "columns go missing on the same rows. Each row is counted once, under the set of "
             "every column it misses. Where rows missing one column miss another too, filling "
             f"or dropping one touches the other. Evidence: {chips}</p>"
-            f"{report.artifact_table_html(patterns)}")
+            f"{artifact_table_html(patterns)}")
 
 
 def _column_proposals(inputs: StepInputs, column: str) -> list[Proposal]:
@@ -120,8 +123,8 @@ def _open_proposal_links(proposals: list[Proposal], inputs: StepInputs) -> list[
     """Link to the inline Proposals with missing or stale Decisions."""
     pending = []
     for proposal in proposals:
-        decision = report.decision_of(proposal.id, inputs)
-        if decision is None or decision.stale:
+        decision = decision_of(proposal.id, inputs)
+        if is_open(decision):
             pending.append(f'<a href="#{report.proposal_anchor_of(proposal.id)}">'
                            f'{page.escaped_text(proposal.id)}</a>')
     return pending
@@ -140,7 +143,7 @@ def _card_html(inputs: StepInputs, links: report.ReportLinks, profile: dict[str,
     if flag:
         flagged = f'<p class="card-flag">{flag}</p>'
     shown_proposals = "".join(
-        report.proposal_html(proposal, report.decision_of(proposal.id, inputs), links)
+        proposal_html(proposal, decision_of(proposal.id, inputs), links)
         for proposal in proposals)
     return (f'<div class="column-card" id="column-{position}">'
             f'<h3 class="card-heading"><code>{page.escaped_text(column)}</code></h3>{flagged}'
@@ -156,7 +159,7 @@ def _types_line(inputs: StepInputs, links: report.ReportLinks,
     Lineage (or that it was dropped)."""
     column = str(profile["column"])
     decided = page.escaped_text(str(_summary_rows(links)[column]["decided_type"]))
-    decision = report.decision_of(f"type:{column}", inputs)
+    decision = decision_of(f"type:{column}", inputs)
     if stands(decision, ("change",)):
         decided += (", as its Decision changed it to "
                     f"{page.escaped_text(json.dumps(decision.new_value, ensure_ascii=False))}")

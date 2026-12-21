@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from . import page, report, search
+from .report_figures import add_figure, add_packet_figure, drawn_from
 from .artifacts import artifact_id_of
 from .charts_distributions import Chart
 from .charts_models import search_path_chart
@@ -130,7 +131,7 @@ def _search_path_figure(links: report.ReportLinks, target: str) -> str:
         fits_spent=source.data["fits_spent"].astype(int).tolist(),
         best_validation_scores=source.data["best_validation_score"].astype(float).tolist())
     chart = search_path_chart(path, artifact_id_of("graph:search-path", target),
-                              drawn_for=report.drawn_from(links, source.id))
+                              drawn_for=drawn_from(links, source.id))
     return _figure_drawn_from(chart, source, links)
 
 
@@ -179,7 +180,7 @@ def _winner_charts(profile: dict[str, object], links: report.ReportLinks,
     prediction = links.artifacts[artifact_id_of("table:winner-predictions", target)]
     return charts_from_tables(lead.data, stability.data, prediction.data, target,
                               target_type=profile["target_type"], rows=lead.n,
-                              drawn_for=report.drawn_from(links, lead.id), prefixes=prefixes)
+                              drawn_for=drawn_from(links, lead.id), prefixes=prefixes)
 
 
 def _add_winner_graphs(profile: dict[str, object], links: report.ReportLinks) -> None:
@@ -189,7 +190,7 @@ def _add_winner_graphs(profile: dict[str, object], links: report.ReportLinks) ->
     if _predictions_diagnosed(profile, links):
         prefixes = tuple(prefix for prefix in prefixes if prefix != PREDICTIONS_PREFIX)
     for chart in _winner_charts(profile, links, prefixes):
-        report.add_packet_figure(chart, links)
+        add_packet_figure(chart, links)
 
 
 def _predictions_diagnosed(profile: dict[str, object], links: report.ReportLinks) -> bool:
@@ -206,7 +207,7 @@ def _winner_predictions_figure(profile: dict[str, object], links: report.ReportL
     charts = _winner_charts(profile, links, (PREDICTIONS_PREFIX,))
     if not charts:
         return ""
-    return report.add_figure(charts[0], links)
+    return add_figure(charts[0], links)
 
 
 def _winner_warnings_of(target: str, links: report.ReportLinks,

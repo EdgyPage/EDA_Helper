@@ -56,7 +56,7 @@ from .missing_data import MOST_PATTERNS, missing_patterns, unlisted_rows_sentenc
 from .lineage import read_lineage
 from .records import ArtifactData, Claim, StepInputs, StepResult
 from .refusals import refuse
-from .report import TRANSFORM_PROPOSAL_PREFIX
+from .report_results import TRANSFORM_PROPOSAL_PREFIX
 from .run_file import capability_limits, population_text, whole_population
 from .run_summary import weeks_of
 from .segments import cluster_segments_of, row_group_contrasts_of

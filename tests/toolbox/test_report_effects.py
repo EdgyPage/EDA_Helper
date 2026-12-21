@@ -43,6 +43,9 @@ from test_report_describe import (headlines_not_drawn_in, sections_of, stated_nu
 from test_report_explore import findings_section_of
 from eda_helper import (report, report_claims, report_effects, report_overview, run_file,
                         steps_effects, wording, workflows)
+from eda_helper.report_figures import effect_ledger_id_of, requested_graphs
+from eda_helper.report_overview import Finding, WrittenFinding
+from eda_helper.report_results import proposals_of
 from eda_helper.report_pages import CITED
 from eda_helper.report_gallery import graph_gallery
 from eda_helper.report_publish import publish
@@ -547,7 +550,7 @@ def test_every_effects_entry_is_linked_and_in_the_methods_appendix(finished: Fin
 
 
 def test_every_proposal_shows_where_its_evidence_is(finished: Finished) -> None:
-    for proposal in report.proposals_of(finished.inputs):
+    for proposal in proposals_of(finished.inputs):
         assert f'id="{report.proposal_anchor_of(proposal.id)}"' in finished.text, proposal.id
 
 
@@ -669,7 +672,7 @@ def test_effect_ledger_identity_keeps_commas_and_quotes_in_their_own_fields() ->
     ids = [claim.ledger_id for claim in result.claims]
     assert len(set(ids)) == 2
     assert [links.ledger[row].p_value for row in ids] == [0.01, 0.02]
-    assert [report.effect_ledger_id_of(dataclasses.asdict(row), table_id, links)
+    assert [effect_ledger_id_of(dataclasses.asdict(row), table_id, links)
             for row in (effect, other)] == ids
     assert "North" in links.ledger[ids[0]].note and "West" in links.ledger[ids[1]].note
 
@@ -693,7 +696,7 @@ def test_opening_and_requested_effects_name_the_tests_they_draw(finished: Finish
     request = graph_request("effects", "estimate", "node", table=table_id)
     inputs = dataclasses.replace(finished.inputs,
                                  run_file={**finished.inputs.run_file, "graphs": [request]})
-    pairs, notices, _ = report.requested_graphs(inputs, report.links_of(inputs, []))
+    pairs, notices, _ = requested_graphs(inputs, report.links_of(inputs, []))
     assert not notices
     gallery = graph_gallery(list(pairs), packet_folder="packet", notes={})
     section, = gallery.sections["effect_estimation"]
@@ -776,7 +779,7 @@ CHECKED_KINDS = ("held", "did not hold", "measured")
 CONSISTENT = "consistent with the earlier estimate"
 
 
-def findings_of(finished: Finished) -> list[report.Finding | report.WrittenFinding]:
+def findings_of(finished: Finished) -> list[Finding | WrittenFinding]:
     """The Principal findings effects' Report leads its overview with."""
     return list(report_effects.effects_report(finished.inputs).findings)
 

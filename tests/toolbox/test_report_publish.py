@@ -12,6 +12,7 @@ from test_refusals import worded_in_rules
 from test_report_overview import published_index_problems, row_of
 
 from eda_helper import read, report, report_history
+from eda_helper.report_figures import register_drawing
 from eda_helper.paths import OVERVIEW
 from eda_helper.charts_distributions import Chart
 from eda_helper.records import ArtifactData, StepInputs
@@ -99,7 +100,7 @@ def drawing_job(folder: Path, count: int, renders: list[int], *,
     def render(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:
         renders.append(len(charts))
         for chart in charts:
-            report.register_drawing(chart, links.drawn)
+            register_drawing(chart, links.drawn)
         return [Section(key=topic.sections[0], label="Orders", finding="<p>Daily</p>")]
 
     item = Contribution(key=topic.key, required=(), renderer=render)

@@ -35,6 +35,8 @@ from test_report_overview import published_index_problems, row_of
 from test_report_run import how_this_run_ran_problems
 from eda_helper import (page, report, report_claims, report_experiment, report_history,
                         report_overview, steps_experiment, wording, workflows)
+from eda_helper.report_overview import Finding, WrittenFinding
+from eda_helper.report_results import claims_of, ledger_entries_of
 from test_report_describe import (headlines_not_drawn_in, sections_of,
                                   topic_pages_without_a_figure)
 from test_report_explore import findings_section_of
@@ -424,7 +426,7 @@ def test_a_yes_no_target_s_effect_is_given_in_points(troubled: Experimented) -> 
 # --- Principal findings, Headlines and each section's essential graph (D04, D06, D41, D43) ----
 
 
-def findings_of(experimented: Experimented) -> list[report.Finding | report.WrittenFinding]:
+def findings_of(experimented: Experimented) -> list[Finding | WrittenFinding]:
     """The Principal findings experiment's Report leads its overview with."""
     return list(report_experiment.experiment_report(experimented.inputs).findings)
 
@@ -453,8 +455,8 @@ def test_every_principal_finding_is_a_result_of_the_run_in_report_claims_words(
     findings = findings_of(experimented)
     assert findings
     # The run's results: its claims, and its Test ledger entries, an interaction's among them.
-    claims = [result for result in [*report.claims_of(experimented.inputs),
-                                    *report.ledger_entries_of(experimented.inputs)]
+    claims = [result for result in [*claims_of(experimented.inputs),
+                                    *ledger_entries_of(experimented.inputs)]
               if result.estimate is not None and result.interval is not None]
     shown = findings_section_of(overview_of(experimented))
     for finding in findings:

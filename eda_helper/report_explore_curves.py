@@ -7,6 +7,8 @@ from __future__ import annotations
 import math
 
 from . import page, report
+from .report_figures import add_figure, drawn_from
+from .report_statements import claim_html
 from .artifacts import artifact_id_of
 from .charts_distributions import Chart
 from .charts_models import cost_curve_chart, learning_curve_chart, model_curve_chart
@@ -31,7 +33,7 @@ def _cost_decision_html(inputs: StepInputs, links: report.ReportLinks, step: str
     if decision is None:
         return []
     claims = [claim for claim in inputs.earlier[step].claims if decision_id in claim.citations]
-    shown = [report.claim_html(claim, links, effect_label="Expected cost per row")
+    shown = [claim_html(claim, links, effect_label="Expected cost per row")
              for claim in claims]
     shown.append(_table_html(decision))
     return shown
@@ -52,7 +54,7 @@ def _cost_curve_html(inputs: StepInputs, links: report.ReportLinks,
                       chosen_threshold=float(decision["threshold"]),
                       units=_cost_units_of(inputs.run_file))
     chart = cost_curve_chart(curve, artifact_id_of(COST_CURVE_GRAPH, target),
-                             drawn_for=report.drawn_from(links, source.id))
+                             drawn_for=drawn_from(links, source.id))
     return [_figure_drawn_from(chart, source, links)]
 
 
@@ -66,11 +68,11 @@ def _model_curves_html(inputs: StepInputs, links: report.ReportLinks, target: st
         curve = ModelCurve(**source.data["curve"])
         graph_id = source.id.replace("test:", "graph:", 1)
         chart = model_curve_chart(
-            curve, target, graph_id, drawn_for=report.drawn_from(links, source.id),
+            curve, target, graph_id, drawn_for=drawn_from(links, source.id),
             rows_drawn=source.n, rows_left_out=source.data["population"] - source.n,
             yes_no=yes_no)
         caption = f"{chart.artifact.caption} Validation sample seed {source.data['seed']}."
-        figures.append(report.add_figure(chart, links, sources=[source], caption=caption))
+        figures.append(add_figure(chart, links, sources=[source], caption=caption))
     if figures and "partial-dependence-and-ice" in links.guide_titles:
         figures.insert(0, f"<p>{_guide_links(('partial-dependence-and-ice',), links)}</p>")
     if figures:
@@ -91,7 +93,7 @@ def _learning_curves_html(inputs: StepInputs, links: report.ReportLinks,
             figures.append(f"<p>{page.escaped_text(reason)}</p>")
             continue
         curve = _learning_curve_from_json(source.data["curve"])
-        drawn_for = report.drawn_from(links, source.id)
+        drawn_for = drawn_from(links, source.id)
         measure = source.data["measure"]
         units = drawn_for.units.get(target, "") if measure == "median_error" else ""
         graph_id = source.id.replace("test:", "graph:", 1)
@@ -103,7 +105,7 @@ def _learning_curves_html(inputs: StepInputs, links: report.ReportLinks,
         figures.extend(f"<p>{page.escaped_text(warning)}</p>"
                        for warning in source.data["warnings"])
         caption = _learning_caption(chart, source.data)
-        figures.append(report.add_figure(chart, links, sources=[source], caption=caption))
+        figures.append(add_figure(chart, links, sources=[source], caption=caption))
     if figures and "learning-curves" in links.guide_titles:
         figures.insert(0, f"<p>{_guide_links(('learning-curves',), links)}</p>")
     if figures:

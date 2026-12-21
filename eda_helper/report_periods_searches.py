@@ -15,6 +15,10 @@ import numpy as np
 import pandas as pd
 
 from . import page, report, report_claims
+from .report_figures import add_figure, artifact_table_html, drawn_from, source_sentence
+from .report_overview import Finding
+from .report_results import decision_of
+from .report_statements import claim_html, proposal_html
 from .artifacts import artifact_id_of
 from .charts_findings import RowsDrawn, distance_heatmap_chart, effect_sizes_chart
 from .effect_sizes import Effect
@@ -84,7 +88,7 @@ def _distances_html(links: report.ReportLinks, search: PeriodSearch, test: Artif
     distances = links.artifacts[artifact_id_of("table:distances", search.key)]
     chart = distance_heatmap_chart(table, periods,
                                    artifact_id_of("graph:distance-heatmap", search.key),
-                                   drawn_for=report.drawn_from(links, distances.id))
+                                   drawn_for=drawn_from(links, distances.id))
     found = links.artifacts[artifact_id_of("table:period-search", search.key)]
     caption = f"{_where_long(search)}. {chart.artifact.caption}"
     if not test.data["kept"]:
@@ -92,8 +96,8 @@ def _distances_html(links: report.ReportLinks, search: PeriodSearch, test: Artif
                    f"{count_of(periods.count, 'Period')}, so these rows are {ONE_PERIOD}.")
     return (f"<p>How far apart each two {table.grain}s are, and where the search put its "
             f"boundaries. {_guides([DISTANCE_ENTRY, SEARCH_ENTRY], links)}.</p>"
-            f"{report.add_figure(chart, links, sources=[distances], caption=caption)}"
-            f"{report.artifact_table_html(found)}")
+            f"{add_figure(chart, links, sources=[distances], caption=caption)}"
+            f"{artifact_table_html(found)}")
 
 
 def _effects_html(links: report.ReportLinks, artifact_id: str, label: str) -> str:
@@ -106,7 +110,7 @@ def _effects_html(links: report.ReportLinks, artifact_id: str, label: str) -> st
             f"{page.escaped_text(label)}. Its interval rests on the weeks (or days) counted "
             "in the table's weeks_or_days column, not on the rows: a week's rows move "
             "together. "
-            f"{_guides([BOOTSTRAP_ENTRY], links)}.</p>{report.artifact_table_html(effects)}")
+            f"{_guides([BOOTSTRAP_ENTRY], links)}.</p>{artifact_table_html(effects)}")
 
 
 def in_sample_effects_id(search: PeriodSearch) -> str:
@@ -141,7 +145,7 @@ def _change_text_of(row: dict[str, object]) -> str:
             f"{row['earlier']}")
 
 
-def effect_findings(links: report.ReportLinks, search: PeriodSearch) -> list[report.Finding]:
+def effect_findings(links: report.ReportLinks, search: PeriodSearch) -> list[Finding]:
     """Each in-sample change from one Period to the next of `search` whose interval was
     measured, as a claim: a difference with its interval at the run's level, not checked,
     since the same weeks found the Periods and measured it."""
@@ -149,7 +153,7 @@ def effect_findings(links: report.ReportLinks, search: PeriodSearch) -> list[rep
         "the same weeks found the Periods and measured this change, so it is likely further "
         "from zero, and its interval narrower, than on new weeks")
     table_id = in_sample_effects_id(search)
-    return [report.Finding(
+    return [Finding(
                 topic="change_detection", evidence=f"change_detection#change-{search.key}",
                 what=_change_text_of(row), number=float(row["estimate"]),
                 interval=(float(row["interval_low"]), float(row["interval_high"])), unit="",
@@ -179,7 +183,7 @@ def effects_figure(links: report.ReportLinks, search: PeriodSearch, table_id: st
     source = links.artifacts[table_id]
     chart = effect_sizes_chart(names, effects, "", artifact_id_of(
         "graph:changes", table_id.removeprefix("table:"), str(predictor)),
-        drawn_for=report.drawn_from(links, table_id),
+        drawn_for=drawn_from(links, table_id),
         rows_drawn=RowsDrawn(title=f"Change in {predictor} from Period to Period",
                              row_axis="Periods compared", columns=(str(predictor),)))
     caption = (f"{_where_long(search)}. Each dot is {predictor}'s change from one Period to "
@@ -190,8 +194,8 @@ def effects_figure(links: report.ReportLinks, search: PeriodSearch, table_id: st
         stated = report_claims.estimate_text(headline.number, headline.interval, headline.unit,
                                              level=headline.level)
         caption = f"{caption} The change the section leads with is {stated}."
-    caption = f"{caption} {report.source_sentence('Drawn', source.id)}"
-    return report.add_figure(chart, links, sources=[source], caption=caption)
+    caption = f"{caption} {source_sentence('Drawn', source.id)}"
+    return add_figure(chart, links, sources=[source], caption=caption)
 
 
 def _bands_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactData,
@@ -228,7 +232,7 @@ def _bands_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactD
     shown = replace(bands, data=data)
     summary = (f"Each Predictor's bands, {count_of(len(data), table.grain)}, with the Period "
                "of each: open to read")
-    return f"{gloss}{page.collapsed(summary, report.artifact_table_html(shown))}"
+    return f"{gloss}{page.collapsed(summary, artifact_table_html(shown))}"
 
 
 def _shown_percentile_columns(prefixes: tuple[str, ...],
@@ -283,7 +287,7 @@ def _day_groups_html(links: report.ReportLinks, search: PeriodSearch) -> str:
 
 
 def _claims_html(inputs: StepInputs, links: report.ReportLinks, cited: list[str]) -> str:
-    return "".join(report.claim_html(claim, links) for claim in _claims_citing(inputs, cited))
+    return "".join(claim_html(claim, links) for claim in _claims_citing(inputs, cited))
 
 
 def _period_columns_html(inputs: StepInputs, links: report.ReportLinks,
@@ -293,6 +297,6 @@ def _period_columns_html(inputs: StepInputs, links: report.ReportLinks,
     for proposal in inputs.earlier[PROPOSAL_STEP].proposals:
         if proposal.artifact_ids[0] not in cited:
             continue
-        shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
-                                          links))
+        shown.append(proposal_html(proposal, decision_of(proposal.id, inputs),
+                                   links))
     return "\n".join(shown)

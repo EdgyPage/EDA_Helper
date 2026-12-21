@@ -6,6 +6,8 @@ section: its Proposal, any warning, its Decision's reason and its tables.
 from __future__ import annotations
 
 from . import page, report
+from .report_results import claims_of, decision_of
+from .report_statements import proposal_html
 from .artifacts import artifact_id_of
 from .records import StepInputs
 from .report_explore_shared import (
@@ -32,7 +34,7 @@ def _opening_html(inputs: StepInputs, links: report.ReportLinks,
         f'{page.escaped_text(str(profile["target"]))} '
         f"({TYPE_WORDS.get(str(profile['target_type']), str(profile['target_type']))})"
         for profile in profiles)
-    claims = report.claims_of(inputs)
+    claims = claims_of(inputs)
     declared = len([claim for claim in inputs.earlier[TESTED].claims if claim.primary])
     checked = len([claim for claim in inputs.earlier[CONFIRMATION].claims
                    if claim.checked_on_confirmation])
@@ -124,8 +126,8 @@ def _run_plan_html(inputs: StepInputs, links: report.ReportLinks) -> str:
         items = "".join(f"<li>{page.escaped_text(warning)}</li>" for warning in warnings)
         shown.append(f"<h3>Run file warnings</h3><ul>{items}</ul>")
     for proposal in inputs.earlier[RUN_PLAN_STEP].proposals:
-        shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
-                                          links))
+        shown.append(proposal_html(proposal, decision_of(proposal.id, inputs),
+                                   links))
     for artifact_id in RUN_PLAN_TABLES:
         if artifact_id in links.artifacts:
             shown.append(_table_html(links.artifacts[artifact_id]))

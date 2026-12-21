@@ -652,15 +652,21 @@ def test_link_html_escapes_its_href_and_label_as_escaped_text_does() -> None:
         '<a href="a&amp;b &quot;c&quot;.html#x">&lt;Fit&gt; &amp; &#x27;odds&#x27;</a>')
 
 
-@pytest.mark.parametrize("module", ["report", "report_overview", "report_gallery",
-                                    "report_pages", "report_share"])
+@pytest.mark.parametrize("module", [
+    "report", "report_claims", "report_explore_models", "report_explore_shared",
+    "report_figures", "report_gallery", "report_overview", "report_pages",
+    "report_periods_weeks", "report_results", "report_share", "report_statements",
+])
 def test_report_modules_build_no_link_by_hand(module: str) -> None:
     """A link to another file is `page.link_html`'s, so its href and label are escaped."""
     source = (TOOLBOX / f"{module}.py").read_text(encoding="utf-8")
     assert '<a href="{' not in source
 
 
-@pytest.mark.parametrize("module", ["report_describe.py", "report_effects.py",
+@pytest.mark.parametrize("module", ["report_describe.py", "report_describe_shared.py",
+                                    "report_describe_distributions.py",
+                                    "report_describe_relationships.py",
+                                    "report_describe_process.py", "report_effects.py",
                                     "report_experiment.py", "report_explore_cards.py",
                                     "page.py"])
 def test_each_link_is_built_by_link_html(module: str) -> None:

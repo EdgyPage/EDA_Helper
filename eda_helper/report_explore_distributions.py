@@ -11,6 +11,7 @@ from dataclasses import replace
 import numpy as np
 
 from . import report
+from .report_figures import artifact_table_html, drawn_from
 from .artifacts import artifact_id_of
 from .charts_distributions import level_counts_chart
 from .records import ArtifactData, StepInputs
@@ -58,7 +59,7 @@ def _distributions_html(inputs: StepInputs, links: report.ReportLinks,
         rows = quantiles.data
         rows = rows.loc[~rows["column"].isin(repeated)]
         if not rows.empty:
-            shown.append(report.artifact_table_html(replace(quantiles, data=rows)))
+            shown.append(artifact_table_html(replace(quantiles, data=rows)))
     levels = links.artifacts.get(artifact_id_of("table:levels", target))
     if levels is not None:
         rows = levels.data
@@ -85,7 +86,7 @@ def _level_figures(levels: ArtifactData, profile: dict[str, object],
         chart = level_counts_chart(
             codes, [str(level) for level in rows["level"]], str(column),
             artifact_id_of("graph:levels", str(profile["target"]), str(column)),
-            drawn_for=report.drawn_from(links, levels.id),
+            drawn_for=drawn_from(links, levels.id),
             ordered=profile["types"].get(column) == "ordinal")
         figures.append(_figure_drawn_from(chart, levels, links))
     return figures

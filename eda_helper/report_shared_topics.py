@@ -18,6 +18,8 @@ from dataclasses import asdict, dataclass
 import pandas as pd
 
 from . import page, report, wording
+from .report_figures import add_figure, drawn_from
+from .report_statements import assumptions_html, claim_numbers
 from .charts_quality import missing_shares_chart
 from .guide import ANCHOR_PREFIX
 from .page import escaped_text
@@ -192,7 +194,7 @@ def _body(saved: SavedClaim, population: str, links: report.ReportLinks,
         meaning_html = f"<p>{escaped_text(meaning)}</p>"
     elif meaning:
         label_html = f'<span title="{escaped_text(meaning)}">{label}</span>'
-    numbers = report.claim_numbers(claim, links.level, "")
+    numbers = claim_numbers(claim, links.level, "")
     reason = ""
     style = "claim numbers"
     if claim.greyed_reason is not None:
@@ -201,7 +203,7 @@ def _body(saved: SavedClaim, population: str, links: report.ReportLinks,
                   f"{escaped_text(claim.greyed_reason)}</p>")
     return (f'<div class="{style}"><p>{escaped_text(population)} · {label_html}</p>'
             f"{meaning_html}<p>{escaped_text(claim.text)}</p><p>{numbers}</p>"
-            f"{report.assumptions_html(claim.assumptions)}{reason}"
+            f"{assumptions_html(claim.assumptions)}{reason}"
             f"{_context(saved)}{_evidence(claim, links)}</div>")
 
 
@@ -317,11 +319,11 @@ def impact_graph(links: report.ReportLinks, artifact_id: str | None) -> str:
                                     "the Raw and the Clean data can't be drawn side by side.")
     history = links.artifacts[artifact_id]
     chart = missing_shares_chart(pd.DataFrame(records), IMPACT_GRAPH_ID,
-                                 drawn_for=report.drawn_from(links, artifact_id))
+                                 drawn_for=drawn_from(links, artifact_id))
     caption = (f"{chart.artifact.caption} The Raw Training panel counts the Training rows "
                "before preparation and the Clean Training panel after it, each from the "
                "summary saved with the Clean dataset.")
-    return report.add_figure(chart, links, sources=[history], caption=caption)
+    return add_figure(chart, links, sources=[history], caption=caption)
 
 
 def impact_html(links: report.ReportLinks, artifact_id: str | None) -> str:

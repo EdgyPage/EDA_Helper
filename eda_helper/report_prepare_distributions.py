@@ -8,6 +8,8 @@ from __future__ import annotations
 import numpy as np
 
 from . import page, report
+from .report_figures import add_figure, drawn_from, source_sentence
+from .report_results import decision_of
 from .artifacts import artifact_id_of
 from .cache import Histogram
 from .charts_distributions import MOST_LEVELS, histogram_chart_of, level_counts_chart_of_counts
@@ -93,13 +95,13 @@ def _levels_figure(inputs: StepInputs, links: report.ReportLinks, profile: dict[
     no_value = int(profile["rows_checked"]) - int(profile["values"])
     chart = level_counts_chart_of_counts(
         rows, levels, no_value, column, artifact_id_of("graph:levels", str(position)),
-        drawn_for=report.drawn_from(links, PROFILE_ID), ordered=method != "",
+        drawn_for=drawn_from(links, PROFILE_ID), ordered=method != "",
         added_caption=("Each level is a value as read, after any Cleaning script. "
-                       f"{report.source_sentence('Counted', PROFILE_ID)}"))
+                       f"{source_sentence('Counted', PROFILE_ID)}"))
     if method == "":
         method = chart.method
-    return report.add_figure(chart, links, sources=[links.artifacts[PROFILE_ID]],
-                             method=method)
+    return add_figure(chart, links, sources=[links.artifacts[PROFILE_ID]],
+                      method=method)
 
 
 def _histogram_figure(links: report.ReportLinks, profile: dict[str, object],
@@ -123,10 +125,10 @@ def _histogram_figure(links: report.ReportLinks, profile: dict[str, object],
     chart = histogram_chart_of(
         histogram, int(profile["rows"]), column,
         artifact_id_of("graph:histogram", str(position)),
-        drawn_for=report.drawn_from(links, HISTOGRAMS_ID),
+        drawn_for=drawn_from(links, HISTOGRAMS_ID),
         x_title=str(rows["measured as"].iloc[0]),
-        added_caption=report.source_sentence("Bins", HISTOGRAMS_ID))
-    figure = report.add_figure(chart, links, sources=[links.artifacts[HISTOGRAMS_ID]])
+        added_caption=source_sentence("Bins", HISTOGRAMS_ID))
+    figure = add_figure(chart, links, sources=[links.artifacts[HISTOGRAMS_ID]])
     if not histogram.rule.startswith(FREEDMAN_DIACONIS):
         return figure
     return (f'{figure}<p><span class="method">The Statistics guide explains its bins: '
@@ -168,7 +170,7 @@ def _order_of(inputs: StepInputs, profile: dict[str, object], decided: str) -> l
     if decided != "ordinal":
         return []
     order = list(profile["change"].get("order", []))
-    decision = report.decision_of(f"type:{profile['column']}", inputs)
+    decision = decision_of(f"type:{profile['column']}", inputs)
     if stands(decision, ("change",)):
         if isinstance(decision.new_value, list):
             order = list(decision.new_value)

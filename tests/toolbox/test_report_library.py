@@ -8,6 +8,7 @@ from statistics import median
 import pytest
 
 from eda_helper import paths, report
+from eda_helper.report_figures import requested_graphs
 from eda_helper.artifacts import packet_path_of, write_artifact
 from eda_helper.model_cards import card_id_of
 from eda_helper.records import ArtifactData, StepInputs
@@ -128,7 +129,7 @@ def test_graphs_and_ledger_growth(tmp_path: Path, graphs: int, tests: int) -> No
 
     def render(inputs: StepInputs) -> tuple[list[str], list[TopicPage]]:
         links = report.links_of(inputs, PREDICTORS)
-        pairs, _, _ = report.requested_graphs(inputs, links)
+        pairs, _, _ = requested_graphs(inputs, links)
         pages, _ = library_pages(inputs, links, method_entries=METHOD_ENTRIES,
                                  preferred_page_mib=1)
         return [chart.artifact.id for _, chart in pairs], pages

@@ -5,6 +5,8 @@ VIFs and condition indices, with each pruning Proposal.
 from __future__ import annotations
 
 from . import report
+from .report_results import decision_of
+from .report_statements import proposal_html
 from .artifacts import artifact_id_of
 from .records import StepInputs
 from .report_explore_shared import _guide_links, _table_html
@@ -44,6 +46,6 @@ def _pruning_html(inputs: StepInputs, links: report.ReportLinks, target: str) ->
     if not pruning:
         shown.append("<p>No group of Predictors overlaps enough to propose pruning.</p>")
     for proposal in pruning:
-        shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
-                                          links))
+        shown.append(proposal_html(proposal, decision_of(proposal.id, inputs),
+                                   links))
     return shown

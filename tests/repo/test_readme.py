@@ -32,7 +32,8 @@ import export_main
 import local_paths
 import run_tests
 import test_registry
-from eda_helper import report, report_history, run_file, wording
+from eda_helper import report_history, run_file, wording
+from eda_helper.report_statements import NO_LONGER_MADE
 from eda_helper import leads as leads_module
 from eda_helper.refusals import Refused
 
@@ -225,9 +226,9 @@ def test_the_model_late_s_rerun_no_longer_proposes_is_kept_with_its_evidence(
                if proposal["id"] == "model:late:random_forest"]
     assert kept["no_longer_made"] is True
     page_text = published_page_text(explore, "diagnostics")
-    assert kept["evidence"] in page_text and report.NO_LONGER_MADE in page_text
+    assert kept["evidence"] in page_text and NO_LONGER_MADE in page_text
     assert f"`{NO_LONGER_FOUND}`" in tutorial_text()
-    assert report.NO_LONGER_MADE.startswith(NO_LONGER_FOUND)
+    assert NO_LONGER_MADE.startswith(NO_LONGER_FOUND)
 
 
 def test_every_lead_is_partial_as_the_readme_says_since_two_years_are_too_few(

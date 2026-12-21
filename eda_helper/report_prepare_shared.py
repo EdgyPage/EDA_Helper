@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import report
+from .report_results import decision_of
 from .clean_dataset import PART_COLUMN
 from .lineage import stands
 from .paths import RUN_FILE
@@ -53,7 +54,7 @@ def _summary_rows(links: report.ReportLinks) -> dict[str, dict[str, object]]:
 def _is_dropped(column: str, inputs: StepInputs) -> bool:
     """Whether a Decision accepted (or changed) dropping `column` from the Clean dataset, as
     the export reads it."""
-    decision = report.decision_of(f"drop:{column}", inputs)
+    decision = decision_of(f"drop:{column}", inputs)
     return stands(decision)
 
 

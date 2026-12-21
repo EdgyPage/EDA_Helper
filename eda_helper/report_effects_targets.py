@@ -15,10 +15,9 @@ from .charts_findings import effects_chart
 from .effects_models import EVERY_UNIT, effects_table_of
 from .intervals import level_text
 from .records import ArtifactData, Claim
-from .report import (
-    ReportLinks, citation_chips, claim_html, drawn_from, effect_ledger_id_of,
-    add_figure, guide_link, predictor_link, target_anchor_of,
-)
+from .report import ReportLinks, citation_chips, guide_link, predictor_link, target_anchor_of
+from .report_figures import add_figure, drawn_from, effect_ledger_id_of
+from .report_statements import claim_html
 from .report_claims import NumberClaim
 from .report_effects_read import _Read, _graph_version_id_of
 from .steps_effects import (

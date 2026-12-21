@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from . import page, report, wording
+from .report_figures import add_figure, artifact_table_html, drawn_from
 from .charts_distributions import level_counts_chart_of_counts
 from .designs import BALANCE_LIMIT, SRM_P_VALUE
 from .records import ArtifactData
@@ -88,7 +89,7 @@ def design_html(section: Mapping[str, object], links: report.ReportLinks) -> str
             "taken as stated in the Run file: the rows can't show it. "
             f"Its design is {article} {page.escaped_text(kind)} design, "
             f"each {each} run {runs}, of the {factor_word} {factors}.{others}</p>"
-            f"{report.artifact_table_html(links.artifacts[CELLS_ID])}"
+            f"{artifact_table_html(links.artifacts[CELLS_ID])}"
             f'<p class="method">Method: {guide}.</p>')
 
 
@@ -98,13 +99,13 @@ def checks_html(links: report.ReportLinks) -> str:
     parts = [f"<p>The sample ratio check compares each group's rows with its planned share by "
              f"a chi-square test; a p-value below {number_text(SRM_P_VALUE)} warns that the "
              "group sizes need investigation.</p>",
-             report.artifact_table_html(links.artifacts[SAMPLE_RATIO_ID])]
+             artifact_table_html(links.artifacts[SAMPLE_RATIO_ID])]
     entries = ["sample-ratio-mismatch"]
     if BALANCE_ID in links.artifacts:
         parts += [f"<p>The balance check compares each column measured before treatment "
                   "between each Factor's groups by its standardized mean difference; past "
                   f"{number_text(BALANCE_LIMIT)} warns that the groups weren't alike to begin "
-                  "with.</p>", report.artifact_table_html(links.artifacts[BALANCE_ID])]
+                  "with.</p>", artifact_table_html(links.artifacts[BALANCE_ID])]
         entries.append("standardized-mean-difference")
     guide = ", ".join(report.guide_link(entry, links) for entry in entries)
     parts.append(f'<p class="method">Method: {guide}.</p>')
@@ -117,8 +118,8 @@ def rows_figure(links: report.ReportLinks, table: ArtifactData, names: list[str]
     chart = level_counts_chart_of_counts(
         [int(rows) for rows in table.data["rows"]], names, rows_with_no_value=0,
         column=joined_as_list(run_factors(links)), artifact_id=graph_id,
-        drawn_for=report.drawn_from(links, table.id), added_caption=added_caption)
-    return report.add_figure(chart, links, sources=[table])
+        drawn_for=drawn_from(links, table.id), added_caption=added_caption)
+    return add_figure(chart, links, sources=[table])
 
 
 def run_factors(links: report.ReportLinks) -> list[str]:

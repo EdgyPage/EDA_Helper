@@ -10,6 +10,9 @@ from dataclasses import replace
 import pandas as pd
 
 from . import intervals, page, report, segments_survival
+from .report_figures import drawn_from
+from .report_overview import Finding
+from .report_statements import claim_html
 from .artifacts import artifact_id_of
 from .charts_distributions import Chart
 from .charts_findings import segment_gaps_chart
@@ -141,7 +144,7 @@ def _gaps_chart(table: ArtifactData, view: _View, part: str, links: report.Repor
         measures = YES_NO_MEASURES
     return segment_gaps_chart(table.data, measures, view.whose,
                               table.id.replace("table:", "graph:", 1), part=part,
-                              drawn_for=report.drawn_from(links, table.id),
+                              drawn_for=drawn_from(links, table.id),
                               reference_preview=True)
 
 
@@ -240,7 +243,7 @@ def _segment_group_html(model: str, table_id: str, claims: list[Claim],
     for claim in claims:
         entry = links.ledger[claim.ledger_id]
         segment = entry.note.removesuffix(f". {FIXED_SHARE}")
-        items.append(report.claim_html(claim, links, group_label=segment))
+        items.append(claim_html(claim, links, group_label=segment))
     citation = report.citation_chips([table_id], links)
     return f"<h5>{page.escaped_text(model)}</h5><p>{citation}</p><ul>{''.join(items)}</ul>"
 
@@ -294,7 +297,7 @@ def _leads_html(links: report.ReportLinks, profile: dict[str, object],
 
 
 def _lead_findings(links: report.ReportLinks, profile: dict[str, object],
-                   views: list[_View]) -> list[report.Finding]:
+                   views: list[_View]) -> list[Finding]:
     """Each view's first Lead, the first row of its Leads table, as a Principal finding: the
     90th-percentile miss of the Validation Leaderboard winner in its Segment, with its
     interval, from that model's Segment table, and what Confirmation gave where it scored the
@@ -312,7 +315,7 @@ def _lead_findings(links: report.ReportLinks, profile: dict[str, object],
         stated = _row_estimate_of(rows[0], "p90_error") if rows else None
         if stated is None:
             continue
-        found.append(report.Finding(
+        found.append(Finding(
             topic="segments_and_leads", evidence=leads.id, targets=(target,),
             what=(f"90th-percentile miss of {model} for {view.whose} at {segment} "
                   f"({_which_lead(len(leads.data))}), where each model with a Segment "
