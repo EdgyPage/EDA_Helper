@@ -13,12 +13,13 @@ The Confirmation part is scored once, elsewhere. The work runs in this order:
 3. `segment_table_of` gives one model's measures in every Segment, by
    `error_measures_of` (the one function for a Segment's error measures), each with an
    interval resampling whole Units; `error_statistics_of` gives the same measures for a
-   caller that measures more on the same resamples, as the models' overall scores do. It
-   ranks only Segments with at least 100 Validation rows and 5 Units, never one found by
-   clustering, adjusts their p-values by Benjamini-Hochberg, and marks the worst-looking
-   one, which `winners_curse_sentence` cautions about. A Segment's measures count each row
-   once; the models' overall scores (`suite_models`) weigh theirs by the Split's stratum
-   weights, through the same measures (`error_statistics_of`).
+   caller that measures more on the same resamples, as the models' overall scores do and
+   `segment_tables_of` does, building every compared model's table on each Segment's one
+   set of resamples. It ranks only Segments with at least 100 Validation rows and 5
+   Units, never one found by clustering, adjusts their p-values by Benjamini-Hochberg, and
+   marks the worst-looking one, which `winners_curse_sentence` cautions about. A Segment's
+   measures count each row once; the models' overall scores (`suite_models`) weigh theirs by
+   the Split's stratum weights, through the same measures (`error_statistics_of`).
 4. `best_models_of` chooses the best model overall and in each ranked Segment from every
    model's table; a Segment that isn't ranked uses the overall best. `leaderboard_of` ranks
    every model by the same rule, marks each family's best and the models tied with the
@@ -563,15 +564,46 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     clustering. Each of `TABLE_READINGS` then adds its columns, read from the finished
     table at `level` against the Objective's `smallest_difference` for the Target (None where
     it states none)."""
-    overall_p90 = p90_miss_of(actual - predicted)
+    # The one model compared, under a name that only keys it here.
+    return segment_tables_of(segments, actual, {"model": predicted}, units, periods,
+                             yes_no=yes_no, seed=seed, level=level,
+                             smallest_difference=smallest_difference, part=part)["model"]
+
+
+def segment_tables_of(segments: list[Segment], actual: np.ndarray,
+                      predictions: Mapping[str, np.ndarray], units: np.ndarray,
+                      periods: np.ndarray | None, *, yes_no: bool, seed: int, level: float,
+                      smallest_difference: float | None = None,
+                      part: str = "Validation") -> dict[str, pd.DataFrame]:
+    """Each model's Segment table (`segment_table_of`) of the same `segments` and rows, by
+    model in the order of `predictions`, each model's predictions by name: every table the
+    same as that model's built alone. Built Segment by Segment, each Segment's Unit resamples
+    are drawn once and every model's measures read from each batch before the next, so the
+    draws cost the same whatever the models compared."""
+    overall_p90s = {model: p90_miss_of(actual - predicted)
+                    for model, predicted in predictions.items()}
     period_codes = None
     if periods is not None:
         period_codes = _codes_and_labels_of(periods)[0]
     segments = _first_of_each_name(segments)
     everything = Segment(name="overall", kind="overall", columns=[],
                          rows=np.arange(len(actual)))
-    rows = [_table_row(segment, actual, predicted, units, period_codes, overall_p90, yes_no,
-                       seed, level, part) for segment in [everything, *segments]]
+    rows: dict[str, list[dict[str, object]]] = {model: [] for model in predictions}
+    for segment in [everything, *segments]:
+        for model, row in _table_rows(segment, actual, predictions, units, period_codes,
+                                      overall_p90s, yes_no, seed, level, part).items():
+            rows[model].append(row)
+    return {model: _segment_table_from_rows(model_rows, segments, actual, predictions[model],
+                                            units, yes_no, level, smallest_difference)
+            for model, model_rows in rows.items()}
+
+
+def _segment_table_from_rows(rows: list[dict[str, object]], segments: list[Segment],
+                             actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
+                             yes_no: bool, level: float,
+                             smallest_difference: float | None) -> pd.DataFrame:
+    """One model's Segment table from its `rows`, the overall one then `segments`' in order:
+    with its gaps and ranks, in `segment_table_of`'s order, and each reading's columns."""
     table = pd.DataFrame(rows)
     table["periods"] = table["periods"].astype("Int64")
     _add_gaps_and_ranks(table, units, actual, predicted, segments, yes_no)
@@ -655,29 +687,56 @@ def _first_of_each_name(segments: list[Segment]) -> list[Segment]:
     return kept
 
 
-def _table_row(segment: Segment, actual: np.ndarray, predicted: np.ndarray,
-               units: np.ndarray, period_codes: np.ndarray | None, overall_p90: float,
-               yes_no: bool, seed: int, level: float, part: str) -> dict[str, object]:
-    """One Segment's row of the Segment table, before its gap and ranks, each interval at
-    confidence `level`."""
+def _table_rows(segment: Segment, actual: np.ndarray,
+                predictions: Mapping[str, np.ndarray], units: np.ndarray,
+                period_codes: np.ndarray | None, overall_p90s: Mapping[str, float],
+                yes_no: bool, seed: int, level: float, part: str
+                ) -> dict[str, dict[str, object]]:
+    """One Segment's row of each model's Segment table, before its gap and ranks, each
+    interval at confidence `level`, every model measured on the same Unit resamples."""
     positions = segment.positions
     units_here = units[positions]
     unit_count = len(np.unique(units_here))
     periods = None
     if period_codes is not None:
         periods = len(np.unique(period_codes[positions]))
-    row = {"segment": segment.name, "kind": segment.kind,
-           "columns": ", ".join(segment.columns), "rows": len(segment.rows),
-           "units": unit_count, "periods": periods,
-           "ranked": _is_rankable(segment, unit_count),
-           "note": _note_of(segment, unit_count, part)}
-    measures = error_measures_of(actual[positions], predicted[positions], units_here,
-                                 seed, level=level, overall_p90=overall_p90, yes_no=yes_no)
-    for name, (estimate, low, high) in measures.items():
-        row[name] = estimate
-        row[f"{name}_low"] = low
-        row[f"{name}_high"] = high
-    return row
+    described = {"segment": segment.name, "kind": segment.kind,
+                 "columns": ", ".join(segment.columns), "rows": len(segment.rows),
+                 "units": unit_count, "periods": periods,
+                 "ranked": _is_rankable(segment, unit_count),
+                 "note": _note_of(segment, unit_count, part)}
+    rows = {model: dict(described) for model in predictions}
+    measures = _error_measures_by_model_of(
+        actual[positions], {model: predicted[positions]
+                            for model, predicted in predictions.items()},
+        units_here, seed, level=level, overall_p90s=overall_p90s, yes_no=yes_no)
+    for (model, name), (estimate, low, high) in measures.items():
+        rows[model][name] = estimate
+        rows[model][f"{name}_low"] = low
+        rows[model][f"{name}_high"] = high
+    return rows
+
+
+def _error_measures_by_model_of(actual: np.ndarray, predictions: Mapping[str, np.ndarray],
+                                units: np.ndarray, seed: int, *, level: float,
+                                overall_p90s: Mapping[str, float], yes_no: bool
+                                ) -> dict[tuple[str, str], tuple[float, float, float]]:
+    """`error_measures_of`'s measures of a Segment's rows for each model of `predictions`, by
+    model and measure, each model's the same as its own call's: every model's statistics are
+    read from each batch of the one seeded set of Unit resamples, drawn once."""
+    statistics = {model: error_statistics_of(actual, predicted, units,
+                                             overall_p90=overall_p90s[model], yes_no=yes_no)
+                  for model, predicted in predictions.items()}
+
+    def statistics_of_every_model(unit_counts: np.ndarray
+                                  ) -> dict[tuple[str, str], np.ndarray]:
+        by_model_and_measure: dict[tuple[str, str], np.ndarray] = {}
+        for model, measures_of in statistics.items():
+            by_model_and_measure.update({(model, name): values
+                                         for name, values in measures_of(unit_counts).items()})
+        return by_model_and_measure
+
+    return estimates_with_unit_intervals_of(statistics_of_every_model, units, seed, level)
 
 
 def _is_rankable(segment: Segment, unit_count: int) -> bool:
