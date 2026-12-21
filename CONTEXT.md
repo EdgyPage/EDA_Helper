@@ -339,6 +339,13 @@ as measured, with an interval at the run's Confidence level. A level whose inter
 smallest's is tied for most consistent.
 _Avoid_: most stable, least variable
 
+**Shuffle test**:
+A test of whether a relation beats noise: the measure on the real rows against the same measure on
+copies whose Target (or Predictor) is shuffled, whole Units, and a Predictor's one-hot columns or a
+cluster of closely correlated Predictors, moving together. Its p is (1 + the copies at least as
+good) / (copies + 1), and it keeps the relation where p is at most alpha.
+_Avoid_: randomization test
+
 **Shift and spread reading**:
 Each level's place on two measures side by side, whether it is best (or tied) and whether it is
 the most consistent (or tied): Benchmark when both, Erratic best when best but not consistent,

@@ -146,6 +146,7 @@
   "tests/toolbox/test_segments.py": 34.6,
   "tests/toolbox/test_segments_best_level.py": 1.9,
   "tests/toolbox/test_segments_detectable.py": 4.3,
+  "tests/toolbox/test_shuffle_test.py": 1.4,
   "tests/toolbox/test_split.py": 24.0,
   "tests/toolbox/test_steps_describe.py": 11.1,
   "tests/toolbox/test_steps_effects.py": 21.3,
