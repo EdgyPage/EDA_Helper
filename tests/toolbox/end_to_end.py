@@ -195,10 +195,12 @@ def assert_prior_exposure(done: Ran, earlier: Ran) -> None:
 
 
 def _publication_text_of(done: Ran) -> str:
-    """A rebuild keeps its plan and times. Prior exposure and HTML size change with
-    publication and are checked separately."""
+    """A rebuild keeps its plan and step times. Check the sizes and time spent writing
+    this particular Report separately. A rebuild can reuse Topics and have a new baseline."""
     folder = report_checks.publication_folder(done.folder)
     text = report_checks.checked_html_total(done.text, folder)
+    text = report_checks.checked_generation_metrics(text, folder)
+    text = re.sub(r'<p class="generation-metrics">[^<]*</p>', "", text, count=1)
     text = text.replace(done.folder.name, "<run>")
     if done.workflow in WORKFLOWS_WITH_EXPOSURE:
         text = text.replace('<li><a href="#exposure">Prior exposure</a></li>', "")
