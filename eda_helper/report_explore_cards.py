@@ -20,7 +20,7 @@ from .steps_explore import WITH_INTERACTIONS
 from .suite_models import NUMBER_TYPES, model_row
 from .suite_transforms import transform_row
 from .text import number_text
-from .wording import joined_as_list, sample_size_text
+from .wording import count_of, joined_as_list, sample_size_text
 
 
 # --- Model cards ------------------------------------------------------------------------------
@@ -367,18 +367,39 @@ def _card_importances_html(data: dict[str, object], links: report.ReportLinks) -
         unit = links.units.get(data["target"], "")
         if unit:
             measure_name = f"{measure_name} in {unit}"
-    level = intervals.level_text(float(data["level"]))
     header = ("<p>Permutation importance on complete Validation rows, "
               f"{page.escaped_text(sample)}. ")
     if measure is None:
         header += "Each Predictor was shuffled once. "
     else:
-        header += ("Each Predictor or group was shuffled five times. "
-                   f"The {level} interval compares scores on the same resampled "
-                   "Units before and after shuffling. ")
+        header += "Each Predictor or group was shuffled five times. "
+        level = intervals.level_text(float(data["level"]))
+        header += _importance_interval_text(importances, level)
     header += "A positive value means shuffling made the score worse.</p>"
     table = _importance_table(importances["table"], links, f"Importance ({measure_name})")
     return f"{header}{sentences}{page.data_table(table)}"
+
+
+def _importance_interval_text(importances: dict[str, object], level: str) -> str:
+    """Describe the draws and any missing intervals from the evidence the card saved."""
+    resamples = importances.get("resamples")
+    if resamples is None:
+        if any(row.get("interval_low") is not None for row in importances["table"]):
+            return (f"The {level} interval compares scores on the same resampled "
+                    "Units before and after shuffling. ")
+        return ""
+    if resamples == 0:
+        return "These rows cover only one Unit, so there is no interval. "
+    text = (f"The run drew {count_of(resamples, 'Unit resample')} per Predictor or group "
+            f"for the {level} interval. Each resample uses the same Units before and "
+            "after shuffling. ")
+    if any(row.get("interval_low") is None for row in importances["table"]):
+        text += ("A blank interval means the score change was unavailable in at least "
+                 "one resample. ")
+        if importances["measure"] == "auc":
+            text += ("AUC needs both a yes and a no in each resample. Even when Validation "
+                     "has both, a resample can contain only yeses or only noes. ")
+    return text
 
 
 def _importance_table(entries: list[dict[str, object]], links: report.ReportLinks,

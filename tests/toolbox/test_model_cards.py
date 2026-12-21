@@ -392,6 +392,30 @@ def test_a_model_card_carries_the_shared_validation_importance_and_intervals(
         for entry in expected.table.itertuples(index=False)]
 
 
+def test_a_model_card_saves_only_the_importance_resamples_drawn(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = many_predictor_rows(100, 1)
+    fit = suite_models.model_row("ols").fit(rows, "full")
+    one_unit = replace(rows, units=rows.part)
+    evidence = card_of(fit, one_unit)["importances"]
+    first = evidence["table"][0]
+    assert first["importance"] is not None
+    assert first["interval_low"] is first["interval_high"] is None
+    refused = model_cards.model_card_of(fit, rows, refusal="Fit failed.")
+    no_validation = replace(rows, part=np.where(rows.part == VALIDATION, -1, rows.part))
+    empty = card_of(fit, no_validation)["importances"]
+    for missing in (evidence, refused.data["importances"], empty):
+        assert missing.get("resamples") in (None, 0)
+
+    # The card may be made later, with the usual count restored.
+    with monkeypatch.context() as short_walk:
+        short_walk.setattr(intervals, "RESAMPLES", 20)
+        measured = understanding.permutation_importances_of(fit, rows)
+    reused = model_cards.model_card_of(fit, rows, importances=measured)
+    assert reused.data["importances"].get("resamples") == 20
+    assert card_of(fit, rows)["importances"]["resamples"] == 500
+
+
 def test_a_model_card_says_when_importance_has_no_complete_validation_rows(
         monkeypatch: pytest.MonkeyPatch) -> None:
     fit, rows = fitted("numeric", "ols")
