@@ -2,7 +2,7 @@
 
 Type: design
 Status: open
-Blocked by: 27, 18
+Blocked by: 27, 18 (both resolved; see Comments)
 
 A placeholder so the topic isn't lost. It holds the design tracts the user's reading on AutoML
 opened (2026-12-20) that research can inform but not settle. When 27 and 18 report, the
@@ -69,3 +69,4 @@ lists each tract with its decision.
 
 ## Comments
 - 2026-12-20, maintainer, from 18: tract 3 is settled by the numbers. The smallest list within one SE of a model's best is reported beside its best, not picked: it holds for OLS (1.00, and truly a little better) but not for gradient boosting (0.898, truly worse by 0.20 SE). Tract 2's pick between lists: 18's paired-interval rule (keep every Predictor unless another list is wholly better on Validation) passes D23 at 0.987, ticket 60, waiting on the user's call on D26's 'the best by Validation is kept'.
+- 2026-12-20, maintainer, from 27: tract 1 (per-model lists) measured: same pick in 143/160, never worse on Confirmation (0/160), better in 7/160; no extra fits inside the rounds, twice today's fits against the stand-in design. Ticket 56, the user's call (D27's last clause). Tract 2 settled: four sound screens (grid, mutual information, ReliefF, stability selection) beside the full list, deduplicated (19% of lists repeat); shadows unsound until they get a Target-shuffle null (ticket 52). Tract 4 settled in part: the classes work (redundant 43/43 with the partner named; noise 947/967); interaction-only needs its own shuffle test on interaction information (240/240, false keeps 0.049), in ticket 53; how the Report shows the three questions of relevance is still open. Tract 5: ticket 55. Tract 6: 27's costs per screen and per round. Tract 7 (leakage) is unresearched.
