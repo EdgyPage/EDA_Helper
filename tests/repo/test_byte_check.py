@@ -97,6 +97,12 @@ def test_the_dashboard_s_seconds_per_operation_is_noise(tmp_path):
     assert comparison.passed, byte_check.result_text(comparison)
 
 
+def test_the_time_the_estimate_s_counted_steps_took_is_noise():
+    line = "under a minute for the steps it could count, which took 0.1 seconds. n = 20"
+    assert byte_check.without_noise(line) == byte_check.without_noise(
+        line.replace("0.1 seconds", "2 minutes"))
+
+
 def test_the_overview_s_html_total_is_noise():
     line = '<p class="notice">HTML pages total 0.4597 MiB. Check the file size limit.</p>'
     assert byte_check.without_noise(line) == byte_check.without_noise(

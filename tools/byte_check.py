@@ -79,15 +79,18 @@ NOISE = (
           replacement=r"\1<seconds>\2<memory>"),
     Noise(name="seconds",
           reason="Elapsed seconds, saved under a key or written in the Report generation's "
-                 "paragraph, the time the steps took in all, and the rate the Dashboard "
-                 "reads from them, are measured each run.",
+                 "paragraph, the time the steps took in all, the time the Run plan's "
+                 "estimate says its counted steps took, and the rate the Dashboard reads "
+                 "from them, are measured each run.",
           pattern=re.compile(rf'("(?:seconds|graph_seconds|assembly_seconds|'
                              rf'verification_seconds|seconds_per_operation)": ){NUMBER}|'
                              rf"((?:Graph|Assembly|Verification) seconds )(?:below )?{NUMBER}|"
                              rf"(The steps took ){NUMBER} (?:seconds?|minutes?|hours?)|"
                              rf"(Earlier sittings also spent ){NUMBER} "
+                             rf"(?:seconds?|minutes?|hours?)|"
+                             rf"(for the steps it could count, which took ){NUMBER} "
                              rf"(?:seconds?|minutes?|hours?)"),
-          replacement=r"\1\2\3\4<seconds>"),
+          replacement=r"\1\2\3\4\5<seconds>"),
     Noise(name="memory",
           reason="A step's peak memory, in MiB, is measured each run.",
           pattern=re.compile(rf'("memory_peak_mib": ){NUMBER}'),
