@@ -96,8 +96,9 @@ NOISE = (
           reason="The Report's page and packet sizes, in bytes, count the characters of the "
                  "seconds and memory above, whose lengths differ run to run.",
           pattern=re.compile(r'("(?:html_bytes|largest_page_bytes|packet_bytes)": )\d+|'
-                             r"((?:HTML bytes|Largest page bytes|Packet bytes) )[\d,]+"),
-          replacement=r"\1\2<bytes>"),
+                             r"((?:HTML bytes|Largest page bytes|Packet bytes) )[\d,]+|"
+                             rf"(HTML pages total ){NUMBER}( MiB)"),
+          replacement=r"\1\2\3<bytes>\4"),
     Noise(name="Report generation padding",
           reason="The Report generation's paragraph is padded with spaces to a fixed size, so "
                  "the padding is as long as the seconds and sizes above leave it.",

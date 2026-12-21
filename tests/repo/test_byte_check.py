@@ -97,6 +97,13 @@ def test_the_dashboard_s_seconds_per_operation_is_noise(tmp_path):
     assert comparison.passed, byte_check.result_text(comparison)
 
 
+def test_the_overview_s_html_total_is_noise():
+    line = '<p class="notice">HTML pages total 0.4597 MiB. Check the file size limit.</p>'
+    assert byte_check.without_noise(line) == byte_check.without_noise(
+        line.replace("0.4597", "0.4596"))
+    assert "HTML pages total <bytes> MiB" in byte_check.without_noise(line)
+
+
 def test_a_run_s_own_record_of_its_time_is_left_out(tmp_path):
     before = {"compare/run-compare-1/report-abcd1234/how_this_run_ran.html": "<p>3.1 s</p>\n",
               "compare/run-compare-1/packet/graph/run-step-times.csv": "step,seconds\na,3.1\n"}
