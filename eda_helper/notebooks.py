@@ -90,8 +90,12 @@ WORDS = {
     "Segment": "a group of Units analysed apart from the rest.",
     "Grouping column": "a category column the Run file names, such as `site`, each of whose "
                        "values makes one Segment: all the orders of one site, say.",
-    "Lead": "a Segment where every model predicts worse than elsewhere: a pointer to "
-            "something the data may not measure, to follow up outside the Toolbox.",
+    "Lead": "a Segment to investigate outside the Toolbox. A shared gap means every model "
+            "with a Segment table misses by measurably more there than overall. In explore "
+            "these are the first five models in each Validation ranking, or all if fewer. "
+            "A shared gap needs at least two models. Explore can also flag an interaction "
+            "Lead without a shared gap. Adding interactions reduces one model's median miss "
+            "there and closes at least half its gap with the overall median miss.",
     "Period": "a span of time whose Predictors are distributed differently from the spans "
               "beside it.",
     "Derived set": "columns a run made from a Clean dataset, row for row, such as a Period "

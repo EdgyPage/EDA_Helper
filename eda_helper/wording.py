@@ -205,8 +205,8 @@ def not_detected_sentence(looked_for: str, estimate: str, interval: tuple[str, s
 
 
 # The opening of a Lead's sentence, after "Lead" or "Partial Lead".
-LEAD_OPENING = ("for qualitative research, not a finding: at {segment}, every model misses by "
-                "more (90th-percentile error {error_here} here, against {error_overall} "
+LEAD_OPENING = ("for qualitative research, not a finding: at {segment}, {comparison} "
+                "(90th-percentile error {error_here} here, against {error_overall} "
                 "overall).")
 LEAD_CLOSING = "Something here may not be measured."
 # How a partial Lead's sentence opens, and how a Report shows that opening, saying what
@@ -233,18 +233,21 @@ LEAD_CHECKS_NOT_PASSED = {
 }
 
 
-def lead_sentence(segment: str, error_here: str, error_overall: str) -> str:
+def lead_sentence(segment: str, error_here: str, error_overall: str, *,
+                  models_with_tables: int | None = None) -> str:
     """A Lead's sentence, in its fixed wording, saying "no column checked" rather than "no
     column we have", which would claim more than the check covers: the Segment, and its
     90th-percentile error against the error overall, each written in the Target's units. A
-    Lead passed every check; one that didn't is `partial_lead_sentence`'s."""
-    opening = _lead_opening(segment, error_here, error_overall)
+    Lead passed every check; one that didn't is `partial_lead_sentence`'s. Explore gives
+    the number of `models_with_tables` for this view."""
+    opening = _lead_opening(segment, error_here, error_overall, models_with_tables)
     return (f"Lead {opening} No column checked explains the gap, it persisted into later data, "
             f"and the data checks are clean. {LEAD_CLOSING}")
 
 
 def partial_lead_sentence(segment: str, error_here: str, error_overall: str,
-                          not_passed: list[str]) -> str:
+                          not_passed: list[str], *,
+                          models_with_tables: int | None = None) -> str:
     """A partial Lead's sentence: a Lead's, naming the checks it passed and each one it
     didn't. `not_passed` names each of those by its key in
     `LEAD_CHECKS_NOT_PASSED`, such as ["persistence_not_testable"] for a Lead in two years of
@@ -261,7 +264,7 @@ def partial_lead_sentence(segment: str, error_here: str, error_overall: str,
         checks = f"{joined_as_list(passed)}, but {joined_as_list(short_of)}"
     else:
         checks = joined_as_list(short_of)
-    opening = _lead_opening(segment, error_here, error_overall)
+    opening = _lead_opening(segment, error_here, error_overall, models_with_tables)
     return f"{PARTIAL_LEAD}{opening} {sentence_start(checks)}. {LEAD_CLOSING}"
 
 
@@ -273,9 +276,15 @@ def shown_lead_sentence(sentence: str) -> str:
     return sentence
 
 
-def _lead_opening(segment: str, error_here: str, error_overall: str) -> str:
-    """The opening of a Lead's sentence, after "Lead" or "Partial Lead", filled."""
-    return LEAD_OPENING.format(segment=segment, error_here=error_here,
+def _lead_opening(segment: str, error_here: str, error_overall: str,
+                  models_with_tables: int | None) -> str:
+    """Name the scope of an explore Lead. Periods still checks every model it fits."""
+    comparison = "every model misses by more"
+    if models_with_tables is not None:
+        comparison = (f"the {count_of(models_with_tables, 'model')} with Segment tables "
+                      "each miss by more. The errors shown are for the Validation Leaderboard "
+                      "winner")
+    return LEAD_OPENING.format(segment=segment, comparison=comparison, error_here=error_here,
                                error_overall=error_overall)
 
 

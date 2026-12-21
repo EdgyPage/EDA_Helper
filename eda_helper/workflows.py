@@ -243,9 +243,9 @@ EXPLORE = Workflow(
              decision=True,
              reuse_on_rejection=steps_explore_models.OPTIONAL_MODEL_PROPOSAL_PREFIXES),
         Step(function=steps_explore_segments.segments_and_leads,
-             title="Find the Segments, groups of Units the models predict worse than the "
-                   "rest, and the Leads: Segments where every model does, pointing to "
-                   "something the data doesn't measure",
+             title="Find Segments and compare the top five models in each Validation "
+                   "ranking, or all if fewer. With at least two models, look for Leads "
+                   "where each of these models misses by measurably more than it does overall",
              reads=("objective", "columns")),
         Step(function=steps_explore_confirmation.confirmation,
              title="Score the best models, chosen on the Validation part, once on the "

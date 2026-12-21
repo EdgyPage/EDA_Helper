@@ -1,7 +1,6 @@
-"""explore's `segments_and_leads` step: the Segments on the large misses of the model chosen
-best overall, every model's Segment table, the best model per Segment, and the Leads where the
-Confirmation part can't test their persistence; with the views and parts' rows
-`steps_explore_confirmation` reads again.
+"""explore's `segments_and_leads` step finds Segments, compares the leading models in
+each and reports Leads when the Confirmation part can't test their persistence.
+`steps_explore_confirmation` reuses the discovery model and the models with Segment tables.
 """
 
 from __future__ import annotations
@@ -22,7 +21,7 @@ from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
 from .records import ArtifactData, Sample, StepInputs, StepResult
 from .run_file import smallest_difference_of
 from .refusals import refuse
-from .run_plan import BASELINE_ROW, add_result, is_period_set
+from .run_plan import add_result, is_period_set
 from .run_summary import gathered_sizes, segment_sizes_of
 from .segments import (
     BEST_MODELS_PREFIX, PeriodReader, Segment, best_models_of, cluster_segments_of,
@@ -43,6 +42,8 @@ from .wording import joined_as_list
 
 
 INTERACTION_SEGMENTS = "table:interaction-segments"
+# Each Validation Leaderboard supplies its own models, regardless of how many slots it shows.
+SEGMENT_MODEL_LIMIT = 5
 # A time-to-event Target's Segment table, by its part: how long until the event in each.
 TIME_TO_EVENT_SEGMENTS = "table:time-to-event-segments"
 # The Leads table's columns.
@@ -101,13 +102,10 @@ def _segments_of_kind(inputs: StepInputs, target: str) -> StepResult:
 
 
 def _segments_of(inputs: StepInputs, target: str) -> StepResult:
-    """One Target's Segments, every compared model's Segment table, the best model in each,
-    and, with under three years of history, its Leads."""
+    """Find Segments before limiting their tables and Leads to each Leaderboard's top fits."""
     profile = _persistence_profile(inputs, _profile_of(inputs.earlier, target))
     rows, fits = _rows_and_fits_again_of(inputs, profile)
     validation, grouping, period_columns = _validation_segment_rows_of(inputs, profile, rows)
-    scores = artifact_of(inputs.earlier["models"],
-                         artifact_id_of("table:model-scores", target)).data
     setup = artifact_of(inputs.earlier["models"], artifact_id_of(MODELS_PROFILE, target)).data
     discovery = _segment_profile_of(target, grouping, period_columns, len(validation.positions))
     result = StepResult(artifacts=[discovery])
@@ -115,40 +113,43 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
     smallest = smallest_difference_of(inputs.run_file["objective"], target)
     for view in inner_parts(target, _segments_part(rows),
                             _views_of(rows, fits, validation.positions)):
-        best = _best_overall_of(scores, view)
+        board = _ranked_leaderboard_of(inputs, target, view.label)
+        ranked = [name for name in board["model"] if name in view.predicted]
+        best = _best_overall_of(ranked, view)
         kept = set(setup.get("interaction_models", []))
-        augmented = {name: predicted for name, predicted in view.predicted.items()
-                     if name in kept}
-        interaction_best = (_best_overall_of(scores, replace(view, predicted=augmented))
+        augmented = {name: view.predicted[name] for name in ranked if name in kept}
+        interaction_best = (_best_overall_of(ranked, replace(view, predicted=augmented))
                             if augmented else None)
-        discovery_model = interaction_best or best
+        discovery_model = best if interaction_best is None else interaction_best
         discovery.data["discovery_models"][view.label] = discovery_model
         found, sample = _found_segments_of(
             validation, view, discovery_model, profile, grouping)
         if sample is not None:
             result.samples.append(sample)
-        met.append(segment_sizes_of(found, len(view.predicted)))
-        tables = segment_tables_of(found, view.actual, view.predicted, validation.units,
+        selected = ranked[:SEGMENT_MODEL_LIMIT]
+        discovery.data["compared_models"][view.label] = selected
+        compared = {name: view.predicted[name] for name in _models_in_fit_order(view, selected)}
+        met.append(segment_sizes_of(found, len(compared)))
+        tables = segment_tables_of(found, view.actual, compared, validation.units,
                                    validation.periods, yes_no=view.yes_no, seed=SEED,
                                    level=rows.level, smallest_difference=smallest)
-        discovery.data["compared_models"][view.label] = list(tables)
         interaction = _interaction_segments_of(
             setup, view, found, validation, interaction_best, rows.level)
         if interaction is not None:
             result.artifacts.append(interaction)
-            tables[interaction_best] = tables[interaction_best].merge(
-                interaction.data, on="segment", how="left")
+            if interaction_best in tables:
+                tables[interaction_best] = tables[interaction_best].merge(
+                    interaction.data, on="segment", how="left")
         result.artifacts.extend(_segment_artifacts(target, view, tables, rows.level))
         for name, table in tables.items():
             table_id = artifact_id_of("table:segments", target, view.label, name)
             add_result(result, segment_tests_of(table, table_id, target, name, "Validation"))
-        if profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE:
+        if len(tables) >= 2 and profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE:
             leads = leads_of(found, tables, validation.table, view.actual,
                              view.predicted[best], validation.units, profile["predictors"],
                              years_of_history=profile["years_of_history"], later_tables=None,
                              seed=SEED, level=rows.level)
-            result.artifacts.append(_leads_artifact(profile, view, leads, "Validation",
-                                                    _models_fit_of(inputs, fits, target)))
+            result.artifacts.append(_leads_artifact(profile, view, leads, selected))
     return replace(result, sizes=gathered_sizes(met))
 
 
@@ -247,15 +248,6 @@ def _interaction_segments_of(setup: dict[str, object], view: _View, found: list[
                  "A Lead marks a measured improvement and at least half of the Segment's "
                  f"excess over the overall median miss going away.{meaning}"),
         n=len(validation.positions), data=table)
-
-
-def _models_fit_of(inputs: StepInputs, fits: ModelFits, target: str) -> int | None:
-    """How many models the run fit for `target`, all but the baseline, in a run the Run
-    file's suite.only narrowed; None in a run of every default."""
-    setup = artifact_of(inputs.earlier["models"], artifact_id_of(MODELS_PROFILE, target)).data
-    if setup["only"] is None:
-        return None
-    return len({fit.row for fit in fits.fits} - {BASELINE_ROW})
 
 
 def _named_period_columns_of(study_folder: Path, profile: dict[str, object],
@@ -375,22 +367,28 @@ def _class_views_of(rows: ModelRows, actual: np.ndarray,
     return views
 
 
-def _best_overall_of(scores: pd.DataFrame, view: _View) -> str:
-    """The model chosen best overall on the Validation part, from the models step's scores, by
-    `best_models_of`'s rule."""
-    classes = scores["class"].fillna("").astype(str)
-    tables = {}
-    for name in view.predicted:
-        scored = scores[(scores["model"] == name) & (classes == view.label)]
-        tables[name] = scored.assign(segment="overall", ranked=True, note="")
-    return str(best_models_of(tables, yes_no=view.yes_no)["best_model"].iloc[0])
+def _ranked_leaderboard_of(inputs: StepInputs, target: str, label: str) -> pd.DataFrame:
+    """The Validation Leaderboard in rank order, leaving out refused fits without a slot."""
+    board = artifact_of(inputs.earlier["models"],
+                        artifact_id_of("table:leaderboard", target, label)).data
+    return board[board["slot"].notna()]
+
+
+def _best_overall_of(ranked: list[str], view: _View) -> str:
+    """The first of the view's models in Validation Leaderboard order."""
+    return next(name for name in ranked if name in view.predicted)
+
+
+def _models_in_fit_order(view: _View, selected: list[str]) -> list[str]:
+    """Keep the original fit order for Segment score ties and the order of shared Leads."""
+    return [name for name in view.predicted if name in selected]
 
 
 def _found_segments_of(validation: _PartRows, view: _View, best: str,
                        profile: dict[str, object],
                        grouping: list[str]) -> tuple[list[Segment], Sample | None]:
     """The Segments of the Validation rows: the naive ones first, then the tree's and the
-    scan's on the large misses of the model chosen best overall, then the clusters of the
+    scan's on the large misses of the discovery model, then the clusters of the
     measured Predictors, with the sample they were found on."""
     is_large = large_misses_of(view.actual, view.predicted[best])
     columns = [name for name in dict.fromkeys([*profile["predictors"], *grouping])
@@ -425,19 +423,19 @@ def _segment_artifacts(target: str, view: _View, tables: dict[str, pd.DataFrame]
                 f"(seed {SEED})."))
     best = best_models_of(tables, yes_no=view.yes_no)
     caution = winners_curse_sentence(next(iter(tables.values())))
+    compared = joined_as_list(list(tables))
     artifacts.append(_table_artifact(
             artifact_id_of(BEST_MODELS_PREFIX, target, view.label),
-            f"The best model of {whose} overall and in each Segment", best,
-            " ".join(["The model chosen best overall and in each ranked "
-            "Segment, on the Validation part.", caution]).strip()))
+            f"The best model of {whose} by unweighted Segment scores", best,
+            " ".join([f"The overall row and each ranked Segment use unweighted Validation "
+                      f"scores from the models with Segment tables ({compared}).",
+                      caution]).strip()))
     return artifacts
 
 
 def _leads_artifact(profile: dict[str, object], view: _View, leads: list[Lead],
-                    part: str, models_fit: int | None) -> ArtifactData:
-    """The Leads of the Target `profile` describes as a table, each with its sentence, for
-    qualitative research; in a run suite.only narrowed, `models_fit` counts the models fit,
-    which each sentence says its "every model" is."""
+                    compared: list[str]) -> ArtifactData:
+    """The shared Leads and the models they cover, with `compared` in Validation rank order."""
     target = str(profile["target"])
     units = str(profile["units"])
     rows = []
@@ -446,18 +444,23 @@ def _leads_artifact(profile: dict[str, object], view: _View, leads: list[Lead],
                      "sentence": lead_sentence_of(
                          lead, _in_units(lead.error_here, target, units, view.yes_no),
                          _in_units(lead.error_overall, target, units, view.yes_no),
-                         models_fit=models_fit),
+                         models_fit=len(compared)),
                      "error_here": lead.error_here, "error_overall": lead.error_overall,
                      "gap_closed_by_columns": lead.gap_closed_by_columns,
                      "not_passed": "; ".join(lead.not_passed),
                      "data_problems": " ".join(lead.data_problems)})
     whose = _whose_of(target, view.label)
+    persistence = ""
+    if profile["years_of_history"] >= YEARS_TO_TEST_PERSISTENCE:
+        persistence = " The same models were checked on Confirmation."
     return _table_artifact(
             artifact_id_of("table:leads", target, view.label), f"Leads for {whose}",
             pd.DataFrame(rows, columns=LEAD_COLUMNS),
-            f"Segments where every model misses {whose} by more than overall, found on "
-            f"the {part} part, for qualitative research: each sentence names the checks "
-            f"a Lead didn't pass. {GAP_CLOSED_WORDS}")
+            f"Segments where each model with a Segment table ({joined_as_list(compared)}) "
+            f"misses {whose} by more than overall on Validation.{persistence} The errors "
+            f"shown are for {compared[0]}, first on the Validation Leaderboard. "
+            "Each Lead names the checks it didn't pass. "
+            f"{GAP_CLOSED_WORDS}")
 
 
 def _in_units(value: float, target: str, units: str, yes_no: bool) -> str:

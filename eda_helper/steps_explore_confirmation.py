@@ -21,7 +21,7 @@ from .checkpoints import inner_parts
 from .charts_winner import prediction_points_of
 from .clean_dataset import CONFIRMATION, PARTS, VALIDATION
 from .conformal import coverage_by_segment
-from .leads import leads_of
+from .leads import Lead, leads_of
 from .model_cards import card_id_of
 from .records import ArtifactData, Claim, StepInputs, StepResult
 from .run_file import smallest_difference_of
@@ -49,8 +49,9 @@ from .steps_explore_models import (
 )
 from .steps_explore_segments import (
     _PartRows, _View, _best_overall_of, _class_views_of, _compared_predictions_of,
-    _found_segments_of, _leads_artifact, _models_fit_of, _part_rows_of, _segments_part,
-    _time_to_event_segments_of, _unusual_row_numbers, _views_from_predictions_of,
+    _found_segments_of, _leads_artifact, _models_in_fit_order, _part_rows_of,
+    _ranked_leaderboard_of, _segments_part, _time_to_event_segments_of, _unusual_row_numbers,
+    _views_from_predictions_of,
 )
 from .suite_models import (
     CLASS_TYPES, NUMBER_TYPES, ModelRows, ModelScores, complete_rows_sentence,
@@ -93,10 +94,8 @@ def confirmation(inputs: StepInputs) -> StepResult:
 
 def _segment_parts_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
                       held_out: ModelRows
-                      ) -> tuple[list[str], dict[str, str], tuple[_PartRows, _PartRows]]:
-    """What the Segments step found its Segments with, read again for the Confirmation part:
-    the grouping columns, each view's discovery model, and the Validation and Confirmation
-    parts' rows."""
+                      ) -> tuple[dict[str, object], tuple[_PartRows, _PartRows]]:
+    """The saved grouping columns, discovery and comparison models, and both parts' rows."""
     segment_profile = artifact_of(inputs.earlier["segments_and_leads"],
                                   artifact_id_of(SEGMENTS_PROFILE, rows.target)).data
     grouping = segment_profile["grouping"]
@@ -106,7 +105,7 @@ def _segment_parts_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
                            period_columns, unusual_rows=unusual_rows),
              _part_rows_of(inputs.study_folder, profile, held_out, CONFIRMATION, grouping,
                            period_columns, unusual_rows=unusual_rows))
-    return grouping, segment_profile.get("discovery_models", {}), parts
+    return segment_profile, parts
 
 
 def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
@@ -122,11 +121,8 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
             _time_to_event_segments_of(inputs, profile, CONFIRMATION, grouping)])
     profile = _persistence_profile(inputs, profile)
     rows, fits = _rows_and_fits_again_of(inputs, profile)
-    chosen, boards = _confirmation_candidates_of(inputs, rows)
     persistence = profile["years_of_history"] >= YEARS_TO_TEST_PERSISTENCE
-    scored = chosen
-    if persistence:
-        scored = [fit.name for fit in fits.fits if fit.row not in NOT_COMPARED_ROWS]
+    chosen, scored, boards = _confirmation_candidates_of(inputs, rows, fits, persistence)
     held_out, scored, unavailable = _confirmation_scope(rows, scored)
     scores = confirmation_scores_of(fits.fits, scored, held_out, SEED, keep_ranking_draws=True)
     result = _confirmation_scores_result(target, held_out, scores, chosen, persistence,
@@ -134,7 +130,8 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
                                           unavailable=unavailable)
     result.artifacts.extend(_search_gain_artifacts(held_out, scores, boards))
     met = [{"chosen_fits": len(scored), "K": max(1, len(rows.classes))}]
-    grouping, discovery_models, parts = _segment_parts_of(inputs, profile, rows, held_out)
+    segment_profile, parts = _segment_parts_of(inputs, profile, rows, held_out)
+    grouping = segment_profile["grouping"]
     validation_scores = artifact_of(inputs.earlier["models"],
                                      artifact_id_of("table:model-scores", target)).data
     later_views = {view.label: view for view in _later_views_of(rows, scores)}
@@ -145,16 +142,17 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     segment_rules, no_positions = {}, np.empty(0, dtype=np.intp)
     views = _views_from_predictions_of(rows, parts[0].positions, validation_predictions)
     for view in inner_parts(target, f"{_segments_part(rows)} again", views):
-        best = _best_overall_of(validation_scores, view)
+        compared = segment_profile["compared_models"][view.label]
+        best = _best_overall_of(compared, view)
         if best not in later_views[view.label].predicted:
             continue
-        discovery = discovery_models.get(view.label, best)
+        discovery = segment_profile["discovery_models"][view.label]
         found, _ = _found_segments_of(parts[0], view, discovery, profile, grouping)
         segment_rules.update({segment.name: replace(segment, rows=no_positions)
                               for segment in found if segment.kind != "cluster"})
         segments_later = _segments_again(inputs, profile, parts, found,
                                          (view, later_views[view.label]), best, grouping,
-                                         rows.level, _models_fit_of(inputs, fits, target))
+                                         rows.level, compared)
         add_result(result, segments_later)
         met.append(segments_later.sizes)
         del found
@@ -288,21 +286,26 @@ def _confirmation_scope(rows: ModelRows, scored: list[str]
     return rows, [model for model in scored if model != name], True
 
 
-def _confirmation_candidates_of(inputs: StepInputs, rows: ModelRows
-                                ) -> tuple[list[str], list[pd.DataFrame]]:
-    """Each leaderboard and the models selected overall or in a Segment."""
+def _confirmation_candidates_of(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
+                                persistence: bool
+                                ) -> tuple[list[str], list[str], list[pd.DataFrame]]:
+    """The Validation choices, the models to score and each Leaderboard. A run with enough
+    history to test persistence keeps Confirmation scores for every compared model."""
     labels = list(rows.classes) if rows.target_type in CLASS_TYPES else [""]
     chosen = []
     boards = []
     for label in labels:
-        board = artifact_of(inputs.earlier["models"],
-                            artifact_id_of("table:leaderboard", rows.target, label)).data
+        board = _ranked_leaderboard_of(inputs, rows.target, label)
         best = artifact_of(inputs.earlier["segments_and_leads"],
                            artifact_id_of(BEST_MODELS_PREFIX, rows.target, label)).data
         chosen.extend(board.loc[board["checked_on_confirmation"], "model"].to_list())
         chosen.extend(best["best_model"].to_list())
         boards.append(board)
-    return list(dict.fromkeys(chosen)), boards
+    chosen = list(dict.fromkeys(chosen))
+    scored = chosen
+    if persistence:
+        scored = [fit.name for fit in fits.fits if fit.row not in NOT_COMPARED_ROWS]
+    return chosen, scored, boards
 
 
 def _winner_artifacts_of(inputs: StepInputs, rows: ModelRows, scores: ModelScores,
@@ -476,8 +479,9 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
         sentences.append("The Bayesian network shares no complete Confirmation rows with the "
                          "other models, so its Confirmation score is unavailable.")
     elif every_model:
-        sentences.append("Every model fitted is scored here, since three years of history "
-                         "let the Confirmation part test whether each Lead's gap persisted.")
+        sentences.append("Every model compared on Validation is scored here. Where at least "
+                         "two models have Segment tables, Confirmation checks whether each "
+                         "Lead's gap persisted for those same models.")
     table = scores.table
     if checked:
         sentences.append(RANKED_SENTENCE)
@@ -565,11 +569,11 @@ def _segments_again(inputs: StepInputs, profile: dict[str, object],
                     parts: tuple[_PartRows, _PartRows], found: list[Segment],
                     views: tuple[_View, _View], best: str,
                     grouping: list[str],
-                    level: float, models_fit: int | None) -> StepResult:
+                    level: float, compared: list[str]) -> StepResult:
     """The ranked Segments found by the tree or scan, any ranked unusual rows and the worst one,
-    re-formed on the Confirmation part and scored there with the best overall model; with
-    three years of history, the Leads, their persistence tested there, each sentence saying
-    `models_fit` where suite.only narrowed the run. Each interval and test is at confidence
+    re-formed on the Confirmation part and scored there with the Validation Leaderboard winner.
+    With three years of history, check the Leads' persistence for the models in
+    `compared` that had Segment tables on Validation. Each interval and test is at confidence
     `level`, and each Segment is marked against the Objective's smallest difference."""
     view, later = views
     target = profile["target"]
@@ -577,7 +581,7 @@ def _segments_again(inputs: StepInputs, profile: dict[str, object],
     earlier = inputs.earlier["segments_and_leads"]
     tables = {name: artifact_of(earlier, artifact_id_of("table:segments", target, view.label,
                                                         name)).data
-              for name in view.predicted}
+              for name in _models_in_fit_order(view, compared)}
     best_table = tables[best]
     later_kinds = best_table["kind"].isin(["tree", "scan", "unusual"])
     picked = best_table[best_table["ranked"] & (later_kinds | best_table["worst_looking"])]
@@ -595,15 +599,16 @@ def _segments_again(inputs: StepInputs, profile: dict[str, object],
                 "The ranked Segments the tree and scan found on Validation, any ranked "
                 "unusual rows and the worst-looking Segment, re-formed on Confirmation "
                 "by the same "
-                f"rule and scored there with {best}, the best model overall: a found "
-                "Segment's gap tends to shrink on fresh rows.",
+                f"rule and scored there with {best}, first on the Validation Leaderboard. "
+                "A found Segment's gap tends to shrink on fresh rows.",
                 _not_reformed_sentence(len(picked), not_reformed)] if sentence))])
     add_result(result, segment_tests_of(scored, table_id, target, best, "Confirmation"))
-    if (profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE
-            or not view.predicted.keys() <= later.predicted.keys()):
+    if (len(tables) < 2 or profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE
+            or not tables.keys() <= later.predicted.keys()):
         return result
-    add_result(result, _persisting_leads(found, tables, parts, views, best, profile, grouping,
-                                         level, smallest_difference, models_fit))
+    leads = _persisting_leads(found, tables, parts, views, best, profile, grouping, level,
+                              smallest_difference)
+    result.artifacts.append(_leads_artifact(profile, view, leads, compared))
     return result
 
 
@@ -622,12 +627,10 @@ def _not_reformed_sentence(picked: int, not_reformed: list[str]) -> str:
 def _persisting_leads(found: list[Segment], tables: dict[str, pd.DataFrame],
                       parts: tuple[_PartRows, _PartRows], views: tuple[_View, _View],
                       best: str, profile: dict[str, object], grouping: list[str],
-                      level: float, smallest_difference: float | None,
-                      models_fit: int | None) -> StepResult:
+                      level: float, smallest_difference: float | None) -> list[Lead]:
     """The Leads among the Segments that can be re-formed on the Confirmation part, the
     latest year, where their persistence is tested at confidence `level`, each Segment marked
-    against the Objective's `smallest_difference`; `models_fit` as `_leads_artifact` takes
-    it."""
+    against the Objective's `smallest_difference`."""
     view, later = views
     every_name = {segment.name for segment in found}
     reformable = _reformed_segments_of(found, every_name, parts, grouping)
@@ -636,16 +639,13 @@ def _persisting_leads(found: list[Segment], tables: dict[str, pd.DataFrame],
     shown = {model: table[table["segment"].isin(names)] for model, table in tables.items()}
     later_tables = segment_tables_of(
         reformable, later.actual,
-        {model: predicted for model, predicted in later.predicted.items() if model in tables},
+        {model: later.predicted[model] for model in tables},
         parts[1].units, parts[1].periods, yes_no=view.yes_no, seed=SEED, level=level,
         smallest_difference=smallest_difference, part="Confirmation")
-    leads = leads_of(kept, shown, parts[0].table, view.actual, view.predicted[best],
-                     parts[0].units, profile["predictors"],
-                     years_of_history=profile["years_of_history"], later_tables=later_tables,
-                     seed=SEED, level=level)
-    return StepResult(artifacts=[_leads_artifact(profile, view, leads,
-                                                 "Validation, and tested on the Confirmation",
-                                                 models_fit)])
+    return leads_of(kept, shown, parts[0].table, view.actual, view.predicted[best],
+                    parts[0].units, profile["predictors"],
+                    years_of_history=profile["years_of_history"], later_tables=later_tables,
+                    seed=SEED, level=level)
 
 
 def _reformed_segments_of(found: list[Segment], names: set[str],

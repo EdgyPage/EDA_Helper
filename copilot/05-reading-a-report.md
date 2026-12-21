@@ -1,4 +1,4 @@
-# Copilot file 05: Reading a Report (EDA Helper 0.4.0)
+# Copilot file 05: Reading a Report (EDA Helper 0.5.0)
 
 **Follow the steps below in order, as written, and add nothing to them.** Explain only the
 pasted Report, in its words and numbers.
@@ -17,8 +17,10 @@ quoting its numbers and Artifact ids. Load this file alone in a new chat.
   an exploratory check of a result the run chose on earlier rows. **Greyed**: kept with
   the reason its assumptions failed.
 - **Target**: a column a run explains. **Predictor**: a column offered to explain it.
-- **Unit**: one thing followed. **Segment**: Units the models predict worse than the rest.
-  **Lead**: a Segment every model misses by more than overall (file 15).
+- **Unit**: one thing followed. **Segment**: a group of rows analysed on its own.
+  **Lead**: a Segment where all models with Segment tables miss by more than overall.
+  In explore, these are the first five models in each Validation ranking, or all if
+  fewer (file 15).
 - **Period**: a span of time whose Predictors differ from those beside it.
 - **Split**: the Training part (models fitted), the Validation part (models judged) and the
   Confirmation part (for final assessment).

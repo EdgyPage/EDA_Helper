@@ -143,8 +143,11 @@ site column.
 _Avoid_: axis, dimension, cluster column
 
 **Lead**:
-A Segment where every model does measurably worse than elsewhere, reported as a pointer to
-something the data doesn't measure, never as a broken model.
+A Segment to investigate because all models with Segment tables miss by measurably more
+there than overall, or because adding interactions reduces one model's median miss there
+and closes at least half its gap with the overall median miss. In explore the shared gap
+check uses the top five models on each Validation Leaderboard, or all if fewer, and needs
+at least two models.
 _Avoid_: blind spot, anomaly, problem area
 
 **Unusual rows**:
@@ -480,8 +483,8 @@ The Topic that presents each future estimate alongside its prediction intervals.
 Readers can find the same series by measure or by group.
 
 **Segments where models miss**:
-The Topic that shows the Segments where every model performs worse than elsewhere, and
-the Leads they suggest: what the data might fail to measure.
+The Topic that compares models' misses across Segments and shows where the models with
+Segment tables share a gap that suggests a Lead.
 
 **Proposed causal graph**:
 The Topic that shows the person's Causal graph and the causal relationships it assumes.

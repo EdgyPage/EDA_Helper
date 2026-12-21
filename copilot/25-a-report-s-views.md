@@ -1,4 +1,4 @@
-# Copilot file 25: A Report's views (EDA Helper 0.4.0)
+# Copilot file 25: A Report's views (EDA Helper 0.5.0)
 
 **Follow the steps below in order, as written, and add nothing to them.** Explain only the
 pasted Report, in its words and numbers.

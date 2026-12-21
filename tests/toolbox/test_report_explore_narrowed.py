@@ -78,13 +78,15 @@ def test_every_comparison_in_a_narrowed_report_names_only_the_models_fitted(
         assert any(f"{name} (full)" in models for name in fitted - {"baseline"}), target
 
 
-def test_a_narrowed_run_s_leads_are_still_found_worded_among_the_models_fit(
+def test_a_narrowed_run_s_leads_say_how_many_models_have_segment_tables(
         narrowed: Written) -> None:
     leads_part = part_of(narrowed.text, "order_value", "leads")
     found = artifact_of(narrowed.inputs, "table:leads-order_value").data
-    assert len(found) >= 1, "the planted Lead at harbour, among the models fit"
+    profile = artifact_of(narrowed.inputs, "profile:segments-order_value").data
+    count = len(profile["compared_models"][""])
+    assert len(found) >= 1, "the planted Lead at harbour"
     for row in found.to_dict("records"):
-        assert re.search(r"among the \d+ models fit", row["sentence"]), row["sentence"]
+        assert f"the {count} models with Segment tables" in row["sentence"], row["sentence"]
         shown = html.escape(wording.shown_lead_sentence(row["sentence"]), quote=True)
         assert shown in leads_part
 

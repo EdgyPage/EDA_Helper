@@ -45,13 +45,13 @@ from eda_helper import augmentation
 from eda_helper import cache as column_cache
 from eda_helper import (clean_dataset, collinearity, graph_data, intervals, leads,
                         model_cards, predictions, run_file, steps_explore_interactions)
-from eda_helper import conformal, segments
+from eda_helper import conformal, report, report_explore, segments
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_distributions, steps_explore_grid,
                         steps_explore_model_rows, steps_explore_models, steps_explore_segments,
                         suite_models, understanding)
 from eda_helper import read, run_summary, streamed_fits, wording, workflows
-from eda_helper.artifacts import artifact_id_of, id_name_of
+from eda_helper.artifacts import artifact_id_of, artifact_of, id_name_of
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.missing_data import MEAN_DIFFERENCE, MissingDifference
 from eda_helper.records import (
@@ -1681,6 +1681,317 @@ def interaction_study(
     inputs.run_file["suite"]["interactions"] = 1
     inputs.run_file["objective"]["targets"][0]["units"] = "dollars"
     return inputs
+
+
+# --- Segment tables for the top five fits of each Validation Leaderboard ---------------------
+
+
+def segment_study(folder: Path, *, three_years: bool = False, few: bool = False,
+                  weighted: bool = False) -> StepInputs:
+    """Only the baseline predicts north well. The other fits learn the slope at south,
+    where most rows are. Each part has the same gap, on different Units."""
+    table = _rote_feature_rows(480, 0)
+    rng = np.random.default_rng(82)
+    table["amount"] = rng.normal(size=len(table))
+    table["site"] = np.where(np.arange(len(table)) % 4 == 0, "north", "south")
+    table["value"] = np.where(table["site"] == "north", 0, 20 * table["amount"])
+    table["value"] += rng.normal(scale=0.2, size=len(table))
+    if weighted:
+        # On Validation, a stratum of large orders follows a shallower slope. It has
+        # enough weight to choose the Leaderboard winner, but too few rows to choose
+        # the winner on the unweighted Segment tables.
+        validation = (table.index >= 480) & (table.index < 960)
+        large = validation & table["site"].eq("south") & table["amount"].abs().gt(1.4)
+        table.loc[large, "value"] -= 5 * table.loc[large, "amount"]
+        table["split_stratum_weight"] = np.where(large, 8.0, 1.0)
+    if not three_years:
+        table["order_date"] = np.repeat(table["order_date"].to_numpy()[:480], 3)
+    inputs = _rote_feature_inputs(folder, table, ["amount"], grouping=True)
+    models = ["ols", "robust_regression", "linear_svr", "shallow_tree", "elastic_net"]
+    inputs.run_file["suite"].update(only=["ols"] if few else models, leaderboard=2,
+                                    interactions=0)
+    with fewer_resamples():
+        inputs.earlier["models"] = steps_explore_models.models(inputs)
+        inputs.earlier["segments_and_leads"] = steps_explore_segments.segments_and_leads(inputs)
+    return inputs
+
+
+@pytest.fixture(scope="module")
+def six_models(tmp_path_factory: pytest.TempPathFactory) -> StepInputs:
+    """The short history shared by the Report and Lead checks."""
+    return segment_study(tmp_path_factory.mktemp("six-models"))
+
+
+def check_segment_tables(inputs: StepInputs, label: str, expected: list[str]) -> None:
+    result = inputs.earlier["segments_and_leads"]
+    profile = artifact_of(result, "profile:segments-value").data
+    assert set(profile["compared_models"][label]) == set(expected)
+    prefix = artifact_id_of("table:segments", "value", label)
+    ids = [item.id for item in result.artifacts if item.id.startswith(prefix + "-")]
+    assert sorted(ids) == sorted(artifact_id_of(prefix, name) for name in expected)
+    best = artifact_of(result, artifact_id_of("table:best-models", "value", label)).data
+    assert set(best["best_model"]) <= set(expected)
+
+
+@pytest.mark.parametrize("few", [False, True])
+def test_the_report_names_the_models_with_segment_tables_even_on_a_short_board(
+        tmp_path: Path, six_models: StepInputs, few: bool) -> None:
+    inputs = segment_study(tmp_path, few=True) if few else six_models
+    board = artifact_of(inputs.earlier["models"], "table:leaderboard-value").data
+    assert len(board) == (2 if few else 6)
+    expected = board["model"].tolist()[:5]
+    check_segment_tables(inputs, "", expected)
+    assert inputs.earlier["segments_and_leads"].sizes["compared_fits"] == len(expected)
+    sections = report_explore.segments_and_leads(inputs, report.links_of(inputs, ["amount"]))
+    root = report_checks.tree_of(sections[0].finding)
+    paragraphs = [report_checks.text_of(item) for item in report_checks.elements_of(root)
+                  if item.tag == "p"]
+    named = [text for text in paragraphs if "table" in text.lower()]
+    assert any({name for name in board["model"] if name in text} == set(expected)
+               for text in named), named
+
+
+def test_a_refused_fit_on_a_short_leaderboard_gets_no_segment_table(tmp_path: Path) -> None:
+    inputs = segment_study(tmp_path, few=True, three_years=True)
+    board = artifact_of(inputs.earlier["models"], "table:leaderboard-value").data
+    ranked = board["model"].tolist()
+    assert len(ranked) == 2
+    refused = "shallow_tree (full)"
+    board.loc[len(board)] = {"model": refused, "slot": np.nan, "plain_fit": True,
+                             "checked_on_confirmation": False, "family_best": False,
+                             "tied_with_winner": False}
+    with fewer_resamples():
+        inputs.earlier["segments_and_leads"] = steps_explore_segments.segments_and_leads(inputs)
+        confirmation = steps_explore_confirmation.confirmation(inputs)
+    check_segment_tables(inputs, "", ranked)
+    scores = artifact_of(confirmation, "table:confirmation-scores-value").data
+    assert refused not in scores["model"].tolist()
+
+
+@pytest.mark.parametrize("with_history", [False, True])
+def test_a_sixth_model_that_predicts_north_well_cannot_hide_a_lead_or_its_persistence(
+        tmp_path: Path, six_models: StepInputs, with_history: bool) -> None:
+    inputs = segment_study(tmp_path, three_years=True) if with_history else six_models
+    board = artifact_of(inputs.earlier["models"], "table:leaderboard-value").data
+    assert board["model"].iloc[5].startswith("baseline")
+    result = inputs.earlier["segments_and_leads"]
+    for name in board["model"].iloc[:5]:
+        table = artifact_of(result, artifact_id_of("table:segments", "value", name)).data
+        row = table.set_index("segment").loc["site = north"]
+        assert row["gap"] > 0 and row["bh_adjusted_p_value"] < 0.05, name
+    if with_history:
+        with fewer_resamples():
+            result = steps_explore_confirmation.confirmation(inputs)
+    found = artifact_of(result, "table:leads-value").data
+    north = found[found["segment"] == "site = north"]
+    assert len(north) == 1, found
+    assert "not_persisted" not in north.iloc[0]["not_passed"]
+    assert ("persistence_not_testable" in north.iloc[0]["not_passed"]) == (not with_history)
+    sentence = north.iloc[0]["sentence"].lower()
+    assert ("leaderboard" in sentence or "segment tables" in sentence
+            or all(name in sentence for name in board["model"][:5]))
+
+
+def test_a_lead_and_its_principal_finding_use_the_weighted_leaderboard_winner(
+        tmp_path: Path) -> None:
+    inputs = segment_study(tmp_path, three_years=True, weighted=True)
+    with fewer_resamples():
+        inputs.earlier["confirmation"] = steps_explore_confirmation.confirmation(inputs)
+    inputs.earlier[report_explore.TESTED] = StepResult()
+    links = report.links_of(inputs, ["amount"])
+    winner = links.artifacts["table:leaderboard-value"].data.iloc[0]["model"]
+    best = links.artifacts["table:best-models-value"]
+    assert winner != best.data.set_index("segment").at["overall", "best_model"]
+    table = links.artifacts[artifact_id_of("table:segments", "value", winner)]
+    lead = links.artifacts["table:leads-value"].data.iloc[0]
+    segment = lead["segment"]
+    here = table.data.set_index("segment").loc[segment]
+    assert lead["error_here"] == here["p90_error"]
+    assert lead["error_overall"] == table.data.set_index("segment").at["overall", "p90_error"]
+    principal = report_explore._principal_findings(
+        inputs, report_explore._profiles_of(inputs), links, full=True)
+    finding, = [item for item in principal.findings if item.evidence == "table:leads-value"]
+    assert winner in finding.what
+    assert finding.number == lead["error_here"]
+    assert finding.interval == (here["p90_error_low"], here["p90_error_high"])
+    assert id_name_of(winner) in finding.pointer.file
+    checked = links.artifacts["table:segments-confirmation-value"]
+    later = checked.data.set_index("segment").loc[segment]
+    assert winner in checked.caption
+    assert finding.how_sure.number == later["p90_error"]
+    assert finding.how_sure.interval == (later["p90_error_low"], later["p90_error_high"])
+    sections = report_explore.segments_and_leads(inputs, links)
+    assert "unweighted" in report_checks.text_of(report_checks.tree_of(sections[0].finding))
+    assert winner in report_checks.text_of(report_checks.tree_of(sections[1].finding))
+
+
+def test_a_segment_score_tie_goes_to_the_first_fit_even_when_it_ranks_second(
+        tmp_path: Path) -> None:
+    table = _rote_feature_rows(480, 0)
+    table["amount"] = np.tile([0.0, -1.0, 0.0, 1.0], len(table) // 4)
+    table["value"] = 10 * table["amount"]
+    table["site"] = np.where(table.index % 4 == 0, "north", "south")
+    inputs = _rote_feature_inputs(tmp_path, table, ["amount"], grouping=True, split_date=None)
+    inputs.run_file["suite"].update(only=["shallow_tree"], interactions=0)
+    with fewer_resamples():
+        models = steps_explore_models.models(inputs)
+        inputs.earlier["models"] = models
+        result = steps_explore_segments.segments_and_leads(inputs)
+    first_fit = artifact_of(models, "table:model-scores-value").data.iloc[0]["model"]
+    ranked = artifact_of(models, "table:leaderboard-value").data["model"].tolist()
+    assert ranked[1] == first_fit
+    assert artifact_of(result, "profile:segments-value").data["compared_models"][""] == ranked
+    for model in ranked:
+        scores = artifact_of(result, artifact_id_of("table:segments", "value", model)).data
+        assert scores.set_index("segment").at["site = north", "p90_error"] == 0
+    best = artifact_of(result, "table:best-models-value").data.set_index("segment")
+    assert best.at["site = north", "best_model"] == first_fit
+
+
+def test_the_report_explains_missing_confirmation_predictions_for_a_shared_gap(
+        tmp_path: Path) -> None:
+    inputs = segment_study(tmp_path, three_years=True, few=True)
+    # A selected fit without Confirmation predictions leaves no persistence table.
+    inputs.earlier["confirmation"] = StepResult()
+    sections = report_explore.segments_and_leads(inputs, report.links_of(inputs, ["amount"]))
+    shown = report_checks.text_of(report_checks.tree_of(sections[1].finding))
+    assert "Confirmation predictions" in shown and "no Leads table" in shown
+
+
+def test_an_interaction_lead_can_appear_without_a_shared_gap(tmp_path: Path) -> None:
+    inputs = interaction_study(tmp_path, localized=True)
+    inputs.run_file["combinations"] = [{"name": "staff by site", "operation": "slope by level",
+                                        "columns": ["staff", "site"], "notes": ""}]
+    with fewer_resamples():
+        inputs.earlier["models"] = steps_explore_models.models(inputs)
+        inputs.earlier["segments_and_leads"] = steps_explore_segments.segments_and_leads(inputs)
+        inputs.earlier["confirmation"] = steps_explore_confirmation.confirmation(inputs)
+    links = report.links_of(inputs, ["staff", "site"])
+    assert links.artifacts["table:leads-value"].data.empty
+    sections = report_explore.segments_and_leads(inputs, links)
+    shown = report_checks.text_of(report_checks.tree_of(sections[1].finding))
+    assert "Lead for site = north." in shown
+    assert "No Lead for value" not in shown
+    assert "shared gap" in shown
+
+
+def test_each_class_has_segment_tables_for_its_own_five_leading_models(tmp_path: Path) -> None:
+    table = _rote_feature_rows(240, 0)
+    rng = np.random.default_rng(17)
+    table["amount"] = rng.normal(size=len(table))
+    score = table["amount"] + (table["site"] == "north")
+    score += rng.normal(scale=0.7, size=len(table))
+    table["value"] = np.array(["low", "middle", "high"])[np.digitize(score, [-0.5, 0.5])]
+    inputs = _rote_feature_inputs(tmp_path, table, ["amount", "site"], split_date=None,
+                                  kinds={"value": "categorical"})
+    models = ["multinomial_logit", "shallow_tree", "naive_bayes", "lda", "qda", "knn"]
+    inputs.run_file["suite"].update(only=models, interactions=0)
+    with fewer_resamples():
+        inputs.earlier["models"] = steps_explore_models.models(inputs)
+        inputs.earlier["segments_and_leads"] = steps_explore_segments.segments_and_leads(inputs)
+    selections = {}
+    for label in ("low", "middle", "high"):
+        board_id = artifact_id_of("table:leaderboard", "value", label)
+        board = artifact_of(inputs.earlier["models"], board_id).data
+        selections[label] = board["model"].tolist()[:5]
+    assert len({frozenset(names) for names in selections.values()}) > 1
+    for label, expected in selections.items():
+        check_segment_tables(inputs, label, expected)
+    assert inputs.earlier["segments_and_leads"].sizes["compared_fits"] == 15
+
+
+def test_each_class_names_its_models_once_above_its_leads(tmp_path: Path) -> None:
+    # Both high and low have a Lead at north, where the relationship reverses on Validation.
+    table = _rote_feature_rows(480, 0)
+    rng = np.random.default_rng(17)
+    table["amount"] = rng.normal(size=len(table))
+    table["site"] = np.where(table.index % 4 == 0, "north", "south")
+    reversed_rows = table["site"].eq("north") & (table.index >= 480)
+    score = np.where(reversed_rows, -1, 1) * table["amount"] + rng.normal(0, 0.08, len(table))
+    table["value"] = np.array(["low", "middle", "high"])[np.digitize(score, [-0.5, 0.5])]
+    table["order_date"] = np.repeat(table["order_date"].to_numpy()[:480], 3)
+    inputs = _rote_feature_inputs(tmp_path, table, ["amount"], grouping=True,
+                                  kinds={"value": "categorical"})
+    models = ["multinomial_logit", "naive_bayes", "lda", "qda", "knn"]
+    inputs.run_file["suite"].update(only=models, interactions=0)
+    with fewer_resamples():
+        inputs.earlier["models"] = steps_explore_models.models(inputs)
+        result = steps_explore_segments.segments_and_leads(inputs)
+    inputs.earlier["segments_and_leads"] = result
+    selections = artifact_of(result, "profile:segments-value").data["compared_models"]
+    sections = report_explore.segments_and_leads(inputs, report.links_of(inputs, ["amount"]))
+    root = report_checks.tree_of(sections[1].finding)
+    paragraphs = [report_checks.text_of(item) for item in report_checks.elements_of(root)
+                  if item.tag == "p"]
+    for label in ("high", "low"):
+        names = wording.joined_as_list(selections[label])
+        named, = [text for text in paragraphs if f"value = {label}" in text and names in text]
+        leads_table = artifact_of(result, artifact_id_of("table:leads", "value", label)).data
+        assert "site = north" in set(leads_table["segment"])
+        first = wording.shown_lead_sentence(leads_table.iloc[0]["sentence"])
+        assert paragraphs.index(named) < paragraphs.index(first)
+
+
+def test_an_interaction_below_fifth_still_finds_segments_without_getting_a_table(
+        tmp_path: Path) -> None:
+    inputs = interaction_study(tmp_path)
+    inputs.run_file["combinations"] = [{"name": "staff by site", "operation": "slope by level",
+                                        "columns": ["staff", "site"], "notes": ""}]
+    inputs.run_file["suite"]["only"] = ["ols", "robust_regression", "linear_svr",
+                                         "elastic_net", "quantile_median"]
+    with fewer_resamples():
+        models = steps_explore_models.models(inputs)
+        inputs.earlier["models"] = models
+        scores = artifact_of(models, "table:model-scores-value").data
+        board = artifact_of(models, "table:leaderboard-value").data
+        # Give the Segments step a Validation ranking where the kept interaction beats
+        # its own plain fit but five other fits beat both of them.
+        augmented, = [name for name in board["model"] if "(with interactions)" in name]
+        plain = augmented.replace("(with interactions)", "(full)")
+        for name, error in [(augmented, 100), (plain, 101)]:
+            scores.loc[scores["model"] == name, "median_error"] = error
+            board.loc[board["model"] == name, "median_error"] = error
+        board.sort_values("median_error", inplace=True, kind="stable", ignore_index=True)
+        board["slot"] = np.arange(1, len(board) + 1)
+        assert board["model"].iloc[5] == augmented
+        result = steps_explore_segments.segments_and_leads(inputs)
+    inputs.earlier["segments_and_leads"] = result
+    profile = artifact_of(result, "profile:segments-value").data
+    assert profile["discovery_models"][""] == augmented
+    comparison = artifact_of(result, "table:interaction-segments-value")
+    assert augmented in comparison.caption and plain in comparison.caption
+    check_segment_tables(inputs, "", board["model"].tolist()[:5])
+
+
+@pytest.mark.scaling
+def test_doubling_candidates_from_four_to_eight_builds_only_one_more_segment_table(
+        tmp_path: Path) -> None:
+    """Measure the Segments step alone, with the baseline included in each count."""
+    built = {}
+    models = ["ols", "shallow_tree", "linear_svr", "robust_regression", "elastic_net",
+              "quantile_median", "knn"]
+
+    def job_at(candidates: int) -> Callable[[], None]:
+        folder = tmp_path / str(candidates)
+        folder.mkdir()
+        inputs = _rote_feature_inputs(folder, _rote_feature_rows(240, 0), ["amount"],
+                                      grouping=True, split_date=None)
+        inputs.run_file["suite"].update(only=models[:candidates - 1], interactions=0)
+        fitted = steps_explore_models.models(inputs)
+        inputs.earlier["models"] = fitted
+        board = artifact_of(fitted, "table:leaderboard-value").data
+        assert board["slot"].count() == candidates
+
+        def measure() -> None:
+            result = steps_explore_segments.segments_and_leads(inputs)
+            built[candidates] = sum(item.id.startswith("table:segments-value-")
+                                    for item in result.artifacts)
+
+        return measure
+
+    with fewer_resamples():
+        scaling.check_time_scales(job_at, (4, 8))
+    assert built == {4: 4, 8: 5}
 
 
 def test_a_yes_no_segment_compares_the_median_miss_in_predicted_chances() -> None:
