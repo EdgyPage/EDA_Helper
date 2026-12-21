@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 27, 52
+Blocked by: 27, 52, 53
 
 ## What to build
 
@@ -17,6 +17,9 @@ for 0.5.0 (D01).
   count of Predictors it reads: 1-2, 3-4, 5-8, 9-16, 17+ (doubling, as the ticket's Comment
   proposed). For each bucket: its best model by Validation, with its paired Validation
   interval against the overall best (loss less the best's), and whether it lies within it.
+  Count the Predictors each fit actually reads. Alongside each fit show the best score
+  among fits with strictly fewer Predictors, even within the same bucket (D26). When
+  none used fewer, say so. Reuse 53's measured fits and make no new ones.
 - **Each model's smallest competitive list.** For each model, the smallest of its lists
   whose Validation loss is within one SE of its best list's, shown beside its best with
   the paired interval. It is never the pick (18 and 27 both found it too often worse on

@@ -46,9 +46,8 @@ model's best with its paired interval, in D26's Predictor-count buckets (27's ti
 is never the pick. Ticket 27 measures the lists themselves; this ticket and 18 only the
 pick rule.
 
-**The user's to decide before the build:** D26 says the predictors stage keeps "the best by
-Validation". This ticket changes that clause to "every Predictor, unless another list is
-shown better by the paired interval". Every option is still measured and reported.
+**D28 settles the choice:** keep every Predictor unless another list is shown better by
+the paired interval. Every option is still measured and reported.
 
 ## Files
 

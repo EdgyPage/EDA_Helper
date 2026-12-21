@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 61, 27
+Blocked by: 61, 27, 53
 
 ## What to build
 
@@ -14,13 +14,18 @@ A result change (D07).
 
 ## Files
 
-To be written when 27 reports (its tickets name the fits D27's classes read):
-`eda_helper/understanding.py`, `eda_helper/steps_explore_models.py`, the Model card writer,
-their tests, `CHANGES.md`, this ticket.
+- `eda_helper/understanding.py`, `eda_helper/steps_explore_models.py`, 53's Predictor record,
+  `eda_helper/model_cards.py`, the importance table and Model card Report writers.
+- `tests/toolbox/test_understanding.py`, `test_steps_explore_search.py`, the Model card and
+  Report tests, `CHANGES.md` and this ticket.
 
 ## Done when
 
 - No fit outside the Leaderboard and D27's needs is measured; each such card says so.
+- Use the union of eligible displayed slots over the Target's views and surviving fits
+  needed for 53's record and shortening. A model dropped in round 3 stays visible but gets
+  no interval. Measure each required fit once. Check the Model card cannot silently compute
+  importance again when deliberately omitted, and that D36 distinguishes missing evidence.
 - The byte check lists every difference; the scaling test for the models step runs.
 
 ## Comments

@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 27, 50, and the user's decision below
+Blocked by: 27, 50
 
 ## What to build
 
@@ -23,9 +23,9 @@ Before explore's search, on each Target, one call of 50's shuffle test:
   re-reads the linear fit's pseudo-inverse and kNN's neighbour table: 2 fits a Target, then
   B matrix products and B re-averagings, never a refit.
 - **The decision:** p <= 0.05 keeps the Target. Otherwise the Target is refused: no searched
-  model is fitted for it, and the Report says so in one sentence with p, B and the seed ("No
-  model of these Predictors predicts X better than its median on rows it hasn't seen: in 99
-  seeded shuffles of X, N did as well. p = ..."). The Target stays in the record with its p.
+  model is fitted for it. Keep the Target in the record with its p. For example, "The search
+  stopped for X. The two models did not show clear predictive evidence on Validation.
+  In 99 shuffles from seed S, N did at least as well (p = ...)." Follow D34 below.
 - Both stand-ins are needed: on the interaction-only scenario `e_clear` the linear fit alone
   keeps 1 of 60 samples, kNN alone 60 of 60.
 - The Run file's `rounds` rule (53) turns it off with `off`.
@@ -46,9 +46,9 @@ What 27 measured (1,820 gate decisions, 20 seeds at 2k, 5k and 20k rows):
 - Cost: 2 fits and 99 re-scorings a Target. B = 19 or 49 would change 3.2% and 1.8% of
   decisions, almost all on noise near the line.
 
-**The user's to decide before the build:** what a refused Target shows. Either its pages say
-"no relation found" and stop (27's mirror), or its baseline and the gate's two stand-ins are
-still shown beside the sentence.
+**D34:** Give the baseline and both stand-ins' Validation scores with the measure, the
+shuffle result and a pointer to `rounds: off`. Explain that these checks can miss a
+relationship. Do not claim to have ruled out every possible model.
 
 ## Files
 
@@ -70,7 +70,7 @@ still shown beside the sentence.
 
 `CHANGES.md` line:
 
-- **A Target with no relation is said so.** Before searching models for a Target, explore
-  tests whether any simple model predicts it better than shuffled copies of itself. Where
-  none does, it says so and fits no more models for that Target. On data with no relation,
-  this keeps a Target about 1 time in 20.
+- **Explore checks for a predictive signal before searching.** It compares two simple models
+  with a baseline and repeats the comparison on shuffled data. When the evidence is weak,
+  Explore shows the scores and skips the search for that Target. A weak relationship can
+  go undetected. Set `rounds` to `off` to search without this check.

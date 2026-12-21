@@ -9,11 +9,10 @@ Blocked by: 30, 50
 [D25](../decisions.md#d25---a-funnel-that-only-removes-and-a-shuffle-test-for-noise) names
 kNN's refusal among the shuffle test's callers; [30](30-knn-reduced-or-refused-by-its-geometry.md)'s
 Comment moves its refusal onto it. Within 30's **result change**
-([D07](../decisions.md#d07---a-speed-up-should-move-no-number)): which kNN fits are refused
-can move from 30's rule, and the ticket's byte check lists them; 30's `CHANGES.md` line is
-reworded to match.
+([D07](../decisions.md#d07---a-speed-up-should-move-no-number)): this ticket introduces
+kNN's refusal. List the differences in the byte check and extend 30's `CHANGES.md` line.
 
-Step 4 of 30 becomes: refuse kNN on a Target where its neighbour table, on the space kNN
+After comparing the lists in 30, refuse kNN on a Target where its neighbour table, on the space kNN
 would read (as is or reduced), doesn't predict the Validation rows better than 95 of 99
 seeded shuffles of the Training Target. One call of 50's module: the table is found once
 and re-averaged for each copy, no refit. The relative contrast is still measured and
@@ -31,7 +30,7 @@ not run.
 
 ## Files
 
-- `eda_helper/steps_explore_models.py` (30's refusal) and `eda_helper/shuffle_test.py`
+- `eda_helper/steps_explore_models.py` (kNN's refusal) and `eda_helper/shuffle_test.py`
   (its caller).
 - `tests/toolbox/test_steps_explore_search.py`: kNN is refused on a seeded noise Target and
   kept on a planted relation that only a neighbourhood sees.

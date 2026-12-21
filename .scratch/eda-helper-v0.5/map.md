@@ -8,8 +8,8 @@ build of 2026-12-19 (`Prototype/full-build-2026-12-19/`, git-ignored: every Work
 example Study, explore with six Targets and every model named). Every decision is in
 [the decision log](decisions.md). Performance is the focus.
 
-The version stays 0.4.0 unless a ticket changes what a model does: then it is 0.5.0, the
-user's to raise when that ticket opens a version item ([D01](decisions.md#d01---the-version)).
+The user chose 0.5.0 in D30. The first result-changing ticket to merge raises the version
+from 0.4.0 and opens the change notes.
 Nothing is exported to `main`.
 
 ## Destination
@@ -113,22 +113,25 @@ profile and 05's profiling run explore with every model named.
   [52 screens as predictors-stage options](issues/52-screens-as-predictors-stage-options.md),
   [53 the rounds and the record](issues/53-the-rounds-and-the-record.md), [54 kNN refused by the shuffle test](issues/54-knn-refused-by-the-shuffle-test.md),
   [55 models read by their Predictor count](issues/55-models-read-by-their-predictor-count.md),
-  [56 each model keeps its own list](issues/56-each-model-keeps-its-own-list.md).
+  [56 each Family keeps one list](issues/56-each-model-keeps-its-own-list.md).
   From 06 (D29, D30): [61](issues/61-importance-intervals-on-500-resamples.md), [62](issues/62-importance-where-it-is-read.md), [63](issues/63-segment-tables-for-the-top-five.md), [64](issues/64-the-budget-counts-free-rounds-as-free.md), [65](issues/65-convergence-is-the-stop.md), [66](issues/66-the-beginner-readers-stops.md).
   [60 stage choices by the paired interval](issues/60-stage-choices-by-the-paired-interval.md) (from 18; a result change, after 27 and the user's call on D26).
   [29 Predictor relevance, discovery and prediction: the design](issues/29-predictor-relevance-design.md)
-  (a placeholder, after 27 and 18; a grilling session for what their numbers leave open).
-  [30 kNN reduced or refused by its geometry](issues/30-knn-reduced-or-refused-by-its-geometry.md)
-  (from 15; a result change, its refusal's behaviour the user's to choose).
-
-## Not yet specified
-
-- The runtime target for the full build: set by 05's measurements
-  ([D18](decisions.md#d18---the-runtime-target-follows-profiling)).
-- What 06's choice changes in Model cards: written by 06.
+  (D31 to D36, following the evidence in 18 and 27).
+  [67 How well the Run plan finds leakage](issues/67-verifying-the-leakage-audit.md)
+  (D32, research only).
+  [30 kNN's reduced list](issues/30-knn-reduced-or-refused-by-its-geometry.md)
+  (from 15 and 27, after 60. Only 54 can refuse kNN by its shuffle test).
 
 ## Decisions so far
 
 - [The decision log](decisions.md): D01-D18, from the charting grill of 2026-12-19; D19-D24,
   from the grill of 2026-12-20 on verifying the reduction procedure and the search's stop rules
   ([the research](research/model-cost-and-search-stopping.md)).
+- D25 to D30 settle how the search shrinks, the evidence kept, the paired comparison,
+  06's costs and the 0.5.0 transition. D30 uses the benchmark without a runtime limit.
+- [29 Predictor relevance](issues/29-predictor-relevance-design.md): D31 to D36 choose
+  one list per Family, one cycle by default and a linked table per Target in Model selection.
+- [67 The leakage audit](issues/67-verifying-the-leakage-audit.md): timing determined
+  whether an identical Predictor helped on fresh rows. Keep the Decision. The
+  [findings](research/67-leakage.md) list the cases the existing checks missed.

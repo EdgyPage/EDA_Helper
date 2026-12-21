@@ -253,3 +253,65 @@ alone. The beginner readers' wording stops (03, 08, 09, 10, 11, 28) are applied 
 maintainer and shown to the user to review: a first explore run's estimate says plainly which
 steps it counts ("this counts 3 of 9 steps; the model steps aren't estimated yet"), and an
 Experiment Report's index lists its checks before its effects.
+
+## D31 - Each model family keeps its own Predictor list
+
+The user, 2026-12-21, on 27's measurements: "Yes, keep a list per family". This settles
+D27's open clause. In the rounds, compare each family's choices with its full list on
+Validation, using D28's paired interval. Confirmation chooses nothing. Ticket 56.
+
+## D32 - Research leakage now and decide implementation later
+
+The user, 2026-12-21, on 29's tract 7: "Research now, decide implementation later".
+The Run plan already proposes leaving out a Predictor that predicts almost alone.
+Measure what that check catches and misses, including genuine strong Predictors it flags.
+Ticket 67 reports the evidence. Changing the Toolbox waits for a separate decision.
+
+## D33 - One cycle by default
+
+The user delegated the default to the maintainer on 2026-12-21, asking for AutoML practice.
+Keep the full list in contention and adopt a shorter list for a family only on Validation
+evidence (D28, D31). [AutoGluon's optional feature pruning](https://auto.gluon.ai/1.5/api/autogluon.tabular.TabularPredictor.fit.html)
+also checks the effect on each model's Validation score. The number of cycles is our choice.
+In [27](research/27-noise-funnel.md), one cycle kept every planted Lead in 121 of 126 samples
+and saved 81% of importance intervals. Repeated shortening kept every Lead in 116 and saved
+70%. Ticket 53 defaults to `one` (gate, lists, fits, comparison with the baseline).
+Keep `off`, `gate` and `shrink` as explicit choices. Confirmation never selects a list.
+
+## D34 - Show the evidence when the Target gate stops a search
+
+The user delegated this choice on 2026-12-21. Ticket 51 shows the baseline, linear and
+nearest-neighbour Validation scores beside the reason the search stopped. Name the measure,
+the shuffle count, the seed and p. Say what these two models failed to show on these rows.
+A [permutation test](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.permutation_test_score.html)
+can miss a relationship that the models cannot use. In 27 the gate missed weak planted
+relations on small samples. Keep the Target in the record and say how to run without the gate.
+
+## D35 - One shared choice within a Family
+
+The user clarified D31 on 2026-12-21: "All models in a family share one list, even if
+they favor different Predictors". For example, OLS and elastic net both belong to the
+linear Family. This differs from the experiment in 27, which allowed one list per named
+model. Its seven improvements in 160 samples cannot be attributed to Family sharing.
+
+The user left the comparison to the maintainer. In 56 take the best eligible fit in the
+Family on each distinct list. Apply D28 to the best alternative and the best full-list
+fit, even when different models win. Use the same Validation rows and loss for both.
+Keep the full list on a tie. Honour explicit Run file pins separately. Use the comparisons
+made in 53, with no extra fits. Test the case where two members prefer different lists.
+
+## D36 - Three questions in one table in Model selection
+
+The user chose a table per Target, linked to the evidence (29, tract 4). In 53 account
+for every offered Predictor, including those the chosen fit does without. Show separately:
+
+- How did it relate to the Target on its own? Link to the Training association evidence.
+- Did adding it to the others improve prediction? Use a paired Validation comparison only
+  when that Predictor alone changed. If whole lists differed, give the list comparison and
+  say the individual contribution was not isolated.
+- Which fitted models relied on it? Link to their Model cards and permutation importance.
+  Distinguish a fit that did not use it, a measurement that was omitted, and an interval
+  that left the answer uncertain. Identify the class or whole Target each measure covers.
+
+The same evidence supplies the class and partner where D27 calls for them. No additional
+fits just to populate a cell. Leave the details in their existing Topics and Data packet.

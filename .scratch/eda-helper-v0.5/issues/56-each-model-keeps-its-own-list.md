@@ -1,28 +1,30 @@
-# 56: Each model keeps its own Predictor list where Validation shows it
+# 56: Each Family keeps one Predictor list where Validation shows it
 
 Type: task
 Status: open
-Blocked by: 27, 53, 60, and the user's decision on D27's last clause
+Blocked by: 27, 53, 60
 
 ## What to build
 
 [D27](../decisions.md#d27---removals-shorten-prediction-lists-the-record-keeps-every-predictor)
-left open "whether each model family keeps its own list (AutoGluon's per-model acceptance)"
-until [27](27-verifying-the-noise-funnel.md) measured it
+left the choice of Predictor lists open until [27](27-verifying-the-noise-funnel.md)
+compared shared and individual lists
 ([findings](../research/27-noise-funnel.md), "The AutoML measurements", 1). A **result
 change** ([D07](../decisions.md#d07---a-speed-up-should-move-no-number)): a model's
 Predictors, scores and the pick can move. It is stated where the result is read and in
 `CHANGES.md`, and it opens the version item for 0.5.0 (D01).
 
-Today the predictors stage chooses one list per Target from stand-in models, and every
-model fits it. Here, in the rounds' round 2 (53), which fits every model on every list
-anyway: each model keeps the list with its best Validation score only where 60's rule shows
-it better than that model on the full list (the paired Validation interval wholly above 0);
-otherwise the full list. The pick is the best model on its own list. The leaderboard shows
-each model's list.
+The search currently takes its choices from two stand-ins, one for tree Families and one for
+the others. D31 and D35 settle the change. In round 2 of 53, use the actual Family in the
+Model library. Compare its best fit on each list by Validation loss, including its best on
+the full list. Change lists only when 60's paired interval of full less best lies wholly
+above zero. Use 60's fallback and warning for missing evidence. All unpinned Family members
+share the choice. Honour pinned choices and keep the evidence for unscorable fits. Use
+the winning list consistently for ranking, subsequent rounds, Model cards and predictions.
+The leaderboard names the Family's list and the fits that decided it.
 
-What 27 measured, with AutoGluon's rule (the best list where its Validation loss is lower
-than the full list's; 60's interval rule is stricter) on 160 samples:
+What 27 measured was a proxy, one list per named model against a single shared list, on
+160 samples. It used raw Validation loss. It did not test D35 or 60's paired rule.
 
 - The same pick as one shared list in 143; worse on Confirmation (paired) in 0/160 (0.00 to
   0.02); better in 7/160 = 0.04 (0.02 to 0.09), 6 of them on the orders' late flag.
@@ -31,14 +33,15 @@ than the full list's; 60's interval rule is stricter) on 160 samples:
 - Fits: none more in the rounds. Against today's stand-in design it would double them
   (2,588 against 1,287), so it is not worth building without 53.
 
-**The user's to decide before the build:** D27's last clause, with this evidence: a small
-gain on one real Target, no loss anywhere, no cost inside the rounds.
+The user chose separate lists per family in D31. Use the fits already made in the rounds.
 
 ## Files
 
-- `eda_helper/steps_explore_models.py`: each model's list and its rule.
-- `tests/toolbox/test_steps_explore_search.py`: on small planted data with a short linear
-  relation among noise, the linear model keeps the short list and boosting the full one.
+- `eda_helper/steps_explore_models.py`, `eda_helper/search.py` and the writers of the
+  leaderboard and its Report text. Reuse the fits and paired comparison in 53 and 60.
+- `tests/toolbox/test_steps_explore_search.py` and `test_search.py`: a short linear relation
+  among noise, two Families that prefer different lists, two models in one Family that
+  disagree, a tie, a pin, and a failed fit. Check that the Family choice costs no new fit.
 - `CHANGES.md` (the line below), and this ticket.
 
 ## Done when
@@ -50,6 +53,5 @@ gain on one real Target, no loss anywhere, no cost inside the rounds.
 
 `CHANGES.md` line:
 
-- **Each model keeps the Predictors that suit it.** Where a shorter list scores clearly
-  better for one model on rows it hasn't seen, that model uses it, while the others keep
-  theirs.
+- **Models in a Family share a Predictor list.** A Family switches lists when its best fit
+  on another list clearly beats its best fit on the full list on Validation rows.

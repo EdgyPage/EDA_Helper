@@ -1,19 +1,20 @@
 # 0.5 build: handoff
 
-Where the 0.5 build stands, for the next agent (any model). Read with the map
-(`map.md`), its decisions (`decisions.md`, D01 to D30) and `docs/agents/working-rules.md`.
-Written 2026-12-20 when the build paused for a usage limit.
+Read with the map (`map.md`), its decisions (`decisions.md`, D01 to D36) and
+`docs/agents/working-rules.md`. The build resumed from the 2026-12-20 pause at `91da10e`.
+The decisions below supersede the questions at that pause.
 
 ## The state
 
-- **Research is done.** Every research ticket (05, 07, 14 to 18, 27) is resolved; their
+- **Research.** Tickets 05, 07, 14 to 18, 27 and 67 are resolved; their
   findings are in `research/`. The full report on model cost and stopping rules is
-  `research/model-cost-and-search-stopping.md`.
+  `research/model-cost-and-search-stopping.md`. The [leakage audit](research/67-leakage.md)
+  could not tell an early reading from an identical late one. Any Toolbox change is deferred.
 - **Merged on dev:** 01 to 04, 08 to 11, 13, 19, 20, 22, 23, 25 and 50, and the user's
   decisions as tickets.
   The byte check (`tools/byte_check.py`) strips every per-run noise found so far; its records
   are in `.scratch/byte-check/`.
-- **Dev is ahead of its upstream by about 70 commits, none pushed.** Pushing is the user's.
+- **Dev was 82 commits ahead of its upstream at the pause.** Pushing is the user's.
   Before a push: the drift review over every commit it sends (`.claude/hooks/drift-reviewer.md`
   is the brief), then `tools/claude_usage.py` and the CI-history refresh, as AGENTS.md says.
 - **The version is 0.5.0 (D30, the user's).** The first result-changing ticket to merge raises
@@ -26,18 +27,18 @@ Written 2026-12-20 when the build paused for a usage limit.
   (`docs/runtime-growth.md`); `eda_helper/rates.json` is then regenerated from it with
   `runtime_growth --rates`.
 
-## In flight when the build paused
+## Resumed work
 
-Nothing is building. Every worktree under `.claude/worktrees/` whose branch is merged can be
-removed. One branch holds unmerged work:
+- **28** on `build/v05-28`. The branch has the widened Comments, the first build and the
+  merge of dev at `91da10e`. Regressions now cover plain and searched fits. A fit predicting
+  missing chances must leave a readable refusal and let other models finish.
+- **21** on `codex/v05-21` takes up the memory cost of Effects' Unit table.
+- **67** finished on `research/67-leakage` at `8792635`. Only its findings and ticket
+  came to dev. Never merge the research branch.
 
-- **28** (a candidate with missing chances): its first build is set aside on `build/v05-28`
-  (a `wip` commit). Its scope was widened (see its Comments). 20 is merged, so it is next:
-  merge dev into the branch and rebuild it from its implement phase.
-
-Open from 50 (in its Comments): `docs/guide/shuffle-test.md` says `Source checked: no`, so its
-sources need reading first-hand before any export; the beginner reader's stops 10 to 12 and
-the five sentences it said claim too much go to 66 with the other stops.
+Open from 50: 66's Comments record a first-hand check of the three sources. Apply the
+corrections to the shuffle test's guide and wording, then update the source status before
+any export. The user reviews every changed sentence in 66.
 
 ## The order to build the rest
 
@@ -52,30 +53,21 @@ Each waits on what's named; never start two tickets that change the same file.
 | 35 the kernel SVM's columns capped, then 36 its memory bound | — |
 | 65 convergence is the stop | 28, 35 |
 | 60 lists by the paired interval | ready (D28) |
-| 52 screens as options, then 55 models by Predictor count | 60 |
-| 30 kNN's reduction: rewrite first (its Comments), then 54 kNN's refusal | ready |
+| 52 screens as options, then 55 models by Predictor count | 52 after 60, 55 after 53 |
+| 30 kNN's reduction as a competing list, then 54 kNN's refusal | 60 |
 | 62 importance where it's read | 61, and 53's classes |
-| 51 the Target gate, 53 the rounds and the record, 56 a list per model | the user's decisions below |
-| 12 splitting the report modules | its `## Files` to write |
+| 51 the Target gate, 53 the rounds and the record, 56 a list per Family | 51 ready, 53 after 51 and 52, 56 after 53 and 60 |
+| 12 splitting the report modules | ready, coordinate with other Report edits |
 
 66 ends with the user reviewing a before-and-after table of every changed sentence.
 
-## Waiting on the user
+## Decisions at resumption
 
-From 27's findings (`research/27-noise-funnel.md`), the maintainer's recommendation in each:
-
-1. **A Predictor list per model family (56, D27's last clause).** Never worse on Confirmation in
-   160 samples, better in 7; no extra fits inside the rounds. Recommended: yes.
-2. **The rounds' default level (53):** `off`, `gate`, `one` or `shrink`. `one` scores best and
-   keeps the most Leads. Recommended: `one`.
-3. **What a refused Target shows (51):** "no relation found" alone, or with the baseline and the
-   gate's two stand-ins beside it. Recommended: with the evidence.
-4. **Leakage** (design ticket 29's tract 7): a Predictor that predicts the Target too well to be
-   true. Unresearched. Recommended: a research ticket now, built later.
-
-Then design ticket 29: its tracts 2, 3 and 5 are settled by 18's and 27's numbers (its
-Comments); what's left (per-model lists, how the Report shows the three questions of
-relevance, leakage) is a grilling session with the user.
+Design ticket 29 is resolved. See D31 to D36. Default to one cycle, show the gate's
+scores and shuffle evidence, and give a linked table per Target in Model selection.
+Every unpinned model in a Family shares one Predictor list, even if individual models
+prefer different lists. Compare the best fit on each list with the best full-list fit.
+Keep full on a tie. The user reviews 66's wording and any later leakage implementation.
 
 ## How the build ran
 

@@ -11,9 +11,23 @@ Report consolidation, `report.py` (1,086 lines) and `report_describe.py` (674) a
 larger than the largest `report_explore_*` sibling. Split each along its section dividers,
 once 09, 10 and 11 have settled what they hold.
 
-- One module for each concern the dividers name, each listed in `tools/toolbox_registry.py`
-  with what it may import; names follow `docs/agents/standards.md`.
+- Split at the existing section dividers. Keep tightly coupled sections together where they
+  share inputs and helpers. List each new module in `tools/toolbox_registry.py` with what
+  it may import. Names follow `docs/agents/standards.md`.
 - A pure move: no behavior or wording changes.
+
+## Files
+
+- `eda_helper/report.py`, `report_describe.py` and the sibling modules extracted from them.
+  Keep assembly in the two original modules. Separate reading step results and Lineage,
+  rendering claims and Proposals, and rendering evidence from assembling the page. Group
+  Describe's sections by the Topics they serve. Give each moved function one home and
+  update its callers directly. Reuse an existing sibling where it already owns the job.
+- `tools/toolbox_registry.py` and the one-place table in `docs/agents/standards.md`.
+- Imports and references at the actual callers, including the Report tests and tools.
+  Preserve the offline page contract, public notebook API and existing checks.
+- `tests/repo/test_standard.py` or the existing module-size check's file, solely to remove
+  the two exceptions once the modules pass the same bound as their peers. This ticket.
 
 ## Done when
 

@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 27, 51, 52, and the user's decision below
+Blocked by: 27, 51, 52
 
 ## What to build
 
@@ -38,10 +38,12 @@ Explore's search on each Target, after the gate (51), in rounds that only remove
     correlates with it at |r| >= 0.8 (its near-copy is named, with r);
   - **interaction-only, with which:** no association on its own, and 50's shuffle test on
     its largest interaction information I(y; X, Y) - I(y; X) - I(y; Y) over every partner
-    Y (quartile bins of the Training rows; 99 shuffles of X alone, the Target and every
+    Y (quartile bins of the Training rows; at least 99 shuffles of X alone, the Target and every
     partner kept) gives p <= 0.05, BH over the Target's family; its partner is the Y that
     gives the largest value (named, with the value and p). Not the models' importance: that
-    rule found the planted pair in 6 of 20, this test in 240 of 240;
+    rule found the planted pair in 6 of 20. The raw test found it in 240 of 240 before BH.
+    Use 50's `copies_for_family` for the Target's family of tests, so even a single
+    discovery can reach the smallest BH cutoff. Check this on more than five Predictors;
   - **uncertain:** associated on its own, no near-copy kept, and not needed by the pick.
 - **The Run file rule `rounds`:** `off` (today's single pass, no gate), `gate` (round 0
   only), `one` (rounds 0 to 3, one cycle: no round 4), `shrink` (rounds 0 to 4, at most
@@ -49,6 +51,10 @@ Explore's search on each Target, after the gate (51), in rounds that only remove
 - **The Report section "What explore ruled out":** per Target, the gate's p; the models
   round 3 dropped and their intervals; each round's lists and sizes; every Predictor left
   out of the pick's list with its class and evidence.
+- **D36:** One table per Target in Model selection, including kept Predictors. Distinguish
+  association, contribution beyond other Predictors and model reliance. Link each to the
+  supporting evidence. Never assign a list's gain to all its members. When evidence is
+  missing, state what was unavailable. Do not infer noise from a missing measurement.
 
 What 27 measured on a faithful, simplified mirror (planted scenarios, a near-copy pair, an
 interaction-only pair, pure-noise Targets, and the orders data; 232 samples at 2k, 5k and
@@ -80,9 +86,8 @@ The record, on 160 samples of the protected rounds (findings, "The AutoML measur
 
 Whether each model keeps its own list is 56's.
 
-**The user's to decide before the build:** the default level. `one` is the best on
-Confirmation, keeps the most Leads and saves the most intervals; `shrink` gives the
-shortest prediction lists at a small cost on both.
+**D33:** Default to `one`, including for a Run file without the setting. State the level in
+the Run plan. Keep `shrink` available when shorter lists matter more to the analyst.
 
 ## Files
 
@@ -91,7 +96,9 @@ shortest prediction lists at a small cost on both.
 - A new `eda_helper/predictor_record.py` (registered in `tools/toolbox_registry.py`): the
   classes and their evidence, read from the grid's and mutual information's tests (52), the
   pick's list and its correlations, and the interaction test above (on 50's module).
-- The Run file's `rounds` rule and its check; the Report section.
+- The Run file's `rounds` rule and its check, Run plan, Dashboard and generated settings,
+  the Model selection section, its table and links, and their tests. Coordinate the rule
+  with 51 so a single setting controls the gate.
 - `tests/toolbox/test_steps_explore_search.py` and a new `test_predictor_record.py`: on
   small planted data, a near-copy pair is classed redundant with its partner named, an
   interaction-only pair interaction-only with its partner, noise as noise; every Predictor

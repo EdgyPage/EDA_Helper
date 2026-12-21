@@ -20,7 +20,9 @@ beginner readers left open, then show the user every changed sentence to review:
 
 The writers of the sentences each stop names (`run_summary.py`, `run_plan.py`,
 `report_run.py`, the Report index's order, `segments.py`'s refusal), their tests, and this
-ticket with a table of each changed sentence, before and after.
+ticket with a table of each changed sentence, before and after. For 50's remaining stops
+include `eda_helper/shuffle_test.py`, `tests/toolbox/test_shuffle_test.py`,
+`docs/guide/shuffle-test.md` and the rebuilt guide.
 
 ## Done when
 
@@ -28,4 +30,14 @@ ticket with a table of each changed sentence, before and after.
   report is linked; the user has reviewed the table.
 
 ## Comments
+- 2026-12-21, maintainer, first-hand source check for 50. [Phipson and Smyth](https://arxiv.org/pdf/1603.05766),
+  sections 5 and 6.2, distinguish sampling without replacement from the valid, potentially
+  conservative plus-one calculation with replacement. State the bound under exchangeability,
+  count ties and avoid promising an exact percentage. The [permutation test article](https://en.wikipedia.org/wiki/Permutation_test),
+  Method and Limitations, explains the exchangeability assumption. [Benjamini and Hochberg](https://www.dcscience.net/Benjamini-Hochberg-1995-FDR.pdf),
+  p. 293, procedure (1) and Theorem 1, give the step-up rule and its independence condition.
+  The smallest BH threshold must be attainable for a lone discovery, but several discoveries
+  can pass together even if none meets that first threshold. Correct the guide's claim about
+  this, keep the raw test's rate separate from a screen's adjustment, then mark the source
+  check complete and regenerate the guide. Include these changes in the user's wording table.
 - 2026-12-20, maintainer: 50's open wording joins this ticket: its beginner reader's stops 10 to 12 and the five sentences it said claim too much ([its report](../reports/50-beginner-reader.md)).
