@@ -154,16 +154,29 @@ class UnitKey:
 UNIT_KEY_ATTRS_ENTRY = "unit_key"
 
 
+def read_unit_key_levels(folder: Path, column: str) -> tuple[np.ndarray, np.ndarray]:
+    """Return each row's Unit key code (-1 for missing) and each code's value.
+
+    Each dataset has its own codes. Match Unit keys across datasets by their values.
+    A coded key opens as stored. A measure key gets codes in the order its values first occur.
+    """
+    entry = read_column_entry(folder, column)
+    values = cached_column(folder, column)
+    if entry["type"] not in CODED_TYPES:
+        return pd.factorize(values)
+    return values, np.array(_levels_of(folder, entry), dtype=object)
+
+
 def read_unit_key(folder: Path, column: str) -> UnitKey:
     """The coded Unit key `column` of the column folder `folder` as numbers (`UnitKey`): its
     levels' text is read once, for their ranks, and let go. The one reader of a Unit key that
     keeps none of its text, a few bytes a Unit where its levels as text keep tens."""
-    levels = np.array(read_levels(folder, column), dtype=object)
+    codes, levels = read_unit_key_levels(folder, column)
     ranks = np.empty(len(levels), dtype=np.int64)
     ranks[np.argsort(levels, kind="stable")] = np.arange(len(levels))
     del levels
     ranks.flags.writeable = False
-    return UnitKey(codes=cached_column(folder, column), text_ranks=ranks)
+    return UnitKey(codes=codes, text_ranks=ranks)
 
 
 def unit_key_codes_column_of(folder: Path, column: str) -> pd.Series:
@@ -332,14 +345,19 @@ def write_derived_set(folder: Path, clean_folder: Path, columns: dict[str, pd.Se
     partial.rename(folder)
 
 
+def _levels_of(folder: Path, entry: dict[str, str]) -> list[str] | list[bool]:
+    """The values of a coded column in code order, a yes/no column's as booleans."""
+    if entry["type"] == "boolean":
+        return [False, True]
+    return read_levels(folder, entry["name"])
+
+
 def _series_of(folder: Path, entry: dict[str, str]) -> pd.Series:
     """One column of a column folder as a pandas Series over its mapped file."""
     values = cached_column(folder, entry["name"])
     if entry["type"] not in CODED_TYPES:
         return pd.Series(values, name=entry["name"], copy=False)
-    levels = read_levels(folder, entry["name"])
-    if entry["type"] == "boolean":
-        levels = [False, True]
+    levels = _levels_of(folder, entry)
     dtype = pd.CategoricalDtype(levels, ordered=entry["type"] == "ordinal")
     categorical = pd.Categorical.from_codes(values, dtype=dtype, validate=False)
     return pd.Series(categorical, name=entry["name"], copy=False)

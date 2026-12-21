@@ -40,6 +40,7 @@ from eda_helper import (
     graphical_models,
     run_file,
     steps_effects,
+    streamed_fits,
     units,
     wording,
     workflows,
@@ -141,7 +142,10 @@ def write_clean_dataset(study_folder: Path, name: str, raw: pd.DataFrame,
     """`raw` as the Clean dataset `name` in the Study, as prepare exports one, with the Run file
     that made it (its Unit key accepted) and each row's part."""
     cache_folder = study_folder / f"typed-columns-{name}"
-    columns = [column for column in raw.columns if column != "part"]
+    columns = list(types)
+    new_columns = {}
+    if clean_dataset.LEFT_OUT_COLUMN in raw:
+        new_columns[clean_dataset.LEFT_OUT_COLUMN] = raw[clean_dataset.LEFT_OUT_COLUMN]
     cache.write_column_cache([raw[columns]], types, cache_folder)
     prepared = run_file.starting_run_file("prepare")
     if unit_key is not None:
@@ -156,7 +160,7 @@ def write_clean_dataset(study_folder: Path, name: str, raw: pd.DataFrame,
     run_file.write_run_file(prepared, prepare_path)
     clean_dataset.write_clean_dataset(
         study_folder / name, cache_folder=cache_folder, cached_columns=columns,
-        new_columns={}, part=raw["part"].reset_index(drop=True),
+        new_columns=new_columns, part=raw["part"].reset_index(drop=True),
         lineage={"entries": [], "cleaning_scripts": []}, profile={}, run_file=prepare_path)
     prepare_path.unlink()
     shutil.rmtree(cache_folder)
@@ -187,8 +191,15 @@ def make_study(folder: Path, site_shift: dict[str, float] | None = None,
     """The synthetic Study: its three Clean datasets and the two Causal graphs, with each
     site's planted shift in delivery days, the orders Node's exposures and the orders each day
     where given."""
-    eh.new_study(folder)
     tables = raw_tables(site_shift=site_shift, orders_a_day=orders_a_day)
+    write_study(folder, tables, order_exposures)
+    return folder
+
+
+def write_study(folder: Path, tables: dict[str, pd.DataFrame],
+                order_exposures: list[str] | None = None) -> None:
+    """Write the three Nodes and both graphs for the given Raw data and Split."""
+    eh.new_study(folder)
     write_clean_dataset(folder, "clean-orders-1", tables["orders"], ORDERS_TYPES, "order_id")
     write_clean_dataset(folder, "clean-staffing-1", tables["staffing"], STAFFING_TYPES, None)
     write_clean_dataset(folder, "clean-deliveries-1", tables["deliveries"], DELIVERIES_TYPES,
@@ -198,7 +209,6 @@ def make_study(folder: Path, site_shift: dict[str, float] | None = None,
     write_causal_graph(CausalGraph(version=TRUE_GRAPH, nodes=nodes, edges=edges), folder)
     write_causal_graph(CausalGraph(version=WRONG_GRAPH, nodes=nodes,
                                    edges=[("orders", "deliveries")]), folder)
-    return folder
 
 
 def name_the_run(content: dict[str, object]) -> None:
@@ -324,6 +334,34 @@ def test_the_unit_table_is_read_once_for_every_target_with_each_predictor_s_line
     assert "dispatched_at" in by_column["items"]["reason"]
     assert by_column["staff"]["raw_columns"] == ["day", "staff"]
     assert {entry["step"] for entry in lineage["entries"]} == {"graphs_and_units"}
+
+
+def test_an_attached_column_also_chosen_as_unit_key_reads_its_levels_once(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = make_study(tmp_path / "study", orders_a_day=2)
+    nodes = nodes_of()
+    nodes[1].datasets[0].columns.append("order_id")
+    version = "causal-graph-3"
+    write_causal_graph(CausalGraph(
+        version=version, nodes=nodes, edges=[("staffing", "deliveries"),
+                                            ("orders", "deliveries")]), folder)
+    content = run_file.starting_run_file("effects")
+    name_the_run(content)
+    content["inputs"]["causal_graphs"] = [version]
+    plan = steps_effects.run_plan_proposal(StepInputs(run_file=content, study_folder=folder))
+    inputs = piece_inputs(content, ("objective", "inputs", "effects"),
+                          {"run_plan_proposal": plan}, folder)
+    reads = Counter()
+
+    def read_levels(dataset: Path, column: str) -> list[str]:
+        if column == "order_id":
+            reads[dataset.name] += 1
+        return cache.read_levels(dataset, column)
+
+    monkeypatch.setattr(clean_dataset, "read_levels", read_levels)
+    result = steps_effects.graphs_and_units(inputs)
+    assert artifact_of(result, steps_effects.GRAPHS_READ_ID)["units"] == DAYS * 2
+    assert reads == {"clean-orders-1": 1, "clean-deliveries-1": 1}
 
 
 def test_the_check_passes_the_true_graph_and_contradicts_the_wrong_one(
@@ -564,6 +602,47 @@ def test_effects_are_estimated_on_the_training_and_validation_parts(
                   segment=EVERY_UNIT, target="delivery_days")
     reached = DAYS * ORDERS_A_DAY * (1 - NEVER_DISPATCHED)
     assert 0.75 * reached < row["n"] < 0.85 * reached
+
+
+def test_the_split_follows_the_last_delivery_or_the_order_if_no_delivery(
+        tmp_path: Path) -> None:
+    # Of 400 orders, 300 reach the last Node. Its Split takes precedence, even where
+    # it leaves a Unit out. The 100 without deliveries stay in the orders' Training part.
+    tables = raw_tables(orders_a_day=2)
+    tables["orders"]["part"] = "training"
+    deliveries = tables["deliveries"].iloc[:300].copy()
+    deliveries["part"] = np.repeat(["training", "validation", "confirmation"], [180, 60, 60])
+    deliveries[clean_dataset.LEFT_OUT_COLUMN] = deliveries.index.isin([0, 299])
+    # Reverse the key levels and put an earlier event of a Confirmation Unit last on disk.
+    earlier_event = deliveries.iloc[[240]].assign(part="training")
+    earlier_time = pd.to_datetime(earlier_event["dispatched_at"]) - pd.Timedelta(minutes=1)
+    earlier_event["dispatched_at"] = earlier_time.dt.strftime("%Y-%m-%d %H:%M:%S")
+    tables["deliveries"] = pd.concat([deliveries.iloc[::-1], earlier_event], ignore_index=True)
+    folder = tmp_path / "study"
+    write_study(folder, tables)
+    content = run_file.starting_run_file("effects")
+    name_the_run(content)
+    plan = steps_effects.run_plan_proposal(StepInputs(run_file=content, study_folder=folder))
+    earlier = {"run_plan_proposal": plan}
+    earlier["graphs_and_units"] = steps_effects.graphs_and_units(
+        piece_inputs(content, ("objective", "inputs", "effects"), earlier, folder))
+    effects = steps_effects.node_effects(
+        piece_inputs(content, ("objective", "effects"), earlier, folder))
+    earlier["node_effects"] = effects
+    confirmed = steps_effects.confirmation(
+        piece_inputs(content, ("objective",), earlier, folder))
+    (score,) = [entry for entry in effects.artifacts
+                if entry.id.startswith(steps_effects.NETWORK_SCORE_ID)
+                and TRUE_GRAPH in entry.id and "delivery_days" in entry.id]
+    assert score.n == 60
+    # With no staffing parent the items model can include orders that never dispatched.
+    reached = artifact_of(effects, f"{steps_effects.NODE_EFFECTS_ID}-reached-the-end")
+    items = one_row(reached, graph=WRONG_GRAPH, exposure="items", segment=EVERY_UNIT)
+    assert items["n"] == 179 + 60 + 100
+    checked = artifact_of(confirmed, f"{steps_effects.CONFIRMATION_ID}-delivery_days")
+    items = one_row(checked, graph=TRUE_GRAPH, exposure="items")
+    assert items["earlier_n"] == 179 + 60
+    assert items["n"] == 59
 
 
 def test_two_graphs_give_each_node_s_effect_side_by_side(finished: Finished) -> None:
@@ -911,17 +990,12 @@ def test_each_step_keeps_within_its_memory_budget(finished: Finished) -> None:
         assert entry["memory_peak_mib"] < MEMORY_BUDGET_MIB, entry
 
 
-# The steps that build the whole Unit table, one row per Unit, and hold it at once: effects
-# reads each Node's typed columns whole, never in chunks. A finding for the user (testing-build
-# ticket 17), not a bound: from 4,000 orders to 16,000 their peaks grew from about 2 MiB to
-# 8 MiB, about 500 bytes for each Unit more (run_plan_proposal's about 230, counting the
-# Nodes' datasets), so they are left out of the flat check until the user decides.
-HOLDS_THE_UNIT_TABLE = ("run_plan_proposal", "graphs_and_units", "graph_checks",
-                        "graph_search", "node_effects", "confirmation")
-
-
 @pytest.mark.scaling
-def test_memory_stays_flat_as_the_rows_grow(tmp_path: Path) -> None:
+def test_memory_stays_flat_as_the_rows_grow(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Even the smaller Study's total-effect models fit in chunks, as on a large run.
+    monkeypatch.setattr(streamed_fits, "CHUNK_VALUES", 2_000)
+    monkeypatch.setattr(graph_data, "CHUNK_VALUES", 2_000)
     # The Study at 4,000 orders and at 16,000, each run to its end. The larger size runs
     # twice, and each step keeps its smaller peak, as prepare's test of the same name does.
     peaks: dict[int, dict[str, float]] = {}
@@ -941,12 +1015,19 @@ def test_memory_stays_flat_as_the_rows_grow(tmp_path: Path) -> None:
             measured[entry["step"]] = max(entry["memory_peak_mib"],
                                           measured.get(entry["step"], 0.0))
         scaling.keep_smaller_peaks(peaks, orders_a_day, measured)
-    print({step: (small, peaks[80][step]) for step, small in peaks[20].items()})
-    assert set(HOLDS_THE_UNIT_TABLE) < set(peaks[20])
-    for step, small in peaks[20].items():
-        if step not in HOLDS_THE_UNIT_TABLE:
-            large = peaks[80][step]
-            assert large <= 1.5 * small + 1.0, (step, small, large)
+    assert {step.function.__name__ for step in workflows.EFFECTS.steps} <= set(peaks[20])
+    units_more = DAYS * (80 - 20)
+    growth = {step: scaling.bytes_a_row_more(small, peaks[80][step], units_more)
+              for step, small in peaks[20].items()}
+    for step, grew in growth.items():
+        print(f"{step}: {peaks[20][step]:.2f} MiB at 4,000 Units, "
+              f"{peaks[80][step]:.2f} MiB at 16,000, {grew:.1f} bytes a Unit more")
+    over = {step: grew for step, grew in growth.items() if grew >= scaling.COLUMN_COPIES_BYTES}
+    assert over == {}
+    # The steps that don't need whole columns still have to stay flat.
+    for step in ("adjustment_sets", "robustness"):
+        small, large = peaks[20][step], peaks[80][step]
+        assert large <= 1.5 * small + 1.0, (step, small, large)
 
 
 # --- A category exposure: each site against the best -----------------------------------------

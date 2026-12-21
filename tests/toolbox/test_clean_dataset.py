@@ -390,6 +390,21 @@ def test_a_unit_key_s_codes_are_read_as_stored_mapped_and_minus_one_where_missin
     np.testing.assert_array_equal(key.codes < 0, table["unit"].isna().to_numpy())
 
 
+def test_a_unit_key_s_levels_match_its_codes_for_joins_across_datasets(
+        tmp_path: Path) -> None:
+    folder = write_example(tmp_path)
+    codes, levels = clean_dataset.read_unit_key_levels(folder, "size")
+    assert is_mapped(codes)
+    assert levels.tolist() == ["S", "M", "L"]
+    assert codes.tolist() == [0, 2, 1, 1]
+    codes, levels = clean_dataset.read_unit_key_levels(folder, "units")
+    assert levels.tolist() == [3.0, 12.0, 7.0]
+    assert codes.tolist() == [0, -1, 1, 2]
+    codes, levels = clean_dataset.read_unit_key_levels(folder, "late")
+    assert levels.tolist() == [False, True]
+    assert codes.tolist() == [1, 0, -1, 1]
+
+
 def test_a_unit_key_s_text_ranks_number_its_levels_in_sorted_text_order(
         tmp_path: Path) -> None:
     table = keyed_orders()

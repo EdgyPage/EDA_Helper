@@ -62,6 +62,7 @@ from eda_helper.run import RECORD_FILE, Run
 from eda_helper.study import Study
 from explore_walks import (estimated_small_example, opened_run, opened_study, ORDERS_RUNS,
                            printed_by, STUDY, tutorial_run_file, walked_study)
+from test_report_run import how_this_run_ran_problems
 
 # The most memory, in MiB, any step's piece may peak at on the example's 50,000 orders: far
 # under the 1 GB in-use budget, which test_memory_budget.py measures on the wide Study.
@@ -153,18 +154,25 @@ def named_run(request: pytest.FixtureRequest, name: str) -> Ran:
     return request.getfixturevalue(name)
 
 
-# The Run plan's time estimate, its sentence and its table, which read the Study's earlier
-# finished runs: a run made after another of its Workflow estimates a time where the first
-# could only give each step's share of the work.
+# The first Run plan uses shipped rates. A later one uses the Study's finished runs.
+# Keep the scope of the counted work, the other steps and any extra work in the comparison.
+DURATION = r"[\d.,]+ (?:seconds?|minutes?|hours?)"
+ESTIMATED_TIME = (rf"(?:under a minute|about {DURATION})(?: on the reference machine)?"
+                  r"(?: \([\d.,]+ to [\d.,]+(?: (?:seconds?|minutes?|hours?))?\))?")
 ESTIMATE_SENTENCE = re.compile(
-    r"(?:The Study holds no finished run of this Workflow yet that counted its steps&#x27;"
-    r"|The Run plan can&#x27;t estimate yet\.)[^<]*?"
-    r"The shares use rough operation counts at this run&#x27;s sizes \([^<]*?\)\."
-    r"|The Run plan estimates about [^<]*?"
+    rf"For the work counted in the Run plan, the Run plan estimates {ESTIMATED_TIME}\. "
+    r"(?:It|The middle) multiplies each step&#x27;s operations [^.<]+\. "
+    r"A slower or busier computer takes longer\. The Study holds no finished run of this "
+    r"Workflow yet; once it does, its runs&#x27; rates replace these\."
+    rf"|The Run plan estimates {ESTIMATED_TIME} for the work counted in the Run plan\. "
+    r"The middle multiplies each step&#x27;s operations [^.<]+, "
     r"and the range runs from its fastest to its slowest\.")
 ESTIMATE_TABLE = re.compile(
     r'<div class="artifact-table numbers"><p><b>table:run-plan-estimate</b>.*?</div></div>',
     re.DOTALL)
+ESTIMATE_CELLS = re.compile(
+    r'(?:<td class="num">[\d.,e+-]+</td>){3}'
+    r"<td>(?:the reference machine|this Study&#x27;s finished runs)</td>")
 # The Search plan's allowance and the fits it plans, read at the seconds per operation of the
 # Study's latest finished run of the Workflow.
 SEARCH_ALLOWANCE = re.compile(
@@ -186,22 +194,35 @@ def assert_prior_exposure(done: Ran, earlier: Ran) -> None:
                      history)
 
 
-def comparable_text_of(done: Ran) -> str:
-    """The Report's text with what differs from run to run taken out: the run's own name and
-    folder, its Run summary, whose times differ every run, and the Run plan's time estimate
-    and the Search plan's allowance, which differ with the runs the Study held before it.
-    Prior exposure and HTML size change with publication and are checked separately."""
+def _publication_text_of(done: Ran) -> str:
+    """A rebuild keeps its plan and step times. Check the sizes and time spent writing
+    this particular Report separately. A rebuild can reuse Topics and have a new baseline."""
     folder = report_checks.publication_folder(done.folder)
     text = report_checks.checked_html_total(done.text, folder)
+    text = report_checks.checked_generation_metrics(text, folder)
+    text = re.sub(r'<p class="generation-metrics">[^<]*</p>', "", text, count=1)
     text = text.replace(done.folder.name, "<run>")
     if done.workflow in WORKFLOWS_WITH_EXPOSURE:
         text = text.replace('<li><a href="#exposure">Prior exposure</a></li>', "")
         text = re.sub(r'<section id="exposure">.*?</section>\n', "", text, flags=re.DOTALL)
+    return text
+
+
+def comparable_text_of(done: Ran) -> str:
+    """Compare separate runs. Check each one's measured times against its own Run summary
+    before setting them aside, including the times in the summary's preview caption."""
+    assert how_this_run_ran_problems(done.folder, done.workflow) == []
+    text = _publication_text_of(done)
     text = ESTIMATE_SENTENCE.sub("<estimate>", text)
     text = SEARCH_ALLOWANCE.sub("<allowance>", text)
-    text = ESTIMATE_TABLE.sub("<estimate table>", text)
-    summary = r'<section id="(?:run-times-and-versions|run-summary)">.*?</section>'
-    return re.sub(summary, "", text, flags=re.DOTALL)
+    text = ESTIMATE_TABLE.sub(lambda table: ESTIMATE_CELLS.sub("<rates>", table[0]), text)
+    text = re.sub(rf"The Run plan estimated {ESTIMATED_TIME}", "The Run plan estimated <time>",
+                  text)
+    text = re.sub(rf"The steps took {DURATION}", "The steps took <time>", text)
+    # The time chart, longest pieces, sittings and memory peak vary with the run.
+    summary = (r'<section id="(run-summary|step_times|sittings|inside_steps|memory)">'
+               r'.*?</section>')
+    return re.sub(summary, r'<section id="\1"></section>', text, flags=re.DOTALL)
 
 
 # --- Every Report: the tests each file imports, run on its RUNS -------------------------------
@@ -248,7 +269,7 @@ def test_every_step_keeps_far_under_the_memory_budget_on_the_example(named_run: 
 
 
 def test_each_report_rebuilds_from_checkpoints(named_run: Ran) -> None:
-    before = comparable_text_of(named_run)
+    before = _publication_text_of(named_run)
     inventory = report_checks.saved_report_inventory(named_run.run)
     assert inventory.artifacts
     assert not inventory.dangling_citations
@@ -258,5 +279,5 @@ def test_each_report_rebuilds_from_checkpoints(named_run: Ran) -> None:
     assert record.read_bytes() == previous_record
     if named_run.workflow in WORKFLOWS_WITH_EXPOSURE:
         assert_prior_exposure(named_run, named_run)
-    assert comparable_text_of(named_run) == before
+    assert _publication_text_of(named_run) == before
     assert report_checks.saved_report_inventory(named_run.run) == inventory

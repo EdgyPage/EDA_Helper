@@ -127,6 +127,12 @@ def test_a_run_stopped_inside_a_step_carries_on_and_writes_the_same_report(
     assert "late: done before, kept from its Checkpoint." in printed[0]
     resumed = Ran(run, "effects")
     assert_prior_exposure(resumed, small_estimated)
+    assert "measured on the reference machine" in small_estimated.text
+    assert "in this Workflow&#x27;s last finished runs in the Study" in resumed.text
+    for done, source in ((small_estimated, "the reference machine"),
+                         (resumed, "this Study's finished runs")):
+        rows = packet_rows(done, "table/run-plan-estimate.csv")
+        assert {row["rates_from"] for row in rows if row["seconds"]} == {source}
     rates = f"The latest run used for rates was {small_estimated.folder.name}. "
     text = comparable_text_of(resumed)
     assert rates in text
