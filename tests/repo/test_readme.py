@@ -24,6 +24,7 @@ import re
 import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 import copilot_eval
@@ -97,8 +98,9 @@ MODELS_ACCEPTED = ["model:order_value:gamma_regression", "model:order_value:log_
                    "model:order_value:random_forest", "model:late:random_forest"]
 # How the Report marks a Proposal its step no longer made, as the README's step 21 quotes it.
 NO_LONGER_FOUND = "The step that made this Proposal ran again"
-# What late's "Leads" part says, which the README's step 20 quotes.
-NO_LATE_LEAD = "No Lead for late"
+# How the README's step 20 tells late's Leads from order_value's at harbour.
+SMALL_LATE_GAPS = ("There the miss is only a little larger than overall, while at `harbour` it "
+                   "reaches several times the overall miss.")
 # File names the brief sections give as examples, which the walk doesn't make.
 EXAMPLES_NOT_WALKED = ["clean-staffing-1", "causal-graph-1.json", "run-periods-busy-weeks-1"]
 # Why every Lead of the example is partial, as the README's step 20 says it: two years of data,
@@ -206,16 +208,18 @@ def published_page_text(run: Path, key: str) -> str:
 
 
 def test_the_lead_the_tutorial_points_to_is_in_the_report(walked: Tutorial) -> None:
-    leads = (walked.work / "practice" / "run-explore-order-value-1" / "packet" / "table"
-             / "leads-order_value.csv").read_text(encoding="utf-8")
-    assert "harbour" in leads
-    assert "harbour" in tutorial_text()
-    # late has none, as the README says: its Leads file holds only its header.
-    explore = walked.work / "practice" / "run-explore-order-value-1"
-    late_leads = (explore / "packet" / "table" / "leads-late.csv").read_text(encoding="utf-8")
-    assert len(late_leads.strip().splitlines()) == 1
-    assert NO_LATE_LEAD in published_page_text(explore, "segments_and_leads")
-    assert f"`{NO_LATE_LEAD}`" in tutorial_text()
+    tables = walked.work / "practice" / "run-explore-order-value-1" / "packet" / "table"
+
+    def times_worse(leads: pd.DataFrame) -> pd.Series:
+        return leads["error_here"] / leads["error_overall"]
+
+    value = pd.read_csv(tables / "leads-order_value.csv")
+    at_harbour = value[value["segment"].str.contains("harbour")]
+    assert len(at_harbour) >= 2 and times_worse(at_harbour).max() > 3
+    late = pd.read_csv(tables / "leads-late.csv")
+    assert len(late) and times_worse(late).between(1, 1.25).all()
+    text = re.sub(r"\s+", " ", tutorial_text())
+    assert SMALL_LATE_GAPS in text and "`packet/table/leads-late.csv`" in text
 
 
 def test_the_model_late_s_rerun_no_longer_proposes_is_kept_with_its_evidence(

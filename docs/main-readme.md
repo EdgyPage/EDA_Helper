@@ -733,8 +733,8 @@ open.
   Open "Model evaluation" for "Validation performance".
 - **Model checks** is the Topic on whether the model's statistical assumptions hold. Open
   "Model checks"; its one section is called "Model checks" too.
-- A **Lead** points to a Segment to investigate. The **Validation Leaderboard**
-  ranks models by how well they predict on Validation. Explore makes Segment
+- A **Lead** points to a Segment to investigate. The **Leaderboard** on Validation
+  ranks models by how well they predict there. Explore makes Segment
   tables for the top five on each ranking, or all ranked models if fewer.
   A shared gap requires at least two models with tables, each missing by
   measurably more there than overall. A separate check can give a Lead if
@@ -755,9 +755,10 @@ whether a Lead's extra miss persists into later data is tested only with three y
 Several of `order_value`'s Leads name the site `harbour`, where the example hides
 something no column holds. The Data packet holds `order_value`'s Leads in
 `packet/table/leads-order_value.csv`, each with its 90th-percentile miss there and overall.
-For `late`, the Report says `No Lead for late`. The models with Segment tables showed
-no shared gap that met the Lead checks. The file `packet/table/leads-late.csv` holds
-only its header.
+Compare them with `late`'s Leads, in `packet/table/leads-late.csv`. There the miss is only
+a little larger than overall, while at `harbour` it reaches several times the overall miss.
+Both kinds passed the same checks, so read the two misses side by side before you follow
+a Lead up: a small gap is a weaker reason to look.
 
 Done when you have read each part; go to step 21.
 
