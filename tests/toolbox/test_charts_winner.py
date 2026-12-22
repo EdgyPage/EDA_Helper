@@ -13,7 +13,8 @@ import pytest
 from eda_helper import charts_winner, intervals, page
 from eda_helper.report_figures import add_figure, register_drawing
 from eda_helper.charts_distributions import DrawnFor
-from test_chart_contract import contract_problems_of, links
+from report_checks import links
+from test_chart_contract import contract_problems_of
 from test_winner_checks import looked_at, predicted_part
 
 

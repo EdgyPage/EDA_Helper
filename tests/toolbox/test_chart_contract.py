@@ -36,11 +36,12 @@ import numpy as np
 import pytest
 
 from eda_helper import charts_distributions as charts
-from eda_helper import charts_findings, charts_models, charts_winner, graph_menu, page, report
+from eda_helper import charts_findings, charts_models, charts_winner, graph_menu, page
 from eda_helper.report_figures import add_figure
 from eda_helper.associations import association_matrix
 from eda_helper.cache import histogram_of
 from eda_helper.records import GRAPH_REQUEST, SourceLine, source_line_text
+from report_checks import links
 from test_charts_distributions import association_columns, coded, skewed
 from test_charts_findings import (
     FINDINGS,
@@ -483,12 +484,6 @@ def test_a_planted_chart_with_no_axis_title_fails_the_check() -> None:
 def test_a_planted_chart_with_two_series_and_no_legend_fails_the_check() -> None:
     problems = contract_problems_of(_two_series_no_legend(_histogram()))
     assert any("no legend" in problem for problem in problems)
-
-
-def links() -> report.ReportLinks:
-    return report.ReportLinks(artifacts={}, predictors=[], step_titles={}, guide_titles={},
-                              run="run-explore-orders-2", datasets=["clean-orders-3"],
-                              units={}, made_by={}, level=0.95)
 
 
 def test_add_figure_refuses_a_chart_with_no_source_line() -> None:

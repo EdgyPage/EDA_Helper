@@ -151,6 +151,14 @@ LIE_FACTOR_LOW = 0.95
 LIE_FACTOR_HIGH = 1.05
 
 
+def links(level: float = 0.95) -> report.ReportLinks:
+    """What a Report's parts link, for a run that made no Artifact, at confidence `level`: for
+    a test that renders one figure or Model card on its own."""
+    return report.ReportLinks(artifacts={}, predictors=[], step_titles={}, guide_titles={},
+                              run="run-explore-orders-2", datasets=["clean-orders-3"],
+                              units={}, made_by={}, level=level)
+
+
 def report_modules() -> list[Path]:
     """Every Report module of the Toolbox, `report.py` and each `report_*.py`: what a test of
     how the Report is written reads, so a module split off or added is read too."""

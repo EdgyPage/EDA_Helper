@@ -365,9 +365,7 @@ def test_the_importance_table_reads_the_saved_unit_resample_count(
         monkeypatch: pytest.MonkeyPatch) -> None:
     rows = many_predictor_rows(100, 1)
     fit = suite_models.model_row("ols").fit(rows, "full")
-    links = report.ReportLinks(artifacts={}, predictors=[], step_titles={}, guide_titles={},
-                               run="run-explore-orders-1", datasets=["clean-orders-1"],
-                               units={}, made_by={}, level=rows.level)
+    links = report_checks.links(rows.level)
 
     def caption(card: ArtifactData) -> str:
         body = report_explore_cards.card_html(card, links, "numeric")
@@ -401,9 +399,7 @@ def test_the_importance_table_explains_blank_intervals_after_unit_resampling() -
     entry, = card.data["importances"]["table"]
     assert entry["importance"] is not None
     assert entry["interval_low"] is None and entry["interval_high"] is None
-    links = report.ReportLinks(artifacts={}, predictors=[], step_titles={}, guide_titles={},
-                               run="run-explore-orders-1", datasets=["clean-orders-1"],
-                               units={}, made_by={}, level=rows.level)
+    links = report_checks.links(rows.level)
     body = report_explore_cards.card_html(card, links, "boolean")
     caption = shown(body.split("<table", 1)[0])
     assert "drew 500 Unit resamples" in caption
@@ -2185,9 +2181,7 @@ def test_a_section_whose_headline_states_a_number_draws_the_graph_beside_it(
 
 
 def test_a_cox_hazard_ratio_too_large_to_write_reads_as_endless() -> None:
-    links = report.ReportLinks(artifacts={}, predictors=[], step_titles={}, guide_titles={},
-                               run="run-explore-orders-1", datasets=["clean-orders-1"],
-                               units={}, made_by={}, level=0.95)
+    links = report_checks.links()
     data = {"level": 0.95, "first_levels": {}, "formula": "log hazard ratio = 800 × items",
             "coefficients": [{"predictor": "items", "level": "", "coefficient": 800.0,
                               "interval_low": 1.0, "interval_high": 1600.0, "centre": 2.0}],
