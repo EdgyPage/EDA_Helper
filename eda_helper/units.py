@@ -449,15 +449,14 @@ def _per_unit_times(times: np.ndarray | None, codes: np.ndarray, mask: np.ndarra
 def _unit_parts_of(keyed: dict[str, _KeyedNode], target_node: str,
                    units_count: int) -> np.ndarray:
     """Each Node's last event overrides earlier Nodes, the Target's Node taking priority.
-    A row left out of the Split also overrides earlier parts. As in a stable time sort,
-    events with no time come last for the Split."""
+    A row left out of the Split also overrides earlier parts. The Target's Node gives a
+    Unit's part and its outcome from the same event."""
     parts = np.full(units_count, -1, dtype=np.int8)
     others = [node for name, node in keyed.items() if name != target_node]
     for node in [*others, keyed[target_node]]:
         event_parts = node.node_events.part_codes
         if event_parts is not None:
-            rows, codes = _last_event_rows(node.codes, node.times, node.codes >= 0,
-                                          missing_time_last=True)
+            rows, codes = _last_event_rows(node.codes, node.times, node.codes >= 0)
             parts[codes] = event_parts[rows]
     return parts
 
@@ -518,12 +517,11 @@ def _counted_events(node: _KeyedNode, outcomes: _Outcomes) -> tuple[np.ndarray, 
     return counted & ~too_late, int(too_late.sum())
 
 
-def _last_event_rows(codes: np.ndarray, times: np.ndarray | None, mask: np.ndarray, *,
-                     missing_time_last: bool = False
+def _last_event_rows(codes: np.ndarray, times: np.ndarray | None, mask: np.ndarray
                      ) -> tuple[np.ndarray, np.ndarray]:
     """The row of each code's last event among those `mask` keeps, by time (an event with no
     time before any with one; rows in the dataset's order where there are no times), and the
-    code of each, in code order. For the Split alone, missing times sort last."""
+    code of each, in code order."""
     rows = np.flatnonzero(mask)
     if rows.size == 0:
         return rows, rows
@@ -533,10 +531,8 @@ def _last_event_rows(codes: np.ndarray, times: np.ndarray | None, mask: np.ndarr
     if times is None:
         order = np.argsort(row_codes, kind="stable")
     else:
-        row_times = times[rows]
-        if not missing_time_last:
-            row_times = row_times.view("int64")
-        order = np.lexsort((row_times, row_codes))
+        # As a number, a missing time is the smallest, so it sorts first.
+        order = np.lexsort((times[rows].view("int64"), row_codes))
     rows = rows[order]
     row_codes = row_codes[order]
     is_last = np.append(row_codes[1:] != row_codes[:-1], True)

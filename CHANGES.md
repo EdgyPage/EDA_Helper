@@ -39,6 +39,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   a quantile model, it can rebuild it from saved coefficients without
   estimating them again. The step uses Training rows to refit any other
   model it cannot recover.
+- **Effects.** A Unit's part of the Split now comes from the same event as its Target value.
+  Before, where a Unit had several events at the Target's Node and one had no time, a
+  Confirmation outcome could be counted in Training.
 
 ## 0.4.0
 

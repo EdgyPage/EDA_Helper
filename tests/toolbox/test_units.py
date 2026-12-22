@@ -27,7 +27,7 @@ from eda_helper.refusals import Refused
 EDGES = [("order", "pick"), ("pick", "ship"), ("staffing", "pick")]
 
 
-def _times(*texts: str) -> pd.Series:
+def _times(*texts: str | None) -> pd.Series:
     """Timestamps as a Clean dataset holds them, at one-second resolution."""
     return pd.Series(pd.to_datetime(list(texts))).astype("datetime64[s]")
 
@@ -187,6 +187,24 @@ def test_the_targets_node_gives_targets_not_predictors() -> None:
     assert result.targets == ["on_time", "reached the end"]
     assert not [column for column in result.predictors if column.startswith("ship:")]
     assert _column(result, "on_time") == [1.0, 0.0, 1.0, None]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_a_unit_s_part_comes_from_the_event_that_gives_its_target(reverse: bool) -> None:
+    # The event with a time is the Unit's last, in Confirmation (2). The one with no time, in
+    # Training (0), gives neither the Target's value nor the part.
+    events = pd.DataFrame({"id": ["u1", "u1"], "shipped_at": _times("2026-01-02", None),
+                           "days": [5.0, 9.0]})
+    part_codes = np.array([2, 0], dtype=np.int8)
+    if reverse:
+        events = events.iloc[::-1].reset_index(drop=True)
+        part_codes = part_codes[::-1]
+    ship = units.NodeEvents(node="ship", events=events, unit_key="id",
+                            time_column="shipped_at", part_codes=part_codes)
+    result = units.unit_table_of([ship], [], target_node="ship", targets=["days"],
+                                 outcome_time_column="shipped_at")
+    assert _column(result, "days") == [5.0]
+    assert result.part_codes.tolist() == [2]
 
 
 # --- Time order: only what precedes the outcome counts ----------------------------------------
