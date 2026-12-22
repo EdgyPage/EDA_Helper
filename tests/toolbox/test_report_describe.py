@@ -48,7 +48,7 @@ from eda_helper.report_describe_distributions import LEVELS_SHOWN
 from eda_helper.report_describe_relationships import CLUSTERS_ID, _cluster_questions
 from eda_helper.report_describe_shared import CHARTS_DRAWN
 from eda_helper.report_overview import Finding
-from eda_helper.report_results import proposals_of
+from eda_helper.report_results import RUN_RECORD, proposals_of
 from eda_helper.report_claims import NumberClaim
 from eda_helper.report_pages import CITED, Section, page_pattern
 from eda_helper.artifacts import artifact_id_of, packet_path_of
@@ -56,6 +56,7 @@ from eda_helper.lineage import read_lineage
 from eda_helper.records import ArtifactData, StepInputs, StepResult
 from eda_helper.report_publish import publish
 from eda_helper.run import RECORD_FILE
+from eda_helper.run_summary import WHOLE_PIECE, RunSummaryRow, run_summary_artifact
 from eda_helper.text import number_text
 from explore_walks import edit_run_file, fewer_resamples, prepared_example, printed_by
 from test_steps_describe import (
@@ -267,7 +268,17 @@ def test_whole_population_routes_questions_and_groups_to_separate_topics(
 
 def publish_results(folder: Path, name: str, content: dict[str, object],
                     results: dict[str, StepResult]) -> tuple[Path, report.ReportPlan]:
-    """Publish saved results with just the Run file sections the Report reads."""
+    """Publish saved results with just the Run file sections the Report reads. Results made
+    without a run get a Run summary with a line for each step, since every Report shows one."""
+    if RUN_RECORD not in results:
+        lines = [RunSummaryRow(step=step, piece=WHOLE_PIECE, sitting=1,
+                               start="2026-12-05T14:00:00Z", end="2026-12-05T14:00:01Z",
+                               seconds=1.0, memory_peak_mib=100.0, rows=500, columns=8,
+                               big_o="O(n·p), n = 500, p = 8", operations=4000.0)
+                 for step in results]
+        titles = {step: step for step in results}
+        results = {**results, RUN_RECORD: StepResult(artifacts=[
+            run_summary_artifact(lines, titles)])}
     workflow = workflows.workflow_of(content)
     run = folder / name
     run.mkdir()

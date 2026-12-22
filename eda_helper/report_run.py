@@ -99,8 +99,8 @@ def _step_times_section(steps: pd.DataFrame, total: float, links: report.ReportL
                f"{cite}</p>{page.data_table(shown)}")
     how = ("<p>Each step's time is the sum of its pieces' times, each piece's time from the "
            "latest sitting that ran it. A piece is a Target, a Batch folder, or the whole "
-           "data where the step ran once on everything. The time the runner spent between "
-           "steps, and writing this Report, is not in it.</p>")
+           "data where the step ran once on everything. The total excludes time between "
+           "steps and time spent writing this Report.</p>")
     return Section(key="step_times", label="Each step's time", finding=finding,
                    graph=add_figure(_step_times_chart(steps, links), links,
                                     sources=[links.artifacts[ARTIFACT_ID]]),

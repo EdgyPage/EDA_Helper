@@ -1956,7 +1956,8 @@ def test_an_interaction_below_fifth_still_finds_segments_without_getting_a_table
         for name, error in [(augmented, 100), (plain, 101)]:
             scores.loc[scores["model"] == name, "median_error"] = error
             board.loc[board["model"] == name, "median_error"] = error
-        board.sort_values("median_error", inplace=True, kind="stable", ignore_index=True)
+        # The Leaderboard's own rows change, since the Segments step reads the Artifact's.
+        board[:] = board.sort_values("median_error", kind="stable", ignore_index=True)
         board["slot"] = np.arange(1, len(board) + 1)
         assert board["model"].iloc[5] == augmented
         result = steps_explore_segments.segments_and_leads(inputs)
