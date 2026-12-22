@@ -8,13 +8,12 @@ from . import page, report
 from .artifacts import artifact_id_of, artifact_of
 from .charts_distributions import level_counts_chart_of_counts
 from .charts_findings import BEYOND_THE_LIMITS, control_chart, stability_index_chart
-from .charts_quality import capability_chart
 from .records import ArtifactData, StepInputs
 from .report_describe_shared import (
     CHARTS_DRAWN, MISSING_IDS, ROW_GROUPS_ID, artifacts_with_prefix, clean_dataset_of,
 )
 from .report_explore_control_charts import (
-    CONTROL_CHART_ENTRIES, control_chart_of, unusual_weeks_html,
+    CONTROL_CHART_ENTRIES, capability_reading_html, control_chart_of, unusual_weeks_html,
 )
 from .report_figures import drawn_from, figure_drawn_from, table_or_collapsed_html
 from .report_pages import nothing_to_draw_note
@@ -27,7 +26,6 @@ from .text import number_text
 from .wording import count_of, joined_as_list
 
 ROW_GROUP_ENTRIES = ("segment-clusters",)
-CAPABILITY_ENTRIES = ("process-capability",)
 TOP_TERMS_ENTRIES = ("top-terms",)
 CHART_PREFIX = "table:control-chart-"
 GRAPH_PREFIX = "graph:control-chart"
@@ -185,19 +183,14 @@ def weekly_html(inputs: StepInputs, links: report.ReportLinks) -> str:
 def _capability_html(request: dict[str, object], inputs: StepInputs,
                      links: report.ReportLinks) -> str:
     """A measure's capability against its spec limits, as the capability request `request`
-    (a `CAPABILITY_READ_ID` Artifact's data) asked for it: its wording, the share outside
-    spec first, its graph, drawn from the values the step read, and its table."""
+    (a `CAPABILITY_READ_ID` Artifact's data) asked for it, drawn from the values the step
+    read."""
     column = str(request["column"])
     table = artifact_of(inputs.earlier[WEEKLY_STEP], artifact_id_of(CAPABILITY_ID, column))
     values, reading = _capability_reading_of(
         inputs.study_folder / clean_dataset_of(links), request, links.level)
-    chart = capability_chart(values, reading, column,
-                             artifact_id_of(CAPABILITY_GRAPH_PREFIX, column),
-                             drawn_for=drawn_from(links, table.id))
-    guide = report.available_guide_links(CAPABILITY_ENTRIES, links)
-    return "\n".join([f"<p>{guide}</p>" if guide else "",
-                      figure_drawn_from(chart, table, links),
-                      report.evidence_html([table.id], links), table_or_collapsed_html(table)])
+    return capability_reading_html(
+        values, reading, column, artifact_id_of(CAPABILITY_GRAPH_PREFIX, column), table, links)
 
 
 def _with_weeks_beyond_the_limits(table: ArtifactData) -> ArtifactData:

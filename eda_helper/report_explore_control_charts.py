@@ -13,7 +13,8 @@ from .report_figures import (
     chart_notes_of, drawn_from, figure_drawn_from, table_or_collapsed_html,
 )
 from .artifacts import artifact_id_of
-from .charts_findings import CONTROL_CHART_WORDS, control_chart
+from .capability import Capability
+from .charts_findings import BEYOND_THE_LIMITS, CONTROL_CHART_WORDS, control_chart
 from .charts_quality import capability_chart
 from .records import ArtifactData, StepInputs
 from .report_explore_shared import DISTRIBUTIONS, _artifacts_from, _number_of
@@ -25,8 +26,6 @@ from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
 from .wording import count_of, unusual_point_sentence
 
 
-# The run rule that flags a point beyond its control chart's limits, always read.
-BEYOND_THE_LIMITS = "western_electric_1"
 # The Statistics guide's entries this part links.
 CONTROL_CHART_ENTRIES = ("i-mr-chart", "western-electric-rules")
 CAPABILITY_ENTRIES = ("process-capability",)
@@ -64,10 +63,8 @@ def _control_charts_html(inputs: StepInputs, links: report.ReportLinks,
 
 def _capability_html(request: CapabilityAsked, inputs: StepInputs, links: report.ReportLinks,
                      profile: dict[str, object], units: np.ndarray | None) -> str:
-    """A measure's capability against its spec limits, as `request` asks for it: its
-    guide link, its graph, drawn from the values the step read (the Training and Validation
-    rows, with `units` their Units), and its table, whose caption gives its wording, the
-    share outside spec first."""
+    """A measure's capability against its spec limits, as `request` asks for it, drawn from
+    the values the step read (the Training and Validation rows, with `units` their Units)."""
     table = links.artifacts[request.table_id]
     date = profile["date_column"]
     names = [request.column]
@@ -75,7 +72,18 @@ def _capability_html(request: CapabilityAsked, inputs: StepInputs, links: report
         names.append(date)
     columns = _analysis_columns(inputs.study_folder, profile, names)
     values, capability = _capability_of(request, columns, units, date, links.level)
-    chart = capability_chart(values, capability, request.column, request.graph_id,
+    return capability_reading_html(values, capability, request.column, request.graph_id, table,
+                                   links)
+
+
+def capability_reading_html(values: np.ndarray, capability: Capability, column: str,
+                            graph_id: str, table: ArtifactData, links: report.ReportLinks
+                            ) -> str:
+    """The `capability` of the measure `column`: its guide link; its graph against the spec
+    limits, drawn from `values`, the values it was read on, under the id `graph_id`; its
+    Citation chip; and `table`, the step's table of it, whose caption gives its wording, the
+    share outside spec first."""
+    chart = capability_chart(values, capability, column, graph_id,
                              drawn_for=drawn_from(links, table.id))
     guide = report.available_guide_links(CAPABILITY_ENTRIES, links)
     return "\n".join([f"<p>{guide}</p>" if guide else "",

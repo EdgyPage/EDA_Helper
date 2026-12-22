@@ -193,6 +193,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A sentence's closing links to the Statistics guide's entries, or to just those the guide holds | `report.guide_links`, `report.available_guide_links` |
 | A paragraph of the Citation chips of some Artifacts | `report.evidence_html` |
 | A weekly control chart drawn again from its table, and a sentence for each week beyond its limits | `report_explore_control_charts.control_chart_of`, `report_explore_control_charts.unusual_weeks_html` |
+| A measure's process capability on a page: its guide link, graph, Citation chip and table | `report_explore_control_charts.capability_reading_html` |
 | The run's name a Source line gives | `report.run_name_of` (10) |
 | A Workflow's ReportPlan opened by one paragraph of scope, which is also its one qualification | `report.plan_of` (report-consolidation 02) |
 | A section of a Workflow's Topic, or of one Target or dataset, keyed by its anchor | `report.section` (report-consolidation 02) |
