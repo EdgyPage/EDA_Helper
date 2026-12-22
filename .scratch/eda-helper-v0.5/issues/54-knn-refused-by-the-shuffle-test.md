@@ -40,3 +40,8 @@ not run.
 
 - The tests pass; the byte check's differences are in kNN's refusals only, listed here.
 - The beginner reader has read the refusal's wording, and its report is linked here.
+- Maintainer. Once every caller of `shuffle_test.py` exists, check which thresholds they
+  pass. If all use `ALPHA`, drop the wording of `ShuffleTest.sentence` for a threshold that
+  is not finite, does not print exactly or is finer than 0.1%, with its test cases. Move the
+  explanation of ties and rounding, which every result repeats, to
+  `docs/guide/shuffle-test.md`.
