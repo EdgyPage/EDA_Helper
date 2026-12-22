@@ -49,7 +49,7 @@ from eda_helper import (  # noqa: F401 - imported to show each one imports
     report_gallery, report_history, report_library, report_overview, report_pages,
     report_periods, report_publish, report_share, report_shared_topics,
     report_prepare, rules, run, run_file, run_plan, run_summary, runtime_growth, search,
-    segments, segments_best_level, segments_detectable, segments_survival, split,
+    segments, segments_best_level, segments_detectable, segments_survival, shuffle_test, split,
     steps_describe, steps_effects, steps_experiment, steps_explore, steps_explore_confirmation,
     steps_explore_control_charts, steps_explore_dataset, steps_explore_distributions,
     steps_explore_drift, steps_explore_features, steps_explore_grid,
