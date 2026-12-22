@@ -825,8 +825,8 @@ def _on_the_day_text(lag_days: int, into: str) -> str:
 
 
 def _day_read_text(lag_days: int) -> str:
-    """The day a Unit takes a value from a Node with no Unit key, for a column's name: "on the
-    day", or "1 day before the day"."""
+    """The day a Unit takes a value from a Node with no Unit key, as the warning of its missing
+    values says it: "on the day", or "1 day before the day"."""
     if lag_days == 0:
         return "on the day"
     return f"{count_of(lag_days, 'day')} before the day"
