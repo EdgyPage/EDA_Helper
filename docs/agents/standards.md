@@ -660,7 +660,9 @@ The page rows of the one-way table, marked as the Python part's are.
 
 Every Workflow publishes its Report through `report_publish.publish`. Use
 `report_overview.render_overview` for the overview, `report_pages.render_topic` for Topic
-pages and `report.py` for shared content. Build from the steps' results and Artifacts
+pages, `report.py` for the plan, links, sections and notices, `report_results.py` for the
+run's results, Lineage and Decisions, `report_statements.py` for Claims and Proposals, and
+`report_figures.py` for figures and tables. Build from the steps' results and Artifacts
 and compute only what the Report shows (v1-13, v1-18). What a test can hold,
 `tests/toolbox/report_checks.py` holds on each Workflow's Report: every Citation opens a Data
 packet file; every claim, figure, Artifact table and Test ledger row says its n; no banned
