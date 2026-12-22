@@ -84,17 +84,37 @@ def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
         tried = compared[:inputs.run_file["suite"]["interaction_models"]]
         setup.update(tried_with_interactions=tried,
                      not_tried_with_interactions=compared[len(tried):])
-        augmented = []
-        for name in tried:
-            fit, fit_warnings = fit_with_warnings(model_row(name), expanded, WITH_INTERACTIONS)
-            if fit is not None:
-                augmented.append(fit)
-                records.interaction_warnings[fit.name] = fit_warnings
-            warnings += fit_warnings
-        kept = _better_interaction_fits(scored, [*fits.fits, *augmented])
+        kept, fit_warnings = _kept_interaction_fits(tried, expanded, scored, fits.fits, records)
+        warnings += fit_warnings
         setup["interaction_models"] = [fit.name for fit in kept]
         fits = replace(fits, fits=[*fits.fits, *kept])
     return scored, replace(fits, warnings=[*fits.warnings, *warnings])
+
+
+def _kept_interaction_fits(tried: list[str], expanded: ModelRows, scored: ModelRows,
+                           plain: list[FittedModel], records: TargetFits
+                           ) -> tuple[list[FittedModel], list[str]]:
+    """The models of `tried` that outrank their `plain` fits on Validation once they read
+    the interactions, and the warnings of every one tried. Read each back where `records`
+    holds it under `scored`'s design, the one the later steps read, or fit it on `expanded`.
+    Save a new fit only if it is kept, since the model index lists no other."""
+    augmented, warnings, made = [], [], {}
+    for name in tried:
+        read_back = records.read(model_row(name), scored, WITH_INTERACTIONS)
+        if read_back is None or read_back[0] is None:
+            fit, fit_warnings = fit_with_warnings(model_row(name), expanded, WITH_INTERACTIONS)
+            if fit is not None:
+                made[fit.name] = fit_warnings
+        else:
+            fit, fit_warnings = read_back
+        if fit is not None:
+            augmented.append(fit)
+        warnings += fit_warnings
+    kept = _better_interaction_fits(scored, [*plain, *augmented])
+    for fit in kept:
+        if fit.name in made:
+            records.write(model_row(fit.row), scored, WITH_INTERACTIONS, (fit, made[fit.name]))
+    return kept, warnings
 
 
 def _without(names: list[str], made: set[str]) -> list[str]:

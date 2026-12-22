@@ -252,7 +252,8 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
 
 def _keep_final_fits(records: TargetFits, result: StepResult, rows: ModelRows,
                      setup: dict[str, object], network: _ExploreNetwork) -> None:
-    """Keep the designs of the additional fits that survived scoring under their final names."""
+    """Keep the designs of the graph's fit and the searched fits that survived scoring,
+    under their final names. The other fits were kept as they were made."""
     candidates = {item["name"]: item for item in setup["search"]["candidates"]}
     for item in result.study_items:
         if not isinstance(item, ModelToWrite):
@@ -262,9 +263,8 @@ def _keep_final_fits(records: TargetFits, result: StepResult, rows: ModelRows,
         if fit.row == bayesian_network.MODEL:
             records.write(model_row(fit.row), rows.graph_rows, fit.predictor_set,
                           (fit, list(network.warnings)))
-        elif candidate is not None or fit.predictor_set == WITH_INTERACTIONS:
-            messages = records.interaction_warnings.get(fit.name, [])
-            records.write(model_row(fit.row), rows, fit.predictor_set, (fit, messages),
+        elif candidate is not None:
+            records.write(model_row(fit.row), rows, fit.predictor_set, (fit, []),
                           candidate=candidate)
 
 

@@ -140,7 +140,6 @@ class TargetFits:
     def __init__(self, saved: FitCheckpoints) -> None:
         self.saved = saved
         self.designs = DesignFingerprints()
-        self.interaction_warnings: dict[str, list[str]] = {}
         self.count = 0
 
     def _checkpoints_and_design(self, row: ModelRow, rows: ModelRows, set_name: str,

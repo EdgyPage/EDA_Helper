@@ -128,6 +128,30 @@ def test_later_steps_keep_the_interaction_fit_warning(
     assert saved_model_files(folder) == before
 
 
+def test_a_repeated_models_step_reads_the_kept_interaction_fit_back(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, folder = four_fit_run(tmp_path, monkeypatch)
+    before = saved_model_files(folder)
+    content = read_content(folder)
+    earlier = saved_results(folder, run_module.step_fingerprints_of(tmp_path, content))
+    table_id = artifact_id_of("table:model-warnings", "value")
+    warned = artifact_of(earlier["models"], table_id).data
+    inputs = StepInputs(study_folder=tmp_path, run_file=content, earlier=earlier)
+    files = run_module._FitFiles(study_folder=tmp_path, run_folder=folder)
+    saved = steps_explore_model_rows.FitCheckpoints(
+        run_folder=folder, save=files.save, load=files.load)
+    with (fewer_resamples(),
+          patch.object(steps_explore_interactions, "fit_with_warnings",
+                       wraps=suite_models.fit_with_warnings) as fitted):
+        [(_, result)] = steps_explore_models._model_results_of(inputs, saved)
+    assert fitted.call_count == 0
+    # Its warnings come back with it, and its own file is the one kept.
+    assert any("with interactions" in text for text in warned["warning"])
+    assert list(artifact_of(result, table_id).data["warning"]) == list(warned["warning"])
+    interaction = folder / "models" / "value" / "ols-with interactions.pkl"
+    assert saved_model_files(folder)[interaction] == before[interaction]
+
+
 @pytest.mark.parametrize("null_interaction_hash", [False, True])
 def test_later_steps_quietly_refit_damaged_checkpoints_without_replacing_them(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
