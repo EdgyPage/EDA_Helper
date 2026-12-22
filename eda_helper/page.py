@@ -871,8 +871,7 @@ def figure(artifact: ArtifactData, method: str, packet_files: list[str], data_ta
         raise ValueError(f"The Artifact {artifact.id} has no graph to show in a figure.")
     links = []
     for packet_file in packet_files:
-        name = PurePosixPath(packet_file).name
-        links.append(link_html(packet_href(packet_file), name))
+        links.append(packet_link(packet_file))
     caption = (f'<figcaption id="{escaped_text(caption_id_of(artifact.id))}">'
                f'<b>{escaped_text(artifact.id)}</b> {escaped_text(artifact.title)}. '
                f"{escaped_text(artifact.caption)} "
@@ -898,8 +897,8 @@ def packet_href(packet_file: str) -> str:
 
 
 def packet_link(packet_file: str) -> str:
-    """`packet_file`, checked as `packet_href` checks it, escaped to be a link's href."""
-    return escaped_text(packet_href(packet_file))
+    """A link to `packet_file`, a file in the Data packet, named by its file name."""
+    return link_html(packet_href(packet_file), PurePosixPath(packet_file).name)
 
 
 def citation_chip(artifact: ArtifactData, packet_file: str) -> str:
@@ -907,7 +906,7 @@ def citation_chip(artifact: ArtifactData, packet_file: str) -> str:
     `packet_file`, as the page links it. With scripts off it is a plain link whose title is
     the Artifact's; with CITATION_SCRIPT it previews the Artifact on hover or keyboard focus,
     from the page's `artifact_previews`."""
-    return (f'<a class="cite" href="{packet_link(packet_file)}" '
+    return (f'<a class="cite" href="{escaped_text(packet_href(packet_file))}" '
             f'data-artifact="{escaped_text(artifact.id)}" '
             f'data-preview="{escaped_text(preview_id_of(artifact.id))}" '
             f'title="{escaped_text(artifact.title)}">{escaped_text(artifact.id)}</a>')

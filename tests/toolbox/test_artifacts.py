@@ -253,7 +253,7 @@ def test_two_ids_that_differ_only_in_letter_case_are_refused(tmp_path: Path) -> 
 def test_a_packet_file_s_path_is_one_a_page_can_link(tmp_path: Path) -> None:
     written = artifacts.write_artifact(a_graph(), tmp_path / "packet")
     link = written.relative_to(tmp_path).as_posix()
-    assert page.packet_link(link) == "packet/graph/distance.svg"
+    assert page.packet_href(link) == "packet/graph/distance.svg"
 
 
 # --- Citations --------------------------------------------------------------------------------

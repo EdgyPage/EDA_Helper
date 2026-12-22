@@ -144,11 +144,11 @@ def artifact_table_html(artifact: ArtifactData) -> str:
     """A table Artifact as the page shows it: its id, title, caption, n and Data packet file,
     then every row of its table, text escaped and numbers right-aligned."""
     data_file = packet_path_of(artifact, PACKET_FOLDER)[0]
-    link = page.link_html(page.packet_href(data_file), data_file.rsplit('/', 1)[-1])
     table = page.data_table(artifact.data, p_value_columns=page.P_VALUE_COLUMNS)
     return (f'<div class="artifact-table numbers"><p><b>{page.escaped_text(artifact.id)}</b> '
             f"{page.escaped_text(artifact.title)}. {page.escaped_text(artifact.caption)} "
-            f'<span class="n">n = {number_text(artifact.n)}</span>. Data packet: {link}</p>'
+            f'<span class="n">n = {number_text(artifact.n)}</span>. '
+            f"Data packet: {page.packet_link(data_file)}</p>"
             f'<div class="table-scroll">{table}</div></div>')
 
 

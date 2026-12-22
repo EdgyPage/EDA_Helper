@@ -652,6 +652,13 @@ def test_link_html_escapes_its_href_and_label_as_escaped_text_does() -> None:
         '<a href="a&amp;b &quot;c&quot;.html#x">&lt;Fit&gt; &amp; &#x27;odds&#x27;</a>')
 
 
+def test_a_packet_link_names_its_file_and_stays_in_the_page_s_folder() -> None:
+    assert page.packet_link("packet/graph/distance.svg") == (
+        '<a href="packet/graph/distance.svg">distance.svg</a>')
+    with pytest.raises(ValueError, match="page's folder"):
+        page.packet_link("/etc/passwd")
+
+
 @pytest.mark.parametrize("module", [
     "report", "report_claims", "report_explore_models", "report_explore_shared",
     "report_figures", "report_gallery", "report_overview", "report_pages",

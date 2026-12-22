@@ -82,8 +82,8 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     data = card.data
     data_file = packet_path_of(card, PACKET_FOLDER)[0]
     name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
-    packet_file = page.link_html(page.packet_href(data_file), data_file.rsplit("/", 1)[-1])
-    parts = [f"<p><b>{page.escaped_text(name)}</b>. Data packet: {packet_file}</p>"]
+    parts = [f"<p><b>{page.escaped_text(name)}</b>. Data packet: "
+             f"{page.packet_link(data_file)}</p>"]
     if data["chosen_by_only"]:
         parts.append("<p>This model was chosen by suite.only in the Run file, which narrowed "
                      "the models fitted.</p>")

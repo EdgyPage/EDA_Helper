@@ -195,6 +195,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The Lineage a Report shows: its folders', its steps', or the run's as the runner writes it | `report_results.folder_lineage`, `report_results.steps_lineage`, `report_results.decided_lineage` (report-consolidation 02) |
 | Each Decision's reason, among the names a page shows | `report_results.reasons_of` (report-consolidation 02) |
 | A link in a page, its href and label escaped | `page.link_html` (report-consolidation 03) |
+| A link to a Data packet file, named by its file name | `page.packet_link` |
 | A file's hash, block by block | `run_file.hash_of_file` (report-consolidation 03) |
 | A published generation's record, and the generation the overview links | `report_history.publication_of`, `report_history.published_folder` (25) |
 | The published Report's measurements | `report_history.report_metrics` (25) |
