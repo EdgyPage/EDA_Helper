@@ -7,11 +7,13 @@ import types
 from collections.abc import Callable
 from dataclasses import fields, replace
 from functools import partial
+from itertools import chain
 from pathlib import Path
 from statistics import median
 
 import pandas as pd
 import pytest
+import report_checks
 from scaling import allowed_growth, report_cost
 from test_report import PREDICTORS, graphs_inputs
 
@@ -27,8 +29,6 @@ from eda_helper.report_topics import TOPICS, Contribution, PlannedTopic
 # The Topics several Workflows render, each through one renderer named by its key.
 SHARED = ("data_quality", "eda", "data_stability", "process_performance", "confirmation",
           "effect_estimation", "temporal_structure", "model_selection", "segments_and_leads")
-WORKFLOW_REPORTS = ("report_prepare", "report_describe", "report_explore", "report_effects",
-                    "report_experiment", "report_forecast", "report_periods")
 
 
 def _links(*keys: str, level: float = 0.95) -> report.ReportLinks:
@@ -145,9 +145,9 @@ def test_section_keys_follow_findings_through_reordering_and_removal() -> None:
 
 
 def _workflow_module(name: str) -> bool:
-    short = name.removeprefix("eda_helper.")
-    return (short in WORKFLOW_REPORTS
-            or short.startswith(("report_describe_", "report_explore_")))
+    families = [report_checks.workflow_report_modules(workflow)
+                for workflow in workflows.WORKFLOWS]
+    return any(path.stem == name.removeprefix("eda_helper.") for path in chain(*families))
 
 
 def _names(code: types.CodeType) -> set[str]:
@@ -309,10 +309,10 @@ def test_part_of_a_section_keeps_its_headline_graph_and_how_we_know() -> None:
     assert report_shared_topics.Part.of(section).section() == section
 
 
-@pytest.mark.parametrize("module", ["report_effects", "report_explore"])
-def test_workflows_make_a_part_of_a_section_with_part_of(module: str) -> None:
-    source = (Path(eda_helper.__file__).parent / f"{module}.py").read_text(encoding="utf-8")
-    assert "Part(key=section.key" not in source
+@pytest.mark.parametrize("workflow", workflows.WORKFLOWS)
+def test_workflows_make_a_part_of_a_section_with_part_of(workflow: str) -> None:
+    for path in report_checks.workflow_report_modules(workflow):
+        assert "Part(key=section.key" not in path.read_text(encoding="utf-8"), path.name
 
 
 def test_each_finding_label_is_one_plain_word_pair_explained_where_it_first_appears() -> None:

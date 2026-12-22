@@ -211,8 +211,8 @@ def _bands_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactD
         gloss = (f'<p id="{BANDS_ANCHOR}">'
                  f"{page.escaped_text(BANDS_GLOSS.format(grain=table.grain))}</p>")
     else:
-        gloss = (f'<p>For what bands are, see <a href="#{BANDS_ANCHOR}">where the page first '
-                 "shows them</a>.</p>")
+        first = page.link_html(f"#{BANDS_ANCHOR}", "where the page first shows them")
+        gloss = f"<p>For what bands are, see {first}.</p>"
     if search.segment is not None:
         return (f"{gloss}<p>Each Predictor's bands at {page.escaped_text(search.segment)}, "
                 f"{table.grain} by {table.grain} over "

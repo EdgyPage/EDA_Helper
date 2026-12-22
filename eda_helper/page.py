@@ -577,15 +577,18 @@ def escaped_text(text: str) -> str:
     return html.escape(text, quote=True)
 
 
-def link_html(href: str, label: str, *, view: str = "", current: bool = False) -> str:
+def link_html(href: str, label: str, *, title: str = "", view: str = "",
+              current: bool = False) -> str:
     """A link to `href` that reads `label`, both escaped as `escaped_text` escapes them. The
-    one builder of a link to another file or place. With `view`, one of VIEWS, the link
-    switches a Report page to that view; with scripts off, it goes to `href`. With
-    `current`, the link is marked as the view on screen."""
-    switches = f' data-view="{escaped_text(view)}"' if view else ""
+    one builder of a link to another file or place. `title`, where given, is its tooltip. With
+    `view`, one of VIEWS, the link switches a Report page to that view; with scripts off, it
+    goes to `href`. With `current`, the link is marked as the view on screen."""
+    attributes = f' title="{escaped_text(title)}"' if title else ""
+    if view:
+        attributes += f' data-view="{escaped_text(view)}"'
     if current:
-        switches += ' aria-current="true"'
-    return f'<a href="{escaped_text(href)}"{switches}>{escaped_text(label)}</a>'
+        attributes += ' aria-current="true"'
+    return f'<a href="{escaped_text(href)}"{attributes}>{escaped_text(label)}</a>'
 
 
 def json_in_script(value: object) -> str:

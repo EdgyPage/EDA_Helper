@@ -537,8 +537,7 @@ def _ledger_method_cell(method: str, links: report.ReportLinks, method_entries: 
     entry = method_entries.get(method, method)
     if entry not in links.guide_titles:
         return page.HtmlCell(html=page.escaped_text(label), css_class="method")
-    return page.HtmlCell(html=f'<a href="#{anchor_of(entry)}">{page.escaped_text(label)}</a>',
-                         css_class="method")
+    return page.HtmlCell(html=page.link_html(f"#{anchor_of(entry)}", label), css_class="method")
 
 
 def _p_text(p_value: float | None) -> str:

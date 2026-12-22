@@ -29,7 +29,7 @@ import scaling
 from scaling import check_peak_flat
 from eda_helper import charts_distributions as charts
 from eda_helper import (cache, clean_dataset, lineage, page, paths, report, report_publish,
-                        run_summary, steps_prepare, suite_transforms, wording)
+                        run_summary, steps_prepare, suite_transforms, wording, workflows)
 from eda_helper.report_explore_models import model_predictors_html
 from eda_helper.report_explore_shared import how_computed
 from eda_helper.report_figures import (
@@ -633,35 +633,22 @@ def test_the_evidence_library_s_html_is_written_beside_the_library_not_in_report
         assert not hasattr(report, name), name
 
 
-WORKFLOW_REPORTS = ("report_describe", "report_effects", "report_experiment", "report_explore",
-                    "report_forecast", "report_periods", "report_prepare")
+# The helpers a Workflow's Report wrote for itself before report-consolidation 02 folded each
+# into one in `report`: the section, and the run's Lineage in its forms.
+FOLDED_INTO_REPORT = {"_section", "_lineage_of", "_run_lineage_of"}
 
 
-# The helpers a Workflow's Report module wrote for itself before report-consolidation 02
-# folded each into one in `report`: the section, and the run's Lineage in its forms.
-FOLDED_INTO_REPORT = {
-    "report_describe": ("_section", "_lineage_of"), "report_effects": ("_section",),
-    "report_explore": ("_section", "_lineage_of"), "report_forecast": ("_lineage_of",),
-    "report_periods": ("_run_lineage_of",), "report_prepare": ("_run_lineage_of",)}
-
-
-def _workflow_source(name: str) -> str:
-    folder = Path(report.__file__).parent
-    files = [folder / f"{name}.py"]
-    if name == "report_describe":
-        files.extend(sorted(folder.glob("report_describe_*.py")))
-    return "\n".join(path.read_text(encoding="utf-8") for path in files)
-
-
-@pytest.mark.parametrize("name", WORKFLOW_REPORTS)
-def test_a_workflow_s_report_takes_its_shared_jobs_from_report(name: str) -> None:
+@pytest.mark.parametrize("workflow", workflows.WORKFLOWS)
+def test_a_workflow_s_report_takes_its_shared_jobs_from_report(workflow: str) -> None:
     """A section, the run's Lineage, the earlier results without the runner's record and the
     names the Decisions' reasons give are each written once, in `report` or `report_results`."""
-    source = _workflow_source(name)
+    source = "\n".join(path.read_text(encoding="utf-8")
+                       for path in report_checks.workflow_report_modules(workflow))
     defined = set(re.findall(r"^def (\w+)\(", source, flags=re.MULTILINE))
-    assert defined.isdisjoint(FOLDED_INTO_REPORT.get(name, ())), name
-    assert "RUN_RECORD" not in source, name
-    assert 'decision["reason"]' not in source, name
+    assert defined, workflow
+    assert defined.isdisjoint(FOLDED_INTO_REPORT), workflow
+    assert "RUN_RECORD" not in source, workflow
+    assert 'decision["reason"]' not in source, workflow
 
 
 def test_how_this_was_computed_and_each_lineage_are_collapsed(report_text: str) -> None:

@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 import eda_helper
+import report_checks
 import toolbox_registry
 
 # Every Python file of the Toolbox, imported here so a file that doesn't import fails (guide.py
@@ -168,17 +169,13 @@ def test_each_python_file_of_the_toolbox_says_its_one_job(file_name: str) -> Non
     assert ast.get_docstring(ast.parse(path.read_text(encoding="utf-8")))
 
 
-# The Workflows whose Report is split over several modules, a family: `report_<workflow>` and
-# each `report_<workflow>_<part>`.
-SPLIT_REPORTS = ("prepare", "describe", "explore", "effects", "experiment", "periods")
 # The parts that keep their private names even from their own family.
 PRIVATE_IN_THE_FAMILY = ("report_describe_", "report_explore_cards")
 
 
 def _report_trees() -> dict[str, ast.Module]:
-    folder = ROOT / toolbox_registry.FOLDER
     return {path.stem: ast.parse(path.read_text(encoding="utf-8"))
-            for path in sorted(folder.glob("report*.py"))}
+            for path in report_checks.report_modules()}
 
 
 def _private_reaches(name: str, tree: ast.Module, modules: set[str]) -> list[str]:
@@ -205,11 +202,14 @@ def _private_reaches(name: str, tree: ast.Module, modules: set[str]) -> list[str
 
 def _may_share_private_names(name: str, source: str) -> bool:
     """Whether the Report module `name` may take a private name from `source`: only from a
-    part of its own Workflow's Report, and not from one that keeps its names to itself."""
-    families = [f"report_{workflow}" for workflow in SPLIT_REPORTS]
-    return (not source.startswith(PRIVATE_IN_THE_FAMILY)
-            and any(source.startswith(f"{family}_") and f"{name}_".startswith(f"{family}_")
-                    for family in families))
+    part split off its own Workflow's Report, and not from one that keeps its names to
+    itself."""
+    for workflow in workflows.WORKFLOWS:
+        family = [path.stem for path in report_checks.workflow_report_modules(workflow)]
+        if name in family and source in family:
+            return (source != f"report_{workflow}"
+                    and not source.startswith(PRIVATE_IN_THE_FAMILY))
+    return False
 
 
 def test_no_report_module_reaches_into_another_s_private_names() -> None:

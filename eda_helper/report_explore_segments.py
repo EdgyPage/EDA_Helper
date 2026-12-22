@@ -375,10 +375,10 @@ def _interaction_leads_html(links: report.ReportLinks, target: str, label: str) 
     if not found.empty:
         profile = links.artifacts[artifact_id_of(MODELS_PROFILE, target)]
         names = profile.data["interaction_names"]
-        anchor = page.escaped_text(artifact_id_of("interaction-lineage", target))
+        anchor = artifact_id_of("interaction-lineage", target)
         linked = joined_as_list([report.predictor_link(name) for name in names])
-        shown.append(f'<p id="{anchor}">The interaction Predictors in this comparison '
-                     f"were {linked}. Follow a name to its Lineage.</p>")
+        shown.append(f'<p id="{page.escaped_text(anchor)}">The interaction Predictors in this '
+                     f"comparison were {linked}. Follow a name to its Lineage.</p>")
     for row in found.to_dict("records"):
         segment = page.escaped_text(row["segment"])
         names = page.escaped_text(row["interaction_predictors"])
@@ -395,8 +395,8 @@ def _interaction_leads_html(links: report.ReportLinks, target: str, label: str) 
                      f"({intervals.level_text(links.level)} paired Unit interval "
                      f"{number_text(row['interaction_gain_low'])} to "
                      f"{number_text(row['interaction_gain_high'])}{unit}). "
-                     f'Check how <a href="#{anchor}">those Predictors</a> vary together '
-                     "in this Segment. "
+                     f"Check how {page.link_html(f'#{anchor}', 'those Predictors')} vary "
+                     "together in this Segment. "
                      f"{certificate}</p>")
     return shown
 

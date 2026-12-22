@@ -154,7 +154,7 @@ def _build_overview(topics: TopicPages, selection: _Selection,
     """The overview's HTML and the record of it a share rebuilds it from, which names every
     Topic: as published, left out, inapplicable or filled `elsewhere`."""
     plans, excluded = selection.plans, selection.excluded
-    navigation = '<p><a href="library.html">Evidence library</a></p>'
+    navigation = f"<p>{html_page.link_html('library.html', 'Evidence library')}</p>"
     if topics.gallery.evidence:
         section = topics.gallery.index(pages)
         gallery = Topic(key="gallery", name=section.label, question="",
@@ -162,7 +162,7 @@ def _build_overview(topics: TopicPages, selection: _Selection,
         for page in render_topic(gallery, context="", sections=[section],
                                  assets=topics.assets, **topics.sizes):
             pages.append(write_page(topics.folder, page))
-        navigation += '<p><a href="gallery.html">Graph gallery</a></p>'
+        navigation += f"<p>{html_page.link_html('gallery.html', 'Graph gallery')}</p>"
     exposures = prior_exposure_of(topics.inputs.study_folder, list(topics.plan.previews))
     overview_record = {
         "warning_page_mib": topics.sizes["warning_page_mib"],
