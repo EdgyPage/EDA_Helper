@@ -1486,24 +1486,6 @@ def test_later_steps_read_kept_fits_and_remake_only_unreadable_ones(
     check_later_steps(run, folder, monkeypatch, capsys, expected, len(names) - len(expected))
 
 
-def test_later_steps_refit_a_changed_design_even_with_the_original_files(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-        ) -> None:
-    from test_steps_explore_search import searching_run
-
-    run, folder = searching_run(tmp_path, monkeypatch)
-    edit_run_file(folder, lambda content: content["suite"].update(search="off"))
-    with fewer_resamples():
-        run.go()
-    # Same Run file and Split. One Training value now differs from the saved design.
-    clean = folder.parent / "clean-orders-1"
-    staff = clean / f"{read_column_entry(clean, 'staff')['file']}.npy"
-    values = np.load(staff)
-    values[0] += 1
-    np.save(staff, values)
-    check_later_steps(run, folder, monkeypatch, capsys, ["baseline-full", "ols-full"], 0)
-
-
 def four_fit_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Run, Path]:
     """Stop after the baseline, OLS, its kept interaction and its pinned search fit."""
     from test_steps_explore_features import STAFF_BY_SITE
@@ -1519,15 +1501,20 @@ def four_fit_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Run, 
     return run, folder
 
 
+def change_first_value(clean: Path, column: str) -> None:
+    """Add 1 to the first value of `column` in the Clean dataset at `clean`."""
+    path = clean / f"{read_column_entry(clean, column)['file']}.npy"
+    values = np.load(path)
+    values[0] += 1
+    np.save(path, values)
+
+
 def test_later_steps_refit_interactions_and_search_when_training_changes(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
         ) -> None:
     run, folder = four_fit_run(tmp_path, monkeypatch)
-    clean = folder.parent / "clean-orders-1"
-    staff = clean / f"{read_column_entry(clean, 'staff')['file']}.npy"
-    values = np.load(staff)
-    values[0] += 1
-    np.save(staff, values)
+    # Same Run file and Split. One Training value now differs from the saved design.
+    change_first_value(tmp_path / "clean-orders-1", "staff")
     expected = ["baseline-full", "ols-full", "ols-with interactions", "ols-searched 1"]
     check_later_steps(run, folder, monkeypatch, capsys, expected, 0)
 
@@ -1603,11 +1590,7 @@ def test_later_steps_reuse_the_graph_target_until_its_parent_changes(
     assert (folder / "models" / "value" / "bayesian_network-full.pkl").is_file()
     if changed_parent:
         # Only the graph uses this column.
-        clean = tmp_path / "clean-orders-1"
-        path = clean / f"{read_column_entry(clean, 'amount')['file']}.npy"
-        values = np.load(path)
-        values[0] += 1
-        np.save(path, values)
+        change_first_value(tmp_path / "clean-orders-1", "amount")
     with patch.object(bayesian_network, "fit_network",
                       wraps=bayesian_network.fit_network) as fit:
         check_later_steps(run, folder, monkeypatch, capsys, [], 2 if changed_parent else 3)
