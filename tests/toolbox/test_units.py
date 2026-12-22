@@ -316,6 +316,8 @@ def test_a_keyless_node_gives_its_value_on_the_day_the_unit_passed_the_node_it_p
 def test_the_keyless_join_takes_the_run_files_lag() -> None:
     result = _unit_table(keyless_lag_days=1)
     assert _column(result, "staff") == [5.0, 5.0, 7.0, None]
+    entry = next(entry for entry in result.lineage_entries if entry.column == "staff")
+    assert "staff 1 day before the day each Unit was first at pick" in entry.reason
 
 
 def test_the_day_each_unit_took_is_kept_for_clustering() -> None:
@@ -335,6 +337,16 @@ def test_units_whose_day_has_no_keyless_value_are_counted() -> None:
     assert _column(result, "staff") == [7.0, 7.0, None, None]
     assert any("staffing had no staff on the day at pick for 1 of the 3 Units" in warning
                for warning in result.warnings)
+
+
+def test_units_whose_lagged_day_has_no_keyless_value_are_warned_of_with_the_lag() -> None:
+    nodes = _nodes()
+    # no staffing on 31 December, the day before u1 and u2 were first picked
+    nodes[3] = dataclasses.replace(nodes[3], events=nodes[3].events.iloc[1:])
+    result = _unit_table(nodes, keyless_lag_days=1)
+    assert _column(result, "staff") == [None, None, 7.0, None]
+    assert any("staffing had no staff 1 day before the day at pick for 2 of the 3 Units"
+               in warning for warning in result.warnings)
 
 
 def test_a_day_whose_keyless_value_is_missing_is_counted_too() -> None:
