@@ -18,7 +18,7 @@ from sklearn.tree import DecisionTreeClassifier
 import eda_helper as eh
 from eda_helper import halving, model_cards, run_file, search, workflows
 from eda_helper import (steps_explore_confirmation, steps_explore_dataset, steps_explore_models,
-                        steps_explore_segments, suite_models)
+                        suite_models)
 from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.model_cards import card_id_of
@@ -37,7 +37,7 @@ from explore_walks import fewer_resamples
 from test_model_cards import lists_in
 from test_run import stub_report
 from test_steps_explore import (_rote_feature_inputs, _rote_feature_rows, interaction_study,
-                                SEARCH_GAIN)
+                                SEARCH_GAIN, through_segments)
 from test_steps_explore_features import STAFF_BY_SITE
 from test_suite_models import model_rows
 
@@ -75,9 +75,8 @@ def through_confirmation(inputs: StepInputs) -> dict[str, StepResult]:
     """The models, Segments and Confirmation steps of `inputs`, run one after another, with the
     default search within SMALL_BUDGET."""
     inputs.run_file["suite"].update(search="default", budget=SMALL_BUDGET)
+    through_segments(inputs)
     with fewer_resamples():
-        inputs.earlier["models"] = steps_explore_models.models(inputs)
-        inputs.earlier["segments_and_leads"] = steps_explore_segments.segments_and_leads(inputs)
         inputs.earlier["confirmation"] = steps_explore_confirmation.confirmation(inputs)
     return inputs.earlier
 
