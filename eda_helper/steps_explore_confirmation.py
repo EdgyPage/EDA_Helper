@@ -461,7 +461,8 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
     """The Confirmation part's scores as an Artifact, its calibration curves, its confusion
     matrices or error distributions, and a claim for each chosen model, marked as checked on
     the Confirmation part: exploratory, never primary, since the run chose the model itself.
-    `every_model` says every compared model was scored, for the Leads' persistence. The
+    `every_model` says every compared model was scored, as in runs with three or more years
+    of history. Of these, the Leads' persistence reads only those with Segment tables. The
     table's `compared_for_first` column marks the `ranked` models, those compared for first
     place on each part, where any model was checked."""
     scores_id = artifact_id_of("table:confirmation-scores", target)
