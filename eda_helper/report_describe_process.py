@@ -97,7 +97,7 @@ def _top_terms_html(inputs: StepInputs, links: report.ReportLinks) -> list[str]:
         return []
     shown = ["<p>The words of each free-text column that set the rows of one level of a "
              "Grouping column apart from the rest, on the selected rows. Each describes the "
-             "rows. None is a significance test. "
+             "rows. None is a hypothesis test. "
              f"{report.available_guide_links(TOP_TERMS_ENTRIES, links)}</p>"]
     for table in tables:
         # A table with no word shows its caption, which says so, in place of an empty table.

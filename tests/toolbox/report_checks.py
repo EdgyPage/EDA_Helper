@@ -151,6 +151,20 @@ LIE_FACTOR_LOW = 0.95
 LIE_FACTOR_HIGH = 1.05
 
 
+def report_modules() -> list[Path]:
+    """Every Report module of the Toolbox, `report.py` and each `report_*.py`: what a test of
+    how the Report is written reads, so a module split off or added is read too."""
+    return sorted(Path(report.__file__).parent.glob("report*.py"))
+
+
+def workflow_report_modules(workflow: str) -> list[Path]:
+    """The modules that write one Workflow's Report: `report_<workflow>.py`, and each part
+    split off it, `report_<workflow>_*.py`."""
+    family = f"report_{workflow}"
+    return [path for path in report_modules()
+            if path.stem == family or path.stem.startswith(f"{family}_")]
+
+
 def report_path(run_folder: Path) -> Path:
     """The overview for this run."""
     return run_folder / OVERVIEW
