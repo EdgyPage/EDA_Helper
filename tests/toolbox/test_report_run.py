@@ -42,7 +42,10 @@ def _plain(text: str) -> str:
 
 
 def _time_forms(seconds: float) -> list[str]:
-    """How a page may write a time of `seconds`: in seconds, or in minutes from one up."""
+    """How a page may write a time of `seconds`: in seconds, in minutes from one up, or in
+    hours from one up."""
+    if seconds >= 3600:
+        return [duration_text(seconds / 3600, "hour")]
     return [duration_text(seconds), duration_text(seconds / 60, "minute")]
 
 
@@ -181,6 +184,18 @@ def _holds(frame: pd.DataFrame, names: tuple[str, ...], seconds: float) -> bool:
         if named and timed:
             return True
     return False
+
+
+@pytest.mark.parametrize(("seconds", "written"), [
+    (59.0, "59 seconds"), (90.0, "1.5 minutes"), (3600.0, "1 hour"), (10_800.0, "3 hours")])
+def test_the_page_and_the_run_summary_write_the_run_s_time_alike(seconds: float,
+                                                                 written: str) -> None:
+    sections, links = _rendered(lines=[_line("profile", "all", 1, seconds)])
+    said = f"The steps took {written}"
+    assert said in links.artifacts[ARTIFACT_ID].caption
+    estimate, = [section for section in sections if section.key == "estimate"]
+    assert said in _text([estimate])
+    assert f"{said} in all" in _text(sections)
 
 
 # --- The Topic ------------------------------------------------------------------------------

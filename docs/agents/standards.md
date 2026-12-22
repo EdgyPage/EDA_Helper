@@ -114,6 +114,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Writing a p-value | `text.p_value_text`. Use `label=False` where the heading or adjacent text names it. |
 | Writing a percentage from a proportion | `text.percent_text` |
 | Writing a duration with its unit | `text.duration_text(value, unit)`. Choose the unit before formatting. |
+| A run's elapsed time, in the largest of hours, minutes and seconds it reaches | `run_summary.time_text` |
 | An Artifact id's name, from a column's or a dataset's name | `artifacts.id_name_of` (06, 40) |
 | An explore Artifact's id, from its prefix and the names in it | `artifacts.artifact_id_of` (41, 45) |
 | A number as an Artifact's JSON holds it (None where missing or endless) | `artifacts.json_number_of` (16, 41) |
