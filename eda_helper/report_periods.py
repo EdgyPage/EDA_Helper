@@ -58,10 +58,8 @@ METHOD_ENTRIES = {
     "day-of-week groups on held-out weeks (period_tests.day_groups_test)": HELD_OUT_ENTRY,
     SEGMENT_TEST_METHOD: MISSES_ENTRY,
 }
-# The steps whose results the Report reads, by their functions' names.
+# The step whose results the Report reads, by its function's name.
 DATED_STEP = "dated_clean_dataset"
-DISTANCES_STEP = "weekly_distances"
-TESTS_STEP = "held_out_tests"
 # The tables whose columns are named from the data (a level, such as "channel share web"),
 # and the columns of a table that list groups, Segments or Periods by their names.
 NAMED_FROM_THE_DATA = ("table:bands-", "table:targets-by-period-")
