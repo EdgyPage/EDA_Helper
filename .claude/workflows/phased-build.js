@@ -284,7 +284,7 @@ ${fast?.passed && (!t.full || full?.passed) ? `Set the ticket's \`Status: resolv
 Comments answer every review finding. Then commit everything (\`git add -A && git commit\`, never
 --no-verify; the repo's configured no-reply email), with a message in the repo's style
 (\`feat(${tag}): ${t.n} ...\`) ending with the line
-\`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\`. Report the commit hash.` : `Do not commit.
+\`Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\`. Report the commit hash.` : `Do not commit.
 Report commit as "none" and say in summary what still fails.`}
 Gather from the ticket's Comments: every outside edit made or left undone, and anything only the
 user can decide.`, { label: `finish ${t.n}`, phase: 'Finish', schema: DONE, agentType: 'builder' })
