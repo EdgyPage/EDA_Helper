@@ -26,7 +26,7 @@ from statsmodels.tools.sm_exceptions import IterationLimitWarning
 from . import bayesian_network, intervals, search, survival, understanding
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .augmentation import (
-    RARE_CLASS_SHARE, oversampled_rows_of, validation_calibration_of,
+    OVERSAMPLING, RARE_CLASS_SHARE, balanced_row_count_of, validation_calibration_of,
 )
 from .cache import read_column_index
 from .checkpoints import inner_part, rows_fingerprint, write_inner_line
@@ -84,7 +84,7 @@ from .suite_models import (
     SkippedFitWarning, TimeToEventScores, chance_refusal_of, complete_follow_up_of,
     complete_rows_sentence, cox_pooled_levels_of,
     elastic_net_inference_of, fill_lineage_of, fill_training_rows_of, fills_table_of,
-    fit_with_warnings, fitting_rows_of, kernel_column_cap, kernel_settings_for_classes,
+    effective_settings_of, fit_with_warnings, fitting_rows_of, kernel_column_cap,
     merged_fits, model_checks_of,
     model_name_of, model_proposals_of, model_row, pooled_levels_lineage_of, pooling_lineage_of,
     prediction_ranking_of, predictions_of,
@@ -1516,10 +1516,9 @@ def _saved_ranking_draws(scores: ModelScores, names: set[str]) -> dict[str, obje
 
 # How a searched candidate's list of Predictors is named, numbered from 1: "ols (searched 1)".
 SEARCHED_SET = "searched"
-# The class balance methods a fit can take: the oversampling methods, each only when named in
-# `suite.add`. Balanced weights and the rare-class sample need a fit that reads row weights.
-OVERSAMPLING = ("random_oversampling", "smote", "smote_nc")
-# The search's class balance stage, which only a Target of classes has.
+# The search's class balance stage, which only a Target of classes has. Its options are the
+# oversampling methods, each only when named in `suite.add`: balanced weights and the
+# rare-class sample need a fit that reads row weights.
 CLASS_BALANCE = search.CLASS_BALANCE_STAGE
 # Each stage `suite.pin` names by its key (`search.STAGE_PINS` turned round).
 PINNED_STAGES = {key: stage for stage, key in search.STAGE_PINS.items()}
@@ -1606,17 +1605,15 @@ class _SearchRows:
     path_losses: list[float | None] = field(default_factory=list)
     entered: dict[str, Counter[int]] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
-    oversampled: dict[int, int] = field(default_factory=dict)
+    balanced: dict[tuple[int, str], int] = field(default_factory=dict)
 
-    def kernel_rows(self, training: np.ndarray, balance: str) -> int:
-        """The kernel fit's Training rows, including any added by class balance. Halving
-        samples are nested, so equal counts mean identical rows. Count each sample once."""
-        count = len(training)
-        if balance not in OVERSAMPLING:
-            return count
-        if count not in self.oversampled:
-            self.oversampled[count] = oversampled_rows_of(self.rows.values[training])
-        return self.oversampled[count]
+    def balanced_rows(self, training: np.ndarray, balance: str) -> int:
+        """A fit's Training rows, including any added by class balance. Halving samples
+        are nested, so equal counts mean identical rows. Count each sample once."""
+        key = len(training), balance
+        if key not in self.balanced:
+            self.balanced[key] = balanced_row_count_of(self.rows.values[training], balance)
+        return self.balanced[key]
 
     def design(self) -> str:
         """The fingerprint of what the search's fits read (`DesignFingerprints.of`): every
@@ -1638,14 +1635,14 @@ class _SearchRows:
         if model != KERNEL_SVM or self.rows.target_type not in CHANCE_TYPES:
             return None
         balance = choices.get(CLASS_BALANCE, "none")
-        count = self.kernel_rows(self.training, balance)
+        count = self.balanced_rows(self.training, balance)
         if model not in self.pin:
             cap = kernel_column_cap(count)
             if cap < SETTINGS[KERNEL_SVM]["components"].high:
                 return {"components": cap}
             return None
         requested = settings_of(self.rows, model)
-        effective = kernel_settings_for_classes(requested, count)
+        effective = effective_settings_of(self.rows, model, count)
         if (requested != settings_of(self.rows, model, requested={})
                 or effective["components"] != requested["components"]):
             return effective
@@ -2064,7 +2061,7 @@ def _kernel_rounds(found: _SearchRows, choices: dict[str, str]
     for training, validation in samples:
         prefix.append((training, validation))
         if len(training) and len(validation):
-            count = found.kernel_rows(training, balance)
+            count = found.balanced_rows(training, balance)
             break
     return count, chain(iter(prefix), samples)
 
@@ -2105,12 +2102,10 @@ def _search_settings(found: _SearchRows, model: str, settings: dict[str, int | f
                      balance: str = "none", training: np.ndarray | None = None
                      ) -> dict[str, int | float | str]:
     """Settings used on the Training rows, so a capped default reuses the plain fit."""
-    read = settings_of(found.rows, model, requested=settings)
-    if model == KERNEL_SVM and found.rows.target_type in CHANCE_TYPES:
-        if training is None:
-            training = found.training
-        return kernel_settings_for_classes(read, found.kernel_rows(training, balance))
-    return read
+    if training is None:
+        training = found.training
+    return effective_settings_of(found.rows, model, found.balanced_rows(training, balance),
+                                 requested=settings)
 
 
 def _choice_key(found: _SearchRows, model: str, choices: dict[str, str],

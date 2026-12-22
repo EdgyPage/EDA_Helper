@@ -2289,10 +2289,16 @@ def kernel_column_cap(sample_rows: int) -> int:
     return max(KERNEL_COLUMN_FLOOR, fold_rows // 4)
 
 
-def kernel_settings_for_classes(settings: dict[str, int | float | str], training_rows: int
-                                ) -> dict[str, int | float | str]:
-    """When the class Target's cap narrows the draw or the request, compare the rows and
-    columns actually used. Keep the requested settings for the Model card."""
+def effective_settings_of(rows: ModelRows, model: str, training_rows: int, *,
+                          requested: dict[str, int | float | str] | None = None
+                          ) -> dict[str, int | float | str]:
+    """The settings a fit of `model` on `training_rows` Training rows really uses: those
+    `settings_of` gives, unless the kernel SVM's column cap for a Target of classes narrows
+    the draw or the request. Then `rows` and `components` are the counts the fit reads and
+    makes. The Model card keeps the requested settings."""
+    settings = settings_of(rows, model, requested=requested)
+    if model != KERNEL_SVM or rows.target_type not in CHANCE_TYPES:
+        return settings
     sample = min(settings["rows"], training_rows)
     cap = kernel_column_cap(sample)
     if cap >= SETTINGS[KERNEL_SVM]["components"].high and settings["components"] <= cap:
@@ -2308,12 +2314,11 @@ def fit_approximate_kernel_svm(rows: ModelRows, set_name: str) -> FittedModel:
     predictors = rows.predictor_sets[set_name]
     chosen = settings_of(rows, KERNEL_SVM)
     sample, positions = _smaller_sample_of(rows, chosen["rows"])
-    components = chosen["components"]
+    components = effective_settings_of(rows, KERNEL_SVM, sample.size)["components"]
     if rows.target_type in NUMBER_TYPES:
         target = rows.values[positions]
         model = _linear_svr(rows.seed, SVR_C, SVR_EPSILON)
     else:
-        components = kernel_settings_for_classes(chosen, sample.size)["components"]
         target = _class_codes_of(rows, positions)
         model = _calibrated_linear_svm(rows.seed, SVM_C)
     kernel, columns = _kernel_columns_fitted_on(

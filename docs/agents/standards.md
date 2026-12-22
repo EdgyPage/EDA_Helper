@@ -237,6 +237,8 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The Model library's table on the Statistics guide page | `build_guide.model_library_html` (26) |
 | The models a run may fit, from its Run file's `suite` | `run_file.models_fitted_by` (32) |
 | A model's vetted settings its fit reads, the Run file's or each default | `suite_models.settings_of` (32) |
+| The settings a fit really uses on its Training rows, the kernel SVM's column cap applied | `suite_models.effective_settings_of` (0.5) |
+| The Training rows a fit reads after the search's class balance | `augmentation.balanced_row_count_of` (0.5) |
 | A model's stated cost with the Run file's settings filled in | `costs.model_cost_of` (32) |
 | The settings that lower a model's stated memory most | `costs.settings_to_lower` (32) |
 | Whether a setting changes a model's stated cost | `costs.reads_setting` (32) |
