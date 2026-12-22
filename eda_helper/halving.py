@@ -8,14 +8,11 @@ from dataclasses import asdict, dataclass, replace
 from heapq import nsmallest
 from math import ceil, exp, isfinite, log, nextafter
 from numbers import Integral, Real
-from pathlib import Path
 from warnings import warn
 
 import numpy as np
 
-from . import checkpoints, paths
 from .cache import nested_sample_positions
-from .checkpoints import ModelsCheckpoints
 from .intervals import unit_codes_of
 from .records import SearchCandidate
 from .run_file import SETTINGS, ModelSetting
@@ -135,7 +132,7 @@ def _capped_candidates(
 
 
 def _operation_charge(value: object) -> int | float | None:
-    """A nonnegative finite operation count in a form a Checkpoint can save."""
+    """A nonnegative finite operation count, or None."""
     if isinstance(value, bool) or not isinstance(value, Real) or value < 0:
         return None
     if isinstance(value, Integral):
@@ -338,22 +335,20 @@ class _RungFits:
         return _operation_charge(self.cost(candidate.model, candidate.settings.copy(),
                                            len(self.training), len(self.validation)))
 
-    def score_and_refusal_of(self, candidate: HalvingCandidate
-                              ) -> tuple[tuple[float, tuple[float, float]] | None, str]:
-        """The candidate's usable score or None, with the refusal that stopped its scoring,
-        such as a fit predicting missing values, or "" where none did."""
+    def score_of(self, candidate: HalvingCandidate
+                 ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
+        """The candidate's usable score, the refusal that stopped its scoring, such as a fit
+        predicting missing values, or None."""
         score = self.score(candidate.model, candidate.stage_choices.copy(),
                            candidate.settings.copy(), self.training, self.validation)
-        if isinstance(score, ScoreRefusal):
-            return None, score.reason
-        return _validation_score(score), ""
+        return score if isinstance(score, ScoreRefusal) else _validation_score(score)
 
 
 def _validation_score(value: object) -> tuple[float, tuple[float, float]] | None:
-    if not isinstance(value, (list, tuple)) or len(value) != 2:
+    if not isinstance(value, tuple) or len(value) != 2:
         return None
     loss, interval = value
-    if not isinstance(interval, (list, tuple)) or len(interval) != 2:
+    if not isinstance(interval, tuple) or len(interval) != 2:
         return None
     low, high = interval
     if not all(isinstance(point, Real) and isfinite(point) for point in (loss, low, high)):
@@ -369,7 +364,6 @@ def run_halving(
                   tuple[float, tuple[float, float]] | ScoreRefusal | None],
     fit_cost: Callable[[str, dict[str, int | float | str], int, int], float],
     allowance: float, units: np.ndarray | None = None, seed: int = 0,
-    run_folder: Path | None = None, input_fingerprint: str = "", checkpoint_scope: str = "",
     entered: dict[str, Counter[int]] | None = None,
     samples: Iterator[tuple[np.ndarray, np.ndarray]] | None = None,
 ) -> list[SearchCandidate]:
@@ -386,17 +380,11 @@ def run_halving(
     Pass `samples` from `round_samples` if planning already drew the first round.
 
     `fit_cost` gives stated operations for the offered Training and Validation counts.
-    Saved fits keep their scores and their original operation charges. When saving
-    Checkpoints, give each Target its own `checkpoint_scope` and a fingerprint covering
-    fit inputs beyond the candidate descriptions, seed, Units and row positions.
-    A change to the allowance alone keeps the fits.
+    A fit that costs more than the allowance left warns and runs. Nothing is saved: a run
+    stopped here fits every candidate again.
     """
     if not candidates:
         return []
-    scope = ("search", checkpoint_scope, "halving")
-    common = ""
-    if run_folder is not None:
-        common = _input_fingerprint(input_fingerprint, training, validation, units, seed)
     allowance = _balance_of(allowance)
     distinct = _distinct_candidates(candidates)
     pending = distinct
@@ -410,11 +398,7 @@ def run_halving(
             continue
         fits = _RungFits(training=_readonly(train_rows), validation=valid_rows, score=fit,
                          cost=fit_cost)
-        saved = ModelsCheckpoints(run_folder=run_folder, scope=scope, prefix=(f"round {rung}",))
-        fingerprint = _rung_fingerprint(saved, common, train_rows, valid_rows)
-        pending, allowance = _run_rung(
-            pending, rung, fits, saved, fingerprint, allowance, latest, entered,
-        )
+        pending, allowance = _run_rung(pending, rung, fits, allowance, latest, entered)
         if not pending:
             break
     return [latest[position] for position in distinct if position in latest]
@@ -503,50 +487,20 @@ def _add_units(ordered: np.ndarray, counts: np.ndarray, capacity: int,
     return initial - capacity
 
 
-def _input_fingerprint(earlier: str, training: np.ndarray, validation: np.ndarray,
-                       units: np.ndarray | None, seed: int) -> str:
-    inputs = {
-        "seed": seed,
-        "training": checkpoints.rows_fingerprint(training),
-        "validation": checkpoints.rows_fingerprint(validation),
-    }
-    if units is not None:
-        inputs["training_units"] = checkpoints.rows_fingerprint(units[training])
-        inputs["validation_units"] = checkpoints.rows_fingerprint(units[validation])
-    return checkpoints.fingerprint_of("halving", [], inputs, paths.toolbox_version(),
-                                      earlier_fingerprint=earlier)
-
-
-def _rung_fingerprint(saved: ModelsCheckpoints, common: str,
-                      training: np.ndarray, validation: np.ndarray) -> str:
-    if saved.run_folder is None:
-        return ""
-    rows = {"training": checkpoints.rows_fingerprint(training),
-            "validation": checkpoints.rows_fingerprint(validation)}
-    return checkpoints.fingerprint_of(saved.prefix[0], [], rows, "",
-                                      earlier_fingerprint=common)
-
-
 def _run_rung(
-    pending: dict[int, HalvingCandidate], rung: int, fits: _RungFits, saved: ModelsCheckpoints,
-    fingerprint: str, allowance: float, latest: dict[int, SearchCandidate],
-    entered: dict[str, Counter[int]] | None,
+    pending: dict[int, HalvingCandidate], rung: int, fits: _RungFits, allowance: float,
+    latest: dict[int, SearchCandidate], entered: dict[str, Counter[int]] | None,
 ) -> tuple[dict[int, HalvingCandidate], float]:
+    """Fit and score a round's candidates, keeping each one's last score in `latest`. Give the
+    candidates that go on to the next round and the allowance left."""
     scores = {}
-    operations = 0
-    unpriced = 0
     for position, candidate in pending.items():
         if entered is not None:
             if candidate.model not in entered:
                 entered[candidate.model] = Counter()
             entered[candidate.model][rung] += 1
-        score, charge = _fit_candidate(candidate, rung, fits, saved, fingerprint, allowance)
-        if charge is None:
-            allowance = 0
-            unpriced += 1
-        else:
-            allowance = max(0, allowance - charge)
-            operations += charge
+        score, charge = _fit_candidate(candidate, rung, fits, allowance)
+        allowance = 0 if charge is None else max(0, allowance - charge)
         if isinstance(score, ScoreRefusal):
             latest.pop(position, None)
         elif score is not None:
@@ -555,64 +509,36 @@ def _run_rung(
                 **asdict(candidate), rung=rung, validation_score=score[0],
                 validation_interval=score[1],
             )
-
-    advanced = {}
-    if scores and rung < len(RUNG_TRAINING_ROWS):
-        kept = ceil(len(scores) * RUNG_ADVANCE_SHARE)
-        advancing = nsmallest(kept, scores, key=scores.__getitem__)
-        advanced = {position: pending[position] for position in advancing}
-    if saved.run_folder is not None:
-        inputs = {"candidates": [asdict(candidate) for candidate in pending.values()]}
-        result_key = checkpoints.fingerprint_of("rung result", [], inputs, "",
-                                                 earlier_fingerprint=fingerprint)
-        summary = {"entered": len(pending), "scored": len(scores), "advanced": len(advanced),
-                   "training_rows": len(fits.training), "validation_rows": len(fits.validation),
-                   "operations": _operation_charge(operations), "unpriced": unpriced}
-        if saved.read((), result_key) != summary:
-            saved.write((), result_key, summary)
-    return advanced, allowance
+    if not scores or rung == len(RUNG_TRAINING_ROWS):
+        return {}, allowance
+    kept = ceil(len(scores) * RUNG_ADVANCE_SHARE)
+    advancing = nsmallest(kept, scores, key=scores.__getitem__)
+    return {position: pending[position] for position in advancing}, allowance
 
 
 def _fit_candidate(
-    candidate: HalvingCandidate, rung: int, fits: _RungFits, saved: ModelsCheckpoints,
-    fingerprint: str, allowance: float,
+    candidate: HalvingCandidate, rung: int, fits: _RungFits, allowance: float,
 ) -> tuple[tuple[float, tuple[float, float]] | ScoreRefusal | None, int | float | None]:
-    name = (candidate.model,)
-    result = None
-    if saved.run_folder is not None:
-        key = checkpoints.fingerprint_of("candidate", [], asdict(candidate), "",
-                                         earlier_fingerprint="")
-        name = (*name, key)
-        result = saved.read(name, fingerprint)
-    operations = fits.operations_of(candidate) if result is None else (
-        _operation_charge(result.get("operations"))
-    )
+    """The candidate's score, refusal or None, with its stated operations, None where they
+    are not valid."""
+    operations = fits.operations_of(candidate)
     _warn_about_charge(candidate, rung, len(fits.training), operations, allowance)
-    if result is None:
-        score, refusal = fits.score_and_refusal_of(candidate)
-        if saved.run_folder is not None:
-            payload = {"score": score, "operations": operations,
-                       "candidate": asdict(candidate), "round": rung}
-            if refusal:
-                payload["refusal"] = refusal
-            saved.write(name, fingerprint, payload)
-    else:
-        score = _validation_score(result.get("score"))
-        refusal = result.get("refusal", "")
-    if score is None:
-        charge = "Its stated operation cost is unavailable."
-        if operations is not None:
-            charge = f"It used {number_text(operations)} stated operations."
-        outcome = "The search continues with the scored fits."
-        if refusal:
-            outcome = "The search rules out this candidate."
-            if rung > 1:
-                outcome = "The search rules out this candidate and discards its earlier score."
-        warn(f"{_candidate_name(candidate)} has no Validation score and interval in "
-             f"successive halving round {rung}. {charge} {outcome}{scoring_note(refusal)}",
-             SkippedFitWarning, stacklevel=3)
-        if refusal:
-            return ScoreRefusal(reason=refusal), operations
+    score = fits.score_of(candidate)
+    if isinstance(score, tuple):
+        return score, operations
+    charge = "Its stated operation cost is unavailable."
+    if operations is not None:
+        charge = f"It used {number_text(operations)} stated operations."
+    outcome = "The search continues with the scored fits."
+    refusal = ""
+    if isinstance(score, ScoreRefusal):
+        refusal = score.reason
+        outcome = "The search rules out this candidate."
+        if rung > 1:
+            outcome = "The search rules out this candidate and discards its earlier score."
+    warn(f"{_candidate_name(candidate)} has no Validation score and interval in "
+         f"successive halving round {rung}. {charge} {outcome}{scoring_note(refusal)}",
+         SkippedFitWarning, stacklevel=3)
     return score, operations
 
 

@@ -252,19 +252,18 @@ class ModelsCheckpoints:
 
     run_folder: Path | None
     scope: tuple[str, ...]
-    prefix: tuple[str, ...] = ()
 
     def read(self, name: tuple[str, ...], fingerprint: str, *,
              quiet: bool = False) -> dict[str, object] | None:
         if self.run_folder is None:
             return None
-        return nested_result(self.run_folder, "models", self.scope, self.prefix + name,
-                             fingerprint, quiet=quiet)
+        return nested_result(self.run_folder, "models", self.scope, name, fingerprint,
+                             quiet=quiet)
 
     def write(self, name: tuple[str, ...], fingerprint: str, result: dict[str, object]) -> None:
         if self.run_folder is not None:
             write_nested_checkpoint(self.run_folder, "models", self.scope,
-                                    self.prefix + name, fingerprint, result)
+                                    name, fingerprint, result)
 
 
 def saved_result(run_folder: Path, step: str, fingerprint: str) -> StepResult | None:
