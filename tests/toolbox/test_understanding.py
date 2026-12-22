@@ -67,8 +67,8 @@ def test_only_importance_uses_500_unit_resamples(
         understanding.permutation_importances_of(fit, rows)
     assert [count for _, count in measured] == [20, 20]
 
-    # Both learning points and their gain still use the level's count. An interaction's
-    # requested draw count can still raise that count, never lower it.
+    # Both learning points and their gain still use the level's count. A caller that asks
+    # for a count of its own, as an interaction does, gets exactly that many.
     measured.clear()
     rows = replace(rows, level=level)
     monkeypatch.setattr(understanding, "LEARNING_CURVE_ROWS", (24, 48))
@@ -78,8 +78,8 @@ def test_only_importance_uses_500_unit_resamples(
     for requested in (500, usual + 1):
         intervals.unit_resampled_intervals_of(
             lambda counts: {"first": counts[:, 0]}, np.arange(4), 7, level,
-            draw_count=requested)
-    assert [count for _, count in measured] == [usual, usual + 1]
+            resamples=requested)
+    assert [count for _, count in measured] == [500, usual + 1]
 
     measured.clear()
     found = understanding.permutation_importances_of(fit, rows, clusters=[["x", "y"]])

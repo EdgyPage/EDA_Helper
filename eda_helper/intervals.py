@@ -280,7 +280,7 @@ def unit_resampled_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.
                                 units: np.ndarray, seed: int,
                                 level: float, *,
                                 observe: Callable[[dict[str, np.ndarray]], None] | None = None,
-                                draw_count: int | None = None,
+                                resamples: int | None = None,
                                 ) -> dict[str, tuple[float, float]]:
     """The interval at confidence `level` of each statistic `statistics` gives, by name,
     resampling whole Units, each row's Unit given in `units`, seeded: the same resamples
@@ -294,26 +294,17 @@ def unit_resampled_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.
     in a resample is its Unit's count; `resampled_quantiles_of` gives quantiles from them. A
     batch holds at most `WEIGHT_CELLS` resamples times rows (always at least one resample).
     Only one value per statistic per resample stays for the percentile. Each interval is the
-    percentile one of `resamples_of(level)` resamples unless a caller requests more with
-    `draw_count`, and is `(nan, nan)` when its statistic
-    gives no finite value on some resample. Refused with fewer than 2 Units. If given,
-    `observe` receives each batch of measured statistics before the intervals are formed."""
+    percentile one of `resamples` resamples, `resamples_of(level)` of them unless given, and
+    is `(nan, nan)` when its statistic gives no finite value on some resample. Refused with
+    fewer than 2 Units. If given, `observe` receives each batch of measured statistics before
+    the intervals are formed."""
     unit_codes = unit_codes_of(units)
     _check_two_units(unit_codes)
     unit_count = int(unit_codes.max()) + 1
-    draws = resamples_of(level)
-    if draw_count is not None:
-        draws = max(draws, draw_count)
-    return _unit_intervals_of(statistics, unit_count, len(units), seed, level, draws, observe)
-
-
-def _unit_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.ndarray]],
-                       unit_count: int, row_count: int, seed: int, level: float, draws: int,
-                       observe: Callable[[dict[str, np.ndarray]], None] | None
-                       ) -> dict[str, tuple[float, float]]:
-    """Measure each statistic on the same `draws` whole-Unit resamples in batches."""
+    if resamples is None:
+        resamples = resamples_of(level)
     replicates = {}
-    for unit_counts in unit_count_batches(unit_count, row_count, draws, seed):
+    for unit_counts in unit_count_batches(unit_count, len(units), resamples, seed):
         measured = statistics(unit_counts)
         if observe is not None:
             observe(measured)
@@ -511,15 +502,14 @@ def estimates_with_unit_intervals_of(
     Unit's rows together. For example, if a Unit is a customer, selecting that customer
     twice counts all that customer's rows twice.
     If given, `observe` receives measured resamples only."""
-    unit_count = int(unit_codes_of(units).max()) + 1
+    unit_codes = unit_codes_of(units)
+    unit_count = int(unit_codes.max()) + 1
     every_unit_once = np.ones((1, unit_count), dtype=np.int32)
     estimates = {name: float(values[0]) for name, values in statistics(every_unit_once).items()}
     if unit_count < 2:
         return {name: (estimate, math.nan, math.nan) for name, estimate in estimates.items()}
-    if resamples is None:
-        resamples = resamples_of(level)
-    found = _unit_intervals_of(statistics, unit_count, len(units), seed, level,
-                               resamples, observe)
+    found = unit_resampled_intervals_of(statistics, unit_codes, seed, level,
+                                        resamples=resamples, observe=observe)
     return {name: (estimate, *found[name]) for name, estimate in estimates.items()}
 
 
