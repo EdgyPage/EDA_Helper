@@ -441,7 +441,7 @@ def _leads_artifact(profile: dict[str, object], view: _View, leads: list[Lead],
                      "sentence": lead_sentence_of(
                          lead, _in_units(lead.error_here, target, units, view.yes_no),
                          _in_units(lead.error_overall, target, units, view.yes_no),
-                         models_fit=len(compared)),
+                         models_with_tables=len(compared)),
                      "error_here": lead.error_here, "error_overall": lead.error_overall,
                      "gap_closed_by_columns": lead.gap_closed_by_columns,
                      "not_passed": "; ".join(lead.not_passed),

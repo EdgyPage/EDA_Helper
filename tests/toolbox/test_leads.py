@@ -247,7 +247,8 @@ def test_an_explore_lead_names_the_leaderboard_winner_as_the_source_of_its_error
     partial = two_years_of_leads()["site = harbour"]
     full = leads_found(3.0, later_tables(harbour_wide=True))["site = harbour"]
     for lead, opening in ((partial, "Partial Lead for"), (full, "Lead for")):
-        sentence = leads.lead_sentence_of(lead, "41 minutes", "17 minutes", models_fit=3)
+        sentence = leads.lead_sentence_of(lead, "41 minutes", "17 minutes",
+                                          models_with_tables=3)
         assert sentence.startswith(f"{opening} qualitative research, not a finding: at "
                                    "site = harbour"), sentence
         assert "the 3 models with Segment tables each miss by more" in sentence
