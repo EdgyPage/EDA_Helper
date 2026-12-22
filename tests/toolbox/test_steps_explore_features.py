@@ -307,41 +307,38 @@ def test_explore_points_a_segment_lead_to_the_kept_interaction(tmp_path: Path) -
 def test_confirmation_reforms_segments_from_the_saved_discovery_model(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # suite.interaction_models is 1: the model tried with interactions is whichever plain
-    # model ranks best, so the test reads its name from the models predicted.
-    original_best = steps_explore_segments._best_overall_of
+    # model ranks best, so the test reads its name from the Leaderboard. It puts the plain
+    # fit first there, so the discovery model is not the Leaderboard's winner.
+    original_board = steps_explore_segments._ranked_leaderboard_of
     original_found = steps_explore_segments._found_segments_of
-    discoveries = []
+    original_again = steps_explore_confirmation._segments_again
     augmented_models = set()
+    discoveries = []
+    winners = []
 
-    def pair_of(view) -> tuple[str, str] | None:
-        for name in view.predicted:
-            if name.endswith(f"({steps_explore.WITH_INTERACTIONS})"):
-                augmented_models.add(name)
-                plain = name.replace(f"({steps_explore.WITH_INTERACTIONS})", "(full)")
-                return (plain, name) if plain in view.predicted else None
-        return None
-
-    def best(scores, view):
-        pair = pair_of(view)
-        if pair is not None:
-            return pair[0]
-        augmented = [name for name in view.predicted if name in augmented_models]
-        if augmented:
-            return augmented[0]
-        return original_best(scores, view)
+    def plain_first(inputs, target, label):
+        board = original_board(inputs, target, label)
+        is_augmented = board["model"].str.endswith(f"({steps_explore.WITH_INTERACTIONS})")
+        augmented_models.update(board["model"][is_augmented])
+        return pd.concat([board[~is_augmented], board[is_augmented]], ignore_index=True)
 
     def find(validation, view, model, profile, grouping):
-        if pair_of(view) is not None:
-            discoveries.append(model)
+        discoveries.append(model)
         return original_found(validation, view, model, profile, grouping)
 
+    def again(*arguments):
+        winners.append(arguments[-1][0])
+        return original_again(*arguments)
+
+    monkeypatch.setattr(steps_explore_segments, "_ranked_leaderboard_of", plain_first)
+    monkeypatch.setattr(steps_explore_confirmation, "_segments_again", again)
     for module in (steps_explore_segments, steps_explore_confirmation):
-        monkeypatch.setattr(module, "_best_overall_of", best)
         monkeypatch.setattr(module, "_found_segments_of", find)
     _fitted_interaction_run(tmp_path / "study", localized=True)
 
     [augmented] = augmented_models
     assert discoveries == [augmented, augmented]
+    assert winners == [augmented.replace(f"({steps_explore.WITH_INTERACTIONS})", "(full)")]
 
 
 def _fitted_interaction_run(
