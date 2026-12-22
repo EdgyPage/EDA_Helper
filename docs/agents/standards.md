@@ -187,6 +187,12 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | An axis title turned up a graph's side | `charts_distributions.side_title` (10) |
 | A graph's legend, one mark and its words a line | `charts_distributions.legend_marks` (10) |
 | What a graph drawn from a step's Artifact is drawn for | `report_figures.drawn_from` (10) |
+| A graph drawn from a step's table, as a figure whose caption names that table | `report_figures.figure_drawn_from` |
+| Rows counted at each level, as a figure of bars whose caption says where they were counted | `report_figures.counts_figure` |
+| A table Artifact shown whole, or collapsed where it is long | `report_figures.table_or_collapsed_html` |
+| A sentence's closing links to the Statistics guide's entries, or to just those the guide holds | `report.guide_links`, `report.available_guide_links` |
+| A paragraph of the Citation chips of some Artifacts | `report.evidence_html` |
+| A weekly control chart drawn again from its table, and a sentence for each week beyond its limits | `report_explore_control_charts.control_chart_of`, `report_explore_control_charts.unusual_weeks_html` |
 | The run's name a Source line gives | `report.run_name_of` (10) |
 | A Workflow's ReportPlan opened by one paragraph of scope, which is also its one qualification | `report.plan_of` (report-consolidation 02) |
 | A section of a Workflow's Topic, or of one Target or dataset, keyed by its anchor | `report.section` (report-consolidation 02) |

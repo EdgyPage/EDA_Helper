@@ -11,14 +11,13 @@ from dataclasses import replace
 import numpy as np
 
 from . import report
-from .report_figures import artifact_table_html, drawn_from
+from .report_figures import (
+    artifact_table_html, drawn_from, figure_drawn_from, table_or_collapsed_html,
+)
 from .artifacts import artifact_id_of
 from .charts_distributions import level_counts_chart
 from .records import ArtifactData, StepInputs
-from .report_explore_shared import (
-    DISTRIBUTIONS, _artifacts_from, _figure_drawn_from, _guide_links, _partners_of,
-    _table_html,
-)
+from .report_explore_shared import DISTRIBUTIONS, _artifacts_from, _partners_of
 
 
 # The Statistics guide's entries this part links.
@@ -38,7 +37,7 @@ def _distributions_html(inputs: StepInputs, links: report.ReportLinks,
     shown = ["<p>Each column's whole distribution, from the eligible Training rows. A "
              "measure is read by its median and quantiles, never its mean alone, since most "
              "business measures are skewed; a category by its rows at each level. "
-             f"{_guide_links(DISTRIBUTION_ENTRIES, links)}</p>"]
+             f"{report.guide_links(DISTRIBUTION_ENTRIES, links)}</p>"]
     repeated = set()
     population = profile.get("eligible_training")
     if population is None:
@@ -88,7 +87,7 @@ def _level_figures(levels: ArtifactData, profile: dict[str, object],
             artifact_id_of("graph:levels", str(profile["target"]), str(column)),
             drawn_for=drawn_from(links, levels.id),
             ordered=profile["types"].get(column) == "ordinal")
-        figures.append(_figure_drawn_from(chart, levels, links))
+        figures.append(figure_drawn_from(chart, levels, links))
     return figures
 
 
@@ -108,7 +107,8 @@ def _fits_html(links: report.ReportLinks, profile: dict[str, object],
         done.update(pair)
         tables = [links.artifacts.get(artifact_id_of("table:fits", target, str(name)))
                   for name in pair]
-        shown += [_table_html(artifact) for artifact in tables if artifact is not None]
+        shown += [table_or_collapsed_html(artifact) for artifact in tables
+                  if artifact is not None]
     if shown:
         shown.insert(0, "<p>The distributions fitted to each measure, by maximum likelihood: "
                         "the lower a fit's AIC among its kind, the better it fits, and the "
@@ -128,5 +128,5 @@ def _boxes_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> l
     shown = ["<p>A box plot's five numbers (minimum, quartiles, median and maximum) of the "
              "measure at each level of a category. The steps keep these numbers rather than "
              "the rows, so they are shown as tables rather than drawn as boxes. "
-             f"{_guide_links(('brown-forsythe',), links)}</p>"]
-    return shown + [_table_html(artifact) for artifact in boxes]
+             f"{report.guide_links(('brown-forsythe',), links)}</p>"]
+    return shown + [table_or_collapsed_html(artifact) for artifact in boxes]

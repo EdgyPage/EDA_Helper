@@ -27,7 +27,7 @@ from .period_search import percentile_column_of
 from .period_tests import HELD_OUT, IN_SAMPLE
 from .records import ArtifactData, StepInputs
 from .report_periods_shared import (
-    _summary_sentence, ONE_PERIOD, _artifact, _claims_citing, _guides, _periods_of,
+    _summary_sentence, ONE_PERIOD, _artifact, _claims_citing, _periods_of,
     _time_table_of, _timeline_test, _where, _where_long,
 )
 from .steps_periods import BAND_QUANTILES, PROPOSAL_STEP
@@ -95,7 +95,7 @@ def _distances_html(links: report.ReportLinks, search: PeriodSearch, test: Artif
         caption = (f"{caption} The test kept none of these "
                    f"{count_of(periods.count, 'Period')}, so these rows are {ONE_PERIOD}.")
     return (f"<p>How far apart each two {table.grain}s are, and where the search put its "
-            f"boundaries. {_guides([DISTANCE_ENTRY, SEARCH_ENTRY], links)}.</p>"
+            f"boundaries. {report.guide_links([DISTANCE_ENTRY, SEARCH_ENTRY], links)}</p>"
             f"{add_figure(chart, links, sources=[distances], caption=caption)}"
             f"{artifact_table_html(found)}")
 
@@ -110,7 +110,7 @@ def _effects_html(links: report.ReportLinks, artifact_id: str, label: str) -> st
             f"{page.escaped_text(label)}. Its interval rests on the weeks (or days) counted "
             "in the table's weeks_or_days column, not on the rows: a week's rows move "
             "together. "
-            f"{_guides([BOOTSTRAP_ENTRY], links)}.</p>{artifact_table_html(effects)}")
+            f"{report.guide_links([BOOTSTRAP_ENTRY], links)}</p>{artifact_table_html(effects)}")
 
 
 def in_sample_effects_id(search: PeriodSearch) -> str:
@@ -261,7 +261,7 @@ def _recurring_html(links: report.ReportLinks, search: PeriodSearch) -> str:
     held_out = held_out_effects_id(search)
     return (f"<p><b>Recurring Periods.</b> {page.escaped_text(searched)} "
             f"{page.escaped_text(sentences)} "
-            f"{_guides([HELD_OUT_ENTRY], links)}. Evidence: "
+            f"{report.guide_links([HELD_OUT_ENTRY], links)} Evidence: "
             f"{report.citation_chips([found.id, tested.id], links)}</p>"
             f"{_effects_html(links, held_out, HELD_OUT)}")
 
@@ -282,7 +282,7 @@ def _day_groups_html(links: report.ReportLinks, search: PeriodSearch) -> str:
     return (f"<p><b>Days of the week.</b> Grouped by how alike their Predictors are "
             f"distributed: {page.escaped_text(groups)}. "
             f"{page.escaped_text(str(tested.data['sentence']))} "
-            f"{_guides([HELD_OUT_ENTRY], links)}. Evidence: "
+            f"{report.guide_links([HELD_OUT_ENTRY], links)} Evidence: "
             f"{report.citation_chips([found.id, tested.id], links)}</p>")
 
 

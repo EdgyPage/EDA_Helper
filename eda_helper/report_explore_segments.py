@@ -10,7 +10,7 @@ from dataclasses import replace
 import pandas as pd
 
 from . import intervals, page, report, segments_survival
-from .report_figures import drawn_from
+from .report_figures import drawn_from, figure_drawn_from, table_or_collapsed_html
 from .report_overview import Finding
 from .report_statements import claim_html
 from .artifacts import artifact_id_of
@@ -19,8 +19,7 @@ from .charts_findings import segment_gaps_chart
 from .records import ArtifactData, Claim
 from .report_claims import HowSure, did_not_hold, held, measured, not_checked
 from .report_explore_shared import (
-    VALIDATION_PART, _View, _figure_drawn_from, _guide_links, _number_of,
-    _packet_pointer, _row_estimate_of, _table_html,
+    VALIDATION_PART, _View, _number_of, _packet_pointer, _row_estimate_of,
 )
 from .segments import (BEST_MODELS_PREFIX, FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS,
                        UNUSUAL_SEGMENT, found_note_of, reading_lines_of)
@@ -63,7 +62,7 @@ def _segments_html(links: report.ReportLinks, profile: dict[str, object], views:
              "Segment is ranked, and gets its own best model, only with at least "
              f"{number_text(FLOOR_ROWS)} Validation rows and {number_text(FLOOR_UNITS)} "
              "Units. "
-             f"{_guide_links(SEGMENT_ENTRIES, links)}</p>"]
+             f"{report.guide_links(SEGMENT_ENTRIES, links)}</p>"]
     roles = links.artifacts.get(artifact_id_of(SEGMENTS_PROFILE, target))
     if roles is not None and roles.data.get("period_columns"):
         shown.append("<p>Each level of a selected Period column is a separate Segment. "
@@ -88,8 +87,8 @@ def _segments_html(links: report.ReportLinks, profile: dict[str, object], views:
                      "first on the Validation Leaderboard. Segment tables give each row "
                      "equal weight, including in the overall row. This unweighted comparison "
                      "can choose a different overall model when the Split uses weights.</p>")
-        shown.append(_figure_drawn_from(_gaps_chart(table, view, VALIDATION_PART, links), table,
-                                        links))
+        shown.append(figure_drawn_from(_gaps_chart(table, view, VALIDATION_PART, links), table,
+                                       links))
         shown += [f"<p>{page.escaped_text(line)}</p>" for line in reading_lines_of(table.data)]
         shown.append(_best_models_html(best, _overall_best_of(best), links))
         shown.append(_segment_evidence_html(links, target, view, claims_by_table))
@@ -108,8 +107,8 @@ def _time_to_event_segments_html(links: report.ReportLinks, target: str, part: s
              "column (naive), and one of every row (overall). A time-to-event Target's "
              "Segments are read by how long until the event happens in each, with its "
              f"censored Units counted until the data's end, not by a model's misses. "
-             f"{_guide_links(('kaplan-meier', 'rmst'), links)}</p>",
-             _table_html(replace(table, data=figures))]
+             f"{report.guide_links(('kaplan-meier', 'rmst'), links)}</p>",
+             table_or_collapsed_html(replace(table, data=figures))]
     shown += [f"<p>{page.escaped_text(line)}</p>"
               for line in segments_survival.report_lines_of(table.data)]
     return "\n".join(shown)
@@ -170,7 +169,8 @@ def _best_models_html(best: ArtifactData, overall: str, links: report.ReportLink
         kept.append("note")
     caption = (f"{best.caption} This table shows the overall model and the ranked Segments. "
                "The linked CSV gives the outcome for every Segment.")
-    return f"{shown}{_table_html(replace(best, data=ranked[kept], caption=caption))}"
+    best_shown = replace(best, data=ranked[kept], caption=caption)
+    return f"{shown}{table_or_collapsed_html(best_shown)}"
 
 
 def _segment_evidence_html(links: report.ReportLinks, target: str, view: _View,
@@ -226,7 +226,7 @@ def _segment_comparisons_html(tables: list[tuple[str, str]],
             seen.update(map(id, claims))
     if not groups:
         return ""
-    guides = _guide_links(("segment-error-measures", "benjamini-hochberg"), links)
+    guides = report.guide_links(("segment-error-measures", "benjamini-hochberg"), links)
     context = ("<p>For each model, the overall share of large misses uses all rows on this "
                "part, including the Segment. The test asks whether the Segment's share "
                "is higher. The estimate and interval show the Segment share minus the "
@@ -263,7 +263,7 @@ def _leads_html(links: report.ReportLinks, profile: dict[str, object],
              "1 is the whole gap; below 0, their predictions miss by more than the Segment's "
              "median miss alone, read as none of it closed) and any data problem found "
              "there. "
-             f"{_guide_links(('leads',), links)}</p>"]
+             f"{report.guide_links(('leads',), links)}</p>"]
     for view in views:
         leads = links.artifacts.get(artifact_id_of("table:leads", target, view.label))
         interaction = _interaction_leads_html(links, target, view.label)

@@ -9,15 +9,14 @@ from __future__ import annotations
 import numpy as np
 
 from . import page, report
-from .report_figures import chart_notes_of, drawn_from
+from .report_figures import (
+    chart_notes_of, drawn_from, figure_drawn_from, table_or_collapsed_html,
+)
 from .artifacts import artifact_id_of
 from .charts_findings import CONTROL_CHART_WORDS, control_chart
 from .charts_quality import capability_chart
 from .records import ArtifactData, StepInputs
-from .report_explore_shared import (
-    DISTRIBUTIONS, _artifacts_from, _available_guide_links, _evidence, _figure_drawn_from,
-    _guide_links, _number_of, _table_html,
-)
+from .report_explore_shared import DISTRIBUTIONS, _artifacts_from, _number_of
 from .steps_explore import _analysis_columns
 from .steps_explore_control_charts import (
     CapabilityAsked, _capabilities_asked, _capability_of, _capability_units,
@@ -48,14 +47,14 @@ def _control_charts_html(inputs: StepInputs, links: report.ReportLinks,
     for table in _artifacts_from(inputs, DISTRIBUTIONS, artifact_id_of("table:control-chart",
                                                                        target)):
         name = table.title.removesuffix(" week by week")
-        chart = _control_chart_of(table)
+        chart = control_chart_of(table)
         drawn = control_chart(chart, name, table.id.replace("table:", "graph:", 1),
                               drawn_for=drawn_from(links, table.id),
                               reference_preview=True)
         shown.append(f"<p>{page.escaped_text(table.caption)} "
-                     f"{_guide_links(CONTROL_CHART_ENTRIES, links)}</p>")
-        shown.append(_figure_drawn_from(drawn, table, links))
-        shown.append(_unusual_weeks_html(chart, name))
+                     f"{report.guide_links(CONTROL_CHART_ENTRIES, links)}</p>")
+        shown.append(figure_drawn_from(drawn, table, links))
+        shown.append(unusual_weeks_html(chart, name))
         if name in asked:
             shown.append(_capability_html(asked.pop(name), inputs, links, profile, units))
     shown += [_capability_html(request, inputs, links, profile, units)
@@ -78,13 +77,13 @@ def _capability_html(request: CapabilityAsked, inputs: StepInputs, links: report
     values, capability = _capability_of(request, columns, units, date, links.level)
     chart = capability_chart(values, capability, request.column, request.graph_id,
                              drawn_for=drawn_from(links, table.id))
-    guide = _available_guide_links(CAPABILITY_ENTRIES, links)
+    guide = report.available_guide_links(CAPABILITY_ENTRIES, links)
     return "\n".join([f"<p>{guide}</p>" if guide else "",
-                      _figure_drawn_from(chart, table, links), _evidence([table.id], links),
-                      _table_html(table)])
+                      figure_drawn_from(chart, table, links),
+                      report.evidence_html([table.id], links), table_or_collapsed_html(table)])
 
 
-def _control_chart_of(table: ArtifactData) -> ControlChart:
+def control_chart_of(table: ArtifactData) -> ControlChart:
     """The weekly control chart a step's table holds (one row a week: its rows, each panel's
     point, centre line and limits, and each run rule's flags; on every row, the rows with no
     value and the chart's notes), to be drawn. Its chart is the one its caption names; its n
@@ -116,7 +115,7 @@ def _control_chart_of(table: ArtifactData) -> ControlChart:
                         rows_missing=rows_missing, notes=notes)
 
 
-def _unusual_weeks_html(chart: ControlChart, name: str) -> str:
+def unusual_weeks_html(chart: ControlChart, name: str) -> str:
     """A sentence for each week whose point lies beyond its limits (wording's), collapsed
     behind a count of them; a sentence saying so where none does."""
     panel = chart.panels[0]

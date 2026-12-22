@@ -7,15 +7,13 @@ from __future__ import annotations
 import math
 
 from . import page, report
-from .report_figures import add_figure, drawn_from
+from .report_figures import add_figure, drawn_from, figure_drawn_from, table_or_collapsed_html
 from .report_statements import claim_html
 from .artifacts import artifact_id_of
 from .charts_distributions import Chart
 from .charts_models import cost_curve_chart, learning_curve_chart, model_curve_chart
 from .records import CostCurve, LearningCurve, ModelCurve, StepInputs
-from .report_explore_shared import (
-    MODELS, _artifacts_from, _figure_drawn_from, _guide_links, _table_html,
-)
+from .report_explore_shared import MODELS, _artifacts_from
 from .steps_explore_models import (
     COST_CURVE, COST_CURVE_GRAPH, COST_DECISION, LEARNING_CURVE_DATA, MODEL_CURVE_DATA,
     _cost_units_of,
@@ -35,7 +33,7 @@ def _cost_decision_html(inputs: StepInputs, links: report.ReportLinks, step: str
     claims = [claim for claim in inputs.earlier[step].claims if decision_id in claim.citations]
     shown = [claim_html(claim, links, effect_label="Expected cost per row")
              for claim in claims]
-    shown.append(_table_html(decision))
+    shown.append(table_or_collapsed_html(decision))
     return shown
 
 
@@ -55,7 +53,7 @@ def _cost_curve_html(inputs: StepInputs, links: report.ReportLinks,
                       units=_cost_units_of(inputs.run_file))
     chart = cost_curve_chart(curve, artifact_id_of(COST_CURVE_GRAPH, target),
                              drawn_for=drawn_from(links, source.id))
-    return [_figure_drawn_from(chart, source, links)]
+    return [figure_drawn_from(chart, source, links)]
 
 
 def _model_curves_html(inputs: StepInputs, links: report.ReportLinks, target: str, *,
@@ -74,7 +72,8 @@ def _model_curves_html(inputs: StepInputs, links: report.ReportLinks, target: st
         caption = f"{chart.artifact.caption} Validation sample seed {source.data['seed']}."
         figures.append(add_figure(chart, links, sources=[source], caption=caption))
     if figures and "partial-dependence-and-ice" in links.guide_titles:
-        figures.insert(0, f"<p>{_guide_links(('partial-dependence-and-ice',), links)}</p>")
+        guide = report.guide_links(("partial-dependence-and-ice",), links)
+        figures.insert(0, f"<p>{guide}</p>")
     if figures:
         figures.insert(0, "<p>The points follow an evenly spaced grid. Some Predictor values "
                        "on that grid may be absent from the Validation rows.</p>")
@@ -107,7 +106,7 @@ def _learning_curves_html(inputs: StepInputs, links: report.ReportLinks,
         caption = _learning_caption(chart, source.data)
         figures.append(add_figure(chart, links, sources=[source], caption=caption))
     if figures and "learning-curves" in links.guide_titles:
-        figures.insert(0, f"<p>{_guide_links(('learning-curves',), links)}</p>")
+        figures.insert(0, f"<p>{report.guide_links(('learning-curves',), links)}</p>")
     if figures:
         figures.insert(0, _learning_request_html())
     return figures

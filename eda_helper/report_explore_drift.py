@@ -11,13 +11,12 @@ from dataclasses import replace
 import numpy as np
 
 from . import page, report
-from .report_figures import artifact_table_html
+from .report_figures import artifact_table_html, counts_figure
 from .artifacts import artifact_id_of
 from .clean_dataset import PARTS
 from .drift import ADVERSARIAL_AUC, ADVERSARIAL_PREDICTORS, STABILITY_INDEX_BOUNDS
 from .records import ArtifactData
 from .report_shared_topics import Part
-from .report_explore_shared import _available_guide_links, _counts_figure, _evidence
 from .steps_explore import (
     ADVERSARIAL_ID, PSI_PARTS_ID, PSI_YEARS_ID, UNUSUAL_DIFFERENCES_ID, UNUSUAL_ROWS_ID,
 )
@@ -33,9 +32,10 @@ def unusual_rows_html(links: report.ReportLinks, dataset: str = "") -> str:
     rows = links.artifacts.get(artifact_id_of(UNUSUAL_ROWS_ID, dataset))
     if rows is None:
         return "<p>No unusual-row results were recorded for this run.</p>"
-    guide = _available_guide_links(("isolation-forest", "robust-mahalanobis-distance"), links)
+    guide = report.available_guide_links(
+        ("isolation-forest", "robust-mahalanobis-distance"), links)
     shown = (f"<p>Exploratory. {page.escaped_text(rows.caption)} {guide}</p>"
-             f"{_evidence([rows.id], links)}")
+             f"{report.evidence_html([rows.id], links)}")
     if "part" in rows.data and rows.n:
         counts = rows.data["part"].value_counts()
         marks = ", ".join(f"{number_text(counts.get(part, 0))} in {part.title()}"
@@ -66,7 +66,7 @@ def _bounded_findings_table(artifact: ArtifactData, links: report.ReportLinks, *
             page.HtmlCell(html=report.column_html(name, links)) for name in data[column_names]
         ]})
     preview = replace(artifact, caption=caption, data=data)
-    return f"{_evidence([artifact.id], links)}{artifact_table_html(preview)}"
+    return f"{report.evidence_html([artifact.id], links)}{artifact_table_html(preview)}"
 
 
 def drift_html(links: report.ReportLinks, dataset: str = "") -> str:
@@ -74,8 +74,8 @@ def drift_html(links: report.ReportLinks, dataset: str = "") -> str:
     parts = links.artifacts.get(artifact_id_of(PSI_PARTS_ID, dataset))
     if parts is None:
         return "<p>No drift results were recorded for this run.</p>"
-    guide = _available_guide_links(("population-stability-index", "adversarial-validation"),
-                                   links)
+    guide = report.available_guide_links(
+        ("population-stability-index", "adversarial-validation"), links)
     moderate, large = STABILITY_INDEX_BOUNDS
     shown = [f"<p>Exploratory. The population stability index (PSI) compares the distribution "
              "of each measured column used as a Predictor in these checks. Larger values show "
@@ -137,13 +137,13 @@ def _unusual_rows_figure(links: report.ReportLinks, dataset: str) -> str:
     if rows is None or "part" not in rows.data or rows.data.empty:
         return ""
     counts = rows.data["part"].value_counts()
-    return _counts_figure(links, [int(counts.get(part, 0)) for part in PARTS],
-                          [part.title() for part in PARTS], "Split part",
-                          artifact_id_of("graph:unusual-rows-by-part", dataset), rows,
-                          title="Unusual rows by Split part",
-                          counted="Each bar counts the rows marked unusual in one part of the "
-                                  "Split; a part with none isn't drawn.",
-                          ordered=True)
+    return counts_figure(links, [int(counts.get(part, 0)) for part in PARTS],
+                         [part.title() for part in PARTS], "Split part",
+                         artifact_id_of("graph:unusual-rows-by-part", dataset), rows,
+                         title="Unusual rows by Split part",
+                         counted="Each bar counts the rows marked unusual in one part of the "
+                                 "Split; a part with none isn't drawn.",
+                         ordered=True)
 
 
 def _unusual_and_drift_parts(profiles: list[dict[str, object]], links: report.ReportLinks

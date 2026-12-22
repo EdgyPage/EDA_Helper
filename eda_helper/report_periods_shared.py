@@ -1,6 +1,6 @@
 """What periods' step results hold, read the same way by each part of periods' Report: the
-Artifacts and the Claims citing them, where a part was run, the guide links, and the timeline
-and its periods rebuilt from their Artifacts.
+Artifacts and the Claims citing them, where a part was run, and the timeline and its periods
+rebuilt from their Artifacts.
 """
 
 from __future__ import annotations
@@ -63,12 +63,6 @@ def _where_long(search: PeriodSearch) -> str:
         rows = f"the rows at {search.segment}"
     return (f"{search.target}'s Predictors, {rows} of {search.clean_dataset}, along "
             f"{search.date_column}")
-
-
-def _guides(entries: list[str], links: report.ReportLinks) -> str:
-    """A method span linking each of `entries` in the Statistics guide."""
-    shown = ", ".join(report.guide_link(entry, links) for entry in entries)
-    return f'<span class="method">The Statistics guide explains: {shown}</span>'
 
 
 # --- The timeline and the distances, rebuilt from their Artifacts -----------------------------

@@ -11,7 +11,7 @@ import pandas as pd
 from . import page
 from .artifacts import packet_path_of
 from .cache import read_column_index
-from .charts_distributions import Chart, DrawnFor
+from .charts_distributions import Chart, DrawnFor, level_counts_chart_of_counts
 from .clean_dataset import LEFT_OUT_COLUMN, PART_COLUMN, open_clean_dataset, rows_in_parts
 from .graph_menu import (
     REQUEST_ID_TABLE_PREFIX, columns_of, datasets_requests_read, graph_chart, request_of,
@@ -33,6 +33,8 @@ REQUEST_SEED = 0
 NOT_DRAWN_HEADING = "Not drawn, and why"
 # The runner supplies the saved fitting evidence for one requested curve at a time.
 MODEL_CURVE_SECTION = "load_model_curve"
+# A table with more rows than this is shown collapsed, never cut.
+LONG_TABLE_ROWS = 30
 TEST_TITLES = {row.name: row.title for row in [*TESTS, *STANDARD_TESTS]}
 
 
@@ -112,6 +114,29 @@ def add_figure(chart: Chart, links: ReportLinks, *, sources: list[ArtifactData] 
     return figure_preview(chart, method, files)
 
 
+def figure_drawn_from(chart: Chart, source: ArtifactData, links: ReportLinks) -> str:
+    """A graph the Report drew from the step's table Artifact `source`, as a figure
+    (`add_figure`) whose caption says so, linking the graph's own files and then
+    that table's file in the Data packet."""
+    caption = f"{chart.artifact.caption} {source_sentence('Drawn', source.id)}"
+    return add_figure(chart, links, sources=[source], caption=caption)
+
+
+def counts_figure(links: ReportLinks, counts: list[int], levels: list[str],
+                  column: str, graph: str, source: ArtifactData, *, counted: str,
+                  title: str = "", ordered: bool = False) -> str:
+    """The rows at each of `levels`, `counts` of them counted from the Artifact `source`,
+    drawn as bars under the id `graph`, `column` up their side and the graph titled `title`
+    (else "Rows by `column`"), as a figure whose caption is `counted`, saying what each bar
+    counts, and where the counts were read, linking the graph's own files and then
+    `source`'s file in the Data packet."""
+    chart = level_counts_chart_of_counts(
+        counts, levels, 0, column, graph, drawn_for=drawn_from(links, source.id),
+        ordered=ordered, title=title)
+    caption = f"{counted} {source_sentence('Counted', source.id)}"
+    return add_figure(chart, links, sources=[source], caption=caption)
+
+
 def figure_preview(chart: Chart, method: str, files: list[str]) -> str:
     """Show the inline drawing where supplied, keeping the full graph in the packet, and the
     data it draws: its own table, or, where it made none, its Artifact's data's."""
@@ -150,6 +175,16 @@ def artifact_table_html(artifact: ArtifactData) -> str:
             f'<span class="n">n = {number_text(artifact.n)}</span>. '
             f"Data packet: {page.packet_link(data_file)}</p>"
             f'<div class="table-scroll">{table}</div></div>')
+
+
+def table_or_collapsed_html(artifact: ArtifactData) -> str:
+    """A table Artifact as the page shows it: whole, or collapsed where it is long (never
+    cut)."""
+    rows = len(artifact.data)
+    if rows > LONG_TABLE_ROWS:
+        return page.collapsed(f"{artifact.title}: {count_of(rows, 'table row')}, open to read",
+                              artifact_table_html(artifact))
+    return artifact_table_html(artifact)
 
 
 def collapsed_table(artifact: ArtifactData) -> str:

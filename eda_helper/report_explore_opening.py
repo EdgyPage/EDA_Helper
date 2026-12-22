@@ -6,12 +6,13 @@ section: its Proposal, any warning, its Decision's reason and its tables.
 from __future__ import annotations
 
 from . import page, report
+from .report_figures import table_or_collapsed_html
 from .report_results import claims_of, decision_of
 from .report_statements import proposal_html
 from .artifacts import artifact_id_of
 from .records import StepInputs
 from .report_explore_shared import (
-    CONFIRMATION, RUN_PLAN_STEP, TESTED, TYPE_WORDS, _openings_count_of, _table_html,
+    CONFIRMATION, RUN_PLAN_STEP, TESTED, TYPE_WORDS, _openings_count_of,
 )
 from .run_file import out_model_warnings
 from .run_plan import models_offered_for
@@ -130,5 +131,5 @@ def _run_plan_html(inputs: StepInputs, links: report.ReportLinks) -> str:
                                    links))
     for artifact_id in RUN_PLAN_TABLES:
         if artifact_id in links.artifacts:
-            shown.append(_table_html(links.artifacts[artifact_id]))
+            shown.append(table_or_collapsed_html(links.artifacts[artifact_id]))
     return "\n".join(shown)

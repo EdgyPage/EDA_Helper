@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 import pandas as pd
 
 from . import report, report_prepare, report_shared_topics
-from .report_figures import requested_graphs
+from .report_figures import counts_figure, requested_graphs
 from .report_overview import Finding
 from .report_results import exposure_scopes, folder_lineage, reasons_of, steps_lineage
 from .report_statements import claims_html
@@ -42,7 +42,7 @@ from .report_explore_segments import _lead_findings, _leads_html, _segments_html
 from .report_explore_settings import _interaction_guide
 from .report_explore_shared import (
     CLASS_TYPES, CONFIRMATION, MODELS, RUN_PLAN_STEP, TESTED, YES_NO_TYPES, _View,
-    _counts_figure, _openings_count_of, _openings_sentence, _partners_of,
+    _openings_count_of, _openings_sentence, _partners_of,
 )
 from .report_topics import NO_HYPOTHESIS_REASON, setting_reason
 from .run_plan import BLANKET_SOURCE
@@ -226,12 +226,12 @@ def _quality_figure(links: report.ReportLinks, key: str, dataset: str) -> str:
     history `key`, drawn as bars."""
     quality = links.artifacts[key].data["quality"]
     left_out = int(quality["rows_left_out"])
-    return _counts_figure(links, [int(quality["rows"]) - left_out, left_out],
-                          ["kept", "left out"], "Prepare's check",
-                          artifact_id_of("graph:prepare-check", dataset), links.artifacts[key],
-                          title="Rows Prepare's check kept and left out",
-                          counted="Each bar counts the rows Prepare's check kept or left out; "
-                                  "a bar with no rows isn't drawn.")
+    return counts_figure(links, [int(quality["rows"]) - left_out, left_out],
+                         ["kept", "left out"], "Prepare's check",
+                         artifact_id_of("graph:prepare-check", dataset), links.artifacts[key],
+                         title="Rows Prepare's check kept and left out",
+                         counted="Each bar counts the rows Prepare's check kept or left out; "
+                                 "a bar with no rows isn't drawn.")
 
 
 def eda(inputs: StepInputs, links: report.ReportLinks) -> list[Section]:

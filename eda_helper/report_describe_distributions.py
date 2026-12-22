@@ -14,8 +14,9 @@ from .records import ArtifactData, StepInputs
 from .report_describe_shared import (
     CHARTS_DRAWN, MISSING_IDS, artifacts_with_prefix, clean_dataset_of,
 )
-from .report_explore_shared import _evidence, _figure_drawn_from, _guide_links, _table_html
-from .report_figures import collapsed_table, drawn_from
+from .report_figures import (
+    collapsed_table, drawn_from, figure_drawn_from, table_or_collapsed_html,
+)
 from .report_prepare_cards import missing_shares_of
 from .text import number_text
 from .wording import count_of, joined_as_list
@@ -48,9 +49,9 @@ def distributions_html(inputs: StepInputs, links: report.ReportLinks) -> str:
         shown.append("<p>Each measure is shown whole, by its median and quantiles rather "
                      "than one mean, then by the families of distributions fitted to it: the "
                      "lower a fit's AIC among its kind, the better it fits. None of this is a "
-                     f"test. {_guide_links(DISTRIBUTION_ENTRIES, links)}</p>")
-        shown.append(_evidence([QUANTILES_ID], links))
-        shown.append(_table_html(links.artifacts[QUANTILES_ID]))
+                     f"test. {report.guide_links(DISTRIBUTION_ENTRIES, links)}</p>")
+        shown.append(report.evidence_html([QUANTILES_ID], links))
+        shown.append(table_or_collapsed_html(links.artifacts[QUANTILES_ID]))
     fits = artifacts_with_prefix(inputs, "distributions", FITS_PREFIX)
     if fits:
         items = "".join(_best_fit_item(fit, links) for fit in fits)
@@ -65,8 +66,8 @@ def distributions_html(inputs: StepInputs, links: report.ReportLinks) -> str:
                          "levels; the table's Data packet file, which its Citation chip opens, "
                          f"holds all {count_of(len(levels.data), 'level')}.")
         shown.append(f"<p>{sentence}</p>")
-        shown.append(_evidence([LEVELS_ID], links))
-        shown.append(_table_html(dataclasses.replace(levels, data=levels_shown)))
+        shown.append(report.evidence_html([LEVELS_ID], links))
+        shown.append(table_or_collapsed_html(dataclasses.replace(levels, data=levels_shown)))
         shown += _paretos_html(levels, links)
     return "\n".join(shown)
 
@@ -92,7 +93,7 @@ def _paretos_html(levels: ArtifactData, links: report.ReportLinks) -> list[str]:
         chart = pareto_chart(codes, own["level"].astype(str).tolist(), column,
                              artifact_id_of(PARETO_PREFIX, column),
                              drawn_for=drawn_from(links, LEVELS_ID))
-        shown.append(_figure_drawn_from(chart, levels, links))
+        shown.append(figure_drawn_from(chart, levels, links))
     return shown
 
 
@@ -134,8 +135,9 @@ def missingness_html(links: report.ReportLinks) -> str:
     shown = ["<p>How many values each column is missing on the rows Describe used, then which "
              "columns go missing together, the most common sets first. Nothing here is "
              "filled in.</p>",
-             _evidence(list(MISSING_IDS), links)]
-    shown += [_table_html(links.artifacts[artifact_id]) for artifact_id in MISSING_IDS]
+             report.evidence_html(list(MISSING_IDS), links)]
+    shown += [table_or_collapsed_html(links.artifacts[artifact_id])
+              for artifact_id in MISSING_IDS]
     return "\n".join(shown)
 
 
@@ -143,7 +145,7 @@ def missing_shares_figure(links: report.ReportLinks) -> str:
     """Each column's missing share of the rows Describe used, with its interval."""
     table = links.artifacts[MISSING_IDS[0]]
     shares = missing_shares_of(table, "Rows Describe used", table.n, links)
-    return _figure_drawn_from(shares, table, links)
+    return figure_drawn_from(shares, table, links)
 
 
 def data_names(links: report.ReportLinks) -> list[str]:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from itertools import chain
 
@@ -313,6 +314,18 @@ def guide_link(entry: str, links: ReportLinks, *, fallback: str | None = None) -
     return f'<a href="#{anchor_of(page.escaped_text(name))}">{title}</a>'
 
 
+def guide_links(entries: Sequence[str], links: ReportLinks) -> str:
+    """A sentence's closing links to the Statistics guide's `entries`, as a method."""
+    named = ", ".join(guide_link(entry, links) for entry in entries)
+    return f'<span class="method">The Statistics guide explains: {named}</span>.'
+
+
+def available_guide_links(entries: Sequence[str], links: ReportLinks) -> str:
+    """Link just the entries present in this version of the Statistics guide."""
+    available = [entry for entry in entries if entry in links.guide_titles]
+    return guide_links(available, links) if available else ""
+
+
 def citation_chips(citations: list[str], links: ReportLinks) -> str:
     """A Citation chip for each of `citations`, Artifact ids, opening its Data packet file. A
     Citation the run's results hold no Artifact for is shown as missing, which the honesty
@@ -329,6 +342,12 @@ def citation_chips(citations: list[str], links: ReportLinks) -> str:
             chips.append(f'<span class="cite-missing">{page.escaped_text(citation)}: no '
                          "Artifact of the run has this id</span>")
     return " ".join(chips)
+
+
+def evidence_html(artifact_ids: list[str], links: ReportLinks) -> str:
+    """A paragraph of the Citation chips of `artifact_ids`, each opening its Data packet
+    file."""
+    return f"<p>Evidence: {citation_chips(artifact_ids, links)}</p>"
 
 
 def ledger_link(ledger_id: str, links: ReportLinks) -> str:

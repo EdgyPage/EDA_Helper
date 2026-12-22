@@ -168,15 +168,11 @@ def test_each_python_file_of_the_toolbox_says_its_one_job(file_name: str) -> Non
     assert ast.get_docstring(ast.parse(path.read_text(encoding="utf-8")))
 
 
-# The Report modules whose private names no other module may reach: report.py, the Evidence
-# library, the publisher and its sharing and build modules, the Explore cards, and the seven
-# Workflows' Report modules (report-consolidation 02).
-REPORT_MODULES = ("report", "report_library", "report_publish", "report_share", "report_build",
-                  "report_explore_cards", "report_describe", "report_effects",
-                  "report_experiment", "report_explore", "report_forecast", "report_periods",
-                  "report_prepare", "report_figures", "report_results", "report_statements",
-                  "report_describe_distributions", "report_describe_process",
-                  "report_describe_relationships", "report_describe_shared")
+# The Workflows whose Report is split over several modules, a family: `report_<workflow>` and
+# each `report_<workflow>_<part>`.
+SPLIT_REPORTS = ("prepare", "describe", "explore", "effects", "experiment", "periods")
+# The parts that keep their private names even from their own family.
+PRIVATE_IN_THE_FAMILY = ("report_describe_", "report_explore_cards")
 
 
 def _report_trees() -> dict[str, ast.Module]:
@@ -207,11 +203,22 @@ def _private_reaches(name: str, tree: ast.Module, modules: set[str]) -> list[str
     return sorted(set(reaches))
 
 
+def _may_share_private_names(name: str, source: str) -> bool:
+    """Whether the Report module `name` may take a private name from `source`: only from a
+    part of its own Workflow's Report, and not from one that keeps its names to itself."""
+    families = [f"report_{workflow}" for workflow in SPLIT_REPORTS]
+    return (not source.startswith(PRIVATE_IN_THE_FAMILY)
+            and any(source.startswith(f"{family}_") and f"{name}_".startswith(f"{family}_")
+                    for family in families))
+
+
 def test_no_report_module_reaches_into_another_s_private_names() -> None:
     trees = _report_trees()
-    reaches = {name: _private_reaches(name, tree, set(REPORT_MODULES))
-               for name, tree in trees.items()}
-    assert {name: found for name, found in reaches.items() if found} == {}
+    found = []
+    for name, tree in trees.items():
+        found += [f"{name} takes {reach}" for reach in _private_reaches(name, tree, set(trees))
+                  if not _may_share_private_names(name, reach.split(".")[0])]
+    assert found == []
 
 
 def _body_of(function: ast.FunctionDef) -> str:

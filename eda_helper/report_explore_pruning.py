@@ -5,11 +5,11 @@ VIFs and condition indices, with each pruning Proposal.
 from __future__ import annotations
 
 from . import report
+from .report_figures import table_or_collapsed_html
 from .report_results import decision_of
 from .report_statements import proposal_html
 from .artifacts import artifact_id_of
 from .records import StepInputs
-from .report_explore_shared import _guide_links, _table_html
 
 
 # explore's step, by its function's name, whose results this part reads.
@@ -25,17 +25,17 @@ def _collinearity_html(inputs: StepInputs, links: report.ReportLinks, target: st
              "inflation factor, and the combinations that nearly cancel out. A Proposal "
              "prunes a group that overlaps, dropping the highest in turn; the models are "
              "fitted on every Predictor (full) and on those the Decision keeps (pruned), and "
-             f"both are shown. {_guide_links(COLLINEARITY_ENTRIES, links)}</p>"]
+             f"both are shown. {report.guide_links(COLLINEARITY_ENTRIES, links)}</p>"]
     return "\n".join(shown + _pruning_html(inputs, links, target))
 
 
 def _overlap_html(links: report.ReportLinks, target: str) -> str:
     shown = [f"<p>Predictor overlap on Training rows. "
-             f"{_guide_links(COLLINEARITY_ENTRIES, links)}</p>"]
+             f"{report.guide_links(COLLINEARITY_ENTRIES, links)}</p>"]
     for prefix in ("table:collinearity", "table:condition-indices"):
         artifact = links.artifacts.get(artifact_id_of(prefix, target))
         if artifact is not None:
-            shown.append(_table_html(artifact))
+            shown.append(table_or_collapsed_html(artifact))
     return "\n".join(shown)
 
 

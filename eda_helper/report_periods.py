@@ -10,7 +10,9 @@ import math
 from dataclasses import replace
 
 from . import page, report, report_claims, report_shared_topics
-from .report_figures import add_figure, artifact_table_html, drawn_from, requested_graphs
+from .report_figures import (
+    add_figure, artifact_table_html, counts_figure, drawn_from, requested_graphs,
+)
 from .report_overview import Finding
 from .report_results import (
     decided_lineage, decision_of, exposure_scopes, folder_lineage, reasons_of,
@@ -26,14 +28,13 @@ from .period_search import searches_of
 from .period_tests import TARGET_QUANTILES
 from .records import ArtifactData, LineageEntry, StepInputs
 from .report_pages import Section, nothing_to_draw_note
-from .report_explore_shared import _counts_figure
 from .report_periods_searches import (
     HELD_OUT_ENTRY, _claims_html, _day_groups_html, _period_columns_html, _recurring_html,
     _search_html, _shown_percentile_columns, effect_findings, effects_figure,
     held_out_effects_id, in_sample_effects_id,
 )
 from .report_periods_shared import (
-    _summary_sentence, ONE_PERIOD, _artifact, _artifacts_starting, _guides, _periods_of,
+    _summary_sentence, ONE_PERIOD, _artifact, _artifacts_starting, _periods_of,
     _time_table_of, _timeline_test, _where_long,
 )
 from .report_periods_weeks import MISSES_ENTRY, _calendar_html, _grid_html, _week_by_week_html
@@ -192,7 +193,7 @@ def _period_rows_figure(links: report.ReportLinks, targets: ArtifactData, column
     counted from the comparison table `targets`: how many rows each Period's percentiles
     rest on."""
     data = targets.data
-    return _counts_figure(
+    return counts_figure(
         links, [int(rows) for rows in data["rows"]], [str(period) for period in data["period"]],
         column, artifact_id_of("graph:period-rows", column), targets, ordered=True,
         counted=f"Each bar counts the rows in one Period of {column}, or outside them, that "
@@ -276,7 +277,7 @@ def _opening_html(links: report.ReportLinks, searches: list[PeriodSearch]) -> st
              "of shuffled searches find a result at least as strong (p at most 0.05). "
              "Weeks start on Monday, "
              "since the calendar the business keeps isn't known. "
-             f"{_guides([PERIODS_ENTRY, TIMELINE_TEST_ENTRY], links)}.</p>"]
+             f"{report.guide_links([PERIODS_ENTRY, TIMELINE_TEST_ENTRY], links)}</p>"]
     for search in searches:
         test = _timeline_test(links, search)
         heading = f"<h3>{page.escaped_text(_where_long(search))}</h3>"

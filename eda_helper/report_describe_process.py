@@ -14,12 +14,9 @@ from .report_describe_shared import (
     CHARTS_DRAWN, MISSING_IDS, ROW_GROUPS_ID, artifacts_with_prefix, clean_dataset_of,
 )
 from .report_explore_control_charts import (
-    CONTROL_CHART_ENTRIES, _control_chart_of, _unusual_weeks_html,
+    CONTROL_CHART_ENTRIES, control_chart_of, unusual_weeks_html,
 )
-from .report_explore_shared import (
-    _available_guide_links, _evidence, _figure_drawn_from, _guide_links, _table_html,
-)
-from .report_figures import drawn_from
+from .report_figures import drawn_from, figure_drawn_from, table_or_collapsed_html
 from .report_pages import nothing_to_draw_note
 from .run_summary import DRIFT_READ_ID
 from .steps_describe import (
@@ -57,7 +54,7 @@ def _groups_alike_html(links: report.ReportLinks) -> str:
     """Each group of rows alike, with its rows, then its medians against the other rows'."""
     shown = [f"<p>Groups of selected rows alike in their measures, each told by its median of "
              "each measure against the other rows'. A group describes the rows; it is never "
-             f"tested. {_guide_links(ROW_GROUP_ENTRIES, links)}</p>"]
+             f"tested. {report.guide_links(ROW_GROUP_ENTRIES, links)}</p>"]
     if ROW_GROUPS_ID not in links.artifacts:
         shown.append("<p>No groups of rows alike in their measures were found.</p>")
         return "\n".join(shown)
@@ -69,7 +66,7 @@ def _groups_alike_html(links: report.ReportLinks) -> str:
     shown += [f"<ul>{items}</ul>",
               "<p>What sets each group apart is in the table below: each group's median of "
               "each measure beside the other rows'.</p>",
-              _evidence([ROW_GROUPS_ID], links), _table_html(groups)]
+              report.evidence_html([ROW_GROUPS_ID], links), table_or_collapsed_html(groups)]
     return "\n".join(shown)
 
 
@@ -91,7 +88,7 @@ def row_groups_figure(links: report.ReportLinks) -> str:
         counted="the rows in one group of rows alike",
         added_caption=("They are the rows missing a measure, which are in no group."
                        if in_no_group else ""))
-    return _figure_drawn_from(chart, groups, links)
+    return figure_drawn_from(chart, groups, links)
 
 
 def _top_terms_html(inputs: StepInputs, links: report.ReportLinks) -> list[str]:
@@ -103,10 +100,11 @@ def _top_terms_html(inputs: StepInputs, links: report.ReportLinks) -> list[str]:
     shown = ["<p>The words of each free-text column that set the rows of one level of a "
              "Grouping column apart from the rest, on the selected rows. Each describes the "
              "rows. None is a significance test. "
-             f"{_available_guide_links(TOP_TERMS_ENTRIES, links)}</p>"]
+             f"{report.available_guide_links(TOP_TERMS_ENTRIES, links)}</p>"]
     for table in tables:
         # A table with no word shows its caption, which says so, in place of an empty table.
-        shown += [_evidence([table.id], links), _table_html(table) if len(table.data)
+        shown += [report.evidence_html([table.id], links),
+                  table_or_collapsed_html(table) if len(table.data)
                   else f"<p>{page.escaped_text(table.caption)}</p>"]
     return shown
 
@@ -122,7 +120,7 @@ def drift_read_html(links: report.ReportLinks) -> str:
     parts = joined_as_list([part.capitalize() for part in read.data["parts"]], "and")
     shown = (f"<p>The drift checks read measured column values from {page.escaped_text(parts)}."
              " These columns serve as Predictors for comparing the Split parts.")
-    return f"{shown}</p>{_evidence([DRIFT_READ_ID], links)}"
+    return f"{shown}</p>{report.evidence_html([DRIFT_READ_ID], links)}"
 
 
 def stability_figure(links: report.ReportLinks) -> str:
@@ -134,7 +132,7 @@ def stability_figure(links: report.ReportLinks) -> str:
                                     "there is no PSI to draw.")
     chart = stability_index_chart(table.data, table.n, STABILITY_GRAPH_ID,
                                   drawn_for=drawn_from(links, table.id))
-    return _figure_drawn_from(chart, table, links)
+    return figure_drawn_from(chart, table, links)
 
 
 # --- Each measure week by week ----------------------------------------------------------------
@@ -167,16 +165,16 @@ def weekly_html(inputs: StepInputs, links: report.ReportLinks) -> str:
                      "its weeks beyond the limits, and its Citation chip opens its table's "
                      "Data packet file, which holds every week.</p>")
     for drawn_so_far, (table, name) in enumerate(zip(tables, charted, strict=True)):
-        chart = _control_chart_of(_with_weeks_beyond_the_limits(table))
+        chart = control_chart_of(_with_weeks_beyond_the_limits(table))
         shown.append(f"<p>{page.escaped_text(table.caption)} "
-                     f"{_guide_links(CONTROL_CHART_ENTRIES, links)}</p>")
+                     f"{report.guide_links(CONTROL_CHART_ENTRIES, links)}</p>")
         if drawn_so_far < CHARTS_DRAWN:
             graph_id = artifact_id_of(GRAPH_PREFIX, table.id.removeprefix(CHART_PREFIX))
             drawn = control_chart(chart, name, graph_id,
                                   drawn_for=drawn_from(links, table.id))
-            shown.append(_figure_drawn_from(drawn, table, links))
-        shown.append(_evidence([table.id], links))
-        shown.append(_unusual_weeks_html(chart, name))
+            shown.append(figure_drawn_from(drawn, table, links))
+        shown.append(report.evidence_html([table.id], links))
+        shown.append(unusual_weeks_html(chart, name))
         if name in requests:
             shown.append(_capability_html(requests[name], inputs, links))
     shown += [_capability_html(request, inputs, links)
@@ -196,10 +194,10 @@ def _capability_html(request: dict[str, object], inputs: StepInputs,
     chart = capability_chart(values, reading, column,
                              artifact_id_of(CAPABILITY_GRAPH_PREFIX, column),
                              drawn_for=drawn_from(links, table.id))
-    guide = _available_guide_links(CAPABILITY_ENTRIES, links)
+    guide = report.available_guide_links(CAPABILITY_ENTRIES, links)
     return "\n".join([f"<p>{guide}</p>" if guide else "",
-                       _figure_drawn_from(chart, table, links), _evidence([table.id], links),
-                       _table_html(table)])
+                      figure_drawn_from(chart, table, links),
+                      report.evidence_html([table.id], links), table_or_collapsed_html(table)])
 
 
 def _with_weeks_beyond_the_limits(table: ArtifactData) -> ArtifactData:
