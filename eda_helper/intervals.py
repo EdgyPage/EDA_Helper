@@ -497,16 +497,16 @@ def estimates_with_unit_intervals_of(
     statistics with their Unit-resampled intervals. `statistics` takes a batch of resamples'
     Unit counts, as `unit_resampled_intervals_of` gives them. Each estimate is its statistic
     on the rows as they are, each Unit counted once. With one Unit, which can't be
-    resampled, each estimate alone, `(estimate, nan, nan)`. Otherwise, `resamples` sets the
-    number of resamples and defaults to `resamples_of(level)`. Each resample keeps a
-    Unit's rows together. For example, if a Unit is a customer, selecting that customer
-    twice counts all that customer's rows twice.
-    If given, `observe` receives measured resamples only."""
+    resampled, or with `resamples=0`, each estimate alone, `(estimate, nan, nan)`. Otherwise,
+    `resamples` sets the number of resamples and defaults to `resamples_of(level)`. Each
+    resample keeps a Unit's rows together. For example, if a Unit is a customer, selecting
+    that customer twice counts all that customer's rows twice. If given, `observe`
+    receives measured resamples only."""
     unit_codes = unit_codes_of(units)
     unit_count = int(unit_codes.max()) + 1
     every_unit_once = np.ones((1, unit_count), dtype=np.int32)
     estimates = {name: float(values[0]) for name, values in statistics(every_unit_once).items()}
-    if unit_count < 2:
+    if unit_count < 2 or resamples == 0:
         return {name: (estimate, math.nan, math.nan) for name, estimate in estimates.items()}
     found = unit_resampled_intervals_of(statistics, unit_codes, seed, level,
                                         resamples=resamples, observe=observe)

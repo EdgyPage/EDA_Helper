@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 import scaling
 
-from eda_helper import drift
+from eda_helper import drift, intervals, understanding
 from eda_helper.split import CONFIRMATION, TRAINING, VALIDATION
 
 
@@ -111,6 +111,36 @@ def test_adversarial_validation_names_the_shift_only_for_the_distinguishable_par
     assert alike["auc"] == pytest.approx(0.5, abs=0.15)
     assert len(alike["predictors"]) == 0
     assert set(result.parts_read) == {"training", "validation", "confirmation"}
+
+
+def test_adversarial_importance_ranks_the_drops_without_resampling_units(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    rng = np.random.default_rng(42)
+    part = np.repeat([TRAINING, VALIDATION], 700)
+    columns = {f"noise_{number}": pd.Series(rng.normal(size=len(part))) for number in range(3)}
+    columns["wait"] = pd.Series(rng.normal(size=len(part)) + 2 * (part == VALIDATION))
+    columns["age"] = pd.Series(rng.normal(size=len(part)) + (part == VALIDATION))
+    measured = understanding.permutation_importances_of
+    drawn = []
+    batches = intervals.unit_count_batches
+
+    def counted_batches(units: int, rows: int, draws: int, seed: int) -> Iterator[np.ndarray]:
+        drawn.append(draws)
+        return batches(units, rows, draws, seed)
+
+    monkeypatch.setattr(intervals, "unit_count_batches", counted_batches)
+
+    def ranked() -> list[str]:
+        report = drift.adversarial_validation_of(columns, list(columns), part, seed=17)
+        return report.table.set_index("comparison").loc["validation", "predictors"]
+
+    found = ranked()
+    assert drawn == []
+    assert found[:2] == ["wait", "age"]
+    monkeypatch.setattr(understanding, "permutation_importances_of",
+                        lambda fit, rows, **_: measured(fit, rows))
+    assert ranked() == found
+    assert drawn == [500] * len(columns)
 
 
 def _sized_columns(rows: int, width: int) -> tuple[dict[str, pd.Series], np.ndarray]:
