@@ -39,6 +39,8 @@ comes first. The version is the one `eda_helper/version.txt` names.
   a quantile model, it can rebuild it from saved coefficients without
   estimating them again. The step uses Training rows to refit any other
   model it cannot recover.
+- **Explore.** A multinomial Logit now gives its chances on a row with very large values,
+  so a model 0.4 left out for a missing chance there can now be scored and ranked.
 
 ## 0.4.0
 

@@ -1287,8 +1287,12 @@ def fit_multinomial_logit(rows: ModelRows, set_name: str) -> FittedModel:
 
 def predict_multinomial_logit(fit: FittedModel, rows: ModelRows,
                               positions: np.ndarray) -> np.ndarray:
-    """Each class's chance from the multinomial Logit."""
-    return fit.estimator.predict(_prediction_design(fit, rows, positions, constant=True))
+    """Each class's chance from the multinomial Logit, the first class's linear predictor 0.
+    statsmodels' own predict overflows on a row with a large linear predictor and leaves its
+    chances missing. The softmax keeps them."""
+    linear = (_prediction_design(fit, rows, positions, constant=True)
+              @ np.asarray(fit.estimator.params))
+    return special.softmax(np.column_stack([np.zeros(len(linear)), linear]), axis=1)
 
 
 def fit_ordered_logit(rows: ModelRows, set_name: str) -> FittedModel:
