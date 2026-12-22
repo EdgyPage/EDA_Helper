@@ -622,7 +622,7 @@ def test_a_plain_fit_with_missing_chances_is_refused_while_other_models_score(
         refused = board.loc[logit]
         assert refused["plain_fit"] and pd.isna(refused["auc"])
         assert not refused["checked_on_confirmation"]
-        assert_missing_chance_reason(" ".join(refused.astype(str)))
+        assert_missing_chance_reason(refused["refusal"])
         assert board.loc[["baseline (full)", "shallow_tree (full)"], "auc"].notna().all()
     card = card_json_of(result, "value", logit)
     assert_missing_chance_reason(json.dumps(card))
@@ -654,7 +654,7 @@ def test_a_missing_chance_excludes_a_fit_from_interactions_segments_and_confirma
     monkeypatch.setattr(DecisionTreeClassifier, "fit", fit_tree)
     results = through_confirmation(inputs)
     board = board_in(results["models"]).set_index("model")
-    assert_missing_chance_reason(" ".join(board.loc["shallow_tree (full)"].astype(str)))
+    assert_missing_chance_reason(board.at["shallow_tree (full)", "refusal"])
     confirmed = artifact_of(results["confirmation"],
                             artifact_id_of("table:confirmation-scores", "value")).data
     assert "logit (full)" in set(confirmed["model"])
