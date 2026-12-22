@@ -418,14 +418,23 @@ def test_kernel_draw_counts_added_training_rows_without_merging_distinct_fits(
                  **kwargs: object) -> tuple[list[SearchStageResult], list[SearchCandidate]]:
         return [], halve({model: {"class_balance": "random_oversampling"}})
 
+    fitted_columns = set()
+    kernel = suite_models.Nystroem
+
+    def counted_kernel(**settings: object) -> object:
+        fitted_columns.add(settings["n_components"])
+        return kernel(**settings)
+
+    monkeypatch.setattr(suite_models, "Nystroem", counted_kernel)
     monkeypatch.setattr(search, "run_search", balanced)
     recorded = recorded_search(monkeypatch)
     with fewer_resamples():
         result = steps_explore_models.models(inputs)
     draws = {fit.settings["components"]: fit.validation_score for fit in recorded.halved}
     assert 300 in draws and max(draws) <= 360
-    above = [loss for count, loss in draws.items() if count > 200]
-    assert len(set(above)) == len(above) >= 2
+    # Each count drawn is a fit of its own, even where two of them score alike.
+    above = {count for count in draws if count > 200}
+    assert len(above) >= 2 and above <= fitted_columns
     board = board_in(result)
     assert "random_oversampling" in set(board["class_balance"].astype(str))
 
@@ -618,7 +627,8 @@ def test_a_plain_fit_with_missing_chances_is_refused_while_other_models_score(
     result = searched(inputs, setting)
     logit = "multinomial_logit (full)"
     for label in ("low", "middle", "high"):
-        board = board_in(result, f"value-{label}").set_index("model", verify_integrity=True)
+        board = board_in(result, f"value-{label}").set_index("model")
+        assert board.index.is_unique
         refused = board.loc[logit]
         assert refused["plain_fit"] and pd.isna(refused["auc"])
         assert not refused["checked_on_confirmation"]

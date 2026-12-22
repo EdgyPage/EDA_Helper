@@ -1244,7 +1244,7 @@ def written_with_path(example: Written, folder: Path, past_budget: str | None = 
     made = path_artifacts("order_value", past_budget)
     if skipped is not None:
         stages, _, _, profile = made
-        stages.data.drop(index=0, inplace=True)
+        made[0] = dataclasses.replace(stages, data=stages.data.drop(index=0))
         profile.data["skipped"] = [skipped]
     models = planted.earlier["models"]
     planted.earlier["models"] = dataclasses.replace(models,
