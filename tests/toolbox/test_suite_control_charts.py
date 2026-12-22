@@ -331,7 +331,7 @@ def test_a_weekly_chart_grows_by_a_few_copies_of_its_columns_as_the_rows_grow() 
         return lambda: charts.weekly_chart_of(values, dates, rules=[])
 
     smaller, larger = scaling.ROWS
-    peaks = [scaling._peak_bytes_of(job_at(rows)) / 2**20 for rows in (smaller, larger)]
+    peaks = [scaling.peak_bytes_of(job_at(rows)) / 2**20 for rows in (smaller, larger)]
     grew = scaling.bytes_a_row_more(*peaks, larger - smaller)
     assert grew < scaling.COLUMN_COPIES_BYTES / 2, (grew, peaks)
 

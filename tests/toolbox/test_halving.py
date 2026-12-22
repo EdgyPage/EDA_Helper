@@ -249,9 +249,7 @@ def test_mixed_kernel_planning_scales_with_the_number_of_candidates() -> None:
     scaling.check_time_scales(job_at, counts)
     # The returned list keeps one settings record per candidate. Bound the
     # extra storage for each record and the draw's bookkeeping together.
-    small, large = (scaling._peak_bytes_of(job_at(count)) for count in counts)
-    print(f"Planning peak at {counts}: {small} to {large} bytes")
-    assert large - small <= 2_048 * (counts[1] - counts[0])
+    scaling.check_peak_grows_at_most(job_at, counts, 2_048)
 
 
 def test_a_real_fit_on_small_parts_keeps_its_last_score() -> None:
