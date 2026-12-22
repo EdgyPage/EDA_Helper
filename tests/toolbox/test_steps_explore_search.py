@@ -154,6 +154,30 @@ def test_a_pinned_model_skips_every_stage(tmp_path: Path) -> None:
     assert set(pinned["interactions"].astype(str)) == {"0"}
 
 
+@pytest.mark.parametrize(("model", "requested"), [
+    ("shallow_tree", {"depth": 2}),
+    ("approximate_kernel_svm", {"components": 120, "gamma": 0.3})])
+def test_a_pinned_model_is_fitted_at_the_run_file_s_settings(
+        tmp_path: Path, model: str, requested: dict[str, int | float]) -> None:
+    # The Target is a number, so the kernel SVM's columns have no cap.
+    inputs = interaction_study(tmp_path)
+    inputs.run_file["suite"].update(only=[model], pin={model: {"interactions": 0}},
+                                    settings={model: requested})
+    result = searched(inputs)
+    board = board_in(result)
+    name, = board.loc[~plain_rows(board), "model"]
+    settings = {entry["setting"]: entry["value"]
+                for entry in card_json_of(result, "value", name)["settings"]}
+    assert settings | requested == settings
+    assert set(settings) == set(run_file.SETTINGS[model])
+    fit, = [item.fit for item in result.study_items
+            if isinstance(item, ModelToWrite) and item.fit.name == name]
+    if model == "shallow_tree":
+        assert fit.estimator.tree.max_depth == 2
+    else:
+        assert fit.estimator.kernel_columns == 120
+
+
 def rare_class_inputs(folder: Path) -> StepInputs:
     """A yes/no Target whose yes is under 10% of each part, rising with `staff`."""
     table = _rote_feature_rows(320, 0)

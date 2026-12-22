@@ -2203,12 +2203,9 @@ def _runner_up(found: _SearchRows, candidate: SearchCandidate, alternative: dict
 def _pinned_candidate(found: _SearchRows, model: str, family: str, choices: dict[str, str]
                       ) -> SearchCandidate | ScoreRefusal | None:
     """A pinned model fitted at its pinned `choices`, the plain fit's at any stage the pin
-    leaves out, scored on Validation. For a class Target the kernel SVM also reads
-    the Run file's settings. Other pins keep their defaults."""
-    if model == KERNEL_SVM and found.rows.target_type in CHANCE_TYPES:
-        settings = settings_of(found.rows, model)
-    else:
-        settings = settings_of(found.rows, model, requested={})
+    leaves out, with the Run file's settings, as the plain fit reads them, scored on
+    Validation."""
+    settings = settings_of(found.rows, model)
     fit, _ = _fitted_choice(found, model, "pinned", choices, settings, found.training)
     scored = None if fit is None else _loss_of(found.rows, found.validation, [fit])
     if not isinstance(scored, tuple):
