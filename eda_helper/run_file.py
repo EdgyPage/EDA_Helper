@@ -178,7 +178,7 @@ from .refusals import refuse
 from .report_topics import TOPICS
 from .rules import RULES, sentence_of
 from .text import number_text
-from .wording import count_of, joined_as_list
+from .wording import joined_as_list
 
 # The Run file's rule data, from the shared rule data (`rules.py`), which the Dashboard's
 # check reads too: its sections and keys in their fixed order, the values each option may
@@ -502,7 +502,9 @@ class ModelSetting:
     range the data sets, such as the linear SVR's epsilon, which runs up to the Target's
     standard deviation, has no `low` or `high`: `range_from_data` says its range in words.
     `shown` is how a sentence names a value of it, "{value}" standing for the value ("{value}
-    iterations"), and `trades` what a larger or smaller value trades, in a clause."""
+    iterations"), `shown_one` how it names a value of 1 where that differs, `trades` what a
+    larger or smaller value trades, in a clause, and `outside_range` what the run does with a
+    value outside the range."""
 
     name: str
     default: int | float | str
@@ -510,7 +512,9 @@ class ModelSetting:
     high: int | float | None = None
     range_from_data: str | None = None
     shown: str = "{value}"
+    shown_one: str | None = None
     trades: str = ""
+    outside_range: str = "The run uses it as written."
 
     @property
     def takes_whole_number(self) -> bool:
@@ -520,9 +524,10 @@ class ModelSetting:
 
     def shown_as(self, value: int | float | str) -> str:
         """`value` of this setting as a sentence names it: "300 iterations"."""
-        if self.name == "components" and isinstance(value, int):
-            return count_of(value, "kernel column")
-        return self.shown.format(value=_value_text(value))
+        shown = self.shown
+        if value == 1 and self.shown_one is not None:
+            shown = self.shown_one
+        return shown.format(value=_value_text(value))
 
     @property
     def default_text(self) -> str:
@@ -631,17 +636,28 @@ SETTING_WORDS: dict[str, dict[str, tuple[str, str]]] = {
 }
 
 
+# The further words of the settings that need them, by the row's name, then by the setting's,
+# as the ModelSetting fields they fill.
+FURTHER_SETTING_WORDS: dict[str, dict[str, dict[str, str]]] = {
+    "approximate_kernel_svm": {
+        "components": {"shown_one": "{value} kernel column",
+                       "outside_range": sentence_of("run_file", "kernel_column_warning")},
+    },
+}
+
+
 def _settings_of(data: dict[str, object]) -> dict[str, ModelSetting]:
     """The vetted settings of one row of the shared rule data, by name: each setting's default
     and its range, fixed (`range`) or set by the data (`range_from_data`), with its words
-    (SETTING_WORDS), read into a ModelSetting."""
+    (SETTING_WORDS and FURTHER_SETTING_WORDS), read into a ModelSetting."""
     settings = {}
+    further = FURTHER_SETTING_WORDS.get(data["name"], {})
     for name, held in data.get("settings", {}).items():
         low, high = held.get("range", (None, None))
         shown, trades = SETTING_WORDS[data["name"]][name]
         settings[name] = ModelSetting(name=name, default=held["default"], low=low, high=high,
                                       range_from_data=held.get("range_from_data"),
-                                      shown=shown, trades=trades)
+                                      shown=shown, trades=trades, **further.get(name, {}))
     return settings
 
 
@@ -2011,15 +2027,12 @@ def _settings_warnings(suite: dict[str, object]) -> list[str]:
 
 def _setting_range_warnings(label: str, setting: ModelSetting, value: object) -> list[str]:
     """The warning for a value of `setting` outside its fixed range, naming the range and what
-    a larger or smaller value trades; none inside it, for text, or for a range the data
-    sets."""
+    a larger or smaller value trades and what the run does with it; none inside it, for text,
+    or for a range the data sets."""
     if setting.low is None or isinstance(value, str) or setting.low <= value <= setting.high:
         return []
-    use = "The run uses it as written."
-    if label == "suite.settings.approximate_kernel_svm.components":
-        use = _sentence("kernel_column_warning")
     return [f"{label}: {number_text(value)} is outside {setting.range_text}, the range it "
-            f"runs best in: {setting.trades}. {use}"]
+            f"runs best in: {setting.trades}. {setting.outside_range}"]
 
 
 def _combinations_problems(combinations: object) -> list[str]:

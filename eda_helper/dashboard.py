@@ -2386,10 +2386,8 @@ function settingRangeWarnings(label, setting, value) {
       || (setting.low <= value && value <= setting.high)) {
     return [];
   }
-  const use = label === 'suite.settings.approximate_kernel_svm.components'
-    ? checkSentence('kernel_column_warning') : 'The run uses it as written.';
   return [`${label}: ${numberText(value)} is outside ${setting.range}, the range `
-    + `it runs best in: ${setting.trades}. ${use}`];
+    + `it runs best in: ${setting.trades}. ${setting.outside_range}`];
 }
 
 function combinationsProblems(combinations) {
@@ -6660,10 +6658,10 @@ def run_plan_data() -> dict[str, object]:
 def model_library_data() -> dict[str, object]:
     """What the suite panel's Model library embeds beyond the Model library's rows and the
     stated costs `rules.json` holds: the size each setting fills in a stated cost
-    (`costs.py`), each vetted setting with its default, range and what it trades, the words of
-    a range the data sets, the memory past which a model is warned of (`run_plan.py`), the
-    words of a Target's type, the tiers, what to run instead of each out row, and the panel's
-    own sentences."""
+    (`costs.py`), each vetted setting with its default, range, what it trades and what the run
+    does with a value outside its range, the words of a range the data sets, the memory past
+    which a model is warned of (`run_plan.py`), the words of a Target's type, the tiers, what
+    to run instead of each out row, and the panel's own sentences."""
     sample_rows = run_file.SAMPLE_ROWS_SETTING
     held = {model: settings for model, settings in run_file.SETTINGS.items() if settings}
     held[sample_rows.name] = {sample_rows.name: sample_rows}
@@ -6675,7 +6673,8 @@ def model_library_data() -> dict[str, object]:
             settings[model][name] = {"default": setting.default, "low": setting.low,
                                      "high": setting.high,
                                      "whole_number": setting.takes_whole_number,
-                                     "shown": setting.shown, "trades": setting.trades}
+                                     "shown": setting.shown, "trades": setting.trades,
+                                     "outside_range": setting.outside_range}
             if setting.range_from_data is not None:
                 ranges_from_data.setdefault(model, {})[name] = setting.range_from_data
     tiers = {"always_run": run_file.ALWAYS_RUN, "proposed": run_file.PROPOSED,
