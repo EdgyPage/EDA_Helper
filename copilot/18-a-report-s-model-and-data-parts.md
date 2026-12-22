@@ -37,7 +37,7 @@ for the rest of the Report, load `05-reading-a-report.md` beside it.
   `08-choosing-models.md` reads them.
 - Interactions kept (`table:accepted-interactions`), and each Segment's misses with and
   without them (`table:interaction-segments`).
-- Permutation importance, on a model card: the score's fall when a Predictor is shuffled. A
+- Permutation importance, on a model card: how far a shuffled Predictor worsens the score. A
   model curve: the prediction as one Predictor moves. A learning curve: the score as rows
   grow.
 - Coverage (`table:confirmation-coverage`): how often prediction intervals held the outcome.
