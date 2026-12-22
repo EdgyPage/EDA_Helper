@@ -51,7 +51,7 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -90,7 +90,6 @@ from .records import (
     ArtifactData,
     Claim,
     LedgerEntry,
-    LineageEntry,
     Proposal,
     StepInputs,
     StepResult,
@@ -102,7 +101,6 @@ from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_tests import ledger_id_of, ledger_note_of
 from .text import number_text
 from .units import REACHED_THE_END, NodeEvents, UnitTable, unit_table_of
-from .units import STEP as UNITS_STEP
 from .wording import (
     count_of,
     found_edge_sentence,
@@ -174,12 +172,12 @@ class _Units:
 
     - `table`: one row per Unit, each Node's columns named as the graph names them;
     - `parts`: each Unit's part of the Split, missing for a Unit left out;
-    - `unit_table`: what `units.unit_table_of` returned, its warnings and Artifacts among it;
+    - `unit_table`: what `units.unit_table_of` returned, its warnings, Artifacts and Lineage
+      among it;
     - `node_columns`: each measured Node's columns a check can read, in time order;
     - `day_columns`: each keyless Node's column of the day each Unit took its values on;
     - `keyless_days`: each keyless Node's columns, one row per day;
-    - `nominal`: the columns that are categories with no order;
-    - `lineage_entries`: the Lineage of each graph column made from a Node's events.
+    - `nominal`: the columns that are categories with no order.
     """
 
     table: pd.DataFrame
@@ -189,7 +187,6 @@ class _Units:
     day_columns: dict[str, str]
     keyless_days: dict[str, pd.DataFrame]
     nominal: list[str]
-    lineage_entries: list[LineageEntry] = field(default_factory=list)
 
 
 # --- The steps --------------------------------------------------------------------------------
@@ -246,8 +243,9 @@ def graphs_and_units(inputs: StepInputs) -> StepResult:
     artifact = ArtifactData(id=GRAPHS_READ_ID, kind="test result",
                             title="The Causal graphs and datasets this run read",
                             caption=caption, n=len(built.table), data=record)
-    return StepResult(artifacts=[artifact, *built.unit_table.step_result.artifacts],
-                      lineage_entries=built.lineage_entries, sizes={"u": len(built.table)})
+    return StepResult(artifacts=[artifact, *built.unit_table.artifacts],
+                      lineage_entries=built.unit_table.lineage_entries,
+                      sizes={"u": len(built.table)})
 
 
 def graph_checks(inputs: StepInputs) -> StepResult:
@@ -912,7 +910,7 @@ def _units_of(study_folder: Path, graphs: list[CausalGraph],
                           target_node=target_node, targets=targets,
                           outcome_time_column=outcome_time,
                           follow_up_days=effects["follow_up_days"],
-                          keyless_lag_days=effects["keyless_lag_days"], use_graph_names=True)
+                          keyless_lag_days=effects["keyless_lag_days"])
     table = built.table
     day_columns = {}
     for name, node_events in events.items():
@@ -934,8 +932,7 @@ def _units_of(study_folder: Path, graphs: list[CausalGraph],
         nominal += _nominal_columns_of(frame)
     return _Units(table=table, parts=pd.Categorical.from_codes(built.part_codes, PARTS),
                   unit_table=built, node_columns=node_columns, day_columns=day_columns,
-                  keyless_days=keyless_days, nominal=nominal,
-                  lineage_entries=_lineage_entries_of(built))
+                  keyless_days=keyless_days, nominal=nominal)
 
 
 def _measured_nodes_of(graphs: list[CausalGraph]) -> dict[str, Node]:
@@ -1075,16 +1072,6 @@ def _unit_edges_of(graphs: list[CausalGraph],
         if keyed_effects and effect == min(keyed_effects, key=order.index):
             kept.append((cause, effect))
     return kept
-
-
-def _lineage_entries_of(built: UnitTable) -> list[LineageEntry]:
-    """The Lineage of each graph column the Unit table made from a Node's events: what its
-    change record says, under the graph's name. The drawn graph, which names each Node's
-    columns, is the Decision that accepts it, so no Proposal is asked."""
-    names = built.graph_names
-    return [LineageEntry(column=names[record.column], step=UNITS_STEP, reason=record.reason,
-                         raw_columns=list(record.raw_columns), artifact_id=record.artifact_id)
-            for record in built.step_result.change_records if record.column in names]
 
 
 def _nominal_columns_of(frame: pd.DataFrame) -> list[str]:
@@ -1418,7 +1405,7 @@ def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
     `effects_models.node_effects_of` reads them)."""
     # Each model and Segment takes rows from this part. Leave the other Targets and
     # the Node summaries out of those copies, and number the selected rows from zero.
-    needed = {*built.unit_table.graph_names.values(), *built.day_columns.values(),
+    needed = {*built.unit_table.graph_names, *built.day_columns.values(),
               *targets, REACHED_THE_END, *segment_columns}
     columns = {name: series.array[rows] for name, series in built.table.items()
                if name in needed}
