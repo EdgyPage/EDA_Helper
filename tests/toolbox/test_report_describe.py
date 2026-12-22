@@ -269,7 +269,8 @@ def test_whole_population_routes_questions_and_groups_to_separate_topics(
 def publish_results(folder: Path, name: str, content: dict[str, object],
                     results: dict[str, StepResult]) -> tuple[Path, report.ReportPlan]:
     """Publish saved results with just the Run file sections the Report reads. Results no run
-    made get the one-line-a-step Run summary the runner would record, which every Report shows."""
+    made get the one-line-a-step Run summary the runner would record, which every Report
+    shows."""
     if RUN_RECORD not in results:
         lines = [RunSummaryRow(step=step, piece=WHOLE_PIECE, sitting=1,
                                start="2026-12-05T14:00:00Z", end="2026-12-05T14:00:01Z",
