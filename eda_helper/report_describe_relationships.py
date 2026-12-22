@@ -21,7 +21,7 @@ from .report_describe_shared import clean_dataset_of, part_of
 from .report_explore_shared import (
     _available_guide_links, _evidence, _figure_drawn_from, _guide_links, _table_html,
 )
-from .report_figures import add_figure, add_packet_figure, drawn_from
+from .report_figures import add_figure, drawn_from, register_drawing
 from .report_overview import Finding
 from .report_results import folder_lineage
 from .report_shared_topics import Part
@@ -254,7 +254,7 @@ def adjusted_graph_html(links: report.ReportLinks) -> str:
             or len(chart.artifact.data) > ADJUSTED_GRAPH_EDGES_SHOWN):
         chart = dataclasses.replace(chart, artifact=dataclasses.replace(
             chart.artifact, caption=caption))
-        add_packet_figure(chart, links)
+        register_drawing(chart, links.drawn)
         return (f"{intro}<p>{page.escaped_text(caption)} The full graph is in the "
                 f"Data packet.</p>{_graph_link_html(chart)}{evidence}")
     return f"{intro}{add_figure(chart, links, caption=caption)}{evidence}"

@@ -112,7 +112,6 @@ once 09, 10 and 11 have settled what they hold.
 | The Test ledger id for a tested Effects table row | `report_figures.effect_ledger_id_of` (0.5's 12) |
 | The graphs a run requests and notices for those it could not draw | `report_figures.requested_graphs` (0.5's 12) |
 | Checking and registering a drawing by graph id | `report_figures.register_drawing` (0.5's 12) |
-| Adding a graph to the Data packet | `report_figures.add_packet_figure` (0.5's 12) |
 | A graph's preview with its data and file links | `report_figures.figure_preview` (0.5's 12) |
 | A table Artifact with its caption and Data packet link | `report_figures.artifact_table_html` (0.5's 12) |
 | A table Artifact collapsed under its title | `report_figures.collapsed_table` (0.5's 12) |

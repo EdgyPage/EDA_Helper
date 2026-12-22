@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from . import page, report, search
-from .report_figures import add_figure, add_packet_figure, drawn_from
+from .report_figures import add_figure, drawn_from, register_drawing
 from .artifacts import artifact_id_of
 from .charts_distributions import Chart
 from .charts_models import search_path_chart
@@ -190,7 +190,7 @@ def _add_winner_graphs(profile: dict[str, object], links: report.ReportLinks) ->
     if _predictions_diagnosed(profile, links):
         prefixes = tuple(prefix for prefix in prefixes if prefix != PREDICTIONS_PREFIX)
     for chart in _winner_charts(profile, links, prefixes):
-        add_packet_figure(chart, links)
+        register_drawing(chart, links.drawn)
 
 
 def _predictions_diagnosed(profile: dict[str, object], links: report.ReportLinks) -> bool:

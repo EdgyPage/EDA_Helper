@@ -104,7 +104,7 @@ def add_figure(chart: Chart, links: ReportLinks, *, sources: list[ArtifactData] 
         chart = replace(chart, artifact=artifact)
     if method == "":
         method = chart.method
-    add_packet_figure(chart, links)
+    register_drawing(chart, links.drawn)
     files = packet_path_of(artifact, PACKET_FOLDER)
     if sources is not None:
         for source in sources:
@@ -123,13 +123,9 @@ def figure_preview(chart: Chart, method: str, files: list[str]) -> str:
     return page.figure(inline, page.escaped_text(method), files, table, chart.source_line)
 
 
-def add_packet_figure(chart: Chart, links: ReportLinks) -> None:
-    """Register a chart for the Data packet, with its Source line, legend and unique drawing."""
-    register_drawing(chart, links.drawn)
-
-
 def register_drawing(chart: Chart, drawn: dict[str, Chart]) -> None:
-    """Check each drawing before recording it under its unique graph id."""
+    """Record a drawing in `drawn` for the Data packet, checking that it has a Source line,
+    a legend where it needs one, and a graph id no different drawing uses."""
     artifact = chart.artifact
     if chart.source_line.strip() == "":
         raise ValueError(f"The graph {artifact.id} has no Source line: build it with "

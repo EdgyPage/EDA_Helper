@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from eda_helper import charts_winner, intervals, page
-from eda_helper.report_figures import add_figure, add_packet_figure
+from eda_helper.report_figures import add_figure, register_drawing
 from eda_helper.charts_distributions import DrawnFor
 from test_chart_contract import contract_problems_of, links
 from test_winner_checks import looked_at, predicted_part
@@ -125,10 +125,10 @@ def test_packet_registration_checks_the_chart_without_rendering_figure(
                                             target_type="numeric", rows=0, drawn_for=DRAWN_FOR)
     packet = links()
     chart = drawn[0]
-    add_packet_figure(chart, packet)
+    register_drawing(chart, packet.drawn)
     assert packet.drawn[chart.artifact.id] is chart
     with pytest.raises(ValueError, match="Source line"):
-        add_packet_figure(replace(chart, source_line=""), packet)
+        register_drawing(replace(chart, source_line=""), packet.drawn)
     other = replace(chart.artifact, svg=f"{chart.artifact.svg}<!-- changed -->")
     with pytest.raises(ValueError, match="two different graphs"):
-        add_packet_figure(replace(chart, artifact=other), packet)
+        register_drawing(replace(chart, artifact=other), packet.drawn)
