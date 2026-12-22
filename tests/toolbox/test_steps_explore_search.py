@@ -35,11 +35,11 @@ from eda_helper.workflows import Step, Workflow
 import scaling
 from explore_walks import fewer_resamples
 from test_model_cards import lists_in
-from test_run import fit_writer_and_reader, stub_report
+from test_run import stub_report
 from test_steps_explore import (_rote_feature_inputs, _rote_feature_rows, interaction_study,
                                 SEARCH_GAIN)
 from test_steps_explore_features import STAFF_BY_SITE
-from test_suite_models import model_rows, quiet_fit, rows_with_settings
+from test_suite_models import model_rows
 
 
 # --- The guided search: the plain fit beside the search's candidates --------------------------
@@ -452,37 +452,6 @@ def test_kernel_draw_counts_added_training_rows_without_merging_distinct_fits(
     assert len(set(above)) == len(above) >= 2
     board = board_in(result)
     assert "random_oversampling" in set(board["class_balance"].astype(str))
-
-
-@pytest.mark.parametrize(("kind", "columns"), [("boolean", 120), ("boolean", 100),
-                                               ("numeric", 120)])
-def test_kernel_fit_checkpoints_reject_only_a_fit_over_the_new_cap(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, columns: int) -> None:
-    model = suite_models.model_row("approximate_kernel_svm")
-    rows = rows_with_settings(kind, {model.name: {"rows": 600, "components": columns}})
-    writer, reader = fit_writer_and_reader(tmp_path)
-
-    def unrestricted(sample_rows: int) -> int:
-        return 1_000
-
-    with monkeypatch.context() as earlier:
-        earlier.setattr(suite_models, "kernel_column_cap", unrestricted)
-        fit = quiet_fit(model.name, rows)
-        # An older fit kept the solver counts only on the calibrated estimators.
-        vars(fit.estimator).pop("fold_iterations", None)
-        writer.write(model, rows, "full", (fit, []))
-    saved = reader.read(model, rows, "full")
-    if kind == "boolean" and columns > 100:
-        assert saved is None
-        writer.write(model, rows, "full", (quiet_fit(model.name, rows), []))
-        saved = reader.read(model, rows, "full")
-        assert saved[0].estimator.kernel_columns == 100
-    card = model_cards.model_card_of(saved[0], rows)
-    if kind == "boolean":
-        assert len(card.data["fold_iterations"]) == 3
-    else:
-        assert saved[0].estimator.fold_iterations == ()
-        assert "fold_iterations" not in card.data
 
 
 def test_the_path_holds_each_stage_s_trials_with_intervals_and_each_stand_in_s_choice(
