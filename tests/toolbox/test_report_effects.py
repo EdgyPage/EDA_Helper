@@ -118,12 +118,23 @@ def finished_with_sites(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Fi
     yield from finished_run(tmp_path_factory.mktemp("effects-report-sites"), 0.95, sites=True)
 
 
-def finished_run(base: Path, confidence: float, sites: bool = False,
-                 scenarios: bool = True, searched: bool = False) -> Iterator[Finished]:
+@pytest.fixture(scope="module")
+def finished_with_events(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Finished]:
+    """The effects run over the Study whose one graph names what Nodes' events make."""
+    yield from finished_run(tmp_path_factory.mktemp("effects-report-events"), 0.95,
+                            scenarios=False, events=True)
+
+
+def finished_run(base: Path, confidence: float, sites: bool = False, scenarios: bool = True,
+                 searched: bool = False, events: bool = False) -> Iterator[Finished]:
     """One effects run in `base` over the Study with its three graphs, at the confidence level
     `confidence`: its Report and the inputs the Report was built from. With `sites`, the
-    Study's sites carry planted shifts and the run reads the site as an exposure."""
-    if sites:
+    Study's sites carry planted shifts and the run reads the site as an exposure. With
+    `events`, the run is over the Study of Nodes' events instead, with its one graph."""
+    if events:
+        folder = effects_study.make_events_study(base / "study")
+        named = effects_study.name_the_events_run
+    elif sites:
         folder = effects_study.make_sites_study(base / "study")
         named = name_the_sites_run
     else:
@@ -134,8 +145,9 @@ def finished_run(base: Path, confidence: float, sites: bool = False,
     edges = [("staffing", "orders"), ("staffing", "deliveries"), ("weather", "orders"),
              ("weather", "deliveries"), ("orders", "deliveries")]
     notes = steps_effects.SEARCHED_GRAPH_NOTES if searched else ""
-    write_causal_graph(CausalGraph(version=EXTRA_GRAPH, nodes=nodes, edges=edges,
-                                   notes=notes), folder)
+    if not events:
+        write_causal_graph(CausalGraph(version=EXTRA_GRAPH, nodes=nodes, edges=edges,
+                                       notes=notes), folder)
     guide_page = base / "guide.html"
     guide_page.write_text(build_guide.guide_page(build_guide.ROOT), encoding="utf-8")
     given = []
@@ -451,6 +463,36 @@ def test_a_site_exposure_shows_each_site_against_the_best_under_the_conditional(
 def test_the_site_exposure_s_words_pass_the_report_s_checks(
         finished_with_sites: Finished) -> None:
     report_file = report_checks.report_path(finished_with_sites.run_folder)
+    assert report_checks.problems_in_report(report_file, is_effects=True) == []
+
+
+def test_the_report_names_a_node_s_events_in_plain_words(
+        finished_with_events: Finished) -> None:
+    section = shown_text(target_section(
+        finished_with_events, "effect_estimation", "delivery_days"))
+    for words in ("each further visit to Inspection", "having been to Rework",
+                  "each further hour at Picking"):
+        assert words in section
+    findings = findings_of(finished_with_events)
+    assert findings
+    for finding in findings:
+        # Its pointer, from "See the", names the table's row by the column's own name.
+        stated = finding.text.split("See the")[0]
+        for made in effects_study.EVENT_EXPOSURES.values():
+            assert made not in stated
+
+
+def test_the_report_warns_where_nearly_every_unit_had_been_to_a_node(
+        finished_with_events: Finished) -> None:
+    section = shown_text(target_section(
+        finished_with_events, "effect_estimation", "delivery_days"))
+    # All but 1 order in 200 was audited.
+    assert "nearly every Unit" in section
+
+
+def test_the_report_on_a_node_s_events_passes_the_report_s_checks(
+        finished_with_events: Finished) -> None:
+    report_file = report_checks.report_path(finished_with_events.run_folder)
     assert report_checks.problems_in_report(report_file, is_effects=True) == []
 
 

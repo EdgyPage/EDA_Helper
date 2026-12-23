@@ -1143,6 +1143,230 @@ def test_effects_under_a_searched_graph_read_only_the_confirmation_part(
     assert math.isnan(row["difference"])
 
 
+# --- A Node's events as exposures ------------------------------------------------------------
+
+EVENT_SEED = 74
+EVENT_ORDERS = 3_000
+# The planted days a delivery takes for each inspection, for having been reworked, and for each
+# hour from the first pick's start to the last pick's end. An audit changes nothing.
+PER_INSPECTION = 0.5
+REWORKED = 1.2
+PER_PICKING_HOUR = 0.3
+EVENT_EXPOSURES = {"Inspection": "Inspection: count", "Rework": "Rework: happened",
+                   "Picking": "Picking: duration in hours", "Audit": "Audit: happened"}
+EVENT_DATASETS = {"Orders": "clean-orders-1", "Inspection": "clean-inspections-1",
+                  "Rework": "clean-rework-1", "Picking": "clean-picks-1",
+                  "Audit": "clean-audits-1", "Delivery": "clean-deliveries-1"}
+IDENTIFIER = {"type": "identifier"}
+
+
+def events_tables() -> dict[str, tuple[pd.DataFrame, dict[str, dict[str, object]]]]:
+    """Each Node's Raw data and its columns' types, by Node. Each order that took longer than
+    planned is inspected twice more and reworked after it is dispatched, so an estimate that
+    counted those events would miss the planted values. One order in ten has no pick,
+    and all but a few were audited."""
+    rng = np.random.default_rng(EVENT_SEED)
+    ids = np.array([f"O{number:05d}" for number in range(EVENT_ORDERS)])
+    ordered = pd.Series(pd.Timestamp(FIRST_DAY) + pd.to_timedelta(
+        rng.integers(0, DAYS * 86_400, EVENT_ORDERS), "s"))
+    parts = rng.choice(["training", "validation", "confirmation"], EVENT_ORDERS,
+                       p=[0.6, 0.2, 0.2])
+    noise = rng.normal(0, 1, EVENT_ORDERS)
+    slow = np.flatnonzero(noise > 0)
+    inspected = rng.choice([0, 1, 2, 3], EVENT_ORDERS, p=[0.2, 0.5, 0.2, 0.1])
+    reworked = rng.random(EVENT_ORDERS) < 0.3
+    audited = np.arange(EVENT_ORDERS) % 200 != 0
+    picks = rng.choice([0, 1, 2], EVENT_ORDERS, p=[0.1, 0.5, 0.4])
+    first_pick, second_pick = rng.uniform(1.0, 5.0, (2, EVENT_ORDERS)).round(2)
+    # The second pick starts six hours after the first.
+    hours = np.select([picks == 1, picks == 2], [first_pick, 6.0 + second_pick], 0.0)
+    days = 4.0 + PER_INSPECTION * inspected + REWORKED * reworked + PER_PICKING_HOUR * hours
+    days += noise
+
+    def events(rows: np.ndarray, **after: np.ndarray | float) -> pd.DataFrame:
+        """One event a row of `rows`, an order's place, each time column so many hours after
+        its order."""
+        table = {"order_id": ids[rows]}
+        for column, hours_after in after.items():
+            times = ordered.to_numpy()[rows] + pd.to_timedelta(
+                np.broadcast_to(hours_after, len(rows)) * 3600, "s").round("s")
+            table[column] = pd.DatetimeIndex(times).strftime("%Y-%m-%d %H:%M:%S")
+        return pd.DataFrame({**table, "part": parts[rows]})
+
+    everyone = np.arange(EVENT_ORDERS)
+    orders = events(everyone, ordered_at=0.0)
+    orders["items"] = (1 + rng.poisson(2, EVENT_ORDERS)).astype(str)
+    before = np.repeat(everyone, inspected)
+    inspections = np.concatenate([before, slow, slow])
+    inspected_after = np.concatenate([rng.uniform(1, 9, len(before)),
+                                      np.full(len(slow), 60.0), np.full(len(slow), 61.0)])
+    reworks = np.concatenate([np.flatnonzero(reworked), slow])
+    reworked_after = np.concatenate([np.full(int(reworked.sum()), 9.5),
+                                     np.full(len(slow), 62.0)])
+    once, twice = np.flatnonzero(picks > 0), np.flatnonzero(picks == 2)
+    pick_starts = np.concatenate([np.full(len(once), 10.0), np.full(len(twice), 16.0)])
+    pick_hours = np.concatenate([first_pick[once], second_pick[twice]])
+    deliveries = events(everyone, dispatched_at=48.0)
+    deliveries["delivery_days"] = [f"{value:.3f}" for value in days]
+    return {
+        "Orders": (orders, {"order_id": IDENTIFIER, "ordered_at": TIMESTAMP,
+                            "items": {"type": "integer"}}),
+        "Inspection": (events(inspections, inspected_at=inspected_after),
+                       {"order_id": IDENTIFIER, "inspected_at": TIMESTAMP}),
+        "Rework": (events(reworks, reworked_at=reworked_after),
+                   {"order_id": IDENTIFIER, "reworked_at": TIMESTAMP}),
+        "Picking": (events(np.concatenate([once, twice]), pick_start=pick_starts,
+                           pick_end=pick_starts + pick_hours),
+                    {"order_id": IDENTIFIER, "pick_start": TIMESTAMP, "pick_end": TIMESTAMP}),
+        "Audit": (events(np.flatnonzero(audited), audited_at=0.5),
+                  {"order_id": IDENTIFIER, "audited_at": TIMESTAMP}),
+        "Delivery": (deliveries, {"order_id": IDENTIFIER, "dispatched_at": TIMESTAMP,
+                                  "delivery_days": {"type": "numeric"}})}
+
+
+def events_graph(version: str = TRUE_GRAPH,
+                 named: dict[str, list[str]] | None = None) -> CausalGraph:
+    """The graph the events were made from: every Node into Delivery, each naming its times and
+    the column made from its events, or the columns `named` gives it."""
+    columns = {"Orders": ["ordered_at", "items"], "Inspection": ["inspected_at"],
+               "Rework": ["reworked_at"], "Picking": ["pick_start", "pick_end"],
+               "Audit": ["audited_at"], "Delivery": ["dispatched_at", "delivery_days"]}
+    for name, made in EVENT_EXPOSURES.items():
+        columns[name].append(made)
+    columns.update(named or {})
+    nodes = []
+    for name, held in columns.items():
+        made = EVENT_EXPOSURES.get(name)
+        nodes.append(Node(name=name, exposures=[made] if made in held else [],
+                          datasets=[AttachedDataset(dataset=EVENT_DATASETS[name],
+                                                    columns=held, unit_key="order_id")]))
+    return CausalGraph(version=version, nodes=nodes,
+                       edges=[(name, "Delivery") for name in columns if name != "Delivery"])
+
+
+def make_events_study(folder: Path) -> Path:
+    """The Study of orders inspected, reworked, picked and audited, with its Causal graph."""
+    eh.new_study(folder)
+    for name, (raw, types) in events_tables().items():
+        write_clean_dataset(folder, EVENT_DATASETS[name], raw, types, "order_id")
+    write_causal_graph(events_graph(), folder)
+    return folder
+
+
+def name_the_events_run(content: dict[str, object]) -> None:
+    """The effects run over the Study `make_events_study` writes."""
+    content["objective"]["question"] = "Do more inspections, rework or picking hours add days?"
+    content["objective"]["targets"] = [{"target": "delivery_days", "predictors": ["items"],
+                                        "notes": ""}]
+    content["inputs"]["clean_datasets"] = list(EVENT_DATASETS.values())
+    content["inputs"]["causal_graphs"] = [TRUE_GRAPH]
+    content["effects"]["outcome_time_column"] = "dispatched_at"
+
+
+@pytest.fixture(scope="module")
+def finished_with_events(tmp_path_factory: pytest.TempPathFactory) -> Finished:
+    folder = make_events_study(tmp_path_factory.mktemp("effects-events") / "study")
+    run = eh.open_study(folder).new_run("effects", "delivery")
+    run_folder = folder / "run-effects-delivery-1"
+    edit_run_file(run_folder, name_the_events_run)
+    with stub_report_in_place():
+        printed = [printed_by(run.go)]
+        run.decide("run-plan", "accept", reason=PLAN_REASON)
+        printed.append(printed_by(run.go))
+        results = results_of(run_folder)
+    return Finished(study_folder=folder, run_folder=run_folder, printed=printed,
+                    results=results)
+
+
+@pytest.mark.parametrize(("node", "planted"), [
+    ("Inspection", PER_INSPECTION), ("Rework", REWORKED), ("Picking", PER_PICKING_HOUR)])
+def test_a_graph_naming_a_node_s_events_recovers_their_planted_effect(
+        finished_with_events: Finished, node: str, planted: float) -> None:
+    row = one_row(effects_table(finished_with_events, "delivery_days"), node=node,
+                  exposure=EVENT_EXPOSURES[node], segment=EVERY_UNIT)
+    assert row["low"] < planted < row["high"]
+    assert row["low"] > 0
+
+
+def test_each_column_made_from_events_has_its_lineage_in_the_run(
+        finished_with_events: Finished) -> None:
+    lineage = json.loads((finished_with_events.run_folder / "lineage.json").read_text("utf-8"))
+    by_column = {entry["column"]: entry for entry in lineage["entries"]}
+    assert set(by_column) == {"items", *EVENT_EXPOSURES.values()}
+    duration = by_column["Picking: duration in hours"]
+    assert set(duration["raw_columns"]) == {"order_id", "pick_start", "pick_end"}
+    assert "first start" in duration["reason"]
+    assert "last end" in duration["reason"]
+    assert "left out" in by_column["Inspection: count"]["reason"]
+
+
+def test_each_claim_names_a_node_s_events_in_plain_words(
+        finished_with_events: Finished) -> None:
+    for step in ("node_effects", "confirmation"):
+        texts = [claim.text for claim in finished_with_events.results[step].claims]
+        for words in ("each further visit to Inspection", "having been to Rework",
+                      "each further hour at Picking", "having been to Audit"):
+            assert any(words in text for text in texts), (step, words)
+        assert [text for text in texts for made in EVENT_EXPOSURES.values() if made in text
+                ] == []
+
+
+def test_a_graph_naming_none_of_a_node_s_events_makes_no_column_from_them(
+        finished_with_events: Finished, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_causal_graph(events_graph("causal-graph-7", {
+        "Inspection": ["inspected_at"], "Rework": ["reworked_at"], "Audit": ["audited_at"],
+        "Picking": ["pick_start", "pick_end"]}), finished_with_events.study_folder)
+    built = []
+
+    def kept(*given: object, **named: object) -> units.UnitTable:
+        built.append(units.unit_table_of(*given, **named))
+        return built[-1]
+
+    monkeypatch.setattr(steps_effects, "unit_table_of", kept)
+    steps_effects.graphs_and_units(first_piece_of(finished_with_events, _reading(
+        "causal-graph-7")))
+    assert list(built[0].table.columns) == ["items", "delivery_days", "reached the end"]
+
+
+def test_a_duration_named_with_one_time_attached_is_refused(
+        finished_with_events: Finished) -> None:
+    write_causal_graph(events_graph("causal-graph-8", {
+        "Picking": ["pick_start", "Picking: duration in hours"]}),
+        finished_with_events.study_folder)
+    with pytest.raises(Refused, match='"Picking".*(start|end)'):
+        steps_effects.graphs_and_units(first_piece_of(finished_with_events, _reading(
+            "causal-graph-8")))
+
+
+def test_a_dataset_column_named_as_a_node_s_events_is_refused(
+        finished_with_events: Finished) -> None:
+    # The graph could mean the dataset's own column or the one a run would make.
+    raw, types = events_tables()["Audit"]
+    write_clean_dataset(finished_with_events.study_folder, "clean-audits-2",
+                        raw.assign(**{"Audit: count": "1"}),
+                        {**types, "Audit: count": {"type": "integer"}}, "order_id")
+    drawn = events_graph("causal-graph-9", {"Audit": ["audited_at", "Audit: count"]})
+    audit = next(node for node in drawn.nodes if node.name == "Audit")
+    audit.datasets[0] = dataclasses.replace(audit.datasets[0], dataset="clean-audits-2")
+    write_causal_graph(drawn, finished_with_events.study_folder)
+
+    def read_it(content: dict[str, object]) -> None:
+        _reading("causal-graph-9")(content)
+        content["inputs"]["clean_datasets"] = [
+            "clean-audits-2" if name == "clean-audits-1" else name
+            for name in EVENT_DATASETS.values()]
+
+    with pytest.raises(Refused, match='"Audit: count" is both a column of clean-audits-2'):
+        steps_effects.graphs_and_units(first_piece_of(finished_with_events, read_it))
+
+
+def _reading(version: str) -> Callable[[dict[str, object]], None]:
+    """A change to a Run file, so it reads the one Causal graph `version`."""
+    def change(content: dict[str, object]) -> None:
+        content["inputs"]["causal_graphs"] = [version]
+    return change
+
+
 def piece_inputs(content: dict[str, object], sections: tuple[str, ...],
                  earlier: dict[str, StepResult], folder: Path) -> StepInputs:
     """A step's inputs for the Objective's first Target, as the runner narrows them."""

@@ -15,6 +15,13 @@ measured, such as market conditions, is drawn with no dataset. A Node also lists
 and the columns `recorded_before_exposure`, its columns known to be recorded before any of
 its exposures.
 
+**A Node's events.** A Node whose datasets have a Unit key may also name, among its columns,
+what an effects run makes from each Unit's events there: "<Node>: count", how many;
+"<Node>: happened", whether any did; and "<Node>: duration in hours", from the first start to
+the last end. They are named as a measured column is, so the file has no key for them. The
+count and whether any happened are one exposure told two ways, so a Node naming both is
+refused, as is the last Node naming any.
+
 **The file.** A Causal graph is the Study's `causal-graph-<n>.json`, never changed once
 written: a change is saved as the next version. It is JSON, indented by two spaces, in a fixed
 key order: `nodes` (each `name`, `can_be_measured`, `datasets` (each `dataset`, by its
@@ -52,6 +59,7 @@ from __future__ import annotations
 import itertools
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NoReturn
@@ -80,6 +88,18 @@ CALENDAR = "Calendar"
 # The fix every refusal of a file of the wrong shape ends with.
 AGAIN = sentence_of("graph", "again")
 CALENDAR_MEASURES = ("trend", "time of year", "weekday")
+# The columns made from a Node's events, by what each holds, and each one's name on the graph,
+# such as "{node}: count".
+COUNT = "count"
+HAPPENED = "happened"
+DURATION = "duration"
+EVENT_COLUMNS = GRAPH_RULES["event_columns"]
+# How a claim says such a column moves, and how a sentence names it.
+EVENT_STEPS = {COUNT: "each further visit to {node}", HAPPENED: "having been to {node}",
+               DURATION: "each further hour at {node}"}
+EVENT_WORDS = {COUNT: "the number of visits to {node}",
+               HAPPENED: "whether the Unit had been to {node}",
+               DURATION: "the hours at {node}"}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -181,6 +201,61 @@ def columns_of(node: Node) -> list[str]:
     return found
 
 
+@dataclass(frozen=True, kw_only=True)
+class EventColumn:
+    """A column made from the events of the Node `node`: `holds` is COUNT, HAPPENED or
+    DURATION."""
+
+    node: str
+    holds: str
+
+
+def event_columns_of(node_name: str) -> dict[str, str]:
+    """The name of each column that can be made from the events of the Node `node_name`, by
+    what it holds: {"count": "Picking: count", ...}."""
+    return {holds: name.format(node=node_name) for holds, name in EVENT_COLUMNS.items()}
+
+
+def event_columns_among(node_name: str, columns: Iterable[str]) -> dict[str, str]:
+    """Those of `columns` made from the events of the Node `node_name`, each with what it
+    holds: {"Picking: count": "count"}. The measured ones are left out."""
+    return {name: holds for holds, name in event_columns_of(node_name).items()
+            if name in columns}
+
+
+def event_column_named(graph: CausalGraph, column: str) -> EventColumn | None:
+    """What `column` holds where a Node of `graph` names it as made from its events; None for
+    a measured column."""
+    for node in graph.nodes:
+        holds = event_columns_among(node.name, columns_of(node)).get(column)
+        if holds is not None:
+            return EventColumn(node=node.name, holds=holds)
+    return None
+
+
+def has_event_exposure(graphs: list[CausalGraph]) -> bool:
+    """Whether any of `graphs` names a column made from a Node's events as an exposure."""
+    for graph in graphs:
+        for node in graph.nodes:
+            if any(event_column_named(graph, exposure) for exposure in node.exposures):
+                return True
+    return False
+
+
+def event_step_text(column: EventColumn) -> str:
+    """How a claim says `column` moves: "each further visit to Picking"."""
+    return EVENT_STEPS[column.holds].format(node=column.node)
+
+
+def column_text(graph: CausalGraph, column: str) -> str:
+    """`column` as a sentence names it: a measured column by its name, one made from a Node's
+    events in words, such as "the number of visits to Picking"."""
+    event_column = event_column_named(graph, column)
+    if event_column is None:
+        return column
+    return EVENT_WORDS[event_column.holds].format(node=event_column.node)
+
+
 def nodes_matched_by_name(graphs: list[CausalGraph]) -> dict[str, list[str]]:
     """Each Node name drawn in any of `graphs`, in the order first drawn, with the version of
     each graph that draws it. Graphs are matched by name and compared, never composed."""
@@ -196,7 +271,8 @@ def nodes_matched_by_name(graphs: list[CausalGraph]) -> dict[str, list[str]]:
 def check_causal_graph(graph: CausalGraph) -> None:
     """Refuse a graph that can't be drawn: a version not named causal-graph-<n>, no Node, a
     Node named twice, an edge to a Node not drawn or leaving the last Node, a last Node that
-    can't be measured, a Node's columns out of step with it, or a loop."""
+    can't be measured, a Node's columns out of step with it, a column made from events where
+    none can be, or a loop."""
     _check_version(graph.version)
     if not graph.nodes:
         refuse(_sentence("no_node", version=graph.version))
@@ -210,6 +286,7 @@ def check_causal_graph(graph: CausalGraph) -> None:
         refuse(_sentence("last_node_unmeasured", version=graph.version, name=target.name))
     for node in graph.nodes:
         _check_node(graph.version, node)
+        _check_event_columns(graph.version, node, is_last=node is target)
     loop = _loop_in(graph)
     if loop:
         refuse(_sentence("loop", version=graph.version, loop=" → ".join(loop)))
@@ -256,6 +333,26 @@ def _check_node(version: str, node: Node) -> None:
             if column not in columns:
                 refuse(_sentence("column_not_held", version=version, name=node.name,
                                  column=column, as_what=as_what))
+
+
+def _check_event_columns(version: str, node: Node, *, is_last: bool) -> None:
+    """Refuse a column made from `node`'s events on the last Node or beside a dataset with no
+    Unit key, and a Node naming both its count and whether any happened."""
+    named = event_columns_among(node.name, columns_of(node))
+    if not named:
+        return
+    first_named = next(iter(named))
+    if is_last:
+        refuse(_sentence("event_column_on_last_node", version=version, name=node.name,
+                         column=first_named))
+    for dataset in node.datasets:
+        if dataset.unit_key is None:
+            refuse(_sentence("event_column_no_unit_key", version=version, name=node.name,
+                             column=first_named, dataset=dataset.dataset))
+    if {COUNT, HAPPENED} <= set(named.values()):
+        names = event_columns_of(node.name)
+        refuse(_sentence("event_columns_both", version=version, name=node.name,
+                         count=names[COUNT], happened=names[HAPPENED]))
 
 
 def _loop_in(graph: CausalGraph) -> list[str]:
@@ -681,7 +778,9 @@ def _adjustment_notes(graph: CausalGraph, exposure_node: str, exposure_column: s
     if not left_out:
         return []
     it = _agreeing_word(left_out, "it", "them")
-    return [f'"{exposure_node}" also holds {joined_as_list(left_out)}, beside '
+    also_held = joined_as_list([column_text(graph, column) for column in left_out])
+    exposure_column = column_text(graph, exposure_column)
+    return [f'"{exposure_node}" also holds {also_held}, beside '
             f"{exposure_column}. {graph.version} doesn't mark {it} as recorded before "
             f"{exposure_column}, so {_agreeing_word(left_out, 'it is', 'they are')} left out "
             f"of the effect model rather than held fixed in it beside {exposure_column}: if "
@@ -693,6 +792,7 @@ def _stand_in_note(graph: CausalGraph, exposure_column: str, unmeasured: set[str
                    chosen: set[str]) -> str:
     """The note saying which measured Nodes stand in for the Nodes that can't be measured."""
     order = node_names_of(graph)
+    exposure_column = column_text(graph, exposure_column)
     names = _in_order(order, unmeasured)
     stand_ins = _in_order(order, chosen)
     if stand_ins:
@@ -714,6 +814,9 @@ def _why_not_estimable(graph: CausalGraph, exposure_node: str, exposure_column: 
     names = _quoted(blocking)
     target = graph.nodes[-1].name
     it = _agreeing_word(blocking, "it", "them")
+    event_column = event_column_named(graph, exposure_column)
+    if event_column is not None:
+        exposure_column = event_step_text(event_column)
     return (f'How {exposure_column} (Node "{exposure_node}") affects the Target can\'t '
             f"be estimated from {graph.version}. The graph links {names}, which can't be "
             f'measured, to both "{exposure_node}" and "{target}", the Target\'s Node, and no '

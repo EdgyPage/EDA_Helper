@@ -430,6 +430,43 @@ def test_check_causal_graph_refuses_a_column_the_Node_does_not_hold(field: str) 
         graph.check_causal_graph(drawn)
 
 
+def naming_events(*columns: str, unit_key: str | None = "order_id") -> CausalGraph:
+    """Picking into Delivery, Picking naming `columns`, each an exposure."""
+    picking = node("Picking", columns=list(columns), exposures=list(columns), unit_key=unit_key)
+    return CausalGraph(version="causal-graph-1", nodes=[picking, node("Delivery")],
+                       edges=[("Picking", "Delivery")])
+
+
+@pytest.mark.parametrize("listed_in", ["exposures", "columns"])
+def test_a_Node_naming_both_its_count_and_whether_it_happened_is_refused(
+        listed_in: str) -> None:
+    drawn = naming_events("Picking: count", "Picking: happened")
+    if listed_in == "columns":
+        # Only one is an exposure: the other is still the same exposure told another way.
+        picking = dataclasses.replace(drawn.nodes[0], exposures=["Picking: count"])
+        drawn = dataclasses.replace(drawn, nodes=[picking, drawn.nodes[1]])
+    with pytest.raises(Refused) as refused:
+        graph.check_causal_graph(drawn)
+    for named in ("causal-graph-1", '"Picking"', "Picking: count", "Picking: happened"):
+        assert named in str(refused.value)
+
+
+@pytest.mark.parametrize("made", ["Picking: count", "Picking: happened",
+                                  "Picking: duration in hours"])
+def test_a_column_made_from_events_needs_a_Unit_key(made: str) -> None:
+    graph.check_causal_graph(naming_events("pick_start", "pick_end", made))
+    with pytest.raises(Refused, match="Unit key"):
+        graph.check_causal_graph(naming_events("pick_start", "pick_end", made, unit_key=None))
+
+
+def test_the_Target_s_Node_can_t_name_a_column_made_from_its_events() -> None:
+    delivery = node("Delivery", columns=["days_late", "Delivery: count"], exposures=[])
+    drawn = CausalGraph(version="causal-graph-1", nodes=[node("Picking"), delivery],
+                        edges=[("Picking", "Delivery")])
+    with pytest.raises(Refused, match="Delivery: count"):
+        graph.check_causal_graph(drawn)
+
+
 def test_one_Node_holding_the_Target_is_a_graph() -> None:
     graph.check_causal_graph(graph_of(["Delivery"], []))
     assert graph.implied_independences(graph_of(["Delivery"], [])) == []

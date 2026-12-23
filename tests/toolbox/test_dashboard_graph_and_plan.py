@@ -92,6 +92,14 @@ def test_the_page_writes_a_graph_s_keys_in_graph_py_s_order() -> None:
                                     "searched_notes": steps_effects.SEARCHED_GRAPH_NOTES}
 
 
+def test_the_page_offers_the_columns_made_from_a_node_s_events_by_the_toolbox_s_names(
+) -> None:
+    assert page_data()["rules"]["graph"]["event_columns"] == {
+        "count": "{node}: count", "happened": "{node}: happened",
+        "duration": "{node}: duration in hours"}
+    assert "GRAPH_RULES.event_columns" in page_script()
+
+
 def test_the_page_reads_a_clean_dataset_s_columns_as_the_toolbox_writes_them() -> None:
     data = page_data()["clean_dataset"]
     assert data == {"name_pattern": clean_dataset.CLEAN_NAME.pattern,
@@ -370,6 +378,18 @@ def without_notes(values: dict[str, object]) -> None:
     del values["notes"]
 
 
+def events_named(index: int, columns: list[str], unit_key: str | None
+                 ) -> Callable[[dict[str, object]], None]:
+    """A change by which the Node at `index` attaches one dataset with `unit_key`, naming
+    `columns`, made from its events."""
+    def change(values: dict[str, object]) -> None:
+        values["nodes"][index] |= {
+            "exposures": [], "recorded_before_exposure": [],
+            "datasets": [{"dataset": "clean-events-1", "columns": columns,
+                          "unit_key": unit_key}]}
+    return change
+
+
 def graph_file_cases() -> list[tuple[str, str]]:
     """Files the harness opened, each a file name and its text: one of each shape and rule
     `graph.read_causal_graph` refuses, then one it reads."""
@@ -411,6 +431,10 @@ def graph_file_cases() -> list[tuple[str, str]]:
         ("causal-graph-2.json", changed_graph(graph_set("edges", [
             {"cause": "Staffing", "effect": "Order"},
             {"cause": "Order", "effect": "Staffing"}]))),
+        ("causal-graph-2.json", changed_graph(events_named(3, ["Delivery: count"], "order"))),
+        ("causal-graph-2.json", changed_graph(events_named(1, ["Staffing: happened"], None))),
+        ("causal-graph-2.json", changed_graph(events_named(
+            2, ["Order: count", "Order: happened"], "order"))),
         ("causal-graph-2.json", changed_graph(graph_set("notes", ""))),
     ]
 
@@ -477,6 +501,14 @@ PAGE_FILE_REFUSALS = [
     ("causal-graph-2 has a loop: Staffing → Order → Staffing. A Causal graph's edges follow "
      "time, so one Node can't lead back to itself, even through others. Remove one of these "
      'edges.'),
+    ('In causal-graph-2, "Delivery", the last Node, names "Delivery: count". The last Node '
+     'holds the Target, so no column is made from its events. Untick or remove that name.'),
+    ('In causal-graph-2, "Staffing" names "Staffing: happened", which is made from each '
+     "Unit's events there, but clean-events-1 has no Unit key. Choose its Unit key, or untick "
+     'or remove that name.'),
+    ('In causal-graph-2, "Order" names both "Order: count" and "Order: happened". They tell '
+     'one thing two ways, how many times a Unit was there and whether it was there at all, so '
+     'neither can be estimated apart from the other. Keep one and remove the other.'),
     None,
 ]
 

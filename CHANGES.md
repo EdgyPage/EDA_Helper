@@ -91,6 +91,15 @@ comes first. The version is the one `eda_helper/version.txt` names.
   that many principal components in place of every column. It keeps them only where its
   Validation score is clearly better. The Model card describes the space used. kNN's
   scores and pick can differ from 0.4's.
+- **Effects.** A Node with a Unit key can now offer what each Unit's events there give: how many
+  there were, whether there were any, and the hours from the first start to the last end, the
+  time between events included. Tick them on the Dashboard's Causal graph panel, or name them
+  in the graph's file, such as "Inspection: count". If the drawn graph is right and complete,
+  the Report then says how much the Target changes with each further visit, with having been
+  there, or with each further hour. Only events before the Unit's
+  outcome count. Naming the hours leaves out a Node's events that hadn't ended by then, so its
+  other estimates can change too. A run whose graphs name none of them gives the same results
+  as before.
 - **Effects.** A Unit's part of the Split now comes from the same event as its Target value.
   Before, where a Unit had several events at the Target's Node and one had no time, a
   Confirmation outcome could be counted in Training.

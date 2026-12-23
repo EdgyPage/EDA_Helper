@@ -43,7 +43,10 @@ piece also estimates "reached the end", the second Target every effects run offe
 
 **Columns.** A Node's date columns say when its events happened: the first orders each Node's
 events (the Target's Node uses the Run file's `outcome_time_column`), and no date column is
-held fixed in a model or tested in a check. A keyless Node, one with no Unit key, gives each
+held fixed in a model or tested in a check. A Node may also name what its events make
+(`graph.event_columns_of`): how many a Unit had there, whether any happened, and the hours from
+its first start to its last end, read from the two date columns the Node then attaches. Nothing
+is made that no graph names. A keyless Node, one with no Unit key, gives each
 Unit its value on the day the Unit was first at the earliest Node it points into.
 """
 
@@ -63,6 +66,7 @@ from .cache import DATE_TYPES, read_column_index, read_levels
 from .clean_dataset import (CONFIRMATION, PART_COLUMN, PARTS, TRAINING, VALIDATION,
                             open_clean_dataset)
 from .effects_models import (
+    EVENT_CONTRASTS_TEXT,
     EVERY_UNIT,
     SENSITIVITY_FORMULAS_CHECKED,
     NodeEffect,
@@ -73,6 +77,9 @@ from .effects_models import (
     node_effects_of,
 )
 from .graph import (
+    COUNT,
+    DURATION,
+    HAPPENED,
     AttachedDataset,
     CausalGraph,
     ImpliedIndependence,
@@ -81,6 +88,9 @@ from .graph import (
     calendar_node_proposals,
     causal_graph_text,
     columns_of,
+    event_columns_among,
+    event_columns_of,
+    has_event_exposure,
     implied_independences,
     read_causal_graph,
 )
@@ -145,6 +155,8 @@ NO_PATH_CAPTION = ("Where a graph draws no path from a Node to the Target, the e
 EarlierEstimates = dict[tuple[str, str, str, str], dict[str, object]]
 # How a graph the search found opens its notes (graph_data's Proposal writes them so).
 SEARCHED_GRAPH_NOTES = "Found by the tiered PC-stable search"
+# The type of each column made from a Node's events, as a Clean dataset names types.
+EVENT_TYPES = {COUNT: "integer", HAPPENED: "boolean", DURATION: "numeric"}
 # A keyless Node's per-day table's day column, named so no Clean dataset column can share it.
 DAY = "(day)"
 # The Statistics guide entries each effect links.
@@ -452,6 +464,8 @@ def node_effects(inputs: StepInputs) -> StepResult:
                "the level with the most rows) and the level furthest from it, each level "
                "compared with that level in the claim and its sentences, with no minimal-set "
                f"estimate, sensitivity or E-value. {NO_PATH_CAPTION}")
+    if has_event_exposure(drawn):
+        caption += f" {EVENT_CONTRASTS_TEXT}"
     caption += _segments_caption(built.table, named)
     if searched:
         caption += (f" {', '.join(searched)} came from the graph search, so its estimates "
@@ -515,6 +529,10 @@ def _network_columns(study_folder: Path, graph: CausalGraph, built: _Units,
                 if name in held and name not in columns:
                     types[name] = kind
                     columns[name] = _network_column(folder, name, kind, built.table[name][used])
+            for name, holds in event_columns_among(node.name, held).items():
+                types[name] = EVENT_TYPES[holds]
+                columns[name] = _network_column(folder, name, EVENT_TYPES[holds],
+                                                built.table[name][used])
     columns[PART_COLUMN] = pd.Series(built.parts[used])
     return columns, types
 
@@ -995,8 +1013,9 @@ def _target_node_of(graphs: list[CausalGraph]) -> str:
 def _node_events_of(study_folder: Path, node: Node, dates: set[str], is_target: bool,
                     outcome_time: str | None) -> NodeEvents:
     """`node`'s events, its datasets joined row by row: its Unit key, its time (the Run file's
-    outcome time at the Target's Node, else its first date column) and its measured columns
-    (none at the Target's Node, whose columns are Targets)."""
+    outcome time at the Target's Node, else its first date column) and its columns, measured
+    or made from its events (none at the Target's Node, whose columns are Targets), with its
+    start and end times where it names the hours between them."""
     first = node.datasets[0]
     attached_dates = [column for column in first.columns if column in dates]
     time_column = None
@@ -1004,10 +1023,17 @@ def _node_events_of(study_folder: Path, node: Node, dates: set[str], is_target: 
         time_column = attached_dates[0]
     if is_target and outcome_time is not None:
         time_column = outcome_time
-    measured = [column for column in first.columns
-                if column not in dates and (is_target or column != first.unit_key)]
-    wanted = [*measured, PART_COLUMN, LEFT_OUT_COLUMN]
-    if time_column is not None:
+    named = [column for column in first.columns
+             if column not in dates and (is_target or column != first.unit_key)]
+    from_events = event_columns_among(node.name, named)
+    wanted = [column for column in named if column not in from_events]
+    wanted += [PART_COLUMN, LEFT_OUT_COLUMN]
+    duration = event_columns_of(node.name)[DURATION]
+    has_duration = duration in from_events
+    if has_duration:
+        _check_start_and_end(node.name, duration, attached_dates)
+        wanted += attached_dates
+    elif time_column is not None:
         wanted.append(time_column)
     frames = [_events_table_of(study_folder, node.name, dataset, wanted)
               for dataset in node.datasets]
@@ -1015,10 +1041,37 @@ def _node_events_of(study_folder: Path, node: Node, dates: set[str], is_target: 
     folders = []
     if first.unit_key is not None:
         folders = [study_folder / dataset.dataset for dataset in node.datasets]
+    start_column, end_column = None, None
+    if has_duration:
+        start_column, end_column = _start_and_end_of(events, attached_dates)
     return NodeEvents(node=node.name, events=events, unit_key=first.unit_key,
-                      time_column=time_column, columns=[] if is_target else measured,
-                      key_folders=folders,
+                      time_column=time_column, columns=[] if is_target else named,
+                      start_column=start_column, end_column=end_column, key_folders=folders,
                       part_codes=events.pop(PART_COLUMN).to_numpy())
+
+
+def _check_start_and_end(node_name: str, duration: str, attached_dates: list[str]) -> None:
+    """Refuse a Node that names `duration`, the hours at it, and doesn't attach exactly two
+    date columns, its start and its end."""
+    if len(attached_dates) == 2:
+        return
+    held = "none"
+    if attached_dates:
+        held = ", ".join(attached_dates)
+    refuse(f'"{node_name}" names "{duration}", the hours from the first start to the last '
+           "end, so it needs exactly two date columns attached, the start and the end (it has "
+           f"{held}). Attach those two alone, or untick or remove that name, in the next "
+           "version of the graph.")
+
+
+def _start_and_end_of(events: pd.DataFrame, attached_dates: list[str]) -> tuple[str, str]:
+    """Which of a Node's two date columns is the start and which the end: the start is the
+    one that comes first on more of the events, since a dataset may list its end first."""
+    first, second = attached_dates
+    backward = int((events[second] < events[first]).sum())
+    if backward > int((events[first] < events[second]).sum()):
+        return second, first
+    return first, second
 
 
 def _events_table_of(study_folder: Path, node_name: str, dataset: AttachedDataset,
@@ -1026,8 +1079,15 @@ def _events_table_of(study_folder: Path, node_name: str, dataset: AttachedDatase
     """One dataset's measurements, time and Split codes (-1 for a row left out).
     A yes/no column reads as 1 and 0. A key used only for matching opens separately."""
     folder = study_folder / dataset.dataset
-    needed = [column for column in [*dataset.columns, dataset.unit_key] if column is not None]
+    from_events = event_columns_among(node_name, dataset.columns)
+    needed = [column for column in [*dataset.columns, dataset.unit_key]
+              if column is not None and column not in from_events]
     available = {entry["name"] for entry in read_column_index(folder)["columns"]}
+    for column in from_events:
+        if column in available:
+            refuse(f'"{column}" is both a column of {dataset.dataset} and the name of what a '
+                   f'run makes from the events of the Node "{node_name}", so the graph can\'t '
+                   "say which it means. Rename the Node in the next version of the graph.")
     absent = [column for column in needed if column not in available]
     if absent:
         refuse(f'The Node "{node_name}" attaches {", ".join(absent)} of {dataset.dataset}, '
@@ -1403,8 +1463,8 @@ def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
     and with the direction that is better the Run file's `objective` names for each Target,
     at confidence `level`, over `earlier_contrasts` where given (as
     `effects_models.node_effects_of` reads them)."""
-    # Each model and Segment takes rows from this part. Leave the other Targets and
-    # the Node summaries out of those copies, and number the selected rows from zero.
+    # Each model and Segment takes rows from this part. Leave the other Targets out of those
+    # copies, and number the selected rows from zero.
     needed = {*built.unit_table.graph_names, *built.day_columns.values(),
               *targets, REACHED_THE_END, *segment_columns}
     columns = {name: series.array[rows] for name, series in built.table.items()
@@ -1585,8 +1645,9 @@ def _confirmation_sentence(effect: NodeEffect, earlier: EarlierEstimates,
                            level=level, units=effect.units)
     consistency = _consistency_sentence(effect, earlier_interval,
                                         _difference_of(effect, earlier, level), level)
-    return (f"Estimated again on the Confirmation part, over the same step of "
-            f"{effect.exposure} as before ({row['contrast']}, on the Training and Validation "
+    step = "the same change" if effect.is_from_events else f"the same step of {effect.exposure}"
+    return (f"Estimated again on the Confirmation part, over {step} as before "
+            f"({row['contrast']}, on the Training and Validation "
             f"parts): {here}, against {before} there. {consistency}")
 
 

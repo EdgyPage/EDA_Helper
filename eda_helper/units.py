@@ -4,9 +4,9 @@ An effects run follows each Unit, such as an order, through the Nodes of a Causa
 Node's dataset holds events, any number per Unit, so before any effect is estimated each
 Node's events are collapsed to one row per Unit, and the rows joined on the Unit key:
 
-- from a Node whose dataset carries the Unit key: how many events the Unit had there and
-  whether it had any, always; its last value of each measured column; and, where the events
-  have a start and an end, the hours from its first start to its last end there.
+- from a Node whose dataset carries the Unit key: its last value of each measured column;
+  and, only where the graph names them, how many events the Unit had there, whether it had
+  any, and the hours from its first start to its last end there.
 - from the Node that holds the Target: each Target's last value, and a second Target,
   "reached the end" (yes or no), with the share of Units that never got there.
 - from a Node with no Unit key, such as staffing per day: its value on the day the Unit was
@@ -35,6 +35,7 @@ import pandas as pd
 
 from .cache import code_dtype_of
 from .clean_dataset import read_unit_key_levels, unit_numbers_in_code_order_of
+from .graph import DURATION, HAPPENED, event_columns_among, event_columns_of
 from .records import ArtifactData, LineageEntry
 from .wording import count_of
 from .refusals import refuse
@@ -68,9 +69,10 @@ class NodeEvents:
     The codes are 0 for Training, 1 for Validation, 2 for Confirmation and
     -1 for a row left out.
     `time_column` holds when each event happened (for a Node with no Unit key, its day), None
-    where the dataset has no time. `columns` are the measured columns, each read as its last
-    value per Unit. `start_column` and `end_column`, where both are named, give each Unit's
-    hours at the Node.
+    where the dataset has no time. `columns` are the columns the graph names: a measured one is
+    read as its last value per Unit, and one named as `graph.event_columns_of` names it, such
+    as "pick: count", is made from the Unit's events. `start_column` and `end_column` are
+    needed where the hours at the Node are named.
     """
 
     node: str
@@ -112,7 +114,8 @@ class UnitTable:
 
     - `table`: followed Units in first-seen order, numbered from zero;
     - `part_codes`: each Unit's Split part, -1 for none;
-    - `graph_names`: the measured columns, each named as on the graph, in table order;
+    - `graph_names`: the columns the graph names, measured or made from a Node's events, each
+      named as on the graph, in table order;
     - `day_columns`: for each edge from a Node with no Unit key, the day each Unit took its
       value, named "<Node>: day read for <Node it points into>", to cluster standard errors
       on;
@@ -183,8 +186,8 @@ class _UnitTableParts:
     """What `unit_table_of` builds as it goes.
 
     - `columns`: the table's columns by name, each a value per Unit code;
-    - `graph_names`, `day_columns`: the measured columns' names and the days', in order;
-    - `lineage_entries`: the Lineage of each measured column;
+    - `graph_names`, `day_columns`: the graph's columns' names and the days', in order;
+    - `lineage_entries`: the Lineage of each of the graph's columns;
     - `node_rows`: one row per Node, for the Nodes' Artifact;
     - `warnings`: plain sentences for the Report.
     """
@@ -213,8 +216,8 @@ def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, targ
     measure columns of the same name. A Node with no Unit key, such as staffing, has one edge
     into a Node with one, such as pick, which says the day each Unit takes its values from.
     That day is kept as "staffing: day read for pick". It isn't a Predictor: it is there to
-    cluster standard errors on. The other columns are named for their Node and how they were
-    made: "pick: count", "pick: happened" and "pick: duration in hours".
+    cluster standard errors on. A column made from a Node's events ("pick: count", "pick:
+    happened" or "pick: duration in hours") is made only where the Node's `columns` name it.
     """
     _check_nodes(nodes, edges, target_node, targets, outcome_time_column)
     keyed_events = [node for node in nodes if node.unit_key is not None]
@@ -309,7 +312,13 @@ def _check_columns(node: NodeEvents, targets: list[str], outcome_time_column: st
     """Refuse a column `node` names that its dataset lacks, the Node holding the Target's
     `targets` and `outcome_time_column` among them; and a time column that holds no times."""
     times = [node.time_column, node.start_column, node.end_column, outcome_time_column]
-    named = [*times, *node.columns, *targets]
+    from_events = event_columns_among(node.node, node.columns)
+    duration = event_columns_of(node.node)[DURATION]
+    if duration in from_events and None in (node.start_column, node.end_column):
+        refuse(f'"{node.node}" names "{duration}", which needs a start and an end time: '
+               "name the column of its dataset that holds each.")
+    named = [*times, *targets]
+    named += [column for column in node.columns if column not in from_events]
     if not node.key_folders:
         named.append(node.unit_key)
     for column in named:
@@ -541,28 +550,49 @@ def _add_node_summary(parts: _UnitTableParts, node: _KeyedNode, counted: np.ndar
 
 def _add_node_columns(parts: _UnitTableParts, node: _KeyedNode, counted: np.ndarray,
                       left_out: int, outcomes: _Outcomes) -> None:
-    """Add `node`'s columns, one value per Unit from the events `counted`: how many events
-    and whether any happened, always; the last value of each measured column; and the hours
-    from first start to last end, where the dataset names both. `left_out` is how many events
-    were left out for ending after their Unit's outcome."""
+    """Add `node`'s columns, one value per Unit from the events `counted`: the last value of
+    each measured column, and each column it names from its events. `left_out` is how many
+    events were left out for ending after their Unit's outcome."""
     events = node.node_events
     name = events.node
     units_count = len(outcomes.followed)
-    counts = np.bincount(node.codes[counted], minlength=units_count)
-    parts.columns[f"{name}: count"] = counts
-    parts.columns[f"{name}: happened"] = counts > 0
+    from_events = event_columns_among(name, events.columns)
     before = _before_outcome_text(outcomes)
     left_out_text = _left_out_text(name, left_out, node.end_times is not None, outcomes)
     raw = [column for column in (events.unit_key, events.time_column, events.end_column)
            if column is not None]
     rows, codes = _last_event_rows(node.codes, node.times, counted)
     for column in events.columns:
-        _add_measured_column(
+        if column in from_events:
+            holds = from_events[column]
+            values, how = _made_from_events(node, counted, holds, before)
+            starts = [events.start_column] if holds == DURATION else []
+            _add_graph_column(parts, column, values, reason=f"{how} {left_out_text}",
+                              raw_columns=list(dict.fromkeys([*raw, *starts])))
+            continue
+        _add_graph_column(
             parts, column, _values_by_unit(events.events[column], rows, codes, units_count),
             reason=f"Each Unit's {column} at its last {name} event{before}. {left_out_text}",
             raw_columns=[*raw, column])
-    if events.start_column is not None and events.end_column is not None:
-        parts.columns[f"{name}: duration in hours"] = _hours_at_node(node, counted)
+
+
+def _made_from_events(node: _KeyedNode, counted: np.ndarray, holds: str,
+                      before: str) -> tuple[np.ndarray, str]:
+    """The column made from `node`'s events `counted` that `holds` names, one value per Unit
+    code, and its Lineage's sentence on how; `before` says which events count."""
+    events = node.node_events
+    if holds == DURATION:
+        return _hours_at_node(node, counted), (
+            f"The hours from each Unit's first start ({events.start_column}) to its last end "
+            f"({events.end_column}) over all its {events.node} events{before}, the time "
+            "between events included. A Unit with no event there has no duration: it is "
+            "missing, not 0.")
+    counts = np.bincount(node.codes[counted], minlength=len(node.first_times))
+    if holds == HAPPENED:
+        return counts > 0, (f"Whether each Unit had any {events.node} event{before}: no for a "
+                            "Unit with none.")
+    return counts, (f"How many {events.node} events each Unit had{before}: 0 for a Unit with "
+                    "none.")
 
 
 def _hours_at_node(node: _KeyedNode, counted: np.ndarray) -> np.ndarray:
@@ -576,9 +606,9 @@ def _hours_at_node(node: _KeyedNode, counted: np.ndarray) -> np.ndarray:
     return (ends - starts) / np.timedelta64(1, "h")
 
 
-def _add_measured_column(parts: _UnitTableParts, column: str, values: pd.Series, *,
-                         reason: str, raw_columns: list[str]) -> None:
-    """Add one measured column to the table under its name on the graph, with its Lineage,
+def _add_graph_column(parts: _UnitTableParts, column: str, values: np.ndarray | pd.Series, *,
+                      reason: str, raw_columns: list[str]) -> None:
+    """Add one of the graph's columns to the table under its name there, with its Lineage,
     which cites the Nodes' Artifact. The drawn graph, which names each Node's columns, is the
     Decision that accepts it, so no Proposal is asked."""
     parts.columns[column] = values
@@ -633,7 +663,7 @@ def _add_keyless_columns(parts: _UnitTableParts, keyless: NodeEvents, into: str,
     for column in keyless.columns:
         values = keyless.events[column].iloc[rows].set_axis(value_days).reindex(
             pd.DatetimeIndex(unit_days)).set_axis(pd.RangeIndex(units_count))
-        _add_measured_column(
+        _add_graph_column(
             parts, column, values,
             reason=f"{name}'s {column} {on_the_day}, joined by day: {name} has no Unit key.",
             raw_columns=[keyless.time_column, column])

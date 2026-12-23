@@ -9,17 +9,16 @@ and explain an effects run's Report (R7). Load this file alone, in a new chat.
 
 - **Causal graph**: the person's drawing of which business quantities affect which, saved in
   the Study's folder as `causal-graph-<n>.json`, its version, such as `causal-graph-2`. A
-  saved version is never changed: a change is saved as the next version. A chart added to a
+  saved version never changes: a change is saved as the next. A chart added to a
   Report is a Graph request: file `09-graphs-and-notes.md`.
 - **Node**: one business quantity, such as Staffing, with the columns that measure it.
-  Nodes stand left to right in time order; the last Node holds the Target, the column the
-  run explains.
-- **Edge**: an arrow from one Node to another, saying the first affects the second.
-- **Clean dataset**: the typed data a prepare run writes, with its `columns.json`.
+  Nodes stand left to right in time order; the last holds the Target, which the run explains.
+- **Edge**: an arrow between two Nodes: the first affects the second.
+- **Clean dataset**: a prepare run's typed data, with its `columns.json`.
 - **Unit key**: the column naming each Unit, one thing followed, such as an order.
 - **Exposure**: a Node's column whose influence on the Target the run estimates, one at a
   time: the Dashboard's "Columns to estimate the influence of". Its "Columns recorded before
-  those" come before them, held fixed.
+  those" are held fixed.
 - **effects run**: a run of the effects Workflow. It reads each Causal graph its Run file,
   `run.json`, names in `inputs.causal_graphs`, and writes a **Report** (`overview.html`).
 - **Artifact**: a file the run wrote, named by an id such as `table:node-effects-late`.
@@ -55,12 +54,12 @@ The Dashboard checks R1 to R5 and says why it won't draw or save; the effects ru
 
 - **R7** A sentence saying one thing affects, moves or changes another opens with "If the
   drawn graph is right and complete," as the Report's claims do. Quote each claim whole.
-- **R8** Copy every number exactly as written, with its Artifact id in brackets; no number
+- **R8** Copy every number as written, with its Artifact id in brackets; no number
   of your own, no gap between two estimates. Cite only ids in the pasted text.
 - **R9** Two graphs give two estimates: give each under its own graph's name. The Report picks
   neither, nor does the reply; which to trust is the person's question.
-- **R10** An E-value or robustness value says how strong something unmeasured would have to
-  be to explain an estimate away: quote its sentence.
+- **R10** An E-value or robustness value says how strong something unmeasured must be to
+  explain an estimate away: quote its sentence.
 - **R11** Keep the graph check's words: "Not contradicted by the data" (never "confirmed":
   such a check can find a graph wrong, not show it right); "Not supported by the data" for a
   drawn edge; "Found in the data: X may affect Y, or something unmeasured affects both" for
@@ -88,29 +87,31 @@ signif-icant, and "not detected" for no eff-ect.
 
 ### W1: draw and save a new graph
 
-1. Open the Dashboard, `dashboard.html` in the Study's folder, in a browser.
+1. Open the Dashboard, the Study folder's `dashboard.html`, in a browser.
 2. Under Clean datasets' columns, type each Clean dataset's folder name, such as
-   `clean-orders-3`, and choose the `columns.json` in it.
-3. Under The Causal graph, choose every `causal-graph-<n>.json` in the Study's folder, even
-   to start a new graph; choose none only when the Study has none.
-4. Type a Node's name, such as Staffing, and click Add the Node. It goes at the right-hand
+   `clean-orders-3`, and choose its `columns.json`.
+3. Under The Causal graph, choose every `causal-graph-<n>.json` in the Study's folder, if any,
+   even for a new graph.
+4. Type a Node's name and click Add the Node. It goes at the right
    end, the Target's place: add the Target's Node last, or use Move earlier (left).
-5. Click a Node. In its side panel, attach a Clean dataset, tick the columns that measure the
-   Node, and choose its Unit key.
-6. In the same panel, tick its Columns to estimate the influence of, and its Columns
-   recorded before those.
+5. Click a Node. In its side panel, attach a Clean dataset, tick the columns that measure it,
+   and choose its Unit key. If it has one and isn't the last Node, you can tick its
+   events' count (how many) or happened (any), never both. For duration (hours from first
+   start to last end), tick the start and end too and no other date; events not ended by the
+   outcome then don't count.
+6. There, tick its Columns to estimate the influence of, and its Columns recorded before those.
 7. Drag from one Node to another to draw each edge, or use From, to and Draw the edge.
-8. Once the line above Save the graph reads "Nothing to fix", click Save the graph.
+8. Click Save the graph once the line above it reads "Nothing to fix".
 9. Move the file from the browser's downloads into the Study's folder, beside
-   `dashboard.html`, keeping its name: remove any "(1)" the browser added.
+   `dashboard.html`. Remove any "(1)" the browser added to its name.
 10. Name the version, such as `causal-graph-1`, in the effects run's `inputs.causal_graphs`
     (file `02-writing-a-run-file.md`), then run it (file `01-studies-and-runs.md`).
 
 ### W2: change a graph
 
-Steps 1 to 3 of W1 open the latest version, such as `causal-graph-2.json`; the change saves
-as the next, `causal-graph-3.json`. Add or move Nodes, draw or remove edges, or attach
-columns, then follow steps 8 to 10.
+W1's steps 1 to 3 open the latest version, such as `causal-graph-2.json`; the change saves
+as `causal-graph-3.json`. Add or move Nodes, draw or remove edges, or attach columns,
+then do steps 8 to 10.
 
 ### W3: an estimate
 
@@ -130,7 +131,7 @@ the run did not test.
 2. **Find.** Goal: a pattern per part. Action: match each part to a Patterns row. Done when
    each part has a row; go to 3.
 3. **Write.** Goal: the answer. Action: for P1 to P3, write the worked pattern's steps with the
-   person's Nodes and columns; for P4 to P9, the explanation R7 to R15 describe. Done when
+   person's Nodes and columns; for P4 to P9, explain as R7 to R15 say. Done when
    each part is answered; go to 4.
 4. **Check.** Goal: an honest answer. Action: check each Self-check line; fix any that fails.
    Done when all hold; go to 5.
@@ -144,8 +145,7 @@ the run did not test.
 
 ## Self-check
 
-- **C1** Every sentence saying one thing affects or changes another opens "If the drawn graph
-  is right and complete".
+- **C1** Every claim that one thing affects another opens as in R7.
 - **C2** Every number is in the pasted text, written as there, with its Artifact id.
 - **C3** Each graph keeps its own estimate; no graph is called confirmed or right.
 - **C4** Each drawing step names a Dashboard control as it is labelled.
