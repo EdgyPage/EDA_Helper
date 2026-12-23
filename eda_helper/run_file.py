@@ -83,7 +83,8 @@ newline, so the Dashboard computes the same hash from the same content.
   predicting it. "off" searches without the check. `pin` fixes choices by model, such as
   `{"logit": {"predictors": "pruned"}}`. A pinned model skips the search and uses the
   plain fit's choices for anything omitted. The allowed stages and their choices are
-  in `rules.json`, under `run_file.allowed_values.pin`. A `budget` like "90 minutes" sets
+  in `rules.json`, under `run_file.allowed_values.pin`, and those of one model alone, such
+  as kNN's `"reduced"` Predictors, under `pin_by_model`. A `budget` like "90 minutes" sets
   an allowance that the search spends on work. The amount sets no clock deadline.
   Use null for the default. `fit_weights` is null for a fit without the Split's weights,
   or "stratum" to give each group defined by the Split its original share of influence
@@ -1815,16 +1816,17 @@ def _pin_problems(pin: object) -> list[str]:
             continue
         found = _object_problems(label, settings, stages, optional=stages)
         if not found:
-            found += _pin_choice_problems(label, settings)
+            found += _pin_choice_problems(label, model, settings)
         problems += found
     return problems
 
 
-def _pin_choice_problems(label: str, settings: dict[str, object]) -> list[str]:
-    """Why the choice for a named stage is invalid."""
+def _pin_choice_problems(label: str, model: str, settings: dict[str, object]) -> list[str]:
+    """Why `model`'s choice for a named stage is invalid."""
     problems = []
+    own_choices = ALLOWED_VALUES["pin_by_model"].get(model, {})
     for stage, value in settings.items():
-        allowed = ALLOWED_VALUES["pin"][stage]
+        allowed = [*ALLOWED_VALUES["pin"][stage], *own_choices.get(stage, [])]
         if isinstance(value, bool) or value not in allowed:
             options = joined_as_list([_json_of(choice) for choice in allowed], "or")
             problems.append(_sentence("pin_choice", label=f"{label}.{stage}", choices=options,

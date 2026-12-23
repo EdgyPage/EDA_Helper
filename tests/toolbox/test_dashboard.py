@@ -148,6 +148,7 @@ def test_the_page_offers_the_values_the_check_allows() -> None:
         "suite_add_arguments": run_file.SUITE_ADD_ARGUMENTS,
         "search": run_file.ALLOWED_VALUES["search"],
         "rounds": run_file.ALLOWED_VALUES["rounds"], "pin": run_file.ALLOWED_VALUES["pin"],
+        "pin_by_model": run_file.ALLOWED_VALUES["pin_by_model"],
         "fit_weights": run_file.ALLOWED_VALUES["fit_weights"], "better": run_file.BETTER,
         "forecast_how": run_file.FORECAST_HOW}))
 
@@ -1066,8 +1067,8 @@ PAGE_MODEL_COSTS = {
             [640000000.0, 256000000.0, ["sample_rows"]]],
     "qda": [[320000000.0, 128000000.0, ["sample_rows"]],
             [640000000.0, 256000000.0, ["sample_rows"]]],
-    "knn": [[160000800000.0, 73508864.0, ["knn.rows"]],
-            [320001600000.0, 79908864.0, ["knn.rows"]]],
+    "knn": [[161032800000.0, 73508864.0, ["knn.rows"]],
+            [321065600000.0, 79908864.0, ["knn.rows"]]],
     "linear_svm": [[72000000000.0, 128000000.0, ["sample_rows"]],
                    [144000000000.0, 256000000.0, ["sample_rows"]]],
     "linear_svr": [[8000000000.0, 128000000.0, ["sample_rows"]],

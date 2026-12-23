@@ -44,7 +44,7 @@ from test_report_run import how_this_run_ran_problems
 from eda_helper import (intervals, model_cards, page, report, report_claims, report_explore,
                         report_explore_cards, report_explore_grid, report_explore_leaderboards,
                         report_explore_segments, report_explore_shared, report_pages, run_file,
-                        search, segments, steps_explore,
+                        screens, search, segments, steps_explore,
                         steps_explore_model_rows, steps_explore_models, suite_models,
                         suite_tests, text, wording)
 from eda_helper.report_overview import Finding, WrittenFinding
@@ -72,7 +72,9 @@ from explore_walks import (
     fewer_resamples,
 )
 from test_steps_explore_search import (PATH_TABLE, RUNGS_TABLE, SEARCH_PROFILE,
-                                       STAGES_TABLE, class_study, gate_study, searched)
+                                       STAGES_TABLE, class_study, gate_study, mixed_study,
+                                       planted_screens, recorded_search,
+                                       searched, with_test_grid, yes_no_list_study)
 from test_steps_explore import (
     LEADERBOARD_VIEWS,
     MISSINGNESS_FOUND,
@@ -1210,7 +1212,9 @@ def path_artifacts(target: str, past_budget: str | None) -> list[ArtifactData]:
     """The planted path of `target`'s search, as the models step would make it."""
     trials = [{"stage": stage, "option": option, "stand_in": stand_in,
                "validation_score": 10.0 - place, "validation_low": 9.0 - place,
-               "validation_high": 11.0 - place, "chosen": choices[stand_in] == option}
+               "validation_high": 11.0 - place, "chosen": choices[stand_in] == option,
+               "same_list_as": "",
+               "predictor_count": 5 - place if stage == "predictors" else None}
               for stage, (options, choices) in PLANTED_STAGES.items()
               for stand_in in choices for place, option in enumerate(options)]
     rungs = pd.DataFrame(PLANTED_RUNGS, columns=["model", "rung", "entered", "went_on"])
@@ -1301,6 +1305,81 @@ def test_the_search_path_distinguishes_tried_options_from_scored_ones(
     assert "It scored each option" not in path
     assert "Each rote features option's Validation score" not in path
     assert "15 candidates" in path
+
+
+def searched_path_of(inputs: StepInputs) -> str:
+    """The search's path as Model selection writes it after the models step of `inputs`."""
+    inputs.earlier["models"] = searched(inputs)
+    predictors = inputs.run_file["objective"]["targets"][0]["predictors"]
+    _, path = report_explore.model_selection(inputs, report.links_of(inputs, predictors))
+    return path.finding
+
+
+def rows_by_option(table: str) -> dict[str, list[str]]:
+    """The first row of each option in a stage's `table`, its choice's mark left out."""
+    rows = {}
+    for cells in rows_of(table):
+        if len(cells) > 1:
+            rows.setdefault(cells[1].removesuffix(" (frozen)"), cells)
+    return rows
+
+
+def sentences_of(part: str) -> list[str]:
+    """Each sentence `part` shows."""
+    return re.split(r"(?<=[.])\s+", flat_text_of(part))
+
+
+def assert_says_best_of(part: str, lists: int) -> None:
+    """`part` says once that a choice is the best of `lists` different lists, so its score
+    flatters it and Confirmation is the check."""
+    (said,) = [sentence for sentence in sentences_of(part) if "different lists" in sentence]
+    assert re.search(rf"\b{lists}\b", said), said
+    assert "Confirmation" in said, said
+
+
+def test_the_predictors_table_says_what_each_list_is_holds_and_shares(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    signals = ["signal_0", "signal_1", "signal_2"]
+    planted_screens(monkeypatch, {"mutual_information": signals, "relief": signals,
+                                  "stability": ["signal_2"]}, unconverged_fits=1_234)
+    monkeypatch.setattr(screens, "STABILITY_ROWS", 97)
+    part = searched_path_of(with_test_grid(yes_no_list_study(tmp_path)))
+    (table,) = [table for table in tables_in(part) if "mutual_information" in shown(table)]
+    rows = rows_by_option(table)
+    assert "43" in rows["full"]
+    assert "3" in rows["mutual_information"] and "relief" in rows["mutual_information"]
+    assert "1" in rows["stability"]
+    assert "relief" not in rows, "one fit, one row"
+    for entry in ("mutual-information", "relieff", "stability-selection"):
+        assert f'href="#guide-{entry}"' in part, entry
+    said = sentences_of(part)
+    assert any("grid" in sentence and re.search(r"\bkept no", sentence) for sentence in said)
+    # Elastic net fits a number Target alone: it didn't run here, which isn't keeping nothing.
+    about_elastic_net = [sentence for sentence in said if "elastic_net" in sentence]
+    assert any("number Target" in sentence for sentence in about_elastic_net)
+    # What to know of how stability selection ran: its sample, and the fits that hadn't settled.
+    assert any("97" in sentence and "sample" in sentence for sentence in said)
+    assert any("1,234" in sentence and "converged" in sentence for sentence in said)
+    assert_says_best_of(part, 3)
+
+
+def test_the_path_shows_knn_s_own_lists_in_a_table_with_its_reason_under_it(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {})
+    recorded = recorded_search(monkeypatch)
+    part = searched_path_of(mixed_study(tmp_path))
+    (stage,) = [stage for stage in recorded.stages if stage.stage == search.NEIGHBOUR_STAGE]
+    (table,) = [table for table in tables_in(part) if "reduced" in shown(table)]
+    rows = rows_by_option(table)
+    assert set(stage.options) <= set(rows)
+    for trial in stage.trials:
+        assert text.number_text(trial.validation_score) in rows[trial.option], trial.option
+    assert "reduced (frozen)" in shown(table)
+    (comparison,) = stage.comparisons
+    before, under = part.split(table)
+    assert comparison.reason in flat_text_of(under)
+    assert comparison.reason not in flat_text_of(before)
+    assert_says_best_of(under, len(stage.options))
 
 
 def gated_search_sections(folder: Path, **study: object) -> tuple[list[str], str]:

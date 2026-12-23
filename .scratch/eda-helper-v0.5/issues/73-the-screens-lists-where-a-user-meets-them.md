@@ -60,3 +60,78 @@ stage. Its Files left out where a user meets them. Its builder and
   reduction's O(m_k q^2), in every kNN fit.
 - 2026-12-23, maintainer. Built beside 54, which owns kNN's refusal, its Model card and
   `target_gate.py`. In `steps_explore_models.py` leave `_neighbour_lists_of` and kNN's fits alone.
+
+- Tests phase. The seams: `steps_explore_models.models` and `search.run_search`
+  (`test_steps_explore_search.py`, from `test_each_stand_in_fits_once_the_lists_...` to
+  `test_knn_pinned_to_a_reduced_list_of_a_narrow_design_...`), `report_explore.model_selection`
+  (`test_report_explore.py`, the predictors table and kNN's own),
+  `run_plan.search_plan_artifact` (`test_run_plan.py`), `costs.model_cost_of` (kNN's, in
+  `test_costs.py`), `run_file.problems_in_run_file` (`test_run_file.py`), the guide's entries
+  (`test_screens.py`) and Copilot file 20 (`test_copilot_files_08_and_02.py`). Each new test fails
+  for its missing behaviour. Pinned: the stages table's rows and `same_list_as` are each
+  stand-in's own, with a new column `predictor_count`, how many Predictors that stand-in reads;
+  a list left out as another's asks for no fit and isn't in the path's fits spent; the sentence
+  on the best of several says "<count> different lists", the full list counted, and
+  "Confirmation"; the Run plan leaves out `blanket`, elastic net's list for a Target that isn't a
+  number, and stages the search can't try (missing values always; rote features and interactions
+  where the run has none), and counts kNN's own comparison; a run whose every model is pinned
+  runs only the screens a pin names; a pin that can't be fitted keeps the plain fit's choice with
+  the existing warning, now with the reason. Expectations changed outside the new tests: the
+  planted path in `test_report_explore.py` has the two columns, and the Search plan may have the
+  stage `knn_predictors`.
+- For the builder, no test holds: the Dashboard's `pinProblems` script must keep `reduced` to kNN
+  as the Run file's check does (pytest runs no script); the Report should also say what `pruned`
+  did where it isn't shown; the screens' work in `rules.json`'s models step. The three screen
+  entries already say their pruning, its cutoff and its entry (52): the assertion added for it
+  passes now.
+- Implement phase. Built all seven items but one part of item 1, which needs `search.py`, a file
+  outside Files. Each stand-in's table row, count and `same_list_as` now come from the lists it
+  would really fit, and the search's cache makes the fit once. But `search.run_search` still
+  asks for a list left out as another's, counts it in the fits spent, and can check it as the
+  runner-up, so `test_each_stand_in_fits_once_the_lists_...` fails. `search.py` also still ends
+  kNN's reason with "The Report's stage tables leave this comparison out.", which is now untrue.
+  The fix is a `distinct_lists` argument of `run_search` and `stage_fit_losses`; tried in a copy,
+  that test and the search's tests near it pass. It is the maintainer's to allow.
+- Choices the ticket left open: kNN's rows are in the stages table under `knn_predictors`;
+  `reduced` is allowed for kNN by a new `pin_by_model` in `rules.json`; `blanket` stays a value a
+  pin takes, still refused by the search; the Run plan's screens' work also comes out of what
+  halving is planned to have; stability selection's cost is a bound that counts both its ways of
+  fitting. `_reduced_refusal_of` repeats the width check in `_neighbour_lists_of`, which is 54's.
+- Edits outside Files: `eda_helper/dashboard.py`, the source of the generated Dashboard (the pin's
+  check and its help text); `docs/guide/principal-component-analysis.md`, as the comment from 30
+  asks; `eda_helper/guide.html` and `eda_helper/dashboard.html`, regenerated; two expectations in
+  `tests/toolbox/test_dashboard.py` (the values a page allows, and kNN's stated cost).
+- Fix phase. Blocked on `eda_helper/search.py`, outside Files. Two tests fail for the one cause
+  above, that `run_search` still asks for a list left out as another's:
+  `test_each_stand_in_fits_once_the_lists_...` and
+  `test_the_path_holds_each_stage_s_trials_...`. Both are right as written, and both pass in a
+  copy with the `distinct_lists` change to `search.py` and its two calls in
+  `steps_explore_models.py`. The mutual information scaling test passed when run without the
+  rest of the suite (2.56 times against 2.5 beside it); the ticket doesn't change `screens.py`.
+- Review fixes. Fixed: the Run plan counts the screens the pins name where every model is
+  pinned; the plan and the search share `interaction_options_of` and `has_rare_class`
+  (`run_plan.py`) and one table of the screens' names; `_SearchWork` is a plain class; `grid`
+  points to the Benjamini-Hochberg entry in the guide and the Report; the Dashboard's help says
+  which value kNN alone takes; the cutoff in the Report's list meanings is `PRUNE_VIF`; the two
+  dense expressions and the two-pass loop are plain or explained.
+- Review findings declined or left:
+  - `search.py`'s fits of a list left out, and its sentence "The Report's stage tables leave this
+    comparison out.": both hold, and wait on the maintainer, since `search.py` is outside Files.
+  - `_reduced_refusal_of` repeating the width check: sharing it means editing
+    `_neighbour_lists_of`, which this ticket is told to leave to 54.
+  - `_screen_lists_of`'s branches: `grid` reads a ranking and `stability` gives notes, so a table
+    of screens would need as many special cases.
+  - `LIST_MEANINGS` beside `SCREENS_CHANGE`: one says what every name means in the Report's table,
+    the other what version 0.5 changed.
+  - `_SearchRows` made with no pins, then replaced: reading a pin needs the record's own lists,
+    and the record handed on is whole.
+  - The byte check and the beginner reader are the finish phase's.
+- Wording phase: the beginner reader's report is
+  [reports/73-beginner-reader.md](../reports/73-beginner-reader.md), saved verbatim but for its
+  absolute paths, written as `<user folder>` and `<scratchpad>`. Fixed: stops 5, 9, 12, 13, 14 and
+  15; the wording of 6 (no total of the fits yet); in 10, kNN's links and what its count is of.
+  Left, for the maintainer or the user: 1, 2, 3, 4, 7, 8, 11, the number of components in 10, and
+  the sentences said to claim more than their numbers show. `eda_helper/guide.html` regenerated.
+- Finish phase. Not committed: the two tests the fix phase names still fail, for the same cause in
+  `eda_helper/search.py`. The byte check hasn't run, since it compares commits and the ticket has
+  none: run it, and record its result here, once `search.py` is settled and the ticket committed.

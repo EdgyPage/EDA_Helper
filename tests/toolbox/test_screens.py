@@ -352,6 +352,28 @@ def test_each_new_screen_has_a_guide_entry(entry: str) -> None:
     text = " ".join(re.sub(r"<[^>]+>", " ", section).split())
     assert "No Workflow runs it" not in text
     assert "predictors stage" in text
+    # Which pruning its list has had, the pruning's cutoff, and where to read of it.
+    assert "cutoff of 10" in text and "Pruning Predictors by VIF" in text
+
+
+def test_the_guided_search_s_entry_names_every_list_and_points_to_its_entry() -> None:
+    (section,) = entries_of(["guided-search"])
+    for name in ("full", "pruned", "elastic_net", "grid", "mutual_information", "relief",
+                 "stability", "reduced"):
+        assert f"<code>{name}</code>" in section, name
+    text = " ".join(re.sub(r"<[^>]+>", " ", section).split())
+    for title in ("Pruning Predictors by VIF", "Elastic net", "Benjamini-Hochberg adjustment",
+                  "Mutual information", "ReliefF", "Stability selection",
+                  "Principal component analysis"):
+        assert title in text, title
+    assert any("reduced" in sentence and re.search(r"\bown\b[^.]*\bscores\b", sentence)
+               for sentence in re.split(r"(?<=[.])\s+", text)), "kNN compares its own lists"
+
+
+def test_the_principal_components_entry_says_which_rule_sets_knn_s_count() -> None:
+    (section,) = entries_of(["principal-component-analysis"])
+    text = " ".join(re.sub(r"<[^>]+>", " ", section).split()).lower()
+    assert "intrinsic dimension" in text
 
 
 # Its cost

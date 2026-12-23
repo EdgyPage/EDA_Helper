@@ -18,6 +18,7 @@ from .artifacts import artifact_id_of
 from .charts_distributions import Chart
 from .charts_models import search_path_chart
 from .charts_winner import PREDICTIONS_PREFIX, WINNER_PREFIXES, charts_from_tables
+from .collinearity import PRUNE_VIF
 from .halving import RUNG_TRAINING_ROWS
 from .records import ArtifactData, SearchPath, StepInputs
 from .report_claims import ranked_text
@@ -26,12 +27,26 @@ from .report_explore_shared import CLASS_TYPES, YES_NO_TYPES, _View
 from .run_summary import SEARCH_PROFILE
 from .segments import leaderboard_slots_of, ranked_rows_of, ranking_rule_of
 from .steps_explore import PROFILE, SEARCH_PATH, SEARCH_RUNGS, SEARCH_STAGES
+from .steps_explore_models import MISSING_LISTS, NEIGHBOUR_REASON
 from .target_gate import TARGET_GATE, TargetGate
 from .text import number_text
 from .winner_checks import WarningFacts, warnings_of
 from .wording import count_of, joined_as_list, level_words
 
 
+# What each Predictor list's name means, as the captions of the tables of lists say it, and
+# the guide's entries on them.
+LIST_MEANINGS = (
+    "The lists are full: every Predictor; pruned: those your pruning Decisions keep; "
+    "elastic_net: those an elastic net keeps; grid: those the one-Predictor tests keep; "
+    "mutual_information: those that tell something of the Target when read alone; relief: "
+    "those ReliefF keeps; and stability: those stability selection keeps. The last four leave "
+    f"out Predictors that repeat others (VIF pruning, cutoff {PRUNE_VIF}).")
+LIST_ENTRIES = ("vif-pruning", "elastic-net", "benjamini-hochberg", "mutual-information",
+                "relieff", "stability-selection")
+# The guide's entries on the lists k-nearest neighbours compares for itself.
+NEIGHBOUR_ENTRIES = ("k-nearest-neighbours", "principal-component-analysis",
+                     "intrinsic-dimension")
 # The sentence on choosing the best of many candidates on the Validation part.
 WINNERS_CURSE = ("Choosing the best of {count} candidates on the Validation part flatters its "
                  "score there; the Confirmation part's score, checked once, is the fair one.")
@@ -53,7 +68,7 @@ def _search_path_html(links: report.ReportLinks, target: str) -> str:
                if message not in compared]
     shown = [f"<p>{_search_description(links, target, bool(skipped), bool(compared))} "
              f"{report.guide_links(('guided-search', 'successive-halving'), links)}</p>"]
-    shown += _stage_tables(stages, skipped=bool(skipped), compared=compared)
+    shown += _stage_tables(stages, searched.data, links, skipped=bool(skipped))
     rungs = links.artifacts[artifact_id_of(SEARCH_RUNGS, target)]
     shown.append(table_or_collapsed_html(replace(rungs, data=rungs.data.rename(columns={
         "rung": "round", "entered": "candidates entered", "went_on": "went on"}))))
@@ -97,11 +112,25 @@ def _target_gate_html(links: report.ReportLinks, target: str) -> str:
     return f"<p>{gate_html} {report.guide_links(('target-gate',), links)}</p>"
 
 
-def _stage_tables(stages: ArtifactData, *, skipped: bool, compared: list[str]) -> list[str]:
-    """Each stage's table of trials, the reason for each choice of Predictor list the search
-    `compared` below the predictors stage's."""
+def _stage_tables(stages: ArtifactData, profile: dict[str, object],
+                  links: report.ReportLinks, *, skipped: bool) -> list[str]:
+    """Each stage's table of trials. Below a table of Predictor lists come the reason for each
+    choice, from the search's `profile`, and what to know of the lists: how many the choice was
+    made from, those with no row, and how the screens ran."""
+    neighbour_reason = profile.get(NEIGHBOUR_REASON)
+    reasons = [reason for reason in profile.get("comparisons", [])
+               if reason != neighbour_reason]
+    notes = [*profile.get(MISSING_LISTS, {}).values(), *profile.get("screens", [])]
     shown = []
     for stage, rows in stages.data.groupby("stage", sort=False):
+        if stage == search.NEIGHBOUR_STAGE:
+            shown.append(table_or_collapsed_html(replace(
+                stages, title="k-nearest neighbours' own Predictor lists",
+                data=_stage_as_shown(rows), caption=_neighbour_caption(skipped=skipped))))
+            own_reasons = [] if neighbour_reason is None else [neighbour_reason]
+            shown += _paragraphs([*own_reasons, _best_of_lists_text(rows)])
+            shown.append(f"<p>{report.guide_links(NEIGHBOUR_ENTRIES, links)}</p>")
+            continue
         name = str(stage).replace("_", " ")
         caption = (f"Each {name} option's Validation score and interval for each stand-in "
                    "model; the option each chose is marked (frozen) and kept for the "
@@ -110,11 +139,51 @@ def _stage_tables(stages: ArtifactData, *, skipped: bool, compared: list[str]) -
             caption = (f"Validation scores and intervals for the {name} options each "
                        "stand-in model could score. The option it chose for later stages "
                        "is marked (frozen).")
+        if stage == search.PREDICTORS_STAGE:
+            caption = (f"{caption} {LIST_MEANINGS} The Predictors column counts those the "
+                       "model reads from the list, after its choices at the stages before. A "
+                       "list that comes to the same Predictors as another has no row of its "
+                       "own: the other's row names it, in the column \"same list as\".")
         shown.append(table_or_collapsed_html(replace(
             stages, title=f"The {name} stage", data=_stage_as_shown(rows), caption=caption)))
         if stage == search.PREDICTORS_STAGE:
-            shown += [f"<p>{page.escaped_text(reason)}</p>" for reason in compared]
+            shown += _paragraphs([*reasons, _best_of_lists_text(rows), *notes])
+            shown.append(f"<p>{report.guide_links(LIST_ENTRIES, links)}</p>")
+    if notes and not (stages.data["stage"] == search.PREDICTORS_STAGE).any():
+        shown += _paragraphs(["The predictors stage has no table: every list it had was the "
+                              "full list (every Predictor).", *notes])
     return shown
+
+
+def _paragraphs(sentences: list[str]) -> list[str]:
+    """Each of `sentences` that says something, as a paragraph."""
+    return [f"<p>{page.escaped_text(sentence)}</p>" for sentence in sentences if sentence]
+
+
+def _neighbour_caption(*, skipped: bool) -> str:
+    """The caption of the table of the lists kNN compares."""
+    scored = " it could score" if skipped else ""
+    return (f"Each Predictor list{scored} that k-nearest neighbours (knn) compared by its own "
+            "Validation score, with its interval, in place of a stand-in's choice; its choice "
+            "is marked (frozen). The names mean what they do at the predictors stage, and "
+            "reduced is every Predictor read through a few principal components (combined "
+            "scores) in place of the columns; its row counts the Predictors, not the "
+            "components.")
+
+
+def _best_of_lists_text(rows: pd.DataFrame) -> str:
+    """The sentence on choosing the best of the several Predictor lists in `rows`, a stage's
+    trials; "" where no model had more than one."""
+    counts = rows.groupby("stand_in", sort=False).size()
+    if counts.max() < 2:
+        return ""
+    tried = f"{number_text(int(counts.iloc[0]))} different lists"
+    if counts.nunique() > 1:
+        each = joined_as_list([f"{number_text(int(count))} for {stand_in}"
+                               for stand_in, count in counts.items()])
+        tried = f"several different lists ({each})"
+    return (f"Each choice was made from {tried}, and the best of several looks better than it "
+            "is on the rows that chose it, so the score on Confirmation is the check.")
 
 
 def _search_description(links: report.ReportLinks, target: str, skipped: bool,
@@ -162,16 +231,24 @@ def _search_description(links: report.ReportLinks, target: str, skipped: bool,
 
 
 def _stage_as_shown(rows: pd.DataFrame) -> pd.DataFrame:
-    """One stage's trials as its table shows them, each stand-in's choice marked "(frozen)"."""
+    """One stage's trials as its table shows them, each stand-in's choice marked "(frozen)",
+    and for a stage of Predictor lists how many Predictors each holds and its other names."""
     options = rows["option"].astype(str)
     # A stage's table holds one row a trial, a count the search's budget bounds.
     frozen = options.str.cat(others=[" (frozen)"] * len(options))
     options = options.where(~rows["chosen"].astype(bool), frozen)
-    return pd.DataFrame({"stand-in model": rows["stand_in"].to_numpy(),
-                         "option": options.to_numpy(),
-                         "Validation score": rows["validation_score"].to_numpy(),
-                         "interval low": rows["validation_low"].to_numpy(),
-                         "interval high": rows["validation_high"].to_numpy()})
+    model = "stand-in model"
+    if (rows["stage"] == search.NEIGHBOUR_STAGE).all():
+        model = "model"
+    table = pd.DataFrame({model: rows["stand_in"].to_numpy(),
+                          "option": options.to_numpy(),
+                          "Validation score": rows["validation_score"].to_numpy(),
+                          "interval low": rows["validation_low"].to_numpy(),
+                          "interval high": rows["validation_high"].to_numpy()})
+    if rows["predictor_count"].notna().all():
+        table["Predictors"] = rows["predictor_count"].astype(int).to_numpy()
+        table["same list as"] = rows["same_list_as"].to_numpy()
+    return table
 
 
 def _search_path_figure(links: report.ReportLinks, target: str) -> str:

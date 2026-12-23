@@ -379,6 +379,16 @@ COVERAGE_MIN, COVERAGE_MAX = run_file.RANGES["suite.coverage"]
 SUITE_DEFAULTS = run_file.LATER_KEYS["section_keys"]["suite"]
 INTERACTION_MEMORY_THRESHOLD = run_file.RUN_FILE_RULES["interaction_memory_threshold"]
 
+
+def _own_pin_choices_text() -> str:
+    """The choices a pin takes for one model alone, as the pin's help lists them."""
+    texts = []
+    for model, stages in run_file.ALLOWED_VALUES["pin_by_model"].items():
+        for stage, choices in stages.items():
+            texts.append(f"{stage} ({', '.join(map(json.dumps, choices))}) for {model}")
+    return "; ".join(texts)
+
+
 SUITE_MODEL_FIELDS = [
     field("only", "The Model library", "model_library",
           "Which models the models step fits. Tick a model to fit it, and open its settings "
@@ -420,7 +430,8 @@ SUITE_MODEL_FIELDS = [
           '{"logit": {"weights": "balanced", "predictors": "pruned", "reduction": "none"}}. '
           'Allowed choices by stage: '
           + '; '.join(f"{stage} ({', '.join(map(json.dumps, choices))})"
-                      for stage, choices in run_file.ALLOWED_VALUES["pin"].items()) + '.'),
+                      for stage, choices in run_file.ALLOWED_VALUES["pin"].items())
+          + f'. One model alone may also take: {_own_pin_choices_text()}.'),
     field("budget", "Search budget", "budget",
           'Type 90 minutes and clear the field for the default. The search spends this '
           'allowance on work to try. The amount sets no clock deadline.'),
@@ -2124,16 +2135,19 @@ function pinProblems(pin) {
     const found = objectProblems(label, settings, stages, stages);
     problems.push(...found);
     if (found.length === 0) {
-      problems.push(...pinChoiceProblems(label, settings));
+      problems.push(...pinChoiceProblems(label, model, settings));
     }
   }
   return problems;
 }
 
-function pinChoiceProblems(label, settings) {
+function pinChoiceProblems(label, model, settings) {
   const problems = [];
+  const byModel = ALLOWED_VALUES.pin_by_model;
+  const ownChoices = hasKey(byModel, model) ? byModel[model] : {};
   for (const [stage, value] of Object.entries(settings)) {
-    const allowed = ALLOWED_VALUES.pin[stage];
+    const own = hasKey(ownChoices, stage) ? ownChoices[stage] : [];
+    const allowed = [...ALLOWED_VALUES.pin[stage], ...own];
     if (!allowed.includes(value)) {
       const choices = joinedAsList(allowed.map(choice => jsonOf(choice)), 'or');
       problems.push(checkSentence('pin_choice', {label: `${label}.${stage}`, choices,

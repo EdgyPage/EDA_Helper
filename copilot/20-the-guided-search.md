@@ -38,10 +38,11 @@ the models themselves, load `08-choosing-models.md` beside it.
   model skips the search, taking the plain fit's choice for each it omits.
   Stages and choices: `fills` (`"none"`, `"mean"`, `"median"`, `"mode"`,
   `"missing_level"`, `"iterative"`); `features` (`"off"`, `"on"`); `interactions` (0, 10,
-  25); `predictors` (`"full"`, `"pruned"`, `"elastic_net"`, `"blanket"`); `reduction`
-  (`"none"`, `"cluster_means"`, `"pca"`, `"famd"`, `"pls"`, `"lda"`); `encoding` (`"none"`,
-  50, 10); `weights` (`"none"`, `"balanced"`, `"rare_class_sample"`,
-  `"random_oversampling"`, `"smote"`, `"smote_nc"`).
+  25); `predictors` (`"full"`, `"pruned"`, `"elastic_net"`, `"grid"`,
+  `"mutual_information"`, `"relief"`, `"stability"`, `"blanket"`, and for `knn` alone
+  `"reduced"`); `reduction` (`"none"`, `"cluster_means"`, `"pca"`, `"famd"`, `"pls"`,
+  `"lda"`); `encoding` (`"none"`, 50, 10); `weights` (`"none"`, `"balanced"`,
+  `"rare_class_sample"`, `"random_oversampling"`, `"smote"`, `"smote_nc"`).
 - **R3** Reading the search's path in a Report: file `08-choosing-models.md`'s R13, or
   `18-a-report-s-model-and-data-parts.md` for the rest of the Report.
 - **R4** Copy `suite` whole, every key in `run.json` kept unless asked; a budget is in
