@@ -6,8 +6,7 @@ Node's events are collapsed to one row per Unit, and the rows joined on the Unit
 
 - from a Node whose dataset carries the Unit key: how many events the Unit had there and
   whether it had any, always; its last value of each measured column; and, where the events
-  have a start and an end, the hours from its first start to its last end there. Each is a
-  Proposal.
+  have a start and an end, the hours from its first start to its last end there.
 - from the Node that holds the Target: each Target's last value, and a second Target,
   "reached the end" (yes or no), with the share of Units that never got there.
 - from a Node with no Unit key, such as staffing per day: its value on the day the Unit was
@@ -15,13 +14,12 @@ Node's events are collapsed to one row per Unit, and the rows joined on the Unit
   same day shares the value, so the day goes in the table too, for standard errors
   clustered by day.
 
-Only what precedes the outcome counts: an event that ends after its Unit's outcome is left
-out of that Unit's Predictors, and counted in their change records, which become their
-Lineage. Given the Run file's follow-up days, an outcome counts only within that many days of
-the Unit's first event, and a Unit that started too late to be followed for all of them is
-left out. Each edge is checked against the times: the share of Units whose times
-run against it, and the Units that came back to an earlier Node, are warned about, never
-refused.
+Only what precedes the outcome counts: an event that ends after its Unit's outcome is left out
+of that Unit's Predictors, and counted in their Lineage. Given the Run file's follow-up days,
+an outcome counts only within that many days of the Unit's first event, and a Unit that started
+too late to be followed for all of them is left out. Each edge is checked against the times:
+the share of Units whose times run against it, and the Units that came back to an earlier Node,
+are warned about, never refused.
 
 Unit keys become integer codes, and the table is built one column at a time by placing each
 Unit's value at its code, so no join ever holds two Nodes' events side by side.
@@ -37,12 +35,12 @@ import pandas as pd
 
 from .cache import code_dtype_of
 from .clean_dataset import read_unit_key_levels, unit_numbers_in_code_order_of
-from .records import ArtifactData, ChangeRecord, Proposal, StepResult
+from .records import ArtifactData, LineageEntry
 from .wording import count_of
 from .refusals import refuse
 from .text import duration_text, number_text, percent_text
 
-# The effects step whose work this is (as `workflows` names the steps).
+# The effects step whose work this is (as `workflows` names the steps), for the Lineage.
 STEP = "graphs_and_units"
 # The second Target every effects run is offered.
 REACHED_THE_END = "reached the end"
@@ -51,16 +49,9 @@ REACHED_THE_END = "reached the end"
 EDGE_TOLERANCE = pd.Timedelta(hours=1)
 # The share of Units against an edge above which the run warns.
 SHARE_AGAINST_WARNED = 0.01
-# The Artifacts this module makes, which its Proposals and change records cite.
+# The Artifacts this module makes; the Lineage cites the first.
 NODES_ARTIFACT_ID = "table:units-by-node"
 EDGES_ARTIFACT_ID = "table:units-edge-order"
-# How each Unit-table column was made from a Node's events, as its Proposal's
-# change["made_as"] says, and as effects' steps read it.
-MADE_AS_COUNT = "count"
-MADE_AS_HAPPENED = "happened"
-MADE_AS_LAST_VALUE = "last value"
-MADE_AS_DURATION = "duration"
-MADE_AS_VALUE_ON_THE_DAY = "value on the day"
 # Every time here is held at one-second resolution, as a Clean dataset holds it.
 SECONDS = "datetime64[s]"
 NO_TIME = np.datetime64("NaT", "s")
@@ -77,7 +68,7 @@ class NodeEvents:
     The codes are 0 for Training, 1 for Validation, 2 for Confirmation and
     -1 for a row left out.
     `time_column` holds when each event happened (for a Node with no Unit key, its day), None
-    where the dataset has no time. `columns` are the measured columns, each offered as its last
+    where the dataset has no time. `columns` are the measured columns, each read as its last
     value per Unit. `start_column` and `end_column`, where both are named, give each Unit's
     hours at the Node.
     """
@@ -94,7 +85,7 @@ class NodeEvents:
 
 
 @dataclass(frozen=True, kw_only=True)
-class EdgeOrder:
+class _EdgeOrder:
     """One edge, `from_node` -> `into_node`, against the times.
 
     - `units_with_both_times`: the Units with a time at both Nodes;
@@ -121,34 +112,27 @@ class UnitTable:
 
     - `table`: followed Units in first-seen order, numbered from zero;
     - `part_codes`: each Unit's Split part, -1 for none;
-    - `graph_names` maps a Proposal column name to its name on the graph, for example
-      `{"pick: last weight": "weight"}`;
-    - `predictors`: the columns offered as Predictors, each with its Proposal and change
-      record in `step_result`;
-    - `targets`: the Targets, "reached the end" last;
+    - `graph_names`: the measured columns, each named as on the graph, in table order;
     - `day_columns`: for each edge from a Node with no Unit key, the day each Unit took its
-      value, named "<Node>: day at <Node it points into>", to cluster standard errors on;
-    - `events_left_out`: per Node, the events left out for ending after their Unit's outcome
-      (or its follow-up days); empty where no outcome time was named;
+      value, named "<Node>: day read for <Node it points into>", to cluster standard errors
+      on;
     - `dropped_out_share`: the share of Units that never reached the end;
     - `units_left_out`: the Units that started too late to be followed for all the follow-up
       days, and aren't in the table;
-    - `edge_orders`: each edge against the times;
-    - `warnings`: plain sentences for the Report.
+    - `warnings`: plain sentences for the Report;
+    - `artifacts`: each Node's events by Unit, and each edge against the times;
+    - `lineage_entries`: the Lineage of each column in `graph_names`.
     """
 
     table: pd.DataFrame
     part_codes: np.ndarray
-    graph_names: dict[str, str]
-    predictors: list[str]
-    targets: list[str]
+    graph_names: list[str]
     day_columns: list[str]
-    events_left_out: dict[str, int]
-    edge_orders: list[EdgeOrder]
     dropped_out_share: float
     units_left_out: int
     warnings: list[str]
-    step_result: StepResult
+    artifacts: list[ArtifactData]
+    lineage_entries: list[LineageEntry]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -199,18 +183,16 @@ class _UnitTableParts:
     """What `unit_table_of` builds as it goes.
 
     - `columns`: the table's columns by name, each a value per Unit code;
-    - `step`: the step's Proposals, change records and Artifacts;
-    - `predictors`, `day_columns`: those columns' names, in order;
+    - `graph_names`, `day_columns`: the measured columns' names and the days', in order;
+    - `lineage_entries`: the Lineage of each measured column;
     - `node_rows`: one row per Node, for the Nodes' Artifact;
     - `warnings`: plain sentences for the Report.
     """
 
-    use_graph_names: bool
     columns: dict[str, np.ndarray | pd.Series] = field(default_factory=dict)
-    graph_names: dict[str, str] = field(default_factory=dict)
-    step: StepResult = field(default_factory=StepResult)
-    predictors: list[str] = field(default_factory=list)
+    graph_names: list[str] = field(default_factory=list)
     day_columns: list[str] = field(default_factory=list)
+    lineage_entries: list[LineageEntry] = field(default_factory=list)
     node_rows: list[dict[str, object]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -218,10 +200,8 @@ class _UnitTableParts:
 def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, target_node: str,
                   targets: list[str], outcome_time_column: str | None,
                   follow_up_days: int | None = None, keyless_lag_days: int = 0,
-                  tolerance: pd.Timedelta = EDGE_TOLERANCE,
-                  use_graph_names: bool = False) -> UnitTable:
-    """One row per Unit, from each Node's events, with the Proposals, Lineage and warnings
-    that made it.
+                  tolerance: pd.Timedelta = EDGE_TOLERANCE) -> UnitTable:
+    """One row per Unit, from each Node's events, with its Artifacts, Lineage and warnings.
 
     `edges` are the Causal graph's, as (from, to) Node names. `target_node` names the Node
     that holds the `targets`, columns of its dataset; `outcome_time_column`, `follow_up_days`
@@ -229,12 +209,12 @@ def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, targ
     only up to its outcome; `tolerance` is how far a Unit's times may run against an edge
     before they count as against it.
 
-    Each Predictor is named for its Node and how it was made: "pick: count", "pick:
-    happened", "pick: last weight", "pick: duration in hours", and, from staffing, a Node with
-    no Unit key whose edge points into pick, "staffing: staff on the day at pick" ("1 day
-    before the day" with a lag of 1). "staffing: day read for pick", the day each Unit took
-    staffing's values from, isn't a Predictor: it is there to cluster standard errors on.
-    With `use_graph_names`, each measured value keeps its column name on the graph.
+    Each measured column keeps its name on the graph, such as "weight", so no two Nodes may
+    measure columns of the same name. A Node with no Unit key, such as staffing, has one edge
+    into a Node with one, such as pick, which says the day each Unit takes its values from.
+    That day is kept as "staffing: day read for pick". It isn't a Predictor: it is there to
+    cluster standard errors on. The other columns are named for their Node and how they were
+    made: "pick: count", "pick: happened" and "pick: duration in hours".
     """
     _check_nodes(nodes, edges, target_node, targets, outcome_time_column)
     keyed_events = [node for node in nodes if node.unit_key is not None]
@@ -244,9 +224,8 @@ def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, targ
     part_codes = _unit_parts_of(keyed, target_node, units_count)
     outcomes = _outcomes_of(keyed[target_node], list(keyed.values()), outcome_time_column,
                             follow_up_days)
-    parts = _UnitTableParts(use_graph_names=use_graph_names)
+    parts = _UnitTableParts()
     first_counted_times: dict[str, np.ndarray] = {}
-    events_left_out: dict[str, int] = {}
     for name, keyed_node in keyed.items():
         counted, left_out = _counted_events(keyed_node, outcomes)
         first_counted_times[name] = _per_unit_times(keyed_node.times, keyed_node.codes, counted,
@@ -255,21 +234,19 @@ def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, targ
             _add_node_summary(parts, keyed_node, counted, None)
         else:
             _add_node_summary(parts, keyed_node, counted, left_out)
-        if name == target_node:
-            continue
-        if outcome_time_column is not None:
-            events_left_out[name] = left_out
-        _add_node_predictors(parts, keyed_node, counted, left_out, outcomes)
+        if name != target_node:
+            _add_node_columns(parts, keyed_node, counted, left_out, outcomes)
     dropped_out_share = _add_targets(parts, keyed[target_node], targets, outcomes)
     by_name = {node.node: node for node in nodes}
     for source, into in edges:
         if by_name[source].unit_key is None and into in keyed:
-            _add_keyless_predictors(parts, by_name[source], into, first_counted_times[into],
-                                    keyless_lag_days)
+            _add_keyless_columns(parts, by_name[source], into, first_counted_times[into],
+                                 keyless_lag_days)
     edge_orders = [_edge_order_of(keyed.get(source), keyed.get(into), source, into, tolerance)
                    for source, into in edges]
     _add_time_warnings(parts, nodes, edge_orders, outcomes, follow_up_days, tolerance)
-    _add_artifacts(parts, edge_orders, int(outcomes.followed.sum()), tolerance)
+    artifacts = _artifacts_of(parts.node_rows, edge_orders, int(outcomes.followed.sum()),
+                              tolerance)
     if not outcomes.followed.all():
         part_codes = part_codes[outcomes.followed]
         for column, values in parts.columns.items():
@@ -278,12 +255,10 @@ def unit_table_of(nodes: list[NodeEvents], edges: list[tuple[str, str]], *, targ
             else:
                 parts.columns[column] = values[outcomes.followed]
     return UnitTable(table=pd.DataFrame(parts.columns, copy=False), part_codes=part_codes,
-                     graph_names=parts.graph_names, predictors=parts.predictors,
-                     targets=[*targets, REACHED_THE_END], day_columns=parts.day_columns,
-                     events_left_out=events_left_out, edge_orders=edge_orders,
+                     graph_names=parts.graph_names, day_columns=parts.day_columns,
                      dropped_out_share=dropped_out_share,
                      units_left_out=int((~outcomes.followed).sum()), warnings=parts.warnings,
-                     step_result=parts.step)
+                     artifacts=artifacts, lineage_entries=parts.lineage_entries)
 
 
 # --- Checking what was given ----------------------------------------------------------------
@@ -449,15 +424,14 @@ def _per_unit_times(times: np.ndarray | None, codes: np.ndarray, mask: np.ndarra
 def _unit_parts_of(keyed: dict[str, _KeyedNode], target_node: str,
                    units_count: int) -> np.ndarray:
     """Each Node's last event overrides earlier Nodes, the Target's Node taking priority.
-    A row left out of the Split also overrides earlier parts. As in a stable time sort,
-    events with no time come last for the Split."""
+    A row left out of the Split also overrides earlier parts. The Target's Node gives a
+    Unit's part and its outcome from the same event."""
     parts = np.full(units_count, -1, dtype=np.int8)
     others = [node for name, node in keyed.items() if name != target_node]
     for node in [*others, keyed[target_node]]:
         event_parts = node.node_events.part_codes
         if event_parts is not None:
-            rows, codes = _last_event_rows(node.codes, node.times, node.codes >= 0,
-                                          missing_time_last=True)
+            rows, codes = _last_event_rows(node.codes, node.times, node.codes >= 0)
             parts[codes] = event_parts[rows]
     return parts
 
@@ -518,12 +492,11 @@ def _counted_events(node: _KeyedNode, outcomes: _Outcomes) -> tuple[np.ndarray, 
     return counted & ~too_late, int(too_late.sum())
 
 
-def _last_event_rows(codes: np.ndarray, times: np.ndarray | None, mask: np.ndarray, *,
-                     missing_time_last: bool = False
+def _last_event_rows(codes: np.ndarray, times: np.ndarray | None, mask: np.ndarray
                      ) -> tuple[np.ndarray, np.ndarray]:
     """The row of each code's last event among those `mask` keeps, by time (an event with no
     time before any with one; rows in the dataset's order where there are no times), and the
-    code of each, in code order. For the Split alone, missing times sort last."""
+    code of each, in code order."""
     rows = np.flatnonzero(mask)
     if rows.size == 0:
         return rows, rows
@@ -533,10 +506,8 @@ def _last_event_rows(codes: np.ndarray, times: np.ndarray | None, mask: np.ndarr
     if times is None:
         order = np.argsort(row_codes, kind="stable")
     else:
-        row_times = times[rows]
-        if not missing_time_last:
-            row_times = row_times.view("int64")
-        order = np.lexsort((row_times, row_codes))
+        # As a number, a missing time is the smallest, so it sorts first.
+        order = np.lexsort((times[rows].view("int64"), row_codes))
     rows = rows[order]
     row_codes = row_codes[order]
     is_last = np.append(row_codes[1:] != row_codes[:-1], True)
@@ -568,51 +539,30 @@ def _add_node_summary(parts: _UnitTableParts, node: _KeyedNode, counted: np.ndar
                               f"{events.unit_key}, so they are left out.")
 
 
-def _add_node_predictors(parts: _UnitTableParts, node: _KeyedNode, counted: np.ndarray,
-                         left_out: int, outcomes: _Outcomes) -> None:
-    """Add `node`'s Predictors, one value per Unit from the events `counted`: how many events
+def _add_node_columns(parts: _UnitTableParts, node: _KeyedNode, counted: np.ndarray,
+                      left_out: int, outcomes: _Outcomes) -> None:
+    """Add `node`'s columns, one value per Unit from the events `counted`: how many events
     and whether any happened, always; the last value of each measured column; and the hours
     from first start to last end, where the dataset names both. `left_out` is how many events
     were left out for ending after their Unit's outcome."""
     events = node.node_events
     name = events.node
     units_count = len(outcomes.followed)
+    counts = np.bincount(node.codes[counted], minlength=units_count)
+    parts.columns[f"{name}: count"] = counts
+    parts.columns[f"{name}: happened"] = counts > 0
     before = _before_outcome_text(outcomes)
     left_out_text = _left_out_text(name, left_out, node.end_times is not None, outcomes)
     raw = [column for column in (events.unit_key, events.time_column, events.end_column)
            if column is not None]
-    counts = np.bincount(node.codes[counted], minlength=units_count)
-    _add_predictor(parts, column=f"{name}: count", values=counts, node=name,
-                   made_as=MADE_AS_COUNT,
-                   evidence=f"How many {name} events each Unit had{before}, 0 for a Unit never "
-                            f"at {name}, offered as a Predictor.",
-                   reason=f"How many {name} events each Unit had{before}. {left_out_text}",
-                   raw_columns=raw)
-    _add_predictor(parts, column=f"{name}: happened", values=counts > 0, node=name,
-                   made_as=MADE_AS_HAPPENED,
-                   evidence=f"Whether each Unit had any {name} event{before} (yes or no), "
-                            f"offered as a Predictor.",
-                   reason=f"Whether each Unit had any {name} event{before}. {left_out_text}",
-                   raw_columns=raw)
     rows, codes = _last_event_rows(node.codes, node.times, counted)
     for column in events.columns:
-        _add_predictor(parts, column=f"{name}: last {column}", node=name,
-                       made_as=MADE_AS_LAST_VALUE,
-                       values=_values_by_unit(events.events[column], rows, codes, units_count),
-                       evidence=f"Each Unit's last {column} at {name}{before}, offered as a "
-                                f"Predictor.",
-                       reason=f"Each Unit's {column} at its last {name} event{before}. "
-                              f"{left_out_text}",
-                       raw_columns=[*raw, column])
+        _add_measured_column(
+            parts, column, _values_by_unit(events.events[column], rows, codes, units_count),
+            reason=f"Each Unit's {column} at its last {name} event{before}. {left_out_text}",
+            raw_columns=[*raw, column])
     if events.start_column is not None and events.end_column is not None:
-        hours = _hours_at_node(node, counted)
-        _add_predictor(parts, column=f"{name}: duration in hours", node=name,
-                       made_as=MADE_AS_DURATION, values=hours,
-                       evidence=f"The hours from each Unit's first start to its last end at "
-                                f"{name}{before}, offered as a Predictor.",
-                       reason=f"The hours from each Unit's first {events.start_column} to its "
-                              f"last {events.end_column} at {name}{before}. {left_out_text}",
-                       raw_columns=[*raw, events.start_column])
+        parts.columns[f"{name}: duration in hours"] = _hours_at_node(node, counted)
 
 
 def _hours_at_node(node: _KeyedNode, counted: np.ndarray) -> np.ndarray:
@@ -626,35 +576,23 @@ def _hours_at_node(node: _KeyedNode, counted: np.ndarray) -> np.ndarray:
     return (ends - starts) / np.timedelta64(1, "h")
 
 
-def _add_predictor(parts: _UnitTableParts, *, column: str, values: np.ndarray | pd.Series,
-                   node: str, made_as: str, evidence: str, reason: str,
-                   raw_columns: list[str]) -> None:
-    """Add one Predictor to the table, with its Proposal and its change record, both citing
-    the Nodes' Artifact. Once a Decision accepts the Proposal, the runner turns the change
-    record into the Predictor's Lineage entry (`lineage.lineage_entry_of`), so `reason` is
-    what its Lineage says."""
-    proposal_id = f"units:{column}"
-    name = column
-    if parts.use_graph_names and made_as in (MADE_AS_LAST_VALUE, MADE_AS_VALUE_ON_THE_DAY):
-        name = raw_columns[-1]
-        parts.graph_names[column] = name
-    parts.columns[name] = values
-    parts.predictors.append(name)
-    parts.step.proposals.append(Proposal(
-        id=proposal_id, step=STEP, columns=[column],
-        change={"column": column, "node": node, "made_as": made_as}, evidence=evidence,
-        artifact_ids=[NODES_ARTIFACT_ID]))
-    parts.step.change_records.append(ChangeRecord(
-        column=column, raw_columns=raw_columns, reason=reason, artifact_id=NODES_ARTIFACT_ID,
-        proposal_id=proposal_id))
+def _add_measured_column(parts: _UnitTableParts, column: str, values: pd.Series, *,
+                         reason: str, raw_columns: list[str]) -> None:
+    """Add one measured column to the table under its name on the graph, with its Lineage,
+    which cites the Nodes' Artifact. The drawn graph, which names each Node's columns, is the
+    Decision that accepts it, so no Proposal is asked."""
+    parts.columns[column] = values
+    parts.graph_names.append(column)
+    parts.lineage_entries.append(LineageEntry(
+        column=column, step=STEP, reason=reason, raw_columns=raw_columns,
+        artifact_id=NODES_ARTIFACT_ID))
 
 
 def _add_targets(parts: _UnitTableParts, target: _KeyedNode, targets: list[str],
                  outcomes: _Outcomes) -> float:
     """Add each Target, its value at the Unit's last event at the Node that holds it (missing
-    for a Unit that didn't reach the end), and "reached the end" with its Proposal and change
-    record; return the share of followed Units that never reached the end."""
-    name = target.node_events.node
+    for a Unit that didn't reach the end), and "reached the end"; return the share of
+    followed Units that never reached it."""
     units_count = len(outcomes.followed)
     for column in targets:
         values = _values_by_unit(target.node_events.events[column], outcomes.target_rows,
@@ -663,30 +601,13 @@ def _add_targets(parts: _UnitTableParts, target: _KeyedNode, targets: list[str],
     parts.columns[REACHED_THE_END] = outcomes.reached
     followed = int(outcomes.followed.sum())
     reached = int((outcomes.reached & outcomes.followed).sum())
-    dropped_out_share = 0.0
-    if followed:
-        dropped_out_share = 1 - reached / followed
-    by_when = "by the data's last time"
-    if outcomes.follow_up_days is not None:
-        by_when = f"within {count_of(outcomes.follow_up_days, 'day')} of their first event"
-    reason = (f"{number_text(followed - reached)} of the {number_text(followed)} Units "
-              f"({percent_text(dropped_out_share)}) hadn't reached {name} "
-              f"{by_when}, so estimates for {', '.join(targets)} use only the "
-              f"{number_text(reached)} that had.")
-    proposal_id = f"units:{REACHED_THE_END}"
-    parts.step.proposals.append(Proposal(
-        id=proposal_id, step=STEP, columns=[REACHED_THE_END],
-        change={"target": REACHED_THE_END}, artifact_ids=[NODES_ARTIFACT_ID],
-        evidence=f"{reason} \"{REACHED_THE_END}\" (yes or no) is offered as a second Target, "
-                 f"so what goes with Units getting there, or not, is studied too."))
-    parts.step.change_records.append(ChangeRecord(
-        column=REACHED_THE_END, raw_columns=[target.node_events.unit_key], reason=reason,
-        artifact_id=NODES_ARTIFACT_ID, proposal_id=proposal_id))
-    return dropped_out_share
+    if followed == 0:
+        return 0.0
+    return 1 - reached / followed
 
 
-def _add_keyless_predictors(parts: _UnitTableParts, keyless: NodeEvents, into: str,
-                            first_times: np.ndarray, lag_days: int) -> None:
+def _add_keyless_columns(parts: _UnitTableParts, keyless: NodeEvents, into: str,
+                         first_times: np.ndarray, lag_days: int) -> None:
     """Add, for each measured column of `keyless`, a Node with no Unit key, its value on the
     day each Unit was first at `into`, less `lag_days` (its last value that day where it has
     several, which it warns of); and that day, to cluster on. Warn of Units whose day has no
@@ -712,21 +633,17 @@ def _add_keyless_predictors(parts: _UnitTableParts, keyless: NodeEvents, into: s
     for column in keyless.columns:
         values = keyless.events[column].iloc[rows].set_axis(value_days).reindex(
             pd.DatetimeIndex(unit_days)).set_axis(pd.RangeIndex(units_count))
-        predictor = f"{name}: {column} {_day_read_text(lag_days)} at {into}"
-        _add_predictor(parts, column=predictor, node=name,
-                       made_as=MADE_AS_VALUE_ON_THE_DAY, values=values,
-                       evidence=f"{name}'s {column} {on_the_day}, offered as a Predictor. "
-                                f"{name} has no Unit key, so every Unit first at {into} on "
-                                f"the same day shares one value.",
-                       reason=f"{name}'s {column} {on_the_day}, joined by day: {name} has no "
-                              f"Unit key.",
-                       raw_columns=[keyless.time_column, column])
+        _add_measured_column(
+            parts, column, values,
+            reason=f"{name}'s {column} {on_the_day}, joined by day: {name} has no Unit key.",
+            raw_columns=[keyless.time_column, column])
         missing = int((with_a_day & values.isna().to_numpy()).sum())
         if missing:
             parts.warnings.append(
                 f"{name} had no {column} {_day_read_text(lag_days)} at {into} for "
                 f"{number_text(missing)} of the {number_text(int(with_a_day.sum()))} Units "
-                f"that were at {into}, so their {predictor} is missing.")
+                f"that were at {into}, so their {name}: {column} {_day_read_text(lag_days)} "
+                f"at {into} is missing.")
     day_column = f"{name}: day read for {into}"
     parts.columns[day_column] = unit_days
     parts.day_columns.append(day_column)
@@ -736,31 +653,31 @@ def _add_keyless_predictors(parts: _UnitTableParts, keyless: NodeEvents, into: s
 
 
 def _edge_order_of(from_node: _KeyedNode | None, into_node: _KeyedNode | None,
-                   from_name: str, into_name: str, tolerance: pd.Timedelta) -> EdgeOrder:
+                   from_name: str, into_name: str, tolerance: pd.Timedelta) -> _EdgeOrder:
     """The edge `from_name` -> `into_name` against each Unit's first and last times at its two
     Nodes: one subtraction over every Unit."""
     note = _why_edge_unchecked(from_name, from_node)
     if not note:
         note = _why_edge_unchecked(into_name, into_node)
     if note:
-        return EdgeOrder(from_node=from_name, into_node=into_name, units_with_both_times=0,
-                         units_against=0, share_against=None, units_returned=0, note=note)
+        return _EdgeOrder(from_node=from_name, into_node=into_name, units_with_both_times=0,
+                          units_against=0, share_against=None, units_returned=0, note=note)
     both = ~np.isnat(from_node.first_times) & ~np.isnat(into_node.first_times)
     with_both = int(both.sum())
     if with_both == 0:
-        return EdgeOrder(from_node=from_name, into_node=into_name, units_with_both_times=0,
-                         units_against=0, share_against=None, units_returned=0,
-                         note=f"No Unit has a time at both {from_name} and {into_name}.")
+        return _EdgeOrder(from_node=from_name, into_node=into_name, units_with_both_times=0,
+                          units_against=0, share_against=None, units_returned=0,
+                          note=f"No Unit has a time at both {from_name} and {into_name}.")
     into_first = into_node.first_times[both]
     leeway = tolerance.to_timedelta64()
     against = into_first - from_node.first_times[both] < -leeway
     # A Unit came back when it was at `from_node` before `into_node` and again after; one
     # first at `into_node` is already counted against the edge.
     returned = ~against & (from_node.last_times[both] > into_first + leeway)
-    return EdgeOrder(from_node=from_name, into_node=into_name, units_with_both_times=with_both,
-                     units_against=int(against.sum()),
-                     share_against=int(against.sum()) / with_both,
-                     units_returned=int(returned.sum()))
+    return _EdgeOrder(from_node=from_name, into_node=into_name,
+                      units_with_both_times=with_both, units_against=int(against.sum()),
+                      share_against=int(against.sum()) / with_both,
+                      units_returned=int(returned.sum()))
 
 
 def _why_edge_unchecked(name: str, node: _KeyedNode | None) -> str:
@@ -775,7 +692,7 @@ def _why_edge_unchecked(name: str, node: _KeyedNode | None) -> str:
 
 
 def _add_time_warnings(parts: _UnitTableParts, nodes: list[NodeEvents],
-                       edge_orders: list[EdgeOrder], outcomes: _Outcomes,
+                       edge_orders: list[_EdgeOrder], outcomes: _Outcomes,
                        follow_up_days: int | None, tolerance: pd.Timedelta) -> None:
     """Warn where the time order couldn't be checked, where Units' times run against an edge
     or come back to an earlier Node, and of the Units left out for starting too late to be
@@ -803,7 +720,7 @@ def _add_time_warnings(parts: _UnitTableParts, nodes: list[NodeEvents],
             f"follow_up_days asks for, so {_they_are(units_left_out)} left out.")
 
 
-def _add_edge_warnings(parts: _UnitTableParts, edge: EdgeOrder,
+def _add_edge_warnings(parts: _UnitTableParts, edge: _EdgeOrder,
                        tolerance: pd.Timedelta) -> None:
     """Warn where more than SHARE_AGAINST_WARNED of the Units run against `edge`, and where
     any came back to its first Node after reaching its second."""
@@ -827,16 +744,16 @@ def _add_edge_warnings(parts: _UnitTableParts, edge: EdgeOrder,
 # --- The Artifacts ----------------------------------------------------------------------------
 
 
-def _add_artifacts(parts: _UnitTableParts, edge_orders: list[EdgeOrder], units_count: int,
-                   tolerance: pd.Timedelta) -> None:
-    """Add the Nodes' Artifact, one row per Node, and the edges' Artifact, one row per edge."""
-    parts.step.artifacts.append(ArtifactData(
+def _artifacts_of(node_rows: list[dict[str, object]], edge_orders: list[_EdgeOrder],
+                  units_count: int, tolerance: pd.Timedelta) -> list[ArtifactData]:
+    """The Nodes' Artifact, one row per Node, and the edges' Artifact, one row per edge."""
+    nodes = ArtifactData(
         id=NODES_ARTIFACT_ID, kind="table", title="Each Node's events, by Unit",
         caption="For each Node whose dataset names Units: its events, those naming no Unit, "
                 "those left out for ending after their Unit's outcome time (blank where no "
                 "outcome time is named), and the Units with an event counted.",
-        n=units_count, data=pd.DataFrame(parts.node_rows)))
-    edges = pd.DataFrame({
+        n=units_count, data=pd.DataFrame(node_rows))
+    edge_table = pd.DataFrame({
         "from": [edge.from_node for edge in edge_orders],
         "to": [edge.into_node for edge in edge_orders],
         "Units with a time at both": [edge.units_with_both_times for edge in edge_orders],
@@ -845,13 +762,14 @@ def _add_artifacts(parts: _UnitTableParts, edge_orders: list[EdgeOrder], units_c
                                                     for edge in edge_orders],
         "Units back at 'from' after 'to'": [edge.units_returned for edge in edge_orders],
         "note": [edge.note for edge in edge_orders]})
-    parts.step.artifacts.append(ArtifactData(
+    edges = ArtifactData(
         id=EDGES_ARTIFACT_ID, kind="table", title="Each edge against the times",
         caption=f"For each edge of the Causal graph: the Units first at its 'to' Node more "
                 f"than {_tolerance_text(tolerance)} before they were first at its 'from' "
                 f"Node, and the Units that came back to its 'from' Node after reaching its "
                 f"'to' Node.",
-        n=units_count, data=edges))
+        n=units_count, data=edge_table)
+    return [nodes, edges]
 
 
 # --- Words ------------------------------------------------------------------------------------
@@ -907,8 +825,8 @@ def _on_the_day_text(lag_days: int, into: str) -> str:
 
 
 def _day_read_text(lag_days: int) -> str:
-    """The day a Unit takes a value from a Node with no Unit key, for a column's name: "on the
-    day", or "1 day before the day"."""
+    """The day a Unit takes a value from a Node with no Unit key, as the warning of its missing
+    values says it: "on the day", or "1 day before the day"."""
     if lag_days == 0:
         return "on the day"
     return f"{count_of(lag_days, 'day')} before the day"
