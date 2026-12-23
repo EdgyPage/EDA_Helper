@@ -17,6 +17,7 @@ from .artifacts import packet_path_of
 from .charts_distributions import Chart
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of
 from .intervals import confidence_of, level_text
+from .lineage import is_open
 from .paths import PACKET_FOLDER
 from .records import (
     ArtifactData, ExposureScope, GraphRequest, LedgerEntry, LineageEntry, StepInputs,
@@ -426,7 +427,7 @@ def _level_sentence(level: float) -> str:
 def _open_proposals_notice(inputs: StepInputs) -> str:
     """Name open Proposals and link to the Decisions in the Evidence library."""
     open_ids = [proposal.id for proposal in report_results.proposals_of(inputs)
-                if report_results.is_open(report_results.decision_of(proposal.id, inputs))]
+                if is_open(report_results.decision_of(proposal.id, inputs))]
     if not open_ids:
         return ""
     named = ", ".join(page.escaped_text(key) for key in open_ids)

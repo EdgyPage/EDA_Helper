@@ -126,6 +126,7 @@ from .lineage import (
     GOING_AHEAD,
     check_change_records,
     decision_in,
+    is_open,
     lineage_json_of,
     run_lineage_of,
     script_hash_of,
@@ -367,7 +368,7 @@ class Run:
         left = []
         for entry in content["proposals"]:
             proposal = Proposal(**entry)
-            if not _is_open(proposal.id, content):
+            if not is_open(decision_in(content["decisions"], proposal.id)):
                 continue
             decision = Decision(proposal_id=proposal.id, answer="accept", reason="",
                                 date=today, made_in_bulk=True)
@@ -913,7 +914,7 @@ def _is_waiting_at(label: str, result: StepResult, content: dict[str, object],
     open_proposals = []
     for proposal in result.proposals:
         decision = decision_in(content["decisions"], proposal.id)
-        if decision is None or decision.stale:
+        if is_open(decision):
             open_proposals.append(proposal)
         else:
             _check_decision(proposal, decision)
@@ -1014,15 +1015,10 @@ def _decision_json(decision: Decision) -> dict[str, object]:
     return {key: getattr(decision, key) for key in DECISION_KEYS}
 
 
-def _is_open(proposal_id: str, content: dict[str, object]) -> bool:
-    """Whether the Proposal `proposal_id` waits for a Decision: it has none, or a stale one."""
-    decision = decision_in(content["decisions"], proposal_id)
-    return decision is None or decision.stale
-
-
 def _open_ids_text(content: dict[str, object]) -> str:
     """A sentence naming every Proposal that waits for a Decision, and what to call next."""
-    open_ids = [entry["id"] for entry in content["proposals"] if _is_open(entry["id"], content)]
+    open_ids = [entry["id"] for entry in content["proposals"]
+                if is_open(decision_in(content["decisions"], entry["id"]))]
     if not open_ids:
         return "No Proposal waits for a Decision now: call run.go() to carry on."
     return (f"These wait for a Decision: {', '.join(open_ids)}. Answer them, then call "

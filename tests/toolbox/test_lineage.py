@@ -392,6 +392,19 @@ def test_no_decision_never_stands() -> None:
     assert not lineage.stands(lineage.decision_in({}, "drop:price"))
 
 
+@pytest.mark.parametrize(("held", "expected"), [
+    ({}, True),
+    ({"drop:price": {**decision_json("accept"), "stale": True}}, True),
+    ({"drop:price": {**decision_json("reject"), "stale": True}}, True),
+    ({"drop:price": decision_json("accept")}, False),
+    ({"drop:price": decision_json("change")}, False),
+    ({"drop:price": decision_json("reject")}, False),
+])
+def test_a_proposal_is_open_while_its_decision_is_missing_or_stale(
+        held: dict[str, dict[str, object]], expected: bool) -> None:
+    assert lineage.is_open(lineage.decision_in(held, "drop:price")) is expected
+
+
 def test_standing_ids_under_a_prefix_keep_the_run_files_order() -> None:
     decisions = {"leave_out:late:b": decision_json("change"),
                  "leave_out:late:a": decision_json("accept"),
