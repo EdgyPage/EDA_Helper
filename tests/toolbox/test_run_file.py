@@ -109,7 +109,7 @@ def test_every_section_an_answer_names_has_its_keys_in_order() -> None:
 ADDED_DEFAULTS = {
     "objective": {"costs": {}},
     "columns": {"features": {}, "locations": [], "keep_levels": {}},
-    "suite": {"search": "default", "rounds": "gate", "pin": {}, "budget": None,
+    "suite": {"search": "default", "rounds": "one", "pin": {}, "budget": None,
               "fit_weights": None, "interactions": 10, "interaction_models": 3,
               "coverage": 0.9},
     "effects": {"what_if": []},
@@ -158,6 +158,14 @@ def test_explore_accepts_named_techniques_feature_requests_and_costs() -> None:
     assert run_file.problems_in_run_file(written) == []
 
 
+@pytest.mark.parametrize("level", ["off", "gate", "one", "shrink"])
+def test_the_search_s_rounds_have_four_levels(level: str) -> None:
+    written = a_run_file()
+    before = run_file.problems_in_run_file(written)
+    written["suite"]["rounds"] = level
+    assert run_file.problems_in_run_file(written) == before
+
+
 @pytest.mark.parametrize("listed", ["grid", "mutual_information", "relief", "stability"])
 def test_a_model_can_be_pinned_to_a_predictor_screen_s_list(listed: str) -> None:
     written = a_run_file()
@@ -180,6 +188,8 @@ def test_only_knn_can_be_pinned_to_the_reduced_list() -> None:
     ("suite", "search", "overnight", "suite.search", "default"),
     ("suite", "rounds", "twice", "suite.rounds", "gate"),
     ("suite", "rounds", False, "suite.rounds", "off"),
+    ("suite", "rounds", "two", "suite.rounds", "one"),
+    ("suite", "rounds", 3, "suite.rounds", "shrink"),
     ("suite", "pin", {"invented": {"weights": "balanced"}}, "suite.pin", "logit"),
     ("suite", "pin", {"logit": {"invented": "balanced"}}, "suite.pin", "weights"),
     ("suite", "pin", {"logit": {"weights": "invented"}}, "suite.pin", "balanced"),

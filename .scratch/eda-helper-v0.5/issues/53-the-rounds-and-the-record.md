@@ -1,7 +1,7 @@
 # 53: Explore's rounds, their Run file rule, and the record of every Predictor removed
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 27, 51, 52, 73, 76
 
 ## What to build
@@ -147,3 +147,117 @@ the Run plan. Keep `shrink` available when shorter lists matter more to the anal
   test (`tests/repo/test_row_loops.py`) refuses a Python loop over rows.
 - The record goes in the Report as one table a Target, collapsed past the length every long table
   collapses at, with its classes counted in a sentence above it.
+- Tests phase. The seams: `steps_explore_models.models` (`test_steps_explore_search.py`, the
+  section "The search's rounds"), `report_explore.model_selection` (`test_report_explore.py`, from
+  `test_the_report_gives_every_predictor_s_class_...`), the Run file's check, the Search plan's
+  caption, the Dashboard's field and the "Guided search" guide entry. Each new test fails for its
+  missing behaviour but those that hold what `off`, `gate` or an unsearched run already do. Pinned:
+  - Two new Artifacts a searched Target, `profile:ruled-out` and `table:predictor-record`, whose
+    fields a comment above `RULED_OUT` lists. The record is there at `gate`, `one` and `shrink`, also
+    for a Target the gate stopped. `off`, which stays byte-equal, and `suite.search` "off" have
+    neither.
+  - Round 3 compares each model's best fit, plain or searched, and drops the model's every fit. A
+    dropped fit keeps its score on the leaderboard but has no `slot`, with the reason in `refusal`,
+    so the baseline is the pick where none beats it. It also reads the plain fits of a Target the
+    gate stopped.
+  - Round 4 reads its own cycle's fits. Only 52's four screens protect a Predictor, by `kept` (before
+    VIF pruning): elastic net's list isn't a screen. The last cycle removes nothing.
+- Tests phase, not settled: whether at `shrink` the plain "full" fit, which stays on the
+  leaderboard, can be the pick and so read a Predictor round 4 removed; and how `cap` is given. The
+  rule has four values, so the tests hold the default of 3 alone.
+- Tests phase, edits to older tests: `screen_giving`'s evidence has its columns, since the record
+  reads them; `test_a_noise_target_gets_only_its_plain_fits_...` runs at `gate` and
+  `test_a_refused_fit_is_explained_...` at `off`. The Run file hashes in `test_dashboard.py` change
+  with the default, and no test holds `notebooks.py`'s and Copilot file 08's words on `rounds`.
+- Tests phase, the byte check: `gate` can't be byte-equal to the base, since it gains the record;
+  only `off` can. The leaderboard at `gate` is held equal to `off`'s where the gate passes.
+- Implement phase. The rounds are the section "The search's rounds" of `steps_explore_models.py`, and
+  the Report's one section "What explore ruled out", headed by Target, is in
+  `report_explore_pruning.py` (a module of its own needs a line in `tools/toolbox_registry.py`).
+  Choices the ticket left open:
+  - At `shrink`, a fit that reads a Predictor round 4 removed, the plain "full" fit among them, keeps
+    its score but has no rank, so it can't be the pick. 27's mirror judged the shorter lists' fits
+    alone. The best plain fit checked on Confirmation is then often the baseline.
+  - The cap of 3 is `run_file.SHRINK_CYCLES`, not a Run file setting.
+  - Later cycles search only the surviving models. A pinned model's list is shortened too. A
+    Predictor the best fit doesn't read isn't needed by it; one an interaction needs is kept; one
+    whose interval couldn't be measured is kept.
+  - A ruled-out fit isn't saved and the later steps leave it out (`setup["ruled_out"]`).
+  - The record judges reliance by each surviving model's best fit. For a Target the gate stopped, the
+    grid's and mutual information's screens run for the record alone. Where no model survives, no
+    importance is measured, so a Predictor with no relation is uncertain, not noise.
+- Implement phase, routine edits: `test_dashboard.py`'s Run file hashes for the new default, each
+  checked against the page's own `hashOf` in Node 22; the section count two older search tests
+  unpack; `dashboard.html` and `guide.html` regenerated; `docs/guide/guided-search.md` and
+  `notebooks.py` say what `rounds` does. The Search plan's caption now names the level at `off` too,
+  so the byte check at `off` will show that caption, and the Run file's own `rounds` text.
+- Review fixes, made: a replaced cycle's fits are let go before the next cycle fits
+  (`_without_replaced_fits`; its test fails without it), and the search's record is passed as itself,
+  not in a made-up `setup`. No sentence a user reads numbers a round. The record and its section name
+  the class a class Target's model is chosen for, and say that association, contribution and reliance
+  cover the whole Target. The section links each kept model's card, and at `shrink` says how the pick
+  can move. Each cycle's past-budget warning is shown, and the Run plan says each cycle plans for the
+  whole `suite.budget`. `CHANGES.md` says "the baseline" for the ticket's "median", which class
+  Targets don't have, and leaves out "saves most of their time", which nothing measured (27 counted
+  intervals, not time).
+- Review fixes, the work the rounds add: one paired bootstrap for each compared model in each cycle,
+  one importance for each surviving best fit not measured yet, and at most 3 cycles. The bootstraps,
+  measured on 50,000 Validation rows from 4 models to 8, took 2.04 times as long with a flat peak
+  (`test_comparing_the_models_with_the_baseline_scales_with_the_models`, run with `--full`).
+- Review fixes, found and left: over rows the same comparison of a number Target grows faster than
+  the rows, about 2.0 s at 250,000 Validation rows and 7.0 s at 500,000 (one model, the tests' fewer
+  resamples). `intervals.resampled_quantiles_of` sorts the same values again for every batch, and
+  batches grow with the rows. Every resampled number score had this before the ticket. The fix, to
+  sort once before the batches, is in `intervals.py` and `segments.py`, outside Files, so the test
+  above doesn't check rows.
+- Review fixes, declined: a Lineage entry for round 4. The rounds change no Predictor, only which
+  lists fits read, as elastic net's and the screens' lists do with no entry; the record has the
+  reason and evidence.
+- Review fixes, declined: one budget shared by the cycles. The first cycle would then search less than
+  `one` does, and a `shrink` that removes nothing would no longer be `one`'s search.
+- Review fixes, declined: fewer comparisons of the level's name, since each asks a different question
+  of it; and a module of its own for the rounds, which needs `tools/toolbox_registry.py`, outside
+  Files.
+- Review fixes, for the user to confirm: the cap of 3 is fixed, not a setting; at `shrink` a fit that
+  reads a removed Predictor has no rank; and where no model survives, an unrelated Predictor is
+  uncertain, not noise, since D36 says not to infer noise from a missing measurement.
+- Review fixes, left to the finish phase: the byte checks and the reader's report. `version.txt` already
+  reads 0.5.0, so no version item is needed in `.scratch/drift.md`.
+- Wording phase: the beginner reader's report is
+  [reports/53-beginner-reader.md](../reports/53-beginner-reader.md) (its absolute path written with
+  `<user folder>`, as git holds none). Fixed: a stopped search says the plain fits are still made, and
+  "the search's rounds dropped" a model (2, 11); the guide says "how much it rules out", and the
+  Report says what its level does and what halving rounds are (3); the record's caption starts with
+  the classes, places `in_pick` and `kind` in the Data packet, gives the shuffles once and says "the
+  Target" before its name (5); "noise" has its caveat beside the count (6); the lists table names the
+  Predictor screens, and "surviving model" is "model the search kept" (8, the Report); the guide says
+  what `full` is when searching again (9) and that `shrink` can make 3 times the fits (16); the Run
+  plan's budget sentence and "these rounds" (10); links to "Guided search" and "Target gate" (12);
+  "version 0.4's" (13); the baseline in `CHANGES.md` (15). `eda_helper/guide.html` is regenerated
+  (routine). Left for the user, as they change what a sentence claims or shows: stops 1, 4, 7 and 14,
+  "Predictors no model needs", "rules out", and the interaction-only definition.
+- Fix phase, one tests-phase expectation was wrong:
+  `test_the_report_gives_every_predictor_s_class_...` asked Model selection for
+  `href="#target-value-ranked"`, a section of the EDA page, which publishing refuses ("Missing or
+  duplicate section"), since only Evidence library links are resolved across pages. The record now
+  cites the ranking's table and the search's stages with Citation chips, which work from any page,
+  and the test asks for the ranking's chip and for no link to a Target's section.
+- Fix phase: the section's tables of the compared models and the lists tried linked
+  `packet/profile/ruled-out-<target>.csv`, but that Artifact is saved as JSON, so publishing refused
+  an explore Report. They now link the JSON (`report_explore_pruning._ruled_out_table_html`), and
+  `test_the_report_names_each_dropped_model_with_its_interval` checks every packet link.
+  `test_a_report_with_what_the_rounds_ruled_out_publishes` publishes the section and fails without
+  the fix. The notebook tests that found it use slow fixtures, so only a `--full` run runs them; this
+  phase may not use it, so they are not rerun yet.
+- Finish phase: every review finding above is fixed, declined with its reason or left for the user.
+  The byte checks (`off`, `gate` and the default against this ticket's base) are not run yet. They
+  read a commit, so they follow this one, and their results, with each difference at the default
+  level, are still to be listed here. The slow notebook tests the fix phase names have no recorded
+  rerun either.
+
+Rows for the one-function table:
+
+| Task | Function |
+|---|---|
+| The Predictors a fit reads, those only through an interaction too | `steps_explore_models._columns_read_by` (0.5's 53) |
+| A ranking key on some rows, every Unit counted once | `steps_explore_models._loss_on_every_unit` (0.5's 53) |

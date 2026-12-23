@@ -986,6 +986,19 @@ def test_the_search_plan_says_the_target_gate_can_stop_a_target_s_search_unless_
     pd.testing.assert_frame_equal(gated.data, ungated.data)
 
 
+@pytest.mark.parametrize("level", [None, "off", "gate", "one", "shrink"])
+def test_the_search_plan_states_the_level_of_the_search_s_rounds(
+        tmp_path: Path, level: str | None) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    plan = search_plan_of(tmp_path, rounds=level)
+    assert plan is not None
+    stated = "one" if level is None else level
+    assert re.search(rf'suite\.rounds is "{stated}"', plan.caption), plan.caption
+    assert "halving rounds" in plan.caption, "the other rounds, by their own name"
+    # Only a search that shortens its lists can fit them again, up to three times in all.
+    assert ("3 cycles" in plan.caption) == (level == "shrink")
+
+
 def test_a_first_run_s_search_plan_reads_the_budget_as_fits_and_says_so(
         tmp_path: Path) -> None:
     write_clean_dataset(tmp_path, orders_table(), TYPES)

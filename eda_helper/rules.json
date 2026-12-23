@@ -356,7 +356,9 @@
    ],
    "rounds": [
     "off",
-    "gate"
+    "gate",
+    "one",
+    "shrink"
    ],
    "fit_weights": [
     "stratum"
@@ -658,7 +660,7 @@
      "winner_small_bin_share": 0.2,
      "winner_min_distinct": 5,
      "search": "default",
-     "rounds": "gate",
+     "rounds": "one",
      "pin": {},
      "budget": null,
      "fit_weights": null,
