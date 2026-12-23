@@ -78,7 +78,9 @@ newline, so the Dashboard computes the same hash from the same content.
   `leaderboard` is how many models a Report's leaderboard shows, 10 (from 5 to 50 with no
   warning). `search` is "default" to ask for a guided search that tries and scores model
   choices on the Validation part. "off" asks for only the plain fit, using the Run file
-  and accepted Proposals. `pin` fixes choices by model, such as
+  and accepted Proposals. `rounds` is "gate" to check each Target before its search.
+  The search stops for a Target where two simple models show no clear evidence of
+  predicting it. "off" searches without the check. `pin` fixes choices by model, such as
   `{"logit": {"predictors": "pruned"}}`. A pinned model skips the search and uses the
   plain fit's choices for anything omitted. The allowed stages and their choices are
   in `rules.json`, under `run_file.allowed_values.pin`. A `budget` like "90 minutes" sets
@@ -1767,6 +1769,7 @@ def _suite_problems(suite: object) -> list[str]:
 def _search_problems(suite: dict[str, object]) -> list[str]:
     """Why the settings for the search or the named techniques can't be read."""
     problems = _one_of_problems("suite.search", suite["search"], ALLOWED_VALUES["search"])
+    problems += _one_of_problems("suite.rounds", suite["rounds"], ALLOWED_VALUES["rounds"])
     problems += _pin_problems(suite["pin"])
     budget = suite["budget"]
     if budget is not None and not _is_budget(budget):

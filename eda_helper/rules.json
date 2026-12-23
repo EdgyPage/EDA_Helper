@@ -91,6 +91,7 @@
     "winner_small_bin_share",
     "winner_min_distinct",
     "search",
+    "rounds",
     "pin",
     "budget",
     "fit_weights",
@@ -352,6 +353,10 @@
    "search": [
     "off",
     "default"
+   ],
+   "rounds": [
+    "off",
+    "gate"
    ],
    "fit_weights": [
     "stratum"
@@ -642,6 +647,7 @@
      "winner_small_bin_share": 0.2,
      "winner_min_distinct": 5,
      "search": "default",
+     "rounds": "gate",
      "pin": {},
      "budget": null,
      "fit_weights": null,

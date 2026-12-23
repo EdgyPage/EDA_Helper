@@ -12,9 +12,10 @@ import dataclasses
 from collections import Counter
 from collections.abc import Callable
 from functools import partial
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import numpy as np
+import pandas as pd
 import pytest
 import scaling
 import scipy.linalg
@@ -22,8 +23,9 @@ from sklearn.linear_model import LinearRegression
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor, NearestNeighbors
 from sklearn.preprocessing import StandardScaler
 
-from eda_helper import shuffle_test
+from eda_helper import shuffle_test, steps_explore_models, suite_models
 from eda_helper.guide import entries_of
+from eda_helper.clean_dataset import PART_COLUMN, PARTS
 from eda_helper.target_gate import target_gate_of
 from eda_helper.text import number_text, p_value_text
 
@@ -373,11 +375,24 @@ def test_a_refusal_says_what_it_can_miss_and_how_to_search_anyway() -> None:
     assert "stopped" not in kept and "`rounds`" not in kept
 
 
+def test_a_pass_says_how_often_a_target_with_no_relation_passes() -> None:
+    kept = target_gate_of("Yield", "numeric", **_parts(_planted), seed=SEED).sentences
+
+    assert "1 Target in 20" in kept
+
+
 def test_the_statistics_guide_explains_the_target_gate() -> None:
     [entry] = entries_of(["target-gate"])
 
     for told in ("99", "25", "Brier score", "median absolute error", "can miss"):
         assert told in entry
+
+
+def test_the_guide_entry_opens_with_the_workflow_that_runs_the_check() -> None:
+    [entry] = entries_of(["target-gate"])
+
+    when = entry.partition("When the Toolbox runs or proposes it")[2].strip()
+    assert "explore" in when.partition(".")[0].lower()
 
 
 # Cost and memory
@@ -427,3 +442,37 @@ def test_the_check_holds_a_few_columns_for_each_row_never_every_copy() -> None:
 def test_the_checks_memory_stays_flat_as_the_classes_double() -> None:
     scaling.check_peak_flat(
         lambda classes: _gate_at(30_000, target_type="categorical", classes=classes), (12, 24))
+
+
+def _step_gate_at(rows: int, *, levels: int = 40) -> Callable[[], object]:
+    """The models step's check at `rows` Training rows and a third as many Validation rows, on
+    the design it builds of 5 measures and a category of `levels` levels, a column for each
+    level but the first."""
+    rng = np.random.default_rng(SEED)
+    part = np.repeat(PARTS[:2], [rows, rows // 3])
+    measures = {f"m{number}": pd.Series(rng.normal(size=len(part))) for number in range(5)}
+    columns = measures | {
+        PART_COLUMN: pd.Series(pd.Categorical(part, categories=PARTS, ordered=True)),
+        "site": pd.Series(pd.Categorical.from_codes(
+            np.arange(len(part)) % levels, [f"site {level}" for level in range(levels)])),
+        "Yield": measures["m0"] + rng.normal(size=len(part))}
+    read = suite_models.model_rows_of(columns, "Yield", "numeric",
+                                      {"full": [*measures, "site"]}, seed=SEED, level=0.95)
+    inputs = SimpleNamespace(run_file={"objective": {"targets": [{"target": "Yield"}]}})
+    return partial(steps_explore_models._target_gate_of, inputs, read)
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_the_step_s_check_holds_copies_of_its_design_never_every_pair_of_rows() -> None:
+    # 44 design columns: a Training row and its third of a Validation row hold 469 bytes, and
+    # work buffers of a fixed size are still filling at these rows. Holding every pair's
+    # distance would take over 50,000 bytes a Training row.
+    scaling.check_peak_grows_at_most(_step_gate_at, (20_000, 40_000), bytes_each=7 * 469)
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_the_step_s_check_scales_with_a_category_s_levels() -> None:
+    # Both sizes are past the 15 columns from which scikit-learn compares every pair of rows.
+    scaling.check_time_scales(lambda levels: _step_gate_at(20_000, levels=levels), (24, 48))

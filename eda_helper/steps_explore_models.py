@@ -53,7 +53,7 @@ from .records import (
     SearchStageResult, StepInputs, StepResult,
 )
 from .refusals import Refused, refuse
-from .run_file import FILLS, OUT, SETTINGS
+from .run_file import FILLS, OUT, SETTINGS, target_units_of
 from .run_plan import BASELINE_ROW, BEST, add_result, best_of_latest_run, column_types_of
 from .run_summary import model_sizes_of
 from .segments import leaderboard_of, leaderboard_slots_of, ranking_measures_of, ranking_rule_of
@@ -81,7 +81,7 @@ from .steps_explore_model_rows import (
 from .suite_models import (
     CHANCE_TYPES, EXPLANATORY_ROWS, KERNEL_SVM, MODEL_PROPOSAL_PREFIX, MODELS, NUMBER_TYPES,
     QUANTILE_ROWS, TIME_TO_EVENT, FittedModel, ModelFits, ModelRows, ModelScores, ScoreRefusal,
-    SkippedFitWarning, TimeToEventScores, chance_refusal_of, complete_follow_up_of,
+    SkippedFitWarning, TimeToEventScores, _design_of, chance_refusal_of, complete_follow_up_of,
     complete_rows_sentence, cox_pooled_levels_of,
     elastic_net_inference_of, fill_lineage_of, fill_training_rows_of, fills_table_of,
     effective_settings_of, fit_with_warnings, fitting_rows_of, kernel_column_cap,
@@ -91,6 +91,7 @@ from .suite_models import (
     quantile_model_of, ranking_keys_of, settings_of, time_to_event_fits_of,
     time_to_event_scores_of, validation_scores_of,
 )
+from .target_gate import TARGET_GATE, TargetGate, target_gate_of
 from .text import number_text, percent_text
 
 
@@ -281,7 +282,13 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
     scores = validation_scores_of(fits.fits, rows, SEED, keep_ranking_draws=True)
     if scores.refusals:
         setup["refusals"] = scores.refusals
-        _drop_refused_candidates(result, setup, scores.refusals)
+        skipped = _drop_refused_candidates(setup["search"], scores.refusals)
+        path = artifact_of(result, artifact_id_of(SEARCH_PROFILE, target), missing_ok=True)
+        if path is None:
+            # A pinned model of a Target whose search the Target gate stopped has no path.
+            fits = replace(fits, warnings=[*fits.warnings, *skipped])
+        elif skipped:
+            path.data.setdefault("skipped", []).extend(skipped)
     scored = _without_refusals(fits, scores.refusals)
     scored_plain = _without_refusals(plain, scores.refusals)
     leaderboards = _leaderboard_artifacts(leaderboard_slots_of(inputs.run_file), rows, scores,
@@ -328,20 +335,22 @@ def _without_refusals(fits: ModelFits, refusals: dict[str, str]) -> ModelFits:
     return replace(fits, fits=[fit for fit in fits.fits if fit.name not in refusals])
 
 
-def _drop_refused_candidates(result: StepResult, setup: dict[str, object],
-                             refusals: dict[str, str]) -> None:
-    """A candidate can score on a sample yet fail when refitted on every Training row."""
-    searched = setup["search"]
+def _drop_refused_candidates(searched: dict[str, object], refusals: dict[str, str]
+                             ) -> list[str]:
+    """Drop from `searched`, a Target's saved search, each candidate in `refusals`, and return
+    a sentence for each saying why: one can score on a sample yet fail when refitted on every
+    Training row."""
     kept = []
+    skipped = []
     for candidate in searched["candidates"]:
         name = candidate["name"]
         if name not in refusals:
             kept.append(candidate)
             continue
         del searched["choices"][name]
-        profile = artifact_of(result, artifact_id_of(SEARCH_PROFILE, setup["target"])).data
-        profile.setdefault("skipped", []).append(f"{name} was skipped. {refusals[name]}")
+        skipped.append(f"{name} was skipped. {refusals[name]}")
     searched["candidates"] = kept
+    return skipped
 
 
 def _fitted_with_of(profile: dict[str, object], setup: dict[str, object], decided: StepResult,
@@ -1676,7 +1685,10 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
                  ) -> tuple[ModelRows, ModelFits, list[ArtifactData]]:
     """The plain fit's `fits` with the guided search's candidates beside them, on `rows` with
     each candidate's list of Predictors, and the search's path (`_search_path_artifacts`):
-    none where the Run file's `suite.search` is "off".
+    none where the Run file's `suite.search` is "off". Unless `suite.rounds` is "off", the
+    Target gate (`_target_gate_of`) comes first, its record beside the path. For a Target it
+    refuses only the pinned models are fitted, with no path. Where every model is pinned there
+    is no search to stop, so it doesn't look.
     Each model the plain fit fitted is searched: its stages (`search.run_search`) choose the
     interactions, Predictor list, rote features and class balance on the Validation part, two
     stand-in models trying each option, then successive halving tries its settings within the
@@ -1694,10 +1706,22 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
     setup["search"] = {"interactions": [], "lists": {}, "candidates": [], "choices": choices}
     if suite["search"] == "off":
         return rows, fits, []
-    found, warnings = _search_rows_of(inputs, rows, setup, proposals, columns, plain)
-    _seed_plain_losses(found, fits.fits)
     searched = [fit.row for fit in fits.fits
                 if fit.row not in (BASELINE_ROW, *NOT_COMPARED_ROWS, bayesian_network.MODEL)]
+    search_artifacts = []
+    refused = False
+    all_pinned = bool(searched) and set(searched) <= set(suite["pin"])
+    if suite["rounds"] != "off" and not all_pinned:
+        gate = _target_gate_of(inputs, rows)
+        search_artifacts.append(_target_gate_artifact(rows, gate))
+        refused = gate.refused
+    if refused and not suite["pin"]:
+        return rows, fits, search_artifacts
+    if refused:
+        # Only the pinned models, added below, are left to fit.
+        searched = []
+    found, warnings = _search_rows_of(inputs, rows, setup, proposals, columns, plain)
+    _seed_plain_losses(found, fits.fits)
     # A pinned model is fitted at its pins whether or not suite.only names it.
     searched += [model for model in found.pin if model_row(model).tier != OUT
                  and rows.target_type in model_row(model).target_types]
@@ -1709,9 +1733,39 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
     searched, fit_warnings = _searched_fits_of(found, _best_of_each_model(candidates),
                                                fits.fits, setup)
     warnings += fit_warnings
+    if refused:
+        # There is no path to name a skipped pinned model, so the warnings do.
+        warnings += found.skipped
+    else:
+        search_artifacts += _search_path_artifacts(found, stages, past_budget)
     return (_with_lists(found.rows, setup),
             ModelFits(fits=[*fits.fits, *searched], warnings=[*fits.warnings, *warnings]),
-            _search_path_artifacts(found, stages, past_budget))
+            search_artifacts)
+
+
+def _target_gate_of(inputs: StepInputs, rows: ModelRows) -> TargetGate:
+    """The Target gate's check of the Target of `rows`, on the plain fit's design of every
+    Predictor offered, each missing cell filled: every Training and Validation row the models
+    read, and none of the Confirmation part."""
+    training, validation = (np.flatnonzero(rows.part == PARTS.index(part))
+                            for part in (TRAINING, VALIDATION))
+    predictors = rows.predictor_sets["full"]
+    return target_gate_of(
+        rows.target, rows.target_type,
+        training_design=_design_of(rows, predictors, training, constant=False),
+        training_values=rows.values[training],
+        validation_design=_design_of(rows, predictors, validation, constant=False),
+        validation_values=rows.values[validation], seed=SEED,
+        units=None if rows.units is None else rows.units[training],
+        unit=target_units_of(inputs.run_file["objective"]).get(rows.target, ""))
+
+
+def _target_gate_artifact(rows: ModelRows, gate: TargetGate) -> ArtifactData:
+    """The gate's record: its scores, count and p, or why it couldn't run (TARGET_GATE)."""
+    return ArtifactData(
+        id=artifact_id_of(TARGET_GATE, rows.target), kind="test result",
+        title=f"The Target gate of {rows.target}", caption=gate.sentences,
+        n=int((rows.part == PARTS.index(VALIDATION)).sum()), data=asdict(gate))
 
 
 def _searched_with_budget(found: _SearchRows, suite: dict[str, object], models: dict[str, str],

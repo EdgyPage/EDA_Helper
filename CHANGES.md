@@ -38,6 +38,10 @@ comes first. The version is the one `eda_helper/version.txt` names.
   width can differ from row to row. If a fit still can't converge, its Model card says where it
   stopped. The card says whether the fit reached its limit or its solver stopped it earlier. It
   also says whether that was the final fit or one used to choose a penalty.
+- **Explore checks for a predictive signal before searching.** It compares two simple models
+  with a baseline and repeats the comparison on shuffled data. When the evidence is weak,
+  Explore shows the scores and skips the search for that Target. A weak relationship can
+  go undetected. Set `rounds` to `off` to search without this check.
 - **Explore.** Segment tables now cover the top five models on each Validation Leaderboard,
   or all models if fewer than five were compared. Each class has its own ranking. The
   Report names the models with tables. Only those models compete for best in each Segment

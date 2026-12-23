@@ -117,3 +117,73 @@ relationship. Do not claim to have ruled out every possible model.
   each Target's search and what saves the gate. Leave `search.py`, the stages' scoring and the
   search stages table alone. The `rounds` rule has two values here, `off` and `gate`, with
   `gate` the default. 53 adds `one` and `shrink` and moves the default.
+- 2026-12-22, tests phase. The gate's tests are in `test_steps_explore_search.py` (section "The
+  Target gate"), through the models step: `suite.rounds` "gate" or "off", and the record
+  `profile:target-gate-<target>`, whose data holds `TargetGate`'s fields (none where `rounds` or
+  `search` is "off"). A refused Target has no search path, and a model in `suite.pin` is still
+  fitted for it. The Run summary's caption names each stopped Target. `test_report_explore.py`
+  reads the sentences, the Target's unit and the guide link in Model selection;
+  `test_run_file.py`, `test_workflows.py`, `test_run_plan.py`, `test_dashboard.py` and
+  `test_dashboard_graph_and_plan.py` read the rule (after `search` in the suite), and
+  `test_target_gate.py` the passed sentence's "1 Target in 20", which 70's code doesn't say yet
+  though the note above says it does, and the guide entry's opening.
+- 2026-12-22, implement phase. Built the gate at the entry to each Target's search
+  (`steps_explore_models._target_gate_of`), its record, its sentences in Model selection and, for a
+  stopped Target, in the Run summary's caption, and `suite.rounds` in the Run file, Run plan and
+  Dashboard. Choices left open: it reads kNN's own design (a category's first level left out) of
+  every Predictor offered; it has no row cap; it doesn't look where every model is pinned; and a
+  stopped Target's pinned model that can't be scored is named among the model warnings.
+- 2026-12-22, open, a test: `test_a_planted_relation_passes_the_gate_and_is_searched` fails on its
+  helper `was_searched`, and fails the same way with `rounds` "off". The gate passes the Target
+  (p = 0.01) and the search runs, but its only candidate is the plain `ols` fit, which adds no
+  row to the leaderboard, so "searched fits and their path come together" isn't true of a search.
+- 2026-12-22, open, for the maintainer: the gate can stop a strong relation where every Unit holds
+  the same rows as the others, as a balanced repeated design does, since swapping whole Units then
+  changes almost nothing. `interaction_study` shows it: baseline 10.08, nearest-neighbour 0.28,
+  p = 0.41. 27's samples didn't include this design as far as this ticket says.
+- 2026-12-22, routine edits outside Files: `docs/workflows.md`, `dashboard.html` and `guide.html`
+  regenerated; `docs/guide/guided-search.md`, `notebooks.py` and `run.py` say or pass on the rule;
+  `test_dashboard.py`'s Run file hashes, which the page's script gave again in Node 22; and
+  `test_steps_explore_search.py`'s older search tests, which use `ungated_interaction_study`.
+- 2026-12-22, fix phase. Closes the open test note above:
+  `test_a_planted_relation_passes_the_gate_and_is_searched` was wrong to need a searched row on
+  the leaderboard, since a best candidate that is the plain fit adds none (`_searched_fits_of`,
+  unchanged here). It now reads the search's path: candidates tried and stages scored.
+- 2026-12-22, review fixes. Renamed `said`, `recorded` and `unshown`; `_drop_refused_candidates`
+  now only drops and returns its sentences, and its caller chooses the path or the warnings;
+  `run_file.py` no longer says there is no signal. The stopped sentence and the guide entry now
+  name the relation every Unit repeats (`interaction_study`, above), and the Run summary's caption
+  names the guide entry in words, since captions are shown as plain text; Model selection keeps
+  the link. `guide.html` rebuilt.
+- 2026-12-22, review findings declined. `period_tests.one_in_text`: it writes "1 in 20", and the
+  sentence counts Targets, "1 Target in 20", which its test holds. `_design_of` stays private:
+  this file already imports its siblings' private names, and `suite_models.py` isn't in Files. One
+  `_with_search` keeps the pinned path: a second function would repeat its fitting and saving.
+  The gate skipped where every model is pinned stays: there is no search to stop.
+- 2026-12-22, for the finish phase, not done here: the byte check with its list of refused
+  Targets, and the beginner reader's report. The version item is moot: `version.txt` already says
+  0.5.0 (D30).
+- 2026-12-22, the step's cost, for `_target_gate_of` with its design (5 measures and a 40-level
+  category, 44 columns; a third as many Validation rows; numeric Target; 24 logical cores). At
+  20,000, 40,000, 80,000 and 160,000 Training rows: the faster of two runs took 1.45, 4.72, 16.2
+  and 67.6 s, and the traced peak was 73, 127, 231 and 351 million bytes. Work: one solve, one
+  neighbour search over every Validation and Training row pair, and 99 re-scorings. So past 15
+  columns time grows about 4 times as the rows double. 24 to 48 levels at 20,000 rows took 1.17
+  times as long; a category has at most 50 levels, the rest pooled. Two scaling tests in
+  `test_target_gate.py` hold the levels' time and the rows' peak: run them with
+  `pytest tests/toolbox/test_target_gate.py --full -m scaling -n 0 -rP -k step_s`.
+- 2026-12-22, open, for the maintainer: projected, not measured, from those timings, 600,000
+  Training and 200,000 Validation rows would take about 16 minutes a Target on this machine and
+  peak near 1 GB. The kNN model itself reads at most 20,000 Training rows. The gate has no cap,
+  as 27 measured it only up to 20,000; a cap at that size would change the statistic above it.
+- 2026-12-23, wording phase. [The beginner reader's report](../reports/51-beginner-reader.md), saved
+  as given but for its worktree path, written with `<user folder>`. Fixed: stops 4, 5, 7, 9, 11 and
+  13; of stop 1, the repeated relation and "Unit"; of 2, what a stopped Target keeps; of 6, what the
+  Brier score is; of 12, "can't be". Left for the user: the name `rounds` (3), the heading "The
+  search's path" over a stopped Target (8), the evidence in the Run summary's caption (10), the sign
+  of a wrongly stopped strong relation in the Report (1), what to do with time-ordered rows (12) and
+  the three claims the report lists. Left undone, outside Files: the Copilot files (14).
+  `guide.html` rebuilt.
+- 2026-12-23, fix phase, a routine edit outside Files: `test_steps_explore.py`'s test of each
+  sitting's fit and search lines sets `rounds` to "off". The example draws `priority` at random, so
+  the gate rightly stops its search.

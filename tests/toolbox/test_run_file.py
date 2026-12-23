@@ -109,8 +109,9 @@ def test_every_section_an_answer_names_has_its_keys_in_order() -> None:
 ADDED_DEFAULTS = {
     "objective": {"costs": {}},
     "columns": {"features": {}, "locations": [], "keep_levels": {}},
-    "suite": {"search": "default", "pin": {}, "budget": None, "fit_weights": None,
-              "interactions": 10, "interaction_models": 3, "coverage": 0.9},
+    "suite": {"search": "default", "rounds": "gate", "pin": {}, "budget": None,
+              "fit_weights": None, "interactions": 10, "interaction_models": 3,
+              "coverage": 0.9},
     "effects": {"what_if": []},
 }
 
@@ -145,8 +146,9 @@ def test_explore_accepts_named_techniques_feature_requests_and_costs() -> None:
         "date_pairs": [["ordered", "shipped"]], "holidays": "holidays.csv", "lags": ["revenue"],
     }
     written["suite"].update({
-        "search": "off", "pin": {"logit": {"weights": "balanced", "predictors": "pruned",
-                                         "reduction": "none"}},
+        "search": "off", "rounds": "off",
+        "pin": {"logit": {"weights": "balanced", "predictors": "pruned",
+                          "reduction": "none"}},
         "budget": "90 minutes", "fit_weights": "stratum", "interactions": 0, "coverage": 0.99,
         "add": ["random_oversampling", "smote", "smote_nc", "mahalanobis",
                 "without_unusual_rows", "without_years:2019,2020", "learning_curve:logit"],
@@ -158,6 +160,8 @@ def test_explore_accepts_named_techniques_feature_requests_and_costs() -> None:
 
 @pytest.mark.parametrize(("section", "key", "value", "label", "allowed"), [
     ("suite", "search", "overnight", "suite.search", "default"),
+    ("suite", "rounds", "twice", "suite.rounds", "gate"),
+    ("suite", "rounds", False, "suite.rounds", "off"),
     ("suite", "pin", {"invented": {"weights": "balanced"}}, "suite.pin", "logit"),
     ("suite", "pin", {"logit": {"invented": "balanced"}}, "suite.pin", "weights"),
     ("suite", "pin", {"logit": {"weights": "invented"}}, "suite.pin", "balanced"),
@@ -1049,8 +1053,9 @@ def test_a_list_of_names_is_said_with_and_a_choice_with_or() -> None:
     assert run_file.problems_in_run_file(written)[0] == (
         'suite: "skip" and "drop" aren\'t part of it; it holds only "add", "only", '
         '"settings", "leaderboard", "winner_min_first_share", "winner_max_lead_share", '
-        '"winner_small_bin_share", "winner_min_distinct", "search", "pin", "budget", '
-        '"fit_weights", "interactions", "interaction_models", "coverage" and "notes".')
+        '"winner_small_bin_share", "winner_min_distinct", "search", "rounds", "pin", '
+        '"budget", "fit_weights", "interactions", "interaction_models", "coverage" and '
+        '"notes".')
 
 
 # --- The keys a Run file gained later, each read at its default --------------------------

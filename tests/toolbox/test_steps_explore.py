@@ -2143,14 +2143,15 @@ def test_each_inner_line_names_its_target_what_ended_and_its_count(explored: Exp
 def test_each_sitting_of_the_models_step_holds_each_target_s_fits_and_search_stages(
         explored: Explored, tmp_path: Path) -> None:
     # The small walk's search is off, so the search runs in a run of its own
-    # (`new_explore_run`'s `search`), on a copy of the walk's prepared Study.
+    # (`new_explore_run`'s `search`), on a copy of the walk's prepared Study. The Target gate is
+    # off: the example draws `priority` at random, so the gate would stop its search.
     folder = tmp_path / "study"
     shutil.copytree(explored.study_folder, folder)
     run = new_explore_run(folder, TARGETS, slug="searched", hypotheses=HYPOTHESES,
                           grouping=["site"], suite_add=SUITE_ADD, units=UNITS, costs=COSTS,
                           search="default")
     edit_run_file(run._folder, lambda content: content["suite"].update(
-        only=SMALL_SUITE, budget="2 minutes"))
+        only=SMALL_SUITE, budget="2 minutes", rounds="off"))
     with stub_report_in_place([]), fewer_resamples():
         go_to_the_end(run, keep_hypotheses_predictors)
     lines = [line for line in inner_lines(run._folder) if line["step"] == "models"]
