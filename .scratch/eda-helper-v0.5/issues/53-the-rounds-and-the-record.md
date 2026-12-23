@@ -93,18 +93,23 @@ the Run plan. Keep `shrink` available when shorter lists matter more to the anal
 
 - `eda_helper/steps_explore.py` and `eda_helper/steps_explore_models.py`: the rounds, the
   rule, round 3's drop and round 4's shortening.
-- A new `eda_helper/predictor_record.py` (registered in `tools/toolbox_registry.py`): the
-  classes and their evidence, read from the grid's and mutual information's tests (52), the
-  pick's list and its correlations, and the interaction test above (on 50's module).
+- `eda_helper/predictor_record.py` is 76's: call `predictor_record_of` with the grid's and mutual
+  information's screens (52), the pick's list, the paired list comparisons and each model's
+  importance. What is left here is handing it those and showing its record. Hand it only the models
+  whose importance this ticket means to judge by: one that read a Predictor with no measured
+  importance makes that Predictor uncertain, never noise. Round 3's dropped models get no
+  importance intervals, so leave them out.
+- A bound on the interaction test's cost, before a run calls it: its time grows with the rows and up
+  to the cube of the Predictors. 76 extrapolated, not measured, some 11 hours at 1,000,000 rows with
+  40 of 50 Predictors left out. A stated sample of Training rows is one such bound.
 - The Run file's `rounds` rule and its check, Run plan, Dashboard and generated settings,
   the Model selection section, its table and links, and their tests. Coordinate the rule
   with 51 so a single setting controls the gate.
-- `tests/toolbox/test_steps_explore_search.py` and a new `test_predictor_record.py`: on
-  small planted data, a near-copy pair is classed redundant with its partner named, an
-  interaction-only pair interaction-only with its partner, noise as noise; every Predictor
-  of the design is in the record at every level; `off` is byte-equal to today.
-- `CHANGES.md` (the line below), the Statistics guide entries "interaction information" and
-  "redundant Predictor", and this ticket.
+- `tests/toolbox/test_steps_explore_search.py`: every Predictor of the design is in the record at
+  every level; `off` is byte-equal to today. The classes' own tests are 76's, in
+  `tests/toolbox/test_predictor_record.py`.
+- `CHANGES.md` (the line below) and this ticket. The Statistics guide entries "interaction
+  information" and "redundant Predictor" are 76's.
 
 ## Done when
 

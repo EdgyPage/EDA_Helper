@@ -53,3 +53,104 @@ The research code is `research/27/discovery.py` and `interaction_probe.py` on
 - The beginner reader has read the sentences and the guide entries, and its report is linked here.
 
 ## Comments
+
+- 2026-12-23, tests phase: `tests/toolbox/test_predictor_record.py` tests the seam
+  `predictor_record.predictor_record_of(rows, *, offered, pick, grid, mutual_information,
+  comparisons, reliance)`, whose inputs and record its docstring sets out, and the guide's two
+  entries through `guide.entries_of`; its three scaling tests take rows, rows in Units, and
+  Predictors (2,000 rows, 8 to 16 Predictors, bounded by pairs times copies).
+- 2026-12-23, tests phase, left to the builder: the tests don't settle what class a Predictor gets
+  where one fitted model's importance was left out and another's was measured. 53's round 3
+  leaves it out for every dropped model, so calling each such Predictor uncertain would leave
+  little classed noise unless 53 hands over the surviving models alone.
+- 2026-12-23, implement phase: built `eda_helper/predictor_record.py`, its registry rows, both guide
+  entries with the rebuilt guide, four glossary words, and 53's Files line. Choices: the interaction
+  family is every Predictor left out of the pick's list; equal values share a quartile bin; whole
+  Units trade places, or rows inside each Unit where too few Units can. A fitted model that read a
+  Predictor without a measured importance makes it uncertain (this ticket's rule), so 53 should hand
+  over only the models whose importance it means to judge by. `tests/file_seconds.json` measured.
+- 2026-12-23, implement phase, one test still fails:
+  `test_an_interaction_only_pair_is_found_among_eight_with_its_partner`, on its last assertion (4 of 5
+  noise Predictors classed noise). Its data at seed 3 hold a chance pair, `noise_2` with `noise_3`:
+  over 5,000 shuffles their p is about 0.007 and 0.010, below the family's cutoff, and in 35 of 35
+  sets of 139 shuffles 53's rule keeps the pair. Over data seeds 4 to 43 the rule kept 5 of 200 noise
+  Predictors (0.025), so the rule holds and the seed is unlucky: seed 4 has none. The test is left as
+  written, for the maintainer.
+- 2026-12-23, implement phase, the interaction test's cost: rows times Predictors left out times
+  partners times copies, at about 26 ns each on this machine (500,000 rows, 3 left out, 3 partners, 99
+  copies: 11.5 s). Time grew 2.02 times (1.74 in Units) as rows doubled and 7.5 times from 8 to 16
+  Predictors, against 9.9 times the work; the peak stayed near 210 MB as rows doubled. Extrapolated,
+  not measured: 1,000,000 rows with 40 of 50 Predictors left out (799 copies) is some 11 hours, so 53
+  needs a bound, such as a stated sample of Training rows, before a run calls it.
+  Reproduce: `tools/run_tests.py scaling -n 0 -rP` with `-k predictor_record`.
+- 2026-12-23, fix phase, no code or test changed: the last assertion of
+  `test_an_interaction_only_pair_is_found_among_eight_with_its_partner` is wrong for its data, not the
+  module. scikit-learn's mutual information with its own 600 shuffles also gives `noise_2` and
+  `noise_3` p of about 0.013 and 0.010 at seed 3, inside the family's cutoff of 0.029. Over data seeds
+  3 to 62 the module classed 12 of 300 noise Predictors interaction-only (0.040; 53 states 0.044),
+  named the real pair in all 60, and fell below 4 of 5 noise in 5 (seeds 3, 38, 42, 46, 60). Picking a
+  seed that passes is the maintainer's call; counting the noise over several seeds against 53's
+  rate would test the rule itself.
+- 2026-12-23, Rows for the one-function table:
+
+  | Recurring task | Its function |
+  | --- | --- |
+  | What a run found of every Predictor offered for a Target, and the class of each one left out | `predictor_record.predictor_record_of` (0.5's 76) |
+  | Whether a Predictor tells about a Target only together with another, and which | `predictor_record.predictor_record_of`, its rows' `interaction_information`, `partner` and p-values (0.5's 76) |
+- 2026-12-23, review fixes: a Predictor whose model's score fell only when it was shuffled with its
+  collinear cluster is now uncertain, never noise (`RelianceReading.isolated`, with a new test). 53's
+  text now holds the bound it needs and which models to hand over, and no longer claims this ticket's
+  tests and guide entries. The names, types and plain expressions the review named are fixed, but for
+  the lines below.
+- 2026-12-23, review findings declined or left:
+  - `PredictorRecord.shuffle` and `PredictorRow.kind` keep their names: the tests phase set them.
+  - The binner stays apart from `screens._bins_of`, renamed `_quarter_bins_of`: that one deals ties at
+    random, and this test needs equal values in one bin. Its docstring says so.
+  - The Training rows' positions and the category column repeat private lines of `screens.py`, which
+    is outside Files: sharing them means making its helpers public, left to the maintainer.
+  - `column_of` and `level` stay two arguments: a class for two values passed one call deep would be
+    more to read.
+  - `test_an_interaction_only_pair_is_found_among_eight_with_its_partner` still fails its last
+    assertion, as the fix phase explains above: the maintainer's decision, before the commit.
+  - The byte check and the beginner reader's report were still to come when this phase ended.
+- 2026-12-23, wording phase: the beginner reader's report is
+  [reports/76-beginner-reader.md](../reports/76-beginner-reader.md), saved verbatim but for its
+  worktree path, written `<user folder>`. Fixed in the sentences: the interaction-only line states its
+  0.05 and marks the partner as a Predictor (stop 3, in part); a fall below 0 is called a rise (4);
+  the class or whole Target comes before the numbers (5, in part); "read on its own" is the
+  Predictor's (7, in part); "Its class is uncertain" (9); "single rows traded its values" (10, in
+  part). In the docstrings: what an interval holding 0 and a list's gain do to the class (1 and 2, in
+  part), the two screens' functions (11, in part), and stops 12 to 16. In the guide: stops 17 (the row
+  named, the 0.69 for a yes/no Target), 18, 19, 20 (the unit), 22, 23 (in part) and 24; in
+  `CONTEXT.md`, 25. Regenerated `eda_helper/guide.html`.
+- 2026-12-23, wording phase, left: `predictor_record_of` has no runnable example (11), and the score's
+  name and unit (6) aren't in its inputs; stop 21 ends when 53 calls the module. Stops 1, 2, 3 and 8
+  and the report's "claim more than their numbers show" list would change what a sentence claims, or
+  a class: the user's.
+- 2026-12-23, finish phase: not committed, status left open.
+  `test_an_interaction_only_pair_is_found_among_eight_with_its_partner` still fails (3 of 5 noise
+  Predictors classed noise, 4 needed). `test_the_records_time_and_peak_grow_no_faster_than_its_rows[False]`
+  failed once in a parallel run of the file (2.72 times, bound 2.5) and passed alone with `-n 0`
+  (1.53 times). `tests/repo/test_standard.py` passes. The byte check has not run.
+
+- 2026-12-23, maintainer, answering the open points. Build these:
+  - **The failing test.** Don't pick a kinder seed. Keep the assertions on the planted pair at one
+    seed. Move the noise count to a test over enough fixed seeds to hold the rule: the share of
+    noise Predictors classed interaction-only has a Wilson interval that holds 53's 0.044, or lies
+    below it. Keep it quick with few rows.
+  - **The interaction test's cost.** It reads a stated sample of at most 20,000 Training rows, the
+    most 27 measured it on, whole Units kept together as `halving.round_samples` keeps them, and
+    its evidence says so. Then cut the work itself: one set of shuffles of a Predictor serves every
+    partner, and the counts of a shuffled Predictor against all partners and the Target come from
+    one matrix product a block, not a pass a pair. Measure the growth in Predictors and state the
+    cost. Say in 53's Comments what 40 left-out Predictors of 50 now cost at the sample's size.
+  - **Noise against contrary evidence** (stops 1 and 2). A Predictor whose addition alone improved
+    Validation, its paired interval wholly above 0, is never noise: it is uncertain, and says why.
+    A reliance interval that holds 0 still allows noise, and the row says in its own words that no
+    model was shown to rely on it.
+  - **Words** (stops 3 and 8). "Relates to the Target on its own" becomes "showed a relation to the
+    Target on its own", with its p. The class noise is explained as "no relation found", never as
+    proof of none. Interaction information is given beside the largest it could be for that Target,
+    so a reader has a scale. An uncertain sentence names what is uncertain.
+  - **Shared helpers.** `eda_helper/screens.py` is in Files for this: make its Training positions and
+    category column helpers public and read them here.
