@@ -61,3 +61,8 @@ the dropped pairs to have been drawn (D07): state it in `CHANGES.md` beside 35's
   `capped_kernel` then becomes `narrowed`, true only where a supplied range shrinks a
   setting, so a range equal to the setting's own still gives today's plan. The
   reserved-turn code then compares models instead of testing for the kernel SVM.
+
+- 2026-12-22, maintainer. Built beside 65, so leave `suite_models.py`, `model_cards.py`,
+  `streamed_fits.py` and `report_explore_cards.py` alone: read the memory estimate through
+  `costs.model_cost_of` and today's functions. If the bound can't be met without them, say so
+  here and stop at that point.

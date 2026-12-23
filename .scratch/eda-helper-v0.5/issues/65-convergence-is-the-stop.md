@@ -52,3 +52,8 @@ example Study and 14's planted data), and record non-convergence on the card. A 
   record and include the reason on the affected fit's own card, including
   when that fit is reused. Preserve existing warnings. Rebuild the guide
   after the last change to `suite_models.py`. D30 already set 0.5.0.
+
+- 2026-12-22, maintainer. Built beside 36, so leave `halving.py`, `steps_explore_models.py`,
+  `costs.py` and `report_explore_leaderboards.py` alone. A convergence record reaches the card
+  through what the fit already returns. If a needed change sits in one of those files, leave it
+  undone and name it here; the maintainer makes it after 36 merges.
