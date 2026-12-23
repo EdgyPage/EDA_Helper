@@ -85,3 +85,10 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   this, keep the raw test's rate separate from a screen's adjustment, then mark the source
   check complete and regenerate the guide. Include these changes in the user's wording table.
 - 2026-12-20, maintainer: 50's open wording joins this ticket: its beginner reader's stops 10 to 12 and the five sentences it said claim too much ([its report](../reports/50-beginner-reader.md)).
+
+- 2026-12-22, maintainer, from 36's reader ([its report](../reports/36-beginner-reader.md)). State
+  the search path's memory limit as kernel columns at a row count, and say it falls with more
+  classes. Say in both sentences that the plain fit has no such limit. Call the memory figure an
+  estimate, and don't say halving tried settings for a model it left out. Give 36's
+  `CHANGES.md` line sizes. In `approximate-kernel-svm.md` and `successive-halving.md` say the
+  default can be lowered, or the model left out of the search, where memory is short.

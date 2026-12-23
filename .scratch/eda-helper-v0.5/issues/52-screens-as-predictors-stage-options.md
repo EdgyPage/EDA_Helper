@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 27, 50, 60
+Blocked by: 27, 50, 60, 69
 
 ## What to build
 
@@ -81,3 +81,7 @@ shuffle as its null, it may return as an option; that is new research.
   kept by four screens (one-Predictor tests, mutual information, ReliefF and stability
   selection), each with a stated chance of keeping noise. A list is used only where it is
   shown better on rows the models haven't seen.
+
+## Comments
+
+- 2026-12-22, maintainer: [69](69-the-screens-module.md) builds `screens.py`, its tests and its guide entries. This ticket keeps the rest.

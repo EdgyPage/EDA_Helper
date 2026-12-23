@@ -115,6 +115,10 @@ profile and 05's profiling run explore with every model named.
   [53 the rounds and the record](issues/53-the-rounds-and-the-record.md), [54 kNN refused by the shuffle test](issues/54-knn-refused-by-the-shuffle-test.md),
   [55 models read by their Predictor count](issues/55-models-read-by-their-predictor-count.md),
   [56 each Family keeps one list](issues/56-each-model-keeps-its-own-list.md).
+  Split from 52, 51 and 30 to build beside the search tickets:
+  [69 the screens module](issues/69-the-screens-module.md),
+  [70 the Target gate module](issues/70-the-target-gate-module.md),
+  [71 kNN's reduced space](issues/71-the-reduced-neighbour-space.md).
   From 06 (D29, D30): [61](issues/61-importance-intervals-on-500-resamples.md), [62](issues/62-importance-where-it-is-read.md), [63](issues/63-segment-tables-for-the-top-five.md), [64](issues/64-the-budget-counts-free-rounds-as-free.md), [65](issues/65-convergence-is-the-stop.md), [66](issues/66-the-beginner-readers-stops.md).
   [60 stage choices by the paired interval](issues/60-stage-choices-by-the-paired-interval.md) (from 18; a result change, after 27 and the user's call on D26).
   [29 Predictor relevance, discovery and prediction: the design](issues/29-predictor-relevance-design.md)

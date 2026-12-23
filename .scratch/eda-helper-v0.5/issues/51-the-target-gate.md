@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 27, 50
+Blocked by: 27, 50, 70
 
 ## What to build
 
@@ -99,3 +99,5 @@ relationship. Do not claim to have ruled out every possible model.
   sets the final default (`one`, D33). Keep old Run files readable. D30
   has already set 0.5.0. D34 governs the Report. Include tests for disabled,
   unavailable, passing and stopped searches, their saved records and links.
+
+- 2026-12-22, maintainer: [70](70-the-target-gate-module.md) builds `target_gate.py`, its tests and its guide entry. This ticket keeps the rest.
