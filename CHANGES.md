@@ -51,6 +51,14 @@ comes first. The version is the one `eda_helper/version.txt` names.
   and need to share a gap for a Lead. This can change which models win and which Leads
   appear. A model that reached Confirmation only by winning a Segment may lose that
   check. The full Leaderboard stays in the Data packet.
+- **Explore.** With three or more years of history, Confirmation now scores the models chosen
+  on Validation and the models with Segment tables, which it uses to check whether each
+  Lead's gap shows again. 0.4 scored every model compared on Validation there. On its own,
+  scoring fewer models changes no score of a model still scored, no Lead and no claim; the
+  change to Segment tables above can. The Confirmation table can be shorter. The
+  Confirmation part's coverage, calibration, confusion and error results cover the same
+  models as that table, whose new why_scored column says why each is there and whose
+  caption says how many models, if any, were compared on Validation only.
 - **Explore.** Each permutation importance interval now uses 500 Unit resamples at every
   confidence level. At 95% confidence this is a quarter of the previous 2,000 resamples.
   The five shuffles and the importance estimates stay the same. The interval limits can
