@@ -15,8 +15,17 @@ Target?"
 
 ## When the Toolbox runs or proposes it
 
-`screens.mutual_information` reads every Predictor of one Target on its Training rows. No Workflow
-runs it yet.
+`screens.mutual_information` reads every Predictor of one Target on its Training rows.
+
+Explore runs it once for each Target its guided search looks at (see "Guided search"). VIF
+pruning, with its cutoff of 10 (see "Pruning Predictors by VIF"), then drops kept Predictors
+that repeat others. What is left is the `mutual_information` list of the search's predictors
+stage. You have nothing to decide here. The pruning Proposals you do decide on come from
+another step of explore, and this pruning doesn't change them. The search tries every list on
+the Validation rows: `full` (every Predictor), `pruned` (those your pruning Decisions keep),
+`elastic_net` (those an elastic net keeps), `grid` (those the one-Predictor tests keep),
+`mutual_information`, `relief` and `stability`. It keeps every Predictor unless another list is
+shown better there. A Predictor this screen leaves out stays in that full list.
 
 A number, the Target too, is cut into 10 bins holding equal counts of rows, and a number with 10
 distinct values or fewer keeps its own values. A category is read by its levels, its missing

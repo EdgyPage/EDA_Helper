@@ -15,8 +15,17 @@ Predictors, ReliefF can notice a Predictor that matters only together with anoth
 
 ## When the Toolbox runs or proposes it
 
-`screens.relief` scores every Predictor of one Target on its Training rows. No Workflow runs it
-yet.
+`screens.relief` scores every Predictor of one Target on its Training rows.
+
+Explore runs it once for each Target its guided search looks at (see "Guided search"). VIF
+pruning, with its cutoff of 10 (see "Pruning Predictors by VIF"), then drops kept Predictors
+that repeat others. What is left is the `relief` list of the search's predictors stage. You
+have nothing to decide here. The pruning Proposals you do decide on come from another step of
+explore, and this pruning doesn't change them. The search tries every list on the Validation
+rows: `full` (every Predictor), `pruned` (those your pruning Decisions keep), `elastic_net`
+(those an elastic net keeps), `grid` (those the one-Predictor tests keep),
+`mutual_information`, `relief` and `stability`. It keeps every Predictor unless another list is
+shown better there. A Predictor this screen leaves out stays in that full list.
 
 It draws up to 500 Training rows from the run's seed and finds the 10 nearest other Training rows
 of each. How far apart two rows are is the sum over the Predictors of how much they differ: a
@@ -34,15 +43,29 @@ category counts 0 or 1. A number counts its difference divided by the distance f
   has many rows that resemble each other, most nearest rows come from that same Unit, and the
   screen can miss a Predictor that differs only between Units.
 - **Nearest rows must differ in the Predictor.** With few Predictors and many rows, the nearest
-  rows of an order can all come from its own site. Site then never differs between them, scores 0 and
-  isn't kept, however strongly it relates to the Target. The Toolbox doesn't check for this.
+  rows of an order can all come from its own site. Site then never differs between them, scores 0
+  and isn't kept, however strongly it relates to the Target. In made-up data with a site of four
+  levels that strongly moved the Target, ReliefF missed site beside 4 noise Predictors at 1,000
+  rows, and beside 8 at 10,000 rows. Beside 20 noise Predictors it found site at both sizes: here
+  the trouble is too few Predictors, not too many. Other data will differ, and the Toolbox doesn't
+  check for this.
 
 ## Its effect size, and how to read it
 
 The score runs from -1 to 1 and has no business unit. For example, with a yes/no Target such as
 late or not, a score of 0.04 for machine says that, between look-alike rows, machine differed 4
-percentage points more often where the Target differed than where it didn't. Use the score to
-order Predictors, and the adjusted p-value to see whether it stands out from the shuffled copies.
+percentage points more often where the Target differed than where it didn't.
+
+For a number Predictor, the score compares sizes of difference, as a share of the distance from
+its 1st to its 99th percentile. Say order size has a score of 0.04 and that distance is 50
+items. Between look-alike orders, order size then differed by about 2 items more (0.04 times
+50) where the Target differed than where it didn't. Where the Target is a number too, such as
+packing time, two orders rarely have exactly the same time. So each pair counts partly as
+"differed" and partly as "didn't", and more as "differed" the further apart its two times are.
+
+A negative score means the Predictor differed less where the Target differed. Read it as no
+sign of a relation, not as a relation in the other direction. Use the score to order
+Predictors, and the adjusted p-value to see whether it stands out from the shuffled copies.
 
 ## What it can't tell you
 

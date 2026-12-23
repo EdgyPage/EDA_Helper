@@ -82,6 +82,10 @@ comes first. The version is the one `eda_helper/version.txt` names.
   is clearly better on Validation, by the same paired interval the runner-up check uses.
   Before, it took whichever list scored lower, even by less than the noise. So the lists it
   chooses change less from one run to the next.
+- **Four more Predictor lists are tried.** Explore's search now also tries the Predictors kept
+  by four screens (one-Predictor tests, mutual information, ReliefF and stability selection),
+  each with a stated chance of keeping noise. A list is used only where it is shown better on
+  rows the models haven't seen.
 - **Effects.** A Unit's part of the Split now comes from the same event as its Target value.
   Before, where a Unit had several events at the Target's Node and one had no time, a
   Confirmation outcome could be counted in Training.

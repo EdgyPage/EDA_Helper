@@ -18,9 +18,10 @@ from sklearn.tree import DecisionTreeClassifier
 
 import eda_helper as eh
 from eda_helper import (costs, halving, model_cards, report, report_explore, run_file,
-                        run_summary, search, shuffle_test, target_gate, workflows)
+                        run_summary, screens, search, shuffle_test, target_gate, workflows)
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
-                        steps_explore_models, steps_explore_pruning, suite_models)
+                        steps_explore_grid, steps_explore_models, steps_explore_pruning,
+                        suite_models)
 from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.model_cards import card_id_of
@@ -670,12 +671,11 @@ def budgeted_search(folder: Path, monkeypatch: pytest.MonkeyPatch, *, fits: int,
     inputs = _rote_feature_inputs(folder, _rote_feature_rows(300, 0), ["amount"],
                                   split_date=None)
     inputs.run_file["suite"]["only"] = ["linear_svr"]
-    # One Predictor leaves no interactions and the full Predictor list as the stages' only
-    # options, each fitted by two stand-ins.
-    stage_fits = 4
+    # One Predictor leaves no interactions, and every list that keeps it is the full list, so
+    # no stage has two options to compare and the halving has the whole budget.
     with fewer_resamples():
-        result = search_with_fits_at(inputs, stage_fits + fits)()
-    assert len(path_item(result, STAGES_TABLE)) == stage_fits
+        result = search_with_fits_at(inputs, fits)()
+    assert path_item(result, STAGES_TABLE).empty
     return inputs, result
 
 
@@ -1449,12 +1449,39 @@ def assert_paired_gains(stage: SearchStageResult) -> None:
         assert made.gain > 0
 
 
+SCREEN_NAMES = ("grid", "mutual_information", "relief", "stability")
+
+
+def screen_giving(name: str, listed: list[str], unconverged_fits: int = 0) -> screens.Screen:
+    """A screen's result that offers `listed`, one more Predictor kept before VIF pruning."""
+    return screens.Screen(name=name, kept=(*listed, "noise_39"), pruned=tuple(listed),
+                          evidence=pd.DataFrame(), unconverged_fits=unconverged_fits)
+
+
+def planted_screens(monkeypatch: pytest.MonkeyPatch, lists: dict[str, list[str]],
+                    unconverged_fits: int = 0) -> None:
+    """Make each screen give its list in `lists`, an empty one where it has none there."""
+    for name in SCREEN_NAMES:
+        found = screen_giving(name, lists.get(name, []),
+                              unconverged_fits if name == "stability" else 0)
+        monkeypatch.setattr(screens, name, lambda *_, found=found, **__: found)
+
+
+@pytest.fixture
+def screens_keep_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Leave the predictors stage "full", "pruned" and elastic net's list alone, for the tests
+    of its rule."""
+    planted_screens(monkeypatch, {})
+
+
+@pytest.mark.usefixtures("screens_keep_nothing")
 def test_a_pruned_list_better_by_less_than_the_noise_is_not_chosen(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     recorded = recorded_search(monkeypatch)
     result = searched(tied_lists_study(tmp_path))
     stage = predictors_stage_of(recorded)
-    assert stage.options == ["full", "pruned", "elastic_net"]
+    # Elastic net keeps every Predictor here, so its list is the full one.
+    assert stage.options == ["full", "pruned"]
     assert stage.choices == {"ols": "full", search.TREE_STAND_IN: "full"}
     (made,) = stage.comparisons
     assert (made.stand_in, made.alternative) == ("ols", "pruned")
@@ -1467,6 +1494,7 @@ def test_a_pruned_list_better_by_less_than_the_noise_is_not_chosen(
     assert lists.index[lists["chosen"].astype(bool)].tolist() == ["full"]
 
 
+@pytest.mark.usefixtures("screens_keep_nothing")
 def test_a_list_clearly_better_on_paired_validation_rows_is_chosen(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     recorded = recorded_search(monkeypatch)
@@ -1481,6 +1509,7 @@ def test_a_list_clearly_better_on_paired_validation_rows_is_chosen(
     assert path_item(result, SEARCH_PROFILE)["comparisons"] == [ols.reason, trees.reason]
 
 
+@pytest.mark.usefixtures("screens_keep_nothing")
 def test_a_search_whose_best_list_is_every_predictor_says_nothing_new(tmp_path: Path) -> None:
     # Its Artifacts stay byte for byte as they were.
     result = searched(ungated_interaction_study(tmp_path))
@@ -1490,6 +1519,7 @@ def test_a_search_whose_best_list_is_every_predictor_says_nothing_new(tmp_path: 
     assert "comparisons" not in path_item(result, SEARCH_PROFILE)
 
 
+@pytest.mark.usefixtures("screens_keep_nothing")
 def test_the_paired_comparison_makes_no_fit_of_its_own(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fitted_on_list = steps_explore_models.fitted_on_list
@@ -1517,6 +1547,7 @@ def test_the_paired_comparison_makes_no_fit_of_its_own(
         (search.TREE_STAND_IN, False), (search.TREE_STAND_IN, True), ("ols", False)]
 
 
+@pytest.mark.usefixtures("screens_keep_nothing")
 def test_the_search_holds_at_most_two_fits_a_stand_in_to_compare_and_none_in_halving(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     keep_to_compare = steps_explore_models._keep_to_compare
@@ -1546,6 +1577,7 @@ def test_the_search_holds_at_most_two_fits_a_stand_in_to_compare_and_none_in_hal
     assert set(counts_at_halving) == {0}
 
 
+@pytest.mark.usefixtures("screens_keep_nothing")
 @pytest.mark.parametrize("stop_after", [1, 2, 3])
 def test_a_search_stopped_within_the_predictors_stage_resumes_to_the_same_comparison(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop_after: int) -> None:
@@ -1567,6 +1599,7 @@ def test_a_search_stopped_within_the_predictors_stage_resumes_to_the_same_compar
     assert predictors_stage_of(recorded) == expected
 
 
+@pytest.mark.usefixtures("screens_keep_nothing")
 def test_the_run_summary_says_how_the_search_chose_its_predictor_list(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run, _ = searching_run(tmp_path, monkeypatch, clear_list_study)
@@ -1585,6 +1618,7 @@ def test_the_run_summary_says_how_the_search_chose_its_predictor_list(
     assert "paired Validation interval" in caption
 
 
+@pytest.mark.usefixtures("screens_keep_nothing")
 def test_a_searched_model_s_card_says_how_the_search_chose_its_predictor_list(
         tmp_path: Path) -> None:
     result = searched(clear_list_study(tmp_path))
@@ -1595,6 +1629,7 @@ def test_a_searched_model_s_card_says_how_the_search_chose_its_predictor_list(
     assert search.PREDICTOR_LIST_CHANGE in card
 
 
+@pytest.mark.usefixtures("screens_keep_nothing")
 def test_the_report_says_which_list_was_kept_and_whether_another_was_shown_better(
         tmp_path: Path) -> None:
     inputs = clear_list_study(tmp_path)
@@ -1610,3 +1645,193 @@ def test_the_report_says_which_list_was_kept_and_whether_another_was_shown_bette
     assert "elastic_net (frozen)" in text and "full (frozen)" in text
     assert "froze each stand-in's option with the smallest score" not in text
     assert "every Predictor unless" in text
+
+
+# --- The four Predictor screens, options of the predictors stage -----------------------------
+
+
+GRID_STEP = "predictors_against_targets"
+
+
+def with_test_grid(inputs: StepInputs) -> StepInputs:
+    """`inputs` with the test grid's step run, whose tests the grid screen reads."""
+    inputs.earlier[GRID_STEP] = steps_explore_grid.predictors_against_targets(inputs)
+    return inputs
+
+
+def yes_no_list_study(folder: Path) -> StepInputs:
+    """A yes/no Target set by three signals among 40 Predictors it never reads, on 200
+    Training rows: a logit on every Predictor is clearly worse than on the signals. Elastic
+    net's list is a number Target's only, so the screens' are the only shorter ones."""
+    table = _rote_feature_rows(200, 0)
+    rng = np.random.default_rng(5)
+    signals = rng.normal(size=(len(table), 3))
+    predictors = {f"signal_{place}": signals[:, place] for place in range(3)}
+    predictors |= {f"noise_{place}": rng.normal(size=len(table)) for place in range(40)}
+    table = table.assign(**predictors)
+    table["value"] = (signals @ np.full(3, 1.5)
+                      + rng.logistic(size=len(table)) > 0)
+    inputs = _rote_feature_inputs(folder, table, list(predictors), split_date=None,
+                                  kinds={"value": "boolean"})
+    inputs.run_file["suite"]["only"] = ["logit"]
+    inputs.run_file["suite"]["rounds"] = "off"
+    return inputs
+
+
+def recorded_screens(monkeypatch: pytest.MonkeyPatch) -> list[screens.Screen]:
+    """Record what each screen gives, in the order the models step runs them."""
+    given = []
+
+    def recording(run_screen: Callable[..., screens.Screen]) -> Callable[..., screens.Screen]:
+        def run_and_keep(*args: object) -> screens.Screen:
+            given.append(run_screen(*args))
+            return given[-1]
+        return run_and_keep
+
+    for name in SCREEN_NAMES:
+        monkeypatch.setattr(screens, name, recording(getattr(screens, name)))
+    return given
+
+
+def recorded_stage_lists(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str], list[str]]:
+    """Record the Predictors of each stage fit asked for, by its stand-in and option."""
+    stage_loss = steps_explore_models._stage_loss
+    lists = {}
+
+    def recording(found: object, stage: str, stand_in: str, choices: dict[str, str],
+                  *args: object) -> object:
+        if stage == "predictors":
+            lists[stand_in, choices["predictors"]] = found.listed(choices)
+        return stage_loss(found, stage, stand_in, choices, *args)
+
+    monkeypatch.setattr(steps_explore_models, "_stage_loss", recording)
+    return lists
+
+
+def predictors_table(result: StepResult) -> pd.DataFrame:
+    """The search stages table's rows of the predictors stage."""
+    table = path_item(result, STAGES_TABLE)
+    return table[table["stage"] == "predictors"]
+
+
+def test_each_screen_runs_once_and_its_pruned_list_is_an_option_every_stand_in_scores(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    given = recorded_screens(monkeypatch)
+    lists = recorded_stage_lists(monkeypatch)
+    recorded = recorded_search(monkeypatch)
+    result = searched(with_test_grid(yes_no_list_study(tmp_path)))
+    assert sorted(screen.name for screen in given) == sorted(SCREEN_NAMES)
+    distinct = {frozenset(screen.pruned) for screen in given if screen.pruned}
+    assert len(distinct) >= 2, "screens that disagree, so more than one option is tried"
+    stage = predictors_stage_of(recorded)
+    assert stage.options[0] == "full"
+    assert set(stage.options[1:]) <= set(SCREEN_NAMES)
+    assert len(stage.options) == 1 + len(distinct)
+    by_name = {screen.name: set(screen.pruned) for screen in given}
+    for stand_in in ("logit", search.TREE_STAND_IN):
+        assert len(lists[stand_in, "full"]) == 43
+        for option in stage.options[1:]:
+            assert set(lists[stand_in, option]) == by_name[option], option
+    table = predictors_table(result)
+    assert len(table) == 2 * len(stage.options), "every list's score, shown"
+    assert table["validation_score"].notna().all()
+
+
+def test_a_screen_s_list_shown_better_is_chosen_and_confirmed_without_running_it_again(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    given = recorded_screens(monkeypatch)
+    recorded = recorded_search(monkeypatch)
+    earlier = through_confirmation(with_test_grid(yes_no_list_study(tmp_path)))
+    stage = predictors_stage_of(recorded)
+    assert_paired_gains(stage)
+    chosen = stage.choices["logit"]
+    assert chosen in SCREEN_NAMES
+    (logit,) = [made for made in stage.comparisons if made.stand_in == "logit"]
+    assert logit.alternative == chosen and logit.interval[0] > 0
+    assert len(given) == len(SCREEN_NAMES), "the later steps read the list the search saved"
+    board = board_in(earlier["models"])
+    (model,) = board.loc[~plain_rows(board) & (board["predictors"] == chosen)
+                         & board["model"].str.startswith("logit"), "model"]
+    card = card_json_of(earlier["models"], "value", str(model))
+    (screen,) = [screen for screen in given if screen.name == chosen]
+    assert {entry["name"] for entry in card["predictors"]} == set(screen.pruned)
+
+
+def test_identical_lists_are_one_option_fitted_once_that_carries_every_name(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    inputs = with_test_grid(yes_no_list_study(tmp_path))
+    every = inputs.run_file["objective"]["targets"][0]["predictors"]
+    planted_screens(monkeypatch, {
+        "grid": every, "mutual_information": ["signal_0", "signal_1"],
+        "relief": ["signal_0", "signal_1"], "stability": ["signal_2"]})
+    recorded = recorded_search(monkeypatch)
+    with stage_fits_counted() as counted:
+        result = searched(inputs)
+    assert predictors_stage_of(recorded).options == ["full", "mutual_information", "stability"]
+    assert counted.made == 2 * 3, "three lists by two stand-ins"
+    # `same_list_as` names the other lists an option's own list is, "" where there are none.
+    names = predictors_table(result).groupby("option")["same_list_as"].unique()
+    assert {option: list(others) for option, others in names.items()} == {
+        "full": ["grid"], "mutual_information": ["relief"], "stability": [""]}
+
+
+def test_a_screen_that_keeps_nothing_offers_no_list(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {"relief": ["signal_0"]})
+    recorded = recorded_search(monkeypatch)
+    searched(with_test_grid(yes_no_list_study(tmp_path)))
+    assert predictors_stage_of(recorded).options == ["full", "relief"]
+
+
+def test_the_grid_s_list_keeps_a_predictor_a_declared_hypothesis_names(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The grid tests it in the declared family's table, apart from the other Predictors.
+    inputs = yes_no_list_study(tmp_path)
+    inputs.run_file["objective"]["hypotheses"] = [
+        {"claim": "The first signal moves the Target.", "target": "value",
+         "predictors": ["signal_0"], "direction": "two-sided"}]
+    given = recorded_screens(monkeypatch)
+    searched(with_test_grid(inputs))
+    (grid,) = [screen for screen in given if screen.name == "grid"]
+    assert {"signal_0", "signal_1", "signal_2"} <= set(grid.kept)
+
+
+def test_no_screen_runs_without_a_search(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    given = recorded_screens(monkeypatch)
+    searched(with_test_grid(yes_no_list_study(tmp_path)), "off")
+    assert given == []
+
+
+def test_a_changed_screen_s_list_is_fitted_not_read_back(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def stopped(*_: object, **__: object) -> None:
+        raise StoppedSearch("stopped with every stage's fits saved")
+
+    monkeypatch.setattr(steps_explore_models, "run_halving", stopped)
+    run, _ = searching_run(tmp_path, monkeypatch, yes_no_list_study)
+    fits_made = []
+    for listed in (["signal_0"], ["signal_1", "signal_2"]):
+        planted_screens(monkeypatch, {"relief": listed})
+        with fewer_resamples(), stage_fits_counted() as counted, pytest.raises(StoppedSearch):
+            run.go()
+        fits_made.append(counted.made)
+    assert fits_made == [4, 4], "two lists by two stand-ins, made again for the new list"
+
+
+@pytest.mark.parametrize("sampled", [True, False])
+def test_the_path_says_when_stability_selection_read_a_sample_of_the_training_rows(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sampled: bool) -> None:
+    planted_screens(monkeypatch, {"stability": ["signal_0"]})
+    monkeypatch.setattr(screens, "STABILITY_ROWS", 97 if sampled else 200)
+    text = path_text(searched(with_test_grid(yes_no_list_study(tmp_path))))
+    assert bool(re.search(r"sample[^.]*\b97\b", text)) == sampled
+
+
+@pytest.mark.parametrize("unconverged_fits", [0, 1_234])
+def test_the_path_counts_stability_selection_s_fits_that_did_not_converge(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unconverged_fits: int) -> None:
+    planted_screens(monkeypatch, {"stability": ["signal_0"]}, unconverged_fits)
+    text = path_text(searched(with_test_grid(yes_no_list_study(tmp_path))))
+    assert ("1,234" in text) == (unconverged_fits > 0)
+    assert ("converge" in text) == (unconverged_fits > 0)
