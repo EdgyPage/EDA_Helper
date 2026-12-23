@@ -1686,6 +1686,14 @@ def interaction_study(
 # --- Segment tables for the top five fits of each Validation Leaderboard ---------------------
 
 
+def through_segments(inputs: StepInputs) -> dict[str, StepResult]:
+    """The models and Segments steps of `inputs`, run one after another."""
+    with fewer_resamples():
+        inputs.earlier["models"] = steps_explore_models.models(inputs)
+        inputs.earlier["segments_and_leads"] = steps_explore_segments.segments_and_leads(inputs)
+    return inputs.earlier
+
+
 def segment_study(folder: Path, *, three_years: bool = False, few: bool = False,
                   weighted: bool = False) -> StepInputs:
     """Only the baseline predicts north well. The other fits learn the slope at south,
@@ -1710,9 +1718,7 @@ def segment_study(folder: Path, *, three_years: bool = False, few: bool = False,
     models = ["ols", "robust_regression", "linear_svr", "shallow_tree", "elastic_net"]
     inputs.run_file["suite"].update(only=["ols"] if few else models, leaderboard=2,
                                     interactions=0)
-    with fewer_resamples():
-        inputs.earlier["models"] = steps_explore_models.models(inputs)
-        inputs.earlier["segments_and_leads"] = steps_explore_segments.segments_and_leads(inputs)
+    through_segments(inputs)
     return inputs
 
 
@@ -1838,10 +1844,8 @@ def test_a_segment_score_tie_goes_to_the_first_fit_even_when_it_ranks_second(
     table["site"] = np.where(table.index % 4 == 0, "north", "south")
     inputs = _rote_feature_inputs(tmp_path, table, ["amount"], grouping=True, split_date=None)
     inputs.run_file["suite"].update(only=["shallow_tree"], interactions=0)
-    with fewer_resamples():
-        models = steps_explore_models.models(inputs)
-        inputs.earlier["models"] = models
-        result = steps_explore_segments.segments_and_leads(inputs)
+    earlier = through_segments(inputs)
+    models, result = earlier["models"], earlier["segments_and_leads"]
     first_fit = artifact_of(models, "table:model-scores-value").data.iloc[0]["model"]
     ranked = artifact_of(models, "table:leaderboard-value").data["model"].tolist()
     assert ranked[1] == first_fit
@@ -1867,9 +1871,8 @@ def test_an_interaction_lead_can_appear_without_a_shared_gap(tmp_path: Path) -> 
     inputs = interaction_study(tmp_path, localized=True)
     inputs.run_file["combinations"] = [{"name": "staff by site", "operation": "slope by level",
                                         "columns": ["staff", "site"], "notes": ""}]
+    through_segments(inputs)
     with fewer_resamples():
-        inputs.earlier["models"] = steps_explore_models.models(inputs)
-        inputs.earlier["segments_and_leads"] = steps_explore_segments.segments_and_leads(inputs)
         inputs.earlier["confirmation"] = steps_explore_confirmation.confirmation(inputs)
     links = report.links_of(inputs, ["staff", "site"])
     assert links.artifacts["table:leads-value"].data.empty
@@ -1891,9 +1894,7 @@ def test_each_class_has_segment_tables_for_its_own_five_leading_models(tmp_path:
                                   kinds={"value": "categorical"})
     models = ["multinomial_logit", "shallow_tree", "naive_bayes", "lda", "qda", "knn"]
     inputs.run_file["suite"].update(only=models, interactions=0)
-    with fewer_resamples():
-        inputs.earlier["models"] = steps_explore_models.models(inputs)
-        inputs.earlier["segments_and_leads"] = steps_explore_segments.segments_and_leads(inputs)
+    through_segments(inputs)
     selections = {}
     for label in ("low", "middle", "high"):
         board_id = artifact_id_of("table:leaderboard", "value", label)
@@ -1919,10 +1920,7 @@ def test_each_class_names_its_models_once_above_its_leads(tmp_path: Path) -> Non
                                   kinds={"value": "categorical"})
     models = ["multinomial_logit", "naive_bayes", "lda", "qda", "knn"]
     inputs.run_file["suite"].update(only=models, interactions=0)
-    with fewer_resamples():
-        inputs.earlier["models"] = steps_explore_models.models(inputs)
-        result = steps_explore_segments.segments_and_leads(inputs)
-    inputs.earlier["segments_and_leads"] = result
+    result = through_segments(inputs)["segments_and_leads"]
     selections = artifact_of(result, "profile:segments-value").data["compared_models"]
     sections = report_explore.segments_and_leads(inputs, report.links_of(inputs, ["amount"]))
     root = report_checks.tree_of(sections[1].finding)

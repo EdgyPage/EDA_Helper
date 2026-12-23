@@ -118,11 +118,10 @@ def _segments_of(inputs: StepInputs, target: str, saved: FitCheckpoints | None) 
                             _views_of(rows, fits, validation.positions)):
         board = _ranked_leaderboard_of(inputs, target, view.label)
         ranked = [name for name in board["model"] if name in view.predicted]
-        best = _best_overall_of(ranked, view)
+        best = ranked[0]
         kept = set(setup.get("interaction_models", []))
-        augmented = {name: view.predicted[name] for name in ranked if name in kept}
-        interaction_best = (_best_overall_of(ranked, replace(view, predicted=augmented))
-                            if augmented else None)
+        augmented = [name for name in ranked if name in kept]
+        interaction_best = augmented[0] if augmented else None
         discovery_model = best if interaction_best is None else interaction_best
         discovery.data["discovery_models"][view.label] = discovery_model
         found, sample = _found_segments_of(
@@ -377,11 +376,6 @@ def _ranked_leaderboard_of(inputs: StepInputs, target: str, label: str) -> pd.Da
     return ranked_rows_of(board)
 
 
-def _best_overall_of(ranked: list[str], view: _View) -> str:
-    """The first of the view's models in Validation Leaderboard order."""
-    return next(name for name in ranked if name in view.predicted)
-
-
 def _models_in_fit_order(view: _View, selected: list[str]) -> list[str]:
     """Keep the original fit order for Segment score ties and the order of shared Leads."""
     return [name for name in view.predicted if name in selected]
@@ -447,7 +441,7 @@ def _leads_artifact(profile: dict[str, object], view: _View, leads: list[Lead],
                      "sentence": lead_sentence_of(
                          lead, _in_units(lead.error_here, target, units, view.yes_no),
                          _in_units(lead.error_overall, target, units, view.yes_no),
-                         models_fit=len(compared)),
+                         models_with_tables=len(compared)),
                      "error_here": lead.error_here, "error_overall": lead.error_overall,
                      "gap_closed_by_columns": lead.gap_closed_by_columns,
                      "not_passed": "; ".join(lead.not_passed),

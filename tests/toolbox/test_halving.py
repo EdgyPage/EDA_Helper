@@ -6,14 +6,13 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
-from pathlib import Path
 
 import numpy as np
 import pytest
 
 import scaling
-from eda_helper import checkpoints, costs, halving
-from eda_helper.records import SearchCandidate, StepResult
+from eda_helper import costs, halving
+from eda_helper.records import SearchCandidate
 from eda_helper.run_file import SETTINGS
 from eda_helper.suite_models import ScoreRefusal
 
@@ -250,61 +249,10 @@ def test_mixed_kernel_planning_scales_with_the_number_of_candidates() -> None:
     scaling.check_time_scales(job_at, counts)
     # The returned list keeps one settings record per candidate. Bound the
     # extra storage for each record and the draw's bookkeeping together.
-    small, large = (scaling._peak_bytes_of(job_at(count)) for count in counts)
-    print(f"Planning peak at {counts}: {small} to {large} bytes")
-    assert large - small <= 2_048 * (counts[1] - counts[0])
+    scaling.check_peak_grows_at_most(job_at, counts, 2_048)
 
 
-class FitInterrupted(KeyboardInterrupt):
-    """Stop before the in-progress fit returns any evidence."""
-
-
-def test_resuming_keeps_finished_fits_and_their_charges(tmp_path: Path) -> None:
-    training, validation, units = study_rows(80_000, 60_000)
-    attempts: list[tuple[str, int]] = []
-
-    def run(folder: Path, *, stop: bool = False, input_fingerprint: str = "original",
-            allowance: int = 1_300_000) -> list[SearchCandidate]:
-        def fit(model: str, choices: dict, settings: dict, train: np.ndarray,
-                valid: np.ndarray) -> tuple[float, tuple[float, float]]:
-            if stop and len(attempts) == 10:
-                raise FitInterrupted
-            attempts.append((model, len(train)))
-            loss = float(PLANTED_LOSSES[int(model.removeprefix("model_"))])
-            return loss, (loss - 1, loss + 1)
-
-        return halving.run_halving(planted_candidates(9), training, validation, units=units,
-                                   fit=fit, fit_cost=row_cost, allowance=allowance,
-                                   run_folder=folder, input_fingerprint=input_fingerprint,
-                                   checkpoint_scope="planted Target", seed=20)
-
-    # The first two rungs cost 1,050,000 operations. The winner's final fit costs 140,000.
-    expected = run(tmp_path / "fresh")
-    uninterrupted = attempts.copy()
-    attempts.clear()
-    stopped = tmp_path / "stopped"
-    checkpoints.write_checkpoint(stopped, "models", "outer", StepResult())
-    with pytest.raises(FitInterrupted):
-        run(stopped, stop=True, allowance=1_100_000)
-    before = attempts.copy()
-    attempts.clear()
-
-    with pytest.warns(UserWarning, match=r"model_3"):
-        resumed = run(stopped, allowance=1_100_000)
-
-    assert resumed == expected
-    assert Counter(before + attempts) == Counter(uninterrupted)
-    assert Counter(count for _, count in attempts) == {75_000: 2, 80_000: 1}
-    assert checkpoints.saved_result(stopped, "models", "outer") == StepResult()
-
-    attempts.clear()
-    with pytest.warns(UserWarning, match=r"model_3"):
-        edited = run(stopped, input_fingerprint="changed model inputs", allowance=1_100_000)
-    assert edited == expected
-    assert Counter(attempts) == Counter(uninterrupted)
-
-
-def test_a_real_fit_on_small_parts_can_be_replayed(tmp_path: Path) -> None:
+def test_a_real_fit_on_small_parts_keeps_its_last_score() -> None:
     training, validation, units = study_rows(48, 18)
     values = np.linspace(-2, 2, len(units))
     target = 2 * values + np.sin(values)
@@ -321,20 +269,15 @@ def test_a_real_fit_on_small_parts_can_be_replayed(tmp_path: Path) -> None:
         fitted.append(score)
         return score, (float(losses.min()), float(losses.max()))
 
-    run = partial(halving.run_halving, planted_candidates(1), training, validation, units=units,
-                  fit=fit, fit_cost=row_cost, allowance=1_000, run_folder=tmp_path,
-                  input_fingerprint="planted linear design with a nonlinear residual")
-    original, = run()
+    original, = halving.run_halving(planted_candidates(1), training, validation, units=units,
+                                    fit=fit, fit_cost=row_cost, allowance=1_000)
     assert original.rung == 3
     assert original.validation_score == pytest.approx(fitted[-1])
     low, high = original.validation_interval
     assert 0 < low < original.validation_score < high
-    fitted.clear()
-    assert run() == [original]
-    assert not fitted
 
 
-def test_two_settings_of_one_model_keep_separate_fits_and_checkpoints(tmp_path: Path) -> None:
+def test_two_settings_of_one_model_keep_separate_fits() -> None:
     training, validation, units = study_rows(48, 18)
     candidate = halving.HalvingCandidate(model="shallow_tree", family="single tree",
                                         stage_choices={}, settings={"depth": 3})
@@ -347,21 +290,15 @@ def test_two_settings_of_one_model_keep_separate_fits_and_checkpoints(tmp_path: 
         fitted.append(depth)
         return float(5 - depth), (0.0, 3.0)
 
-    run = partial(halving.run_halving, [candidate, deeper], training, validation, units=units,
-                  fit=fit, fit_cost=row_cost, allowance=1_000, run_folder=tmp_path,
-                  input_fingerprint="one tree model at two depths")
-    results = run()
+    results = halving.run_halving([candidate, deeper], training, validation, units=units,
+                                  fit=fit, fit_cost=row_cost, allowance=1_000)
 
     assert Counter(fitted) == {3: 1, 4: 3}
     assert {record.settings["depth"]: record.rung for record in results} == {3: 1, 4: 3}
-    fitted.clear()
-    assert run() == results
-    assert not fitted
 
 
 @pytest.mark.parametrize("refused", [True, False])
-def test_only_a_refusal_disqualifies_an_earlier_score_on_fit_and_replay(
-        tmp_path: Path, refused: bool) -> None:
+def test_only_a_refusal_disqualifies_an_earlier_score(refused: bool) -> None:
     training, validation, units = study_rows(48, 18)
     tree = halving.HalvingCandidate(model="shallow_tree", family="single tree",
                                     stage_choices={}, settings={"depth": 3})
@@ -376,66 +313,19 @@ def test_only_a_refusal_disqualifies_an_earlier_score_on_fit_and_replay(
             return ScoreRefusal(reason="Missing chances") if refused else None
         return float(depth), (2.0, 5.0)
 
-    run = partial(halving.run_halving, [tree, other], training, validation, units=units,
-                  fit=fit, fit_cost=row_cost, allowance=1_000, run_folder=tmp_path)
     warning = "round 2.*Missing chances" if refused else "round 2"
     expected = [other.settings] if refused else [tree.settings, other.settings]
-    for _ in range(2):
-        with pytest.warns(UserWarning, match=warning) as messages:
-            eligible = run()
-        if refused:
-            assert "earlier score" in str(messages[0].message)
-        assert attempts == [3, 4, 3]
-        assert [item.settings for item in eligible] == expected
-
-
-@pytest.mark.parametrize("changed", ["settings", "training", "validation", "seed", "scope"])
-def test_only_matching_fit_inputs_reuse_checkpoint_results(
-    tmp_path: Path, changed: str,
-) -> None:
-    training, validation, units = study_rows(48, 18)
-    candidate = halving.HalvingCandidate(model="shallow_tree", family="single tree",
-                                        stage_choices={}, settings={"depth": 3})
-    scores: list[float] = []
-
-    def fit(model: str, choices: dict, settings: dict, train: np.ndarray,
-            valid: np.ndarray) -> tuple[float, tuple[float, float]]:
-        score = float(settings["depth"] + train.sum() + valid.sum())
-        scores.append(score)
-        return score, (score - 1, score + 1)
-
-    def run(models: list[halving.HalvingCandidate], train: np.ndarray, valid: np.ndarray, *,
-            seed: int = 19, scope: str = "red") -> list[SearchCandidate]:
-        return halving.run_halving(models, train, valid, units=units, seed=seed, fit=fit,
-                                   fit_cost=row_cost, allowance=1_000, run_folder=tmp_path,
-                                   input_fingerprint="fixed data version",
-                                   checkpoint_scope=scope)
-
-    original, = run([candidate], training, validation)
-    scores.clear()
-    assert run([candidate], training, validation) == [original]
-    assert not scores
-
-    options = {}
-    if changed == "settings":
-        candidate = replace(candidate, settings={"depth": 4})
-    elif changed == "training":
-        training = training[1:]
-    elif changed == "validation":
-        validation = validation[1:]
-    elif changed == "seed":
-        options["seed"] = 20
-    else:
-        options["scope"] = "blue"
-
-    updated, = run([candidate], training, validation, **options)
-    assert len(scores) == 3
-    assert updated.validation_score == scores[-1]
-    assert updated.settings == candidate.settings
+    with pytest.warns(UserWarning, match=warning) as messages:
+        eligible = halving.run_halving([tree, other], training, validation, units=units,
+                                       fit=fit, fit_cost=row_cost, allowance=1_000)
+    if refused:
+        assert "earlier score" in str(messages[0].message)
+    assert attempts == [3, 4, 3]
+    assert [item.settings for item in eligible] == expected
 
 
 def controlled_halving(training_n: int, count: int) -> partial:
-    """Baseline with two rows per Unit, fresh halving, no ML solver or Checkpoint I/O."""
+    """Baseline with two rows per Unit, fresh halving, no ML solver."""
     training, validation, units = study_rows(training_n, training_n // 2)
 
     def fit(model: str, choices: dict, settings: dict, train: np.ndarray,
@@ -493,7 +383,7 @@ def test_expensive_default_leaves_room_for_cheaper_vetted_settings() -> None:
     assert [candidate.settings["depth"] for candidate in planned] == [3, 2]
 
 
-def test_resume_charges_finished_fits_without_repricing(tmp_path: Path) -> None:
+def test_each_fit_is_priced_once_and_runs_past_the_allowance_with_a_warning() -> None:
     training, validation, _ = study_rows(80_000, 60_000)
     priced: list[int] = []
     fitted: list[int] = []
@@ -501,25 +391,19 @@ def test_resume_charges_finished_fits_without_repricing(tmp_path: Path) -> None:
     def fit(model: str, choices: dict, settings: dict, train: np.ndarray,
             valid: np.ndarray) -> tuple[float, tuple[float, float]]:
         fitted.append(len(train))
-        if len(train) == 75_000 and fitted.count(75_000) == 1:
-            raise FitInterrupted
         return 1.0, (0.0, 2.0)
 
     def cost(model: str, settings: dict, training_n: int, validation_n: int) -> int:
         priced.append(training_n)
         return training_n + validation_n
 
-    run = partial(halving.run_halving, planted_candidates(1), training, validation, fit=fit,
-                  fit_cost=cost, allowance=300_000, run_folder=tmp_path)
-    with pytest.raises(FitInterrupted):
-        run()
-
-    priced.clear()
+    # The first two rounds spend 75,000 and 125,000 operations. The last needs 140,000.
     with pytest.warns(UserWarning, match=r"model_0 on 80,000 Training rows.*100,000 left"):
-        run()
+        halving.run_halving(planted_candidates(1), training, validation, fit=fit,
+                            fit_cost=cost, allowance=300_000)
 
-    assert priced == [75_000, 80_000]
-    assert fitted == [25_000, 75_000, 75_000, 80_000]
+    assert priced == [25_000, 75_000, 80_000]
+    assert fitted == [25_000, 75_000, 80_000]
 
 
 def test_oversized_unit_leaves_a_whole_unit_in_the_first_round() -> None:
@@ -588,7 +472,7 @@ def test_invalid_default_cost_keeps_defaults_without_admitting_extras() -> None:
     assert [candidate.settings for candidate in plan] == [{"C": 1.0}, {}]
 
 
-def test_invalid_charge_never_adds_to_the_allowance_on_fit_or_replay(tmp_path: Path) -> None:
+def test_invalid_charge_never_adds_to_the_allowance() -> None:
     training, validation, _ = study_rows(80_000, 60_000)
     attempts: list[int] = []
 
@@ -600,19 +484,17 @@ def test_invalid_charge_never_adds_to_the_allowance_on_fit_or_replay(tmp_path: P
     def cost(model: str, settings: dict, training_n: int, validation_n: int) -> int:
         return -1 if training_n == 25_000 else 1
 
-    run = partial(halving.run_halving, planted_candidates(1), training, validation, fit=fit,
-                  fit_cost=cost, allowance=10, run_folder=tmp_path)
-    for _ in range(2):
-        with pytest.warns(UserWarning) as warnings:
-            winner, = run()
-        messages = [str(item.message) for item in warnings]
-        assert "no valid stated operation cost" in messages[0]
-        assert all("0 left" in message for message in messages[1:])
-        assert len(messages) == 3 and winner.rung == 3
+    with pytest.warns(UserWarning) as warnings:
+        winner, = halving.run_halving(planted_candidates(1), training, validation, fit=fit,
+                                      fit_cost=cost, allowance=10)
+    messages = [str(item.message) for item in warnings]
+    assert "no valid stated operation cost" in messages[0]
+    assert all("0 left" in message for message in messages[1:])
+    assert len(messages) == 3 and winner.rung == 3
     assert attempts == [25_000, 75_000, 80_000]
 
 
-def test_unscored_fit_preserves_its_configuration_and_charge(tmp_path: Path) -> None:
+def test_unscored_fit_preserves_its_configuration_and_charge() -> None:
     training, validation, units = study_rows(48, 18)
     candidate = halving.HalvingCandidate(model="shallow_tree", family="single tree",
                                         stage_choices={}, settings={"depth": 3})
@@ -627,45 +509,12 @@ def test_unscored_fit_preserves_its_configuration_and_charge(tmp_path: Path) -> 
             return 0.0, (2.0, 1.0)
         return 1.0, (0.0, 2.0)
 
-    run = partial(halving.run_halving, [candidate, other], training, validation, units=units,
-                  fit=fit, fit_cost=row_cost, allowance=1_000, run_folder=tmp_path)
     warning = r"shallow_tree \(depth=3\).*round 1.*66 stated operations"
     with pytest.warns(UserWarning, match=warning):
-        winner, = run()
+        winner, = halving.run_halving([candidate, other], training, validation, units=units,
+                                      fit=fit, fit_cost=row_cost, allowance=1_000)
     assert winner.settings == {"depth": 4} and winner.rung == 3
     assert attempts == [3, 4, 4, 4]
-    with pytest.warns(UserWarning, match=warning):
-        assert run() == [winner]
-    assert attempts == [3, 4, 4, 4]
-
-
-@pytest.mark.parametrize("changed", ["unit map", "stage choice", "outer fingerprint"])
-def test_checkpoint_reuses_only_the_current_candidate_inputs(tmp_path: Path, changed: str
-                                                            ) -> None:
-    training, validation, units = study_rows(48, 18)
-    attempts: list[float] = []
-    candidate, = planted_candidates(1)
-
-    def fit(model: str, choices: dict, settings: dict, train: np.ndarray,
-            valid: np.ndarray) -> tuple[float, tuple[float, float]]:
-        score = len(attempts) + 0.5
-        attempts.append(score)
-        return score, (score - 0.1, score + 0.1)
-
-    run = partial(halving.run_halving, training=training, validation=validation, fit=fit,
-                  fit_cost=row_cost, allowance=1_000, run_folder=tmp_path)
-    original = run([candidate], units=units, input_fingerprint="earlier")
-    assert run([candidate], units=units, input_fingerprint="earlier") == original
-    assert len(attempts) == 3
-    fingerprint = "earlier"
-    if changed == "unit map":
-        units[0] = units[1]
-    elif changed == "stage choice":
-        candidate = replace(candidate, stage_choices={"predictors": "full"})
-    else:
-        fingerprint = "changed outer"
-    updated = run([candidate], units=units, input_fingerprint=fingerprint)
-    assert updated != original and len(attempts) == 6
 
 
 @pytest.mark.scaling

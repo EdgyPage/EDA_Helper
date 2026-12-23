@@ -27,10 +27,9 @@ attention to equal steps. Pinned models skip this comparison.
 Three rounds offer up to 25,000, 75,000 and 200,000 Training rows. Each round
 keeps the preceding Training sample and may repeat it if more rows cannot
 fit. The first two rounds use the same sample of up to 50,000 Validation rows.
-The last uses all Validation rows. On resume, the Toolbox reuses each completed
-fit that matches its Checkpoint and charges the original stated operations
-against the allowance. If a planned fit exceeds the remaining allowance, the
-Toolbox names it in a warning and continues.
+The last uses all Validation rows. These fits are not saved, so a run stopped
+during the rounds starts them again. If a planned fit exceeds the remaining
+allowance, the Toolbox names it in a warning and continues.
 
 ## What it assumes, and how the Toolbox checks
 

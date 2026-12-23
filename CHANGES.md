@@ -42,6 +42,10 @@ comes first. The version is the one `eda_helper/version.txt` names.
 - **Effects.** A Unit's part of the Split now comes from the same event as its Target value.
   Before, where a Unit had several events at the Target's Node and one had no time, a
   Confirmation outcome could be counted in Training.
+- **Explore.** A multinomial Logit now gives its chances on a row with very large values,
+  so a model 0.4 left out for a missing chance there can now be scored and ranked.
+- **Explore.** A model pinned with `suite.pin` now uses the settings `suite.settings` gives
+  it. 0.4 fitted a pinned model at its default settings.
 
 ## 0.4.0
 

@@ -29,3 +29,14 @@ A result change (D07).
 - The byte check lists every difference; the scaling test for the models step runs.
 
 ## Comments
+
+- Maintainer. When you add the "not measured, and why" state, save the reason in one place
+  for refused and unmeasured fits alike. `model_cards._importances_json` now copies a
+  refusal into `importances.sentences`, which the Report never reads, since it returns on
+  the card's `refusal` first. Drop that copy and the test that pins it.
+- Maintainer. In `report_explore_cards.py`, read `importances["measure"]` and
+  `importances["resamples"]` directly. Delete the branches for a card without them, the
+  test lines in `test_report_explore.py` that remove a key, and the fallback to
+  `entry["predictor"]` in `_importance_table`. They serve cards from an earlier Toolbox
+  version, and those never reach the Report: a Checkpoint's fingerprint includes the
+  version. 61's Comments asked for them, so say why they went in 61 too.

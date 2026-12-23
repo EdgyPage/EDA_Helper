@@ -213,12 +213,14 @@ def _rows_with_columns(rows: ModelRows, columns: _PredictionColumns) -> ModelRow
 
 
 def permutation_importances_of(fit: FittedModel, rows: ModelRows, *,
-                               clusters: Sequence[Sequence[str]] = ()) -> Importances:
+                               clusters: Sequence[Sequence[str]] = (),
+                               resamples: int = IMPORTANCE_RESAMPLES) -> Importances:
     """Measure the drop in the model's main score over five shuffles.
 
     Read at most 20,000 complete Validation rows. Each Predictor moves as a whole column.
     Predictors in a collinear cluster share one shuffle, keeping their combinations together.
-    The interval compares the original score and all shuffled scores on matched Units.
+    The interval compares the original score and all shuffled scores on matched Units,
+    over at most `resamples` draws of them; 0 gives each drop without an interval.
     """
     validation = np.flatnonzero(rows.part == VALIDATION)
     sample = stated_sample(len(validation), IMPORTANCE_ROWS, rows.seed)
@@ -234,7 +236,7 @@ def permutation_importances_of(fit: FittedModel, rows: ModelRows, *,
     rng = np.random.default_rng(rows.seed)
     predictors = [(name,) for name in fit.predictors]
     predictors.extend(_clusters_in(fit.predictors, clusters))
-    resamples = min(IMPORTANCE_RESAMPLES, resamples_of(rows.level))
+    resamples = min(resamples, resamples_of(rows.level))
     if not predictors or scores.units.max() == 0:
         resamples = 0
     independent = suite_models.model_row(fit.row).predicts_independently(fit, rows)

@@ -19,8 +19,10 @@ The explore Workflow will run the search with `suite.search` set to `"default"`.
 Set it to `"off"` for the plain fit. A model listed in `suite.pin` is fitted once
 with its pinned choices and skips the search stages.
 
-The search saves each completed fit in a Checkpoint. After an interruption, it keeps
-those fits and restarts at the first unfinished fit, even within a stage. A change to a
+The search saves each fit of a stage, a runner-up check or a pinned model in a
+Checkpoint. After an interruption, it keeps those fits and restarts at the first
+unfinished one, even within a stage. Successive halving's fits are not saved, so a
+resumed search compares the models and their settings again. A change to a
 stage's options or a Run file setting it reads starts the search again at that stage.
 Changing the data or a setting shared by all stages starts it from the beginning.
 

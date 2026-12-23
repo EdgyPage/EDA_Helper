@@ -309,7 +309,8 @@ def _adversarial_importance_of(fit: suite_models.FittedModel, rows: suite_models
         part[score_positions[sample.rows]] = VALIDATION
         sampled_rows = replace(rows, part=part)
     try:
-        importance = understanding.permutation_importances_of(fit, sampled_rows)
+        # Only the drops are ranked, so none needs its interval.
+        importance = understanding.permutation_importances_of(fit, sampled_rows, resamples=0)
     except Refused as problem:
         return [], sample, str(problem)
     drops = importance.table["importance"].to_numpy(dtype=np.float64, na_value=np.nan)

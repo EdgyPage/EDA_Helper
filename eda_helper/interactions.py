@@ -1004,7 +1004,7 @@ def _paired_gain_of(gains: np.ndarray, unit_codes: np.ndarray, unit_count: int,
 
     low, high = intervals.unit_resampled_intervals_of(
         resampled_gains, np.arange(unit_count), settings.seed, settings.level,
-        observe=count_tails, draw_count=draws)["gain"]
+        observe=count_tails, resamples=draws)["gain"]
     p_value = min(1.0, 2 * (min(nonpositive, nonnegative) + 1) / (draws + 1))
     return point * scale, (low * scale, high * scale), p_value
 

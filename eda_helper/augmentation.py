@@ -23,7 +23,8 @@ from .suite_models import calibration_curve_of
 
 # A smallest class under this share counts as rare.
 RARE_CLASS_SHARE = 0.20
-_OVERSAMPLING = ("random_oversampling", "smote", "smote_nc")
+# The class balance methods that add rows to the Training rows.
+OVERSAMPLING = ("random_oversampling", "smote", "smote_nc")
 _SMOTE_MODELS = ("shallow_tree", "naive_bayes", "knn", "linear_svm")
 _WORKING_BYTES = 16 * 1024 * 1024
 
@@ -137,7 +138,7 @@ def class_balance_choices(target: np.ndarray, target_type: str, model: str, *,
         choices.append("balanced")
     if len(target) > SAMPLE_ROWS and 0 < rare_rows <= SAMPLE_ROWS - (~rare).sum():
         choices.append("rare_class_sample")
-    for method in _OVERSAMPLING:
+    for method in OVERSAMPLING:
         named_random = method == "random_oversampling" and method in added
         weak_candidate = model in _SMOTE_MODELS and (method in added or method in affordable)
         if named_random or weak_candidate:
@@ -187,7 +188,7 @@ def training_fit_of(predictors: np.ndarray, target: np.ndarray, *, seed: int,
         return _skipped_fit(predictors, target, warning)
     if method == "balanced":
         return _balanced_fit_of(predictors, target, weights, classes, codes, counts)
-    if method in _OVERSAMPLING:
+    if method in OVERSAMPLING:
         return _oversampled_fit_of(
             predictors, target, weights, classes, codes, counts, method, categorical,
             oversampling, np.random.default_rng(seed), working_bytes,
@@ -284,9 +285,13 @@ def _rare_class_rows_of(target: np.ndarray, cap: int,
     return positions, class_weights[codes[positions]], ""
 
 
-def oversampled_rows_of(target_codes: np.ndarray) -> int:
-    """The search balances each present class up to the largest (ratio 1).
-    Count those rows without making the added Predictor values."""
+def balanced_row_count_of(target_codes: np.ndarray, method: str) -> int:
+    """How many rows a fit on the Training rows with `target_codes` reads after the search's
+    class balance `method`. Oversampling brings each present class up to the largest
+    (ratio 1), counted here without making the added Predictor values. Any other method
+    adds none."""
+    if method not in OVERSAMPLING:
+        return len(target_codes)
     counts = np.bincount(target_codes.astype(int, copy=False))
     counts = counts[counts > 0]
     return len(target_codes) + int(_extra_by_class(counts, 1.0).sum())
@@ -514,7 +519,7 @@ def out_of_fold_repair_of(
     An absolute cap applies the full cap to each fold.
     Skip the repair with a warning if a fold cannot keep every rare row and every class.
     """
-    if method not in (*_OVERSAMPLING, "rare_class_sample"):
+    if method not in (*OVERSAMPLING, "rare_class_sample"):
         refuse("Fit a Training sigmoid only for a resampling method.")
     classes, codes = np.unique(target, return_inverse=True)
     groups = unit_codes_of(units)

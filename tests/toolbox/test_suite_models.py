@@ -601,6 +601,30 @@ def test_the_multinomial_logit_matches_statsmodels_on_its_stated_sample() -> Non
         1.0, abs=0.35)
 
 
+@pytest.mark.parametrize("part", [VALIDATION, CONFIRMATION])
+def test_the_multinomial_logit_scores_a_row_far_from_the_rest(part: int) -> None:
+    # A sound fit, with every coefficient small, and one row whose linear predictor is in the
+    # thousands, past where its exponential can be held as a number.
+    columns = planted_columns("categorical")
+    far = np.flatnonzero(columns["part"].array.codes == part)[0]
+    columns["x1"].iloc[far] = 5_000.0
+    rows = suite_models.model_rows_of(columns, "target", "categorical", SETS, unit_key="unit",
+                                      seed=7, level=0.95)
+    fit = suite_models.fit_multinomial_logit(rows, "full")
+    assert fit.coefficients["coefficient"].abs().max() < 5
+    chances = suite_models.predictions_of(fit, rows, np.array([far]))
+    np.testing.assert_allclose(chances, [[0.0, 1.0, 0.0]], atol=1e-12)
+    compared = [suite_models.fit_baseline(rows, "full"), fit]
+    if part == VALIDATION:
+        scores = suite_models.validation_scores_of(compared, rows, seed=11)
+        assert not scores.refusals
+    else:
+        scores = suite_models.confirmation_scores_of(compared, [fit.name], rows, seed=11)
+    own = scores.table[scores.table["model"] == fit.name]
+    assert list(own["class"]) == CLASSES
+    assert own["auc"].notna().all()
+
+
 def test_the_ordered_logit_has_no_constant_and_matches_statsmodels_on_its_sample() -> None:
     columns = planted_columns("ordinal")
     fit = fit_named("ordinal", "ordered_logit")

@@ -16,7 +16,10 @@ from eda_helper import (clean_dataset, interactions, intervals, steps_explore_mo
                         steps_explore_models, suite_models, suite_transforms)
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.records import Proposal
-from scaling import ROWS, _peak_bytes_of, allowed_growth, check_peak_flat, check_time_scales
+from scaling import (
+    ROWS, allowed_growth, check_peak_flat, check_peak_grows_at_most, check_time_scales,
+    peak_bytes_of,
+)
 from test_clean_dataset import unit_key_study
 
 PREDICTORS = ["staff", "site", "noise_a", "noise_b"]
@@ -137,8 +140,8 @@ def test_fast_work_tracks_the_number_of_pairs_when_predictors_double() -> None:
 @pytest.mark.scaling
 def test_fast_peak_does_not_hold_a_grid_for_each_pair_when_predictors_double() -> None:
     rows = 1_000
-    smaller = _peak_bytes_of(_screen_job(rows, 20))
-    larger = _peak_bytes_of(_screen_job(rows, 40))
+    smaller = peak_bytes_of(_screen_job(rows, 20))
+    larger = peak_bytes_of(_screen_job(rows, 40))
     extra_pairs = math.comb(40, 2) - math.comb(20, 2)
     # Allow three 64-bit row vectors per added Predictor and 512 bytes per extra table row.
     # The resulting allowance is smaller than keeping even one float grid per added pair.
@@ -275,11 +278,7 @@ def test_rulefit_time_and_indicator_memory_when_rules_double() -> None:
 
     print("RuleFit baseline: 4,000 Training rows, 80 rules, 4,000-byte indicator cache")
     check_time_scales(job_at, (80, 160))
-    smaller = _peak_bytes_of(job_at(80))
-    larger = _peak_bytes_of(job_at(160))
-    print(f"RuleFit traced peak at 80 and 160 rules: {smaller / 1024:.1f} KiB and "
-          f"{larger / 1024:.1f} KiB")
-    assert larger <= smaller + 256 * (160 - 80)
+    check_peak_grows_at_most(job_at, (80, 160), 256)
 
 
 _CANDIDATE_ARTIFACT = "table:interaction-candidates"

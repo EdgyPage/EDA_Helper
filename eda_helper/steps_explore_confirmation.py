@@ -49,7 +49,7 @@ from .steps_explore_models import (
     _rows_and_fits_again_of, _saved_quantile_ends_of, _score_details_of, _time_blocked,
 )
 from .steps_explore_segments import (
-    _PartRows, _View, _best_overall_of, _class_views_of, _compared_predictions_of,
+    _PartRows, _View, _class_views_of, _compared_predictions_of,
     _found_segments_of, _leads_artifact, _models_in_fit_order, _part_rows_of,
     _ranked_leaderboard_of, _segments_part, _time_to_event_segments_of, _unusual_row_numbers,
     _views_from_predictions_of,
@@ -145,15 +145,14 @@ def _confirmation_of(inputs: StepInputs, target: str, *, saved: FitCheckpoints |
     views = _views_from_predictions_of(rows, parts[0].positions, validation_predictions)
     for view in inner_parts(target, f"{_segments_part(rows)} again", views):
         compared = segment_profile["compared_models"][view.label]
-        best = _best_overall_of(compared, view)
-        if best not in later_views[view.label].predicted:
+        if compared[0] not in later_views[view.label].predicted:
             continue
         discovery = segment_profile["discovery_models"][view.label]
         found, _ = _found_segments_of(parts[0], view, discovery, profile, grouping)
         segment_rules.update({segment.name: replace(segment, rows=no_positions)
                               for segment in found if segment.kind != "cluster"})
         segments_later = _segments_again(inputs, profile, parts, found,
-                                         (view, later_views[view.label]), best, grouping,
+                                         (view, later_views[view.label]), grouping,
                                          rows.level, compared)
         add_result(result, segments_later)
         met.append(segments_later.sizes)
@@ -462,7 +461,8 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
     """The Confirmation part's scores as an Artifact, its calibration curves, its confusion
     matrices or error distributions, and a claim for each chosen model, marked as checked on
     the Confirmation part: exploratory, never primary, since the run chose the model itself.
-    `every_model` says every compared model was scored, for the Leads' persistence. The
+    `every_model` says every compared model was scored, as in runs with three or more years
+    of history. Of these, the Leads' persistence reads only those with Segment tables. The
     table's `compared_for_first` column marks the `ranked` models, those compared for first
     place on each part, where any model was checked."""
     scores_id = artifact_id_of("table:confirmation-scores", target)
@@ -570,15 +570,16 @@ def _confirmation_claim(target: str, row: dict[str, object], scores_id: str,
 
 def _segments_again(inputs: StepInputs, profile: dict[str, object],
                     parts: tuple[_PartRows, _PartRows], found: list[Segment],
-                    views: tuple[_View, _View], best: str,
-                    grouping: list[str],
+                    views: tuple[_View, _View], grouping: list[str],
                     level: float, compared: list[str]) -> StepResult:
     """The ranked Segments found by the tree or scan, any ranked unusual rows and the worst one,
-    re-formed on the Confirmation part and scored there with the Validation Leaderboard winner.
-    With three years of history, check the Leads' persistence for the models in
-    `compared` that had Segment tables on Validation. Each interval and test is at confidence
-    `level`, and each Segment is marked against the Objective's smallest difference."""
+    re-formed on the Confirmation part and scored there with the Validation Leaderboard winner,
+    the first of `compared`. With three years of history, check the Leads' persistence for
+    the models in `compared` that had Segment tables on Validation. Each interval and test is
+    at confidence `level`, and each Segment is marked against the Objective's smallest
+    difference."""
     view, later = views
+    best = compared[0]
     target = profile["target"]
     smallest_difference = smallest_difference_of(inputs.run_file["objective"], target)
     earlier = inputs.earlier["segments_and_leads"]

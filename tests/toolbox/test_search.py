@@ -585,10 +585,8 @@ def test_runner_up_selection_scales_with_candidates() -> None:
         assert len(candidates) == count
         assert checked == ["logit", "random_forest", "qda"]
     scaling.check_time_scales(runner_up_search, counts)
-    smaller, larger = (scaling._peak_bytes_of(runner_up_search(count)) for count in counts)
-    print(f"Runner-up selection peak: {smaller:,} to {larger:,} bytes")
     # The returned list grows by one reference per candidate. Ranking work uses four models.
-    assert larger <= smaller + 16 * (counts[1] - counts[0])
+    scaling.check_peak_grows_at_most(runner_up_search, counts, 16)
 
 
 # --- The budget: minutes into an allowance, split by stated cost, never a stop --------------

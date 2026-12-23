@@ -182,17 +182,18 @@ def _first_of_each_membership(candidates: list[Segment], ranks: dict[str, int]) 
 
 
 def lead_sentence_of(lead: Lead, error_here: str, error_overall: str, *,
-                     models_fit: int | None = None) -> str:
+                     models_with_tables: int | None = None) -> str:
     """The Lead's sentence, in its fixed wording: `wording.lead_sentence` for a Lead
     that passed every check, else `wording.partial_lead_sentence` naming each check it didn't.
     `error_here` and `error_overall` are `lead.error_here` and `lead.error_overall` written in
     the Target's units, such as "41 minutes", which only the caller knows. Explore gives
-    `models_fit`, the number of fits with Segment tables on this Validation Leaderboard."""
+    `models_with_tables`, the number of models with Segment tables for this view."""
     if lead.not_passed:
         return wording.partial_lead_sentence(lead.segment, error_here, error_overall,
-                                             lead.not_passed, models_with_tables=models_fit)
+                                             lead.not_passed,
+                                             models_with_tables=models_with_tables)
     return wording.lead_sentence(lead.segment, error_here, error_overall,
-                                 models_with_tables=models_fit)
+                                 models_with_tables=models_with_tables)
 
 
 def _check_inputs(tables: dict[str, pd.DataFrame], validation: pd.DataFrame,

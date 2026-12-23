@@ -53,3 +53,11 @@ the dropped pairs to have been drawn (D07): state it in `CHANGES.md` beside 35's
   Study) measure growth of actual fits, distinguish traced memory from the
   process peak and compare the extrapolation with 17's measured peak. No
   large fit is needed. D30 has already set the version to 0.5.0.
+- Maintainer. Make the planner general in a first commit of its own that changes no
+  result. In `halving.py`, let `_draw_settings` narrow any setting `setting_ranges` names
+  and clamp a numeric default into the range (the default of `gamma` is the word "scale",
+  which stays). Have `_halve` pass both ranges when the kernel's column cap binds:
+  `components` from its low to the cap, and `rows` from its default to its default.
+  `capped_kernel` then becomes `narrowed`, true only where a supplied range shrinks a
+  setting, so a range equal to the setting's own still gives today's plan. The
+  reserved-turn code then compares models instead of testing for the kernel SVM.

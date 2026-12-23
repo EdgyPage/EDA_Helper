@@ -202,8 +202,8 @@ def run_search(
     just one model, `model_inputs` gives its additional inputs at its chosen stages and
     None for a model whose previous Checkpoints still apply. Reusing a fingerprint
     reuses completed fits, including fits within an interrupted stage. Changed stage inputs
-    invalidate that stage and the stages after it. The halving callback manages its own
-    Checkpoints.
+    invalidate that stage and the stages after it. The halving's fits are not saved, so a
+    resumed search runs `halve` again.
 
     The search runs to the end whatever it costs. Where its fits took longer than
     `budget_minutes` (a fit saved in an earlier sitting counted at the seconds it took then),

@@ -85,8 +85,8 @@ def check_peak_flat(job_at: Callable[[int], Callable[[], object]],
     second of `counts` is at most `FLAT_PEAK_GROWTH` times that at the first: a step that loops
     over a count builds, uses and lets go of each item before the next ("Memory at size")."""
     smaller, larger = counts
-    smaller_peak = _peak_bytes_of(job_at(smaller))
-    larger_peak = _peak_bytes_of(job_at(larger))
+    smaller_peak = peak_bytes_of(job_at(smaller))
+    larger_peak = peak_bytes_of(job_at(larger))
     assert larger_peak <= FLAT_PEAK_GROWTH * smaller_peak, (
         f"The memory peak at {larger} was {larger_peak / 2**20:.1f} MiB, more than "
         f"{FLAT_PEAK_GROWTH} times the {smaller_peak / 2**20:.1f} MiB at {smaller}: the job "
@@ -128,7 +128,17 @@ def _fastest_seconds_of(job: Callable[[], object]) -> float:
     return fastest
 
 
-def _peak_bytes_of(job: Callable[[], object]) -> int:
+def check_peak_grows_at_most(job_at: Callable[[int], Callable[[], object]],
+                             counts: tuple[int, int], bytes_each: int) -> None:
+    """Hold the peak memory of `job_at(larger)` to that of `job_at(smaller)` and `bytes_each`
+    more for each item the larger of `counts` adds."""
+    smaller, larger = counts
+    small, large = (peak_bytes_of(job_at(count)) for count in counts)
+    print(f"Traced peak at {smaller:,} and {larger:,}: {small:,} and {large:,} bytes")
+    assert large <= small + bytes_each * (larger - smaller)
+
+
+def peak_bytes_of(job: Callable[[], object]) -> int:
     """The most memory, in bytes, Python allocated while `job` ran."""
     tracemalloc.start()
     try:
@@ -163,7 +173,7 @@ def report_cost(jobs: list[tuple[int, int, Callable[[], object]]], rows: int,
     """Pair elapsed times at two request counts. Trace allocations in separate runs."""
     samples = []
     for requests, operations, job in jobs:
-        samples.append(ReportSample(rows, requests, operations, _peak_bytes_of(job), ()))
+        samples.append(ReportSample(rows, requests, operations, peak_bytes_of(job), ()))
     small, large = samples
     durations = [[], []]
     for _ in range(repeats):

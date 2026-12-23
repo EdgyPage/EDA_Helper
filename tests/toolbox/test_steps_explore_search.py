@@ -18,7 +18,7 @@ from sklearn.tree import DecisionTreeClassifier
 import eda_helper as eh
 from eda_helper import halving, model_cards, run_file, search, workflows
 from eda_helper import (steps_explore_confirmation, steps_explore_dataset, steps_explore_models,
-                        steps_explore_segments, suite_models)
+                        suite_models)
 from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.model_cards import card_id_of
@@ -35,11 +35,11 @@ from eda_helper.workflows import Step, Workflow
 import scaling
 from explore_walks import fewer_resamples
 from test_model_cards import lists_in
-from test_run import fit_writer_and_reader, stub_report
+from test_run import stub_report
 from test_steps_explore import (_rote_feature_inputs, _rote_feature_rows, interaction_study,
-                                SEARCH_GAIN)
+                                SEARCH_GAIN, through_segments)
 from test_steps_explore_features import STAFF_BY_SITE
-from test_suite_models import model_rows, quiet_fit, rows_with_settings
+from test_suite_models import model_rows
 
 
 # --- The guided search: the plain fit beside the search's candidates --------------------------
@@ -75,9 +75,8 @@ def through_confirmation(inputs: StepInputs) -> dict[str, StepResult]:
     """The models, Segments and Confirmation steps of `inputs`, run one after another, with the
     default search within SMALL_BUDGET."""
     inputs.run_file["suite"].update(search="default", budget=SMALL_BUDGET)
+    through_segments(inputs)
     with fewer_resamples():
-        inputs.earlier["models"] = steps_explore_models.models(inputs)
-        inputs.earlier["segments_and_leads"] = steps_explore_segments.segments_and_leads(inputs)
         inputs.earlier["confirmation"] = steps_explore_confirmation.confirmation(inputs)
     return inputs.earlier
 
@@ -152,6 +151,30 @@ def test_a_pinned_model_skips_every_stage(tmp_path: Path) -> None:
     pinned = board[~plain_rows(board)]
     assert len(pinned), "the pinned model, fitted at its pinned choices"
     assert set(pinned["interactions"].astype(str)) == {"0"}
+
+
+@pytest.mark.parametrize(("model", "requested"), [
+    ("shallow_tree", {"depth": 2}),
+    ("approximate_kernel_svm", {"components": 120, "gamma": 0.3})])
+def test_a_pinned_model_is_fitted_at_the_run_file_s_settings(
+        tmp_path: Path, model: str, requested: dict[str, int | float]) -> None:
+    # The Target is a number, so the kernel SVM's columns have no cap.
+    inputs = interaction_study(tmp_path)
+    inputs.run_file["suite"].update(only=[model], pin={model: {"interactions": 0}},
+                                    settings={model: requested})
+    result = searched(inputs)
+    board = board_in(result)
+    name, = board.loc[~plain_rows(board), "model"]
+    settings = {entry["setting"]: entry["value"]
+                for entry in card_json_of(result, "value", name)["settings"]}
+    assert settings | requested == settings
+    assert set(settings) == set(run_file.SETTINGS[model])
+    fit, = [item.fit for item in result.study_items
+            if isinstance(item, ModelToWrite) and item.fit.name == name]
+    if model == "shallow_tree":
+        assert fit.estimator.tree.max_depth == 2
+    else:
+        assert fit.estimator.kernel_columns == 120
 
 
 def rare_class_inputs(folder: Path) -> StepInputs:
@@ -437,37 +460,6 @@ def test_kernel_draw_counts_added_training_rows_without_merging_distinct_fits(
     assert len(above) >= 2 and above <= fitted_columns
     board = board_in(result)
     assert "random_oversampling" in set(board["class_balance"].astype(str))
-
-
-@pytest.mark.parametrize(("kind", "columns"), [("boolean", 120), ("boolean", 100),
-                                               ("numeric", 120)])
-def test_kernel_fit_checkpoints_reject_only_a_fit_over_the_new_cap(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, columns: int) -> None:
-    model = suite_models.model_row("approximate_kernel_svm")
-    rows = rows_with_settings(kind, {model.name: {"rows": 600, "components": columns}})
-    writer, reader = fit_writer_and_reader(tmp_path)
-
-    def unrestricted(sample_rows: int) -> int:
-        return 1_000
-
-    with monkeypatch.context() as earlier:
-        earlier.setattr(suite_models, "kernel_column_cap", unrestricted)
-        fit = quiet_fit(model.name, rows)
-        # An older fit kept the solver counts only on the calibrated estimators.
-        vars(fit.estimator).pop("fold_iterations", None)
-        writer.write(model, rows, "full", (fit, []))
-    saved = reader.read(model, rows, "full")
-    if kind == "boolean" and columns > 100:
-        assert saved is None
-        writer.write(model, rows, "full", (quiet_fit(model.name, rows), []))
-        saved = reader.read(model, rows, "full")
-        assert saved[0].estimator.kernel_columns == 100
-    card = model_cards.model_card_of(saved[0], rows)
-    if kind == "boolean":
-        assert len(card.data["fold_iterations"]) == 3
-    else:
-        assert saved[0].estimator.fold_iterations == ()
-        assert "fold_iterations" not in card.data
 
 
 def test_the_path_holds_each_stage_s_trials_with_intervals_and_each_stand_in_s_choice(
