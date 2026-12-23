@@ -1,7 +1,7 @@
 # 72: The Target gate stops only what it can test, on a bounded sample
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 51, 70
 
 ## What to build
@@ -112,3 +112,11 @@ exact test on those rows, and up to 25,000 Training rows it is unchanged.
 - 2026-12-23, finish phase. The gate's two changed scaling tests pass
   (`test_target_gate.py --full -m scaling -k step_s_check_holds`). The gate's other scaling tests
   were not rerun.
+- 2026-12-23, finish phase. The build is `c11c4d7`. The byte check of `dfa7e37` against `c11c4d7`
+  ([result](../../byte-check/dfa7e37-c11c4d7.md)) differs in 8 of 3000 files, all in the searched
+  explore run: the three Targets' `target-gate` records, each in the run and in its Report's
+  packet, and the two Report pages that carry the gate's sentences (`library.html` and
+  `model_selection.html`). No model, score or search file differs. The check shows only each
+  file's first difference. The other Workflows match.
+- 2026-12-23, still open, for the maintainer: the 1 in 10 rate said where only the swap of Units
+  could run (review fixes, above), and the reader's stops 1, 5, 6 and 9 and four overclaims.
