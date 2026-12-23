@@ -14,6 +14,7 @@ import ast
 import contextlib
 import csv
 import dataclasses
+import importlib
 import io
 import json
 import re
@@ -27,25 +28,13 @@ import pytest
 import eda_helper as eh
 import report_checks
 from eda_helper import cache, clean_dataset, leads, period_search, run_file, run_plan
-from eda_helper import period_tests, report_effects, report_periods
-from eda_helper import report_prepare, steps_effects, steps_periods
+from eda_helper import period_tests, steps_effects, steps_periods
 from eda_helper import (steps_explore, steps_explore_confirmation,
                         steps_explore_control_charts, steps_explore_dataset,
                         steps_explore_distributions, steps_explore_drift,
                         steps_explore_features, steps_explore_grid, steps_explore_interactions,
                         steps_explore_model_rows, steps_explore_models, steps_explore_pruning,
-                        steps_explore_run_plan, steps_explore_segments, report_explore,
-                        report_explore_cards, report_explore_confirmation,
-                        report_explore_control_charts, report_explore_distributions,
-                        report_explore_drift, report_explore_features, report_explore_grid,
-                        report_explore_models, report_explore_opening, report_explore_pruning,
-                        report_explore_read, report_explore_segments, report_explore_shared)
-from eda_helper import (report_effects_checks, report_effects_read, report_effects_targets,
-                        report_explore_curves, report_explore_leaderboards,
-                        report_explore_settings, report_periods_searches,
-                        report_periods_shared, report_periods_weeks, report_prepare_cards,
-                        report_prepare_distributions, report_prepare_shared,
-                        report_prepare_types_and_split)
+                        steps_explore_run_plan, steps_explore_segments)
 from eda_helper import steps_prepare, wording, workflows
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.lineage import lineage_of, read_lineage
@@ -668,26 +657,17 @@ def texts_in(saved: object) -> list[str]:
 
 # --- One way per recurring choice -------------------------------------------------------------
 
-# The four Workflows' steps and Reports, which write their records, numbers, Artifact ids and
-# text one way each (`docs/agents/standards.md`, "One way per recurring choice").
+# Four Workflows' steps and every Report module, which write their records, numbers, Artifact
+# ids and text one way each (`docs/agents/standards.md`, "One way per recurring choice"). The
+# Report modules are found, not listed, so one split off or added is read too.
 STEPS_AND_REPORTS = [steps_prepare, steps_explore, steps_explore_confirmation,
                      steps_explore_control_charts, steps_explore_dataset,
                      steps_explore_distributions, steps_explore_drift, steps_explore_features,
                      steps_explore_grid, steps_explore_interactions, steps_explore_model_rows,
                      steps_explore_models, steps_explore_pruning, steps_explore_run_plan,
-                     steps_explore_segments, steps_periods, steps_effects, report_prepare,
-                     report_explore, report_explore_cards, report_explore_confirmation,
-                     report_explore_control_charts, report_explore_distributions,
-                     report_explore_drift, report_explore_features, report_explore_grid,
-                     report_explore_models, report_explore_opening, report_explore_pruning,
-                     report_explore_read, report_explore_segments, report_explore_shared,
-                     report_periods, report_effects, report_prepare_shared,
-                     report_prepare_cards, report_prepare_distributions,
-                     report_prepare_types_and_split,
-                     report_effects_read, report_effects_checks, report_effects_targets,
-                     report_periods_shared, report_periods_searches, report_periods_weeks,
-                     report_explore_curves, report_explore_leaderboards,
-                     report_explore_settings]
+                     steps_explore_segments, steps_periods, steps_effects,
+                     *(importlib.import_module(f"eda_helper.{path.stem}")
+                       for path in report_checks.report_modules())]
 
 
 def a_search(**changed: object) -> period_search.PeriodSearch:
@@ -717,13 +697,14 @@ def test_the_steps_and_reports_write_numbers_ids_and_text_one_way(module: object
 
 def one_way_findings(module: object) -> list[str]:
     """Each line where `module` writes a number by an f-string format spec rather than
-    `text.number_text` (a date's format, such as `%Y-%m-%d`, is no number), builds an
-    Artifact id by hand rather than by `artifacts.artifact_id_of`, or joins text with `+`."""
+    `text.number_text` (a date's format, such as `%Y-%m-%d`, is no number, and `x` writes a
+    character's code in hex, not a number a person reads), builds an Artifact id by hand
+    rather than by `artifacts.artifact_id_of`, or joins text with `+`."""
     tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
     found = []
     for node in ast.walk(tree):
         if isinstance(node, ast.FormattedValue) and node.format_spec is not None and not (
-                re.search(r"%[A-Za-z]", ast.unparse(node.format_spec))):
+                re.search(r"%[A-Za-z]|^f'x'$", ast.unparse(node.format_spec))):
             found.append(f"{node.lineno}: a format spec")
         first = None
         if isinstance(node, ast.JoinedStr) and node.values and isinstance(node.values[0],

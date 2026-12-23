@@ -41,7 +41,7 @@ _SHORTENED_HEADINGS = ",".join(f"html[data-view={view}] h1::before" for view in 
 _LEFT_OUT_NOTICE = (f"content:'This view can leave parts out: the {OPENING_VIEW.title()} "
                     f"view shows {VIEW_SHOWS[OPENING_VIEW]}.';display:block;margin:0 0 12px;"
                     "font-size:13px;font-weight:400;color:var(--text-muted)")
-PRINT_CSS = "@media print{" + _SHORTENED_HEADINGS + "{" + _LEFT_OUT_NOTICE + "}}"
+PRINT_CSS = f"@media print{{{_SHORTENED_HEADINGS}{{{_LEFT_OUT_NOTICE}}}}}"
 
 
 def needs_print_notice(html: str) -> bool:
