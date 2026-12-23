@@ -1,7 +1,7 @@
 # 70: The Target gate's test, one module
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 50
 
 ## What to build
@@ -53,6 +53,7 @@ its evidence; the matrices, tables and batches stay inside. Bound its memory by 
 - 2026-12-22, wording phase: the beginner reader's report is [reports/70-beginner-reader.md](../reports/70-beginner-reader.md), saved verbatim but for its worktree path, written `<user folder>`. Fixed: the docstring names the `target_type` words (stop 1, in part); the evidence says 0 is perfect and the baseline uses no Predictor (stop 2, in part); it names the gain the shuffles are compared on (stop 4); the Units' reason gives the 20 (stop 5); the guide says what the nearest-neighbour fit predicts for classes and what "similar" means (stop 7); "There is no Predictor to read" (stop 8); the docstrings say copies are shuffles, and "intercept column" (stop 9). Regenerated `eda_helper/guide.html`.
 - Not taken from stop 2: "2 is worst" in the printed sentence. The linear fit's chances are clipped class by class and not made to sum to 1, so with three or more classes its score can pass 2. The guide entry's "2 at worst" has the same fault and is left for the user.
 - Left for 51, noted there: stops 3 and 6, the Target's unit and the link to the guide entry (stop 2). Left for the user: refusing an unknown `target_type` and a `>>>` example (stop 1), and the two over-claiming sentences.
+- 2026-12-22, finish phase: the module is `5507c8e`. The byte check of `8e998b8` against `5507c8e` [passes](../../byte-check/8e998b8-5507c8e.md): 1930 files are the same. That and the beginner reader's report above close Spec (a) 1 and 2. The notes above answer Standards 1 to 4, 6 and 7, and Spec (a) 1 and 2 and (c) 1. They name no Standards 5, and its text isn't in this worktree, so whether it asked for anything is not recorded here.
 
 ### Rows for the one-function table
 
