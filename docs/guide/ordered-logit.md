@@ -27,6 +27,11 @@ requires.
   much better on some level, this assumption is one possible reason to look into.
 - Every level present in the sample, else the fit is refused with a warning proposing to merge
   neighbouring levels that hold few rows.
+- That the fit converges, which means more steps would barely change it. The solver can stop early
+  where the computer's rounding hides which way to step next, or a step gives a value that isn't a
+  number. The Model card says when a fit stopped without converging. Its scores still measure the
+  model as it was fitted, but its coefficients could have moved further, so don't rest a conclusion
+  on them.
 
 ## Its effect size, and how to read it
 

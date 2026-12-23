@@ -11,7 +11,8 @@ A test of whether a Target is related to anything at all, or to one Predictor, t
 distribution assumed. The Toolbox measures the relation on the real rows, then shuffles the
 Target against the rows (or the Predictor against the Target) many times and measures it again
 on each shuffled copy. Shuffling breaks any real link, so the copies show what the measure gives
-on noise alone. If the real rows beat nearly every copy, the relation is unlikely to be noise.
+on noise alone. If the real rows beat nearly every copy, noise alone would rarely give a relation
+this strong.
 
 ## When the Toolbox runs or proposes it
 
@@ -26,19 +27,27 @@ That with no relation, every shuffle of the rows is as likely as the real order:
 exchangeable. Rows of one Unit (one batch, one customer) tend to resemble each other, so they are
 not independent; where the rows have a Unit key the Toolbox shuffles whole Units, each Unit taking
 another Unit's Target together, from a Unit with as many rows. A Unit that no other Unit matches in
-size keeps its own Target, so where no two Units share a size nothing moves and p is 1. When a
-Predictor is shuffled, its one-hot columns, or a cluster of Predictors so closely correlated that
-they are read together, are shuffled as one block. Rows that depend on their neighbours in time are
-not exchangeable; Periods use the block permutation test instead.
+size keeps its own Target, so where no two Units share a size nothing moves and p is 1. The Toolbox
+can also shuffle the rows inside each Unit, so every Unit keeps its own Target values. That asks
+whether the Predictors go with the Target among the rows of one Unit, and it takes those rows as
+exchangeable. The Target gate, the check made before a search for models (see its entry), uses it
+where swapping whole Units finds nothing. When a Predictor is shuffled, its one-hot columns, or a
+cluster of Predictors so closely correlated that they are read together, are shuffled as one block.
+Rows that depend on their neighbours in time are not exchangeable; Periods use the block permutation
+test instead.
 
 ## Its effect size, and how to read it
 
 The test gives p, not an effect: the share of copies that did at least as well as the real
 rows, counting the real rows as one more copy. p = (1 + copies at least as good) / (copies + 1),
 ties counted as at least as good. The Toolbox draws 99 copies by default, so the smallest p is
-0.01. For example, "A shuffle test shuffled Yield's Training rows 99 times from seed 41: p = 0.010,
-kept at 0.05" means no copy did as well as the real rows. The size of the relation is read from the
+0.01. For example, p = 0.01 from 99 copies means no copy did as well as the real rows, which passes at
+0.05. That is not a 1% chance that the relation is noise. The size of the relation is read from the
 measure itself, in its own section.
+
+A copy that ties with the real rows counts as doing as well, so ties can only make p larger. The
+Toolbox compares the unrounded p with the threshold, so with many more copies than 99 a p shown as
+0.050 may lie just above 0.05 and not pass.
 
 ## What it can't tell you
 

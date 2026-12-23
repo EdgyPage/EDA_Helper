@@ -40,6 +40,12 @@ the Report names each setting changed.
   terms on the Validation part, which played no part in picking them. If no term was kept or
   OLS cannot fit those terms, the Toolbox gives a warning and leaves out the intervals.
   The fitted elastic net and its scores stay the same.
+- That its fits converge, which means more steps would barely change them. The Model card says when
+  one reached its limit of steps first. The fits on the five folds choose the penalty's strength, which
+  is how hard to shrink: if one of those stopped early, another strength might have been chosen. If it
+  was the final fit,
+  its scores still measure the model as it was fitted, but the terms it kept and their coefficients
+  could have changed.
 
 ## Its effect size, and how to read it
 

@@ -155,6 +155,12 @@ NO_PATH_CAPTION = ("Where a graph draws no path from a Node to the Target, the e
 EarlierEstimates = dict[tuple[str, str, str, str], dict[str, object]]
 # How a graph the search found opens its notes (graph_data's Proposal writes them so).
 SEARCHED_GRAPH_NOTES = "Found by the tiered PC-stable search"
+# Why a run refuses a Node naming its duration without exactly two date columns, `held` the
+# ones it has. The Dashboard's Causal graph panel embeds it, to say so before a graph is saved.
+DURATION_DATES = ('"{name}" names "{duration}", the hours from the first start to the last '
+                  "end, so it needs exactly two date columns attached, the start and the end "
+                  "(it has {held}). Attach those two dates and no other, or untick or remove "
+                  "that name, then save the graph as its next version.")
 # The type of each column made from a Node's events, as a Clean dataset names types.
 EVENT_TYPES = {COUNT: "integer", HAPPENED: "boolean", DURATION: "numeric"}
 # A keyless Node's per-day table's day column, named so no Clean dataset column can share it.
@@ -1058,10 +1064,7 @@ def _check_start_and_end(node_name: str, duration: str, attached_dates: list[str
     held = "none"
     if attached_dates:
         held = ", ".join(attached_dates)
-    refuse(f'"{node_name}" names "{duration}", the hours from the first start to the last '
-           "end, so it needs exactly two date columns attached, the start and the end (it has "
-           f"{held}). Attach those two alone, or untick or remove that name, in the next "
-           "version of the graph.")
+    refuse(DURATION_DATES.format(name=node_name, duration=duration, held=held))
 
 
 def _start_and_end_of(events: pd.DataFrame, attached_dates: list[str]) -> tuple[str, str]:

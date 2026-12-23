@@ -111,10 +111,16 @@ comes first. The version is the one `eda_helper/version.txt` names.
   time between events included. Tick them on the Dashboard's Causal graph panel, or name them
   in the graph's file, such as "Inspection: count". If the drawn graph is right and complete,
   the Report then says how much the Target changes with each further visit, with having been
-  there, or with each further hour. Where the graph names an outcome time, only events before
-  the Unit's outcome count. Naming the hours leaves out a Node's events that hadn't ended by then, so its
-  other estimates can change too. A run whose graphs name none of them gives the same results
-  as before.
+  there, or with each further hour from first start to last end. A run whose graphs name none of
+  them gives the same results as before.
+- **Which events and Units those estimates use.** Where the Run file names an outcome time, only
+  events before the Unit's outcome count. If the Node also names the hours, its events that hadn't
+  ended by then are left out of all its estimates, so its other estimates can change too. A Unit
+  never at the Node has no hours, so every estimate that uses them leaves it out, and the Report
+  says how many. The Dashboard says when the hours lack their start or end date, once it has read
+  the dataset's `columns.json`.
+- **The Report's index.** Every Report now lists Experimental design and Design integrity
+  before the effects, so an Experiment Report shows its checks first.
 - **Effects.** A Unit's part of the Split now comes from the same event as its Target value.
   Before, where a Unit had several events at the Target's Node and one had no time, a
   Confirmation outcome could be counted in Training.

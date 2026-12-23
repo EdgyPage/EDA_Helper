@@ -89,7 +89,8 @@ def test_the_page_writes_a_graph_s_keys_in_graph_py_s_order() -> None:
     assert data["version_pattern"] == graph.VERSION_PATTERN.pattern
     assert data["sentences"]["again"] == graph.AGAIN
     assert page_data()["graph"] == {"search_step": steps_effects.graph_search.__name__,
-                                    "searched_notes": steps_effects.SEARCHED_GRAPH_NOTES}
+                                    "searched_notes": steps_effects.SEARCHED_GRAPH_NOTES,
+                                    "duration_dates": steps_effects.DURATION_DATES}
 
 
 def test_the_page_offers_the_columns_made_from_a_node_s_events_by_the_toolbox_s_names(
@@ -527,6 +528,55 @@ def test_the_page_refuses_a_file_exactly_where_graph_py_refuses(tmp_path: Path) 
     assert said == PAGE_FILE_REFUSALS
     assert said[-1] is None
     assert None not in said[:-1]
+
+
+# Why the page says an effects run would refuse a graph whose Picking Node names its duration,
+# by the date columns ticked, once clean-picks-1's columns.json is read: pick_start, pick_end
+# and packed_at are its dates and order_id its Unit key. None where the page finds nothing to
+# fix. Such a graph still opens, as graph.py reads it, since its file holds no column's type.
+PAGE_DURATION_REFUSALS = {
+    (): ('"Picking" names "Picking: duration in hours", the hours from the first start to the '
+         'last end, so it needs exactly two date columns attached, the start and the end (it '
+         'has none). Attach those two dates and no other, or untick or remove that name, then '
+         'save the graph as its next version.'),
+    ("pick_start",): (
+        '"Picking" names "Picking: duration in hours", the hours from the first start to the '
+        'last end, so it needs exactly two date columns attached, the start and the end (it '
+        'has pick_start). Attach those two dates and no other, or untick or remove that name, '
+        'then save the graph as its next version.'),
+    ("pick_start", "pick_end"): None,
+    ("pick_start", "pick_end", "packed_at"): (
+        '"Picking" names "Picking: duration in hours", the hours from the first start to the '
+        'last end, so it needs exactly two date columns attached, the start and the end (it '
+        'has pick_start, pick_end, packed_at). Attach those two dates and no other, or untick '
+        'or remove that name, then save the graph as its next version.'),
+}
+
+
+def test_the_page_asks_a_duration_for_the_two_dates_an_effects_run_does() -> None:
+    """74's beginner reader, stop 3. `test_steps_effects.py` holds the embedded sentence to
+    the refusal an effects run gives."""
+    said = page_data()["graph"]["duration_dates"]
+    script = page_script()
+    check = script[script.index("function durationRefusal("):]
+    check = check[:check.index("\n}\n")]
+    assert "dates.length !== 2" in check and "'duration_dates'" in check
+    refresh = script[script.index("function refreshGraph("):]
+    refresh = refresh[:refresh.index("\n}\n")]
+    assert "durationRefusal(drawing.graph)" in refresh, "the page asks as the graph is drawn"
+    for dates, refusal in PAGE_DURATION_REFUSALS.items():
+        expected = None
+        if len(dates) != 2:
+            expected = said.format(name="Picking", duration="Picking: duration in hours",
+                                   held=", ".join(dates) or "none")
+        assert refusal == expected, dates
+
+
+def test_the_page_says_events_count_up_to_the_outcome_only_where_its_time_is_named() -> None:
+    # 74's beginner reader, stop 9.
+    script = re.sub(r"'\s*\+\s*'", "", page_script())
+    start = script.index("An effects run can also read each Unit")
+    assert "outcome time" in script[start:start + 1_200]
 
 
 # --- The Run plan: its shape, from the Run file alone ---------------------------------------

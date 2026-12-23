@@ -36,10 +36,12 @@ from .report_claims import MOST_FINDINGS, NumberClaim, Pointer
 from .report_effects_targets import (
     EFFECT_ENTRY, _confirmation_figure_html, _confirmation_html, _contradicted_html,
     _drawn_ledger_ids, _evaluation_html, _effects_figure_html, _every_unit_row, _is_written,
-    _network_html, _reason_text, _target_html, _unit_of, _what_if_html, _written_cells,
+    _nearly_alike_warnings_of, _network_html, _reason_text, _target_html, _unit_of,
+    _what_if_html, _written_cells,
 )
 from .report_pages import Section, nothing_to_draw_note
 from .report_shared_topics import Part
+from .report_topics import setting_reason
 from .rules import sentence_of
 from .steps_effects import (
     ADJUSTMENT_SETS_ID, BEST_LEVEL_ENTRY, CHECK_METHOD, CONSISTENT, DRAWN_GRAPH_ID,
@@ -89,7 +91,8 @@ def effects_report(inputs: StepInputs) -> ReportPlan:
              "leaves open whether the graph is right and complete.")
     reasons = {}
     if not inputs.run_file["effects"]["what_if"]:
-        reasons["what_if_analysis"] = "No what-if scenarios were requested."
+        reasons["what_if_analysis"] = setting_reason(
+            "No what-if scenarios were requested.", "effects.what_if", "Name one")
     return report.plan_of(
         inputs, links, scope, notices, graph_seconds=seconds, graphs=graphs, previews=previews,
         inapplicable=reasons, lineage=lineage, method_entries=_method_entries_of(inputs),
@@ -285,10 +288,10 @@ def _estimate_of(read: _Read, row: dict[str, object], links: ReportLinks) -> _Es
                                                  made_again),
                             how_sure=report_claims.measured(number, interval))
     version = str(row["graph"])
-    warnings = ()
+    warnings = _nearly_alike_warnings_of(row)
     if read.artifacts[_graph_version_id_of(GRAPH_CHECK_ID, version)].data["contradicted"]:
-        warnings = (f"The data contradict {version}, so this estimate rests on a graph the "
-                    "data disagree with: read it as a check of the graph.",)
+        warnings += (f"The data contradict {version}, so this estimate rests on a graph the "
+                     "data disagree with: read it as a check of the graph.",)
     finding = Finding(
         topic="effect_estimation", evidence=str(row["artifact_id"]),
         targets=(str(row["target"]),),

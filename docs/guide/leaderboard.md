@@ -61,7 +61,8 @@ Two marks say what the ranking can't:
 
 - **Tied with the winner.** A model whose interval overlaps the winner's is marked so. When the
   top 6 are tied, the Report says "the top 6 are within each other's intervals; the Validation
-  part can't rank them": any of them could come first on other rows.
+  part can't rank them". That means only that the intervals overlap: a tied model's score can still
+  lie outside the winner's interval, and overlap doesn't show the models are equally good.
 - **A lone winner.** When the winner is the only one of its family in the top slots and another
   family holds most of them, the Report says so plainly, for example "the boosted trees family
   holds slots 2 to 9; the winner, a kNN, is the only one of its family in the top 10, and may
@@ -77,7 +78,9 @@ The best plain fit is checked on the Confirmation part too, wherever it ranks. T
 the plain fit are scored there on the same resamples, so their difference has a paired
 interval. When a search candidate wins and that interval includes 0, the Report says "the
 search's gain wasn't confirmed: the plain fit does about as well on the Confirmation part".
-The plain fit is then just as good a choice, and it is the simpler one to explain. The
+These rows then don't show which is better: the search could still have made a gain or a loss, as
+large as either end of the interval. With an interval from −0.3 to 0.8 minutes, that is a loss of
+up to 0.3 minutes or a gain of up to 0.8. The plain fit is the simpler one to explain. The
 coefficients the Report shows always come from the plain fit. For a Target of several
 classes the Report gives no gain.
 

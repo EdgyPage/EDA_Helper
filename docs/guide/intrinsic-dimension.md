@@ -17,24 +17,31 @@ row.
 
 The explore Workflow measures it each time it fits k-nearest neighbours (kNN), on the Training rows
 that model keeps, or a seeded sample of 5,000 of them where there are more. Where class balancing
-adds rows to the fit, the model keeps those too, so they are measured with them. Where the scaled
-design (a column for each number Predictor and for each level of a category after the first) has
-more than 15 columns, the guided search also tries kNN on a few principal components in place of
-the columns, and the intrinsic dimension rounded up is the most it keeps. The Model card gives the
-number.
+adds rows to the fit, the model keeps those too, so they are measured with them. The Model card
+gives the number.
+
+kNN reads one column for each number Predictor and one for each level of a category after the first,
+all scaled to the same spread: its scaled design. Where that has more than 15 columns, the guided
+search also tries kNN on a few principal components in place of the columns, and the intrinsic
+dimension rounded up is the most it keeps. The Toolbox chose 15 as a cut-off, since reducing a design
+of few columns made kNN worse on some of the data it was tried on. It isn't a point where kNN starts
+to fail.
 
 ## What it assumes, and how the Toolbox checks
 
 That the rows are spread about evenly around each row, as far as its second-nearest row. Repeated
 rows are counted once, and a row whose two nearest rows are equally far is left out, since it gives
 no ratio to read. Where no row gives one, the card shows no intrinsic dimension. With many true
-directions and few rows the estimate reads low: 40 independent columns can read as about 28.
+directions and few rows the estimate reads low: 40 independent columns can read as about 28. The
+search may then keep too few components and lose something kNN needs. It uses the components only
+where they are shown better on the Validation rows, and the plain fit always reads every column.
 
 ## Its effect size, and how to read it
 
 The number itself, in directions. For example, an intrinsic dimension of 2.9 on 33 columns says the
-rows vary in about three ways, so three components can hold most of what tells one row from
-another. A number close to the count of columns says each column adds something of its own.
+rows spread in about three directions. That counts directions and measures no share of the
+variation, so it doesn't say how much of it three components hold. A number close to the count of
+columns says the rows spread in about as many directions as there are columns.
 
 ## What it can't tell you
 

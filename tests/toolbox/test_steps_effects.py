@@ -35,6 +35,7 @@ import report_checks
 from eda_helper import (
     cache,
     clean_dataset,
+    dashboard,
     effects_models,
     graph_data,
     graphical_models,
@@ -1305,7 +1306,8 @@ def test_each_claim_names_a_node_s_events_in_plain_words(
     for step in ("node_effects", "confirmation"):
         texts = [claim.text for claim in finished_with_events.results[step].claims]
         for words in ("each further visit to Inspection", "having been to Rework",
-                      "each further hour at Picking", "having been to Audit"):
+                      "each further hour from first start to last end at Picking",
+                      "having been to Audit"):
             assert any(words in text for text in texts), (step, words)
         assert [text for text in texts for made in EVENT_EXPOSURES.values() if made in text
                 ] == []
@@ -1336,6 +1338,35 @@ def test_a_duration_named_with_one_time_attached_is_refused(
     with pytest.raises(Refused, match='"Picking".*(start|end)'):
         steps_effects.graphs_and_units(first_piece_of(finished_with_events, _reading(
             "causal-graph-8")))
+
+
+@pytest.mark.parametrize("dates", [[], ["pick_start"],
+                                   ["pick_start", "pick_end", "packed_at"]])
+def test_the_dashboard_words_a_duration_s_dates_as_the_run_s_refusal_does(
+        finished_with_events: Finished, dates: list[str]) -> None:
+    # 74's beginner reader, stop 3: the graph page said "Nothing to fix", then the run refused.
+    raw, types = events_tables()["Picking"]
+    folder = finished_with_events.study_folder
+    dataset = f"clean-picks-{len(dates) + 2}"
+    write_clean_dataset(folder, dataset, raw.assign(packed_at=raw["pick_end"]),
+                        {**types, "packed_at": TIMESTAMP}, "order_id")
+    version = f"causal-graph-{len(dates) + 20}"
+    duration = EVENT_EXPOSURES["Picking"]
+    drawn = events_graph(version, {"Picking": [*dates, duration]})
+    picking = next(node for node in drawn.nodes if node.name == "Picking")
+    picking.datasets[0] = dataclasses.replace(picking.datasets[0], dataset=dataset)
+    write_causal_graph(drawn, folder)
+
+    def read_it(content: dict[str, object]) -> None:
+        _reading(version)(content)
+        content["inputs"]["clean_datasets"].append(dataset)
+
+    with pytest.raises(Refused) as refused:
+        steps_effects.graphs_and_units(first_piece_of(finished_with_events, read_it))
+
+    said = dashboard.graph_data()["duration_dates"]
+    assert str(refused.value) == said.format(name="Picking", duration=duration,
+                                             held=", ".join(dates) or "none")
 
 
 def test_a_dataset_column_named_as_a_node_s_events_is_refused(

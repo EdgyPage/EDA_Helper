@@ -1057,7 +1057,7 @@ def test_an_exposure_made_from_events_is_estimated_per_event_or_hour(
 @pytest.mark.parametrize("target", ["delivery days", "on time"])
 @pytest.mark.parametrize(("node", "words"), [
     ("Inspection", "each further visit to Inspection"), ("Rework", "having been to Rework"),
-    ("Picking", "each further hour at Picking")])
+    ("Picking", "each further hour from first start to last end at Picking")])
 def test_a_claim_names_an_exposure_made_from_events_in_plain_words(
         node: str, words: str, target: str) -> None:
     effect = _one(_events_effects(target=target), node=node)
@@ -1101,6 +1101,33 @@ def test_an_amount_the_same_for_every_unit_is_refused_in_plain_words(
     refusal = _one(_effects_of(table, [drawn], ["delivery days"]), node=node).why_not_estimated
 
     assert f"the same value for {words}" in refusal
+
+
+def test_an_estimate_holding_a_duration_fixed_says_how_many_units_were_never_there() -> None:
+    table = _events_table()
+    # 400 Units were never at Picking. Another 100 lack the Target, which is a different loss.
+    table.loc[:399, "Picking: duration in hours"] = np.nan
+    table.loc[400:499, "delivery days"] = np.nan
+    made = {"Inspection": "Inspection: count", "Rework": "Rework: happened",
+            "Picking": "Picking: duration in hours"}
+    drawn = CausalGraph(version="causal-graph-1",
+                        nodes=[*[_node(name, [column], [column])
+                                 for name, column in made.items()], _delivery()],
+                        edges=[(name, "delivery") for name in made])
+
+    effects = _effects_of(table, [drawn], ["delivery days"])
+
+    for node in made:
+        effect = _one(effects, node=node)
+        assert effect.rows_left_out == 500
+        said = [text for text in effect.sentences if "never at Picking" in text]
+        assert len(said) == 1, (node, effect.sentences)
+        assert "400" in said[0], node
+
+
+def test_a_duration_every_unit_has_leaves_no_unit_to_mention() -> None:
+    for effect in _events_effects():
+        assert "never at" not in " ".join(effect.sentences)
 
 
 def test_happened_with_units_enough_on_both_sides_has_no_such_warning() -> None:

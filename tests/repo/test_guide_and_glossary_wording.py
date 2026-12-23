@@ -230,3 +230,89 @@ def test_the_glossary_says_what_held_up_needs_that_measured_doesn_t() -> None:
     assert "rows set aside" in text, text
     assert re.search(r"\bmeasured\b", text, re.IGNORECASE), text
     assert re.search(r"\btest", text), text
+
+
+# --- The beginner readers' stops of 0.5's build (ticket 77) ----------------------------------
+
+
+@pytest.mark.parametrize(("name", "claimed"), [
+    ("shuffle-test", "the relation is unlikely to be noise"),
+    ("shuffle-test", "A shuffle test shuffled Yield"),
+    ("leaderboard", "just as good a choice"),
+    ("random-forest", "the Target bends, or Predictors work together"),
+    ("random-forest", "the bend is less likely to be a quirk"),
+    ("approximate-kernel-svm", "says the bends help"),
+    ("intrinsic-dimension", "can hold most of what tells one row from another"),
+    ("intrinsic-dimension", "says each column adds something of its own"),
+    ("total-effect-model", "so it isn't in that column's estimate"),
+])
+def test_an_entry_no_longer_claims_more_than_its_evidence(name: str, claimed: str) -> None:
+    assert claimed not in entry_text(name)
+
+
+def test_the_shuffle_test_entry_explains_the_shuffle_inside_units_ties_and_rounding() -> None:
+    # 50's reader, and 72's, stop 9.
+    text = entry_text("shuffle-test")
+    assert re.search(r"inside (?:each|a|its|their) Units?", text), text
+    assert re.search(r"\bties\b", text), text
+    assert re.search(r"\b(?:un)?round(?:ed|ing)\b", text), text
+
+
+def test_the_leaderboard_entry_says_an_interval_holding_0_can_hide_a_gain_or_loss() -> None:
+    # 26's reader: not shown apart isn't shown alike.
+    assert re.search(r"(?:can|could|may|might) still [^.]*\b(?:gain|loss|better|worse)",
+                     entry_text("leaderboard"))
+
+
+def test_the_approximate_kernel_svm_entry_says_which_way_each_score_is_better() -> None:
+    # 35's reader.
+    text = entry_text("approximate-kernel-svm")
+    assert re.search(r"\b(?:lower|smaller) [^.]*\berror", text), text
+    assert re.search(r"\b(?:higher|larger) [^.]*\bAUC", text), text
+
+
+def test_the_approximate_kernel_svm_entry_says_what_to_do_where_memory_is_short() -> None:
+    # 36's reader.
+    text = entry_text("approximate-kernel-svm")
+    assert "guided search leaves out settings" in text, text
+    assert "Where memory is short, lower `rows` or `components`" in text, text
+    assert "`suite.pin`" in text, text
+
+
+@pytest.mark.parametrize("name", ["robust-regression", "ordered-logit", "quantile-regression",
+                                  "elastic-net"])
+def test_each_iterative_fit_s_entry_says_what_a_fit_that_did_not_converge_means(
+        name: str) -> None:
+    # 65's reader, stops 2 and 4: the Model card says it, and the entry had nothing on it.
+    text = entry_text(name)
+    assert re.search(r"\bconverg", text), text
+    assert "Model card" in text, text
+    if name != "elastic-net":
+        assert re.search(r"\bsolver\b[^.]*\bstop|\bstop[^.]*\bsolver\b", text), text
+
+
+@pytest.mark.parametrize("name", ["intrinsic-dimension", "k-nearest-neighbours"])
+def test_the_neighbour_entries_describe_the_scaled_design_then_name_it_and_say_why_15(
+        name: str) -> None:
+    # 30's reader, stop 8.
+    text = entry_text(name)
+    assert text.index("each number Predictor") < text.index("scaled design"), text
+    paragraph, = [" ".join(block.split()) for block in
+                  (GUIDE / f"{name}.md").read_text(encoding="utf-8").split("\n\n")
+                  if "more than 15" in " ".join(block.split())]
+    assert re.search(r"\b(?:since|because|scikit-learn|chose|chosen|picked)\b", paragraph
+                     ), paragraph
+
+
+def test_the_intrinsic_dimension_entry_says_whether_a_low_estimate_keeps_too_few() -> None:
+    # 30's reader, stop 10.
+    assert "too few" in entry_text("intrinsic-dimension")
+
+
+def test_the_total_effect_entry_says_what_naming_a_duration_does_to_other_estimates() -> None:
+    # 74's reader, stops 1, 2 and 9.
+    text = entry_text("total-effect-model")
+    assert re.search(r"never (?:there|at)[^.]*\b(?:fixed|every estimate|other estimates)"
+                     r"|\bfixed\b[^.]*never (?:there|at)", text), text
+    assert "each further hour from first start to last end" in text, text
+    assert "outcome time" in text, text

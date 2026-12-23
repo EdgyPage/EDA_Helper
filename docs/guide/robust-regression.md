@@ -30,6 +30,12 @@ both. It is fitted on the stated, seeded sample of at most 200,000 Training rows
   real, extreme days may be what matters, and the median quantile regression, which always runs,
   reads them another way.
 - Rows independent of each other; the scores' intervals resample whole Units.
+- That the fit converges, which means more steps would barely change it. The solver can stop
+  early where the line passes exactly through over half the rows. Their misses are then 0, so the
+  usual miss is 0 too, which leaves the solver nothing to measure the large misses against, and the
+  standard errors are missing. The Model card
+  says when a fit stopped without converging. Its scores still measure the model as it was fitted.
+  Compare its coefficients with OLS's before you use them.
 
 ## Its effect size, and how to read it
 

@@ -32,6 +32,11 @@ weighted like every overall score by the Split's stratum weights: near 0.5 for t
 0.9 for the 90th-percentile model when they fit. The 90th-percentile model aims above the middle on
 purpose, so its median miss is never compared with the others' to choose a best model.
 
+A fit converges when more steps would barely change it. The solver can stop early where its steps
+start to repeat in a circle. The Model card says when a fit stopped without converging. Its scores
+still measure the model as it was fitted, but its coefficients could have moved further, so don't
+rest a conclusion on them.
+
 ## Its effect size, and how to read it
 
 Each coefficient, in the Target's units, with its interval at the run's confidence level: "each

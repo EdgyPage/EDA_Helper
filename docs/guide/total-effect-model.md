@@ -43,9 +43,12 @@ the Run file names.
   names one of them, never both.
 - "Picking: duration in hours" is the hours from the first start to the last end, the time
   between events included. It moves by one hour. It needs the Node's start and end times
-  attached, and no other date. A Unit never there has no duration, so it isn't in that
-  column's estimate.
-- Only events before the Unit's outcome count. Naming the duration also leaves out, for every
+  attached, and no other date. A Unit never there has no duration, so it is left out of that
+  column's estimate and of every estimate that holds the duration fixed, other Nodes' too. The
+  Report's Effect estimation section says how many.
+- Where the Run file names an outcome time (`effects.outcome_time_column`), only events before the
+  Unit's outcome count. Where it names none, every event counts. With an outcome time, an event is
+  judged by its start alone unless the Node names its duration. Naming it leaves out, for every
   column of that Node, an event that started before the outcome and ended after it, so adding a
   duration can change the Node's other estimates.
 - The standard errors allow the spread of the misses to change from row to row (HC3 for OLS,
@@ -98,7 +101,8 @@ its standard errors may run too small. Its p-value, and that p-value adjusted ac
 family, come next.
 
 A claim names an exposure made from a Node's events in plain words: "each further visit to
-Inspection", "having been to Rework" or "each further hour at Picking". Tables and charts show
+Inspection", "having been to Rework" or "each further hour from first start to last end at
+Picking". Tables and charts show
 its column's name, such as "Inspection: count". For a yes/no Target, the claim also says which
 visit or hour, such as "(from 1 to 2)", since the share of yes moves by a different amount from
 another start. The step starts at the median (rounded down for a count), or lower where one more

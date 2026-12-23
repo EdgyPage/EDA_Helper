@@ -12,7 +12,7 @@ import pandas as pd
 from . import page, report_claims
 from .artifacts import artifact_id_of
 from .charts_findings import effects_chart
-from .effects_models import EVERY_UNIT, effects_table_of
+from .effects_models import EVERY_UNIT, effects_table_of, nearly_alike_warning_in
 from .intervals import level_text
 from .records import ArtifactData, Claim
 from .report import ReportLinks, citation_chips, guide_link, predictor_link, target_anchor_of
@@ -299,6 +299,13 @@ def _drawn_estimates(rows: pd.DataFrame) -> pd.DataFrame:
     return drawn
 
 
+def _nearly_alike_warnings_of(row: dict[str, object]) -> tuple[str, ...]:
+    """The warning that nearly every Unit is alike in the estimate's `row`, node_effects' or
+    confirmation's, for each place that shows its claim without its other sentences."""
+    warning = nearly_alike_warning_in(str(row["sentences"]), str(row["node"]))
+    return (warning,) if warning else ()
+
+
 def _unit_words(rows: pd.DataFrame, target: str) -> str:
     """The units `rows`' estimates on `target` are in, as a graph's axis names them:
     percentage points for a yes/no Target, the units the Run file names, or "the units of"
@@ -393,6 +400,8 @@ def _confirmation_html(read: _Read, target: str, links: ReportLinks) -> list[str
                 continue
             claim = _effect_claim_of(read, row, f"{row['claim']} {row['sentence']}", links)
             shown.append(claim_html(claim, links))
+            shown += [f'<p class="muted">{page.escaped_text(warning)}</p>'
+                      for warning in _nearly_alike_warnings_of(row)]
     cited = list(dict.fromkeys(rows["artifact_id"]))
     shown.append(f"<p>Every estimate made again: {citation_chips(cited, links)}</p>")
     return shown

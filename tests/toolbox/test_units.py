@@ -268,6 +268,23 @@ def test_an_event_after_the_outcome_is_dropped_and_counted() -> None:
     assert "1 pick event that ended after its Unit's outcome is left out" in entry.reason
 
 
+def test_an_event_with_one_time_came_after_the_outcome_rather_than_ended() -> None:
+    nodes = _nodes()
+    nodes[1] = dataclasses.replace(nodes[1], start_column=None, end_column=None)
+    reasons = {entry.column: entry.reason for entry in _unit_table(nodes).lineage_entries}
+    assert "1 pick event that came after its Unit's outcome is left out" in reasons["weight"]
+    assert "No order event came after its Unit's outcome" in reasons["amount"]
+
+
+def test_two_events_with_one_time_came_after_their_unit_s_outcome() -> None:
+    nodes = _nodes()
+    nodes[1].events.loc[3, "picked_at"] = pd.Timestamp("2025-01-04 07:00")
+    nodes[1] = dataclasses.replace(nodes[1], start_column=None, end_column=None)
+    reasons = {entry.column: entry.reason for entry in _unit_table(nodes).lineage_entries}
+    assert ("2 pick events that came after their Unit's outcome are left out"
+            in reasons["weight"])
+
+
 def test_an_event_ending_after_the_outcome_is_dropped_though_it_started_before() -> None:
     nodes = _nodes()
     pick = nodes[1].events

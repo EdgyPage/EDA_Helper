@@ -19,10 +19,10 @@ rows as at ten thousand.
 
 explore proposes it for any Target when, on the Validation part, gradient boosting's skill against
 the baseline lies wholly above the explanatory model's (OLS, Logit, Poisson, the multinomial or
-the ordered Logit), with the intervals apart: the Target bends, or Predictors work together, in
-ways a straight line misses. The forest is built a different way from gradient boosting: if its
-Validation scores also beat the explanatory model's, the bend is less likely to be a quirk of
-gradient boosting. It is a Proposal citing the model checks' table; once a Decision accepts it, it
+the ordered Logit), with the intervals apart. That is a reason to look for bends, or for Predictors
+that work together, but the scores alone don't show either. The forest is built a different way
+from gradient boosting: if its Validation scores also beat the explanatory model's, the gain doesn't
+rest on gradient boosting alone. It is a Proposal citing the model checks' table; once a Decision accepts it, it
 is fitted on the full and pruned lists on the stated, seeded sample of at most 200,000 Training
 rows (the Run file's `suite.settings` changes it with `sample_rows`; see the entry on gradient
 boosting), and scored on the Validation part beside the others.
