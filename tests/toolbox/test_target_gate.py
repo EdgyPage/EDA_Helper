@@ -4,7 +4,12 @@ than it does on shuffled Training Targets.
 
 `target_gate_of` is the one way in. It takes a Target's Training and Validation design and
 values and gives a frozen `TargetGate`. The expected numbers come from `_direct_gain`, which
-fits scikit-learn's own models afresh for every copy."""
+fits scikit-learn's own models afresh for every copy.
+
+With a Unit key, `p`, `at_least_as_good` and `why_not` are for whole Units swapped, and
+`p_within`, `at_least_as_good_within` and `why_not_within` for the rows shuffled inside each
+Unit, which is drawn only where the first fails or can't run. The models step's own check,
+`_target_gate_of`, reads at most the search's first round of rows."""
 
 from __future__ import annotations
 
@@ -22,11 +27,12 @@ import scipy.linalg
 from sklearn.linear_model import LinearRegression
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor, NearestNeighbors
 from sklearn.preprocessing import StandardScaler
+from statsmodels.stats.proportion import proportion_confint
 
-from eda_helper import shuffle_test, steps_explore_models, suite_models
+from eda_helper import halving, shuffle_test, steps_explore_models, suite_models
 from eda_helper.guide import entries_of
 from eda_helper.clean_dataset import PART_COLUMN, PARTS
-from eda_helper.target_gate import target_gate_of
+from eda_helper.target_gate import TargetGate, target_gate_of
 from eda_helper.text import number_text, p_value_text
 
 SEED = 41
@@ -250,6 +256,157 @@ def test_whole_units_move_together() -> None:
     assert result.p == pytest.approx(by_unit.p)
 
 
+# Units: swapped whole, then shuffled inside
+
+
+def _same_settings_in_every_unit(*, units: int = 12, noise: float = 0.5
+                                 ) -> dict[str, np.ndarray]:
+    """Training Units each measured under the same 20 settings, whose Target is an interaction
+    of the two Predictors, so a swap of whole Units lines each value up with an equal row."""
+    parts = _parts(_interaction, columns=2)
+    settings = parts["training_design"][:TRAINING // units]
+    parts["training_design"] = np.tile(settings, (units, 1))
+    rng = np.random.default_rng(72)
+    for part in ("training", "validation"):
+        signal = _interaction(parts[f"{part}_design"])
+        parts[f"{part}_values"] = signal + noise * rng.normal(size=len(signal))
+    return parts | {"units": np.repeat(np.arange(units), len(settings))}
+
+
+def _noise_in_units(sample: int, *, size: int = 5) -> dict[str, np.ndarray]:
+    """A Target of noise in Training Units of `size` rows, each Unit at a level of its own."""
+    rng = np.random.default_rng([72, sample])
+    parts = _parts(_nothing, sample=sample)
+    units = np.arange(TRAINING) // size
+    parts["training_values"] = parts["training_values"] + rng.normal(size=TRAINING)[units]
+    return parts | {"units": units}
+
+
+def _relation_between_units_only() -> dict[str, np.ndarray]:
+    """48 Units of five rows, each Unit's rows with one setting and one Target value."""
+    units = np.repeat(np.arange(48), 5)
+    parts = _parts(_planted)
+    for part in ("training_design", "training_values"):
+        parts[part] = parts[part][:48][units]
+    return parts | {"units": units}
+
+
+def _constant_in_each_of(units: int) -> dict[str, np.ndarray]:
+    """Training rows in `units` Units, each with one Target value on all of its rows."""
+    of_row = np.repeat(np.arange(units), TRAINING // units)
+    return _parts(_planted) | {"units": of_row, "training_values": of_row.astype(float)}
+
+
+def test_a_strong_relation_every_unit_repeats_passes_on_the_shuffle_inside_units() -> None:
+    parts = _same_settings_in_every_unit()
+
+    result = target_gate_of("Yield", "numeric", **parts, seed=SEED)
+
+    assert result.neighbours < 0.8 * result.baseline
+    assert result.p > shuffle_test.ALPHA, "swapping equal Units changes almost nothing"
+    assert result.p_within == 0.01
+    assert result.at_least_as_good_within == 0
+    assert result.ran and not result.refused
+
+
+@pytest.mark.parametrize("target_type", ["numeric", "boolean"])
+def test_both_shuffles_read_the_same_statistic_and_name(target_type: str) -> None:
+    parts = _as_type(_noise_in_units(0), target_type)
+    units = parts.pop("units")
+
+    result = target_gate_of("Yield", target_type, **parts, seed=SEED, units=units)
+
+    gain, values = _direct_gain(parts, target_type), parts["training_values"]
+    swapped = shuffle_test.run(gain, values, seed=SEED, name="Yield", units=units)
+    within = shuffle_test.run(gain, values, seed=SEED, name="Yield", units=units,
+                              within_units=True)
+    assert (result.p, result.at_least_as_good) == (swapped.p, swapped.at_least_as_good)
+    assert (result.p_within, result.at_least_as_good_within) == (
+        within.p, within.at_least_as_good)
+    assert result.refused == (not swapped.kept and not within.kept)
+
+
+def test_the_second_shuffle_is_not_drawn_where_the_first_passes() -> None:
+    result = target_gate_of("Yield", "numeric", **_relation_between_units_only(), seed=SEED)
+
+    assert result.p <= shuffle_test.ALPHA and not result.refused
+    assert (result.p_within, result.at_least_as_good_within) == (None, None)
+
+
+@pytest.mark.parametrize("signal", [_nothing, _planted])
+def test_one_row_a_unit_gives_the_result_without_a_unit_key(
+        signal: Callable[[np.ndarray], np.ndarray]) -> None:
+    parts = _parts(signal)
+
+    no_key = target_gate_of("Yield", "numeric", **parts, seed=SEED)
+    one_each = target_gate_of("Yield", "numeric", **parts, seed=SEED, units=np.arange(TRAINING))
+
+    assert no_key.p_within is None
+    assert one_each == no_key
+    assert one_each.sentences == no_key.sentences
+
+
+@pytest.mark.parametrize("signal", [_nothing, _planted])
+@pytest.mark.parametrize("sizes", [np.arange(1, 16), [80, 80, 80]],
+                         ids=["all of different sizes", "three Units"])
+def test_where_units_cannot_be_swapped_the_shuffle_inside_them_decides_alone(
+        sizes: list[int], signal: Callable[[np.ndarray], np.ndarray]) -> None:
+    units = np.repeat(np.arange(len(sizes)), sizes)
+    parts = _parts(signal, training=len(units))
+
+    result = target_gate_of("Yield", "numeric", **parts, seed=SEED, units=units)
+
+    assert (result.p, result.at_least_as_good) == (None, None)
+    assert "Unit" in result.why_not
+    assert result.ran
+    assert result.refused == (signal is _nothing) == (result.p_within > shuffle_test.ALPHA)
+    assert result.why_not in result.sentences, "the evidence says only one shuffle could run"
+    assert p_value_text(result.p_within) in result.sentences
+    assert ("The search stopped for Yield" in result.sentences) == result.refused
+
+
+def test_where_every_unit_has_one_target_value_the_swap_of_units_decides_alone() -> None:
+    parts = _constant_in_each_of(48)
+    parts["training_values"] = np.random.default_rng(7).normal(size=48)[parts["units"]]
+
+    result = target_gate_of("Yield", "numeric", **parts, seed=SEED)
+
+    assert result.p > shuffle_test.ALPHA
+    assert (result.p_within, result.at_least_as_good_within) == (None, None)
+    assert "Unit" in result.why_not_within
+    assert result.refused
+    assert result.why_not_within in result.sentences
+
+
+def test_a_pass_says_where_only_the_swap_of_units_could_run() -> None:
+    result = target_gate_of("Yield", "numeric", **_relation_between_units_only(), seed=SEED)
+
+    assert result.p <= shuffle_test.ALPHA and not result.refused
+    assert "same Target value" in result.why_not_within
+    assert result.why_not_within in result.sentences
+    assert "decides alone" in result.sentences
+
+
+def test_where_neither_shuffle_can_run_the_search_goes_ahead() -> None:
+    result = target_gate_of("Yield", "numeric", **_constant_in_each_of(3), seed=SEED)
+
+    assert not result.ran and not result.refused
+    assert (result.p, result.p_within) == (None, None)
+    assert (result.baseline, result.linear, result.neighbours) == (None, None, None)
+    assert "Unit" in result.why_not and "Unit" in result.why_not_within
+    assert result.why_not in result.sentences and result.why_not_within in result.sentences
+
+
+def test_noise_targets_with_a_unit_key_pass_at_most_about_one_time_in_ten() -> None:
+    gates = [target_gate_of(f"noise {sample}", "numeric", **_noise_in_units(sample), seed=SEED)
+             for sample in range(300)]
+
+    assert all(gate.p_within is not None for gate in gates if gate.refused)
+    passed = sum(not gate.refused for gate in gates)
+    low, _ = proportion_confint(passed, len(gates), alpha=0.05, method="wilson")
+    assert low <= 0.10, passed
+
+
 def test_a_seeded_run_repeats_exactly_and_another_seed_draws_other_copies() -> None:
     parts = _parts(_nothing)
 
@@ -307,24 +464,11 @@ def _one_training_value() -> dict[str, np.ndarray]:
     return _parts(_planted) | {"training_values": np.full(TRAINING, 5.0)}
 
 
-def _units_all_of_different_sizes() -> dict[str, np.ndarray]:
-    units = np.repeat(np.arange(15), np.arange(1, 16))
-    return _parts(_planted, training=len(units)) | {"units": units}
-
-
-def _units_with_too_few_orders() -> dict[str, np.ndarray]:
-    # Three Units have six orders, so about one copy in six is the real order: p can't be
-    # expected at 0.05 however strong the relation is.
-    return _parts(_planted) | {"units": np.repeat(np.arange(3), TRAINING // 3)}
-
-
 @pytest.mark.parametrize(("case", "reason"), [
     (_too_few_training_rows, "25"),
     (_no_validation_rows, "Validation"),
     (_no_predictors, "Predictor"),
     (_one_training_value, "Training"),
-    (_units_all_of_different_sizes, "Unit"),
-    (_units_with_too_few_orders, "Unit"),
 ])
 def test_a_check_that_cannot_run_says_why_and_refuses_nothing(
         case: Callable[[], dict[str, np.ndarray]], reason: str) -> None:
@@ -381,6 +525,35 @@ def test_a_pass_says_how_often_a_target_with_no_relation_passes() -> None:
     assert "1 Target in 20" in kept
 
 
+def test_a_pass_says_how_large_the_gain_was() -> None:
+    result = target_gate_of("Yield", "numeric", **_parts(_planted), seed=SEED)
+
+    gain = result.baseline - min(result.linear, result.neighbours)
+    assert number_text(gain) in result.sentences
+
+
+def test_with_a_unit_key_a_pass_gives_both_rates_at_which_no_relation_passes() -> None:
+    for parts in (_same_settings_in_every_unit(), _relation_between_units_only()):
+        kept = target_gate_of("Yield", "numeric", **parts, seed=SEED).sentences
+
+        assert "The search goes ahead for Yield" in kept
+        assert "1 Target in 10" in kept
+        assert "1 Target in 20" not in kept
+        assert "more often" in kept and "time" in kept
+
+
+def test_a_stop_with_a_unit_key_gives_the_evidence_of_both_shuffles() -> None:
+    result = target_gate_of("Yield", "numeric", **_noise_in_units(0), seed=SEED)
+
+    said = result.sentences
+    assert result.refused
+    assert "whole Units" in said and "inside each Unit" in said
+    for p, count in ((result.p, result.at_least_as_good),
+                     (result.p_within, result.at_least_as_good_within)):
+        assert p_value_text(p) in said
+        assert f"{count} did at least as well" in said
+
+
 def test_the_statistics_guide_explains_the_target_gate() -> None:
     [entry] = entries_of(["target-gate"])
 
@@ -388,11 +561,101 @@ def test_the_statistics_guide_explains_the_target_gate() -> None:
         assert told in entry
 
 
+def test_the_guide_entry_explains_both_shuffles_their_rates_and_the_sample() -> None:
+    [entry] = entries_of(["target-gate"])
+
+    for told in ("inside each Unit", "1 Target in 20", "1 Target in 10", "25,000", "50,000",
+                 "sample"):
+        assert told in entry, told
+    assert "is ordinary for shuffled rows" not in entry
+    example = entry[entry.index("For example"):].partition("What it can't tell you")[0]
+    assert "Unit" in example, "the worked example has its Units case"
+
+
 def test_the_guide_entry_opens_with_the_workflow_that_runs_the_check() -> None:
     [entry] = entries_of(["target-gate"])
 
     when = entry.partition("When the Toolbox runs or proposes it")[2].strip()
     assert "explore" in when.partition(".")[0].lower()
+
+
+# The rows the models step's check reads
+
+
+def _step_check(training: int, validation: int, *, unit_rows: int = 0
+                ) -> tuple[TargetGate, suite_models.ModelRows]:
+    """The models step's check of a weak relation on two measures, with Units of `unit_rows`
+    rows where given, beside the rows it was offered."""
+    rng = np.random.default_rng(SEED)
+    part = np.repeat(PARTS[:2], [training, validation])
+    measures = {name: pd.Series(rng.normal(size=len(part))) for name in ("m0", "m1")}
+    columns = measures | {
+        PART_COLUMN: pd.Series(pd.Categorical(part, categories=PARTS, ordered=True)),
+        "Yield": 0.02 * measures["m0"] + rng.normal(size=len(part))}
+    if unit_rows:
+        # A Unit's rows are all in one part, and lie apart from each other.
+        unit = np.concatenate([np.arange(training) % -(-training // unit_rows),
+                               training + np.arange(validation) // unit_rows])
+        columns["batch"] = pd.Series(unit.astype(str))
+    offered = suite_models.model_rows_of(columns, "Yield", "numeric", {"full": [*measures]},
+                                         unit_key="batch" if unit_rows else None, seed=SEED,
+                                         level=0.95)
+    inputs = SimpleNamespace(run_file={"objective": {"targets": [{"target": "Yield"}]}})
+    return steps_explore_models._target_gate_of(inputs, offered), offered
+
+
+def _gate_on(offered: suite_models.ModelRows, training: np.ndarray, validation: np.ndarray
+             ) -> TargetGate:
+    """`target_gate_of` on just these rows of `offered`."""
+    design = np.column_stack([offered.predictors[name] for name in ("m0", "m1")])
+    return target_gate_of(
+        "Yield", "numeric", training_design=design[training],
+        training_values=offered.values[training], validation_design=design[validation],
+        validation_values=offered.values[validation], seed=steps_explore_models.SEED,
+        units=None if offered.units is None else offered.units[training])
+
+
+def _evidence_of(gate: TargetGate) -> tuple[object, ...]:
+    return (gate.baseline, gate.linear, gate.neighbours, gate.p, gate.at_least_as_good,
+            gate.p_within, gate.at_least_as_good_within)
+
+
+@pytest.mark.parametrize(("training", "validation", "unit_rows", "told"), [
+    (30_000, 900, 0, ("25,000", "30,000")),
+    (30_000, 900, 7, ("30,000",)),
+    (2_000, 51_000, 0, ("50,000", "51,000")),
+])
+def test_past_the_first_round_s_rows_the_step_s_check_reads_that_sample_and_says_so(
+        training: int, validation: int, unit_rows: int, told: tuple[str, ...]) -> None:
+    result, offered = _step_check(training, validation, unit_rows=unit_rows)
+
+    sample = next(halving.round_samples(
+        np.arange(training), np.arange(training, training + validation), offered.units,
+        steps_explore_models.SEED))
+    assert len(sample[0]) + len(sample[1]) < training + validation
+    assert _evidence_of(result) == pytest.approx(_evidence_of(_gate_on(offered, *sample)))
+    assert "sample" in result.sentences
+    for rows in (*told, number_text(len(sample[0])), number_text(len(sample[1]))):
+        assert rows in result.sentences, rows
+
+
+@pytest.mark.parametrize("unit_rows", [0, 5])
+def test_up_to_the_first_round_s_rows_the_step_s_check_reads_every_row(unit_rows: int) -> None:
+    result, offered = _step_check(halving.RUNG_TRAINING_ROWS[0], 900, unit_rows=unit_rows)
+
+    every_row = np.arange(len(offered.values))
+    training = halving.RUNG_TRAINING_ROWS[0]
+    assert _evidence_of(result) == _evidence_of(
+        _gate_on(offered, every_row[:training], every_row[training:]))
+    assert "sample" not in result.sentences
+
+
+def test_a_unit_too_large_for_the_sample_leaves_the_search_to_go_ahead() -> None:
+    # Two Units of 26,000 rows each: neither fits whole in a sample of 25,000.
+    result, _ = _step_check(52_000, 900, unit_rows=26_000)
+
+    assert not result.ran and not result.refused
+    assert "52,000" in result.sentences and "Unit" in result.sentences
 
 
 # Cost and memory
@@ -444,12 +707,13 @@ def test_the_checks_memory_stays_flat_as_the_classes_double() -> None:
         lambda classes: _gate_at(30_000, target_type="categorical", classes=classes), (12, 24))
 
 
-def _step_gate_at(rows: int, *, levels: int = 40) -> Callable[[], object]:
-    """The models step's check at `rows` Training rows and a third as many Validation rows, on
-    the design it builds of 5 measures and a category of `levels` levels, a column for each
-    level but the first."""
+def _step_gate_at(rows: int, *, levels: int = 40, validation: int | None = None
+                  ) -> Callable[[], object]:
+    """The models step's check at `rows` Training rows and `validation` Validation rows, a
+    third as many where not given, on the design it builds of 5 measures and a category of
+    `levels` levels, a column for each level but the first."""
     rng = np.random.default_rng(SEED)
-    part = np.repeat(PARTS[:2], [rows, rows // 3])
+    part = np.repeat(PARTS[:2], [rows, rows // 3 if validation is None else validation])
     measures = {f"m{number}": pd.Series(rng.normal(size=len(part))) for number in range(5)}
     columns = measures | {
         PART_COLUMN: pd.Series(pd.Categorical(part, categories=PARTS, ordered=True)),
@@ -466,9 +730,21 @@ def _step_gate_at(rows: int, *, levels: int = 40) -> Callable[[], object]:
 @pytest.mark.scaling
 def test_the_step_s_check_holds_copies_of_its_design_never_every_pair_of_rows() -> None:
     # 44 design columns: a Training row and its third of a Validation row hold 469 bytes, and
-    # work buffers of a fixed size are still filling at these rows. Holding every pair's
-    # distance would take over 50,000 bytes a Training row.
-    scaling.check_peak_grows_at_most(_step_gate_at, (20_000, 40_000), bytes_each=7 * 469)
+    # work buffers of a fixed size are still filling at these rows, the block of the 99 copies'
+    # Targets (792 bytes a Training row) among them. Holding every pair's distance would take
+    # over 30,000. Both sizes are within the first round's rows, so every row is read.
+    assert halving.RUNG_TRAINING_ROWS[0] >= 24_000
+    scaling.check_peak_grows_at_most(_step_gate_at, (12_000, 24_000),
+                                     bytes_each=7 * 469 + 792)
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_the_step_s_check_holds_no_more_past_the_search_s_first_round_of_rows() -> None:
+    # Both sizes are past the first round's Training rows, and the Validation rows stay fixed.
+    assert halving.RUNG_TRAINING_ROWS[0] <= 30_000
+    scaling.check_peak_flat(lambda rows: _step_gate_at(rows, validation=10_000),
+                            (30_000, 60_000))
 
 
 @pytest.mark.slow

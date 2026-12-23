@@ -1745,10 +1745,13 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
 
 def _target_gate_of(inputs: StepInputs, rows: ModelRows) -> TargetGate:
     """The Target gate's check of the Target of `rows`, on the plain fit's design of every
-    Predictor offered, each missing cell filled: every Training and Validation row the models
-    read, and none of the Confirmation part."""
-    training, validation = (np.flatnonzero(rows.part == PARTS.index(part))
-                            for part in (TRAINING, VALIDATION))
+    Predictor offered, each missing cell filled: the Training and Validation rows the search's
+    first round of successive halving reads (`halving.round_samples`), and none of the
+    Confirmation part."""
+    training_offered, validation_offered = [
+        np.flatnonzero(rows.part == PARTS.index(part)) for part in (TRAINING, VALIDATION)]
+    training, validation = next(round_samples(training_offered, validation_offered,
+                                              rows.units, SEED))
     predictors = rows.predictor_sets["full"]
     return target_gate_of(
         rows.target, rows.target_type,
@@ -1757,15 +1760,17 @@ def _target_gate_of(inputs: StepInputs, rows: ModelRows) -> TargetGate:
         validation_design=_design_of(rows, predictors, validation, constant=False),
         validation_values=rows.values[validation], seed=SEED,
         units=None if rows.units is None else rows.units[training],
-        unit=target_units_of(inputs.run_file["objective"]).get(rows.target, ""))
+        unit=target_units_of(inputs.run_file["objective"]).get(rows.target, ""),
+        training_offered=len(training_offered), validation_offered=len(validation_offered))
 
 
 def _target_gate_artifact(rows: ModelRows, gate: TargetGate) -> ArtifactData:
-    """The gate's record: its scores, count and p, or why it couldn't run (TARGET_GATE)."""
+    """The gate's record: its scores, and each shuffle's count and p or why it couldn't run
+    (TARGET_GATE)."""
     return ArtifactData(
         id=artifact_id_of(TARGET_GATE, rows.target), kind="test result",
         title=f"The Target gate of {rows.target}", caption=gate.sentences,
-        n=int((rows.part == PARTS.index(VALIDATION)).sum()), data=asdict(gate))
+        n=gate.validation_rows, data=asdict(gate))
 
 
 def _searched_with_budget(found: _SearchRows, suite: dict[str, object], models: dict[str, str],

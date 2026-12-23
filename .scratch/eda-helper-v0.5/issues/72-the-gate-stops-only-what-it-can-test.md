@@ -66,3 +66,49 @@ exact test on those rows, and up to 25,000 Training rows it is unchanged.
   time-ordered rows do to the test and what to do (set `rounds` to `off`, or read a pass with
   care), and give the example its Units case.
 - Built beside the search tickets. Change nothing else in `steps_explore_models.py`.
+- 2026-12-23, tests phase. The seams: `within_units=True` on `shuffle_test.run`,
+  `shuffled_statistics`, `NullTable` and `can_reach_alpha` (`test_shuffle_test.py`);
+  `target_gate_of` and its new fields `p_within`, `at_least_as_good_within` and `why_not_within`,
+  both shuffles named by the Target (`test_target_gate.py`, sections "Units" and "The
+  sentences"); `_target_gate_of` on `halving.round_samples`' first rows ("The rows the models
+  step's check reads", and two scaling tests: `-m scaling -k step_s_check_holds`); and the gate's
+  record in the models step (`test_steps_explore_search.py`). `p`, `at_least_as_good` and
+  `why_not` stay the first shuffle's. A Target with one value in every Unit has nothing to
+  shuffle inside, so that shuffle can't run; it is the only way neither can.
+- 2026-12-23, a routine edit outside Files: `test_report_explore.py`'s case of a Target the gate
+  can't check now has one Target value a Unit, since two Units alone can be shuffled inside.
+- 2026-12-23, implement phase. Built as written. Choices left open: `TargetGate` also holds
+  `by_unit` and the rows read and offered (`training_rows`, `validation_rows`,
+  `training_offered`, `validation_offered`), and `target_gate_of` takes `offered`, so the
+  sentences can name the sample; the record's `n` is the Validation rows read; where swaps can't
+  run the chance-pass rate said is 1 in 20, since one shuffle has a try. Rebuilt
+  `eda_helper/guide.html`.
+- 2026-12-23, fix phase. In `test_steps_explore_search.py`, outside the gate's own tests, two
+  tests of the kernel draw now set `rounds` to `off`: in one the gate reads a 600-row first round
+  and finds no relation there, and in the other its sample sentence says "memory", which the
+  test asserts absent from the path.
+- 2026-12-23, review fixes. Fixed: the evidence of a pass now says where only the swap of Units
+  could run (a new test holds it); Unit codes come from `unit_codes_of`; the names,
+  `_is_by_unit`, the `_Scoring` record, and `training_offered` and `validation_offered` in place
+  of the pair `offered`. Open or declined:
+  - Open: a pass on the swap alone still says "up to about 1 Target in 10", where 1 in 20 is the
+    closer rate. The tests phase's
+    `test_with_a_unit_key_a_pass_gives_both_rates_at_which_no_relation_passes` asserts 1 in 10,
+    and not 1 in 20, on such a Target (`_relation_between_units_only`), and this phase did not
+    change that test. To fix both, give that test Units whose rows differ in Target, and count one
+    try in `_chance_pass_sentence` where `why_not_within` is set.
+  - Declined: one record for each shuffle's outcome. The flat fields are the seam the tests phase
+    set and the gate's saved record.
+  - Left to the finish phase: the scaling tests' result, the byte check and the beginner reader.
+- 2026-12-23, wording phase: the beginner reader's report is
+  [reports/72-beginner-reader.md](../reports/72-beginner-reader.md), saved verbatim but for its
+  worktree path, written `<user folder>`. Fixed: the evidence says what each shuffle asks (stop
+  2), that the inside shuffle was not made where the swap passed (4), both kinds by name (11) and
+  the gain as one over the baseline's score (12); the guide's machines example (3), its sample
+  paragraph on Units left out (5, in part), its two models against two kinds of shuffle (7) and
+  "never shuffled freely" (8); the `TargetGate` docstring (10); `CHANGES.md` (13). Rebuilt
+  `eda_helper/guide.html`. Left, since a fix changes a claim, needs a new count or is outside
+  Files: stops 1, 5 (how many Units were left out), 6 and 9, and the four overclaims.
+- 2026-12-23, finish phase. The gate's two changed scaling tests pass
+  (`test_target_gate.py --full -m scaling -k step_s_check_holds`). The gate's other scaling tests
+  were not rerun.

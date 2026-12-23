@@ -1,7 +1,8 @@
 """The shuffle (Monte Carlo permutation) test, `eda_helper/shuffle_test.py`, the one place
 one is made: p's formula and its ties, its exactness on seeded pure-noise Targets, Units and a
-Predictor's block moving together, a seeded run repeating exactly, the lookup-table null shared
-by every Predictor of one binned shape, and the family's Benjamini-Hochberg decision.
+Predictor's block moving together, rows shuffled inside each Unit (`within_units=True`), a
+seeded run repeating exactly, the lookup-table null shared by every Predictor of one binned
+shape, and the family's Benjamini-Hochberg decision.
 
 A statistic is a gain, larger is better: it is called with a stack of Targets (or blocks), one
 per row of its first axis, and returns one score each, so a caller re-reads its fixed work
@@ -157,6 +158,72 @@ def test_a_predictors_block_moves_its_rows_together() -> None:
         np.testing.assert_array_equal(copy, block[order])
         moved = moved or not np.array_equal(order, np.arange(rows))
     assert moved
+
+
+# Rows shuffled inside each Unit
+
+
+def test_a_shuffle_within_units_gives_each_unit_its_own_rows_in_another_order() -> None:
+    sizes = [2, 3, 3, 5, 1]
+    units = np.random.default_rng(4).permutation(np.repeat(np.arange(len(sizes)), sizes))
+    rows = len(units)
+    # A block whose columns name each row, so a row's columns must move together.
+    block = np.column_stack([np.arange(float(rows)), np.arange(float(rows)) * 10])
+    gain, seen = _recording(lambda stack: stack[:, 0, 0])
+    shuffle_test.run(gain, block, seed=SEED, name="Yield", units=units, within_units=True)
+    copies = np.concatenate(seen)[1:]
+    assert len(copies) == 99
+    of_three = np.flatnonzero(units == 1)
+    orders = set()
+    for copy in copies:
+        order = copy[:, 0].astype(np.intp)
+        np.testing.assert_array_equal(copy, block[order])
+        np.testing.assert_array_equal(units[order], units)
+        assert sorted(order) == list(range(rows))
+        orders.add(tuple(order[of_three]))
+    assert len(orders) == 6, "every order of a Unit of three rows"
+
+
+def test_a_shuffle_within_units_repeats_and_one_null_table_reads_it_too() -> None:
+    rng = np.random.default_rng(5)
+    units, target = np.repeat(np.arange(10), 4), rng.normal(size=40)
+    gain = _least_squares_gain(rng.normal(size=(40, 2)))
+    drawn = {"seed": SEED, "name": "Yield", "units": units}
+    within = shuffle_test.shuffled_statistics(gain, target, **drawn, within_units=True)
+    again = shuffle_test.shuffled_statistics(gain, target, **drawn, within_units=True)
+    np.testing.assert_array_equal(within, again)
+    assert not np.array_equal(within, shuffle_test.shuffled_statistics(gain, target, **drawn))
+    table = shuffle_test.NullTable(target, **drawn, within_units=True)
+    np.testing.assert_array_equal(table.null("one shape", gain), within)
+
+
+def test_within_units_the_keep_rate_holds_alpha_however_much_the_units_differ() -> None:
+    rng = np.random.default_rng(72)
+    units = np.repeat(np.arange(12), 5)
+    gain = _least_squares_gain(rng.normal(size=(60, 3)))
+    keeps = sum(
+        shuffle_test.run(gain, 3 * rng.normal(size=12)[units] + rng.normal(size=60), seed=SEED,
+                         name=f"noise {target}", units=units, within_units=True).kept
+        for target in range(400))
+    low, high = proportion_confint(keeps, 400, alpha=0.05, method="wilson")
+    assert low <= 0.05 <= high, keeps
+
+
+@pytest.mark.parametrize(("sizes", "swapped", "within"), [
+    ([1] * 30, True, False),
+    ([10, 10, 10], False, True),
+    ([1, 2, 3, 4], False, True),
+    ([3], False, False),
+    ([3, 3], False, True),
+    ([2] * 4, True, False),
+    ([2] * 5, True, True),
+])
+def test_each_kind_of_shuffle_needs_enough_orders_for_p_to_reach_alpha(
+        sizes: list[int], swapped: bool, within: bool) -> None:
+    # Within Units the orders multiply: 2! for each pair of rows, 3! for each three.
+    units = np.repeat(np.arange(len(sizes)), sizes)
+    assert shuffle_test.can_reach_alpha(units) == swapped
+    assert shuffle_test.can_reach_alpha(units, within_units=True) == within
 
 
 # A seeded run repeats
