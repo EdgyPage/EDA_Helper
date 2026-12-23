@@ -20,7 +20,10 @@ runs, the Run plan shows the Search plan: one row for each stage of the search, 
 options and its fits, then one for successive halving over the models. Each row has its
 relative cost, its share of the search's work, never a clock time. The fits of the stages are
 fixed. Successive halving tries as many settings of the models as the budget leaves, and at
-least each model's default.
+least each model's default. A later round that reads the same rows as an earlier one needs no
+new fit, so the budget counts none for it. With up to 25,000 Training rows that is every round
+after the first, except that the last still counts where there are more than 50,000 Validation
+rows.
 
 To turn minutes into work, the Toolbox uses seconds per operation: the seconds a step took
 divided by the operations its stated cost counts (the stated cost is the Toolbox's own

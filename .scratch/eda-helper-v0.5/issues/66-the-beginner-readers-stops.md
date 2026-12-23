@@ -99,3 +99,8 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   Logit and quantile regression entries (stop 2). Cover convergence in the elastic net's entry
   (stop 4). Soften "A fit now stops when it converges" in `CHANGES.md` and the guide, since some
   fits still may not.
+
+- 2026-12-22, maintainer, from 64's reader ([its report](../reports/64-beginner-reader.md)). Done
+  with 64's merge: stops 2 and 3, and "up to about" in `CHANGES.md`. Left here: say in the
+  Report which case this Target is in and why (stop 1), name the free rounds in the Search plan's
+  caption (stop 4), and rename "Fits spent", which also counts scores read again (stop 7).

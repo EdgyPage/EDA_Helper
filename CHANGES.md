@@ -64,9 +64,9 @@ comes first. The version is the one `eda_helper/version.txt` names.
   no longer pays for those repeats. A third of the candidates (each a model with one choice
   of settings) reach the second round and a ninth the third, so a candidate used to cost
   about 1.44 fits on average and now costs 1. The part of the budget left after the search's
-  stages then buys about 44% more candidates. With more than 50,000 Validation rows, the last
+  stages then buys up to about 44% more candidates. With more than 50,000 Validation rows, the last
   round scores rows the earlier ones did not, so it is still paid for: a candidate costs
-  about 1.11 fits and the gain is 30%. Picks, scores and the search's path can differ from
+  about 1.11 fits and the gain is up to about 30%. Picks, scores and the search's path can differ from
   0.4's. Above 25,000 Training rows the budget is spent as before. The
   Search plan counts its fits the same way, and the Report says how the fits spent differ
   from the fits the budget pays for.

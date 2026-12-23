@@ -307,6 +307,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A Validation gain and its paired interval over whole Units | `interactions._paired_gain_of` (0.3's 21) |
 | The draw count and cutoff resolution before testing interaction candidates | `interactions.validation_interaction_draws_of` (0.3's 21) |
 | The guided search's first-round model settings | `halving.candidates_of` (0.3's 23) |
+| The fits the search's budget pays for in each round | `halving.round_charges` (0.5's 64) |
 | Comparing model settings on successively larger Training samples | `halving.run_halving` (0.3's 23) |
 | Fingerprinting row positions or Unit codes | `checkpoints.rows_fingerprint` (0.3's 23) |
 | Reading and writing a Target's nested Models Checkpoints | `checkpoints.ModelsCheckpoints` (0.3's 23) |
