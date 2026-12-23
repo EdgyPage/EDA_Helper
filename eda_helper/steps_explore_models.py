@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 from statsmodels.tools.sm_exceptions import IterationLimitWarning
 
-from . import bayesian_network, intervals, search, survival, understanding
+from . import bayesian_network, intervals, screens, search, survival, understanding
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .augmentation import (
     OVERSAMPLING, RARE_CLASS_SHARE, balanced_row_count_of, validation_calibration_of,
@@ -96,6 +96,7 @@ from .text import number_text, percent_text
 
 
 PRUNING_STEP = "collinearity_and_pruning"
+GRID_STEP = "predictors_against_targets"
 MODEL_CURVE_DATA = "test:model-curve"
 LEARNING_CURVE_DATA = "test:learning-curve"
 OPTIONAL_MODEL_PROPOSAL_PREFIXES = (MODEL_PROPOSAL_PREFIX, FILL_PROPOSAL_PREFIX)
@@ -1538,6 +1539,12 @@ PINNED_STAGES = {key: stage for stage, key in search.STAGE_PINS.items()}
 
 # The search's last part inside the models step, after its stages.
 HALVING_PART = "halving"
+# What the screens' lists changed, as the stage's table and the Model cards say it.
+SCREENS_CHANGE = (
+    "New in version 0.5, the search also tries the Predictors kept by four screens, each list "
+    "after VIF pruning: grid (the one-Predictor tests), mutual_information (each Predictor's "
+    "mutual information with the Target), relief (ReliefF) and stability (stability "
+    "selection).")
 
 
 class _SearchLines:
@@ -1584,31 +1591,36 @@ class _SearchRows:
     """What one Target's search reads: `rows`, the plain fit's rows with each interaction the
     search may add held as a Predictor; `plain`, the plain fit's choice at each stage;
     `options`, each stage's options the search tries (two or more); `features`, the rote
-    features the plain fit made; `interactions`, each interaction's columns, best first by the
-    screen; `elastic_net`, the Predictors elastic net keeps, where it fits; `pin`, each pinned
-    model's choices by stage; `training` and `validation`, their rows' positions; and
-    `losses`, each Validation loss measured, by what it was fitted on (`_score_on_validation`),
-    so a fit the search asks for again, as halving's rounds do when every Training row fits
-    under their row limits, is fitted once; `current`, the one candidate whose runner-up
-    choices are being checked, fitted once for all its checks; and `best_fits`, each model's
-    best fit on every Training row so far, with what tells it apart and its loss, so the
-    search's winner of each model isn't fitted again: one fit for each model, however many
-    candidates the budget buys; `path_losses`, each Validation loss the stages and the
-    halving asked for, in order (None where it had none), and `entered`, how many candidates
-    tried each round by model; `skipped`, the fits without scores and why; `lines`, the
-    search's lines inside the models step; `balanced`, each sample's row count after class
-    balance; `memory_notes`, the sentence on the settings the memory limit left out of
-    the kernel SVM's draw, or none; `plain_fits`, the plain fits the search can read, by what
-    they were fitted on; and `fits_to_compare`, at most two of each stand-in's stage fits with
-    their losses, those its comparison of Predictor lists may read (`_keep_to_compare`), until
-    the halving begins."""
+    features the plain fit made; `interactions`, each interaction's columns, best first by
+    the screen; `lists`, each Predictor list by name (`_predictor_lists_of`), and
+    `other_names`, for each list the predictors stage offers, its names after the first;
+    `has_screen_list`, whether a Predictor screen gave one of them; `screen_notes`, what to
+    know of how the screens ran; `pin`, each pinned model's choices by stage; `training` and
+    `validation`, their rows' positions; and `losses`, each Validation loss measured, by
+    what it was fitted on (`_score_on_validation`), so a fit the search asks for again, as
+    halving's rounds do when every Training row fits under their row limits, is fitted once;
+    `current`, the one candidate whose runner-up choices are being checked, fitted once for
+    all its checks; and `best_fits`, each model's best fit on every Training row so far,
+    with what tells it apart and its loss, so the search's winner of each model isn't fitted
+    again: one fit for each model, however many candidates the budget buys; `path_losses`,
+    each Validation loss the stages and the halving asked for, in order (None where it had
+    none), and `entered`, how many candidates tried each round by model; `skipped`, the fits
+    without scores and why; `lines`, the search's lines inside the models step; `balanced`,
+    each sample's row count after class balance; `memory_notes`, the sentence on the
+    settings the memory limit left out of the kernel SVM's draw, or none; `plain_fits`, the
+    plain fits the search can read, by what they were fitted on; and `fits_to_compare`, at
+    most two of each stand-in's stage fits with their losses, those its comparison of
+    Predictor lists may read (`_keep_to_compare`), until the halving begins."""
 
     rows: ModelRows
     plain: dict[str, str]
     options: dict[str, list[str]]
     features: frozenset[str]
     interactions: list[list[str]]
-    elastic_net: list[str]
+    lists: dict[str, list[str]]
+    other_names: dict[str, list[str]]
+    has_screen_list: bool
+    screen_notes: list[str]
     pin: dict[str, dict[str, str]]
     training: np.ndarray
     validation: np.ndarray
@@ -1639,14 +1651,14 @@ class _SearchRows:
     def design(self) -> str:
         """The fingerprint of what the search's fits read (`DesignFingerprints.of`): every
         Predictor `rows` holds, its lists, the models' settings, and the stages' `plain`
-        choices, `options`, `features`, `interactions`, `elastic_net` and `pin`, the fields
+        choices, `options`, `features`, `interactions`, `lists` and `pin`, the fields
         above that the search reads (`training` and `validation` are `rows`' parts; the rest
         are what it has fitted). Its budget is not one: a changed budget reads back every
         stage fit."""
         return DesignFingerprints().of(self.rows, sorted(self.rows.predictors), {
             "predictor_sets": self.rows.predictor_sets, "settings": self.rows.settings,
             "plain": self.plain, "options": self.options, "features": sorted(self.features),
-            "interactions": self.interactions, "elastic_net": self.elastic_net,
+            "interactions": self.interactions, "lists": self.lists,
             "pin": self.pin})
 
     def model_inputs(self, model: str, choices: dict[str, str]
@@ -1675,13 +1687,11 @@ class _SearchRows:
         held only rote features, as elastic net's may, is then every Predictor offered but
         them, as no model is fitted on none."""
         choices = self.plain | choices
-        full = self.rows.predictor_sets["full"]
-        base = {"full": full,
-                "pruned": self.rows.predictor_sets.get("pruned", []),
-                "elastic_net": self.elastic_net}[choices["predictors"]]
+        base = self.lists[choices[search.PREDICTORS_STAGE]]
         if choices.get("rote_features") == "off":
             base = ([name for name in base if name not in self.features]
-                    or [name for name in full if name not in self.features])
+                    or [name for name in self.lists[search.EVERY_PREDICTOR]
+                        if name not in self.features])
         added = []
         for columns in self.interactions[:int(choices["interactions"])]:
             added += [name for name in columns if name not in base]
@@ -1729,7 +1739,8 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
     if refused:
         # Only the pinned models, added below, are left to fit.
         searched = []
-    found, warnings = _search_rows_of(inputs, rows, setup, proposals, columns, plain)
+    found, warnings = _search_rows_of(inputs, rows, setup, proposals, columns, plain,
+                                      run_screens=not set(searched) <= set(suite["pin"]))
     _seed_plain_losses(found, fits.fits)
     # A pinned model is fitted at its pins whether or not suite.only names it.
     searched += [model for model in found.pin if model_row(model).tier != OUT
@@ -1741,7 +1752,7 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
     found.path_losses[:0] = search.stage_fit_losses(found.rows.target_type, stages)
     searched, fit_warnings = _searched_fits_of(found, _best_of_each_model(candidates),
                                                fits.fits, setup)
-    _add_list_choices(setup, stages, rows.target_type, pinned)
+    _add_list_choices(setup, found, stages, pinned)
     warnings += fit_warnings
     if refused:
         # There is no path to name a skipped pinned model, so the warnings do.
@@ -1778,22 +1789,25 @@ def _target_gate_artifact(rows: ModelRows, gate: TargetGate) -> ArtifactData:
         n=int((rows.part == PARTS.index(VALIDATION)).sum()), data=asdict(gate))
 
 
-def _add_list_choices(setup: dict[str, object], stages: list[SearchStageResult],
-                      target_type: str, pinned: dict[str, dict[str, str]]) -> None:
+def _add_list_choices(setup: dict[str, object], found: _SearchRows,
+                      stages: list[SearchStageResult],
+                      pinned: dict[str, dict[str, str]]) -> None:
     """Save in `setup["search"]` how the predictors stage chose each searched candidate's list,
     for its Model card, where the stage compared lists for its stand-in. A pinned model skips
     the stages."""
     reasons = _comparison_reasons_of(stages)
+    changes = search.PREDICTOR_LIST_CHANGE
+    if found.has_screen_list:
+        changes = f"{changes} {SCREENS_CHANGE}"
     list_choices = {}
     for candidate in setup["search"]["candidates"]:
         model = candidate["model"]
-        stand_in = search.stand_in_of(model_row(model).family, target_type)
+        stand_in = search.stand_in_of(model_row(model).family, found.rows.target_type)
         if model not in pinned and stand_in in reasons:
             list_choices[candidate["name"]] = (
-                f"{search.PREDICTOR_LIST_RULE} {search.PREDICTOR_LIST_CHANGE} "
-                f"This model starts from the choice made with {stand_in} as the stand-in "
-                "model, though a later check of runner-up choices can change its list. "
-                f"{reasons[stand_in]}")
+                f"This model starts from the Predictor list chosen with {stand_in} as the "
+                "stand-in model, though a later check of runner-up choices can change its "
+                f"list. {reasons[stand_in]} {search.PREDICTOR_LIST_RULE} {changes}")
     if list_choices:
         setup["search"]["list_choices"] = list_choices
 
@@ -1847,8 +1861,8 @@ def _search_path_artifacts(found: _SearchRows, stages: list[SearchStageResult],
     rounds (`_search_rungs_table`), the best Validation score so far by fits spent
     (`_search_path_table`), and how many candidates the halving tried, with the past-budget
     warning or None, any fits the search skipped, `memory_limit`'s sentence where the limit
-    left settings out, and the reason for each comparison of Predictor lists the search made
-    (SEARCH_PROFILE)."""
+    left settings out, what to know of how the screens ran, and the reason for each comparison
+    of Predictor lists the search made (SEARCH_PROFILE)."""
     target = found.rows.target
     # Only the first round a model enters can introduce candidates.
     tried = sum(max(rounds.values()) for rounds in found.entered.values())
@@ -1857,11 +1871,13 @@ def _search_path_artifacts(found: _SearchRows, stages: list[SearchStageResult],
         profile["skipped"] = found.skipped
     if found.memory_notes:
         profile["memory_limit"] = found.memory_notes[0]
+    if found.screen_notes:
+        profile["screens"] = found.screen_notes
     reasons = _comparison_reasons_of(stages)
     if reasons:
         profile["comparisons"] = list(reasons.values())
     return [
-        _search_stages_table(target, stages),
+        _search_stages_table(found, stages),
         _search_rungs_table(target, found.entered),
         _search_path_table(target, found.path_losses),
         ArtifactData(id=artifact_id_of(SEARCH_PROFILE, target), kind="test result",
@@ -1871,20 +1887,24 @@ def _search_path_artifacts(found: _SearchRows, stages: list[SearchStageResult],
                      n=len(found.validation), data=profile)]
 
 
-def _search_stages_table(target: str, stages: list[SearchStageResult]) -> ArtifactData:
-    """Each stage's options with each stand-in's Validation score and interval, and whether
-    the stand-in chose it (SEARCH_STAGES)."""
+def _search_stages_table(found: _SearchRows, stages: list[SearchStageResult]) -> ArtifactData:
+    """Each stage's options with each stand-in's Validation score and interval, whether the
+    stand-in chose it, and the other names of a Predictor list (SEARCH_STAGES)."""
+    target = found.rows.target
     trials = []
     for stage in stages:
+        other_names = found.other_names if stage.stage == search.PREDICTORS_STAGE else {}
         for trial in stage.trials:
             low, high = trial.validation_interval
             trials.append({"stage": stage.stage, "option": trial.option,
                            "stand_in": trial.stand_in,
                            "validation_score": trial.validation_score,
                            "validation_low": low, "validation_high": high,
-                           "chosen": stage.choices.get(trial.stand_in) == trial.option})
+                           "chosen": stage.choices.get(trial.stand_in) == trial.option,
+                           "same_list_as": ", ".join(other_names.get(trial.option, []))})
     table = pd.DataFrame(trials, columns=["stage", "option", "stand_in", "validation_score",
-                                          "validation_low", "validation_high", "chosen"])
+                                          "validation_low", "validation_high", "chosen",
+                                          "same_list_as"])
     caption = ("Each option of each stage, the Validation score each stand-in model had with "
                "it and its interval (smaller is better), and the option each stand-in chose, "
                "frozen for the stages after it.")
@@ -1893,6 +1913,11 @@ def _search_stages_table(target: str, stages: list[SearchStageResult]) -> Artifa
                    "interval (smaller is better), and the option it chose for later stages.")
     if any(stage.comparisons for stage in stages):
         caption = f"{caption} {search.PREDICTOR_LIST_RULE}"
+    if found.has_screen_list:
+        caption = f"{caption} {SCREENS_CHANGE}"
+    if any(found.other_names.values()):
+        caption = (f"{caption} Lists that hold the same Predictors are fitted once: "
+                   "same_list_as gives a list's other names.")
     return _table_artifact(
         artifact_id_of(SEARCH_STAGES, target), f"The search's stages for {target}", table,
         caption)
@@ -1955,10 +1980,13 @@ def _plain_interactions_of(fit: FittedModel, setup: dict[str, object]) -> str:
 
 def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object],
                     proposals: list[Proposal], columns: dict[str, pd.Series],
-                    plain: dict[str, str]) -> tuple[_SearchRows, list[str]]:
+                    plain: dict[str, str], *, run_screens: bool
+                    ) -> tuple[_SearchRows, list[str]]:
     """What the search reads for the Target of `rows`: the interactions the screen kept that
     no Decision rejected (accepted ones too), each added to the rows as a Predictor, and each
-    stage's options; with a warning for each pinned choice it can't fit."""
+    stage's options; with a warning for each pinned choice it can't fit. The four Predictor
+    screens run only with `run_screens`: where every model is pinned, no stage tries their
+    lists."""
     decisions = inputs.run_file["decisions"]
     items = []
     for proposal in proposals:
@@ -1968,29 +1996,89 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
     rows, interactions, kept = with_interaction_columns(rows, columns, items)
     setup["search"]["interactions"] = kept
     features = frozenset(_saved_feature_names(setup["features"]))
-    elastic_net = _elastic_net_list_of(rows)
+    lists = _predictor_lists_of(rows)
+    screen_lists, screen_notes = {}, []
+    if run_screens:
+        screen_lists, screen_notes = _screen_lists_of(inputs, rows)
+    lists |= screen_lists
+    # Each distinct list is one option, under its first name.
+    names_of_list = {}
+    for name, listed in lists.items():
+        names_of_list.setdefault(frozenset(listed), []).append(name)
+    other_names = {first: others for first, *others in names_of_list.values()}
     # Rote features "off" is offered where a Predictor is left without them.
     unmade = set(rows.predictor_sets["full"]) - features
     options = {"rote_features": ["off", "on"] if features and unmade else [],
                "interactions": ["0", *(["10"] if interactions else []),
                                 *(["25"] if len(interactions) > 10 else [])],
-               "predictors": [option for option, listed in (
-                   ("full", True),
-                   ("pruned", rows.predictor_sets.get("pruned", rows.predictor_sets["full"])
-                    != rows.predictor_sets["full"]),
-                   ("elastic_net", bool(elastic_net))) if listed]}
+               search.PREDICTORS_STAGE: list(other_names)}
     if CLASS_BALANCE in plain and _has_rare_class(rows):
         options[CLASS_BALANCE] = ["none", *(method for method in OVERSAMPLING
                                             if method in inputs.run_file["suite"]["add"])]
-    pin, warnings = _pinned_choices_of(inputs.run_file["suite"]["pin"], plain, options)
+    # A pin may name a list by any of its names.
+    pin, warnings = _pinned_choices_of(inputs.run_file["suite"]["pin"], plain,
+                                       options | {search.PREDICTORS_STAGE: list(lists)})
     options = {stage: listed for stage, listed in options.items() if len(listed) > 1}
     parts = [*(stage for stage in search.STAGES if stage in options), HALVING_PART]
     return _SearchRows(
         rows=rows, plain=plain, options=options,
         lines=_SearchLines(target=rows.target, parts=parts),
-        features=features, interactions=interactions, elastic_net=elastic_net, pin=pin,
+        features=features, interactions=interactions, lists=lists, other_names=other_names,
+        has_screen_list=bool(screen_lists), screen_notes=screen_notes, pin=pin,
         training=np.flatnonzero(rows.part == PARTS.index(TRAINING)),
         validation=np.flatnonzero(rows.part == PARTS.index(VALIDATION))), warnings
+
+
+def _predictor_lists_of(rows: ModelRows) -> dict[str, list[str]]:
+    """The Predictor lists the search has without a screen, by name: every Predictor offered,
+    those the pruning Decisions keep, where they drop any, and those elastic net keeps, where
+    it keeps any."""
+    lists = {search.EVERY_PREDICTOR: rows.predictor_sets["full"],
+             "pruned": rows.predictor_sets.get("pruned", []),
+             "elastic_net": _elastic_net_list_of(rows)}
+    return {name: listed for name, listed in lists.items() if listed}
+
+
+def _screen_lists_of(inputs: StepInputs, rows: ModelRows
+                     ) -> tuple[dict[str, list[str]], list[str]]:
+    """Each Predictor screen's list after VIF pruning, by the screen's name, where it keeps
+    any, and what to know of how stability selection ran: the sample it read, and its fits
+    that didn't converge."""
+    screen_results = []
+    ranking = _grid_ranking_of(inputs, rows.target)
+    if ranking is not None:
+        screen_results.append(screens.grid(rows, ranking))
+    stability = screens.stability(rows)
+    screen_results += [screens.mutual_information(rows), screens.relief(rows), stability]
+    notes = []
+    training_rows = int((rows.part == PARTS.index(TRAINING)).sum())
+    if training_rows > screens.STABILITY_ROWS:
+        notes.append(f"Stability selection read a random sample of "
+                     f"{number_text(screens.STABILITY_ROWS)} of the "
+                     f"{number_text(training_rows)} Training rows (seed {rows.seed}).")
+    if stability.unconverged_fits:
+        notes.append("Stability selection's fits that reached their limit of "
+                     f"{number_text(screens.MOST_ITERATIONS)} iterations before they "
+                     f"converged: {number_text(stability.unconverged_fits)}. Their choices "
+                     "of Predictors count as they stood, so read its list with more care.")
+    return {screen.name: list(screen.pruned) for screen in screen_results
+            if screen.pruned}, notes
+
+
+def _grid_ranking_of(inputs: StepInputs, target: str) -> pd.DataFrame | None:
+    """The test grid's adjusted p-value for each Predictor of `target`, those a declared
+    hypothesis names from their own table; None where the grid's result isn't there."""
+    tested = inputs.earlier.get(GRID_STEP)
+    if tested is None:
+        return None
+    ranked_id = artifact_id_of("table:tests-ranked", target)
+    tables = [artifact_of(tested, table_id, missing_ok=True)
+              for table_id in (ranked_id, artifact_id_of(ranked_id, "declared"))]
+    rankings = [table.data[["predictor", "adjusted p-value"]] for table in tables
+                if table is not None]
+    if not rankings:
+        return None
+    return pd.concat(rankings, ignore_index=True)
 
 
 def _elastic_net_list_of(rows: ModelRows) -> list[str]:

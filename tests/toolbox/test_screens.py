@@ -12,6 +12,7 @@ and what the screen measured (`score`, `p-value`, `adjusted p-value` or `selecti
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections.abc import Callable
 
 import numpy as np
@@ -347,6 +348,10 @@ def test_a_screen_that_keeps_nothing_gives_empty_lists() -> None:
 def test_each_new_screen_has_a_guide_entry(entry: str) -> None:
     (section,) = entries_of([entry])
     assert section.endswith("</section>")
+    # Explore's guided search runs each as an option of its predictors stage.
+    text = " ".join(re.sub(r"<[^>]+>", " ", section).split())
+    assert "No Workflow runs it" not in text
+    assert "predictors stage" in text
 
 
 # Its cost

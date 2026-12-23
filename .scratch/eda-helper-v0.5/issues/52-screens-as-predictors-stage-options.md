@@ -94,3 +94,70 @@ shuffle as its null, it may return as an option; that is new research.
 - 2026-12-23, maintainer. Built beside 72, which owns `target_gate.py`, `shuffle_test.py` and the
   gate's functions in `steps_explore_models.py`. Leave those alone. State
   `Screen.unconverged_fits` where it isn't 0.
+
+- Tests phase. `test_steps_explore_search.py` (from `test_each_screen_runs_once_and_...`) tests
+  the seam `steps_explore_models.models`, which calls `screens.grid`, `mutual_information`,
+  `relief` and `stability` through the module once a Target and offers each one's `pruned` list.
+  `test_screens.py` holds the three guide entries to name the predictors stage. Pinned: an option
+  has the first name of its list, in the order "full", "pruned", "elastic_net", then the ticket's
+  table; the stages table's new column `same_list_as` holds the other names, joined by ", ", and
+  "" where there are none; an empty list is not offered; without the test grid's result there is
+  no `grid` option; the `grid` screen also reads the declared hypotheses' table
+  (`table:tests-ranked-<target>-declared`), or it would drop the Predictors they name; a changed
+  list is fitted again; the path's Artifacts state stability's sample (from
+  `screens.STABILITY_ROWS`, only where it is smaller than the Training rows) and its unconverged
+  fits (only where not 0). A throwaway build in the scratch folder passed the new search tests,
+  the guide's three aside. 60's tests of the rule now run with every screen keeping nothing
+  (`screens_keep_nothing`), and its tied study's elastic net list is the full list, so it is no
+  longer an option there.
+- For the builder: the Report writes its own stage captions and columns
+  (`report_explore_leaderboards._stage_tables`, `_stage_as_shown`), so it shows neither
+  `same_list_as` nor the stability sentences until that file, outside Files, reads them.
+  `rules.json`'s `suite.pin` options for the predictors stage, which `search.stage_options_of` and
+  the Run plan's fit counts read, don't name the screens.
+- Implement phase. The search holds every list by name (`_SearchRows.lists`) and offers each
+  distinct one once. Choices left open: a pin may name a list by any of its names; no screen
+  runs where every searched model is pinned, as no stage would try its list; stability's sample
+  and unconverged fits are in the search profile's `screens`, for the Report to read as it
+  reads `memory_limit`; the stages table's caption and the Model cards say the lists are new in
+  0.5. ReliefF's miss in the guide was measured with `screens.relief` on made-up data (a
+  4-level site moving a number Target, beside noise numbers, normal or uniform, 3 seeds, 1,000
+  and 10,000 rows): kept 0/3 beside 4 at 1,000 rows and beside 8 at 10,000; 3/3 beside 20 at
+  both. `eda_helper/guide.html` is regenerated.
+- Fix phase. `test_steps_explore_search.py`'s `budgeted_search`, not written by the tests phase,
+  counted 4 stage fits: `full` and `elastic_net` on one Predictor, by two stand-ins. They are the
+  same list, now one option, so no stage runs: it expects an empty stages table and gives the
+  halving the same fits as before. The candidate counts its tests expect are unchanged.
+- `test_report_overview.py::test_overview_growth_with_principal_findings` failed once, on its
+  traced memory: 12,866,320 bytes at 4,096 findings, normally about 5,177,000; the 2,048 peak was
+  its normal 2,542,168. It didn't fail again in reruns, with this ticket's modules loaded, and the
+  ticket changes nothing it calls. `tracemalloc` counts every thread's allocations, so another
+  thread's could do this (one started on purpose moved the peaks), but the source wasn't found.
+  Nothing was changed for it.
+- Review fixes. Fixed in `steps_explore_models.py`: Standards 2, 3 and 5, and the smells
+  `with_stages` (now `run_screens`), `same_lists` (`other_names`) and `SCREENS` (gone: the search
+  holds `has_screen_list`).
+- Open, needs `report_explore_leaderboards.py`, outside Files (Standards 1; Spec 1 to 3):
+  `_search_path_html` should show the search profile's `screens` sentences, `_stage_as_shown` the
+  `same_list_as` names, and `_stage_tables` the change that `SCREENS_CHANGE` states.
+- Open, needs `rules.json` and `run_plan.py`, outside Files (Standards 4; Spec 4):
+  `suite.pin.predictors` doesn't name the screens, so the Run plan leaves out up to 8 stage fits a
+  Target (4 lists by 2 stand-ins) and the screens' own work. The Run file's check reads the same
+  options, so a person can't pin a screen's list either.
+- Standards 4, the growth evidence: `screens.py` is unchanged here, so 69's ratios and its rerun
+  command stand for each screen's time and peak. This ticket adds, per searched Target, one call
+  of each screen (counted by `test_each_screen_runs_once_and_...`) and at most 8 stage fits, on
+  the stages' capped Training sample. The scaling tests were not rerun in this phase.
+- Declined, the `GRID_STEP` and `table:tests-ranked` smell: a step importing a Report module for
+  one name would turn the layers round, `PRUNING_STEP` beside it is the same pattern, and a shared
+  home for the ids is a refactor of files outside Files.
+- Spec 5, the byte check and the beginner reader, is the finish phase's.
+- Wording phase: the beginner reader's report is
+  [reports/52-beginner-reader.md](../reports/52-beginner-reader.md) (its absolute path written
+  with `<user folder>`). Fixed: in the three guide entries, the lists' names (part of stop 5),
+  the pruning paragraph (6), the ReliefF miss (7) and pair weights (8), the search record's file
+  and "converged" (9); in `steps_explore_models.py`, the Model card says what happened to its
+  model first, and `mutual_information` has its gloss (10). The guide is rebuilt. Left, outside
+  Files: the Report's table and leaderboard (1 to 4, 11), `guided-search.md` (5) and pinning a
+  screen's list (12). Left for the user, as they change a claim: a rule for a ReliefF miss (7), a
+  number for "many" (9), and the over-claiming sentences.

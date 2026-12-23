@@ -15,7 +15,17 @@ runs it on many random halves of the rows and keeps the Predictors that most hal
 ## When the Toolbox runs or proposes it
 
 `screens.stability` reads every Predictor of one Target on its Training rows, or on a stated,
-seeded sample of 50,000 of them where there are more. No Workflow runs it yet.
+seeded sample of 50,000 of them where there are more.
+
+Explore runs it once for each Target its guided search looks at (see "Guided search"). VIF
+pruning, with its cutoff of 10 (see "Pruning Predictors by VIF"), then drops kept Predictors
+that repeat others. What is left is the `stability` list of the search's predictors stage. You
+have nothing to decide here. The pruning Proposals you do decide on come from another step of
+explore, and this pruning doesn't change them. The search tries every list on the Validation
+rows: `full` (every Predictor), `pruned` (those your pruning Decisions keep), `elastic_net`
+(those an elastic net keeps), `grid` (those the one-Predictor tests keep),
+`mutual_information`, `relief` and `stability`. It keeps every Predictor unless another list is
+shown better there. A Predictor this screen leaves out stays in that full list.
 
 It splits the rows into two random halves, 25 times, so there are 50 halves. On each half it fits
 a lasso at 12 strengths of that penalty, from strong (few Predictors chosen) to weak: a regression
@@ -36,8 +46,13 @@ Predictors (see the next part).
   check it, so read the limit as a guide.
 - **Rows of one Unit belong together.** Where the rows have a Unit key, each Unit goes whole into
   one half.
-- **Each fit settles.** A fit that hasn't settled after 1,000 steps counts as it stands, and the
-  screen's result says how many fits hadn't settled (`unconverged_fits`).
+- **Each fit settles (converges).** A fit works toward its answer in steps, called iterations, and
+  has settled when another step would barely change it. One that hasn't settled after 1,000 steps
+  counts as it stands, so it may have chosen a few Predictors it would have dropped, or missed a
+  few. The search's record in the Data packet, `packet/profile/search-<target>.json`, says how
+  many fits hadn't settled, where any hadn't. A few among the hundreds of fits matter little.
+  Where many hadn't, read the list with care. The search still scores it on Validation like any
+  other.
 
 ## Its effect size, and how to read it
 
