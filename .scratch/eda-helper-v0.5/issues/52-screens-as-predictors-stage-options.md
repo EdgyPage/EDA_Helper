@@ -24,7 +24,7 @@ the paired Validation interval. Every list stays measured and reported.
 | Option | What it keeps | Its test | Its cost a Target |
 |---|---|---|---|
 | `grid` | the test grid's one-Predictor tests, BH-adjusted p <= 0.05 | the grid's own | nothing new: the grid has run |
-| `mutual_information` | mutual information of 10 equal-count bins against the Target | 50's shuffle test, one pooled null of 1,999 copies per bin shape, then BH | 1,999 re-scorings per shape |
+| `mutual_information` | mutual information of 10 equal-count bins against the Target | 50's shuffle test, one pooled null of 1,999 copies per bin shape (with a Unit key, one per Predictor), then BH | 1,999 re-scorings per shape, or per Predictor with a Unit key |
 | `relief` | RReliefF: 500 query rows, 10 neighbours, Manhattan distance on scaled differences | 50's shuffle test, 999 copies of the fixed neighbour table, then BH | one neighbour search, 999 re-scorings |
 | `stability` | stability selection: an L1 path (lasso, or L1 logistic for yes/no) over 12 penalties on 25 complementary half-sample pairs, kept where chosen in 75% | Meinshausen and Buhlmann's bound, q = floor(sqrt(0.5 p)), so the expected false keeps <= 1 | 50 L1 paths |
 
@@ -57,15 +57,10 @@ shuffle as its null, it may return as an option; that is new research.
 
 ## Files
 
-- A new `eda_helper/screens.py` (registered in `tools/toolbox_registry.py`): the four
-  screens, each returning its survivors and its evidence (p-values, scores, selection
-  shares).
 - `eda_helper/steps_explore_models.py`: the options, their deduplication, and their place in
   the predictors stage's table.
-- `tests/toolbox/test_screens.py`: on small planted data, each screen keeps a planted
-  relation; mutual information and ReliefF keep an interaction-only pair alone; each keeps
-  noise at its stated rate on seeded noise Targets; a seeded run repeats exactly.
-- The Statistics guide: entries for mutual information, ReliefF and stability selection.
+- The Statistics guide: the entries for mutual information, ReliefF and stability selection
+  each say "No Workflow runs it yet", which this ticket makes untrue.
 - `CHANGES.md` (the line below), and this ticket.
 
 ## Done when
@@ -84,4 +79,4 @@ shuffle as its null, it may return as an option; that is new research.
 
 ## Comments
 
-- 2026-12-22, maintainer: [69](69-the-screens-module.md) builds `screens.py`, its tests and its guide entries. This ticket keeps the rest.
+- 2026-12-22, maintainer: [69](69-the-screens-module.md) builds `screens.py`, its tests and its guide entries. This ticket keeps the rest: `screens.grid(rows, ranking)`, `mutual_information(rows)`, `relief(rows)` and `stability(rows)` each give a `Screen`, whose `kept` and `pruned` lists it offers.

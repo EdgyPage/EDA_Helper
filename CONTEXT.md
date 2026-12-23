@@ -355,6 +355,13 @@ nearest-neighbour fit beats the baseline on the Validation part. Where neither s
 the search stops for that Target, which stays in the record with its scores and p.
 _Avoid_: noise filter, screening test
 
+**Predictor screen**:
+A quick reading of a Target's Training rows that keeps the Predictors with enough evidence, before
+any model is fitted: the test grid's own tests, mutual information, ReliefF or stability
+selection. It judges each Predictor whole, a category as one Predictor, and gives a list with the
+evidence for each.
+_Avoid_: filter method
+
 **Shift and spread reading**:
 Each level's place on two measures side by side, whether it is best (or tied) and whether it is
 the most consistent (or tied): Benchmark when both, Erratic best when best but not consistent,

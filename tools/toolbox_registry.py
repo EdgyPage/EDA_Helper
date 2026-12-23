@@ -154,6 +154,7 @@ FILES: tuple[str, ...] = (
     "rates.json",                                       # 08 the shipped rates
     "shuffle_test.py",                                  # 50 the shuffle test
     "target_gate.py",                                   # 70 the Target gate
+    "screens.py",                                       # 69 the Predictor screens
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -178,7 +179,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "outliers", "drift", "understanding", "conformal", "error_costs", "capability",
         "best_level", "survival", "text_features", "locations", "forecasting", "designs",
         "segments_detectable", "segments_best_level", "segments_survival",
-        "shuffle_test", "target_gate")),
+        "shuffle_test", "target_gate", "screens")),
     ("L3 pages and graphs", (
         "page", "notes", "charts_distributions", "charts_findings", "report",
         "report_results", "report_statements", "report_figures",
