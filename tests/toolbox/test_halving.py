@@ -271,6 +271,83 @@ def test_narrowing_any_model_preserves_the_other_models_settings() -> None:
     assert len(trees) > 1 and all(10 <= count <= 40 for count in trees)
 
 
+# --- The memory limit on one fit --------------------------------------------------------------
+# `candidates_of(..., fit_memory=...)` takes the stated bytes of one fit of a model at its
+# settings on every Training row it may read, nondecreasing in each setting as `fit_cost` is.
+# No candidate, the default included, is planned above `halving.FIT_MEMORY_LIMIT` bytes.
+
+def kernel_memory(training_n: int, classes: int, model: str,
+                  settings: dict[str, int | float | str]) -> float:
+    """The Model library's stated bytes of one fit on `training_n` Training rows."""
+    sizes = {"n_tr": training_n, "n_v": training_n, "n_c": training_n, "n": 3 * training_n,
+             "n_tv": 2 * training_n, "p": 4, "c": 4, "q": 5, "K": classes}
+    return costs.model_cost_of(model, sizes, {model: settings}).memory_bytes
+
+
+@pytest.mark.parametrize("classes", [1, 2, 8])
+def test_no_planned_kernel_fit_passes_the_memory_limit_on_every_training_row(
+        classes: int) -> None:
+    # The first round reads 25,000 rows, where 1,000 columns take 0.8 GB for a number. The
+    # same setting takes 6.4 GB on 200,000 rows. At eight classes even the default is over.
+    asked = Counter()
+
+    def memory(model: str, settings: dict[str, int | float | str]) -> float:
+        asked[tuple(settings.items())] += 1
+        return kernel_memory(250_000, classes, model, settings)
+
+    plan = partial(halving.candidates_of, {KERNEL: "support vector machines"}, {},
+                   fit_cost=one_operation, allowance=200, seed=41)
+    assert halving.FIT_MEMORY_LIMIT == 2**30
+    unbounded = [memory(fit.model, fit.settings) for fit in plan()]
+    assert max(unbounded) > 2**30, "the draw needs the limit"
+    assert (unbounded[0] > 2**30) == (classes == 8)
+    asked.clear()
+    planned = plan(fit_memory=memory)
+    assert len(planned) == 200, "a pair left out costs no allowance"
+    assert asked.total() < 200 * 100, "no walk over the possible pairs"
+    peaks = [memory(fit.model, fit.settings) for fit in planned]
+    assert 0.8 * 2**30 < max(peaks) <= 2**30, "the draw still reaches up to the limit"
+    settings = [fit.settings for fit in planned]
+    assert len({tuple(held.items()) for held in settings}) == 200
+    assert all(100 <= held["components"] <= 1_000 for held in settings)
+    assert all(10_000 <= held["rows"] <= 200_000 for held in settings)
+    assert len({held["rows"] for held in settings}) > 1
+    if classes < 8:
+        assert settings[0] == {"components": 300, "rows": 50_000, "gamma": "scale"}
+
+
+def test_the_memory_limit_keeps_a_fit_exactly_at_it() -> None:
+    def memory(model: str, settings: dict[str, int | float | str]) -> float:
+        return 2**30 + settings["components"] - 103
+
+    planned = halving.candidates_of(
+        {KERNEL: "support vector machines"}, {}, fit_cost=one_operation, allowance=50, seed=41,
+        setting_ranges={KERNEL: kernel_ranges(1_000)}, fit_memory=memory)
+    assert planned[0].settings["components"] == 103
+    assert sorted(fit.settings["components"] for fit in planned) == [100, 101, 102, 103]
+
+
+def test_a_memory_limit_no_pair_reaches_leaves_the_plan_unchanged() -> None:
+    models = {"random_forest": "forests", KERNEL: "support vector machines",
+              "linear_svm": "linear"}
+    plan = partial(halving.candidates_of, models, {}, fit_cost=one_operation, allowance=40,
+                   seed=41)
+    assert plan(fit_memory=partial(kernel_memory, 2_000, 2)) == plan()
+
+
+def test_a_model_whose_smallest_fit_passes_the_memory_limit_is_left_out_alone() -> None:
+    def memory(model: str, settings: dict[str, int | float | str]) -> float:
+        return 2**30 + 1 if model == KERNEL else 1
+
+    plan = partial(halving.candidates_of, stage_choices={}, fit_cost=one_operation,
+                   allowance=12, seed=41, fit_memory=memory)
+    planned = plan({KERNEL: "support vector machines", "linear_svm": "linear"})
+    assert {fit.model for fit in planned} == {"linear_svm"}
+    assert planned[0].settings == {"C": 1.0}
+    assert len(planned) > 1
+    assert plan({KERNEL: "support vector machines"}) == []
+
+
 @pytest.mark.scaling
 @pytest.mark.slow
 def test_mixed_kernel_planning_scales_with_the_number_of_candidates() -> None:

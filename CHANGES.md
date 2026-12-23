@@ -19,6 +19,15 @@ comes first. The version is the one `eda_helper/version.txt` names.
   applies its `rows` setting. If the resulting sample has fewer than about 6,000 rows,
   picks and scores can differ from 0.4's. The Model card shows the sample size and
   says when the column limit applied.
+- **The approximate kernel SVM's memory.** The guided search now tries only settings whose
+  fit needs at most 1 GB of memory by the Toolbox's estimate, for every kind of Target. 0.4
+  could try 200,000 rows with 1,000 kernel columns, which reached 5.4 GB. The estimate
+  counts all the Training rows a fit may read and any that class balancing adds. If even
+  the smallest settings need more, the search leaves this model out, gives its share of
+  the budget to the other models and still makes its plain fit. The Report's search path
+  says what was left out. Picks and scores can differ from 0.4's only where a Study is
+  large enough to meet the limit. The limit does not apply to settings you give in
+  the Run file.
 - **Explore.** Segment tables now cover the top five models on each Validation Leaderboard,
   or all models if fewer than five were compared. Each class has its own ranking. The
   Report names the models with tables. Only those models compete for best in each Segment

@@ -37,7 +37,8 @@ def _search_path_html(links: report.ReportLinks, target: str) -> str:
     """The search's path for `target`, empty where the search didn't run: a table per stage
     of each option's Validation score for each stand-in model, its choice marked "(frozen)";
     the halving's rounds; the best Validation score so far by fits spent (drawn); the
-    sentence on choosing the best of the candidates tried; and the past-budget warning."""
+    sentence on choosing the best of the candidates tried; the past-budget warning; and what
+    the memory limit left out."""
     searched = links.artifacts.get(artifact_id_of(SEARCH_PROFILE, target))
     if searched is None:
         return ""
@@ -78,6 +79,8 @@ def _search_path_html(links: report.ReportLinks, target: str) -> str:
                      "</p>")
     if searched.data["past_budget"] is not None:
         shown.append(f"<p>{page.escaped_text(searched.data['past_budget'])}</p>")
+    if searched.data.get("memory_limit") is not None:
+        shown.append(f"<p>{page.escaped_text(searched.data['memory_limit'])}</p>")
     for message in skipped:
         shown.append(f"<p>{page.escaped_text(message)}</p>")
     return "\n".join(shown)
