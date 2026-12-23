@@ -323,7 +323,11 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Which reduction variants a model can try | `reduction.reduction_choices` (0.3's 24) |
 | Fitting a Predictor reduction on given Training rows | `reduction.fit_reduction` (0.3's 24) |
 | Fitting supervised Predictor reductions in Training Unit folds | `reduction.reduction_folds_of` (0.3's 24) |
-| Fitting the space kNN reads on the Training rows, and putting new rows through it | `reduction.fit_neighbour_space`, `reduction.NeighbourSpace.transform` (0.5's 71) |
+| Fitting the space kNN reads, its full design (`reduce=False`) or its principal components, and putting new rows through it | `reduction.fit_neighbour_space`, `reduction.NeighbourSpace.transform` (0.5's 71 and 30) |
+| Whether a design is too wide to reduce for kNN | `reduction.exceeds_neighbour_memory` (0.5's 30) |
+| Whether stage choices have kNN read its principal components | `search.reads_reduced` (0.5's 30) |
+| The stage that compares a model's Predictor lists | `search.list_stage_of` (0.5's 30) |
+| Whether kNN compared its own Predictor lists in a guided search | `run_summary.neighbour_lists_compared` (0.5's 30) |
 | Calibrating number prediction intervals and class prediction sets on the Validation part | `conformal.calibrate_intervals`, `conformal.calibrate_sets` (0.3's 25) |
 | Fitting and replaying both Training quantile ends for a skewed Target | `conformal.quantile_ends_of`, `conformal.QuantileEnds.predict` (0.3's 25) |
 | Prediction coverage overall and by Segment on Confirmation | `conformal.coverage_by_segment` (0.3's 25) |

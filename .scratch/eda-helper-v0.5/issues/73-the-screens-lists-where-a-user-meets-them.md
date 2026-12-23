@@ -50,3 +50,13 @@ stage. Its Files left out where a user meets them. Its builder and
 
 - 2026-12-23, maintainer. The new stage's fits share the search's budget, so a small budget tries
   fewer settings. That stands: the budget is the user's, and the Run plan now shows the cost.
+
+- 2026-12-23, maintainer, from 30 ([its reader](../reports/30-beginner-reader.md)), the same gaps for
+  kNN's own lists. The Report shows kNN's comparison in a table of its own, with its options and
+  scores, and puts its reason under it (stop 2). "Guided search" says kNN compares its lists by
+  its own scores, `reduced` among them (1), and "Principal component analysis" says which rule sets
+  kNN's count (6). `suite.pin.predictors` accepts `reduced` for kNN alone. The Run plan and
+  `rules.json` count the distance work of measuring kNN's space, O(min(m_k, 5,000)^2 q), and the
+  reduction's O(m_k q^2), in every kNN fit.
+- 2026-12-23, maintainer. Built beside 54, which owns kNN's refusal, its Model card and
+  `target_gate.py`. In `steps_explore_models.py` leave `_neighbour_lists_of` and kNN's fits alone.

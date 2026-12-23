@@ -50,3 +50,13 @@ not run.
   a Unit key kNN is refused only where both kinds of shuffle fail, as the Target gate does
   (`shuffle_test.run`'s shuffle within Units), on the same bounded sample of rows. Share the
   gate's code for this and don't write it a second time. Its sentence gives the same error rates.
+
+- 2026-12-23, maintainer, from 30's reader ([its report](../reports/30-beginner-reader.md)), since this
+  ticket edits the same card: put this model's own result before the rule and the version note
+  (stop 4), give the loss's measure and starting value (5), say what one contrast number is and
+  that no value is good or bad by itself (9), say when "every Predictor" leaves out the rote
+  features the search turned off (3), say class balancing only where it ran (12), and soften the
+  card's two over-claims. In `CHANGES.md` say how wide is wide, that the count is an estimate, and
+  that kNN's scores can move a little from 0.4's on every column, where rows tie on distance.
+- Built beside 73, which owns the Report's search section, the Run plan, the Run file,
+  `rules.json` and `docs/guide/guided-search.md`.

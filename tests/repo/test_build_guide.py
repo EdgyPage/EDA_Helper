@@ -767,6 +767,8 @@ def avoided_words_in(text: str) -> list[str]:
     text = re.sub(r"`columns\.features\.(?:date_pairs|holidays)`", "", text)
     text = re.sub(r"\bdocs\.python\.org/3/library/datetime\.html#datetime\.date"
                   r"(?:\.isocalendar)?\b", "", text)
+    # Statistics' own name for how many directions rows spread in, not a Grouping column.
+    text = re.sub(r"\b[Ii]ntrinsic\s+dimension\b", "", text)
     return [word for word in avoided_words() if re.search(rf"\b{re.escape(word)}\b", text)]
 
 

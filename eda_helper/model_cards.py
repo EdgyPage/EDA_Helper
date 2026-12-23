@@ -61,7 +61,8 @@ from .records import ArtifactData, Proposal, Sample
 from .refusals import Refused, refuse
 from .run_file import SETTINGS
 from .run_summary import software_versions
-from .search import CLASS_BALANCE_STAGE
+from .reduction import NeighbourSpace
+from .search import CLASS_BALANCE_STAGE, reads_reduced
 from .split import unit_codes_for
 from .suite_models import (BAYESIAN_NETWORK_ROW, KERNEL_COLUMN_FLOOR, KERNEL_SVM,
                            TRAINING, CoxCategory, CoxModel, CoxTerms, FittedModel, ModelRows,
@@ -245,11 +246,24 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
         n=fit.rows_used, data=card)
 
 
+def _neighbour_space_json(space: NeighbourSpace) -> dict[str, object]:
+    """What a kNN fit reads its rows through: its design's columns, the principal components
+    kept in their place (None where the columns are read as they are), and the measures of the
+    rows, None where they can't give one."""
+    return {"design_columns": space.design_columns, "kept_components": space.kept_components,
+            "intrinsic_dimension": json_number_of(space.intrinsic_dimension),
+            "contrast": json_number_of(space.contrast),
+            "reduced_contrast": json_number_of(space.reduced_contrast)}
+
+
 def _estimator_json(fit: FittedModel, settings: dict[str, int | float | str]
                     ) -> dict[str, object]:
-    """Software versions for a model without a formula or rules. For the kernel SVM
-    on classes, include the rows and columns used and the iterations per fold."""
+    """Software versions for a model without a formula or rules. For kNN, include the space
+    it reads its rows through. For the kernel SVM on classes, include the rows and columns
+    used and the iterations per fold."""
     evidence = {"versions": dict(software_versions())}
+    if fit.neighbour_space is not None:
+        evidence["neighbour_space"] = _neighbour_space_json(fit.neighbour_space)
     if fit.row != KERNEL_SVM or not fit.estimator.fold_iterations:
         return evidence
     columns = fit.estimator.kernel_columns
@@ -580,12 +594,14 @@ def design_of(card: dict[str, object], columns: dict[str, pd.Series]) -> ModelRo
 def refit_of(card: dict[str, object], rows: ModelRows) -> FittedModel:
     """`card`'s model fitted again on `rows` (`design_of`) at the choices its card records,
     never searching again: a plain fit as the run fitted it, and a searched candidate on its
-    list, at its settings and with its class balance, on every Training row."""
+    list, at its settings and with its class balance, on every Training row, kNN's through its
+    principal components where the search chose them."""
     model, set_name = str(card["model"]), str(card["predictor_set"])
     choices = card["choices"]
     if choices["plain_fit"]:
         return model_row(model).fit(rows, set_name)
     settings = {each["setting"]: each["value"] for each in card["settings"]}
+    rows = replace(rows, reduce_neighbours=reads_reduced(choices))
     fit, warnings = fitted_on_list(
         rows, model, set_name, rows.predictor_sets[set_name],
         str(choices.get(CLASS_BALANCE_STAGE, "none")), settings,

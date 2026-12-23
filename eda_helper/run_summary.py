@@ -69,6 +69,7 @@ from .intervals import confidence_of, resamples_of
 from .paths import PACKET_FOLDER, TOOLBOX_FOLDER, toolbox_version
 from .period_search import MISSING_DAY, days_of, mondays_of
 from .records import ArtifactData, RunSummaryRow
+from .reduction import NEIGHBOUR_LISTS_CHANGE
 from .run_file import RUN_PLAN_ID, runs_of, whole_population
 from .search import PREDICTOR_LIST_CHANGE, PREDICTOR_LIST_RULE, SECONDS_IN_A_MINUTE
 from .segments import Segment
@@ -86,6 +87,8 @@ WHOLE_PIECE = "all"
 DRIFT_READ_ID = "profile:drift-parts-read"
 # How a Target's guided search went, which explore's models step writes.
 SEARCH_PROFILE = "profile:search"
+# Its key for the Predictor lists k-nearest neighbours compared by its own scores.
+NEIGHBOUR_LISTS = "neighbour_lists"
 CONFIRMATION_PREDICTORS_NOTE = (
     " Adversarial validation read Confirmation Predictor values. This Predictor-only read "
     "does not count as an opening of the Confirmation part.")
@@ -527,7 +530,8 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
     title from `titles`, by the step's name. Its caption says how long the steps took in all,
     beside the Run plan's estimate, `estimate`, its table (`run_plan.ESTIMATE_ARTIFACT_ID`),
     for a Workflow with a Run plan. `model_artifacts`, explore's models step's, say whether
-    the guided search compared Predictor lists, whose rule the caption then gives, and which
+    the guided search compared Predictor lists, whose rule the caption then gives, whether
+    k-nearest neighbours compared its own, which is new and the caption then says, and which
     Targets' searches the Target gate stopped, which it names."""
     lines = [{"title": titles.get(row.step, row.step), **dataclasses.asdict(row)}
              for row in rows]
@@ -538,6 +542,8 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
             "unusual_rows_and_drift")
     read_note = CONFIRMATION_PREDICTORS_NOTE if confirmation else ""
     list_note = PREDICTOR_LIST_NOTE if predictor_lists_compared(model_artifacts) else ""
+    if neighbour_lists_compared(model_artifacts):
+        list_note = f"{list_note} {NEIGHBOUR_LISTS_CHANGE}"
     empty_calls = (' A row that says "no method calls recorded" has zero operations from '
                    'recorded calls.' if any(row.big_o == NO_CALLS_RECORDED for row in rows)
                    else "")
@@ -586,6 +592,12 @@ def confirmation_predictors_read(artifacts: Sequence[ArtifactData]) -> bool:
 def predictor_lists_compared(artifacts: Sequence[ArtifactData]) -> bool:
     """Whether a guided search compared another Predictor list with every Predictor."""
     return any("comparisons" in artifact.data for artifact in artifacts
+               if artifact.id.startswith(SEARCH_PROFILE))
+
+
+def neighbour_lists_compared(artifacts: Sequence[ArtifactData]) -> bool:
+    """Whether k-nearest neighbours compared Predictor lists by its own scores in a search."""
+    return any(NEIGHBOUR_LISTS in artifact.data for artifact in artifacts
                if artifact.id.startswith(SEARCH_PROFILE))
 
 

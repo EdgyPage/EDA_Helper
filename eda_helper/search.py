@@ -54,6 +54,12 @@ STAGE_PINS = {"missing_values": "fills", "rote_features": "features",
 CLASS_BALANCE_STAGE = "class_balance"
 PREDICTORS_STAGE = "predictors"
 RUNNER_UP_STAGES = ("interactions", PREDICTORS_STAGE)
+# k-nearest neighbours, the model that compares its Predictor lists with its own scores, and the
+# stage it does so in, after every stand-in's: its choice is one of the predictors stage.
+NEIGHBOUR_MODEL = "knn"
+NEIGHBOUR_STAGE = "knn_predictors"
+# Its list of every Predictor read through the principal components of their design.
+REDUCED_LIST = "reduced"
 # The Predictor list the plain fit reads, which the search keeps unless another is shown better.
 EVERY_PREDICTOR = "full"
 # The predictors stage's rule, as the Report, the Model cards and the Run summary say it.
@@ -177,15 +183,15 @@ class _StageFits:
                      choices: dict[str, str], settings: dict[str, int]) -> dict[str, object]:
         """The trial's fields, None where it has no usable score, with the refusal that
         stopped its scoring, such as a fit predicting missing values, where one did."""
-        score = self.fit(stage, stand_in, {**choices, stage: option}, settings.copy(),
-                         self.training, self.validation)
+        score = self.fit(stage, stand_in, {**choices, _choice_stage_of(stage): option},
+                         settings.copy(), self.training, self.validation)
         if isinstance(score, ScoreRefusal):
             return {"trial": None, "refusal": score.reason}
         return {"trial": _trial_fields(option, stand_in, score)}
 
     def is_paired_stage(self, stage: str, options: list[str]) -> bool:
         """Whether `stage` compares every Predictor with the best list before it chooses."""
-        return (stage == PREDICTORS_STAGE and self.compare is not None
+        return (_choice_stage_of(stage) == PREDICTORS_STAGE and self.compare is not None
                 and EVERY_PREDICTOR in options)
 
     def comparison_fields(self, stand_in: str, alternative: str, choices: dict[str, str],
@@ -211,25 +217,46 @@ class _StageFits:
         return {"comparison": asdict(comparison)}
 
 
+def _choice_stage_of(stage: str) -> str:
+    """The stage whose choice `stage` makes: the predictors stage's for kNN's own comparison."""
+    return PREDICTORS_STAGE if stage == NEIGHBOUR_STAGE else stage
+
+
+def list_stage_of(stand_in: str) -> str:
+    """The stage that compares the Predictor lists of `stand_in`, a stand-in model or kNN."""
+    return NEIGHBOUR_STAGE if stand_in == NEIGHBOUR_MODEL else PREDICTORS_STAGE
+
+
+def reads_reduced(choices: Mapping[str, str]) -> bool:
+    """Whether stage `choices` have kNN read its Predictors' principal components."""
+    return choices.get(PREDICTORS_STAGE) == REDUCED_LIST
+
+
 def _comparison_reason(stand_in: str, alternative: str, gain: float | None,
                        interval: tuple[float, float] | None, why: str) -> str:
     """Which Predictor list the stage took for `stand_in` and why; `why` says what stopped
     the comparison, where something did."""
+    # The Report's table of stages has no row for kNN's own, so its reason names the search.
+    chooser = "search" if stand_in == NEIGHBOUR_MODEL else "predictors stage"
+    components = (" (the principal components of every Predictor)"
+                  if alternative == REDUCED_LIST else "")
+    no_table = (" The Report's stage tables leave this comparison out."
+                if stand_in == NEIGHBOUR_MODEL else "")
     if interval is None:
         return (f"{stand_in} has no paired Validation interval to compare the full list "
-                f"(every Predictor) with the {alternative} list, which has the smallest "
-                f"loss.{why} The predictors stage took the {alternative} list on its loss "
-                "alone.")
+                f"(every Predictor) with the {alternative} list{components}, which has the "
+                f"smallest loss.{why} The {chooser} took the {alternative} list on its "
+                f"loss alone.{no_table}")
     measured = (f"The {alternative} list lowers the Validation loss by {number_text(gain)}, "
                 f"with a paired Validation interval from {number_text(interval[0])} to "
                 f"{number_text(interval[1])}")
     if interval[0] > 0:
-        return (f"For {stand_in}, the {alternative} list was shown better than the full list "
-                f"(every Predictor), so the predictors stage took it. "
-                f"{measured}, wholly above 0.")
-    return (f"For {stand_in}, the {alternative} list has the smallest loss but was not shown "
-            "better, so the predictors stage kept the full list (every Predictor). "
-            f"{measured}, not wholly above 0.")
+        return (f"For {stand_in}, the {alternative} list{components} was shown better than the "
+                f"full list (every Predictor), so the {chooser} took it. "
+                f"{measured}, wholly above 0.{no_table}")
+    return (f"For {stand_in}, the {alternative} list{components} has the smallest loss but was "
+            f"not shown better, so the {chooser} kept the full list (every Predictor). "
+            f"{measured}, not wholly above 0.{no_table}")
 
 
 def stand_in_of(family: str, target_type: str) -> str:
@@ -256,6 +283,7 @@ def run_search(
     seed: int = 0, run_folder: Path | None = None, input_fingerprint: str = "",
     stage_inputs: Mapping[str, object] | None = None, checkpoint_scope: str = "",
     model_inputs: Callable[[str, dict[str, str]], object] | None = None,
+    neighbour_lists: Callable[[dict[str, str]], list[str]] | None = None,
     budget_minutes: float = DEFAULT_BUDGET_MINUTES,
 ) -> tuple[list[SearchStageResult], list[SearchCandidate]]:
     """Choose options for each stand-in, hand those choices to halving, and recheck runners-up.
@@ -273,6 +301,11 @@ def run_search(
     interval, that stage adds no choice for it. Ties keep the earlier option. Halving gets
     one set of frozen choices per unpinned model. A runner-up fit returns the candidate
     and an interval for the loss reduction on the same Validation rows.
+
+    Given `neighbour_lists`, an unpinned kNN then chooses its own Predictor list, by its own
+    scores and the predictors stage's rule. `neighbour_lists` gives the lists it compares at
+    its frozen choices, "full" first. That comparison is the last of the stages returned,
+    NEIGHBOUR_STAGE, and kNN's runner-up list is the runner-up there.
 
     For Checkpoints, supply a distinct `checkpoint_scope` per Target and an `input_fingerprint`
     covering the data and common fit inputs. Put JSON values read by just one stage under its
@@ -298,29 +331,29 @@ def run_search(
     fingerprint = input_fingerprint
     spent = _FitSeconds()
     if run_folder is not None:
-        fingerprint = checkpoints.fingerprint_of(
-            "search", [input_fingerprint], {
-                "target_type": target_type, "seed": seed,
-                "training": checkpoints.rows_fingerprint(training),
-                "validation": checkpoints.rows_fingerprint(validation),
-            }, paths.toolbox_version(), earlier_fingerprint="",
-        )
+        fingerprint = _search_fingerprint(input_fingerprint, target_type, training, validation,
+                                          seed)
     else:
         model_inputs = None
 
     if unpinned:
         explanatory = EXPLANATORY_ROWS[target_type]
+        stage_fits = _StageFits(training=_stage_rows_of(training, seed), validation=validation,
+                                fit=fit_stage, compare=compare_lists)
         stages, choices, earlier = _choose_stages(
-            explanatory, options, training, validation, fit_stage, compare_lists, saved,
-            fingerprint, stage_inputs, seed, spent,
+            explanatory, options, stage_fits, saved, fingerprint, stage_inputs, spent,
         )
         model_stand_ins = {
             model: stand_in_of(family, target_type)
             for model, family in unpinned.items()
         }
+        frozen = {model: choices[stand_in].copy()
+                  for model, stand_in in model_stand_ins.items()}
+        if neighbour_lists is not None and NEIGHBOUR_MODEL in frozen:
+            stages += _neighbour_stages(frozen, neighbour_lists, stage_fits, saved, earlier,
+                                        spent)
         started = perf_counter()
-        candidates = halve({model: choices[stand_in].copy()
-                            for model, stand_in in model_stand_ins.items()})
+        candidates = halve(frozen)
         spent.seconds += perf_counter() - started
         if check_runner_up is not None:
             candidates = _with_runner_up_checks(
@@ -337,24 +370,49 @@ def run_search(
     return stages, candidates
 
 
+def _search_fingerprint(input_fingerprint: str, target_type: str, training: np.ndarray,
+                        validation: np.ndarray, seed: int) -> str:
+    """The fingerprint every Checkpoint of one search starts from."""
+    return checkpoints.fingerprint_of(
+        "search", [input_fingerprint], {
+            "target_type": target_type, "seed": seed,
+            "training": checkpoints.rows_fingerprint(training),
+            "validation": checkpoints.rows_fingerprint(validation),
+        }, paths.toolbox_version(), earlier_fingerprint="",
+    )
+
+
+def _stage_rows_of(training: np.ndarray, seed: int) -> np.ndarray:
+    """The Training rows the stages fit on: a stated sample past STAGE_TRAINING_ROWS."""
+    if len(training) <= STAGE_TRAINING_ROWS:
+        return training
+    return training[stated_sample(len(training), STAGE_TRAINING_ROWS, seed).rows]
+
+
+def _neighbour_stages(
+    frozen: dict[str, dict[str, str]], neighbour_lists: Callable[[dict[str, str]], list[str]],
+    stage_fits: _StageFits, saved: ModelsCheckpoints, earlier: str, spent: _FitSeconds,
+) -> list[SearchStageResult]:
+    """kNN's own comparison of its Predictor lists at its `frozen` choices, which then hold the
+    list it chose; none where it has one list alone."""
+    choices = frozen[NEIGHBOUR_MODEL]
+    options = neighbour_lists(choices.copy())
+    if len(options) < 2:
+        return []
+    fingerprint = _fingerprint_after(earlier, NEIGHBOUR_STAGE, options=options, choices=choices)
+    stage = _stage_result(NEIGHBOUR_STAGE, options, {NEIGHBOUR_MODEL: {}},
+                          {NEIGHBOUR_MODEL: choices}, stage_fits, saved, fingerprint, spent)
+    if NEIGHBOUR_MODEL in stage.choices:
+        choices[PREDICTORS_STAGE] = stage.choices[NEIGHBOUR_MODEL]
+    return [stage]
+
+
 def _choose_stages(
-    explanatory: str, options: Mapping[str, Sequence[str]], training: np.ndarray,
-    validation: np.ndarray,
-    fit_stage: Callable[[str, str, dict[str, str], dict[str, int], np.ndarray, np.ndarray],
-                        tuple[float, tuple[float, float]] | ScoreRefusal | None],
-    compare_lists: Callable[
-        [str, dict[str, str], dict[str, str], dict[str, int], np.ndarray, np.ndarray],
-        tuple[float, tuple[float, float]] | ScoreRefusal | None] | None,
-    saved: ModelsCheckpoints, fingerprint: str, stage_inputs: Mapping[str, object], seed: int,
+    explanatory: str, options: Mapping[str, Sequence[str]], stage_fits: _StageFits,
+    saved: ModelsCheckpoints, fingerprint: str, stage_inputs: Mapping[str, object],
     spent: _FitSeconds,
 ) -> tuple[list[SearchStageResult], dict[str, dict[str, str]], str]:
     stand_ins = _stand_ins_of(explanatory)
-    train_rows = training
-    if len(training) > STAGE_TRAINING_ROWS:
-        sample = stated_sample(len(training), STAGE_TRAINING_ROWS, seed)
-        train_rows = training[sample.rows]
-    stage_fits = _StageFits(training=train_rows, validation=validation, fit=fit_stage,
-                            compare=compare_lists)
     choices = {stand_in: {} for stand_in in stand_ins}
     stages: list[SearchStageResult] = []
     for stage in STAGES:
@@ -362,7 +420,7 @@ def _choose_stages(
         if saved.run_folder is not None:
             # A choice saved before the paired rule must not be read back as one made by it.
             rule = ({"choice": "paired with full"}
-                    if stage == PREDICTORS_STAGE and compare_lists is not None else {})
+                    if stage == PREDICTORS_STAGE and stage_fits.compare is not None else {})
             fingerprint = _fingerprint_after(
                 fingerprint, stage, options=stage_options, inputs=stage_inputs.get(stage),
                 stand_ins=stand_ins, **rule,
@@ -392,7 +450,10 @@ def stage_fit_losses(target_type: str, stages: list[SearchStageResult]) -> list[
     for stage in stages:
         scores = {(trial.stand_in, trial.option): trial.validation_score
                   for trial in stage.trials}
-        for stand_in in stand_ins:
+        fitted_models = list(stand_ins)
+        if stage.stage == NEIGHBOUR_STAGE:
+            fitted_models = [NEIGHBOUR_MODEL]
+        for stand_in in fitted_models:
             losses += [scores.get((stand_in, option)) for option in stage.options]
     return losses
 
@@ -460,9 +521,12 @@ def _stage_trials(
                 trials.append(_trial_from(fit["trial"]))
             else:
                 refusal = fit.get("refusal", "")
+                place = f"at the {stage.replace('_', ' ')} stage"
                 scope = " only for this stand-in" if refusal else ""
+                if stage == NEIGHBOUR_STAGE:
+                    place, scope = "where it compares its own Predictor lists", ""
                 message = (f"{stand_in} has no Validation score and interval with option "
-                           f"{option} at the {stage.replace('_', ' ')} stage. The search "
+                           f"{option} {place}. The search "
                            f"skips this option{scope}.{scoring_note(refusal)}")
                 if paired and option == EVERY_PREDICTOR:
                     message = (f"{message} So {stand_in} has no paired Validation interval "
@@ -562,18 +626,26 @@ def _with_runner_up_checks(
 ) -> list[SearchCandidate]:
     results = candidates.copy()
     checks = [stage for stage in stages if stage.stage in RUNNER_UP_STAGES]
+    own_lists = [stage for stage in stages if stage.stage == NEIGHBOUR_STAGE]
     for position in _best_model_positions(candidates):
         candidate = candidates[position]
         stand_in = model_stand_ins[candidate.model]
         current = _model_fingerprint(fingerprint, candidate.model, candidate.stage_choices,
                                      model_inputs)
-        for stage in checks:
-            runner_up = _best_trial(stage.trials, stand_in,
-                                    exclude_option=stage.choices.get(stand_in))
+        compared = [(stage, stand_in) for stage in checks]
+        if candidate.model == NEIGHBOUR_MODEL and own_lists:
+            # Its list is its own choice, so the runner-up is too, not its stand-in's.
+            compared = [(stage, stand_in) for stage in checks
+                        if stage.stage != PREDICTORS_STAGE]
+            compared += [(stage, NEIGHBOUR_MODEL) for stage in own_lists]
+        for stage, chooser in compared:
+            runner_up = _best_trial(stage.trials, chooser,
+                                    exclude_option=stage.choices.get(chooser))
             if runner_up is None:
                 continue
-            alternative = {**candidate.stage_choices, stage.stage: runner_up.option}
-            candidate = _runner_up_result(candidate, stage.stage, alternative, fit, saved,
+            chosen_stage = _choice_stage_of(stage.stage)
+            alternative = {**candidate.stage_choices, chosen_stage: runner_up.option}
+            candidate = _runner_up_result(candidate, chosen_stage, alternative, fit, saved,
                                           current, spent)
         results[position] = candidate
     return results

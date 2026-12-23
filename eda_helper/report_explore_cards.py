@@ -13,6 +13,7 @@ from .artifacts import artifact_id_of, packet_path_of
 from .model_cards import card_id_of, cox_terms_text_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Sample, StepInputs
+from .reduction import CONTRAST_ROWS
 from .report_explore_shared import MODELS, _artifacts_from
 from .run_file import SETTINGS
 from .run_plan import BASELINE_ROW
@@ -28,6 +29,8 @@ from .wording import count_of, joined_as_list, sample_size_text
 
 
 IMPORTANCE_ENTRY = "permutation-importance"
+NEIGHBOUR_ENTRIES = ("k-nearest-neighbours", "principal-component-analysis",
+                     "intrinsic-dimension", "relative-contrast")
 # What each closed-form model's formula gives, by its link function, and how its prediction
 # comes from it.
 LINK_SENTENCES = {
@@ -78,9 +81,9 @@ def _baseline_prediction(target_type: str | None) -> str:
 def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | None) -> str:
     """One Model card: its model, its JSON copy's link, whether `suite.only` chose it (or, for
     the baseline, what it predicts), its Predictors, how the search chose their list where it
-    compared lists, its settings, seed and sample, any fit that stopped without converging,
-    the decision from your stated costs where it uses this model, then its formula or rules
-    and its permutation importances."""
+    compared lists, what kNN reads of them, its settings, seed and sample, any fit that
+    stopped without converging, the decision from your stated costs where it uses this model,
+    then its formula or rules and its permutation importances."""
     data = card.data
     data_file = packet_path_of(card, PACKET_FOLDER)[0]
     name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
@@ -103,6 +106,8 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     parts.append(_card_predictors_html(data["predictors"], links, compact=compact))
     if "list_choice" in data:
         parts.append(f"<p>{page.escaped_text(data['list_choice'])}</p>")
+    if "neighbour_space" in data:
+        parts.append(_neighbour_space_html(data["neighbour_space"], links))
     settings = [f"{SETTINGS[data['model']][each['setting']].shown_as(each['value'])} (default "
                 f"{SETTINGS[data['model']][each['setting']].default_text})"
                 for each in data["settings"]]
@@ -119,6 +124,41 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
         parts.append(_card_decision_html(data["decision"], links))
     parts.append(_card_fit_html(data, links, compact=compact))
     return f'<div class="model-card">{"".join(parts)}</div>'
+
+
+def _neighbour_space_html(space: dict[str, object], links: report.ReportLinks) -> str:
+    """What k-nearest neighbours reads of each row, and the two measures of the distances
+    between the rows it keeps, which only describe them."""
+    columns, kept = space["design_columns"], space["kept_components"]
+    counted = ("Each number Predictor is one column, and a category is one 0/1 column for "
+               "each level after the first, all scaled to the same spread.")
+    read = f"This model reads its {count_of(columns, 'column')} as is. {counted}"
+    if kept is not None:
+        read = (f"This model reads {count_of(kept, 'principal component')} (combined scores "
+                "that hold the rows' main patterns) in place of "
+                f"{count_of(columns, 'column')}. {counted}")
+    measures = []
+    if space["intrinsic_dimension"] is not None:
+        measures.append(
+            f"The intrinsic dimension is {number_text(space['intrinsic_dimension'])}: about "
+            "how many separate directions the rows spread in.")
+    if space["contrast"] is not None:
+        on_components = ""
+        if space["reduced_contrast"] is not None:
+            on_components = (f", and {number_text(space['reduced_contrast'])} on the "
+                             "components")
+        measures.append(
+            f"The relative contrast is {number_text(space['contrast'])} on the columns"
+            f"{on_components}: how much farther away the farthest row is than the nearest, "
+            "as a multiple of the nearest distance, at the median over a sample of up to "
+            f"{number_text(CONTRAST_ROWS)} rows. Near 0, every row is about equally far away, "
+            "so the nearest rows say little.")
+    if measures:
+        measures.append("These numbers only describe the rows this model keeps (its Training "
+                        "rows and, for a class Target, any that class balancing added), and "
+                        "neither rules the model out.")
+    return (f"<p>{page.escaped_text(' '.join([read, *measures]))} "
+            f"{report.guide_links(NEIGHBOUR_ENTRIES, links)}</p>")
 
 
 def _training_rows_html(data: dict[str, object]) -> str:

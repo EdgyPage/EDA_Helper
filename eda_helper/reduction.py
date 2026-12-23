@@ -25,6 +25,14 @@ RETAINED_VARIANCE_SHARE = 0.90
 GLM_REDUCTION_TERMS = 100
 # A design of at most this many columns is left as is for k-nearest neighbours.
 NEIGHBOUR_COLUMNS_AS_IS = 15
+# What kNN's own comparison changed, as its Model card and the Run summary say it.
+NEIGHBOUR_LISTS_CHANGE = (
+    "The search compares k-nearest neighbours' Predictor lists by that model's own Validation "
+    "scores. Where its design has more than "
+    f"{NEIGHBOUR_COLUMNS_AS_IS} columns, one more list, called reduced, gives it a few "
+    "principal components in place of every column. Version 0.5 added this "
+    "comparison, so k-nearest neighbours' scores and place on the leaderboard can differ from "
+    "version 0.4's.")
 # The most Training rows the neighbour distances are measured on.
 NEIGHBOUR_SAMPLE_ROWS = 5_000
 # The rows of that sample whose nearest and farthest distances give the contrast.
@@ -186,19 +194,24 @@ class NeighbourSpace:
         return pd.DataFrame(_scores_of(blocks, self._weights), columns=names)
 
 
+def exceeds_neighbour_memory(design_columns: int) -> bool:
+    """Whether a design is too wide for `fit_neighbour_space` to reduce in its memory limit."""
+    return design_columns > NEIGHBOUR_COLUMNS_AS_IS and _exceeds_fit_workspace(design_columns)
+
+
 def fit_neighbour_space(
-    columns: Mapping[str, pd.Series], training: np.ndarray, *, seed: int,
+    columns: Mapping[str, pd.Series], training: np.ndarray, *, seed: int, reduce: bool = True,
     working_bytes: int = _WORKING_BYTES,
 ) -> NeighbourSpace:
     """Learn the space k-nearest neighbours reads from exactly the supplied Training positions.
 
     The design has a column for each number and one for each level of a pandas category but its
-    first, each scaled to the same spread. With at most `NEIGHBOUR_COLUMNS_AS_IS` columns it is
-    left as is. A wider one is replaced by its principal components, scaled the same way: as
-    many as the rows' intrinsic dimension rounded up, or as hold `RETAINED_VARIANCE_SHARE` of
-    the variance if that is fewer. The distances are measured on a sample of the Training rows
-    drawn with `seed`. No measure refuses the space; a design too wide for the fit memory limit
-    is refused.
+    first, each scaled to the same spread. With at most `NEIGHBOUR_COLUMNS_AS_IS` columns, or
+    without `reduce`, it is left as is. A wider one is replaced by its principal components,
+    scaled the same way: as many as the rows' intrinsic dimension rounded up, or as hold
+    `RETAINED_VARIANCE_SHARE` of the variance if that is fewer. The distances are measured on a
+    sample of the Training rows drawn with `seed`. No measure refuses the space; a design too
+    wide to reduce within the fit memory limit (`exceeds_neighbour_memory`) is refused.
     """
     _check_training(columns, training, working_bytes)
     predictors = tuple(
@@ -209,7 +222,7 @@ def fit_neighbour_space(
         columns=columns, rows=training, predictors=predictors, working_bytes=working_bytes,
     )
     width = blocks.width
-    if width > NEIGHBOUR_COLUMNS_AS_IS and _exceeds_fit_workspace(width):
+    if reduce and exceeds_neighbour_memory(width):
         refuse(
             "The space k-nearest neighbours reads exceeds the fit memory limit: it has "
             f"{width:,} columns, one for each number Predictor and one for each category "
@@ -223,7 +236,7 @@ def fit_neighbour_space(
     if len(points) > 1:
         dimension = _intrinsic_dimension_of(points, working_bytes)
         contrast = _contrast_of(points, seed, working_bytes)
-        if width > NEIGHBOUR_COLUMNS_AS_IS:
+        if reduce and width > NEIGHBOUR_COLUMNS_AS_IS:
             weights = _neighbour_weights_of(blocks, dimension)
             kept = weights.shape[1]
             reduced_contrast = _contrast_of(points @ weights, seed, working_bytes)

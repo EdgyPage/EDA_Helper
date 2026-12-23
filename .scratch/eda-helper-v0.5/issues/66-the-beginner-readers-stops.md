@@ -129,3 +129,8 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   the version notes last (stop 10). ReliefF's entry says plainly why more noise Predictors helped
   (7) and gives how many datasets it tried. Stability selection's entry drops "matter little", or
   gives its source (9).
+
+- 2026-12-23, maintainer, from 30's reader ([its report](../reports/30-beginner-reader.md)), what 54 and
+  73 leave: the k-nearest neighbours and intrinsic dimension entries explain the scaled design
+  before naming it and say where 15 comes from (stop 8), say whether a low estimate keeps too few
+  components (10), and drop the entry's two over-claims.
