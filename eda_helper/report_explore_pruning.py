@@ -166,6 +166,7 @@ def _ruled_out_table_html(ruled_out: ArtifactData, *, title: str, table: pd.Data
     `table`."""
     data_file = packet_path_of(ruled_out, PACKET_FOLDER)[0]
     shown = (f'<div class="artifact-table numbers"><p><b>{page.escaped_text(title)}</b>. '
+             f'<span class="n">n = {number_text(ruled_out.n)}</span> Validation rows. '
              f"{page.escaped_text(caption)} Data packet: {page.packet_link(data_file)}</p>"
              f'<div class="table-scroll">{page.data_table(table)}</div></div>')
     if len(table) > LONG_TABLE_ROWS:

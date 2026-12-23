@@ -551,10 +551,15 @@ def topic_text(first: Path) -> str:
 
 
 def assert_topic_order(written: Written, targets: Iterable[str]) -> None:
-    """Each Topic keeps the Run file's Target order."""
+    """Each Topic keeps the Run file's Target order. What the search's rounds ruled out comes
+    last in its Topic, one section for every Target."""
     selection = ["models"]
-    if written.inputs.run_file["suite"]["search"] != "off":
+    last = {}
+    suite = written.inputs.run_file["suite"]
+    if suite["search"] != "off":
         selection.append("search")
+        if suite["rounds"] != "off":
+            last["model_selection"] = ["ruled-out"]
     for key, parts in (
         ("eda", ["read", "distributions", "ranked", "associations", "collinearity"]),
         ("feature_engineering", ["features"]),
@@ -566,7 +571,7 @@ def assert_topic_order(written: Written, targets: Iterable[str]) -> None:
         path = report_checks.topic_path(written.report_file.parent, key)
         anchors = re.findall(r'<section id="([^"]+)">', topic_text(path))
         assert anchors == [f"{report.target_anchor_of(target)}-{part}"
-                           for target in targets for part in parts], key
+                           for target in targets for part in parts] + last.get(key, []), key
 
 
 def test_topics_keep_the_three_targets_in_order(example: Written) -> None:
