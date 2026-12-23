@@ -109,3 +109,12 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   stopped Target's heading shouldn't be "The search's path" (stop 8), and the Run summary's
   caption names the stopped Targets and points to the evidence (stop 10). 72 does the rest. The
   Copilot files that explain the Run file should know `rounds` (stop 14).
+
+- 2026-12-23, maintainer, from 60's reader ([its report](../reports/60-beginner-reader.md)). Say on
+  the leaderboard that plain fits still compete on their own scores, whichever list the stage kept
+  (stop 1). Where the Report, cards, Run summary and `CHANGES.md` state the list rule, add its
+  exception, that the smallest loss wins where no paired interval can be made (2). Give the
+  interval's level (3). A card says whether its own model's list was changed (7); define "the
+  noise" (9); shorten the Run summary's caption by moving the rule to Model selection (10); say
+  the no-interval message once (11). Soften the five sentences it lists as over-claiming.
+- The paired-interval rule stays on the predictors stage alone. 18 measured no other.

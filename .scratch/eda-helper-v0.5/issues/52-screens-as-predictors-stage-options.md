@@ -90,3 +90,7 @@ shuffle as its null, it may return as an option; that is new research.
   fits that didn't settle mean (9); that a screen's list is shown before and after VIF pruning
   with nothing to decide (14); and that the search tries every list and chooses by Validation (20).
 - The byte check now includes an explore run with the guided search on.
+
+- 2026-12-23, maintainer. Built beside 72, which owns `target_gate.py`, `shuffle_test.py` and the
+  gate's functions in `steps_explore_models.py`. Leave those alone. State
+  `Screen.unconverged_fits` where it isn't 0.

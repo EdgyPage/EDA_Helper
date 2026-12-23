@@ -70,7 +70,7 @@ from .paths import PACKET_FOLDER, TOOLBOX_FOLDER, toolbox_version
 from .period_search import MISSING_DAY, days_of, mondays_of
 from .records import ArtifactData, RunSummaryRow
 from .run_file import RUN_PLAN_ID, runs_of, whole_population
-from .search import SECONDS_IN_A_MINUTE
+from .search import PREDICTOR_LIST_CHANGE, PREDICTOR_LIST_RULE, SECONDS_IN_A_MINUTE
 from .segments import Segment
 from .suite_models import QUANTILE_ROWS, FittedModel, ModelRows
 from .target_gate import stopped_searches_text
@@ -84,9 +84,12 @@ INNER_LINE_WORK = "counted in its piece's line"
 # The piece of a step that ran once on everything.
 WHOLE_PIECE = "all"
 DRIFT_READ_ID = "profile:drift-parts-read"
+# How a Target's guided search went, which explore's models step writes.
+SEARCH_PROFILE = "profile:search"
 CONFIRMATION_PREDICTORS_NOTE = (
     " Adversarial validation read Confirmation Predictor values. This Predictor-only read "
     "does not count as an opening of the Confirmation part.")
+PREDICTOR_LIST_NOTE = f" {PREDICTOR_LIST_RULE} {PREDICTOR_LIST_CHANGE}"
 NO_CALLS_RECORDED = "no method calls recorded"
 # A time as a line holds it: UTC, to the second.
 UTC_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
@@ -518,13 +521,14 @@ def _measures_in(names: list[str], column_types: dict[str, str]) -> int:
 def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
                          estimate: pd.DataFrame | None = None,
                          drift_artifacts: Sequence[ArtifactData] = (),
-                         models_artifacts: Sequence[ArtifactData] = (),
+                         model_artifacts: Sequence[ArtifactData] = (),
                          ) -> ArtifactData:
     """The `table:run-summary` Artifact: every line in `rows`, in order, each with its step's
     title from `titles`, by the step's name. Its caption says how long the steps took in all,
     beside the Run plan's estimate, `estimate`, its table (`run_plan.ESTIMATE_ARTIFACT_ID`),
-    for a Workflow with a Run plan, and names each Target whose search the Target gate among
-    `models_artifacts` stopped."""
+    for a Workflow with a Run plan. `model_artifacts`, explore's models step's, say whether
+    the guided search compared Predictor lists, whose rule the caption then gives, and which
+    Targets' searches the Target gate stopped, which it names."""
     lines = [{"title": titles.get(row.step, row.step), **dataclasses.asdict(row)}
              for row in rows]
     table = pd.DataFrame(lines, columns=COLUMNS)
@@ -533,10 +537,11 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
         table["confirmation_predictors_read_by_adversarial_validation"] = table["step"].eq(
             "unusual_rows_and_drift")
     read_note = CONFIRMATION_PREDICTORS_NOTE if confirmation else ""
+    list_note = PREDICTOR_LIST_NOTE if predictor_lists_compared(model_artifacts) else ""
     empty_calls = (' A row that says "no method calls recorded" has zero operations from '
                    'recorded calls.' if any(row.big_o == NO_CALLS_RECORDED for row in rows)
                    else "")
-    stopped = stopped_searches_text(models_artifacts)
+    stopped = stopped_searches_text(model_artifacts)
     stopped_note = f" {stopped}" if stopped else ""
     return ArtifactData(
         id=ARTIFACT_ID, kind="table",
@@ -568,7 +573,7 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
                 f"not counted where a size is not known.{empty_calls} "
                 "Nothing here names the computer that ran it; the reference machine an "
                 "estimate names is the one the Toolbox's shipped rates were measured on. "
-                f"{_measured_sentence(rows, estimate)}{read_note}{stopped_note}",
+                f"{_measured_sentence(rows, estimate)}{read_note}{list_note}{stopped_note}",
         n=len(table), data=table)
 
 
@@ -576,6 +581,12 @@ def confirmation_predictors_read(artifacts: Sequence[ArtifactData]) -> bool:
     """Whether an adversarial comparison read Predictor values on Confirmation."""
     return any("confirmation" in artifact.data.get("adversarial parts", [])
                for artifact in artifacts if artifact.id.startswith(DRIFT_READ_ID))
+
+
+def predictor_lists_compared(artifacts: Sequence[ArtifactData]) -> bool:
+    """Whether a guided search compared another Predictor list with every Predictor."""
+    return any("comparisons" in artifact.data for artifact in artifacts
+               if artifact.id.startswith(SEARCH_PROFILE))
 
 
 def _measured_sentence(lines: list[RunSummaryRow], estimate: pd.DataFrame | None) -> str:

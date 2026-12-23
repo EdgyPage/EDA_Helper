@@ -1,7 +1,7 @@
 # 60: The predictors stage keeps every Predictor unless another list is shown better
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 27 (D28 settles D26's clause)
 
 ## What to build
@@ -108,3 +108,98 @@ the paired interval. Every option is still measured and reported.
   scoring and choice and what saves them. Leave the entry to each Target's search, the Run file
   and the Run plan alone. The byte check now includes an explore run with the guided search on,
   so its differences are this rule's: list them.
+- Tests phase. The seam is `search.run_search`'s new optional `compare_lists`, beside
+  `check_runner_up`: `compare_lists(stand_in, current_choices, alternative_choices, settings,
+  training, validation)` gives (gain, interval), "full" less the alternative, or a
+  `ScoreRefusal` or None. It is asked once for each stand-in whose smallest loss isn't "full".
+  Left out, the stage takes the smallest loss and says nothing. `SearchStageResult.comparisons`
+  (empty by default) holds a `records.StageComparison` for each, its `reason` saying "was shown
+  better", "was not shown better" or "no paired Validation interval" (gain and interval None;
+  this also where "full" has no score). The search profile Artifact holds the reasons under
+  "comparisons", only where there are any, so other runs' Artifacts stay byte-equal.
+  `test_search.py` tests the rule, missing evidence, resuming and the runner-up check on stub
+  scores (from `test_every_predictor_is_kept_unless_...`). `test_steps_explore_search.py` tests
+  the models step on a tied pruned list and a clear elastic net list (from
+  `test_a_pruned_list_better_...`): the choice, no extra fit, a stop within the stage, the Run
+  summary, the Model card and the Report. `test_records.py` pins the fields.
+  `test_a_search_whose_best_list_is_every_predictor_says_nothing_new` passes already, a guard.
+- For the builder: a stage Checkpoint saved before this rule has no comparisons, and 0.5.0 is
+  already the version, so the predictors stage's fingerprint must change with the rule. No test
+  holds this, nor that at most two fits a stand-in are kept for the comparison.
+- Implement phase. Built `compare_lists` as `_list_gain`, which reads the stage's own fits
+  (`_SearchRows.stage_fits`, at most two a stand-in: every Predictor and the best other) and
+  fits again only what a stopped search no longer holds. The predictors stage's fingerprint
+  now names the rule, so an older stage Checkpoint is not read back. Choices the ticket left
+  open: the rule's sentence is `search.PREDICTOR_LIST_RULE`, said by the stages table, the
+  Report, the Run summary's caption and a searched model's card (`list_choice`), and each says
+  it only where the search compared lists. Without a paired interval the smallest loss wins.
+  Where "full" has no score, its skip warning says no paired interval can be made.
+  `SEARCH_PROFILE` moved to `run_summary.py`, which reads it. Also changed, as the writers the
+  ticket names: `run.py`, `run_summary.py`, `model_cards.py`, `report_explore_cards.py`, and
+  `steps_explore.py` for the moved constant. `guide.html` regenerated.
+- Fix phase. `test_steps_prepare.py::test_raw_comparison_pass_growth` failed on timing (8 to 16
+  columns, 2.67x against 2.5x). No code or test was changed. The job runs only `cache.py`,
+  `read.py`, `split.py` and `steps_prepare.py`, which this ticket leaves alone, and makes the
+  same calls here and at the base (121,846 at 8 columns, 216,770 at 16: 1.78x). Rerun alone, it
+  failed 2 of 12 times here (once on columns, once on rows) and 0 of 9 at the base, passing the
+  last 6 in a row on both. Timed outside pytest, the base also jumped past the bound once
+  (fastest 0.1278 s to 0.4041 s, 3.2x), so the timing is this computer's noise.
+- Review-fix phase, Rows for the one-function table:
+  | The stand-in model whose stage choices a model takes | `search.stand_in_of` (0.5's 60) |
+  | Whether a guided search compared Predictor lists | `run_summary.predictor_lists_compared` (0.5's 60) |
+- Review-fix phase, fixed: `pairs` is `is_paired_stage`; `stage_fits` of `_SearchRows` is
+  `fits_to_compare`, kept by `_keep_to_compare`; `said`, `kept`, `held`, `made`, `full` and
+  `froze` are named for what they hold; `_fit_key` is the one key of `found.losses`. A searched
+  model's card now says what 0.4 did, in the Run summary's sentence
+  (`search.PREDICTOR_LIST_CHANGE`). New tests hold that a choice saved without the rule is made
+  again under it, and that at most two fits a stand-in are held to compare and none once the
+  halving begins. Each fails when its code is broken.
+- Review-fix phase, declined: `StageComparison.current` stays, since the saved record names both
+  lists compared and the tests phase pinned it. The Report's `message not in compared` stays: a
+  comparison's reason is itself the text warned, one string written once by
+  `_comparison_reason`, and a resumed search reads both back. No peak memory was measured: the
+  bound on held fits is tested by count, and the memory test can't read a peak on Windows.
+- Review-fix phase, left for the finish phase: the byte check with its list of differences (it
+  builds a commit, which this phase can't make), D08's note of wording-only differences, and the
+  beginner reader's report.
+- Wording phase: the beginner reader's report is
+  [reports/60-beginner-reader.md](../reports/60-beginner-reader.md) (its absolute path written
+  with `<user folder>`, as git holds none). Fixed: the rule and the guide say the paired
+  interval compares two lists on the same rows (stop 3, in part); the reasons name the list
+  that lowers the loss (4); the Report says the loss is the table's Validation score (5) and
+  names the predictors stage as the exception before the rule, not after (6); a card says its
+  model "starts from" the stand-in's choice (7, the circular half); "the full list (every
+  Predictor)" in the reasons and the guide (8); the 0.4 note reads as history (9); the skip
+  warning names the full list (11, in part); `run_search`'s docstring (12). `guide.html`
+  regenerated. Left for the user, as they change or add a claim: stops 1 and 2, the interval's
+  level (3), whether the card's list was changed (7), "the noise" (9), the rule's place in the
+  Run summary (10), the repeated fact (11) and the five over-claiming sentences.
+- Finish phase, the byte check:
+  [12b7e4a against d541095](../../byte-check/12b7e4a-d541095.md), 120 of 3,034 files differ, all
+  of them in the searched explore run. The other six Workflows and the explore run without a
+  search are byte-equal. The check shows only each file's first difference, so both commits were
+  built again and the searched run's JSON files, stages table, search path and leaderboard
+  compared in full. The differences read all follow from one choice, for `order_value`'s
+  gradient boosting stand-in:
+  - Stages table: no score moved. The mark "chosen" moves from `elastic_net` (46.42) to `full`
+    (47.70): the paired gain is 1.278, its interval -2.036 to 3.173, so it holds 0.
+  - `gradient_boosting (searched 2)` and `random_forest (searched 2)`, both on that list, are gone,
+    with their cards, segments, error bins and Confirmation rows, and the leaderboard has 24 models,
+    not 26. With every Predictor kept, each has the plain fit's own choices, so it adds no
+    model. The models left keep their scores, and slots 1 and 2 are the same.
+  - What reads the leaderboard follows: the search path's point at 12 fits is now the plain
+    gradient boosting fit's 45.53, the segments step compares other models, the best model where
+    priority = Medium is `gradient_boosting (pruned)`, there are 400 claims, not 401, and the Run
+    summary counts one gradient boosting fit fewer.
+  - Every other `order_value` Model card loses only the list `searched 2` from the Target's
+    recorded design.
+  - Wording (D08): the rule, the comparison and its reason are new text on that run's
+    `model_selection.html` and in its search profile. The Run summary's caption on
+    `how_this_run_ran.html` states the rule too. The check leaves that page out, since it shows
+    measured times, so its caption was read directly: it is new in the searched run only.
+  `ols` kept `full` as before, and `priority` and `late`, whose searches compared no lists, have
+  equal search profiles.
+- Finish phase, answers to "Done when": D30 already set 0.5.0, so no version item is opened. The
+  timing failure above was noise, and the suite passed after it. Left undone, as `tools/` is
+  outside Files: `tools/byte_check.py check` writes its result file, then stops with an encoding
+  error when it prints a "−" to a Windows console or file that isn't UTF-8.

@@ -55,11 +55,11 @@ from .records import (
 from .refusals import Refused, refuse
 from .run_file import FILLS, OUT, SETTINGS, target_units_of
 from .run_plan import BASELINE_ROW, BEST, add_result, best_of_latest_run, column_types_of
-from .run_summary import model_sizes_of
+from .run_summary import SEARCH_PROFILE, model_sizes_of
 from .segments import leaderboard_of, leaderboard_slots_of, ranking_measures_of, ranking_rule_of
 from .steps_explore import (
-    MODELS_PROFILE, NOT_COMPARED_ROWS, SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS,
-    SEARCH_STAGES, SEED, TIME_TO_EVENT_TYPE,
+    MODELS_PROFILE, NOT_COMPARED_ROWS, SEARCH_PATH, SEARCH_RUNGS, SEARCH_STAGES, SEED,
+    TIME_TO_EVENT_TYPE,
     WITH_INTERACTIONS, _check_suite_names, _opened_columns, _every_predictor_in, _interval_of,
     _predictor_sets_of, _profile_of,
     _table_artifact, _targets_of, _whose_of,
@@ -356,15 +356,18 @@ def _drop_refused_candidates(searched: dict[str, object], refusals: dict[str, st
 def _fitted_with_of(profile: dict[str, object], setup: dict[str, object], decided: StepResult,
                     calibrated: ArtifactData) -> dict[str, FittedWith]:
     """What each fit was fitted with, by its name, for its Model card: the Target's design,
-    the fit's search choices, the decision rule from the stated costs where `decided` chose
-    it, and its calibrated intervals or sets from the table `calibrated`."""
+    the fit's search choices and how its Predictor list was chosen, the decision rule from the
+    stated costs where `decided` chose it, and its calibrated intervals or sets from the table
+    `calibrated`."""
     design = design_record_of(profile, setup, setup["weights"])
     decision_id = artifact_id_of(COST_DECISION, str(setup["target"]))
     decision = artifact_of(decided, decision_id, missing_ok=True)
     decisions = {} if decision is None else decisions_of(decision.data)
     conformal = conformal_of(calibrated.data)
+    list_choices = setup["search"].get("list_choices", {})
     return {name: FittedWith(dataset=str(profile["dataset"]), design=design, choices=choices,
-                             decision=decisions.get(name), conformal=conformal.get(name))
+                             decision=decisions.get(name), conformal=conformal.get(name),
+                             list_choice=list_choices.get(name, ""))
             for name, choices in setup["search"]["choices"].items()}
 
 
@@ -1594,8 +1597,11 @@ class _SearchRows:
     halving asked for, in order (None where it had none), and `entered`, how many candidates
     tried each round by model; `skipped`, the fits without scores and why; `lines`, the
     search's lines inside the models step; `balanced`, each sample's row count after class
-    balance; and `memory_notes`, the sentence on the settings the memory limit left out of
-    the kernel SVM's draw, or none."""
+    balance; `memory_notes`, the sentence on the settings the memory limit left out of
+    the kernel SVM's draw, or none; `plain_fits`, the plain fits the search can read, by what
+    they were fitted on; and `fits_to_compare`, at most two of each stand-in's stage fits with
+    their losses, those its comparison of Predictor lists may read (`_keep_to_compare`), until
+    the halving begins."""
 
     rows: ModelRows
     plain: dict[str, str]
@@ -1618,6 +1624,9 @@ class _SearchRows:
     skipped: list[str] = field(default_factory=list)
     balanced: dict[tuple[int, str], int] = field(default_factory=dict)
     memory_notes: list[str] = field(default_factory=list)
+    plain_fits: dict[tuple[object, ...], FittedModel] = field(default_factory=dict)
+    fits_to_compare: dict[str, dict[tuple[object, ...], tuple[float, FittedModel]]] = field(
+        default_factory=dict)
 
     def balanced_rows(self, training: np.ndarray, balance: str) -> int:
         """A fit's Training rows, including any added by class balance. Halving samples
@@ -1732,6 +1741,7 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
     found.path_losses[:0] = search.stage_fit_losses(found.rows.target_type, stages)
     searched, fit_warnings = _searched_fits_of(found, _best_of_each_model(candidates),
                                                fits.fits, setup)
+    _add_list_choices(setup, stages, rows.target_type, pinned)
     warnings += fit_warnings
     if refused:
         # There is no path to name a skipped pinned model, so the warnings do.
@@ -1768,6 +1778,34 @@ def _target_gate_artifact(rows: ModelRows, gate: TargetGate) -> ArtifactData:
         n=int((rows.part == PARTS.index(VALIDATION)).sum()), data=asdict(gate))
 
 
+def _add_list_choices(setup: dict[str, object], stages: list[SearchStageResult],
+                      target_type: str, pinned: dict[str, dict[str, str]]) -> None:
+    """Save in `setup["search"]` how the predictors stage chose each searched candidate's list,
+    for its Model card, where the stage compared lists for its stand-in. A pinned model skips
+    the stages."""
+    reasons = _comparison_reasons_of(stages)
+    list_choices = {}
+    for candidate in setup["search"]["candidates"]:
+        model = candidate["model"]
+        stand_in = search.stand_in_of(model_row(model).family, target_type)
+        if model not in pinned and stand_in in reasons:
+            list_choices[candidate["name"]] = (
+                f"{search.PREDICTOR_LIST_RULE} {search.PREDICTOR_LIST_CHANGE} "
+                f"This model starts from the choice made with {stand_in} as the stand-in "
+                "model, though a later check of runner-up choices can change its list. "
+                f"{reasons[stand_in]}")
+    if list_choices:
+        setup["search"]["list_choices"] = list_choices
+
+
+def _comparison_reasons_of(stages: list[SearchStageResult]) -> dict[str, str]:
+    """Each stand-in's reason for its Predictor list, where the stage compared two."""
+    reasons = {}
+    for stage in stages:
+        reasons |= {comparison.stand_in: comparison.reason for comparison in stage.comparisons}
+    return reasons
+
+
 def _searched_with_budget(found: _SearchRows, suite: dict[str, object], models: dict[str, str],
                           pinned: dict[str, dict[str, str]], saved: FitCheckpoints
                           ) -> tuple[list[SearchStageResult], list[SearchCandidate],
@@ -1781,7 +1819,8 @@ def _searched_with_budget(found: _SearchRows, suite: dict[str, object], models: 
         stages, candidates = search.run_search(
             found.rows.target_type, found.options, found.training, found.validation,
             models=models, fit_stage=partial(_stage_loss, found),
-            halve=partial(_halve, found, suite), check_runner_up=partial(_runner_up, found),
+            compare_lists=partial(_list_gain, found), halve=partial(_halve, found, suite),
+            check_runner_up=partial(_runner_up, found),
             pinned=pinned, fit_pinned=partial(_pinned_candidate, found), seed=SEED,
             run_folder=saved.run_folder, input_fingerprint=found.design(),
             checkpoint_scope=found.rows.target, model_inputs=found.model_inputs,
@@ -1807,8 +1846,9 @@ def _search_path_artifacts(found: _SearchRows, stages: list[SearchStageResult],
     """The search's path for its Report: its stages (`_search_stages_table`), the halving's
     rounds (`_search_rungs_table`), the best Validation score so far by fits spent
     (`_search_path_table`), and how many candidates the halving tried, with the past-budget
-    warning or None, any fits the search skipped, and `memory_limit`'s sentence where the
-    limit left settings out (SEARCH_PROFILE)."""
+    warning or None, any fits the search skipped, `memory_limit`'s sentence where the limit
+    left settings out, and the reason for each comparison of Predictor lists the search made
+    (SEARCH_PROFILE)."""
     target = found.rows.target
     # Only the first round a model enters can introduce candidates.
     tried = sum(max(rounds.values()) for rounds in found.entered.values())
@@ -1817,6 +1857,9 @@ def _search_path_artifacts(found: _SearchRows, stages: list[SearchStageResult],
         profile["skipped"] = found.skipped
     if found.memory_notes:
         profile["memory_limit"] = found.memory_notes[0]
+    reasons = _comparison_reasons_of(stages)
+    if reasons:
+        profile["comparisons"] = list(reasons.values())
     return [
         _search_stages_table(target, stages),
         _search_rungs_table(target, found.entered),
@@ -1848,6 +1891,8 @@ def _search_stages_table(target: str, stages: list[SearchStageResult]) -> Artifa
     if any(len(stage.trials) < 2 * len(stage.options) for stage in stages):
         caption = ("Each option a stand-in model could score, its Validation score and "
                    "interval (smaller is better), and the option it chose for later stages.")
+    if any(stage.comparisons for stage in stages):
+        caption = f"{caption} {search.PREDICTOR_LIST_RULE}"
     return _table_artifact(
         artifact_id_of(SEARCH_STAGES, target), f"The search's stages for {target}", table,
         caption)
@@ -2055,11 +2100,67 @@ def _stage_loss(found: _SearchRows, stage: str, stand_in: str, choices: dict[str
                 ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """A stand-in's Validation loss at one option of a stage (`search.run_search`'s
     `fit_stage`), its settings the search's stand-in's where they are this model's."""
-    vetted = {}
+    keep = None
+    # The class balance stage comes after the comparison of Predictor lists.
+    if stage != CLASS_BALANCE:
+        every_predictor = choices | {search.PREDICTORS_STAGE: search.EVERY_PREDICTOR}
+        keep = partial(_keep_to_compare, found, stand_in,
+                       _fit_key(found, stand_in, every_predictor,
+                                _stand_in_settings(stand_in), training, validation))
+    return found.lines.fitted(stage, partial(
+        _score_on_validation, found, stand_in, choices, _stand_in_settings(stand_in), training,
+        validation, keep=keep))
+
+
+def _stand_in_settings(stand_in: str) -> dict[str, int]:
+    """A stand-in's settings by this step's names, the tree stand-in's its own."""
     if stand_in == search.TREE_STAND_IN:
-        vetted = dict(search.TREE_STAND_IN_SETTINGS)
-    return found.lines.fitted(stage, partial(_score_on_validation, found, stand_in, choices,
-                                             vetted, training, validation))
+        return dict(search.TREE_STAND_IN_SETTINGS)
+    return {}
+
+
+def _keep_to_compare(found: _SearchRows, stand_in: str, full_key: tuple[object, ...],
+                     key: tuple[object, ...], fit: FittedModel) -> None:
+    """Keep the stage fit `fit`, told apart by `key`, where the stand-in's comparison of
+    Predictor lists may read it: the one on every Predictor at its choices so far
+    (`full_key`) and the best of the others. The best of a stage is the next stage's fit at
+    the choices so far, so the comparison needs no fit of its own."""
+    loss = found.losses[key]
+    if not isinstance(loss, tuple):
+        return
+    scored_fits = {**found.fits_to_compare.get(stand_in, {}), key: (loss[0], fit)}
+    other_keys = [fit_key for fit_key in scored_fits if fit_key != full_key]
+    best_key = min(other_keys, key=lambda fit_key: scored_fits[fit_key][0], default=None)
+    found.fits_to_compare[stand_in] = {
+        fit_key: scored_fit for fit_key, scored_fit in scored_fits.items()
+        if fit_key in (full_key, best_key)}
+
+
+def _list_gain(found: _SearchRows, stand_in: str, current: dict[str, str],
+               alternative: dict[str, str], _settings: dict[str, int], training: np.ndarray,
+               validation: np.ndarray
+               ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
+    """How much a stand-in's `alternative` choices lower its Validation loss from its
+    `current` ones, with the paired interval (`search.run_search`'s `compare_lists`). It reads
+    the stage's own fits, and fits again only one a stopped search no longer holds."""
+    def fits_on_both() -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
+        scored_fits = found.fits_to_compare.get(stand_in, {})
+        fits = []
+        for choices in (current, alternative):
+            key = _fit_key(found, stand_in, choices, _stand_in_settings(stand_in), training,
+                           validation)
+            if key in scored_fits:
+                fits.append(scored_fits[key][1])
+                continue
+            fit = found.plain_fits.get(key)
+            if fit is None:
+                fit, _ = _fitted_choice(found, stand_in, "search", choices,
+                                        _stand_in_settings(stand_in), training)
+            if fit is None:
+                return None
+            fits.append(fit)
+        return _loss_of(found.rows, validation, fits)
+    return found.lines.fitted(search.PREDICTORS_STAGE, fits_on_both)
 
 
 def _halve(found: _SearchRows, suite: dict[str, object],
@@ -2068,6 +2169,7 @@ def _halve(found: _SearchRows, suite: dict[str, object],
     as the `suite.budget` buys (`_candidates_bought`). The kernel SVM's settings stay
     within the memory limit, and `found.memory_notes` says what that left out. Counts every
     attempt for the path and returns eligible scores."""
+    found.fits_to_compare.clear()
     models = {model: model_row(model).family for model in choices}
     candidates = _candidates_bought(found, suite["budget"], len(models))
     first = min(len(found.training), RUNG_TRAINING_ROWS[0])
@@ -2220,21 +2322,34 @@ def _choice_key(found: _SearchRows, model: str, choices: dict[str, str],
             tuple(sorted((name, str(value)) for name, value in read.items())))
 
 
+def _fit_key(found: _SearchRows, model: str, choices: dict[str, str],
+             settings: dict[str, int | float | str], training: np.ndarray,
+             validation: np.ndarray) -> tuple[object, ...]:
+    """What tells a fit and its loss apart in `found.losses`: its `_choice_key` and the
+    Training and Validation rows."""
+    return (*_choice_key(found, model, choices, settings, training),
+            rows_fingerprint(training), rows_fingerprint(validation))
+
+
 def _score_on_validation(found: _SearchRows, model: str, choices: dict[str, str],
                         settings: dict[str, int | float | str], training: np.ndarray,
-                        validation: np.ndarray
+                        validation: np.ndarray, *,
+                        keep: Callable[[tuple[object, ...], FittedModel], None] | None = None
                         ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
     """`model`'s loss on the Validation rows at `validation` (`_loss_of`), fitted at
     `settings` with stage `choices` on the Training rows at `training`: measured once for
     each list of Predictors, class balance, settings and rows, and read from `found.losses`
-    after."""
-    key = (*_choice_key(found, model, choices, settings, training), rows_fingerprint(training),
-           rows_fingerprint(validation))
+    after. `keep` is given what tells the fit apart and the fit, one just made or a plain
+    fit."""
+    key = _fit_key(found, model, choices, settings, training, validation)
+    fit = found.plain_fits.get(key)
     if key not in found.losses:
         fit, _ = _fitted_choice(found, model, "search", choices, settings, training)
         found.losses[key] = None if fit is None else _loss_of(found.rows, validation, [fit])
         if fit is not None:
             _keep_if_best(found, key, fit)
+    if keep is not None and fit is not None:
+        keep(key, fit)
     return found.losses[key]
 
 
@@ -2260,11 +2375,11 @@ def _seed_plain_losses(found: _SearchRows, plain: list[FittedModel]) -> None:
             continue
         settings = found.rows.settings.get(fit.row, {})
         choices = {"predictors": fit.predictor_set}
-        choice = _choice_key(found, fit.row, choices, settings)
-        if choice[1] != tuple(fit.predictors):
+        key = _fit_key(found, fit.row, choices, settings, found.training, found.validation)
+        if key[1] != tuple(fit.predictors):
             continue
-        key = (*choice, rows_fingerprint(found.training), rows_fingerprint(found.validation))
         found.losses[key] = _loss_of(found.rows, found.validation, [fit])
+        found.plain_fits[key] = fit
         _keep_if_best(found, key, fit)
 
 

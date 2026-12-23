@@ -316,6 +316,8 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The Predictors whose mutual information with a Target beats its shuffled copies | `screens.mutual_information` (0.5's 69) |
 | The Predictors whose ReliefF score beats its shuffled copies | `screens.relief` (0.5's 69) |
 | The Predictors a lasso keeps choosing on halves of the Training rows | `screens.stability` (0.5's 69) |
+| The stand-in model whose stage choices a model takes | `search.stand_in_of` (0.5's 60) |
+| Whether a guided search compared Predictor lists | `run_summary.predictor_lists_compared` (0.5's 60) |
 | Whether two simple models show a Target can be predicted, checked before a search | `target_gate.target_gate_of` (0.5's 70) |
 | The Target gate's decision and evidence in words | `target_gate.TargetGate.sentences` (0.5's 70) |
 | Which reduction variants a model can try | `reduction.reduction_choices` (0.3's 24) |
