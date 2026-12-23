@@ -142,3 +142,8 @@ the Run plan. Keep `shrink` available when shorter lists matter more to the anal
   Predictors left out (799 copies each) it took 118 to 129 s on one core at the sample's size,
   measured once at 20,000 and once at 1,000,000 Training rows. The record's `most_information` is
   the scale to show beside each interaction information.
+- 2026-12-23, maintainer. Built beside 78, which owns `run.py`, `workflows.py` and `checkpoints.py`:
+  leave them alone unless a round needs its own saved piece, and say so here if it does. A row-loop
+  test (`tests/repo/test_row_loops.py`) refuses a Python loop over rows.
+- The record goes in the Report as one table a Target, collapsed past the length every long table
+  collapses at, with its classes counted in a sentence above it.

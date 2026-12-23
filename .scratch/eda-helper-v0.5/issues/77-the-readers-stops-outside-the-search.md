@@ -135,3 +135,9 @@ Answered with no change here:
   - Answered, no change: stop 8, the claim's step says what the hours are; stop 16, what decides it differs by Topic and setting; stop 18, every row of the index names its setting this way; stop 24, the Report's half is 66's.
   - A tests-phase expectation changed for stop 1's wording alone: `PAGE_DURATION_REFUSALS`. `guide.html` and `dashboard.html` regenerated.
 - Finish phase: the first commit, `be3778f`, holds the refactor alone. Neither byte check has run: `f4266d4` against `be3778f` should be the same, and `be3778f` against the ticket's second commit should differ only in wording, the index's order and the Dashboard's check. The merge records both here.
+
+- 2026-12-23, maintainer, the byte checks. The refactor alone, `f4266d4` against `be3778f`
+  ([result](../../byte-check/f4266d4-be3778f.md)): all 3,002 files the same. The rest, `be3778f`
+  against `7c6cb9c` ([result](../../byte-check/be3778f-7c6cb9c.md)): 33 files differ, the Report's
+  overview, Library, Confirmation and causal structure pages, their `publication.json` files, one
+  effects `lineage.json` and the Dashboards. No table of models or scores is among them.
