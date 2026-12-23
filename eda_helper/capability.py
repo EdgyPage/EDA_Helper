@@ -317,14 +317,11 @@ def _percentile_method_of(present: np.ndarray, groups: _Groups, lower: float | N
     if len(present) >= PERCENTILE_METHOD_VALUES:
         few_groups = len(groups.counts) * math.log2(len(present)) ** 2 <= len(present)
         quantiles_of = (_few_group_quantiles_of(present, groups.codes) if few_groups
-                        else None)
+                        else resampled_quantiles_of(present, groups.codes,
+                                                    PERCENTILE_PROBABILITIES))
 
         def statistics(group_counts: np.ndarray) -> dict[str, np.ndarray]:
-            if quantiles_of is None:
-                low_tail, median, high_tail = resampled_quantiles_of(
-                    present, groups.codes, group_counts, PERCENTILE_PROBABILITIES)
-            else:
-                low_tail, median, high_tail = quantiles_of(group_counts)
+            low_tail, median, high_tail = quantiles_of(group_counts)
             return _indices_from(median, median - low_tail, high_tail - median, lower, upper,
                                  "P")
 

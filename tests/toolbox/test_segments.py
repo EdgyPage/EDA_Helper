@@ -1030,6 +1030,150 @@ def test_period_segment_construction_keeps_peak_flat_as_period_columns_double() 
         lambda columns: period_segments_at(scaling.ROWS[0], levels=4, columns=columns), (2, 4))
 
 
+def _sorts_of(monkeypatch: pytest.MonkeyPatch, job: Callable[[], object]
+              ) -> dict[str, list[np.ndarray]]:
+    """What `job` gave `np.argsort` (to sort) and `np.unique` (to group), in turn."""
+    given: dict[str, list[np.ndarray]] = {"argsort": [], "unique": []}
+
+    def recording(name: str, plain: Callable[..., object]) -> Callable[..., object]:
+        def recorded(array: np.ndarray, *args: object, **kwargs: object) -> object:
+            given[name].append(np.array(array))
+            return plain(array, *args, **kwargs)
+
+        return recorded
+
+    with monkeypatch.context() as patched:
+        for name, plain in (("argsort", np.argsort), ("unique", np.unique)):
+            patched.setattr(np, name, recording(name, plain))
+        job()
+    return given
+
+
+def _two_models_rows(rows: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """A number Target's (actual, one model's predictions, another's, units) on `rows` rows,
+    ten to a Unit."""
+    rng = np.random.default_rng(79)
+    actual = rng.normal(10, 3, rows)
+    return (actual, actual + rng.normal(0, 2, rows), actual + rng.normal(0, 1.5, rows),
+            rng.integers(0, rows // 10, rows))
+
+
+@pytest.mark.parametrize("measure", ["errors", "weighted errors", "interactions"])
+def test_a_number_target_s_rows_are_sorted_and_grouped_once_whatever_the_batches(
+        measure: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "RESAMPLES", 20)
+    actual, first, second, units = _two_models_rows(400)
+    weights = None
+    if measure == "weighted errors":
+        weights = np.random.default_rng(80).uniform(0.2, 3.0, len(actual))
+
+    def job() -> object:
+        if measure == "interactions":
+            return segments.interaction_misses_of([], actual, first, second, units, seed=1,
+                                                  level=0.95)
+        return segments.error_measures_of(actual, first, units, 1, level=0.95, weights=weights)
+
+    counts = []
+    for resamples_a_batch in (20, 2):
+        monkeypatch.setattr(intervals, "WEIGHT_CELLS", resamples_a_batch * len(actual))
+        given = _sorts_of(monkeypatch, job)
+        counts.append({name: len(arrays) for name, arrays in given.items()})
+    assert counts[0] == counts[1], "ten batches sorted or grouped more than one batch did"
+
+
+def test_a_segment_s_rows_are_sorted_and_grouped_once_for_every_model(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # Each model's own misses need their own sort; the actual values and the Units are the
+    # same rows for every model.
+    monkeypatch.setattr(intervals, "RESAMPLES", 20)
+    actual, first, second, units = _two_models_rows(400)
+    shared = []
+    for predictions in ({"a": first}, {"a": first, "b": second, "c": (first + second) / 2}):
+        given = _sorts_of(monkeypatch, lambda: segments.segment_tables_of(
+            [], actual, predictions, units, None, yes_no=False, seed=1, level=0.95))
+        shared.append((sum(np.array_equal(array, actual) for array in given["argsort"]),
+                       sum(len(array) == len(actual) for array in given["unique"])))
+    # (Sorts of the actual values, groupings of the rows; np.quantile's own calls are shorter.)
+    assert shared[0] == shared[1], "the rows were sorted or grouped again for each model"
+
+
+@pytest.mark.parametrize("yes_no", [False, True])
+def test_a_segment_s_measures_are_the_same_whatever_models_are_measured_at_once(
+        yes_no: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "RESAMPLES", 20)
+    actual, first, second, units = _two_models_rows(400)
+    if yes_no:
+        actual = (actual > 10).astype(np.float64)
+        first, second = (1 / (1 + np.exp(10 - predicted)) for predicted in (first, second))
+    predictions = {"a": first, "b": second, "c": (first + second) / 2}
+
+    def tables() -> dict[str, pd.DataFrame]:
+        return segments.segment_tables_of([], actual, predictions, units, None, yes_no=yes_no,
+                                          seed=1, level=0.95)
+
+    together = tables()
+    monkeypatch.setattr(segments, "MODEL_ROWS_AT_ONCE", 2 * len(actual))
+    in_groups = tables()
+    assert list(in_groups) == list(together)
+    for model, table in together.items():
+        pd.testing.assert_frame_equal(in_groups[model], table, check_exact=True)
+
+
+def segment_tables_job(rows: int, models: int) -> Callable[[], object]:
+    """Every model's Segment table for a number Target on `rows` Validation rows, the rows and
+    the predictions made before the job is measured."""
+    actual, first, second, units = _two_models_rows(rows)
+    predictions = {f"model {number}": first + (second - first) * number / models
+                   for number in range(models)}
+
+    def job() -> object:
+        return segments.segment_tables_of([], actual, predictions, units, None, yes_no=False,
+                                          seed=1, level=0.95)
+
+    return job
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_segment_tables_keep_peak_flat_as_models_double(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "RESAMPLES", 40)
+    scaling.check_peak_flat(lambda models: segment_tables_job(scaling.ROWS[0], models), (4, 8))
+
+
+def paired_errors_job(monkeypatch: pytest.MonkeyPatch, rows: int, weighted: bool
+                      ) -> Callable[[], object]:
+    """The paired difference of two models' error measures for a number Target on `rows`
+    Validation rows, at 40 resamples, the rows made before the job is measured."""
+    monkeypatch.setattr(intervals, "RESAMPLES", 40)
+    actual, first, second, units = _two_models_rows(rows)
+    weights = None
+    if weighted:
+        weights = np.random.default_rng(81).uniform(0.2, 3.0, rows)
+
+    def job() -> object:
+        before = segments.error_statistics_of(actual, first, units, weights=weights)
+        after = segments.error_statistics_of(actual, second, units, weights=weights)
+
+        def differences(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
+            measured = after(unit_counts)
+            return {name: values - measured[name]
+                    for name, values in before(unit_counts).items()}
+
+        return intervals.estimates_with_unit_intervals_of(differences, units, 1, 0.95)
+
+    return job
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+@pytest.mark.parametrize("weighted", [False, True])
+def test_a_number_target_s_paired_comparison_scales_as_rows_double(
+        weighted: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    scaling.check_time_scales(lambda rows: paired_errors_job(monkeypatch, rows, weighted),
+                              scaling.ROWS)
+
+
 def every_sentence_a_user_reads() -> list[str]:
     """Every sentence and note segments.py writes for a Report, and each of its refusals."""
     rows = planted_rows()
