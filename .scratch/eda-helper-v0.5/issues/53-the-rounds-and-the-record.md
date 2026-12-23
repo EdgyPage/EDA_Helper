@@ -266,3 +266,14 @@ Rows for the one-function table:
   were at 3. At `shrink` a fit that reads a removed Predictor keeps its score and has no rank. Where
   no model survives, an unrelated Predictor is uncertain. `CHANGES.md` says what was measured and no
   more. 0.5.0 is set, so there is no version item. 79 takes the interval's repeated sort.
+
+- 2026-12-23, maintainer, the byte checks, `7289b23` against `460c8d0`, the searched run at each level:
+  - [`off`](../../byte-check/7289b23-460c8d0-off.md): 21 of 3,032 files differ. They are the Run file's
+    new default, the notebook's and Dashboards' text, the Search plan's caption and the guide's text.
+    No result differs.
+  - [`gate`](../../byte-check/7289b23-460c8d0-gate.md): 38 of 3,014. The same, with the new record and
+    ruled-out section of each Target. No model, score or rank differs.
+  - [The default](../../byte-check/7289b23-460c8d0-default.md), `gate` before and `one` after: 201 of
+    3,026. `priority`, which the example draws at random, loses the ranks, importance, Segment
+    tables, Leads and winner's checks of its models, none shown better than the baseline. `late` and
+    `order_value` gain only their records.
