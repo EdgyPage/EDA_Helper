@@ -10,11 +10,13 @@ import json
 import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
 from sklearn.neighbors import KNeighborsRegressor
+from sklearn.neighbors._base import KNeighborsMixin
 from sklearn.tree import DecisionTreeClassifier
 
 import eda_helper as eh
@@ -38,6 +40,7 @@ from eda_helper.records import (
 from eda_helper.report import ReportPlan
 from eda_helper.report_results import RUN_RECORD
 from eda_helper.run import Run
+from eda_helper.text import number_text
 from eda_helper.workflows import Step, Workflow
 
 import scaling
@@ -1018,11 +1021,12 @@ def curved_target(latent: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 
 
 def neighbour_study(folder: Path, table: pd.DataFrame, columns: dict[str, np.ndarray],
-                    target: np.ndarray) -> StepInputs:
+                    target: np.ndarray, *, kind: str = "numeric") -> StepInputs:
     """An explore run on `columns` that fits kNN alone beside the baseline, the Target gate and
     the interactions off."""
     table = table.assign(**columns, value=target)
-    inputs = _rote_feature_inputs(folder, table, list(columns), split_date=None)
+    inputs = _rote_feature_inputs(folder, table, list(columns), split_date=None,
+                                  kinds={"value": kind})
     inputs.run_file["suite"].update(only=["knn"], rounds="off", interactions=0)
     return inputs
 
@@ -1071,14 +1075,19 @@ def few_columns_study(folder: Path) -> StepInputs:
                            target + rng.normal(scale=0.5, size=len(table)))
 
 
-def noise_study(folder: Path) -> StepInputs:
-    """24 independent columns the Target never reads."""
+def noise_study(folder: Path, *, kind: str = "numeric", confirmation_signal: float = 0.0
+                ) -> StepInputs:
+    """24 independent columns the Target never reads on Training and Validation. On
+    Confirmation it follows the first by `confirmation_signal`. A boolean Target is whether
+    that number is over 0."""
     table = _rote_feature_rows(500, 0)
     rng = np.random.default_rng(30)
     drawn = rng.normal(size=(len(table), 24))
+    number = rng.normal(size=len(table))
+    number[1000:] += confirmation_signal * drawn[1000:, 0]
+    target = number if kind == "numeric" else np.where(number > 0, "true", "false")
     return neighbour_study(folder, table, {f"reading_{place}": drawn[:, place]
-                                           for place in range(24)},
-                           rng.normal(size=len(table)))
+                                           for place in range(24)}, target, kind=kind)
 
 
 STUDIES = {"interactions": interaction_study, "rote features": rote_feature_study,
@@ -2155,21 +2164,29 @@ def test_the_run_summary_names_the_change_to_what_knn_reads(
     assert "version 0.5" in caption
 
 
-def reduced_knn_job(training_rows: int, columns: int) -> Callable[[], object]:
-    """kNN fitted on `training_rows` rows' principal components, then predicting 2,000 of them.
-    Three hidden numbers make every column, so the same few components are kept at any size."""
+def few_directions_rows(training_rows: int, columns: int, *, validation_rows: int = 0
+                        ) -> suite_models.ModelRows:
+    """Rows whose every column is made by three hidden numbers, so kNN keeps the same few
+    principal components at any size."""
     rng = np.random.default_rng(41)
-    latent = rng.normal(size=(training_rows, 3))
+    row_count = training_rows + validation_rows
+    latent = rng.normal(size=(row_count, 3))
     mixed = latent @ rng.normal(size=(3, columns)) + 0.02 * rng.normal(
-        size=(training_rows, columns))
+        size=(row_count, columns))
     names = [f"reading_{place}" for place in range(columns)]
     table = {name: pd.Series(mixed[:, place]) for place, name in enumerate(names)}
     table["target"] = pd.Series(latent[:, 0])
-    table["part"] = pd.Series(pd.Categorical([PARTS[0]] * training_rows, categories=PARTS))
-    rows = dataclasses.replace(
-        suite_models.model_rows_of(table, "target", "numeric", {"full": names}, seed=7,
-                                   level=0.95, settings={"knn": {"rows": training_rows}}),
-        reduce_neighbours=True)
+    table["part"] = pd.Series(pd.Categorical(
+        np.repeat(PARTS[:2], [training_rows, validation_rows]), categories=PARTS))
+    return suite_models.model_rows_of(table, "target", "numeric", {"full": names}, seed=7,
+                                      level=0.95, settings={"knn": {"rows": training_rows}})
+
+
+def reduced_knn_job(training_rows: int, columns: int) -> Callable[[], object]:
+    """kNN fitted on `training_rows` rows' principal components, then predicting 2,000 of
+    them."""
+    rows = dataclasses.replace(few_directions_rows(training_rows, columns),
+                               reduce_neighbours=True)
 
     def fit_and_predict() -> None:
         fit = suite_models.fit_knn(rows, "full")
@@ -2188,7 +2205,251 @@ def test_a_reduced_knn_fit_scales_with_the_rows_it_keeps_and_with_its_columns() 
     scaling.check_time_scales(lambda columns: reduced_knn_job(20_000, columns), (20, 40))
 
 
+def knn_check_job(training_rows: int, columns: int, *, predictors: str
+                  ) -> Callable[[], object]:
+    """The search's shuffle check of kNN on the `predictors` list, with 10,000 Validation
+    rows."""
+    rows = few_directions_rows(training_rows, columns, validation_rows=10_000)
+    inputs = SimpleNamespace(run_file={"objective": {"targets": [{"target": "target"}]}})
+    found = SimpleNamespace(rows=rows, listed=lambda choices: rows.predictor_sets["full"])
+
+    def check() -> None:
+        result = steps_explore_models._neighbour_check_of(
+            inputs, found, {search.PREDICTORS_STAGE: predictors})
+        assert result.ran and result.linear is None
+
+    return check
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+@pytest.mark.parametrize("predictors", [search.EVERY_PREDICTOR, search.REDUCED_LIST])
+def test_knn_s_check_scales_with_its_columns_and_stops_growing_past_the_sample(
+        predictors: str) -> None:
+    # Past the 15 columns from which scikit-learn compares every pair of rows.
+    scaling.check_time_scales(
+        lambda columns: knn_check_job(20_000, columns, predictors=predictors), (40, 80))
+    # Both sizes are past the first round's Training rows, the most the check reads.
+    assert halving.RUNG_TRAINING_ROWS[0] <= 30_000
+    scaling.check_peak_flat(
+        lambda rows: knn_check_job(rows, 40, predictors=predictors), (30_000, 60_000))
+
+
 def test_the_statistics_guide_explains_both_measures_of_knn_s_space() -> None:
     dimension, contrast = entries_of(["intrinsic-dimension", "relative-contrast"])
     assert "TwoNN" in dimension
     assert "nearest" in contrast and "farthest" in contrast
+
+
+# --- kNN refused where its nearest rows predict no better than on shuffled Targets ---------
+
+
+def many_small_slopes_study(folder: Path) -> StepInputs:
+    """24 independent columns that each move the Target a little in a straight line, under
+    twice as much noise. A linear fit adds them up, so the Target gate passes, but the nearest
+    rows in 24 directions show nothing."""
+    table = _rote_feature_rows(500, 0)
+    rng = np.random.default_rng(3)
+    drawn = rng.normal(size=(len(table), 24))
+    slopes = np.where(np.arange(24) % 2, 1, -1) / np.sqrt(24)
+    inputs = neighbour_study(folder, table, {f"reading_{place}": drawn[:, place]
+                                             for place in range(24)},
+                             drawn @ slopes + 2 * rng.normal(size=len(table)))
+    inputs.run_file["suite"]["rounds"] = "gate"
+    return inputs
+
+
+def neighbourhood_study(folder: Path) -> StepInputs:
+    """The product of two columns, which no straight line in either sees and the nearest rows
+    do."""
+    table = _rote_feature_rows(500, 0)
+    rng = np.random.default_rng(5)
+    first, second = rng.normal(size=(2, len(table)))
+    inputs = neighbour_study(folder, table, {"first": first, "second": second},
+                             first * second + rng.normal(scale=0.3, size=len(table)))
+    inputs.run_file["suite"]["rounds"] = "gate"
+    return inputs
+
+
+def repeated_units_study(folder: Path) -> StepInputs:
+    """`interaction_study` for kNN: every Unit has the same Predictor rows, so only a shuffle
+    inside each Unit breaks the relation."""
+    inputs = interaction_study(folder)
+    inputs.run_file["suite"].update(only=["knn"], interactions=0)
+    return inputs
+
+
+def knn_refusal_of(result: StepResult) -> str:
+    """Why the plain kNN fit has no rank, from the leaderboard; empty where it has one."""
+    row = board_in(result).set_index("model").loc[PLAIN_KNN]
+    refusal = row.get("refusal", "")
+    assert bool(refusal) == pd.isna(row["slot"]), "a refused model has no rank, and says why"
+    return refusal
+
+
+def assert_refused_by_shuffles(refusal: str) -> None:
+    """The refusal gives each kind of shuffle's p, the count of shuffles and the seed. The
+    studies' rows share Units, so both kinds failed."""
+    assert "nearest" in refusal, refusal
+    assert re.search(rf"\b{shuffle_test.DEFAULT_COPIES}\b", refusal), refusal
+    assert f"seed {steps_explore.SEED}" in refusal
+    assert "whole Units" in refusal and "inside each Unit" in refusal
+    shown_p = [float(each) for each in re.findall(r"p = (\d\.\d+)", refusal)]
+    assert len(shown_p) == 2 and min(shown_p) > shuffle_test.ALPHA, refusal
+    assert "1 Target in 10" in refusal, "two tries at 0.05 pass noise up to 1 time in 10"
+    assert "contrast" not in refusal, "the contrast is no gate"
+
+
+@pytest.mark.usefixtures("without_screens")
+@pytest.mark.parametrize("kind", ["numeric", "boolean"])
+def test_knn_is_refused_on_a_noise_target_after_its_lists_are_compared(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(noise_study(tmp_path, kind=kind))
+    refusal = knn_refusal_of(result)
+    assert_refused_by_shuffles(refusal)
+    assert "reduced" in path_item(result, SEARCH_PROFILE)[steps_explore_models.NEIGHBOUR_LISTS]
+    assert not knn_lists_halved(recorded), "no setting of a refused model is tried"
+    assert set(board_in(result)["model"]) == {"baseline (full)", PLAIN_KNN}
+    # The card keeps what kNN's distances measured, beside the refusal.
+    saved, words = shown_card(artifact_of(result, card_id_of("value", PLAIN_KNN)), tmp_path)
+    assert saved["refusal"] == refusal
+    assert saved["neighbour_space"]["contrast"] > 0
+    assert refusal in words and "relative contrast" in words
+    assert "class balancing" not in words, "none ran"
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_knn_is_refused_where_only_a_linear_fit_carried_the_target_past_the_gate(
+        tmp_path: Path) -> None:
+    result = searched(many_small_slopes_study(tmp_path))
+    record = gate_record(result)
+    assert record is not None and record["p"] <= shuffle_test.ALPHA
+    assert_refused_by_shuffles(knn_refusal_of(result))
+
+
+@pytest.mark.usefixtures("without_screens")
+@pytest.mark.parametrize("study", [neighbourhood_study, repeated_units_study])
+def test_knn_is_kept_where_its_nearest_rows_see_the_relation(
+        tmp_path: Path, study: Callable[[Path], StepInputs]) -> None:
+    result = searched(study(tmp_path))
+    record = gate_record(result)
+    assert record is not None
+    assert record["neighbours"] < record["baseline"] / 1.5 < record["linear"]
+    if study is repeated_units_study:
+        assert record["p"] > shuffle_test.ALPHA, "a swap of whole Units sees nothing here"
+    assert knn_refusal_of(result) == ""
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_a_target_the_gate_refused_is_not_tested_again_for_knn(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    inputs = noise_study(tmp_path)
+    inputs.run_file["suite"]["rounds"] = "gate"
+    tests_run = []
+    run = shuffle_test.run
+
+    def counted(*args: object, **options: object) -> shuffle_test.ShuffleTest:
+        tests_run.append(options.get("within_units", False))
+        return run(*args, **options)
+
+    monkeypatch.setattr(shuffle_test, "run", counted)
+    recorded = recorded_search(monkeypatch)
+    result = searched(inputs)
+    assert not was_searched(result)
+    assert tests_run == [False, True], "the gate's two kinds of shuffle alone"
+    assert not recorded.stages and not recorded.halved
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_no_confirmation_value_changes_knn_s_refusal(tmp_path: Path) -> None:
+    refusals = []
+    for name, signal in (("noise", 0.0), ("signal", 5.0)):
+        (tmp_path / name).mkdir()
+        refusals.append(knn_refusal_of(searched(noise_study(
+            tmp_path / name, confirmation_signal=signal))))
+    assert refusals[0]
+    assert refusals[0] == refusals[1]
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_knn_s_shuffle_test_reads_the_gate_s_bounded_sample_and_says_so(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    limits = (200, 400, 500)
+    monkeypatch.setattr(halving, "RUNG_TRAINING_ROWS", limits)
+    monkeypatch.setattr(steps_explore_models, "RUNG_TRAINING_ROWS", limits)
+    refusal = knn_refusal_of(searched(noise_study(tmp_path)))
+    assert "200 of the 500 Training rows" in refusal
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_knn_s_shuffles_search_for_the_nearest_rows_once(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    searches = []
+    kneighbors = KNeighborsMixin.kneighbors
+
+    def counted(*args: object, **options: object) -> object:
+        searches.append(1)
+        return kneighbors(*args, **options)
+
+    monkeypatch.setattr(KNeighborsMixin, "kneighbors", counted)
+    assert knn_refusal_of(searched(noise_study(tmp_path)))
+    assert len(searches) < shuffle_test.DEFAULT_COPIES, "no copy searches again"
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_the_later_steps_leave_a_refused_knn_out(tmp_path: Path) -> None:
+    inputs = noise_study(tmp_path)
+    inputs.run_file["suite"]["only"] = ["knn", "shallow_tree"]
+    results = through_confirmation(inputs)
+    assert knn_refusal_of(results["models"])
+    confirmed = artifact_of(results["confirmation"],
+                            artifact_id_of("table:confirmation-scores", "value")).data
+    assert "shallow_tree (full)" in set(confirmed["model"])
+    assert not confirmed["model"].str.startswith("knn").any()
+
+
+# --- What a kNN card says of its list and its distances -------------------------------------
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_a_searched_knn_card_gives_its_own_result_first_with_the_measure_and_both_losses(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(mixed_study(tmp_path))
+    fit = searched_knn_of(result)
+    choice = card_json_of(result, "value", fit.name)["list_choice"]
+    (stage,) = [each for each in recorded.stages if each.stage == search.NEIGHBOUR_STAGE]
+    losses = {trial.option: trial.validation_score for trial in stage.trials}
+    assert "median miss" in choice, "the Report's name for a number Target's search score"
+    for option in ("full", "reduced"):
+        assert number_text(losses[option]) in choice, option
+    assert choice.index("was shown better") < choice.index(search.PREDICTOR_LIST_RULE)
+    _, words = shown_card(artifact_of(result, card_id_of("value", fit.name)), tmp_path)
+    # The search turned off `site_frequency`, so "every Predictor" is one fewer than the plain
+    # fit's.
+    assert "site_frequency" not in fit.predictors
+    assert "rote features" in words
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_a_knn_card_says_what_one_contrast_is_and_claims_no_more_than_it_shows(
+        tmp_path: Path) -> None:
+    result = searched(neighbourhood_study(tmp_path))
+    _, words = shown_card(artifact_of(result, card_id_of("value", PLAIN_KNN)), tmp_path)
+    assert "relative contrast" in words
+    assert "good or bad by itself" in words
+    assert "the nearest rows say little" not in words
+    assert "hold the rows' main patterns" not in words
+    assert "class balancing" not in words, "a number Target has no classes to balance"
+
+
+def test_a_knn_card_says_class_balancing_added_rows_only_where_it_ran(tmp_path: Path) -> None:
+    inputs = rare_class_inputs(tmp_path)
+    inputs.run_file["suite"].update(only=["knn"], add=["smote"], interactions=0,
+                                    pin={"knn": {"weights": "smote"}})
+    result = searched(inputs)
+    fit = searched_knn_of(result)
+    for name, balanced in ((fit.name, True), (PLAIN_KNN, False)):
+        _, words = shown_card(artifact_of(result, card_id_of("value", name)), tmp_path)
+        assert ("class balancing added" in words) == balanced, name
