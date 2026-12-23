@@ -302,10 +302,11 @@ def test_prepare_proposes_transforms_and_the_split_without_reading_the_objective
 def test_no_step_can_be_switched_off() -> None:
     # A Workflow always runs its full list (v1-23 Q26). A rejected no-op Decision may
     # preserve a completed checkpoint, but it cannot skip a step that has yet to run.
-    # per_target controls checkpoint partitioning, never whether the step runs.
+    # per_target controls checkpoint partitioning, never whether the step runs. own_reads and
+    # added_kinds say which Run file changes run a completed step again, never whether it runs.
     fields = [field.name for field in dataclasses.fields(workflows.Step)]
     assert fields == ["function", "title", "reads", "decision", "per_target",
-                      "reuse_on_rejection"]
+                      "reuse_on_rejection", "own_reads", "added_kinds"]
 
 
 def test_each_decision_and_only_a_decision_is_marked_in_the_overview() -> None:
@@ -380,3 +381,44 @@ def test_no_text_a_person_reads_still_counts_five_workflows() -> None:
     assert counted == []
     assert "experiment" in OVERVIEW.read_text(encoding="utf-8")
     assert "forecast" in OVERVIEW.read_text(encoding="utf-8")
+
+
+PLAN_KEYS = ("only", "add", "search", "rounds", "budget", "interaction_models")
+
+
+@pytest.mark.parametrize("key", PLAN_KEYS)
+def test_a_run_plan_key_s_rerun_sentence_says_where_the_run_goes_on_from(key: str) -> None:
+    # 0.5 build ticket 78: one function says it, for the Dashboard and the overview.
+    text = workflows.rerun_text("explore", f"suite.{key}")
+    assert "Run plan" in text and "models step" in text, text
+    assert text in workflows.overview_text()
+
+
+def test_each_name_suite_add_takes_reaches_the_step_that_runs_it() -> None:
+    # A name no step lists reaches the models step alone, so one missing here never runs.
+    run_by_the_models_step = {"smote", "smote_nc", "random_oversampling",
+                              "without_unusual_rows"}
+    listed = [kind for step in workflows.WORKFLOWS["explore"].steps
+              for kind in step.added_kinds]
+    named = {*run_file.NAMED_TECHNIQUES, *run_file.RUN_RULE_NAMES,
+             *run_file.SUITE_ADD_ARGUMENTS}
+    assert sorted(listed) == sorted(named - run_by_the_models_step)
+
+
+def test_a_models_step_key_s_rerun_sentence_names_no_run_plan() -> None:
+    text = workflows.rerun_text("explore", "suite.leaderboard")
+    assert "models step" in text and "Run plan" not in text, text
+
+
+@pytest.mark.parametrize(("file_name", "keys"), [
+    ("08-choosing-models.md", PLAN_KEYS),
+    ("16-a-model-warning.md", ("only", "add")),
+])
+def test_the_copilot_files_say_the_run_plan_is_made_again_then_the_models_step(
+        file_name: str, keys: tuple[str, ...]) -> None:
+    text = (REPO / "copilot" / file_name).read_text(encoding="utf-8")
+    (rule,) = re.findall(r"^- \*\*A3\*\* .*?(?=^\S|\Z|^$)", text, re.MULTILINE | re.DOTALL)
+    for key in keys:
+        assert f"{key}`" in rule, key
+    assert "Run plan" in rule and "models step" in rule, rule
+    assert "its first step after" not in rule, rule

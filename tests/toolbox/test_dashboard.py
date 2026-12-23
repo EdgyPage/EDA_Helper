@@ -1924,3 +1924,11 @@ def test_the_forecast_panel_says_what_a_grouping_column_makes() -> None:
 def test_each_new_workflow_s_run_shows_the_panels_its_steps_read(workflow: str) -> None:
     shown = page_data()["sections_of_workflows"][workflow]
     assert shown == ["objective", "inputs", workflow, "compare_with", "report", "decisions"]
+
+
+@pytest.mark.parametrize("key", ["only", "search", "rounds", "budget"])
+def test_the_dashboard_says_where_explore_goes_on_from_after_a_run_plan_key(key: str) -> None:
+    # 0.5 build ticket 78: the sentence is the one `workflows.py` gives the overview.
+    text = workflows.rerun_text("explore", f"suite.{key}")
+    embedded = json.dumps(text, ensure_ascii=False)[1:-1]
+    assert embedded in BUILT

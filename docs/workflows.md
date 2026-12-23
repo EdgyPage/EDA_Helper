@@ -91,6 +91,13 @@ The diagram shows the default Run file setting `analysis.explore = "full"`. For 
 
 The models step adds date parts for configured dates, missing indicators and levels, Training category frequencies, and Training counts for named Grouping columns. In the Run file, use `columns.features.date_pairs` for days between dates, `columns.features.holidays` for a holiday file, or `columns.features.lags` for the previous value and rolling windows. For an optional change such as clipping, bins or target encoding, read the Proposal's evidence and accept it to include the feature. Each fitted model's Report section links its Predictors to Lineage and fitted settings.
 
+Where a finished run goes on from after you change one of these Run file keys:
+
+- `suite.search`, `suite.rounds`, `suite.budget`, `suite.interaction_models`, `suite.only`: After a change here in a finished explore run, the Run plan is made again and the run goes on from the models step, keeping the steps between.
+- `suite.add`: After a change here in a finished explore run, the Run plan is made again and the run goes on from the models step, keeping the steps between. For a control chart (or its run rules) or a capability study, it goes on from the distributions step. For mahalanobis, it goes on from the unusual rows and drift step. For a test, it goes on from the predictors against targets step.
+
+If the new Run plan changes a Proposal you decided on, the run waits for your Decision again. The steps between are not kept where the changed Proposal is to leave out a Predictor: every step after the Run plan then runs again.
+
 ```mermaid
 flowchart TD
     m0(["a Clean dataset"])

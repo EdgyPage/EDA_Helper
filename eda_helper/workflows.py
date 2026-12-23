@@ -24,19 +24,22 @@ reads every row of one Clean dataset, since its Factors were assigned at random,
 Split; it runs its checks before it reads any effect. forecast reads every row of one dated
 Clean dataset and cuts its own Split from the weeks.
 
-A step reads a key rather than its whole section where a change to the rest of the section
-must not run it again: explore reads the models' settings, pins and leaderboard size
+A step reads a key rather than its whole section where a change to the rest of the section must
+not run it again: explore reads the models' settings, pins and leaderboard size
 (`suite.settings`, `suite.pin`, `suite.leaderboard`) and `columns.fills` from its models step
 on, so a change to them keeps every step before. Which models it fits (`suite.add`,
-`suite.only`) and the search's budget are read by the Run plan too, which counts their fits, so
-a change to those runs every step again. explore reads the Decisions on its Run plan's
-`leave_out:` Proposals (`decisions.leave_out:`) from its second step on, so a Predictor left
-out is never read, and a later Decision, such as on pruning, keeps every step before it. Graph
-requests (`graphs`) and `compare_with` are read by no step, only by the Report (every
-Workflow's Report can compare with an earlier run of its Workflow; prepare draws no Graph
-requests), and every step that judges an interval or a test reads the confidence level,
-`objective.confidence`.
-`run_file_sections` gives a step what its reads name.
+`suite.only`) and the search's settings are read by the Run plan too, which counts their fits.
+No step before the models step reads what the plan makes of them, so they are the plan's
+`own_reads`: a change to one makes the Run plan again, then goes on from the models step. A
+step before it that runs some of `suite.add`'s names, such as a control chart, reads those
+names alone (`added_kinds`). `rerun_text` says where a run goes on from. explore reads the
+Decisions on its Run plan's `leave_out:` Proposals (`decisions.leave_out:`) from its second
+step on, so a Predictor left out is never read, and a later Decision, such as on pruning, keeps
+every step before it. Graph requests (`graphs`) and `compare_with` are read by no step, only by
+the Report (every Workflow's Report can compare with an earlier run of its Workflow; prepare
+draws no Graph requests), and every step that judges an interval or a test reads the confidence
+level, `objective.confidence`.
+`Step.sections_of` gives a step what its reads name.
 """
 
 from __future__ import annotations
@@ -74,7 +77,9 @@ from .records import StepInputs, StepResult
 from .refusals import refuse
 from .report import ReportPlan
 from .report_topics import Contribution
-from .run_file import eda_only
+from .run_file import RUN_RULE_NAMES, STANDARD_TEST_NAMES, eda_only
+from .steps_explore_control_charts import CAPABILITY, CONTROL_CHART
+from .steps_explore_grid import TWO_WAY_ANOVA
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -82,9 +87,14 @@ class Step:
     """One step of a Workflow: the function that does it, its title as the Report and the
     Workflow notebook show it, the Run file sections it reads, each by its name or as one of
     its keys (`section.key`), and whether it is a Decision, whose Proposals the run waits on
-    before the next step runs. A rejected Decision whose id begins with a prefix in
-    `reuse_on_rejection` leaves this step's computed inputs as they were. A step with
-    `per_target=False` reads the whole Objective together."""
+    before the next step runs. `own_reads` are those of its `reads`, each one key, that change
+    nothing in its result that a later step reads. A change to such a key runs this step again,
+    and of the later steps only those that name the key in their own `reads`, and the steps
+    after them.
+    `added_kinds` are the kinds of `suite.add` name (the part before any colon) the step runs,
+    where it reads those names alone; empty where it reads every name. A rejected Decision
+    whose id begins with a prefix in `reuse_on_rejection` leaves this step's computed inputs as
+    they were. A step with `per_target=False` reads the whole Objective together."""
 
     function: Callable[[StepInputs], StepResult]
     title: str
@@ -92,6 +102,17 @@ class Step:
     decision: bool = False
     per_target: bool = True
     reuse_on_rejection: tuple[str, ...] = ()
+    own_reads: tuple[str, ...] = ()
+    added_kinds: tuple[str, ...] = ()
+
+    def sections_of(self, run_file: dict[str, object]) -> dict[str, object]:
+        """What this step sees of `run_file`: what its `reads` name (`run_file_sections`),
+        with `suite.add` narrowed to its `added_kinds`."""
+        sections = run_file_sections(self.reads, run_file)
+        if self.added_kinds:
+            sections["suite"]["add"] = [name for name in sections["suite"]["add"]
+                                        if name.partition(":")[0] in self.added_kinds]
+        return sections
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -123,6 +144,10 @@ OBJECTIVE_READS = ("objective.question", "objective.targets", "objective.hypothe
                    "objective.confidence", "objective.notes")
 RUN_PLAN_READS = (*OBJECTIVE_READS, "inputs", "columns.grouping_columns",
                   "columns.period_columns", "columns.kinds")
+# The `suite` keys explore's Run plan counts the fits from. The models step reads each too, and
+# no step between them does, but for the names in `suite.add` it runs itself.
+FIT_COUNT_READS = ("suite.search", "suite.rounds", "suite.budget", "suite.interaction_models",
+                   "suite.add", "suite.only")
 EFFECTS_READS = ("effects.outcome_time_column", "effects.follow_up_days",
                  "effects.keyless_lag_days", "effects.search_time_limit_minutes",
                  "effects.notes")
@@ -211,23 +236,24 @@ EXPLORE = Workflow(
     steps=(
         Step(function=steps_explore_run_plan.run_plan_proposal,
              title=RUN_PLAN_TITLE,
-             reads=(*RUN_PLAN_READS, "columns.features", "suite.search", "suite.rounds",
-                    "suite.budget", "suite.interaction_models", "suite.add", "suite.only"),
-             decision=True),
+             reads=(*RUN_PLAN_READS, "columns.features", *FIT_COUNT_READS),
+             decision=True, own_reads=FIT_COUNT_READS),
         Step(function=steps_explore_dataset.clean_dataset_and_objective,
              title="Read the Clean dataset and the Objective",
              reads=(*OBJECTIVE_READS, "inputs", "decisions.leave_out:"), per_target=False),
         Step(function=steps_explore_distributions.distributions,
              title="Show each Predictor's whole distribution, with fits before and after its "
                    "transform",
-             reads=(*OBJECTIVE_READS, "suite.add")),
+             reads=(*OBJECTIVE_READS, "suite.add"),
+             added_kinds=(CONTROL_CHART, CAPABILITY, *RUN_RULE_NAMES)),
         Step(function=steps_explore_drift.unusual_rows_and_drift,
              title=UNUSUAL_ROWS_AND_DRIFT_TITLE,
              reads=("objective.confidence", "objective.targets", "inputs", "suite.add"),
-             per_target=False),
+             per_target=False, added_kinds=("mahalanobis",)),
         Step(function=steps_explore_grid.predictors_against_targets,
              title="Test each Predictor against each Target, with its effect size",
-             reads=(*OBJECTIVE_READS, "suite.add")),
+             reads=(*OBJECTIVE_READS, "suite.add"),
+             added_kinds=(*STANDARD_TEST_NAMES, TWO_WAY_ANOVA)),
         Step(function=steps_explore_pruning.collinearity_and_pruning,
              title="Measure how much the Predictors overlap (collinearity), and propose which "
                    "to prune by their variance inflation factor (VIF)",
@@ -639,6 +665,41 @@ def run_file_sections(reads: tuple[str, ...], run_file: dict[str, object]
     return read
 
 
+# What a sentence calls each kind of `suite.add` name in a step's `added_kinds`.
+ADDED_KIND_WORDS = {**dict.fromkeys((CONTROL_CHART, *RUN_RULE_NAMES),
+                                    "a control chart (or its run rules)"),
+                    CAPABILITY: "a capability study",
+                    "mahalanobis": "mahalanobis",
+                    **dict.fromkeys((*STANDARD_TEST_NAMES, TWO_WAY_ANOVA), "a test")}
+
+
+def rerun_text(workflow_name: str, key: str) -> str:
+    """Where a finished run of the Workflow goes on from after a change to `key`, a Run file
+    key its steps read, such as `suite.only`: the one sentence on it the overview and the
+    Dashboard both show, drawn from the steps' reads as a run's fingerprints are."""
+    readers = [step for step in WORKFLOWS[workflow_name].steps if key in step.reads]
+    first = readers[0]
+    if key not in first.own_reads:
+        return (f"After a change here in a finished {workflow_name} run, the run goes on from "
+                f"{_spoken_name(first)} and keeps every step before it.")
+    narrowed_steps = [step for step in readers[1:] if step.added_kinds]
+    next_step = next(step for step in readers[1:] if not step.added_kinds)
+    text = (f"After a change here in a finished {workflow_name} run, {_spoken_name(first)} is "
+            f"made again and the run goes on from {_spoken_name(next_step)}, keeping the steps "
+            "between.")
+    for step in narrowed_steps:
+        added = dict.fromkeys(ADDED_KIND_WORDS[kind] for kind in step.added_kinds)
+        text += f" For {' or '.join(added)}, it goes on from {_spoken_name(step)}."
+    return text
+
+
+def _spoken_name(step: Step) -> str:
+    """A step as a sentence names it, such as "the models step"."""
+    if step.title == RUN_PLAN_TITLE:
+        return "the Run plan"
+    return f"the {step.function.__name__.replace('_', ' ')} step"
+
+
 def overview_text() -> str:
     """`docs/workflows.md`, as drawn from the Workflows: for each, what it starts from, its
     end goal, a flowchart of its steps, and a table of them."""
@@ -661,6 +722,7 @@ def _workflow_overview_lines(workflow: Workflow) -> list[str]:
             'measuring Predictor overlap. It skips pruning, predictive models and '
             'Confirmation.', ""]
         lines += [UNUSUAL_ROWS_AND_DRIFT_NOTE, "", EXPLORE_FEATURES_NOTE, ""]
+        lines += _rerun_lines(workflow)
     elif workflow.name == "describe":
         lines += [
             'By default, Describe finds unusual rows on eligible Training rows only and '
@@ -671,6 +733,21 @@ def _workflow_overview_lines(workflow: Workflow) -> list[str]:
     lines += [""]
     lines += _table_lines(workflow)
     lines += [""]
+    return lines
+
+
+def _rerun_lines(workflow: Workflow) -> list[str]:
+    """Where a run goes on from after a change to each key its Run plan alone takes in, the
+    keys with the same answer on one line."""
+    keys_by_text = {}
+    for key in workflow.steps[0].own_reads:
+        keys_by_text.setdefault(rerun_text(workflow.name, key), []).append(f"`{key}`")
+    lines = ["Where a finished run goes on from after you change one of these Run file keys:",
+             ""]
+    lines += [f"- {', '.join(keys)}: {text}" for text, keys in keys_by_text.items()]
+    lines += ["", "If the new Run plan changes a Proposal you decided on, the run waits for "
+              "your Decision again. The steps between are not kept where the changed Proposal "
+              "is to leave out a Predictor: every step after the Run plan then runs again.", ""]
     return lines
 
 

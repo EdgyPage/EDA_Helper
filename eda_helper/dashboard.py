@@ -457,6 +457,16 @@ SUITE_MODEL_FIELDS = [
           f"{COVERAGE_MIN} to {COVERAGE_MAX}."),
 ]
 
+
+def _help_with_rerun(option: dict[str, object]) -> str:
+    """A model option's help, saying where a run goes on from after a change to it where the
+    Run plan counts the fits from it."""
+    key = f"suite.{option['key']}"
+    if key not in workflows.FIT_COUNT_READS:
+        return option["help"]
+    return f"{option['help']} {workflows.rerun_text('explore', key)}"
+
+
 SUITE_FIELD = field("suite", "The suite", "object", fields=[
     field("add", "Tests, charts and techniques to add", "methods_to_add",
           "Enter one request per line. Use without_years:2019,2020 to request a separate "
@@ -465,9 +475,11 @@ SUITE_FIELD = field("suite", "The suite", "object", fields=[
           "to the run's control charts. Use capability:fill_time:2:9:5 to request a "
           "capability study of fill_time with lower limit 2, upper limit 9 and nominal "
           "value 5; leave a limit empty, as in capability:fill_time::9, where there is "
-          "none. Tick a model below to add it.",
+          "none. Tick a model below to add it. "
+          + workflows.rerun_text("explore", "suite.add"),
           describe_help="Enter one request per line, such as mahalanobis."),
-    *[{**option, "workflows": ["explore"]} for option in SUITE_MODEL_FIELDS],
+    *[{**option, "help": _help_with_rerun(option), "workflows": ["explore"]}
+      for option in SUITE_MODEL_FIELDS],
     notes_field(),
 ])
 
