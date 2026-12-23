@@ -116,7 +116,8 @@ class Study:
 
     def open_run(self, name: str) -> Run:
         """Open a run of this Study again, by the name it was started with, and print how far
-        it got: each step done, and the step `run.go()` carries on at.
+        it got: each step done, and where `run.go()` carries on: a changed Run file can have it
+        make the Run plan again, then go on from a later step.
 
         `name` is the name you gave `new_run`, such as "first-look". If you started more than
         one run of that name, it opens the latest, `run-explore-first-look-2` say, and tells

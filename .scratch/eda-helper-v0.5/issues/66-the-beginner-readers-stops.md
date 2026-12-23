@@ -180,3 +180,8 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   emptied by leaving out rote features isn't another name for `full`: say it held only those (stop
   1, the costliest). Then the rest of 2 and 6, and 4, 5 and 7 to 11, with its over-claims. A pinned
   model alone reads the Markov blanket; no stage tries it.
+
+- 2026-12-23, maintainer, from 78's reader ([its report](../reports/78-beginner-reader.md)). The
+  `open_run` printout names the Run file keys that changed. The Dashboard says where a run goes on
+  from after a change to `suite.pin`, `suite.settings` and `suite.leaderboard` too. `CHANGES.md` is
+  done.

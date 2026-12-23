@@ -96,8 +96,9 @@ _Avoid_: config, settings file, parameters
 
 **Checkpoint**:
 What a step of a run saves of its work, so a run that stops, crashes or has its inputs changed
-resumes at the first step whose saved work no longer matches; a long step resumes after its
-last saved Target or model.
+resumes at the first step whose saved work no longer matches. The steps after it run again too,
+except those that nothing changed for when only the Run plan is made again. A long step resumes
+after its last saved Target or model.
 _Avoid_: backup, snapshot, cache
 
 **Workflow notebook**:

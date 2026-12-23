@@ -108,7 +108,8 @@ comes first. The version is the one `eda_helper/version.txt` names.
   step. It keeps the distributions, the unusual rows and drift, the tests and the pruning it
   had. A control chart, run rule, capability study, `mahalanobis` or test in `suite.add` goes
   on from the earlier step that runs it. If the new Run plan changes a Proposal you decided
-  on, the run waits for your Decision again. The results are the same as a new run's.
+  on, the run waits for your Decision again, then runs the steps that read it. The results are
+  the same as a new run's, but for the run's own records of its times and openings.
   `study.open_run` and the Dashboard say where the run goes on from.
 - **kNN reads fewer columns where the data allows.** Where k-nearest neighbours would read more
   than 15 columns, explore estimates how many directions the rows spread in. The search then

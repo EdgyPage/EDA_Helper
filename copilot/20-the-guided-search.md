@@ -83,7 +83,8 @@ Person: "skip the search; just fit the plain fits."
 1. **What changes**: one or two sentences.
 2. **The Run file**: one ```json block, last, holding `suite` whole.
 3. **Next**: "Run `run.go()`"; a change to `suite.pin` or `suite.settings` reruns explore from
-   its models step, and one to the budget, `suite.only` or `suite.add` from its first.
+   its models step, and one to the budget, `suite.only` or a model in `suite.add` makes the
+   Run plan again, then does the same.
 
 ## Self-check
 

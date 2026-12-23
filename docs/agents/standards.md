@@ -330,6 +330,8 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Name the interactions stage's options, for the Run plan and the search | `run_plan.interaction_options_of` (0.5's 73) |
 | Say whether a Target's smallest class is rare enough for class balance to be tried | `run_plan.has_rare_class` (0.5's 73) |
 | Take the Training rows the search's stages fit on | `search.stage_rows_of` (0.5's 73) |
+| What a step sees of the Run file, in its fingerprint and when it runs | `workflows.Step.sections_of` (0.5's 78), which reads through `workflows.run_file_sections` |
+| Say where a finished run goes on from after a change to a Run file key | `workflows.rerun_text` (0.5's 78) |
 | Whether two simple models show a Target can be predicted, checked before a search | `target_gate.target_gate_of` (0.5's 70) |
 | Whether a row's nearest rows show a Target can be predicted, in the space kNN reads, checked before kNN's settings are searched | `target_gate.target_gate_of(neighbours_alone=True)` (0.5's 54) |
 | Why kNN is refused for a Target, in words | `target_gate.TargetGate.neighbour_refusal` (0.5's 54) |
