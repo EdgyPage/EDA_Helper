@@ -659,7 +659,7 @@ def test_a_packet_link_names_its_file_and_stays_in_the_page_s_folder() -> None:
     assert page.packet_link("packet/graph/distance.svg") == (
         '<a href="packet/graph/distance.svg">distance.svg</a>')
     with pytest.raises(ValueError, match="page's folder"):
-        page.packet_link("/etc/passwd")
+        page.packet_link("/elsewhere/distance.svg")
 
 
 # The functions that write a link's `<a href` themselves: page.link_html, which every other
