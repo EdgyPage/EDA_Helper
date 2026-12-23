@@ -281,6 +281,27 @@ def test_kernel_fit_checkpoints_reject_only_a_fit_over_the_new_cap(
         assert "fold_iterations" not in card.data
 
 
+@pytest.mark.parametrize(("name", "kind", "limit_name"), [
+    ("approximate_kernel_svm", "boolean", "LIBLINEAR_ITERATIONS"),
+    ("quantile_median", "numeric", "QUANTILE_ITERATIONS")])
+def test_a_fit_read_back_still_says_it_stopped_at_its_limit_on_its_card(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, kind: str,
+        limit_name: str) -> None:
+    model = suite_models.model_row(name)
+    rows = model_rows(kind)
+    writer, reader = fit_writer_and_reader(tmp_path)
+    monkeypatch.setattr(suite_models, limit_name, 2)
+    made = suite_models.fit_with_warnings(model, rows, "full")
+    writer.write(model, rows, "full", made)
+    fit, warned = reader.read(model, rows, "full")
+
+    assert reader.count == 1
+    assert warned == made[1]
+    stops = model_cards.model_card_of(fit, rows).data["convergence"]
+    assert {(each["stop"], each["limit"]) for each in stops} == {("limit", 2)}
+    assert stops == model_cards.model_card_of(made[0], rows).data["convergence"]
+
+
 def test_later_steps_share_the_training_and_quantile_samples_but_keep_knns_own(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Exercise a separate quantile sample without needing more than 50,000 Training rows.

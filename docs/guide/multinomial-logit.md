@@ -30,7 +30,9 @@ time.
   this ships in the libraries the Toolbox uses, so it isn't checked.
 - Every class present in the sample, else the fit is refused with a warning.
 
-A fit that stops before it settles is kept with a warning to read its coefficients with care.
+A fit stops when it converges, which means more iterations would barely change it. One that stops
+without converging is kept with a warning to read its coefficients with care, and its Model card
+says so.
 
 ## Its effect size, and how to read it
 

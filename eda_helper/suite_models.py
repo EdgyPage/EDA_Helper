@@ -90,7 +90,8 @@ from __future__ import annotations
 import itertools
 import math
 import warnings
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import NoReturn
@@ -106,6 +107,7 @@ from sklearn.discriminant_analysis import (LinearDiscriminantAnalysis,
                                            QuadraticDiscriminantAnalysis)
 from sklearn.ensemble import (HistGradientBoostingClassifier, HistGradientBoostingRegressor,
                               RandomForestClassifier, RandomForestRegressor)
+from sklearn.exceptions import ConvergenceWarning as SklearnConvergenceWarning
 from sklearn.kernel_approximation import Nystroem
 from sklearn.linear_model import ElasticNetCV
 from sklearn.model_selection import GroupKFold
@@ -121,6 +123,7 @@ from statsmodels.miscmodels.ordinal_model import OrderedModel, OrderedResults
 from statsmodels.regression.quantile_regression import QuantReg, QuantRegResults
 from statsmodels.robust.norms import HuberT
 from statsmodels.robust.scale import mad
+from statsmodels.tools.sm_exceptions import ConvergenceWarning, IterationLimitWarning
 
 from .cache import exact_quantiles, histogram_of, stated_sample
 from .checkpoints import inner_part
@@ -171,8 +174,28 @@ _MAX_BATCH_INDEPENDENT_CLASSES = 7
 TREE_DEPTH = SETTINGS["shallow_tree"]["depth"].default
 TREE_LEAF_ROWS = 100
 TREE_LEAF_SHARE = 0.01
-# The most iterations a sampled statsmodels fit takes before the library warns it unsettled.
+# A fit stops when it converges. Each limit below is only for one that can't. The counts beside
+# them are the most a converging fit took on the example Study or the tests' planted data.
+# The multinomial Logit's Newton steps (6), the ordered Logit's search (at most 154) and robust
+# regression's weighted fits (23).
 MOST_ITERATIONS = 500
+# liblinear's passes, for the linear SVM (7), the linear SVR (1,738) and the approximate kernel
+# SVM (1,855 for classes, 49,219 for a number).
+LIBLINEAR_ITERATIONS = 1_000_000
+# The elastic net's passes at each penalty, on each tuning fold and in the final fit (18).
+ELASTIC_NET_ITERATIONS = 100_000
+# Quantile regression's weighted fits (2,691, and 5,604 for the end of a prediction interval).
+QUANTILE_ITERATIONS = 100_000
+# How a solver's run ended (`SolverStop.stop`): it converged, it reached the iteration limit
+# without converging, or its library ended it before either.
+CONVERGED = "converged"
+AT_LIMIT = "limit"
+BY_SOLVER = "solver"
+# The fits one model's record names (`SolverStop.fit`): the one its predictions read, those a
+# penalty is chosen on, and each of the calibrated SVMs', by its fold's number from 1.
+FINAL_FIT = "final"
+TUNING_FOLDS = "tuning folds"
+CALIBRATION_FOLD = "calibration fold"
 # How many rows are predicted at once, so predicting any number of rows holds a few columns.
 PREDICT_ROWS = 100_000
 # The equal-count bins of a calibration curve.
@@ -328,6 +351,20 @@ class ModelRows:
 
 
 @dataclass(frozen=True, kw_only=True)
+class SolverStop:
+    """How one fit's solver ended. `fit` is FINAL_FIT, TUNING_FOLDS (every fit a penalty was
+    chosen on, together) or CALIBRATION_FOLD and its number. `stop` is CONVERGED, AT_LIMIT or
+    BY_SOLVER; the tuning folds share one, AT_LIMIT if any of their fits reached its limit.
+    `iterations` is how many it took, or None where its library doesn't say, and `limit` is the
+    most it could take."""
+
+    fit: str
+    stop: str
+    iterations: int | None
+    limit: int
+
+
+@dataclass(frozen=True, kw_only=True)
 class FittedModel:
     """One model fitted on the Training part. `name` is its row's name and its list of
     Predictors, such as "ols (full)". `sample` is the stated sample it was fitted on, or None
@@ -336,7 +373,10 @@ class FittedModel:
     standard error, p-value and interval at the rows' confidence level); `tree` is the shallow
     tree's table of nodes, and `split_pairs` the pairs of columns it splits on one below the
     other. `estimator` is what its row's predict function reads: for a quantile regression,
-    the array of its coefficients, the `coefficient` column of `coefficients`."""
+    the array of its coefficients, the `coefficient` column of `coefficients`. `convergence`
+    says how each of an iterating model's solver runs ended, in fitting order. It is empty for
+    a model that doesn't iterate, a streamed GLM (refused unless it settles) and a quantile
+    regression rebuilt from its coefficients."""
 
     name: str
     row: str
@@ -352,6 +392,7 @@ class FittedModel:
     split_pairs: list[tuple[str, str]] = field(default_factory=list)
     selected_terms: tuple[int, ...] | None = None
     aliased_terms: tuple[str, ...] = ()
+    convergence: tuple[SolverStop, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1089,6 +1130,42 @@ def _library_warnings_of(caught: list[warnings.WarningMessage], row_name: str,
     return library_warnings
 
 
+@contextmanager
+def _warnings_noted() -> Iterator[list[warnings.WarningMessage]]:
+    """The warnings given inside the block, for a fit whose library says how it ended only by
+    a warning. Each is given again at the block's end, so whoever called the fit sees it."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        yield caught
+    for each in caught:
+        warnings.warn_explicit(each.message, each.category, each.filename, each.lineno)
+
+
+def _count_of_warnings(caught: list[warnings.WarningMessage], category: type[Warning]) -> int:
+    """How many of the warnings `caught` are of `category`."""
+    return sum(issubclass(each.category, category) for each in caught)
+
+
+def _stop_of(reached_limit: bool) -> str:
+    """How a fit ended (`SolverStop.stop`) whose solver ends only by converging or at its
+    limit, from whether it reached the limit without converging."""
+    return AT_LIMIT if reached_limit else CONVERGED
+
+
+def _liblinear_stop(fit: str, model: LinearSVC | LinearSVR) -> SolverStop:
+    """How liblinear's fit of `model` ended. Like scikit-learn's own warning, it counts a fit
+    that took as many passes as it could as stopped at its limit."""
+    iterations = int(model.n_iter_)
+    return SolverStop(fit=fit, stop=_stop_of(iterations >= model.max_iter),
+                      iterations=iterations, limit=model.max_iter)
+
+
+def _calibration_stops(model: CalibratedClassifierCV) -> tuple[SolverStop, ...]:
+    """How the fit on each of a calibrated linear SVM's folds ended, in fitting order."""
+    return tuple(_liblinear_stop(f"{CALIBRATION_FOLD} {number}", fold.estimator)
+                 for number, fold in enumerate(model.calibrated_classifiers_, start=1))
+
+
 def _unestimated_sentences(row: ModelRow, rows: ModelRows, set_name: str,
                            aliased: tuple[str, ...]) -> list[str]:
     """The warnings for the terms `aliased` a fit of `row` on `rows` could not estimate,
@@ -1127,11 +1204,11 @@ def _failed_fit_sentence(row: ModelRow, set_name: str, reason: str) -> str:
 
 def library_warning_sentence(row_name: str, set_name: str, warning_name: str) -> str:
     """The warning for a model its library warned about while fitting, such as a fit that
-    stopped before it settled, with its proposed alternative."""
+    stopped before it converged, with its proposed alternative."""
     row = model_row(row_name)
     return (f"{row.title} on the {set_name} Predictors was fitted, but its library warned "
             f"({warning_name}) while fitting it, often that the fit stopped before it "
-            f"settled, so read its coefficients and scores with care. Proposed instead: "
+            f"converged, so read its coefficients and scores with care. Proposed instead: "
             f"{row.alternative}")
 
 
@@ -1282,7 +1359,11 @@ def fit_multinomial_logit(rows: ModelRows, set_name: str) -> FittedModel:
                           "p_value": results.pvalues.T.ravel(),
                           "interval_low": params - reach, "interval_high": params + reach})
     fit = _sampled_model("multinomial_logit", rows, set_name, results, table)
-    return replace(fit, selected_terms=selected, aliased_terms=aliased)
+    # Newton's steps end only by converging or at the limit.
+    ended = results.mle_retvals
+    stop = SolverStop(fit=FINAL_FIT, stop=_stop_of(not ended["converged"]),
+                      iterations=int(ended["iterations"]), limit=MOST_ITERATIONS)
+    return replace(fit, selected_terms=selected, aliased_terms=aliased, convergence=(stop,))
 
 
 def predict_multinomial_logit(fit: FittedModel, rows: ModelRows,
@@ -1308,7 +1389,23 @@ def fit_ordered_logit(rows: ModelRows, set_name: str) -> FittedModel:
         method="bfgs", disp=False, maxiter=MOST_ITERATIONS)
     table, unestimated = _statsmodels_table(results, terms, rows.level)
     fit = _sampled_model("ordered_logit", rows, set_name, results, table)
-    return replace(fit, selected_terms=selected, aliased_terms=aliased + unestimated)
+    return replace(fit, selected_terms=selected, aliased_terms=aliased + unestimated,
+                   convergence=(_bfgs_stop(results.mle_retvals),))
+
+
+def _bfgs_stop(ended: dict[str, object]) -> SolverStop:
+    """How the ordered Logit's search ended, from what BFGS returned: its `warnflag` is 1 at
+    the iteration limit, and 2 or 3 where it lost precision or met a value that isn't a
+    number. It gives no count of its iterations."""
+    if ended["converged"]:
+        stop = CONVERGED
+    elif ended["warnflag"] == 1:
+        stop = AT_LIMIT
+    else:
+        stop = BY_SOLVER
+    return SolverStop(fit=FINAL_FIT, stop=stop,
+                      iterations=MOST_ITERATIONS if stop == AT_LIMIT else None,
+                      limit=MOST_ITERATIONS)
 
 
 class _OrderedLogit(OrderedModel):
@@ -1415,7 +1512,14 @@ def _quantile_model(row: str, quantile: float, rows: ModelRows, set_name: str) -
     positions = _sample_positions_of(rows, rows.quantile_sample)
     design, kept_terms, _, aliased = _independent_sample_design(
         rows, predictors, positions, constant=True)
-    results = QuantReg(rows.values[positions], design).fit(q=quantile)
+    with _warnings_noted() as caught:
+        results = QuantReg(rows.values[positions], design).fit(
+            q=quantile, max_iter=QUANTILE_ITERATIONS)
+    stop = CONVERGED
+    if _count_of_warnings(caught, IterationLimitWarning):
+        stop = AT_LIMIT
+    elif _count_of_warnings(caught, ConvergenceWarning):  # Its steps repeat in a cycle.
+        stop = BY_SOLVER
     coefficients, unestimated = _statsmodels_table(results, kept_terms, rows.level)
     if aliased:
         coefficients = (coefficients.set_index("term").reindex(_terms_of(rows, predictors))
@@ -1424,7 +1528,10 @@ def _quantile_model(row: str, quantile: float, rows: ModelRows, set_name: str) -
     # The model keeps only its coefficients table; the fit's results, which hold the sample's
     # rows of every Predictor, are let go, since a prediction reads only the coefficients.
     return replace(quantile_model_of(row, rows, set_name, coefficients),
-                   aliased_terms=aliased + unestimated)
+                   aliased_terms=aliased + unestimated,
+                   convergence=(SolverStop(fit=FINAL_FIT, stop=stop,
+                                           iterations=int(results.iterations),
+                                           limit=QUANTILE_ITERATIONS),))
 
 
 def _quantile_sample_of(sample: Sample, target_type: str) -> Sample:
@@ -1930,20 +2037,23 @@ def fit_robust_regression(rows: ModelRows, set_name: str) -> FittedModel:
                                                               / fit.standard_errors)),
                           "interval_low": fit.coefficients - reach,
                           "interval_high": fit.coefficients + reach})
+    stop = SolverStop(fit=FINAL_FIT, stop=fit.stop, iterations=fit.iterations,
+                      limit=MOST_ITERATIONS)
     return replace(_sampled_model("robust_regression", rows, set_name, fit, table),
-                   aliased_terms=aliased)
+                   aliased_terms=aliased, convergence=(stop,))
 
 
 @dataclass(frozen=True, kw_only=True)
 class _HuberFit:
     """Huber's robust regression: each term's coefficient and its standard error (Huber's
     first, "H1", as statsmodels' RLM gives by default), the scale of the misses the weights
-    are measured in, and the weighted fits it took."""
+    are measured in, the weighted fits it took, and how it ended (`SolverStop.stop`)."""
 
     coefficients: np.ndarray
     standard_errors: np.ndarray
     scale: float
     iterations: int
+    stop: str
 
 
 def _huber_fit(target: np.ndarray, design: np.ndarray) -> _HuberFit:
@@ -1953,13 +2063,15 @@ def _huber_fit(target: np.ndarray, design: np.ndarray) -> _HuberFit:
     row weighted by Huber's weight of its miss over the scale; it stops when the sum of
     Huber's ρ changes by no more than 1e-8, or after MOST_ITERATIONS fits. A scale of 0, a
     fit that misses over half the rows by nothing, stops it as it stops RLM: no miss can be
-    measured against that scale, so the standard errors are missing."""
+    measured against that scale, so the standard errors are missing. RLM warns that such a
+    fit didn't converge, so it counts as stopped by the solver."""
     norm = HuberT()
     coefficients = np.linalg.lstsq(design, target, rcond=None)[0]
     residuals = target - design @ coefficients
     scale = float(mad(residuals, center=0))
     deviance = _huber_deviance_of(norm, residuals, np.ones(len(target)), design.shape[1])
     iterations = 1
+    stop = BY_SOLVER
     while scale > 0:
         root = np.sqrt(norm.weights(residuals / scale))
         coefficients = np.linalg.lstsq(design * root[:, None], target * root, rcond=None)[0]
@@ -1968,12 +2080,16 @@ def _huber_fit(target: np.ndarray, design: np.ndarray) -> _HuberFit:
         before = deviance
         deviance = _huber_deviance_of(norm, residuals, root ** 2, design.shape[1])
         iterations += 1
-        if abs(deviance - before) <= HUBER_TOLERANCE or iterations >= MOST_ITERATIONS:
+        if abs(deviance - before) <= HUBER_TOLERANCE:
+            stop = CONVERGED
+            break
+        if iterations >= MOST_ITERATIONS:
+            stop = AT_LIMIT
             break
     errors = (_huber_standard_errors(norm, residuals / scale, scale, design) if scale > 0
               else np.full(design.shape[1], np.nan))
     return _HuberFit(coefficients=coefficients, scale=scale, iterations=iterations,
-                     standard_errors=errors)
+                     stop=stop, standard_errors=errors)
 
 
 def _huber_deviance_of(norm: HuberT, residuals: np.ndarray, weights: np.ndarray,
@@ -2018,8 +2134,10 @@ def fit_elastic_net(rows: ModelRows, set_name: str) -> FittedModel:
     sample, positions = _smaller_sample_of(rows, chosen["rows"])
     design = _design_of(rows, predictors, positions, constant=False)
     model = make_pipeline(StandardScaler(), ElasticNetCV(
-        l1_ratio=chosen["l1_ratio"], cv=_folds_of(rows, positions)))
-    model.fit(design, rows.values[positions])
+        l1_ratio=chosen["l1_ratio"], cv=_folds_of(rows, positions),
+        max_iter=ELASTIC_NET_ITERATIONS))
+    with _warnings_noted() as caught:
+        model.fit(design, rows.values[positions])
     scaler, net = model[0], model[-1]
     slopes = net.coef_ / scaler.scale_
     constant = net.intercept_ - float(slopes @ scaler.mean_)
@@ -2029,7 +2147,22 @@ def fit_elastic_net(rows: ModelRows, set_name: str) -> FittedModel:
                           "coefficient": np.concatenate([[constant], slopes]),
                           "standard_error": no_interval, "p_value": no_interval,
                           "interval_low": no_interval, "interval_high": no_interval})
-    return _sampled_model("elastic_net", rows, set_name, model, table, sample=sample)
+    return replace(_sampled_model("elastic_net", rows, set_name, model, table, sample=sample),
+                   convergence=_elastic_net_stops(net, caught))
+
+
+def _elastic_net_stops(net: ElasticNetCV, caught: list[warnings.WarningMessage]
+                       ) -> tuple[SolverStop, SolverStop]:
+    """How the elastic net's fits on its tuning folds ended, together, and its final fit,
+    from the warnings `caught`: scikit-learn gives one for each fit that reached the limit,
+    and counts only the final fit's passes."""
+    fits_at_limit = _count_of_warnings(caught, SklearnConvergenceWarning)
+    final_at_limit = fits_at_limit > 0 and net.n_iter_ >= net.max_iter
+    folds_at_limit = fits_at_limit - 1 if final_at_limit else fits_at_limit
+    return (SolverStop(fit=TUNING_FOLDS, stop=_stop_of(folds_at_limit > 0),
+                       iterations=None, limit=net.max_iter),
+            SolverStop(fit=FINAL_FIT, stop=_stop_of(final_at_limit),
+                       iterations=int(net.n_iter_), limit=net.max_iter))
 
 
 def _smaller_sample_of(rows: ModelRows, size: int) -> tuple[Sample, np.ndarray]:
@@ -2152,13 +2285,15 @@ def fit_linear_svm(rows: ModelRows, set_name: str) -> FittedModel:
     the coefficients' size."""
     model = make_pipeline(StandardScaler(), _calibrated_linear_svm(
         rows.seed, settings_of(rows, "linear_svm")["C"]))
-    return _classifier_on_design("linear_svm", model, rows, set_name)
+    fit = _classifier_on_design("linear_svm", model, rows, set_name)
+    return replace(fit, convergence=_calibration_stops(model[-1]))
 
 
 def _calibrated_linear_svm(seed: int, c: float) -> CalibratedClassifierCV:
     """The linear SVM at the penalty `c`, its chances calibrated by Platt's sigmoid on
     SVM_FOLDS folds."""
-    return CalibratedClassifierCV(LinearSVC(C=c, random_state=seed), cv=SVM_FOLDS)
+    return CalibratedClassifierCV(
+        LinearSVC(C=c, random_state=seed, max_iter=LIBLINEAR_ITERATIONS), cv=SVM_FOLDS)
 
 
 def _has_no_spread_along_some_direction(spreads: np.ndarray) -> bool:
@@ -2225,12 +2360,13 @@ def fit_linear_svr(rows: ModelRows, set_name: str) -> FittedModel:
     model = make_pipeline(StandardScaler(), _linear_svr(rows.seed, chosen["C"],
                                                         chosen["epsilon"]))
     model.fit(_design_of(rows, predictors, positions, constant=False), rows.values[positions])
-    return _sampled_model("linear_svr", rows, set_name, model)
+    return replace(_sampled_model("linear_svr", rows, set_name, model),
+                   convergence=(_liblinear_stop(FINAL_FIT, model[-1]),))
 
 
 def _linear_svr(seed: int, c: float, epsilon: float) -> LinearSVR:
     """The linear SVR at the penalty `c` and the miss it ignores, `epsilon`."""
-    return LinearSVR(C=c, epsilon=epsilon, random_state=seed)
+    return LinearSVR(C=c, epsilon=epsilon, random_state=seed, max_iter=LIBLINEAR_ITERATIONS)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -2326,7 +2462,10 @@ def fit_approximate_kernel_svm(rows: ModelRows, set_name: str) -> FittedModel:
         components, chosen["gamma"])
     model.fit(columns, target)
     fitted = _KernelSvm(columns=kernel, model=model)
-    return _sampled_model(KERNEL_SVM, rows, set_name, fitted, sample=sample)
+    stops = ((_liblinear_stop(FINAL_FIT, model),) if isinstance(model, LinearSVR)
+             else _calibration_stops(model))
+    return replace(_sampled_model(KERNEL_SVM, rows, set_name, fitted, sample=sample),
+                   convergence=stops)
 
 
 def _kernel_columns_fitted_on(design: np.ndarray, seed: int, components: int,
@@ -3003,7 +3142,8 @@ def calibration_curve_of(actual: np.ndarray, chance: np.ndarray,
 
 # --- A time-to-event Target's models --------------------------------------------------------
 
-# The most Newton steps statsmodels' PHReg takes fitting cox: its own default.
+# The most Newton steps statsmodels' PHReg takes fitting cox: its own default. The tests'
+# planted data converged within 6.
 COX_ITERATIONS = 100
 # The models' scores of a time-to-event Target, and their calibration at each horizon.
 TIME_TO_EVENT_SCORE_COLUMNS = ("row", "model", "predictor_set", "rows", "events", "harrell_c",
@@ -3237,10 +3377,16 @@ def _cox_fit_of(training_units: Durations, terms: CoxTerms, columns: Mapping[str
         "level": [level_name for _, level_name in terms.terms],
         "coefficient": model.coefficients, "interval_low": intervals[:, 0],
         "interval_high": intervals[:, 1], "centre": terms.centres})
+    # Newton's steps end only by converging or at the limit, where statsmodels warns. PHReg
+    # gives no count of them.
+    reached_limit = _count_of_warnings(caught, ConvergenceWarning) > 0
+    stop = SolverStop(fit=FINAL_FIT, stop=_stop_of(reached_limit),
+                      iterations=COX_ITERATIONS if reached_limit else None,
+                      limit=COX_ITERATIONS)
     saved = FittedModel(name=name, row="cox", predictor_set=set_name,
                         predictors=list(terms.names), sample=None,
                         rows_used=len(training_units.rows), estimator=model,
-                        coefficients=coefficients)
+                        coefficients=coefficients, convergence=(stop,))
     risk = model.risk_of(design)
     return (TimeToEventFit(name=name, row="cox", set_name=set_name, risk=risk,
                            shares=model.shares_of(risk), saved=saved),

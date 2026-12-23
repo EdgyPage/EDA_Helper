@@ -51,11 +51,13 @@ import report_checks
 from eda_helper import (artifacts, bayesian_network, intervals, model_cards,
                         report_explore_cards, suite_models, understanding)
 from eda_helper.clean_dataset import PARTS
+from eda_helper.records import ArtifactData
 from eda_helper.text import number_text
 from test_bayesian_network import drawn_graph, split_columns
-from test_suite_models import (SETS, SITE_SHIFTS, SITES, TRAINING, VALIDATION, _categories,
-                               coefficient, many_predictor_rows, planted_columns,
-                               quiet_fit, rows_with_settings, with_missing_x1)
+from test_suite_models import (ITERATING, SETS, SITE_SHIFTS, SITES, TRAINING, VALIDATION,
+                               _categories, coefficient, iterating_fit, many_predictor_rows,
+                               model_rows, planted_columns, quiet_fit, rows_with_settings,
+                               solver_fits_of, stopped_by_its_solver, with_missing_x1)
 
 # The closed-form models, each with the Target type its planted data has ("positive" is a
 # number Target above zero, for the Gamma model and log-OLS).
@@ -284,6 +286,62 @@ def test_the_kernel_card_saves_and_shows_the_columns_used_and_each_fold_s_iterat
         assert reason in note.lower()
     else:
         assert not saved.get("kernel_column_note")
+
+
+def shown_card(card: ArtifactData, folder: Path) -> tuple[dict[str, object], str]:
+    """The card's JSON copy as the Data packet holds it, and the words the page shows for it."""
+    saved = json.loads(artifacts.write_artifact(card, folder).read_text(encoding="utf-8"))
+    body = report_explore_cards.card_html(replace(card, data=saved), report_checks.links(0.95),
+                                          None)
+    return saved, report_checks.text_of(report_checks.tree_of(body))
+
+
+def iterating_card(row: str, kind: str) -> ArtifactData:
+    """The Model card of `row` on `kind`'s planted Target."""
+    fit, _ = iterating_fit(row, kind)
+    if row == "cox":
+        return model_cards.cox_card_of(fit, target="days", dataset="clean", seed=1, level=0.95,
+                                       chosen_by_only=False, lineage={}, transforms={})
+    return model_cards.model_card_of(fit, model_rows(kind))
+
+
+@pytest.mark.parametrize(("row", "kind", "limit_name", "low"), ITERATING)
+def test_a_card_saves_and_says_that_a_fit_stopped_at_its_limit_without_converging(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, row: str, kind: str,
+        limit_name: str, low: int) -> None:
+    monkeypatch.setattr(suite_models, limit_name, low)
+    saved, words = shown_card(iterating_card(row, kind), tmp_path)
+
+    names = solver_fits_of(row, kind)
+    assert [(each["fit"], each["stop"], each["limit"]) for each in saved["convergence"]] == [
+        (name, "limit", low) for name in names]
+    assert "without converging" in words
+    assert f"limit of {low}" in words
+    if "tuning folds" in names:
+        assert "tuning fold" in words and "final fit" in words
+    if len(names) == 3:
+        assert "calibration fold" in words
+
+
+@pytest.mark.parametrize(("row", "kind"), [("approximate_kernel_svm", "boolean"),
+                                           ("linear_svr", "numeric"), ("cox", "time_to_event")])
+def test_a_converged_fit_s_card_saves_that_and_never_says_it_stopped_short(
+        tmp_path: Path, row: str, kind: str) -> None:
+    saved, words = shown_card(iterating_card(row, kind), tmp_path)
+
+    assert [(each["fit"], each["stop"]) for each in saved["convergence"]] == [
+        (name, "converged") for name in solver_fits_of(row, kind)]
+    assert "without converging" not in words
+
+
+def test_a_card_names_a_solver_s_own_early_stop_without_blaming_the_limit(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    stopped_by_its_solver(monkeypatch, "ordered_logit")
+    saved, words = shown_card(iterating_card("ordered_logit", "ordinal"), tmp_path)
+
+    assert [each["stop"] for each in saved["convergence"]] == ["solver"]
+    assert "without converging" in words
+    assert "limit of" not in words
 
 
 def test_a_model_with_no_settings_lists_none() -> None:

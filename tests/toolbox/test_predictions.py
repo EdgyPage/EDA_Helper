@@ -35,8 +35,8 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
-from eda_helper import (model_cards, period_search, predictions, read, search, steps_explore,
-                        suite_models)
+from eda_helper import (conformal, model_cards, period_search, predictions, read, search,
+                        steps_explore, suite_models)
 from eda_helper.artifacts import artifact_id_of, citation_file_of
 from eda_helper.clean_dataset import PARTS, VALIDATION, open_clean_dataset
 from eda_helper.read import raw_chunks
@@ -576,7 +576,7 @@ def test_a_target_without_stated_costs_gets_no_decision_column(
 
 
 def test_a_grouping_level_never_seen_gets_the_pooled_interval_and_says_so(
-        saved: FinishedRun, tmp_path: Path) -> None:
+        saved: FinishedRun, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fitted, _ = model_of(saved, "order_value", "ols")
     levels = fitted.card["conformal"]["levels"]
     outlying = [level for level in levels
@@ -587,15 +587,25 @@ def test_a_grouping_level_never_seen_gets_the_pooled_interval_and_says_so(
     raw["items"] = "5"
     raw["channel"] = "true"
     raw["region"] = ["central", "outlying", "unseen region"]
+    spans = []
+    predicted_ends = conformal.QuantileEnds.predict
+
+    def noted_ends(*args: object) -> tuple[np.ndarray, np.ndarray]:
+        lower, upper = predicted_ends(*args)
+        spans.append(np.abs(upper - lower))
+        return lower, upper
+
+    monkeypatch.setattr(conformal.QuantileEnds, "predict", noted_ends)
     output = prediction_table_of(fitted, raw, tmp_path / "new.csv")
     assert output["prediction"].notna().all()
     low, high = (output[name].astype(float).to_numpy() for name in INTERVAL)
-    # An unseen level gets the same pooled interval width as a level too small for its own;
-    # region is a Predictor too, so the two rows' predictions differ.
-    np.testing.assert_allclose(high[2] - low[2], high[1] - low[1])
+    # The Target is skewed, so each row's interval widens its own two quantile fits, whose
+    # distance apart differs by region, a Predictor too. An unseen level and one too small for
+    # its own calibration are both widened by the pooled amount.
+    assert levels[0]["quantile_ends"] and len(spans) == 1
     pooled = [level for level in levels if level["grouping_column"] == ""]
-    if not levels[0].get("quantile_ends"):
-        np.testing.assert_allclose(high[2] - low[2], 2 * pooled[0]["half_width"])
+    widened = high - low - spans[0]
+    np.testing.assert_allclose(widened[1:], 2 * pooled[0]["half_width"])
     reason = output["uncertain_because"].iloc[2]
     assert "'unseen region'" in reason and "region" in reason, reason
     assert "pooled" in reason, reason

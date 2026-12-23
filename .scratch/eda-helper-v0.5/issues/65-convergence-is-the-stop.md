@@ -1,7 +1,7 @@
 # 65: Convergence is a fit's stop condition
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 28, 35
 
 ## What to build
@@ -57,3 +57,81 @@ example Study and 14's planted data), and record non-convergence on the card. A 
   `costs.py` and `report_explore_leaderboards.py` alone. A convergence record reaches the card
   through what the fit already returns. If a needed change sits in one of those files, leave it
   undone and name it here; the maintainer makes it after 36 merges.
+
+- 2026-12-22, tests phase. The tests are the `ITERATING` cases and the convergence tests
+  beside them in `test_suite_models.py`, the card tests in `test_model_cards.py` and
+  `test_a_fit_read_back_still_says_it_stopped_at_its_limit_on_its_card` in
+  `test_kept_fits.py`. The seam: `FittedModel.convergence`, a sequence of records with `fit`
+  ("final", "tuning folds", "calibration fold 1" to 3), `stop` ("converged", "limit",
+  "solver" for the library's own early stop), `iterations` (None where the library gives no
+  count) and `limit`; the card's JSON key `convergence` holds the same, and its words say
+  "without converging" and "limit of N". Each limit is a module constant read at fit time:
+  `LIBLINEAR_ITERATIONS`, `ELASTIC_NET_ITERATIONS`, `QUANTILE_ITERATIONS` (new),
+  `MOST_ITERATIONS`, `COX_ITERATIONS`. The two scikit-learn matches of LinearSVR now read
+  `LIBLINEAR_ITERATIONS`. GLMs aren't in the cases: one that doesn't settle is still refused.
+- Tests phase, measured on the planted data (2,000 rows, about 1,200 Training), for the
+  limits. LinearSVR: 549 iterations (number), 371 (counts), 1,738 at C 5 and epsilon 0.5.
+  Kernel SVM for a number: 24,290 and 49,219 (counts); 4,275 on 300 rows and 100 columns.
+  Kernel SVM for classes: 32 to 64, and 1,270 to 1,855 on the 75-row sample, so its folds
+  converge once the limit is above 1,000. Linear SVM 4, elastic net 8, Huber 16, quantile 64
+  (median) and 275 (90th percentile). The example Study isn't measured yet. No test covers a
+  fit kept on disk before this ticket, which has no record and may have stopped at 1,000.
+
+- 2026-12-22, implementation. Built `SolverStop` records on `FittedModel.convergence`, the
+  card's `convergence` key and its sentence for a fit that didn't converge. A fit that
+  converged adds no sentence. A robust regression whose scale is 0 counts as stopped by the
+  solver, as RLM's own warning says. A quantile fit rebuilt from saved coefficients has no
+  record; its card was written with the first fit.
+- Measured on the example Study's Clean dataset (about 28,000 Training rows, a list of 7 or 8
+  Predictors and one of 12 or 13), beside the planted counts above. Every fit converged.
+  Linear SVM 4 to 7; linear SVR 88 to 768; kernel SVM 5 to 8 for classes, 294 to 48,654 for a
+  number (231 s); elastic net's final fit 13 to 18; quantile 192 to 2,691 (82 s), so three of
+  its eight fits passed the library's 1,000; multinomial Logit 6; robust 20 to 23; ordered
+  Logit at most 154, its gradient calls. The example has no time-to-event Target, so Cox was
+  only checked to converge on the planted data.
+- Limits: liblinear 1,000,000 (20 times the most), quantile 100,000 (37 times), elastic net
+  100,000 (its final fits took 18, but near-copies passed 1,000 on the tuning folds).
+  Cox stays at 100 and `MOST_ITERATIONS` at 500. A streamed GLM keeps its refusal at 100
+  passes and has no record.
+- Open, outside Files: an ordered Logit on 80 synthetic terms of very different spreads
+  converged after 325 steps, so 500 isn't far above it. Raising `MOST_ITERATIONS` needs
+  `rules.json`'s `newton_iterations`, `bfgs_iterations` and `huber_iterations`, which
+  `test_costs.py` holds to it. `rules.json` also still calls 1,000 the most steps for
+  `svm_iterations`, `quantile_iterations` and `coordinate_sweeps`, which is no longer true.
+
+- 2026-12-22, fix phase. Routine edit outside Files: `test_predictions.py`'s test of a Grouping
+  level never seen. Its two interval quantile fits converge at 1,423 and 5,604 iterations;
+  before, they stopped at 1,000 and the run dropped them for one shared interval width. The
+  interval now widens those fits, so its width differs by row, and the test checks the pooled
+  amount added to each row's fits.
+
+- 2026-12-22, review fixes. Fixed: the plain expressions in `_elastic_net_stops` and
+  `_card_head_of`, one helper (`_stop_of`) for the repeated converged-or-limit choice, the
+  names and docstring in the card writer, the multinomial Logit guide's two terms for one thing
+  (guide rebuilt), and the prediction intervals' line in `CHANGES.md`.
+- Sample sizes for the example Study's counts above. Every fit read every Training row, since
+  the smallest cap is 50,000: 28,160 rows for `order_value`, 28,234 for `items` and `priority`,
+  27,647 for `late` and 28,011 for `channel`.
+- Limits, corrected. The most a converging quantile fit took is 5,604, an interval's end on
+  `test_predictions.py`'s data, so its limit of 100,000 is 18 times that. Cox's planted fit
+  (600 Units) converges at a limit of 6 and not at 5, so 100 is about 17 times that and stays.
+- Declined: renaming `SolverStop.stop`. The tests phase's tests and the card's saved JSON read
+  that name.
+- Declined here, for the maintainer: `rules.json` is outside Files and isn't a routine edit.
+  It needs `svm_iterations` 1,000,000, and `quantile_iterations` and `coordinate_sweeps`
+  100,000. `MOST_ITERATIONS` can't rise without its three entries there, which
+  `test_costs.py` holds equal to it, so 500 stays only 1.5 times the 325 steps noted above.
+- Not run yet: the SVM scaling tests (they need `--full`, which this phase may not use) and
+  the byte check (it compares commits). Both are in Done when. The beginner reader is the
+  build's next phase; its report gets linked here.
+
+- 2026-12-22, wording. [The beginner reader's report](../reports/65-beginner-reader.md), saved
+  verbatim but for the user's folder in one path, which git may not hold. Fixed stops 3 to 9:
+  the linear SVM's entry says its card names the folds, the elastic net's card says "strength",
+  the two sentences in `CHANGES.md` are reworded, the SVM entries say the card calls passes
+  iterations, "settle" became "converge" where it is about these fits, and `SolverStop`'s
+  docstring is split. The guide is rebuilt.
+- Left for the user, since each changes what a sentence claims: what a reader should do with an
+  unconverged fit and whether its scores are in doubt (stop 1), why a solver stops early, on the
+  card and in the guide entries (stop 2), convergence in the elastic net's entry (stop 4), and
+  "A fit now stops when it converges" in `CHANGES.md` and the guide.

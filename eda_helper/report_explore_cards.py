@@ -17,7 +17,8 @@ from .report_explore_shared import MODELS, _artifacts_from
 from .run_file import SETTINGS
 from .run_plan import BASELINE_ROW
 from .steps_explore import WITH_INTERACTIONS
-from .suite_models import NUMBER_TYPES, model_row
+from .suite_models import (AT_LIMIT, BY_SOLVER, CALIBRATION_FOLD, CONVERGED, FINAL_FIT,
+                           NUMBER_TYPES, TUNING_FOLDS, model_row)
 from .suite_transforms import transform_row
 from .text import number_text
 from .wording import count_of, joined_as_list, sample_size_text
@@ -76,9 +77,9 @@ def _baseline_prediction(target_type: str | None) -> str:
 
 def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | None) -> str:
     """One Model card: its model, its JSON copy's link, whether `suite.only` chose it (or, for
-    the baseline, what it predicts), its Predictors, settings, seed and sample, the decision
-    from your stated costs where it uses this model, then its formula or rules and its
-    permutation importances."""
+    the baseline, what it predicts), its Predictors, settings, seed and sample, any fit that
+    stopped without converging, the decision from your stated costs where it uses this model,
+    then its formula or rules and its permutation importances."""
     data = card.data
     data_file = packet_path_of(card, PACKET_FOLDER)[0]
     name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
@@ -110,6 +111,7 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
         parts.append(_kernel_fit_html(data, links))
     else:
         parts.append(_training_rows_html(data))
+    parts.append(_unconverged_html(data.get("convergence", [])))
     if data.get("decision") is not None:
         parts.append(_card_decision_html(data["decision"], links))
     parts.append(_card_fit_html(data, links, compact=compact))
@@ -145,6 +147,58 @@ def _kernel_fit_html(data: dict[str, object], links: report.ReportLinks) -> str:
             f"<p>The fit used {columns}. {note} "
             f"The solver took {counts} iterations in the three calibration folds, in order. "
             f"{report.guide_links(('approximate-kernel-svm',), links)}</p>")
+
+
+def _unconverged_html(stops: list[dict[str, object]]) -> str:
+    """Which of the model's fits stopped without converging, where each stopped and what that
+    means for reading it, or nothing where every one converged. `stops` is the card's
+    `convergence`."""
+    unconverged = [stop for stop in stops if stop["stop"] != CONVERGED]
+    if not unconverged:
+        return ""
+    sentences = []
+    for how in (AT_LIMIT, BY_SOLVER):
+        for ended in _fits_by_sentence(unconverged, how):
+            sentences.append(f"{_fits_named(ended)} {_stop_text(ended[0])}.")
+    if unconverged[0]["fit"] == TUNING_FOLDS and len(unconverged) == 1:
+        sentences.append("The final fit, which its predictions come from, converged, but "
+                         "another strength might have been chosen.")
+    else:
+        sentences.append("A fit converges when more iterations would barely change it. One "
+                         "that stops before then could still have changed, so read this "
+                         "model's scores and any coefficients with care.")
+    return f"<p>{' '.join(sentences)}</p>"
+
+
+def _fits_by_sentence(unconverged: list[dict[str, object]], how: str
+                      ) -> list[list[dict[str, object]]]:
+    """The fits of `unconverged` that ended as `how`, in the groups one sentence each tells of:
+    the calibration folds together, and any other fit alone."""
+    ended = [stop for stop in unconverged if stop["stop"] == how]
+    folds = [stop for stop in ended if stop["fit"].startswith(CALIBRATION_FOLD)]
+    return ([folds] if folds else []) + [[stop] for stop in ended if stop not in folds]
+
+
+def _fits_named(ended: list[dict[str, object]]) -> str:
+    """The fits of one group as the start of a sentence, such as "The fits in calibration
+    folds 1 and 3"."""
+    fit = ended[0]["fit"]
+    if fit == FINAL_FIT:
+        return "The final fit"
+    if fit == TUNING_FOLDS:
+        return "At least one fit on the tuning folds, which choose the penalty's strength,"
+    numbers = [stop["fit"].removeprefix(CALIBRATION_FOLD).strip() for stop in ended]
+    if len(numbers) == 1:
+        return f"The fit in calibration fold {numbers[0]}"
+    return f"The fits in calibration folds {joined_as_list(numbers)}"
+
+
+def _stop_text(stop: dict[str, object]) -> str:
+    """Where a fit that didn't converge stopped: at its limit, or before it by its solver."""
+    if stop["stop"] == AT_LIMIT:
+        return (f"stopped at the limit of {count_of(stop['limit'], 'iteration')} without "
+                "converging")
+    return "was stopped early by its solver, before its iteration limit, without converging"
 
 
 def _card_decision_html(decision: dict[str, object], links: report.ReportLinks) -> str:

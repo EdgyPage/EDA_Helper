@@ -14,11 +14,21 @@ comes first. The version is the one `eda_helper/version.txt` names.
   why an elastic net can have scores without coefficient intervals.
 - **The approximate kernel SVM.** For a Target of classes, the Toolbox now limits kernel
   columns to a quarter of the rows in the smallest calibration fit, so the solver can
-  settle in fewer iterations. The limit is at least 100, but a sample with fewer rows
+  converge in fewer iterations. The limit is at least 100, but a sample with fewer rows
   can give only one column per row. Class balancing can add rows before the model
   applies its `rows` setting. If the resulting sample has fewer than about 6,000 rows,
   picks and scores can differ from 0.4's. The Model card shows the sample size and
   says when the column limit applied.
+- **Models that fit by iterating.** A fit now stops when it converges, which means more
+  iterations would barely change it. In 0.4 the linear SVR, the approximate kernel SVM and
+  quantile regression could stop after 1,000 iterations, before they converged. Their limits,
+  and the elastic net's, are now far higher, so these models' coefficients, picks and scores
+  can differ from 0.4's and some fits take longer. Prediction intervals for a skewed Target can
+  also change. Each runs between the predictions of two quantile regressions, then is widened.
+  Where one of those fits stopped at the limit, 0.4 gave rows one shared interval width. Now the
+  width can differ from row to row. If a fit still can't converge, its Model card says where it
+  stopped. The card says whether the fit reached its limit or its solver stopped it earlier. It
+  also says whether that was the final fit or one used to choose a penalty.
 - **Explore.** Segment tables now cover the top five models on each Validation Leaderboard,
   or all models if fewer than five were compared. Each class has its own ranking. The
   Report names the models with tables. Only those models compete for best in each Segment
