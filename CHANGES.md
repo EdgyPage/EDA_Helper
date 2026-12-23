@@ -82,6 +82,11 @@ comes first. The version is the one `eda_helper/version.txt` names.
   is clearly better on Validation, by the same paired interval the runner-up check uses.
   Before, it took whichever list scored lower, even by less than the noise. So the lists it
   chooses change less from one run to the next.
+- **kNN reads fewer columns where the data allows.** Before fitting k-nearest neighbours,
+  explore measures how many dimensions the rows really span. On wide data, kNN is offered
+  that many principal components in place of every column. It keeps them only where its
+  Validation score is clearly better. The Model card describes the space used. kNN's
+  scores and pick can differ from 0.4's.
 - **Effects.** A Unit's part of the Split now comes from the same event as its Target value.
   Before, where a Unit had several events at the Target's Node and one had no time, a
   Confirmation outcome could be counted in Training.

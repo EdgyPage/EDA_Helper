@@ -18,6 +18,16 @@ type, beside the always-run models, never in place of one. It keeps its own stat
 of at most 20,000 Training rows, since every prediction searches all the rows it keeps; the Report
 states that sample's size, how many rows it was drawn from, and its seed.
 
+On each Target, the guided search compares kNN's Predictor lists by kNN's own Validation scores.
+kNN reads a scaled design: one column for each number Predictor and one 0/1 column for each level
+of a category after the first, all scaled to the same spread. Where that has more than 15 columns,
+one of the lists is the reduced list: every Predictor, read through a few principal components in
+place of the columns. It keeps as many components as the
+rows' intrinsic dimension rounded up, or as hold 90% of the variance if that is fewer. kNN keeps
+every column unless another list is shown better on the same Validation rows. The plain fit always
+reads every column. The Model card says which it read, with the intrinsic dimension and the
+relative contrast. Neither number rules the model out.
+
 Its settings, which the Run file's `suite.settings` may change under `"knn"`, are `neighbours` 25
 (from 5 to 200), the rows each prediction reads: more smooth each prediction over a wider crowd
 and miss local detail, and fewer follow the nearest few rows, noise among them; and `rows` 20,000
@@ -34,7 +44,8 @@ pass 600 MB or 1 GB.
   differs from any other in one column, two other levels differ in two, and scaling stretches a
   rare level's column most.
 - Few Predictors: with many, every row is far from every other, and the nearest rows are hardly
-  nearer than the rest. Gradient boosting, which always runs, measures no distances.
+  nearer than the rest. The Model card's relative contrast measures this. Gradient boosting,
+  which always runs, measures no distances.
 - Rows independent of each other; the scores' intervals resample whole Units.
 
 ## Its effect size, and how to read it

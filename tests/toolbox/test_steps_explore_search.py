@@ -14,15 +14,17 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.neighbors import KNeighborsRegressor
 from sklearn.tree import DecisionTreeClassifier
 
 import eda_helper as eh
-from eda_helper import (costs, halving, model_cards, report, report_explore, run_file,
-                        run_summary, search, shuffle_test, target_gate, workflows)
+from eda_helper import (costs, halving, model_cards, reduction, report, report_explore,
+                        run_file, run_summary, search, shuffle_test, target_gate, workflows)
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_models, steps_explore_pruning, suite_models)
 from eda_helper.artifacts import artifact_id_of, artifact_of
-from eda_helper.clean_dataset import open_clean_dataset
+from eda_helper.clean_dataset import PARTS, open_clean_dataset
+from eda_helper.guide import entries_of
 from eda_helper.model_cards import card_id_of
 from eda_helper.records import (
     ModelToWrite,
@@ -39,7 +41,7 @@ from eda_helper.workflows import Step, Workflow
 import scaling
 from explore_walks import ACCEPTED, fewer_resamples
 from test_comparing import shown
-from test_model_cards import lists_in
+from test_model_cards import lists_in, shown_card
 from test_run import stub_report
 from test_steps_explore import (_rote_feature_inputs, _rote_feature_rows, interaction_study,
                                 SEARCH_GAIN, through_segments)
@@ -1007,8 +1009,79 @@ def smote_study(folder: Path) -> StepInputs:
     return inputs
 
 
+def curved_target(latent: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """A Target that bends with three hidden numbers, plus noise. It isn't skewed, so no
+    quantile regression is fitted for its intervals, which is slow on such alike columns."""
+    first, second, third = latent.T
+    return np.sin(1.5 * first) + second * third + rng.normal(scale=0.3, size=len(latent))
+
+
+def neighbour_study(folder: Path, table: pd.DataFrame, columns: dict[str, np.ndarray],
+                    target: np.ndarray) -> StepInputs:
+    """An explore run on `columns` that fits kNN alone beside the baseline, the Target gate and
+    the interactions off."""
+    table = table.assign(**columns, value=target)
+    inputs = _rote_feature_inputs(folder, table, list(columns), split_date=None)
+    inputs.run_file["suite"].update(only=["knn"], rounds="off", interactions=0)
+    return inputs
+
+
+def mixed_study(folder: Path) -> StepInputs:
+    """Three hidden numbers seen through 20 columns, each at its own scale,
+    beside a category and the nine 0/1 columns of a ten-level batch, which blur the distances.
+    A batch moves the Target a little, so elastic net keeps some of those. kNN is clearly best
+    on the few principal components."""
+    table = _rote_feature_rows(800, 0)
+    rng = np.random.default_rng(37)
+    latent = rng.normal(size=(len(table), 3))
+    mixed = latent @ rng.normal(size=(3, 20)) + 0.02 * rng.normal(size=(len(table), 20))
+    columns = {f"reading_{place}": mixed[:, place] * 10.0 ** (place % 7 - 3)
+               for place in range(20)}
+    batch = rng.integers(0, 10, len(table))
+    target = curved_target(latent, rng)
+    for level in range(1, 10):
+        columns[f"flag_{level}"] = (batch == level).astype(float)
+        target += (-1) ** level * 0.3 * (batch == level)
+    columns["site"] = table["site"].to_numpy()
+    return neighbour_study(folder, table, columns, target)
+
+
+def sheet_study(folder: Path) -> StepInputs:
+    """Three hidden numbers seen through 24 columns alone, so the principal
+    components hold what the full design does. kNN scores a little better on them, by less
+    than the noise."""
+    table = _rote_feature_rows(800, 0)
+    rng = np.random.default_rng(31)
+    latent = rng.normal(size=(len(table), 3))
+    mixed = latent @ rng.normal(size=(3, 24)) + 0.02 * rng.normal(size=(len(table), 24))
+    return neighbour_study(folder, table, {f"reading_{place}": mixed[:, place]
+                                           for place in range(24)},
+                           curved_target(latent, rng))
+
+
+def few_columns_study(folder: Path) -> StepInputs:
+    """12 independent columns, each moving the Target."""
+    table = _rote_feature_rows(500, 0)
+    rng = np.random.default_rng(30)
+    drawn = rng.normal(size=(len(table), 12))
+    target = drawn[:, ::2].sum(axis=1) + np.sin(2 * drawn[:, 1::2]).sum(axis=1)
+    return neighbour_study(folder, table, {f"reading_{place}": drawn[:, place]
+                                           for place in range(12)},
+                           target + rng.normal(scale=0.5, size=len(table)))
+
+
+def noise_study(folder: Path) -> StepInputs:
+    """24 independent columns the Target never reads."""
+    table = _rote_feature_rows(500, 0)
+    rng = np.random.default_rng(30)
+    drawn = rng.normal(size=(len(table), 24))
+    return neighbour_study(folder, table, {f"reading_{place}": drawn[:, place]
+                                           for place in range(24)},
+                           rng.normal(size=len(table)))
+
+
 STUDIES = {"interactions": interaction_study, "rote features": rote_feature_study,
-           "smote": smote_study}
+           "smote": smote_study, "reduced neighbours": mixed_study}
 
 
 @pytest.mark.parametrize("study", list(STUDIES))
@@ -1610,3 +1683,261 @@ def test_the_report_says_which_list_was_kept_and_whether_another_was_shown_bette
     assert "elastic_net (frozen)" in text and "full (frozen)" in text
     assert "froze each stand-in's option with the smallest score" not in text
     assert "every Predictor unless" in text
+
+
+# --- kNN's own Predictor lists: the reduced space beside the full design -----
+
+
+PLAIN_KNN = "knn (full)"
+
+
+def knn_lists_halved(recorded: Recorded) -> set[str]:
+    """The Predictor lists the halving's kNN candidates read."""
+    return {candidate.stage_choices["predictors"] for candidate in recorded.halved
+            if candidate.model == "knn"}
+
+
+def knn_reason_of(result: StepResult) -> str:
+    """The search's one reason for the list kNN reads, from its path."""
+    (reason,) = [each for each in path_item(result, SEARCH_PROFILE).get("comparisons", [])
+                 if re.search(r"knn|k-nearest", each, re.IGNORECASE)]
+    return reason
+
+
+def searched_knn_of(result: StepResult) -> suite_models.FittedModel:
+    """The kNN fit the search adds beside the plain one."""
+    (found,) = [item.fit for item in result.study_items if isinstance(item, ModelToWrite)
+                and item.fit.row == "knn" and item.fit.name != PLAIN_KNN]
+    return found
+
+
+def rows_and_columns_of(card: dict[str, object], folder: Path, predictors: list[str]
+                        ) -> tuple[suite_models.ModelRows, dict[str, pd.Series]]:
+    """The rows a Model card's fit read, and its `predictors` as pandas columns."""
+    rows = model_cards.design_of(card, open_clean_dataset(folder / str(card["dataset"])))
+    columns = {}
+    for name in predictors:
+        values = np.asarray(rows.predictors[name])
+        if name in rows.levels:
+            values = pd.Categorical.from_codes(values.astype(int), categories=rows.levels[name])
+        columns[name] = pd.Series(values)
+    return rows, columns
+
+
+def test_knn_reads_the_reduced_space_where_validation_shows_it_better(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(mixed_study(tmp_path))
+    assert knn_lists_halved(recorded) == {"reduced"}
+    reason = knn_reason_of(result)
+    assert "reduced" in reason and "was shown better" in reason
+    assert "paired Validation interval" in reason
+    board = board_in(result).set_index("model")
+    fit = searched_knn_of(result)
+    assert board.loc[fit.name, "predictors"] == "reduced"
+    assert board.loc[PLAIN_KNN, "predictors"] == "full"
+    # The stand-ins' own stage is left as it was.
+    stage = predictors_stage_of(recorded)
+    assert stage.options == ["full", "elastic_net"]
+    assert set(stage.choices) == {"ols", search.TREE_STAND_IN}
+    choice = card_json_of(result, "value", fit.name)["list_choice"]
+    assert reason in choice
+    assert "stand-in" not in choice, "kNN's list was compared with kNN itself"
+
+
+def test_the_reduced_space_is_fitted_on_training_and_reused_for_every_later_row(
+        tmp_path: Path) -> None:
+    result = searched(mixed_study(tmp_path))
+    fit = searched_knn_of(result)
+    card = card_json_of(result, "value", fit.name)
+    rows, columns = rows_and_columns_of(card, tmp_path, fit.predictors)
+    training = np.flatnonzero(rows.part == 0)
+    space = reduction.fit_neighbour_space(columns, training, seed=rows.seed)
+    measured = card["neighbour_space"]
+    assert measured["kept_components"] == space.kept_components
+    assert 2 <= space.kept_components <= 4, "three planted dimensions"
+    assert measured["design_columns"] == space.design_columns
+    for name in ("intrinsic_dimension", "contrast", "reduced_contrast"):
+        assert measured[name] == pytest.approx(getattr(space, name), rel=1e-6), name
+    settings = {each["setting"]: each["value"] for each in card["settings"]}
+    nearest = KNeighborsRegressor(n_neighbors=settings["neighbours"]).fit(
+        space.transform(columns, training).to_numpy(), rows.values[training])
+    for part in (1, 2):  # Validation, then Confirmation
+        later = np.flatnonzero(rows.part == part)
+        np.testing.assert_allclose(
+            suite_models.predictions_of(fit, rows, later),
+            nearest.predict(space.transform(columns, later).to_numpy()), rtol=1e-9, atol=1e-9)
+
+
+def test_knn_keeps_the_full_design_where_the_reduced_space_is_not_shown_better(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(sheet_study(tmp_path))
+    assert knn_lists_halved(recorded) == {"full"}
+    reason = knn_reason_of(result)
+    assert "reduced" in reason and "was not shown better" in reason
+    measured = card_json_of(result, "value", PLAIN_KNN)["neighbour_space"]
+    assert measured["design_columns"] == 24 and measured["kept_components"] is None
+    assert measured["intrinsic_dimension"] == pytest.approx(3, abs=0.7)
+    assert measured["contrast"] > 0
+
+
+def test_knn_reads_another_list_where_its_own_scores_show_that_one_better(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # OLS and the trees keep all 33 Predictors, 30 of them noise, which swamps the distances.
+    recorded = recorded_search(monkeypatch)
+    inputs = predictor_list_study(tmp_path, rows_per_part=400, copies=0, noise=30, seed=2)
+    inputs.run_file["suite"].update(only=["knn"], rounds="off", interactions=0)
+    result = searched(inputs)
+    assert set(predictors_stage_of(recorded).choices.values()) == {"full"}
+    assert knn_lists_halved(recorded) == {"elastic_net"}
+    reason = knn_reason_of(result)
+    assert "elastic_net" in reason and "was shown better" in reason
+
+
+@pytest.mark.parametrize(("study", "columns", "dimensions"), [
+    (few_columns_study, 12, (8, 14)), (noise_study, 24, (14, 26))])
+def test_neither_measure_disqualifies_knn_and_a_narrow_design_is_never_reduced(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        study: Callable[[Path], StepInputs], columns: int, dimensions: tuple[int, int]) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(study(tmp_path))
+    assert "reduced" not in knn_lists_halved(recorded)
+    assert PLAIN_KNN in set(board_in(result)["model"])
+    measured = card_json_of(result, "value", PLAIN_KNN)["neighbour_space"]
+    assert measured["design_columns"] == columns
+    assert measured["kept_components"] is None and measured["reduced_contrast"] is None
+    assert dimensions[0] < measured["intrinsic_dimension"] < dimensions[1]
+    assert measured["contrast"] > 0
+
+
+def test_a_design_past_the_fit_memory_limit_leaves_knn_its_full_list(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Room for the principal components of at most 20 columns, where the design has 24.
+    monkeypatch.setattr(reduction, "_FIT_WORKSPACE_BYTES",
+                        20 * 20 * reduction._BYTES_PER_MATRIX_CELL)
+    recorded = recorded_search(monkeypatch)
+    result = searched(sheet_study(tmp_path))
+    assert knn_lists_halved(recorded) == {"full"}
+    assert PLAIN_KNN in set(board_in(result)["model"])
+    measured = card_json_of(result, "value", PLAIN_KNN)["neighbour_space"]
+    assert measured["design_columns"] == 24 and measured["kept_components"] is None
+    assert "fit memory limit" in path_text(result)
+
+
+def test_confirmation_opens_on_the_knn_fit_the_reduced_space_won(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    scored = {}
+    original = steps_explore_confirmation.confirmation_scores_of
+
+    def kept(fits: list[suite_models.FittedModel], chosen: list[str],
+             rows: suite_models.ModelRows, seed: int, **options: object
+             ) -> suite_models.ModelScores:
+        scored.update({fit.name: (fit, rows) for fit in fits if fit.name in chosen})
+        return original(fits, chosen, rows, seed, **options)
+
+    monkeypatch.setattr(steps_explore_confirmation, "confirmation_scores_of", kept)
+    earlier = through_confirmation(mixed_study(tmp_path))
+    fit = searched_knn_of(earlier["models"])
+    assert board_in(earlier["models"]).set_index("model").loc[
+        fit.name, "predictors"] == "reduced"
+    opened, rows = scored[fit.name]
+    positions = np.flatnonzero(rows.part == 2)
+    np.testing.assert_allclose(suite_models.predictions_of(opened, rows, positions),
+                               suite_models.predictions_of(fit, rows, positions),
+                               rtol=1e-9, atol=1e-9)
+
+
+def test_a_search_stopped_after_knn_s_comparison_resumes_to_the_same_candidates(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    unstopped, _ = searching_run(tmp_path / "unstopped", monkeypatch, mixed_study)
+    with fewer_resamples():
+        unstopped.go()
+    expected = list(recorded.halved)
+    assert knn_lists_halved(recorded) == {"reduced"}
+    recorded.halved.clear()
+
+    def stopped(*_args: object, **_options: object) -> None:
+        raise StoppedSearch("stopped as the halving begins")
+
+    run, _ = searching_run(tmp_path / "stopped", monkeypatch, mixed_study)
+    with fewer_resamples():
+        with monkeypatch.context() as patch:
+            patch.setattr(steps_explore_models, "run_halving", stopped)
+            with pytest.raises(StoppedSearch):
+                run.go()
+        run.go()
+    assert recorded.halved == expected
+
+
+def test_a_knn_card_shows_its_space_and_both_measures_in_words(tmp_path: Path) -> None:
+    result = searched(mixed_study(tmp_path))
+    fit = searched_knn_of(result)
+    for name in (fit.name, PLAIN_KNN):
+        card = artifact_of(result, card_id_of("value", name))
+        saved, words = shown_card(card, tmp_path)
+        measured = saved["neighbour_space"]
+        assert "intrinsic dimension" in words and "relative contrast" in words
+        assert f"{measured['design_columns']} columns" in words
+        if name == fit.name:
+            assert f"{measured['kept_components']} principal components" in words
+        else:
+            assert "as is" in words
+
+
+def test_the_run_summary_names_the_change_to_what_knn_reads(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run, _ = searching_run(tmp_path, monkeypatch, mixed_study)
+    records = []
+
+    def kept_report(inputs: StepInputs) -> report.ReportPlan:
+        records.append(inputs.earlier[RUN_RECORD])
+        return stub_report(inputs)
+
+    monkeypatch.setitem(workflows.WORKFLOWS, "explore", dataclasses.replace(
+        workflows.WORKFLOWS["explore"], report=kept_report))
+    with fewer_resamples():
+        run.go()
+    caption = artifact_of(records[-1], run_summary.ARTIFACT_ID).caption
+    assert "nearest neighbours" in caption and "principal components" in caption
+    assert "version 0.5" in caption
+
+
+def reduced_knn_job(training_rows: int, columns: int) -> Callable[[], object]:
+    """kNN fitted on `training_rows` rows' principal components, then predicting 2,000 of them.
+    Three hidden numbers make every column, so the same few components are kept at any size."""
+    rng = np.random.default_rng(41)
+    latent = rng.normal(size=(training_rows, 3))
+    mixed = latent @ rng.normal(size=(3, columns)) + 0.02 * rng.normal(
+        size=(training_rows, columns))
+    names = [f"reading_{place}" for place in range(columns)]
+    table = {name: pd.Series(mixed[:, place]) for place, name in enumerate(names)}
+    table["target"] = pd.Series(latent[:, 0])
+    table["part"] = pd.Series(pd.Categorical([PARTS[0]] * training_rows, categories=PARTS))
+    rows = dataclasses.replace(
+        suite_models.model_rows_of(table, "target", "numeric", {"full": names}, seed=7,
+                                   level=0.95, settings={"knn": {"rows": training_rows}}),
+        reduce_neighbours=True)
+
+    def fit_and_predict() -> None:
+        fit = suite_models.fit_knn(rows, "full")
+        assert fit.rows_used == training_rows
+        assert fit.neighbour_space.kept_components <= 4
+        suite_models.predict_knn(fit, rows, np.arange(2_000))
+
+    return fit_and_predict
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_a_reduced_knn_fit_scales_with_the_rows_it_keeps_and_with_its_columns() -> None:
+    # Past the 5,000 rows the distances are measured on, up to the most rows kNN may keep.
+    scaling.check_time_scales(lambda rows: reduced_knn_job(rows, 20), (50_000, 100_000))
+    scaling.check_time_scales(lambda columns: reduced_knn_job(20_000, columns), (20, 40))
+
+
+def test_the_statistics_guide_explains_both_measures_of_knn_s_space() -> None:
+    dimension, contrast = entries_of(["intrinsic-dimension", "relative-contrast"])
+    assert "TwoNN" in dimension
+    assert "nearest" in contrast and "farthest" in contrast

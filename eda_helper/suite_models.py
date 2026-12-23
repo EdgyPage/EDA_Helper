@@ -113,7 +113,7 @@ from sklearn.linear_model import ElasticNetCV
 from sklearn.model_selection import GroupKFold
 from sklearn.naive_bayes import GaussianNB
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
-from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC, LinearSVR
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
@@ -135,6 +135,7 @@ from .intervals import (estimates_with_unit_intervals_of, level_text, normal_rea
 from .missing_data import (MISSING_LEVEL, MISSING_LEVEL_FILL, Fill, fill_lineage_sentence,
                            fitted_fill)
 from .records import LineageEntry, Proposal, Sample
+from .reduction import NeighbourSpace, fit_neighbour_space
 from .refusals import Refused, refuse
 from .run_file import (ALWAYS_RUN, LATER_KEYS, MODEL_DATA, OUT, SAMPLE_ROWS_SETTING, SETTINGS,
                        ModelSetting)
@@ -321,7 +322,8 @@ class ModelRows:
     reads them, and a Segment's own scores (`segments.segment_table_of`) don't. `settings`
     holds each model's vetted settings the Run file's `suite.settings` sets, by the model's
     name, then the setting's; each fit reads its own (`settings_of`), its default where it is
-    left out."""
+    left out. `reduce_neighbours` has a kNN fit read its design's principal components where
+    the design is wide (`reduction.fit_neighbour_space`), in place of every column."""
 
     target: str
     target_type: str
@@ -349,6 +351,7 @@ class ModelRows:
     graph_rows: ModelRows | None = None
     graph_regression: FittedModel | None = None
     graph_version: str | None = None
+    reduce_neighbours: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -377,7 +380,8 @@ class FittedModel:
     the array of its coefficients, the `coefficient` column of `coefficients`. `convergence`
     says how each of an iterating model's solver runs ended, in fitting order. It is empty for
     a model that doesn't iterate, a streamed GLM (refused unless it settles) and a quantile
-    regression rebuilt from its coefficients."""
+    regression rebuilt from its coefficients. `neighbour_space` is what a kNN fit reads its rows
+    through, fitted on its own sample; None for any other model."""
 
     name: str
     row: str
@@ -394,6 +398,7 @@ class FittedModel:
     selected_terms: tuple[int, ...] | None = None
     aliased_terms: tuple[str, ...] = ()
     convergence: tuple[SolverStop, ...] = ()
+    neighbour_space: NeighbourSpace | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -2319,8 +2324,10 @@ def _classifier_on_design(row: str, model: BaseEstimator, rows: ModelRows,
 def fit_knn(rows: ModelRows, set_name: str) -> FittedModel:
     """kNN (k nearest neighbours) on its own stated sample of its `rows` setting's Training
     rows (KNN_ROWS by default), which it keeps and every prediction searches: the mean of its
-    `neighbours` setting's nearest rows' Target (KNN_NEIGHBOURS), or their share of each class,
-    each design column scaled to the same spread first."""
+    `neighbours` setting's nearest rows' Target (KNN_NEIGHBOURS), or their share of each class.
+    It reads each row through the space fitted on that sample
+    (`reduction.fit_neighbour_space`): each design column scaled to the same spread, or, where
+    `rows.reduce_neighbours` asks for it and the design is wide, its principal components."""
     predictors = rows.predictor_sets[set_name]
     chosen = settings_of(rows, "knn")
     sample, positions = _smaller_sample_of(rows, chosen["rows"])
@@ -2329,24 +2336,53 @@ def fit_knn(rows: ModelRows, set_name: str) -> FittedModel:
         neighbours = KNeighborsRegressor(n_neighbors=count)
     else:
         neighbours = KNeighborsClassifier(n_neighbors=count)
-    model = make_pipeline(StandardScaler(), neighbours)
-    model.fit(_design_of(rows, predictors, positions, constant=False), rows.values[positions])
-    return _sampled_model("knn", rows, set_name, model, sample=sample)
+    columns = _neighbour_columns_of(rows, predictors, positions)
+    every_row = np.arange(len(positions))
+    space = fit_neighbour_space(columns, every_row, seed=rows.seed,
+                                reduce=rows.reduce_neighbours)
+    neighbours.fit(space.transform(columns, every_row).to_numpy(), rows.values[positions])
+    return replace(_sampled_model("knn", rows, set_name, neighbours, sample=sample),
+                   neighbour_space=space)
+
+
+def _neighbour_columns_of(rows: ModelRows, predictors: list[str], positions: np.ndarray
+                          ) -> dict[str, pd.Series]:
+    """The Predictors at `positions` as `reduction.fit_neighbour_space` reads them: a measure
+    as numbers, a category as a pandas category of its levels."""
+    columns = {}
+    for name in predictors:
+        values = rows.predictors[name][positions]
+        if name in rows.levels:
+            columns[name] = pd.Series(pd.Categorical.from_codes(values,
+                                                                categories=rows.levels[name]))
+        else:
+            columns[name] = pd.Series(np.asarray(values, dtype=np.float64))
+    return columns
 
 
 def predict_knn(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -> np.ndarray:
-    """kNN's value or chances, its distances worked out within KNN_WORKING_MEGABYTES at once."""
+    """kNN's value or chances, each row read through the fit's own space and its distances
+    worked out within KNN_WORKING_MEGABYTES at once. A fit version 0.4 saved, which a paired
+    difference between runs may open, has no space: its own scaler reads the design it was
+    fitted on. No new fit is made that way."""
+    if fit.neighbour_space is None:
+        design = _design_of(rows, fit.predictors, positions, constant=False)
+    else:
+        columns = _neighbour_columns_of(rows, fit.predictors, positions)
+        design = fit.neighbour_space.transform(columns, np.arange(len(positions))).to_numpy()
     with config_context(working_memory=KNN_WORKING_MEGABYTES):
-        return predict_on_design(fit, rows, positions)
+        return _predicted_by(fit.estimator, rows, design)
 
 
 def _knn_uses_tree(fit: FittedModel, rows: ModelRows) -> bool:
-    """Brute force can break ties differently after a change in batch size."""
-    if not isinstance(fit.estimator, Pipeline) or not fit.estimator.steps:
+    """Brute force can break ties differently after a change in batch size, and the scores on
+    principal components can round differently."""
+    space = fit.neighbour_space
+    if space is None or space.kept_components is not None:
         return False
     # The fitted search method is private to scikit-learn. Keep the original batches
     # if the library no longer tells us which search its automatic choice fitted.
-    return getattr(fit.estimator[-1], "_fit_method", None) in ("kd_tree", "ball_tree")
+    return getattr(fit.estimator, "_fit_method", None) in ("kd_tree", "ball_tree")
 
 
 def fit_linear_svr(rows: ModelRows, set_name: str) -> FittedModel:

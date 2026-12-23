@@ -48,6 +48,8 @@ from .model_cards import (
     FittedWith, conformal_of, cox_card_of, decisions_of, design_record_of, feature_recipes_of,
     fitted_on_list, model_card_of, replay_rote_feature, with_interaction_columns,
 )
+from .reduction import (NEIGHBOUR_COLUMNS_AS_IS, NEIGHBOUR_LISTS_CHANGE,
+                        exceeds_neighbour_memory)
 from .records import (
     ArtifactData, Claim, LineageEntry, ModelToWrite, Proposal, Sample, SearchCandidate,
     SearchStageResult, StepInputs, StepResult,
@@ -55,7 +57,7 @@ from .records import (
 from .refusals import Refused, refuse
 from .run_file import FILLS, OUT, SETTINGS, target_units_of
 from .run_plan import BASELINE_ROW, BEST, add_result, best_of_latest_run, column_types_of
-from .run_summary import SEARCH_PROFILE, model_sizes_of
+from .run_summary import NEIGHBOUR_LISTS, SEARCH_PROFILE, model_sizes_of
 from .segments import leaderboard_of, leaderboard_slots_of, ranking_measures_of, ranking_rule_of
 from .steps_explore import (
     MODELS_PROFILE, NOT_COMPARED_ROWS, SEARCH_PATH, SEARCH_RUNGS, SEARCH_STAGES, SEED,
@@ -81,7 +83,8 @@ from .steps_explore_model_rows import (
 from .suite_models import (
     CHANCE_TYPES, EXPLANATORY_ROWS, KERNEL_SVM, MODEL_PROPOSAL_PREFIX, MODELS, NUMBER_TYPES,
     QUANTILE_ROWS, TIME_TO_EVENT, FittedModel, ModelFits, ModelRows, ModelScores, ScoreRefusal,
-    SkippedFitWarning, TimeToEventScores, _design_of, chance_refusal_of, complete_follow_up_of,
+    SkippedFitWarning, TimeToEventScores, _design_of, _terms_of, chance_refusal_of,
+    complete_follow_up_of,
     complete_rows_sentence, cox_pooled_levels_of,
     elastic_net_inference_of, fill_lineage_of, fill_training_rows_of, fills_table_of,
     effective_settings_of, fit_with_warnings, fitting_rows_of, kernel_column_cap,
@@ -1553,6 +1556,10 @@ class _SearchLines:
         self.open_stage: tuple[str, datetime.datetime] | None = None
         self.seconds = 0.0
 
+    def add_stage(self, stage: str) -> None:
+        """Count `stage` too, the last before the halving."""
+        self.parts.insert(self.parts.index(HALVING_PART), stage)
+
     def fitted(self, stage: str, fit: Callable[[], object]) -> object:
         """`fit`'s result, one fit of `stage`, its seconds counted to the stage's line."""
         if self.open_stage is None or self.open_stage[0] != stage:
@@ -1676,7 +1683,7 @@ class _SearchRows:
         them, as no model is fitted on none."""
         choices = self.plain | choices
         full = self.rows.predictor_sets["full"]
-        base = {"full": full,
+        base = {"full": full, search.REDUCED_LIST: full,
                 "pruned": self.rows.predictor_sets.get("pruned", []),
                 "elastic_net": self.elastic_net}[choices["predictors"]]
         if choices.get("rote_features") == "off":
@@ -1700,8 +1707,9 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
     is no search to stop, so it doesn't look.
     Each model the plain fit fitted is searched: its stages (`search.run_search`) choose the
     interactions, Predictor list, rote features and class balance on the Validation part, two
-    stand-in models trying each option, then successive halving tries its settings within the
-    `suite.budget`, and the best candidate of each model is fitted on every Training row. A
+    stand-in models trying each option and kNN its own lists (`_neighbour_lists_of`), then
+    successive halving tries its settings within the `suite.budget`, and the best candidate of
+    each model is fitted on every Training row. A
     pinned model (`suite.pin`) skips the stages, its omitted choices the plain fit's, and is
     fitted whether or not `suite.only` names it. The
     choices are saved in `setup["search"]`, which the later steps replay. The stages,
@@ -1786,12 +1794,20 @@ def _target_gate_artifact(rows: ModelRows, gate: TargetGate) -> ArtifactData:
 def _add_list_choices(setup: dict[str, object], stages: list[SearchStageResult],
                       target_type: str, pinned: dict[str, dict[str, str]]) -> None:
     """Save in `setup["search"]` how the predictors stage chose each searched candidate's list,
-    for its Model card, where the stage compared lists for its stand-in. A pinned model skips
-    the stages."""
+    for its Model card, where the stage compared lists for its stand-in, or kNN its own. A
+    pinned model skips the stages."""
     reasons = _comparison_reasons_of(stages)
+    knn_compared_lists = any(stage.stage == search.NEIGHBOUR_STAGE for stage in stages)
     list_choices = {}
     for candidate in setup["search"]["candidates"]:
         model = candidate["model"]
+        if model == search.NEIGHBOUR_MODEL and knn_compared_lists:
+            if model not in pinned and model in reasons:
+                list_choices[candidate["name"]] = (
+                    f"{reasons[model]} {search.PREDICTOR_LIST_RULE} "
+                    f"{NEIGHBOUR_LISTS_CHANGE} A later check of runner-up choices can change "
+                    "the model's list.")
+            continue
         stand_in = search.stand_in_of(model_row(model).family, target_type)
         if model not in pinned and stand_in in reasons:
             list_choices[candidate["name"]] = (
@@ -1804,7 +1820,7 @@ def _add_list_choices(setup: dict[str, object], stages: list[SearchStageResult],
 
 
 def _comparison_reasons_of(stages: list[SearchStageResult]) -> dict[str, str]:
-    """Each stand-in's reason for its Predictor list, where the stage compared two."""
+    """Each stand-in's reason for its Predictor list, and kNN's own, where two were compared."""
     reasons = {}
     for stage in stages:
         reasons |= {comparison.stand_in: comparison.reason for comparison in stage.comparisons}
@@ -1819,6 +1835,8 @@ def _searched_with_budget(found: _SearchRows, suite: dict[str, object], models: 
     where it went past its budget (`search.past_budget_warning`), or None. Skipped fits go
     on the search's path and other warnings are given again. Its Checkpoints are under
     the Target's name and the search's design (`_SearchRows.design`)."""
+    if search.NEIGHBOUR_MODEL in models and search.NEIGHBOUR_MODEL not in pinned:
+        found.lines.add_stage(search.NEIGHBOUR_STAGE)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         stages, candidates = search.run_search(
@@ -1829,6 +1847,7 @@ def _searched_with_budget(found: _SearchRows, suite: dict[str, object], models: 
             pinned=pinned, fit_pinned=partial(_pinned_candidate, found), seed=SEED,
             run_folder=saved.run_folder, input_fingerprint=found.design(),
             checkpoint_scope=found.rows.target, model_inputs=found.model_inputs,
+            neighbour_lists=partial(_neighbour_lists_of, found),
             budget_minutes=search.budget_minutes_of(suite["budget"]))
     past_budget = None
     for given in caught:
@@ -1852,8 +1871,8 @@ def _search_path_artifacts(found: _SearchRows, stages: list[SearchStageResult],
     rounds (`_search_rungs_table`), the best Validation score so far by fits spent
     (`_search_path_table`), and how many candidates the halving tried, with the past-budget
     warning or None, any fits the search skipped, `memory_limit`'s sentence where the limit
-    left settings out, and the reason for each comparison of Predictor lists the search made
-    (SEARCH_PROFILE)."""
+    left settings out, the reason for each comparison of Predictor lists the search made, and
+    the lists kNN compared by its own scores (SEARCH_PROFILE)."""
     target = found.rows.target
     # Only the first round a model enters can introduce candidates.
     tried = sum(max(rounds.values()) for rounds in found.entered.values())
@@ -1865,8 +1884,12 @@ def _search_path_artifacts(found: _SearchRows, stages: list[SearchStageResult],
     reasons = _comparison_reasons_of(stages)
     if reasons:
         profile["comparisons"] = list(reasons.values())
+    for stage in stages:
+        if stage.stage == search.NEIGHBOUR_STAGE:
+            profile[NEIGHBOUR_LISTS] = stage.options
     return [
-        _search_stages_table(target, stages),
+        _search_stages_table(target, [stage for stage in stages
+                                      if stage.stage != search.NEIGHBOUR_STAGE]),
         _search_rungs_table(target, found.entered),
         _search_path_table(target, found.path_losses),
         ArtifactData(id=artifact_id_of(SEARCH_PROFILE, target), kind="test result",
@@ -1877,8 +1900,8 @@ def _search_path_artifacts(found: _SearchRows, stages: list[SearchStageResult],
 
 
 def _search_stages_table(target: str, stages: list[SearchStageResult]) -> ArtifactData:
-    """Each stage's options with each stand-in's Validation score and interval, and whether
-    the stand-in chose it (SEARCH_STAGES)."""
+    """Each option of the stand-ins' `stages` with each stand-in's Validation score and
+    interval, and whether the stand-in chose it (SEARCH_STAGES)."""
     trials = []
     for stage in stages:
         for trial in stage.trials:
@@ -1998,6 +2021,29 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
         validation=np.flatnonzero(rows.part == PARTS.index(VALIDATION))), warnings
 
 
+def _neighbour_lists_of(found: _SearchRows, choices: dict[str, str]) -> list[str]:
+    """The Predictor lists kNN compares by its own scores at its stage `choices`: every
+    Predictor, each other list the predictors stage offers that reads different ones, and,
+    where the full design is wide, that design's principal components. A design too wide to
+    reduce keeps the others, which `found.skipped` says."""
+    lists = {}
+    for option in dict.fromkeys([search.EVERY_PREDICTOR,
+                                 *found.options.get(search.PREDICTORS_STAGE, [])]):
+        listed = found.listed(choices | {search.PREDICTORS_STAGE: option})
+        if listed not in lists.values():
+            lists[option] = listed
+    columns = len(_terms_of(found.rows, lists[search.EVERY_PREDICTOR])) - 1
+    if columns <= NEIGHBOUR_COLUMNS_AS_IS:
+        return list(lists)
+    if exceeds_neighbour_memory(columns):
+        found.skipped.append(
+            f"The search didn't try the principal components of the {number_text(columns)} "
+            "columns k-nearest neighbours reads, since working them out would pass the fit "
+            "memory limit. The model is still fitted on its other Predictor lists.")
+        return list(lists)
+    return [*lists, search.REDUCED_LIST]
+
+
 def _elastic_net_list_of(rows: ModelRows) -> list[str]:
     """The Predictors elastic net keeps from every one offered, those with a term it doesn't
     set to 0; none where it doesn't fit this Target or keeps none."""
@@ -2049,7 +2095,8 @@ def _fitted_choice(found: _SearchRows, model: str, set_name: str, choices: dict[
                    ) -> tuple[FittedModel | None, list[str]]:
     """`model` fitted with stage `choices` and its `settings` on the Training rows at
     `training`, its list named `set_name`; None, with the reason, where it can't be."""
-    return fitted_on_list(found.rows, model, set_name, found.listed(choices),
+    rows = replace(found.rows, reduce_neighbours=search.reads_reduced(choices))
+    return fitted_on_list(rows, model, set_name, found.listed(choices),
                           (found.plain | choices).get(CLASS_BALANCE, "none"), settings,
                           training)
 
@@ -2103,10 +2150,11 @@ def _loss_of(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel]
 def _stage_loss(found: _SearchRows, stage: str, stand_in: str, choices: dict[str, str],
                 settings: dict[str, int], training: np.ndarray, validation: np.ndarray
                 ) -> tuple[float, tuple[float, float]] | ScoreRefusal | None:
-    """A stand-in's Validation loss at one option of a stage (`search.run_search`'s
-    `fit_stage`), its settings the search's stand-in's where they are this model's."""
+    """A stand-in's Validation loss at one option of a stage, or kNN's with one of its own
+    lists (`search.run_search`'s `fit_stage`), its settings the search's stand-in's where they
+    are this model's."""
     keep = None
-    # The class balance stage comes after the comparison of Predictor lists.
+    # The class balance stage comes after the stand-ins' comparison of Predictor lists.
     if stage != CLASS_BALANCE:
         every_predictor = choices | {search.PREDICTORS_STAGE: search.EVERY_PREDICTOR}
         keep = partial(_keep_to_compare, found, stand_in,
@@ -2165,7 +2213,7 @@ def _list_gain(found: _SearchRows, stand_in: str, current: dict[str, str],
                 return None
             fits.append(fit)
         return _loss_of(found.rows, validation, fits)
-    return found.lines.fitted(search.PREDICTORS_STAGE, fits_on_both)
+    return found.lines.fitted(search.list_stage_of(stand_in), fits_on_both)
 
 
 def _halve(found: _SearchRows, suite: dict[str, object],
@@ -2226,7 +2274,8 @@ def _halve(found: _SearchRows, suite: dict[str, object],
 def _candidates_bought(found: _SearchRows, budget: str | None, model_count: int) -> float:
     """How many candidates `budget` buys the halving after the stages' fits, read as fits of
     each model at its defaults (`search.allowance_of`'s fits: no seconds per operation is
-    read here yet), at least one for each of the `model_count` models."""
+    read here yet), at least one for each of the `model_count` models. kNN's own few list fits
+    are not taken off, so they leave every other model's candidates as they were."""
     allowance = search.allowance_of(budget, None)
     stage_fits = 2 * sum(len(options) for options in found.options.values())
     fits_per_candidate = sum(round_charges(len(found.training), len(found.validation)))
@@ -2320,11 +2369,12 @@ def _choice_key(found: _SearchRows, model: str, choices: dict[str, str],
                 settings: dict[str, int | float | str], training: np.ndarray | None = None
                 ) -> tuple[object, ...]:
     """What tells two of the search's fits apart: the model, its Predictors, its class
-    balance and its settings."""
+    balance, its settings and whether kNN reads its reduced list."""
     balance = (found.plain | choices).get(CLASS_BALANCE, "none")
     read = _search_settings(found, model, settings, balance, training)
     return (model, tuple(found.listed(choices)), balance,
-            tuple(sorted((name, str(value)) for name, value in read.items())))
+            tuple(sorted((name, str(value)) for name, value in read.items())),
+            search.reads_reduced(choices))
 
 
 def _fit_key(found: _SearchRows, model: str, choices: dict[str, str],
@@ -2447,8 +2497,8 @@ def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
                       ) -> tuple[list[FittedModel], list[str]]:
     """Each model's best candidate fitted on every Training row, its list of Predictors
     named "searched 1" and on, saved in `setup["search"]` for the later steps; an unpinned
-    candidate the plain fit already is (its list, default settings and no class balance)
-    adds nothing."""
+    candidate the plain fit already is (its list, read column by column, default settings and
+    no class balance) adds nothing."""
     lists = setup["search"]["lists"]
     warnings = []
     fitted = []
@@ -2459,6 +2509,7 @@ def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
         requested = found.rows.settings.get(candidate.model, {})
         if (candidate.rung > 0 and (candidate.model, tuple(listed)) in plain_lists
                 and choices.get(CLASS_BALANCE, "none") == "none"
+                and not search.reads_reduced(choices)
                 and _search_settings(found, candidate.model, candidate.settings)
                 == _search_settings(found, candidate.model, requested)):
             continue
@@ -2479,6 +2530,8 @@ def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
         saved = {"name": fit.name, "model": candidate.model, "set": set_name,
                  "class_balance": choices.get(CLASS_BALANCE, "none"),
                  "settings": dict(candidate.settings)}
+        if search.reads_reduced(choices):
+            saved["reduced"] = True
         if candidate.model in QUANTILE_ROWS:
             # A later step can rebuild a missing quantile model from its terms.
             saved["coefficients"] = {
@@ -2526,7 +2579,8 @@ def _searched_again(rows: ModelRows, columns: dict[str, pd.Series], setup: dict[
             table = pd.DataFrame({"class": "", **item["coefficients"]})
             fitted.append(quantile_model_of(item["model"], fitting, item["set"], table))
             continue
-        again, _ = fitted_on_list(rows, item["model"], item["set"],
+        fitting = replace(rows, reduce_neighbours=item.get("reduced", False))
+        again, _ = fitted_on_list(fitting, item["model"], item["set"],
                                   rows.predictor_sets[item["set"]], item["class_balance"],
                                   item["settings"], training)
         if again is not None:
