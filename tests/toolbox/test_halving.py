@@ -19,6 +19,7 @@ from eda_helper.suite_models import ScoreRefusal
 
 FIT_COUNTS = (25_000, 75_000, 200_000)
 PLANTED_LOSSES = (5, 4, 8, 0, 6, 3, 7, 2, 1)
+KERNEL = "approximate_kernel_svm"
 
 
 def planted_candidates(count: int) -> list[halving.HalvingCandidate]:
@@ -160,6 +161,12 @@ def test_integral_vetted_settings_stay_in_range_when_budget_allows_more_variants
     assert all(isinstance(value, int) and depth.low <= value <= depth.high for value in values)
 
 
+def kernel_ranges(cap: int) -> dict[str, tuple[float, float]]:
+    """The kernel SVM's ranges where its column cap binds: every rows setting then reads
+    every Training row, so only the columns are drawn."""
+    return {"components": (100, cap), "rows": (50_000, 50_000)}
+
+
 @pytest.mark.parametrize(("cap", "allowance", "default"), [
     (100, 900, 100), (103, 406, 103), (103, 900, 103), (301, 45_000, 300),
 ])
@@ -170,7 +177,7 @@ def test_the_kernel_draw_charges_the_capped_default_and_each_distinct_fit_once(
     model = "approximate_kernel_svm"
     plan = partial(halving.candidates_of, {model: "support vector machines"}, {},
                    fit_cost=lambda model, settings: settings["components"], seed=29,
-                   setting_ranges={model: {"components": (100, cap)}})
+                   setting_ranges={model: kernel_ranges(cap)})
     candidates = plan(allowance=allowance)
     assert candidates == plan(allowance=allowance)
     assert candidates[0].settings["components"] == default
@@ -197,7 +204,7 @@ def test_a_capped_kernel_draw_preserves_the_other_models_settings_and_order() ->
                    seed=41)
     original = plan()
     assert plan(setting_ranges={kernel: {"components": (100, 1_000)}}) == original
-    capped = plan(setting_ranges={kernel: {"components": (100, 200)}})
+    capped = plan(setting_ranges={kernel: kernel_ranges(200)})
     assert [fit.model for fit in capped] == [fit.model for fit in original]
     assert [fit for fit in capped if fit.model != kernel] == [
         fit for fit in original if fit.model != kernel]
@@ -217,7 +224,7 @@ def test_a_mixed_search_draws_replacement_kernel_columns_on_a_separate_stream() 
     models = {kernel: "support vector machines", "linear_svm": "linear"}
 
     plan = partial(halving.candidates_of, stage_choices={}, fit_cost=one_operation, seed=41,
-                   setting_ranges={kernel: {"components": (100, 200)}})
+                   setting_ranges={kernel: kernel_ranges(200)})
     mixed = plan(models, allowance=12)
     alone = plan({kernel: models[kernel]}, allowance=6)
     assert mixed == plan(models, allowance=12)
@@ -228,6 +235,42 @@ def test_a_mixed_search_draws_replacement_kernel_columns_on_a_separate_stream() 
     assert replacements != [fit.settings for fit in alone]
 
 
+def test_a_supplied_range_narrows_any_setting_and_clamps_its_numeric_default() -> None:
+    forest = halving.candidates_of(
+        {"random_forest": "forests"}, {}, fit_cost=one_operation, allowance=30, seed=41,
+        setting_ranges={"random_forest": {"trees": (10, 40), "leaves": (2_000, 3_000)}})
+    assert forest[0].settings == {"trees": 40, "leaves": 2_000, "rows_per_tree": 20_000}
+    assert len(forest) == 30
+    assert all(10 <= fit.settings["trees"] <= 40 for fit in forest)
+    assert all(2_000 <= fit.settings["leaves"] <= 3_000 for fit in forest)
+    assert len({fit.settings["rows_per_tree"] for fit in forest}) > 1
+
+    kernel = halving.candidates_of(
+        {KERNEL: "support vector machines"}, {}, fit_cost=one_operation, allowance=30, seed=41,
+        setting_ranges={KERNEL: {"components": (100, 200), "gamma": (0.1, 0.5)}})
+    assert kernel[0].settings == {"components": 200, "rows": 50_000, "gamma": "scale"}
+    assert all(0.1 <= fit.settings["gamma"] <= 0.5 for fit in kernel[1:])
+    assert len({fit.settings["rows"] for fit in kernel}) > 1, "no range given for the rows"
+
+
+def test_narrowing_any_model_preserves_the_other_models_settings() -> None:
+    models = {"random_forest": "forests", "linear_svm": "linear"}
+
+    def price(model: str, settings: dict[str, int | float | str]) -> float:
+        return settings["trees"] / 100 if model == "random_forest" else 1
+
+    plan = partial(halving.candidates_of, models, {}, fit_cost=price, allowance=20, seed=41)
+    original = plan()
+    whole = SETTINGS["random_forest"]["trees"]
+    same = {"random_forest": {"trees": (whole.low, whole.high)}}
+    assert plan(setting_ranges=same) == original
+    narrowed = plan(setting_ranges={"random_forest": {"trees": (10, 40)}})
+    assert [fit for fit in narrowed if fit.model != "random_forest"] == [
+        fit for fit in original if fit.model != "random_forest"]
+    trees = [fit.settings["trees"] for fit in narrowed if fit.model == "random_forest"]
+    assert len(trees) > 1 and all(10 <= count <= 40 for count in trees)
+
+
 @pytest.mark.scaling
 @pytest.mark.slow
 def test_mixed_kernel_planning_scales_with_the_number_of_candidates() -> None:
@@ -236,7 +279,7 @@ def test_mixed_kernel_planning_scales_with_the_number_of_candidates() -> None:
     kernel = "approximate_kernel_svm"
     models = {kernel: "support vector machines", "linear_svm": "linear"}
     plan = partial(halving.candidates_of, models, {}, fit_cost=one_operation, seed=41,
-                   setting_ranges={kernel: {"components": (100, 750)}})
+                   setting_ranges={kernel: kernel_ranges(750)})
 
     def job_at(count: int) -> Callable[[], list[halving.HalvingCandidate]]:
         return partial(plan, allowance=count)

@@ -16,7 +16,7 @@ from .cache import nested_sample_positions
 from .intervals import unit_codes_of
 from .records import SearchCandidate
 from .run_file import SETTINGS, ModelSetting
-from .suite_models import KERNEL_SVM, ScoreRefusal, SkippedFitWarning, scoring_note
+from .suite_models import ScoreRefusal, SkippedFitWarning, scoring_note
 from .text import number_text
 
 # The Training row limits for the successive halving rungs.
@@ -48,26 +48,26 @@ def candidates_of(
     Reserve one default per model, then draw distinct affordable settings in model order,
     one model per turn. `fit_cost` gives the first rung's positive stated operation count.
     It must be nondecreasing in each setting, as the Model library's stated costs are.
-    `setting_ranges` supplies numeric limits for settings whose vetted range comes from
-    the data. It can also narrow the kernel SVM's columns, including its default.
+    `setting_ranges` gives a setting the limits this draw keeps within: those the data
+    sets, or narrower ones than the vetted range. A numeric default moves within them.
     """
     if setting_ranges is None:
         setting_ranges = {}
     plans = []
     candidates = []
-    capped = None
+    narrowed = {}
     for model, family in models.items():
         choices = stage_choices.get(model, {})
         plan = _SettingsDraw(model, family, choices, setting_ranges.get(model, {}))
         candidates.append(plan.default)
-        if len(models) > 1 and plan.capped_kernel:
+        if len(models) > 1 and plan.narrowed:
             # Reserve the same turns and random draws for every other model. Only
-            # the capped settings will be fitted in the kernel SVM's turns.
-            capped = plan
+            # the narrowed settings will be fitted in this model's turns.
+            narrowed[model] = plan
             plan = _SettingsDraw(model, family, choices, {})
         plans.append(plan)
     remaining = _balance_of(allowance)
-    kernel_allowance = 0
+    reserved = 0
     for plan in plans:
         candidate = plan.default
         operations = _operation_charge(fit_cost(candidate.model, candidate.settings.copy()))
@@ -75,8 +75,9 @@ def candidates_of(
             warn(f"The default for {candidate.model} has no valid stated operation cost. "
                  "The plan keeps the default fits.", stacklevel=2)
             return candidates
-        remaining, kernel_allowance = _allowances_after_turn(
-            candidate.model, operations, remaining, kernel_allowance)
+        remaining = max(0, remaining - operations)
+        if candidate.model in narrowed:
+            reserved += operations
     rng = np.random.default_rng(seed)
     while plans and remaining > 0:
         affordable = []
@@ -86,47 +87,43 @@ def candidates_of(
                 continue
             settings, operations = result
             candidates.append(replace(plan.default, settings=settings))
-            remaining, kernel_allowance = _allowances_after_turn(
-                plan.default.model, operations, remaining, kernel_allowance)
+            remaining = max(0, remaining - operations)
+            if plan.default.model in narrowed:
+                reserved += operations
             affordable.append(plan)
         plans = affordable
-    if capped is not None:
-        return _capped_candidates(candidates, capped, fit_cost, kernel_allowance + remaining,
-                                  seed)
+    if narrowed:
+        return _narrowed_candidates(candidates, narrowed, fit_cost, reserved + remaining, seed)
     return candidates
 
 
-def _allowances_after_turn(model: str, operations: float, remaining: float,
-                           kernel_allowance: float) -> tuple[float, float]:
-    """The allowance left and the part already reserved for the kernel SVM's turns."""
-    if model == KERNEL_SVM:
-        kernel_allowance += operations
-    return max(0, remaining - operations), kernel_allowance
-
-
-def _capped_candidates(
-    candidates: list[HalvingCandidate], kernel: _SettingsDraw,
+def _narrowed_candidates(
+    candidates: list[HalvingCandidate], narrowed: dict[str, _SettingsDraw],
     fit_cost: Callable[[str, dict[str, int | float | str]], float], allowance: float,
     seed: int,
 ) -> list[HalvingCandidate]:
-    """Fill the reserved kernel SVM turns up to the allowance the other models left."""
+    """Fill the turns reserved for the `narrowed` models, by name, with draws from their own
+    ranges, up to the allowance the other models left."""
     rng = np.random.default_rng([seed, 1])
-    default = kernel.default
-    charge = _operation_charge(fit_cost(default.model, default.settings.copy()))
-    remaining = 0 if charge is None else max(0, allowance - charge)
+    remaining = allowance
+    for model, plan in narrowed.items():
+        charge = _operation_charge(fit_cost(model, plan.default.settings.copy()))
+        remaining = 0 if charge is None else max(0, remaining - charge)
     planned = []
+    finished = set()
     for candidate in candidates:
-        if candidate.model != KERNEL_SVM or candidate is default:
+        plan = narrowed.get(candidate.model)
+        if plan is None or candidate is plan.default:
             planned.append(candidate)
             continue
-        if remaining == 0:
+        if remaining == 0 or candidate.model in finished:
             continue
-        draw = kernel.next_fit(rng, fit_cost, remaining)
+        draw = plan.next_fit(rng, fit_cost, remaining)
         if draw is None:
-            remaining = 0
+            finished.add(candidate.model)
             continue
         settings, operations = draw
-        planned.append(replace(default, settings=settings))
+        planned.append(replace(plan.default, settings=settings))
         remaining -= operations
     return planned
 
@@ -151,34 +148,32 @@ def _balance_of(allowance: float) -> int | float:
     return balance
 
 
-def _draw_settings(model: str, data_ranges: Mapping[str, tuple[float, float]]
+def _draw_settings(model: str, setting_ranges: Mapping[str, tuple[float, float]]
                    ) -> dict[str, ModelSetting]:
-    """The settings for this draw, including those with only one possible value."""
+    """The settings for this draw, each within the range given for it, its numeric default
+    too, including those with only one possible value."""
     settings = SETTINGS.get(model, {}).copy()
-    for name, setting in settings.items():
-        if setting.range_from_data is not None and name in data_ranges:
-            low, high = data_ranges[name]
-            settings[name] = replace(setting, low=low, high=high)
+    for name, (low, high) in setting_ranges.items():
+        default = settings[name].default
+        if isinstance(default, Real):
+            default = min(max(default, low), high)
+        settings[name] = replace(settings[name], default=default, low=low, high=high)
     return settings
+
+
+def _narrows(setting: ModelSetting, low: float, high: float) -> bool:
+    """Whether `low` to `high` shrinks the setting's vetted range, if it has one."""
+    return setting.range_from_data is None and (low > setting.low or high < setting.high)
 
 
 class _SettingsDraw:
     """Draw legal settings for one model and remember the configurations already admitted."""
 
     def __init__(self, model: str, family: str, choices: dict[str, str],
-                 data_ranges: Mapping[str, tuple[float, float]]) -> None:
-        settings = _draw_settings(model, data_ranges)
-        self.capped_kernel = (model == KERNEL_SVM and "components" in data_ranges
-                              and data_ranges["components"][1] < settings["components"].high)
-        if self.capped_kernel:
-            columns = settings["components"]
-            low, high = data_ranges["components"]
-            settings["components"] = replace(columns, default=min(columns.default, high),
-                                             low=low, high=high)
-            # The cap can narrow the draw only below 6,000 Training rows. Even the
-            # smallest rows setting reads them all, so only draw the columns.
-            rows = settings["rows"]
-            settings["rows"] = replace(rows, low=rows.default, high=rows.default)
+                 setting_ranges: Mapping[str, tuple[float, float]]) -> None:
+        settings = _draw_settings(model, setting_ranges)
+        self.narrowed = any(_narrows(SETTINGS[model][name], *limits)
+                            for name, limits in setting_ranges.items())
         defaults = {name: setting.default for name, setting in settings.items()}
         self.default = HalvingCandidate(model=model, family=family,
                                         stage_choices=choices.copy(), settings=defaults)

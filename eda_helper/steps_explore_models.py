@@ -2021,11 +2021,14 @@ def _halve(found: _SearchRows, suite: dict[str, object],
     defaults = {}
     samples = None
     if KERNEL_SVM in models and found.rows.target_type in CHANCE_TYPES:
-        columns = SETTINGS[KERNEL_SVM]["components"]
+        columns, rows = (SETTINGS[KERNEL_SVM][name] for name in ("components", "rows"))
         sample_rows, samples = _kernel_rounds(found, choices[KERNEL_SVM])
         cap = kernel_column_cap(sample_rows)
         if cap < columns.high:
-            ranges[KERNEL_SVM] = {"components": (columns.low, cap)}
+            # The cap binds only below 6,000 Training rows. Even the smallest rows setting
+            # reads them all, so only the columns are drawn.
+            ranges[KERNEL_SVM] = {"components": (columns.low, cap),
+                                  "rows": (rows.default, rows.default)}
             # A mixed search reserves the other models' turns at the original prices.
             if len(models) == 1:
                 first = sample_rows
