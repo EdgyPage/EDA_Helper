@@ -1330,7 +1330,7 @@ def test_a_stopped_search_shows_its_evidence_and_how_to_run_without_the_check(
 
 @pytest.mark.parametrize(("study", "said"), [
     ({"signal": 2.0}, "The search goes ahead for value."),
-    ({"unit_rows": 160}, "The Target gate could not check value.")])
+    ({"unit_rows": 160, "one_value_a_unit": True}, "The Target gate could not check value.")])
 def test_a_search_that_goes_ahead_says_what_the_gate_found_beside_its_path(
         tmp_path: Path, study: dict[str, object], said: str) -> None:
     findings, text = gated_search_sections(tmp_path, **study)

@@ -39,7 +39,10 @@ comes first. The version is the one `eda_helper/version.txt` names.
   stopped. The card says whether the fit reached its limit or its solver stopped it earlier. It
   also says whether that was the final fit or one used to choose a penalty.
 - **Explore checks for a predictive signal before searching.** It compares two simple models
-  with a baseline and repeats the comparison on shuffled data. When the evidence is weak,
+  with a baseline and repeats the comparison on shuffled data. With a Unit key it can make two
+  separate tests: one swaps whole Units, to find a relation between Units, and one shuffles the
+  rows inside each Unit, to find one within them. Either can show the evidence. Past
+  25,000 Training rows or 50,000 Validation rows it reads a sample. When the evidence is weak,
   Explore shows the scores and skips the search for that Target. A weak relationship can
   go undetected. Set `rounds` to `off` to search without this check.
 - **Explore.** Segment tables now cover the top five models on each Validation Leaderboard,

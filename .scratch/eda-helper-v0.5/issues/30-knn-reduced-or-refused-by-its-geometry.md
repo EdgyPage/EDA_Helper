@@ -85,3 +85,7 @@ didn't test; or a decision about whether kNN beats chance.
 - 2026-12-20, maintainer, from 27: the refusal now lives in 54 (on the shuffle-test module, 50). Rewrite this ticket to the reduction alone: kNN's reduced space as one of its competing lists (D26, D28), measured on Validation beside the full list.
 
 - 2026-12-22, maintainer: [71](71-the-reduced-neighbour-space.md) builds steps 1 to 3 (the measures and the fitted space). This ticket keeps the rest.
+
+- 2026-12-23, maintainer. Built beside 52, which owns the predictors stage's options and their
+  deduplication for the stand-in models. Keep kNN's own comparison apart from those, in
+  functions of its own, and leave the stand-ins' options alone.

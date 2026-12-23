@@ -45,3 +45,8 @@ not run.
   is not finite, does not print exactly or is finer than 0.1%, with its test cases. Move the
   explanation of ties and rounding, which every result repeats, to
   `docs/guide/shuffle-test.md`.
+
+- 2026-12-23, maintainer, from 72. A swap of whole Units can't see a relation inside Units, so with
+  a Unit key kNN is refused only where both kinds of shuffle fail, as the Target gate does
+  (`shuffle_test.run`'s shuffle within Units), on the same bounded sample of rows. Share the
+  gate's code for this and don't write it a second time. Its sentence gives the same error rates.

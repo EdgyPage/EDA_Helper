@@ -67,9 +67,7 @@ def searched(inputs: StepInputs, setting: str = "default") -> StepResult:
 
 
 def ungated_interaction_study(folder: Path) -> StepInputs:
-    """`interaction_study` with the Target gate off, for the tests of the search itself. Its
-    Units hold the same rows as one another, so a shuffle of whole Units changes almost
-    nothing and the gate stops its search."""
+    """`interaction_study` with the Target gate off, for the tests of the search itself."""
     inputs = interaction_study(folder)
     inputs.run_file["suite"]["rounds"] = "off"
     return inputs
@@ -428,7 +426,8 @@ def test_kernel_draw_counts_whole_units_in_the_first_round_that_can_fit(
     inputs = _rote_feature_inputs(tmp_path, table, ["amount"], split_date=None,
                                   kinds={"value": "boolean"})
     model = "approximate_kernel_svm"
-    inputs.run_file["suite"]["only"] = [model]
+    # Its first 600 rows hold no relation the Target gate can find, so the gate is off.
+    inputs.run_file["suite"].update(only=[model], rounds="off")
     recorded = recorded_search(monkeypatch)
     if small_rows:
         searched(inputs)
@@ -535,7 +534,8 @@ def test_the_kernel_draw_keeps_a_full_fit_within_the_memory_limit_and_its_path_s
     inputs = _rote_feature_inputs(tmp_path, _rote_feature_rows(1_500, 0), ["amount"],
                                   split_date=None)
     model = "approximate_kernel_svm"
-    inputs.run_file["suite"]["only"] = [model, "shallow_tree"]
+    # The Target gate is off, since its own sentences name memory too.
+    inputs.run_file["suite"].update(only=[model, "shallow_tree"], rounds="off")
     result = searched(inputs)
 
     if most is None:
@@ -1169,17 +1169,20 @@ def test_an_input_changed_back_reads_back_every_stage_fit_made_before_its_change
 
 # The gate's record, one for each Target the gate looked at (`artifact_id_of(TARGET_GATE,
 # target)`), its data the fields of `target_gate.TargetGate`: `measure`, `copies`, `seed`,
-# `baseline`, `linear`, `neighbours`, `at_least_as_good`, `p` and `why_not`. A Target the gate
-# didn't look at (`suite.rounds` or `suite.search` is "off") has none.
+# `baseline`, `linear`, `neighbours`, `at_least_as_good`, `p` and `why_not`, and for the rows
+# shuffled inside each Unit `at_least_as_good_within`, `p_within` and `why_not_within`. A Target
+# the gate didn't look at (`suite.rounds` or `suite.search` is "off") has none.
 TARGET_GATE = "profile:target-gate"
 
 
 def gate_study(folder: Path, *, signal: float = 0.0, confirmation_signal: float | None = None,
-               kind: str = "numeric", unit_rows: int = 4) -> StepInputs:
+               kind: str = "numeric", unit_rows: int = 4, one_value_a_unit: bool = False
+               ) -> StepInputs:
     """A Target of noise plus `signal` times `staff`, in dollars, beside `load`, which never
     moves it. On the Confirmation part the signal is `confirmation_signal`, where given. A
-    boolean Target is whether that number is over 0. Each Unit has `unit_rows` rows. `pay`, a
-    column for a second Target, follows `staff` in every part."""
+    boolean Target is whether that number is over 0. Each Unit has `unit_rows` rows, all with
+    the Target of its first where `one_value_a_unit`. `pay`, a column for a second Target,
+    follows `staff` in every part."""
     table = _rote_feature_rows(320, 0)
     rng = np.random.default_rng(51)
     table["staff"] = rng.normal(size=len(table))
@@ -1188,6 +1191,8 @@ def gate_study(folder: Path, *, signal: float = 0.0, confirmation_signal: float 
     if confirmation_signal is not None:
         signals[640:] = confirmation_signal
     number = signals * table["staff"] + rng.normal(size=len(table))
+    if one_value_a_unit:
+        number = np.repeat(number.to_numpy()[::unit_rows], unit_rows)
     table["pay"] = 2.0 * table["staff"] + rng.normal(size=len(table))
     table["value"] = number if kind == "numeric" else np.where(number > 0, "true", "false")
     table["unit_id"] = (np.arange(len(table)) // unit_rows).astype(str)
@@ -1221,6 +1226,7 @@ def test_a_noise_target_gets_only_its_plain_fits_and_keeps_its_evidence(
     record = gate_record(result)
     assert record is not None, "the Target stays in the record"
     assert record["p"] > shuffle_test.ALPHA
+    assert record["p_within"] > shuffle_test.ALPHA
     assert not was_searched(result)
     unsearched = searched(gate_study(tmp_path / "unsearched", kind=kind), "off")
     pd.testing.assert_frame_equal(board_in(result), board_in(unsearched))
@@ -1237,6 +1243,17 @@ def test_a_planted_relation_passes_the_gate_and_is_searched(tmp_path: Path) -> N
     assert len(path_item(result, STAGES_TABLE)) > 0, "the search scored its stages' options"
 
 
+def test_a_relation_every_unit_repeats_passes_the_gate_and_is_searched(tmp_path: Path) -> None:
+    # Every Unit of `interaction_study` has the same Predictor rows, so a swap of whole Units
+    # changes almost nothing.
+    result = searched(interaction_study(tmp_path))
+    record = gate_record(result)
+    assert record is not None
+    assert record["p"] > shuffle_test.ALPHA
+    assert record["p_within"] <= shuffle_test.ALPHA
+    assert path_item(result, SEARCH_PROFILE)["candidates"] > 0
+
+
 @pytest.mark.parametrize("kind", ["numeric", "boolean"])
 def test_the_gate_reads_the_training_and_validation_rows_and_moves_whole_units(
         tmp_path: Path, kind: str) -> None:
@@ -1251,9 +1268,10 @@ def test_the_gate_reads_the_training_and_validation_rows_and_moves_whole_units(
         seed=steps_explore.SEED, units=np.arange(320) // 4)
     record = gate_record(searched(inputs))
     assert record is not None
-    for name in ("measure", "copies", "seed", "at_least_as_good", "why_not"):
+    for name in ("measure", "copies", "seed", "at_least_as_good", "at_least_as_good_within",
+                 "why_not", "why_not_within"):
         assert record[name] == getattr(expected, name), name
-    for name in ("baseline", "linear", "neighbours", "p"):
+    for name in ("baseline", "linear", "neighbours", "p", "p_within"):
         assert record[name] == pytest.approx(getattr(expected, name)), name
 
 
@@ -1298,13 +1316,15 @@ def test_the_gate_checks_nothing_where_there_is_no_search_to_stop(tmp_path: Path
 
 
 def test_a_target_the_gate_cannot_check_says_why_and_is_searched(tmp_path: Path) -> None:
-    # Two Units a part: too few orders for a shuffle test.
-    result = searched(gate_study(tmp_path, unit_rows=160))
+    # Two Units a part have too few orders, and one Target value a Unit leaves nothing to
+    # shuffle inside it.
+    result = searched(gate_study(tmp_path, unit_rows=160, one_value_a_unit=True))
     record = gate_record(result)
     assert record is not None
     assert "Units" in record["why_not"]
-    assert record["p"] is None
-    assert was_searched(result)
+    assert "Unit" in record["why_not_within"]
+    assert (record["p"], record["p_within"]) == (None, None)
+    assert path_item(result, SEARCH_PROFILE)["candidates"] > 0
 
 
 def test_a_filled_predictor_and_a_category_enter_the_gate_with_no_cell_missing(

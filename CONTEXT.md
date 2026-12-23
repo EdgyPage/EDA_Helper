@@ -345,14 +345,16 @@ _Avoid_: most stable, least variable
 **Shuffle test**:
 A test of whether a relation beats noise: the measure on the real rows against the same measure on
 copies whose Target (or Predictor) is shuffled, whole Units, and a Predictor's one-hot columns or a
-cluster of closely correlated Predictors, moving together. Its p is (1 + the copies at least as
+cluster of closely correlated Predictors, moving together. It can also shuffle the rows inside each
+Unit, which tests a relation that lies within Units. Its p is (1 + the copies at least as
 good) / (copies + 1), and it keeps the relation where p is at most alpha.
 _Avoid_: randomization test
 
 **Target gate**:
 The check made on a Target before the guided search: a shuffle test of whether a linear fit or the
-nearest-neighbour fit beats the baseline on the Validation part. Where neither shows clear evidence
-the search stops for that Target, which stays in the record with its scores and p.
+nearest-neighbour fit beats the baseline on the Validation part. With a Unit key it is made twice,
+with whole Units swapped and with the rows shuffled inside each Unit. Where neither shows clear
+evidence the search stops for that Target, which stays in the record with its scores and p.
 _Avoid_: noise filter, screening test
 
 **Predictor screen**:

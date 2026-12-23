@@ -18,7 +18,8 @@ The copies are drawn from the run's seed and the shuffled thing's name, one gene
 copy, so a run repeats exactly and a stack's size never changes a copy. Where the rows carry a
 Unit key, a shuffle moves whole Units: every row of a Unit takes another Unit's values
 together, in order, from a Unit with as many rows; a Unit no other Unit matches in size keeps
-its own values.
+its own values. Asked `within_units`, a shuffle instead reorders the rows inside each Unit, and
+every Unit keeps its own values.
 
 `NullTable` keeps one null per shape: every Predictor whose statistic has the same null (equal
 counts of equal-count bins, for mutual information) reads one set of shuffles. A screen of many
@@ -101,22 +102,24 @@ def _at_least_as_good(real: float, copies: np.ndarray) -> int:
 
 def run(statistic: Statistic, values: np.ndarray, *, seed: int, name: str,
         copies: int = DEFAULT_COPIES, alpha: float = ALPHA,
-        units: np.ndarray | None = None) -> ShuffleTest:
+        units: np.ndarray | None = None, within_units: bool = False) -> ShuffleTest:
     """The shuffle test of `statistic` on `values` (a Target, or a Predictor's block of
-    columns), its copies drawn from `seed` and `name`, moving whole `units` where given."""
+    columns), its copies drawn from `seed` and `name`. Where `units` are given it moves whole
+    Units, or the rows inside each where `within_units`."""
     real = float(statistic(values[None])[0])
     shuffled = shuffled_statistics(statistic, values, seed=seed, name=name, copies=copies,
-                                   units=units)
+                                   units=units, within_units=within_units)
     return ShuffleTest(name=name, seed=seed, copies=copies, alpha=alpha, statistic=real,
                        at_least_as_good=_at_least_as_good(real, shuffled))
 
 
 def shuffled_statistics(statistic: Statistic, values: np.ndarray, *, seed: int, name: str,
-                        copies: int = DEFAULT_COPIES,
-                        units: np.ndarray | None = None) -> np.ndarray:
+                        copies: int = DEFAULT_COPIES, units: np.ndarray | None = None,
+                        within_units: bool = False) -> np.ndarray:
     """The `statistic` of each of `copies` shuffles of `values`, drawn from `seed` and `name`,
-    moving whole `units` where given: the null the real statistic is read against."""
-    draw = _order_drawer(len(values), units)
+    moving whole `units` where given, or the rows inside each where `within_units`: the null
+    the real statistic is read against."""
+    draw = _order_drawer(len(values), units, within_units)
     name_seed = _name_seed(name)
     per_stack = max(1, _STACK_BYTES // max(1, values.nbytes))
     scores = []
@@ -133,12 +136,14 @@ class NullTable:
     reads the null drawn for the first statistic of its shape."""
 
     def __init__(self, target: np.ndarray, *, seed: int, name: str,
-                 copies: int = DEFAULT_COPIES, units: np.ndarray | None = None) -> None:
+                 copies: int = DEFAULT_COPIES, units: np.ndarray | None = None,
+                 within_units: bool = False) -> None:
         self._target = target
         self._seed = seed
         self._name = name
         self._copies = copies
         self._units = units
+        self._within_units = within_units
         self._nulls: dict[Hashable, np.ndarray] = {}
 
     def null(self, shape: Hashable, statistic: Statistic) -> np.ndarray:
@@ -146,7 +151,8 @@ class NullTable:
         if shape not in self._nulls:
             self._nulls[shape] = shuffled_statistics(statistic, self._target, seed=self._seed,
                                                      name=self._name, copies=self._copies,
-                                                     units=self._units)
+                                                     units=self._units,
+                                                     within_units=self._within_units)
         return self._nulls[shape]
 
 
@@ -156,15 +162,19 @@ def copies_for_family(size: int, alpha: float = ALPHA) -> int:
     return max(DEFAULT_COPIES, math.ceil(round(size / alpha, 6)) - 1)
 
 
-def can_reach_alpha(units: np.ndarray, alpha: float = ALPHA) -> bool:
-    """Whether shuffles of whole `units` have enough different orders for p to be expected to
-    reach `alpha`. A Unit swaps only with Units of as many rows, and about one copy in as many
-    as there are orders is the real order again."""
+def can_reach_alpha(units: np.ndarray, alpha: float = ALPHA, *,
+                    within_units: bool = False) -> bool:
+    """Whether shuffles of whole `units`, or of the rows inside each where `within_units`,
+    have enough different orders for p to be expected to reach `alpha`. A Unit swaps only with
+    Units of as many rows, and about one copy in as many as there are orders is the real order
+    again."""
     fewest = round(1 / alpha)
-    units_of_size = np.bincount(np.bincount(unit_codes_of(np.asarray(units))))
-    # `fewest` Units have more orders than `fewest`, so counting more changes nothing and
-    # would multiply into very large numbers.
-    counted = np.minimum(units_of_size, fewest).tolist()
+    sizes = np.bincount(unit_codes_of(np.asarray(units)))
+    # The sizes of the groups whose members change places: the rows of each Unit, or the Units
+    # of each size. `fewest` groups of two, or one group of `fewest`, have more orders than
+    # `fewest`, so counting more changes nothing and would multiply into very large numbers.
+    groups = np.sort(sizes)[-fewest:] if within_units else np.bincount(sizes)
+    counted = np.minimum(groups, fewest).tolist()
     return math.prod(math.factorial(count) for count in counted) >= fewest
 
 
@@ -179,21 +189,29 @@ def _name_seed(name: str) -> int:
     return int.from_bytes(hashlib.sha256(name.encode("utf-8")).digest()[:8], "big")
 
 
-def _order_drawer(rows: int, units: np.ndarray | None) -> Callable[[np.random.Generator],
-                                                                   np.ndarray]:
+def _order_drawer(rows: int, units: np.ndarray | None, within_units: bool
+                  ) -> Callable[[np.random.Generator], np.ndarray]:
     """A function drawing one shuffle's row order from a generator: row `i` of a copy takes
     the values of row `order[i]`. Where `units` are given, each Unit takes the rows of
     another Unit with as many rows, in their order; a Unit no other Unit matches in size
-    keeps its own."""
+    keeps its own. Where `within_units`, each Unit takes its own rows in another order."""
     if units is None:
 
         def shuffle(rng: np.random.Generator) -> np.ndarray:
             return rng.permutation(rows)
         return shuffle
     codes = unit_codes_of(np.asarray(units))
+    grouped = np.argsort(codes, kind="stable")
+    if within_units:
+
+        def shuffle_inside(rng: np.random.Generator) -> np.ndarray:
+            order = np.empty(rows, dtype=np.intp)
+            # Sorted by Unit, then by a random number, each Unit's rows come in a random order.
+            order[grouped] = np.lexsort((rng.random(rows), codes))
+            return order
+        return shuffle_inside
     sizes = np.bincount(codes)
     starts = np.cumsum(sizes) - sizes
-    grouped = np.argsort(codes, kind="stable")
     unit_of_grouped = codes[grouped]
     offset = np.arange(rows) - starts[unit_of_grouped]
     alike = [np.flatnonzero(sizes == size) for size in np.unique(sizes)]

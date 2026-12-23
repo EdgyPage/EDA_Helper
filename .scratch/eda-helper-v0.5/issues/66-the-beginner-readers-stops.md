@@ -118,3 +118,8 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   noise" (9); shorten the Run summary's caption by moving the rule to Model selection (10); say
   the no-interval message once (11). Soften the five sentences it lists as over-claiming.
 - The paired-interval rule stays on the predictors stage alone. 18 measured no other.
+
+- 2026-12-23, maintainer, from 72's reader ([its report](../reports/72-beginner-reader.md)). Say how
+  many Units the gate's sample left out (stop 5). Without a Unit key, the pass sentence warns of
+  time-ordered rows, and the guide says what to do about drift (6). Soften its four over-claiming
+  sentences. The Shuffle test entry describes the shuffle inside Units (9; the glossary is done).
