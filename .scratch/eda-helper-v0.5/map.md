@@ -122,6 +122,8 @@ profile and 05's profiling run explore with every model named.
   From 51: [72 the gate stops only what it can test](issues/72-the-gate-stops-only-what-it-can-test.md).
   From 52: [73 the screens' lists where a user meets them](issues/73-the-screens-lists-where-a-user-meets-them.md).
   From 73: [78 the Run plan made again alone](issues/78-the-run-plan-remade-alone.md).
+  From 53: [79 a resampled quantile sorts once](issues/79-resampled-quantiles-sort-once.md);
+  then [80 the models step's module, split](issues/80-the-models-step-split.md), before 66.
   From the user's answers of 2026-12-23 (D37, D38): [74 a Node's events in an effects run](issues/74-a-nodes-events-as-exposures.md),
   [75 long histories score fewer models](issues/75-long-histories-score-fewer-models.md).
   Split from 53: [76 the Predictor record module](issues/76-the-predictor-record-module.md).

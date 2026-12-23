@@ -185,3 +185,11 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   `open_run` printout names the Run file keys that changed. The Dashboard says where a run goes on
   from after a change to `suite.pin`, `suite.settings` and `suite.leaderboard` too. `CHANGES.md` is
   done.
+
+- 2026-12-23, maintainer, from 53's reader ([its report](../reports/53-beginner-reader.md)). First, the
+  record's contribution column (stop 1, the costliest): a comparison many Predictors share is said
+  once above the table, naming both lists and the cycle, and the row says "not isolated" before any
+  number, so a useful Predictor never reads as harmful. Then the gain names its measure and unit (4),
+  a stopped Target's row says why its Predictors are uncertain (7), and no link leads to nothing
+  (14). "Predictors no model needs" becomes "Predictors no kept model was shown to need", the
+  section's heading claims no more than "left out", and interaction-only gets noise's caution.

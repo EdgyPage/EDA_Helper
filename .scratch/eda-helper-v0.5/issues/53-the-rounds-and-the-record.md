@@ -261,3 +261,8 @@ Rows for the one-function table:
 |---|---|
 | The Predictors a fit reads, those only through an interaction too | `steps_explore_models._columns_read_by` (0.5's 53) |
 | A ranking key on some rows, every Unit counted once | `steps_explore_models._loss_on_every_unit` (0.5's 53) |
+
+- 2026-12-23, maintainer, settled at the merge. The cap of 3 cycles is fixed: the results 27 measured
+  were at 3. At `shrink` a fit that reads a removed Predictor keeps its score and has no rank. Where
+  no model survives, an unrelated Predictor is uncertain. `CHANGES.md` says what was measured and no
+  more. 0.5.0 is set, so there is no version item. 79 takes the interval's repeated sort.

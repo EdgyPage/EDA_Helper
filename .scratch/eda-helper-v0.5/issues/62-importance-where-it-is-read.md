@@ -40,3 +40,7 @@ A result change (D07).
   `entry["predictor"]` in `_importance_table`. They serve cards from an earlier Toolbox
   version, and those never reach the Report: a Checkpoint's fingerprint includes the
   version. 61's Comments asked for them, so say why they went in 61 too.
+
+- 2026-12-23, maintainer. Built beside 56 and 79. In `steps_explore_models.py` change only what
+  measures importance and what decides which fits it is measured for. 56 owns the search's choice of
+  lists, `search.py` and the leaderboard's writer.

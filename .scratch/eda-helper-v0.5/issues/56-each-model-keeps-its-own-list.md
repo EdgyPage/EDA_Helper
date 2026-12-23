@@ -55,3 +55,8 @@ The user chose separate lists per family in D31. Use the fits already made in th
 
 - **Models in a Family share a Predictor list.** A Family switches lists when its best fit
   on another list clearly beats its best fit on the full list on Validation rows.
+
+- 2026-12-23, maintainer. Built beside 62 and 79. 62 owns importance, `understanding.py`,
+  `model_cards.py`'s importances and `report_explore_cards.py`'s importance table; 79 owns
+  `intervals.py`. kNN already compares its own lists (30): say how a Family of its own reads there,
+  and keep one path, not two.
