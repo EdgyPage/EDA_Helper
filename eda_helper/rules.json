@@ -1243,11 +1243,11 @@
     "default": 500
    },
    "bfgs_iterations": {
-    "meaning": "the most steps of the ordered Logit's search",
+    "meaning": "the steps of the ordered Logit's search an estimate counts",
     "default": 500
    },
    "quantile_iterations": {
-    "meaning": "the most steps of a quantile regression",
+    "meaning": "the steps of a quantile regression an estimate counts",
     "default": 1000
    },
    "huber_iterations": {
@@ -1259,11 +1259,11 @@
     "default": 100
    },
    "coordinate_sweeps": {
-    "meaning": "the most sweeps of the elastic net at each penalty",
+    "meaning": "the sweeps of the elastic net at each penalty an estimate counts",
     "default": 1000
    },
    "svm_iterations": {
-    "meaning": "the most steps of the linear SVM or the linear SVR",
+    "meaning": "the steps of the linear SVM or the linear SVR an estimate counts",
     "default": 1000
    },
    "fit_iterations": {

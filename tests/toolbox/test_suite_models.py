@@ -645,7 +645,7 @@ def test_the_ordered_logit_is_statsmodels_fit_to_its_tolerance() -> None:
     results = fit_named("ordinal", "ordered_logit").estimator
     model = results.model
     direct = OrderedModel(model.endog, model.exog, distr="logit").fit(
-        method="bfgs", disp=False, maxiter=suite_models.MOST_ITERATIONS)
+        method="bfgs", disp=False, maxiter=suite_models.ORDERED_LOGIT_ITERATIONS)
     np.testing.assert_allclose(results.params, direct.params, rtol=1e-4, atol=1e-5)
     np.testing.assert_allclose(results.bse, direct.bse, rtol=1e-3)
     np.testing.assert_allclose(model.predict(results.params),
@@ -2147,7 +2147,7 @@ ITERATING = [
     ("quantile_median", "numeric", "QUANTILE_ITERATIONS", 2),
     ("quantile_p90", "numeric", "QUANTILE_ITERATIONS", 2),
     ("multinomial_logit", "categorical", "MOST_ITERATIONS", 1),
-    ("ordered_logit", "ordinal", "MOST_ITERATIONS", 2),
+    ("ordered_logit", "ordinal", "ORDERED_LOGIT_ITERATIONS", 2),
     ("robust_regression", "numeric", "MOST_ITERATIONS", 2),
     ("cox", suite_models.TIME_TO_EVENT, "COX_ITERATIONS", 1),
 ]

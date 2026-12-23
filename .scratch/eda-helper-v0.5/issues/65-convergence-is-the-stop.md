@@ -142,3 +142,10 @@ example Study and 14's planted data), and record non-convergence on the card. A 
   prediction intervals for `order_value`, now two quantile fits widened where 0.4 fell back to
   one shared width, with their coverage. Both are this ticket's changes. The SVM scaling test
   hasn't run: this phase may not use `--full`. It stays for the maintainer, before the merge.
+
+- 2026-12-22, maintainer, before the merge. The four step counts in `rules.json` keep their
+  values and now say they are what an estimate counts, no longer the most steps. They feed the
+  budget and the Run plan, so the new limits there would raise those estimates 100 to 1,000
+  times for fits that mostly converge in far fewer steps. The ordered Logit has its own limit, 10,000, since 500 was only 1.5
+  times what one planted fit took. The SVM scaling tests ran: 6 passed, and the linear SVR's row
+  doubling is an expected failure, as `fc67e79` marked it before this ticket.

@@ -176,9 +176,10 @@ TREE_LEAF_ROWS = 100
 TREE_LEAF_SHARE = 0.01
 # A fit stops when it converges. Each limit below is only for one that can't. The counts beside
 # them are the most a converging fit took on the example Study or the tests' planted data.
-# The multinomial Logit's Newton steps (6), the ordered Logit's search (at most 154) and robust
-# regression's weighted fits (23).
+# The multinomial Logit's Newton steps (6) and robust regression's weighted fits (23).
 MOST_ITERATIONS = 500
+# The ordered Logit's search (at most 154, and 325 on 80 terms of very different spreads).
+ORDERED_LOGIT_ITERATIONS = 10_000
 # liblinear's passes, for the linear SVM (7), the linear SVR (1,738) and the approximate kernel
 # SVM (1,855 for classes, 49,219 for a number).
 LIBLINEAR_ITERATIONS = 1_000_000
@@ -1386,7 +1387,7 @@ def fit_ordered_logit(rows: ModelRows, set_name: str) -> FittedModel:
         rows, predictors, positions, constant=False)
     exog = design if design.shape[1] else None
     results = _OrderedLogit(target, exog, distr="logit").fit(
-        method="bfgs", disp=False, maxiter=MOST_ITERATIONS)
+        method="bfgs", disp=False, maxiter=ORDERED_LOGIT_ITERATIONS)
     table, unestimated = _statsmodels_table(results, terms, rows.level)
     fit = _sampled_model("ordered_logit", rows, set_name, results, table)
     return replace(fit, selected_terms=selected, aliased_terms=aliased + unestimated,
@@ -1404,8 +1405,8 @@ def _bfgs_stop(ended: dict[str, object]) -> SolverStop:
     else:
         stop = BY_SOLVER
     return SolverStop(fit=FINAL_FIT, stop=stop,
-                      iterations=MOST_ITERATIONS if stop == AT_LIMIT else None,
-                      limit=MOST_ITERATIONS)
+                      iterations=ORDERED_LOGIT_ITERATIONS if stop == AT_LIMIT else None,
+                      limit=ORDERED_LOGIT_ITERATIONS)
 
 
 class _OrderedLogit(OrderedModel):
