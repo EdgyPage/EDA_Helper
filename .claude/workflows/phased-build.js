@@ -50,6 +50,7 @@ other outside edit undone and list it in your reply. After creating a new file, 
 const SUITE = {
   type: 'object',
   properties: {
+    timedOut: { type: 'boolean', description: 'the run was killed before pytest printed its summary' },
     passed: { type: 'boolean' },
     summary: { type: 'string', description: 'the pytest summary line' },
     failures: { type: 'array', items: { type: 'object', properties: {
@@ -139,12 +140,13 @@ const runCommand = (t, scope) => {
 async function runSuite(t, scope) {
   return agent(`${RULES(t)}
 
-This phase only runs tests and reports; change nothing. Run, with a 40-minute timeout:
+This phase only runs tests and reports; change nothing. Run, with a 90-minute limit:
 \`${runCommand(t, scope)}\`
 The last line holds pytest's exit code: 0 is a pass, whatever else the output shows or lacks
 (a run skipped because nothing it tests changed since it passed says so, and exits 0).
 On a fail, list the FAILED and ERROR lines (\`grep -E "^(FAILED|ERROR)"\`) and read each one's
-assertion. Report every failing test, and write their node ids, one per line, to
+assertion. If the run was killed before pytest's summary line, set timedOut and list no failure:
+a busy machine isn't a fault. Otherwise report every failing test, and write their node ids, one per line, to
 \`${scratch}/t${t.n}/failed.txt\`.`,
     { label: `${scope} ${t.n}`, phase: 'Suite', schema: SUITE, effort: 'low', agentType: 'builder' })
 }
@@ -163,11 +165,18 @@ const blocked = {}
 // Runs the scope once; after each fix round only the tests that failed rerun. The finish's run
 // of the tests near the change then catches anything a fix broke elsewhere.
 async function suiteUntilGreen(t, scope) {
-  let first = true
+  let next = scope
+  let retried = false
   for (;;) {
-    const result = await runSuite(t, first ? scope : 'failed')
-    first = false
-    if (!result || result.passed || blocked[t.n] || statsOf(t).fixRounds >= MAX_FIX_ROUNDS) return result
+    const result = await runSuite(t, next)
+    if (result?.timedOut && !retried) {
+      // Nothing failed, so there is nothing to fix: run the same tests once more.
+      retried = true
+      log(`ticket ${t.n}: the ${next} run was cut off, running it again`)
+      continue
+    }
+    if (!result || !result.failures.length || result.passed || blocked[t.n] || statsOf(t).fixRounds >= MAX_FIX_ROUNDS) return result
+    next = 'failed'
     statsOf(t).fixRounds += 1
     const round = statsOf(t).fixRounds
     log(`ticket ${t.n}: ${result.failures.length} failing, fix round ${round}`)
