@@ -1,7 +1,7 @@
 # 60: The predictors stage keeps every Predictor unless another list is shown better
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 27 (D28 settles D26's clause)
 
 ## What to build
@@ -174,3 +174,32 @@ the paired interval. Every option is still measured and reported.
   regenerated. Left for the user, as they change or add a claim: stops 1 and 2, the interval's
   level (3), whether the card's list was changed (7), "the noise" (9), the rule's place in the
   Run summary (10), the repeated fact (11) and the five over-claiming sentences.
+- Finish phase, the byte check:
+  [12b7e4a against d541095](../../byte-check/12b7e4a-d541095.md), 120 of 3,034 files differ, all
+  of them in the searched explore run. The other six Workflows and the explore run without a
+  search are byte-equal. The check shows only each file's first difference, so both commits were
+  built again and the searched run's JSON files, stages table, search path and leaderboard
+  compared in full. The differences read all follow from one choice, for `order_value`'s
+  gradient boosting stand-in:
+  - Stages table: no score moved. The mark "chosen" moves from `elastic_net` (46.42) to `full`
+    (47.70): the paired gain is 1.278, its interval -2.036 to 3.173, so it holds 0.
+  - `gradient_boosting (searched 2)` and `random_forest (searched 2)`, both on that list, are gone,
+    with their cards, segments, error bins and Confirmation rows, and the leaderboard has 24 models,
+    not 26. With every Predictor kept, each has the plain fit's own choices, so it adds no
+    model. The models left keep their scores, and slots 1 and 2 are the same.
+  - What reads the leaderboard follows: the search path's point at 12 fits is now the plain
+    gradient boosting fit's 45.53, the segments step compares other models, the best model where
+    priority = Medium is `gradient_boosting (pruned)`, there are 400 claims, not 401, and the Run
+    summary counts one gradient boosting fit fewer.
+  - Every other `order_value` Model card loses only the list `searched 2` from the Target's
+    recorded design.
+  - Wording (D08): the rule, the comparison and its reason are new text on that run's
+    `model_selection.html` and in its search profile. The Run summary's caption on
+    `how_this_run_ran.html` states the rule too. The check leaves that page out, since it shows
+    measured times, so its caption was read directly: it is new in the searched run only.
+  `ols` kept `full` as before, and `priority` and `late`, whose searches compared no lists, have
+  equal search profiles.
+- Finish phase, answers to "Done when": D30 already set 0.5.0, so no version item is opened. The
+  timing failure above was noise, and the suite passed after it. Left undone, as `tools/` is
+  outside Files: `tools/byte_check.py check` writes its result file, then stops with an encoding
+  error when it prints a "−" to a Windows console or file that isn't UTF-8.
