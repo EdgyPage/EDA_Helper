@@ -53,3 +53,5 @@ With three or more years of history, Confirmation scores the models chosen on Va
 with Segment tables, each once, and no other. The scores kept, the Leads, their persistence, the
 Segments and the claims equal the base's, which the tests hold on a number and a three-class Target.
 The table's `why_scored` column says why each model is there. A result change (D38), in `CHANGES.md`.
+
+The byte check, `30b285a` against `eaa9946` ([result](../../byte-check/30b285a-eaa9946.md)): pass: 3002 files are the same once per-run noise is out.
