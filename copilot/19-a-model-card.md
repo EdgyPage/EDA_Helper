@@ -48,9 +48,9 @@ that reopens the fit, predicts with it or shows the card's fields is file
 - **R3** If the card has `rules`, read the shallow tree's splits as rules the fit follows.
   If it has `importances`, read their score from `measure`: `median_error` is the median
   miss, `auc` is AUC and `log_loss` is log loss. Each value is how much worse that score
-  became after shuffling the Predictor or group on the stated Validation sample. If the card
-  has `refusal`, importance was not measured: give that reason. `versions` names the
-  libraries used. Use supplied values; describe what the fit did, not a causal effect.
+  became after shuffling the Predictor or group on the stated Validation sample. If
+  `importances` holds `not_measured`, there is no `measure` or table: give that reason.
+  `versions` names the libraries used. Use supplied values; describe what the fit did, not a causal effect.
 - **R4** Quote only the card's values, as written; never compute one. A card is pasted
   when the text gives its fields or a `model-card:` id, in any form: `print(fitted)`,
   `fitted.card`, or the Report's sentences about the card. Answer from it. Ask for the

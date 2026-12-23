@@ -17,7 +17,9 @@ Predictor. This applies to fitted formulas as well as to models such as gradient
 
 If a plain fit gives missing chances on Validation, its Model card explains why
 it has no importance estimates. A search candidate refused for missing chances
-drops out of the search. For a scored fit the method reads a seeded sample of
+drops out of the search. The method measures the models in the leaderboard slots the
+Report shows, and those the search's rounds needed to choose Predictors. Any other
+model's card says that it wasn't measured, and why. For each fit it measures, it reads a seeded sample of
 up to 20,000 complete Validation rows and measures each Predictor five times. It shuffles a
 category's whole column, so all the terms made from that category move together. It also
 shuffles each collinear cluster as a group. A cluster is a

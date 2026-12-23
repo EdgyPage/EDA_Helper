@@ -32,3 +32,6 @@ some). **No result change**
 - The standard suite passes with no test's assertion changed.
 
 ## Comments
+
+- 2026-12-23, maintainer, from 62. "The slots the Report shows" is worked out in the models step and
+  in the leaderboard's writer. Give it one home in `segments.py`.

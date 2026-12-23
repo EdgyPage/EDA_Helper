@@ -193,3 +193,10 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   a stopped Target's row says why its Predictors are uncertain (7), and no link leads to nothing
   (14). "Predictors no model needs" becomes "Predictors no kept model was shown to need", the
   section's heading claims no more than "left out", and interaction-only gets noise's caution.
+
+- 2026-12-23, maintainer, from 62's reader ([its report](../reports/62-beginner-reader.md)). A model
+  dropped at `shrink` ends its importance paragraph with "so this card shows no importance table"
+  (stop 1). `CHANGES.md` says that a larger `suite.leaderboard` can change which models are checked on
+  Confirmation (7). A ruled-out fit's card keeps its two reasons together before the importance (10).
+  The Model card list says that only some cards have an importance table (12). The baseline card's
+  JSON gives the Report's reason, that it has no Predictor to shuffle (14). Stops 2 and 9 are done.

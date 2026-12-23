@@ -94,3 +94,6 @@ takes each value's Unit in that order again. 53 measured comparing a number Targ
 - Finish phase. The suite passed, and no edit was made outside Files. Not done here: the byte
   check, which compares commits and so follows this one. That "Done when" line is unproven until
   the maintainer runs it and cites its result here.
+
+The byte check, `d920f2a` against `7c0d818` ([result](../../byte-check/d920f2a-7c0d818.md)): all
+2,966 files the same.

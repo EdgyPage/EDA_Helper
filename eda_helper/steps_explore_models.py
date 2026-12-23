@@ -638,10 +638,9 @@ def _measure_model_evidence(
         not_measured = None
         if refusal is None and importance is None:
             not_measured = (
-                "This fit isn't in a slot the Report shows on any leaderboard of "
-                f"{rows.target} (suite.leaderboard is "
-                f"{leaderboard_slots_of(inputs.run_file)}), and nothing else in the Report "
-                "needs its importance.")
+                f"This fit ranks below the top {leaderboard_slots_of(inputs.run_file)} slots "
+                f"on every leaderboard of {rows.target}, and the search didn't need its "
+                "importance. To measure it, raise suite.leaderboard and run explore again.")
         card_rows = fitted_rows
         if fit.name in searched:
             card_rows = replace(fitted_rows, settings={**fitted_rows.settings,

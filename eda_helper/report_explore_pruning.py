@@ -266,7 +266,7 @@ def _evidence_links_html(links: report.ReportLinks, target: str, view: _View,
              for name in dict.fromkeys([pick, *kept])]
     reliance = f"see {joined_as_list(cards)}, with each model's permutation importance"
     if ruled_out.data["rounds"] == "gate":
-        reliance = f"{reliance}, and each other ranked model's card"
+        reliance = f"{reliance}, and the card of each other model in a shown slot"
     elif not kept:
         reliance = f"no model was kept, so none was measured; see {cards[0]}"
     return (f"The record keeps three questions apart. Association on its own: "

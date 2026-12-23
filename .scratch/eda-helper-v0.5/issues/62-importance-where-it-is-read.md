@@ -106,3 +106,9 @@ A result change (D07).
     measured only with its cluster.
   - Left for the user, since each changes a claim: the rest of 1 and 10, and 2, 7, 9, 12 and 14.
     Outside Files: 3, 4 and 5.
+
+- 2026-12-23, maintainer, the byte check, `d920f2a` against `0960725`
+  ([result](../../byte-check/d920f2a-0960725.md)): 40 of 2,966 files differ, 19 Model cards, each in
+  the run's packet and its Report's, and the two Library pages that show them. No score, rank, Lead or
+  Confirmation file differs. The card's sentence now gives the slot limit and how to have the model
+  measured; the Copilot file on Model cards and the guide entry are corrected.
