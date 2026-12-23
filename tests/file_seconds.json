@@ -142,6 +142,7 @@
   "tests/toolbox/test_run_summary.py": 1.1,
   "tests/toolbox/test_runtime_growth.py": 0.0,
   "tests/toolbox/test_scaling.py": 0.5,
+  "tests/toolbox/test_screens.py": 77.4,
   "tests/toolbox/test_search.py": 0.6,
   "tests/toolbox/test_segments.py": 34.6,
   "tests/toolbox/test_segments_best_level.py": 1.9,

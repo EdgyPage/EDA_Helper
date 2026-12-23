@@ -349,6 +349,13 @@ cluster of closely correlated Predictors, moving together. Its p is (1 + the cop
 good) / (copies + 1), and it keeps the relation where p is at most alpha.
 _Avoid_: randomization test
 
+**Predictor screen**:
+A quick reading of a Target's Training rows that keeps the Predictors with enough evidence, before
+any model is fitted: the test grid's own tests, mutual information, ReliefF or stability
+selection. It judges each Predictor whole, a category as one Predictor, and gives a list with the
+evidence for each.
+_Avoid_: filter method
+
 **Shift and spread reading**:
 Each level's place on two measures side by side, whether it is best (or tied) and whether it is
 the most consistent (or tied): Benchmark when both, Erratic best when best but not consistent,
