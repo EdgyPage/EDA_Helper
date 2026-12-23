@@ -349,6 +349,12 @@ cluster of closely correlated Predictors, moving together. Its p is (1 + the cop
 good) / (copies + 1), and it keeps the relation where p is at most alpha.
 _Avoid_: randomization test
 
+**Target gate**:
+The check made on a Target before the guided search: a shuffle test of whether a linear fit or the
+nearest-neighbour fit beats the baseline on the Validation part. Where neither shows clear evidence
+the search stops for that Target, which stays in the record with its scores and p.
+_Avoid_: noise filter, screening test
+
 **Shift and spread reading**:
 Each level's place on two measures side by side, whether it is best (or tied) and whether it is
 the most consistent (or tied): Benchmark when both, Erratic best when best but not consistent,

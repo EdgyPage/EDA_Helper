@@ -57,8 +57,8 @@ from eda_helper import (  # noqa: F401 - imported to show each one imports
     steps_explore_interactions, steps_explore_model_rows, steps_explore_models,
     steps_explore_pruning, steps_explore_run_plan, steps_explore_segments, steps_forecast,
     steps_periods, steps_prepare, streamed_fits, study, suite_control_charts,
-    suite_distributions, suite_models, suite_tests, suite_transforms, survival, text,
-    text_features, understanding, units, winner_checks, wording, workflows)
+    suite_distributions, suite_models, suite_tests, suite_transforms, survival, target_gate,
+    text, text_features, understanding, units, winner_checks, wording, workflows)
 from eda_helper.predictions import FittedModel
 from eda_helper.run import Run
 from eda_helper.study import Study
