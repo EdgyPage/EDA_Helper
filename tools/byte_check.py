@@ -7,9 +7,9 @@ builds each commit (AFTER is HEAD unless given) in a git worktree of its own, at
 compares them and writes the result to .scratch/byte-check/<before>-<after>.md, where a
 ticket can cite it; it exits 1 when they differ. The runs are the seven Workflows on the
 example Study's small walks (tests/toolbox/explore_walks.py): prepare on the small example,
-explore fitting SMALL_SUITE, then describe, periods, experiment, forecast and effects as the
-full walks run them (ORDERS_RUNS), each gone to its end. A build holds one folder per
-Workflow, each holding its runs' Report folders and Data packets:
+explore fitting SMALL_SUITE, explore again with the guided search on, fitting SEARCHED_SUITE,
+then describe, periods, experiment, forecast and effects as the full walks run them
+(ORDERS_RUNS), each gone to its end. A build holds one folder per Workflow, each holding its runs' Report folders and Data packets:
 
     .venv/Scripts/python tools/byte_check.py build COMMIT FOLDER
     .venv/Scripts/python tools/byte_check.py compare BEFORE_FOLDER AFTER_FOLDER
@@ -45,6 +45,11 @@ RESULTS = ROOT / ".scratch" / "byte-check"
 # The folder a walk imports its walks from, beside pyproject.toml's pythonpath.
 WALKS_FOLDER = "tests/toolbox"
 EXCERPT_CHARACTERS = 80
+# The searched explore run: a straight-line model of each Target, the nearest neighbours and one
+# tree ensemble, at a budget that buys each several candidates.
+SEARCHED_SUITE = ["baseline", "ols", "logit", "ordered_logit", "knn", "gradient_boosting"]
+SEARCHED_BUDGET = "4 minutes"
+SEARCHED_SLUG = "searched"
 
 TIME = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?"
 NUMBER = r"-?\d+(?:\.\d+)?(?:e[-+]?\d+)?"
@@ -300,6 +305,11 @@ def walk(folder: Path) -> None:
             walks.prepared_study(study)
         (prepared,) = study.glob("run-prepare-*")
         walks.report_rebuilt(prepared)
+        # The searched run is a copy's first explore run, so its Run plan reads no finished
+        # run's measured speed, which differs each time.
+        searched_study = study.with_name(SEARCHED_SLUG)
+        shutil.copytree(study, searched_study)
+        _searched_run_walked(searched_study)
         explored = walks.explored_to_the_end(study, only=walks.SMALL_SUITE,
                                              decide=walks.keep_hypotheses_predictors)
         walks.report_rebuilt(explored.run_folder)
@@ -307,7 +317,8 @@ def walk(folder: Path) -> None:
                      "example-forecast", "example-effects"):
             walks.orders_run_walked(study, walks.ORDERS_RUNS[name],
                                     partial(walks.go_to_the_end, decide=walks.decide_the_dates))
-        for run_folder in sorted(study.glob("run-*")):
+        for run_folder in [*sorted(study.glob("run-*")),
+                           *searched_study.glob("run-explore-*")]:
             workflow = run_folder.name.split("-")[1]
             copied = folder / workflow / run_folder.name
             for part in [*run_folder.glob("report-*"), run_folder / "packet"]:
@@ -317,6 +328,24 @@ def walk(folder: Path) -> None:
                     shutil.copyfile(file, copied / file.name)
     finally:
         shutil.rmtree(study.parent, ignore_errors=True)
+
+
+def _searched_run_walked(study: Path) -> None:
+    """Explore the prepared Study in `study` with the guided search on. The search's clock is
+    held still, so no build warns that its search went past the budget because the machine was
+    busy: the budget buys fits by count."""
+    import explore_walks as walks
+    import pytest
+    from eda_helper import search
+
+    run = walks.new_explore_run(study, walks.TARGETS, slug=SEARCHED_SLUG,
+                                hypotheses=walks.HYPOTHESES, grouping=["site"],
+                                units=walks.UNITS, costs=walks.COSTS)
+    walks.edit_run_file(run._folder, lambda content: content["suite"].update(
+        only=SEARCHED_SUITE, search="default", budget=SEARCHED_BUDGET))
+    with walks.fewer_resamples(), pytest.MonkeyPatch.context() as patch:
+        patch.setattr(search, "perf_counter", lambda: 0.0)
+        walks.go_to_the_end(run, decide=walks.keep_hypotheses_predictors)
 
 
 def build(commit: str, folder: Path) -> None:
