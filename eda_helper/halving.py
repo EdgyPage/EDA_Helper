@@ -469,6 +469,13 @@ def round_samples(training: np.ndarray, validation: np.ndarray, units: np.ndarra
         yield train_rows, full if rung == len(RUNG_TRAINING_ROWS) else early
 
 
+def round_charges(training_rows: float, validation_rows: float) -> tuple[float, ...]:
+    """The fits a budget pays in each round for one candidate planned, on average: the share of
+    candidates that reach the round (1, 1/3, then 1/9), at any `training_rows` and
+    `validation_rows`."""
+    return tuple(RUNG_ADVANCE_SHARE ** rung for rung in range(len(RUNG_TRAINING_ROWS)))
+
+
 def _distinct_candidates(candidates: list[HalvingCandidate]) -> dict[int, HalvingCandidate]:
     distinct = {}
     seen = set()

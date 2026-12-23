@@ -39,8 +39,8 @@ from .conformal import (
 from .costs import StatedCost, model_cost_of
 from .error_costs import CostAssessment, CostDecision, DecisionRows, decisions_from_costs
 from .graph import read_causal_graph
-from .halving import (FIT_MEMORY_LIMIT, RUNG_ADVANCE_SHARE, RUNG_TRAINING_ROWS,
-                      HalvingCandidate, candidates_of, round_samples, run_halving)
+from .halving import (FIT_MEMORY_LIMIT, RUNG_TRAINING_ROWS, HalvingCandidate, candidates_of,
+                      round_charges, round_samples, run_halving)
 from .interactions import saved_interaction_of
 from .lineage import decision_in, lineage_of, read_lineage, standing_ids_under, stands
 from .missing_data import FILL_PROPOSAL_PREFIX, fill_costs_of, fill_proposal_of, filled_n_text
@@ -2068,9 +2068,7 @@ def _candidates_bought(found: _SearchRows, budget: str | None, model_count: int)
     read here yet), at least one for each of the `model_count` models."""
     allowance = search.allowance_of(budget, None)
     stage_fits = 2 * sum(len(options) for options in found.options.values())
-    # A candidate is fitted again at each round it reaches, a share of them going on.
-    fits_per_candidate = sum(RUNG_ADVANCE_SHARE ** rung
-                             for rung in range(len(RUNG_TRAINING_ROWS)))
+    fits_per_candidate = sum(round_charges(len(found.training), len(found.validation)))
     return max((allowance.fits - stage_fits) / fits_per_candidate, model_count)
 
 
