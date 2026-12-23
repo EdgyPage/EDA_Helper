@@ -1,7 +1,7 @@
 # 52: Four Predictor screens, each an option of the predictors stage
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 27, 50, 60, 69
 
 ## What to build
@@ -161,3 +161,28 @@ shuffle as its null, it may return as an option; that is new research.
   Files: the Report's table and leaderboard (1 to 4, 11), `guided-search.md` (5) and pinning a
   screen's list (12). Left for the user, as they change a claim: a rule for a ReliefF miss (7), a
   number for "many" (9), and the over-claiming sentences.
+- Finish phase, the byte check:
+  [4a252f7 against e9ca4fd](../../byte-check/4a252f7-e9ca4fd.md), 310 of 3,044 files differ, all
+  of them in the searched explore run. The other six Workflows and the explore run without a
+  search are byte-equal. The check shows only each file's first difference, so the searched run
+  was built again at both commits, and its stages, rungs, search path, leaderboard, model scores,
+  search profile and Model cards were compared in full. Both searched Targets changed:
+  - `order_value`, stages table: `grid`, `mutual_information`, `relief` and `stability` are new
+    rows for both stand-ins, and no old row's score moved. `ols` keeps `full`. Gradient boosting
+    takes `mutual_information` (43.54 against `full`'s 47.70; the gain is 4.157, its interval
+    0.7869 to 5.735). So `gradient_boosting (searched 2)` and `random_forest (searched 2)` are
+    new, 26 models and not 24, and the first is slot 1 (44.65) ahead of
+    `gradient_boosting (pruned)` (45.33). The 24 others keep their scores.
+  - `late`, stages table: there was no predictors stage; there is one now, with `full`, `grid`
+    and `mutual_information`. `logit` keeps `full`. Gradient boosting takes `grid` (AUC 0.627
+    against 0.585; the gain's interval is from below 0.001 to 0.083), a list of two Predictors.
+    The new stage's fits come out of the same budget: the search tries 3 candidates, not 5, and
+    1 of gradient boosting's enters the first rung, not 3. `gradient_boosting (searched 1)` then
+    scores 0.627, not 0.644, and falls from slot 2 to 3. Slot 1, `logit (full)`, is unchanged,
+    as is every other model's score.
+  - What reads those follows: the winner checks, segments, error bins, Confirmation rows, claims
+    (370, not 356), Run summary and Report pages. The other Model cards change only in the
+    Target's recorded lists and, on a searched card, the paragraph on how its list was chosen.
+  - 115 of stability selection's fits for `order_value` didn't converge, as its profile states.
+- Finish phase, answers to "Done when": D30 already set 0.5.0, so no version item is opened, as
+  60 answered. The beginner reader's report is linked above.
