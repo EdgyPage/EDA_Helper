@@ -477,52 +477,47 @@ def _cox_coefficients_shown(table: pd.DataFrame, level: str) -> pd.DataFrame:
 
 
 def _card_importances_html(data: dict[str, object], links: report.ReportLinks) -> str:
-    """Read the Validation score drops, their paired intervals and the saved findings."""
+    """Read the Validation score drops, their paired intervals and the saved findings, or why
+    they weren't measured, and whether the run saved the fit."""
     importances = data["importances"]
-    if "refusal" in data:
-        return (f"<p>{page.escaped_text(data['refusal'])} Permutation importance was not "
-                "measured. The run did not save this fit for prediction.</p>")
-    if not data["predictors"]:
+    not_saved = ""
+    if "not_saved" in data:
+        not_saved = "<p>The run did not save this fit for prediction.</p>"
+    elif not data["predictors"]:
         return "<p>Permutation importance has no Predictors to shuffle in this model.</p>"
+    if "not_measured" in importances:
+        return (f"<p>{page.escaped_text(importances['not_measured'])} Permutation importance "
+                f"was not measured for this card.</p>{not_saved}")
     sentences = "".join(f"<p>{page.escaped_text(sentence)}</p>"
-                        for sentence in importances.get("sentences", []))
+                        for sentence in importances["sentences"])
     if not importances["table"]:
-        return f"<p>Permutation importance on Validation.</p>{sentences}"
+        return f"<p>Permutation importance on Validation.</p>{sentences}{not_saved}"
     sample = sample_size_text(_sample_of(importances["sample"]))
-    measure = importances.get("measure")
+    measure = importances["measure"]
     measure_name = {"median_error": "median miss", "auc": "AUC",
-                    "log_loss": "log loss"}.get(measure, "loss")
+                    "log_loss": "log loss"}[measure]
     if measure == "median_error":
         unit = links.units.get(data["target"], "")
         if unit:
             measure_name = f"{measure_name} in {unit}"
+    level = intervals.level_text(float(data["level"]))
     header = ("<p>Permutation importance on complete Validation rows, "
-              f"{page.escaped_text(sample)}. ")
-    if measure is None:
-        header += "Each Predictor was shuffled once. "
-    else:
-        header += "Each Predictor or group was shuffled five times. "
-        level = intervals.level_text(float(data["level"]))
-        header += _importance_interval_text(importances, level)
-    header += "A positive value means shuffling made the score worse.</p>"
+              f"{page.escaped_text(sample)}. Each Predictor or group was shuffled five times. "
+              f"{_importance_interval_text(importances, level)}"
+              "A positive value means shuffling made the score worse.</p>")
     table = _importance_table(importances["table"], links, f"Importance ({measure_name})")
-    return f"{header}{sentences}{page.data_table(table)}"
+    return f"{header}{sentences}{page.data_table(table)}{not_saved}"
 
 
 def _importance_interval_text(importances: dict[str, object], level: str) -> str:
     """Describe the draws and any missing intervals from the evidence the card saved."""
-    resamples = importances.get("resamples")
-    if resamples is None:
-        if any(row.get("interval_low") is not None for row in importances["table"]):
-            return (f"The {level} interval compares scores on the same resampled "
-                    "Units before and after shuffling. ")
-        return ""
+    resamples = importances["resamples"]
     if resamples == 0:
         return "These rows cover only one Unit, so there is no interval. "
     text = (f"The run drew {count_of(resamples, 'Unit resample')} per Predictor or group "
             f"for the {level} interval. Each resample uses the same Units before and "
             "after shuffling. ")
-    if any(row.get("interval_low") is None for row in importances["table"]):
+    if any(row["interval_low"] is None for row in importances["table"]):
         text += ("A blank interval means the score change was unavailable in at least "
                  "one resample. ")
         if importances["measure"] == "auc":
@@ -536,10 +531,9 @@ def _importance_table(entries: list[dict[str, object]], links: report.ReportLink
     """Name all members of a shuffled group and link their Lineage."""
     rows = []
     for entry in entries:
-        names = entry.get("predictors", [entry["predictor"]])
         linked = [report.predictor_link(name) if name in links.predictors
-                  else page.escaped_text(name) for name in names]
+                  else page.escaped_text(name) for name in entry["predictors"]]
         rows.append({"Predictor or group": page.HtmlCell(html=", ".join(linked)),
-                     change: entry["importance"], "Interval low": entry.get("interval_low"),
-                     "Interval high": entry.get("interval_high")})
+                     change: entry["importance"], "Interval low": entry["interval_low"],
+                     "Interval high": entry["interval_high"]})
     return pd.DataFrame(rows)

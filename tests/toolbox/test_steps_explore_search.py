@@ -868,8 +868,8 @@ def test_a_plain_fit_with_missing_chances_is_refused_while_other_models_score(
         assert board.loc[["baseline (full)", "shallow_tree (full)"], "auc"].notna().all()
     card = card_json_of(result, "value", logit)
     assert_missing_chance_reason(json.dumps(card))
-    assert card["importances"] == {"table": [], "sample": None, "measure": None,
-                                   "sentences": [card["refusal"]]}
+    assert card["importances"]["table"] == []
+    assert_missing_chance_reason(card["importances"]["not_measured"])
 
 
 def test_a_missing_chance_excludes_a_fit_from_interactions_segments_and_confirmation(
@@ -2585,7 +2585,7 @@ def test_knn_is_refused_on_a_noise_target_after_its_lists_are_compared(
     assert set(board_in(result)["model"]) == {"baseline (full)", PLAIN_KNN}
     # The card keeps what kNN's distances measured, beside the refusal.
     saved, words = shown_card(artifact_of(result, card_id_of("value", PLAIN_KNN)), tmp_path)
-    assert saved["refusal"] == refusal
+    assert saved["importances"]["not_measured"] == refusal
     assert saved["neighbour_space"]["contrast"] > 0
     assert refusal in words and "relative contrast" in words
     assert "class balancing" not in words, "none ran"
@@ -2809,7 +2809,7 @@ def importance_measured_for(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         return measure(fit, *args, **options)
 
     monkeypatch.setattr(understanding, "permutation_importances_of", recording)
-    monkeypatch.setattr(model_cards, "permutation_importances_of", recording)
+    monkeypatch.setattr(model_cards, "permutation_importances_of", recording, raising=False)
     return measured
 
 
@@ -2886,7 +2886,7 @@ def test_a_dropped_model_s_card_says_why_its_importance_was_not_measured(
     result = searched(at_level(product_study(tmp_path), "one"))
     card = card_json_of(result, "value", "ols (full)")
     assert card["importances"]["table"] == []
-    assert "baseline" in " ".join(card["importances"]["sentences"])
+    assert "baseline" in card["importances"]["not_measured"]
     assert card["predictors"], "the rest of the card, as before"
 
 
@@ -3169,3 +3169,147 @@ def test_the_guide_tells_the_search_s_rounds_from_halving_s() -> None:
     for level in ("off", "gate", "one", "shrink"):
         assert re.search(rf'"{level}"|&quot;{level}&quot;', entry), level
     assert "halving rounds" in entry
+
+
+# --- Which fits' permutation importance is measured -----------------------------------------
+
+
+def with_one_slot(inputs: StepInputs) -> StepInputs:
+    """`inputs` with one model shown on each leaderboard, so most fits are outside it."""
+    inputs.run_file["suite"]["leaderboard"] = 1
+    return inputs
+
+
+def two_winners_study(folder: Path) -> StepInputs:
+    """Three classes: `load` makes a row more likely "line" the higher it is, which a straight
+    line ranks best, and every other row is "far" or "near" by how far `staff` is from 0, which
+    it can't rank."""
+    table = _rote_feature_rows(320, 0)
+    rng = np.random.default_rng(62)
+    for name in ("staff", "load"):
+        table[name] = rng.normal(size=len(table))
+    line = rng.random(len(table)) < 1 / (1 + np.exp(-2.0 * table["load"]))
+    table["value"] = np.select([line, table["staff"].abs() > 0.67], ["line", "far"], "near")
+    inputs = _rote_feature_inputs(folder, table, ["staff", "load"], split_date=None,
+                                  kinds={"value": "categorical"})
+    inputs.run_file["suite"]["only"] = ["multinomial_logit", "shallow_tree", "naive_bayes"]
+    return inputs
+
+
+def winners_of(result: StepResult) -> list[str]:
+    """The model in the first slot of each leaderboard of "value", one for each view."""
+    prefix = artifact_id_of("table:leaderboard", "value")
+    return [str(board.data.dropna(subset="slot").iloc[0]["model"])
+            for board in result.artifacts if board.id.startswith(prefix)]
+
+
+def assert_importance_only_for(result: StepResult, measured: list[str], needed: set[str]
+                               ) -> None:
+    """Only the `needed` fits were `measured`, each once, and each other card says why not. The
+    baseline has no Predictor to shuffle, so either is right for it."""
+    baseline = "baseline (full)"
+    assert sorted(set(measured) - {baseline}) == sorted(needed - {baseline})
+    assert len(measured) == len(set(measured)), "each fit once"
+    # A card's "model" is its row alone, such as "ols", so its id tells which fit it is of.
+    prefix = card_id_of("value", "")
+    cards = {item.id: item.data["importances"] for item in result.artifacts
+             if item.id.startswith(prefix)}
+    del cards[card_id_of("value", baseline)]
+    for name in needed - {baseline}:
+        importances = cards.pop(card_id_of("value", name))
+        assert importances["table"], name
+        assert "not_measured" not in importances, name
+    for card_id, importances in cards.items():
+        assert importances["table"] == [], card_id
+        assert importances["not_measured"], card_id
+
+
+def test_importance_is_measured_once_for_the_models_any_class_s_leaderboard_shows(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    measured = importance_measured_for(monkeypatch)
+    result = searched(with_one_slot(two_winners_study(tmp_path)), "off")
+    winners = winners_of(result)
+    assert len(winners) == 3 and len(set(winners)) == 2, "two classes share a winner"
+    assert_importance_only_for(result, measured, set(winners))
+    (outside,) = {"multinomial_logit (full)", "shallow_tree (full)",
+                  "naive_bayes (full)"} - set(winners)
+    why = card_json_of(result, "value", outside)["importances"]["not_measured"]
+    assert "leaderboard" in why.lower()
+
+
+@pytest.mark.parametrize("level", ["gate", "one"])
+def test_importance_is_also_measured_for_the_fits_the_record_reads(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, level: str) -> None:
+    measured = importance_measured_for(monkeypatch)
+    inputs = with_one_slot(at_level(gate_study(tmp_path, signal=2.0), level))
+    inputs.run_file["suite"]["only"] = ["ols", "shallow_tree"]
+    result = searched(inputs)
+    board = board_in(result)
+    # The record judges each surviving model by its best fit, shown on the leaderboard or not.
+    best = {board.loc[board["model"].str.startswith(model), "model"].iloc[0]
+            for model in ("ols", "shallow_tree")}
+    assert_importance_only_for(result, measured, best | set(winners_of(result)))
+    reliance = record_of(result).loc["staff", "reliance"]
+    for name in best:
+        assert name in reliance
+    assert "not measured" not in reliance
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_a_dropped_model_is_not_measured_whatever_the_leaderboard_shows(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    measured = importance_measured_for(monkeypatch)
+    result = searched(with_one_slot(at_level(product_study(tmp_path), "one")))
+    (best_knn,) = [row["fit"] for row in ruled_out_of(result)["models"] if not row["dropped"]]
+    assert_importance_only_for(result, measured, {best_knn, *winners_of(result)})
+    assert board_in(result)["model"].str.startswith("ols").any(), "still shown"
+    why = card_json_of(result, "value", "ols (full)")["importances"]["not_measured"]
+    assert "baseline" in why, "its own reason, not the leaderboard's"
+
+
+def test_the_shorter_lists_measure_no_fit_twice(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {})
+    planted_importance(monkeypatch, lambda read: [name for name in read
+                                                  if name in NOISE_NAMES])
+    measured = []
+    planted = understanding.permutation_importances_of
+
+    def recording(fit: suite_models.FittedModel, *args: object, **options: object
+                  ) -> understanding.Importances:
+        measured.append(fit.name)
+        return planted(fit, *args, **options)
+
+    monkeypatch.setattr(understanding, "permutation_importances_of", recording)
+    result = searched(with_one_slot(shrinking_study(tmp_path)))
+    assert len(ruled_out_of(result)["cycles"]) > 1, "searched again on shorter lists"
+    assert len(measured) == len(set(measured)), measured
+    (winner,) = winners_of(result)
+    assert card_json_of(result, "value", winner)["importances"]["table"]
+
+
+def test_a_model_dropped_after_an_earlier_cycle_measured_it_shows_no_interval(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {})
+    planted_importance(monkeypatch, lambda read: [name for name in read
+                                                  if name in NOISE_NAMES])
+    measured = importance_measured_for(monkeypatch)
+    judge = steps_explore_models._judged_models_of
+    cycles = itertools.count(1)
+
+    def judged(rows: suite_models.ModelRows, fits: list[suite_models.FittedModel], level: str
+               ) -> list[object]:
+        # The plain fit is OLS's best in the first cycle, and OLS is dropped in the second.
+        plain = next(fit for fit in fits if fit.row == "ols")
+        reason = "" if next(cycles) == 1 else "OLS no longer beats the baseline."
+        return [dataclasses.replace(model, best=plain, reason=reason)
+                if model.model == "ols" else model for model in judge(rows, fits, level)]
+
+    monkeypatch.setattr(steps_explore_models, "_judged_models_of", judged)
+    result = searched(shrinking_study(tmp_path))
+    assert len(ruled_out_of(result)["cycles"]) > 1, "searched again on shorter lists"
+    assert "ols (full)" in measured
+    importances = card_json_of(result, "value", "ols (full)")["importances"]
+    assert importances["table"] == []
+    assert importances["not_measured"].startswith("OLS no longer beats the baseline.")
+    assert "An earlier cycle measured its importance" in importances["not_measured"]

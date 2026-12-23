@@ -557,6 +557,30 @@ def test_a_model_card_saves_only_the_importance_resamples_drawn(
     assert card_of(fit, rows)["importances"]["resamples"] == 500
 
 
+@pytest.mark.parametrize("argument", ["not_measured", "refusal"])
+def test_a_card_told_why_importance_was_not_measured_never_measures_it(
+        argument: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    fit, rows = fitted("numeric", "ols")
+    whole = card_of(fit, rows)
+
+    def measured_again(*_: object, **__: object) -> None:
+        raise AssertionError("the card measured an importance its caller left out")
+
+    monkeypatch.setattr(understanding, "permutation_importances_of", measured_again)
+    monkeypatch.setattr(model_cards, "permutation_importances_of", measured_again,
+                        raising=False)
+    why = "It is outside the leaderboard's slots."
+    card = json.loads(json.dumps(
+        model_cards.model_card_of(fit, rows, **{argument: why}).data, allow_nan=False))
+
+    assert card["importances"]["table"] == []
+    assert card["importances"]["not_measured"] == why
+    assert json.dumps(card).count(why) == 1, "the reason is saved in one place"
+    for part in ("formula", "coefficients", "predictors", "settings"):
+        assert card[part] == whole[part], part
+    assert "not_measured" not in whole["importances"]
+
+
 def test_a_model_card_says_when_importance_has_no_complete_validation_rows(
         monkeypatch: pytest.MonkeyPatch) -> None:
     fit, rows = fitted("numeric", "ols")

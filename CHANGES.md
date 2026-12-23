@@ -65,6 +65,17 @@ comes first. The version is the one `eda_helper/version.txt` names.
   Confirmation part's coverage, calibration, confusion and error results cover the same
   models as that table, whose new why_scored column says why each is there and whose
   caption says how many models, if any, were compared on Validation only.
+- **Explore.** Permutation importance is now measured only where the Report reads it. It is
+  measured for the models in the Leaderboard slots the Report shows (`suite.leaderboard`, 10
+  unless you change it), on any class's Leaderboard. It is also measured for the best fit of
+  each model the search's rounds keep, because the search and the record of every Predictor
+  use it. 0.4 measured every fit it scored. Every other Model card
+  says importance wasn't measured, and why. To measure more fits, raise `suite.leaderboard`.
+  The importance values still measured are the same as without this change. One result can
+  change: for a Target of several classes, the model checked on the Confirmation part is
+  chosen on all classes together, so it can be outside every class's shown slots. The
+  graph of where the winning model leads, in the Data packet, then groups rows by the first
+  Predictors in that model's own list, not by its most important ones.
 - **Explore.** Each permutation importance interval now uses 500 Unit resamples at every
   confidence level. At 95% confidence this is a quarter of the previous 2,000 resamples.
   The five shuffles and the importance estimates stay the same. The interval limits can

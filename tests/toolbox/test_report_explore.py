@@ -383,15 +383,31 @@ def test_the_importance_table_reads_the_saved_unit_resample_count(
     usual = model_cards.model_card_of(fit, rows)
     assert counts.findall(caption(usual)) == ["500"]
 
-    # A card from before counts were saved cannot tell us how many draws it used.
-    del saved.data["importances"]["resamples"]
-    assert not counts.search(caption(saved))
     refused = model_cards.model_card_of(fit, rows, refusal="Fit failed.")
     one_unit = dataclasses.replace(rows, units=rows.part)
     for card in (refused, model_cards.model_card_of(fit, one_unit)):
         words = caption(card)
         assert "500" not in counts.findall(words)
         assert "same resampled Units" not in words
+
+
+def test_a_card_whose_importance_was_left_out_says_why_and_shows_no_table() -> None:
+    rows = many_predictor_rows(100, 1)
+    fit = suite_models.model_row("ols").fit(rows, "full")
+    links = report_checks.links(rows.level)
+    why = "This fit is outside the leaderboard's slots."
+
+    def words_of(card: ArtifactData) -> str:
+        return shown(report_explore_cards.card_html(card, links, "numeric"))
+
+    left_out = words_of(model_cards.model_card_of(fit, rows, not_measured=why))
+    assert left_out.count(why) == 1
+    assert "Permutation importance was not measured" in left_out
+    assert "Importance (" not in left_out and "shuffled five times" not in left_out
+    assert "did not save this fit" not in left_out, "only a refused fit isn't saved"
+    refused = words_of(model_cards.model_card_of(fit, rows, refusal="Fit failed."))
+    assert refused.count("Fit failed.") == 1
+    assert "did not save this fit for prediction" in refused
 
 
 def test_the_importance_table_explains_blank_intervals_after_unit_resampling() -> None:
@@ -422,17 +438,18 @@ def test_every_model_s_report_card_reads_its_validation_importance(example: Writ
             if "yardstick" in words:
                 assert "no predictors" in words
             else:
-                assert "validation" in words and "interval" in words
+                assert ("importance was not measured" in words
+                        or "validation" in words and "interval" in words)
     assert "the model leans on" in shown(example.text).lower()
 
 
-def test_a_full_model_s_importance_reports_the_proposed_collinear_group(
+def test_a_measured_model_s_importance_reports_the_proposed_collinear_group(
         example: Written) -> None:
     body = part_of(example.text, "order_value", "cards")
-    fit = next(card for card in re.findall(r'<div class="model-card">(.*?)</div>',
-                                          body, re.DOTALL)
-               if "order_value-ols-full.json" in card)
-    table_rows = [shown(row) for row in re.findall(r'<tr[^>]*>(.*?)</tr>', fit, re.DOTALL)]
+    measured = [card for card in re.findall(r'<div class="model-card">(.*?)</div>',
+                                            body, re.DOTALL) if "Importance (" in card]
+    table_rows = [shown(row) for card in measured
+                  for row in re.findall(r'<tr[^>]*>(.*?)</tr>', card, re.DOTALL)]
     assert any(all(name in row for name in ("distance_km", "travel_minutes", "fuel_cost"))
                for row in table_rows)
 
