@@ -173,6 +173,8 @@ class _StageFits:
 
     training: np.ndarray
     validation: np.ndarray
+    # The loss's name (`_loss_name_of`), for a comparison's reason.
+    measure: str
     fit: Callable[[str, str, dict[str, str], dict[str, int], np.ndarray, np.ndarray],
                   tuple[float, tuple[float, float]] | ScoreRefusal | None]
     compare: Callable[[str, dict[str, str], dict[str, str], dict[str, int], np.ndarray,
@@ -195,13 +197,14 @@ class _StageFits:
                 and EVERY_PREDICTOR in options)
 
     def comparison_fields(self, stand_in: str, alternative: str, choices: dict[str, str],
-                          settings: dict[str, int], *, full_scored: bool
+                          settings: dict[str, int], *, losses: dict[str, float]
                           ) -> dict[str, object]:
         """The fields of the StageComparison of every Predictor with the list `alternative`,
-        under "comparison", its gain and interval None without a usable paired interval."""
+        under "comparison", its gain and interval None without a usable paired interval.
+        `losses` is each scored option's Validation loss."""
         gain = None
         why = " The full list has no Validation score."
-        if full_scored:
+        if EVERY_PREDICTOR in losses:
             gain = self.compare(stand_in, {**choices, PREDICTORS_STAGE: EVERY_PREDICTOR},
                                 {**choices, PREDICTORS_STAGE: alternative}, settings.copy(),
                                 self.training, self.validation)
@@ -213,7 +216,8 @@ class _StageFits:
         comparison = StageComparison(
             stand_in=stand_in, current=EVERY_PREDICTOR, alternative=alternative,
             gain=difference, interval=interval,
-            reason=_comparison_reason(stand_in, alternative, difference, interval, why))
+            reason=_comparison_reason(stand_in, alternative, difference, interval, why,
+                                      losses, self.measure))
         return {"comparison": asdict(comparison)}
 
 
@@ -232,10 +236,21 @@ def reads_reduced(choices: Mapping[str, str]) -> bool:
     return choices.get(PREDICTORS_STAGE) == REDUCED_LIST
 
 
+def _loss_name_of(target_type: str) -> str:
+    """What the search's Validation loss is for a Target of `target_type`: the measure its
+    leaderboards rank first (log loss across every class), counted so smaller is better."""
+    if target_type not in CHANCE_TYPES:
+        return "median miss"
+    return ("negative of AUC, so a lower loss is a higher AUC" if target_type == "boolean" else
+            "log loss")
+
+
 def _comparison_reason(stand_in: str, alternative: str, gain: float | None,
-                       interval: tuple[float, float] | None, why: str) -> str:
+                       interval: tuple[float, float] | None, why: str,
+                       losses: dict[str, float], measure: str) -> str:
     """Which Predictor list the stage took for `stand_in` and why; `why` says what stopped
-    the comparison, where something did."""
+    the comparison, where something did. `losses` is each list's Validation loss, in
+    `measure`."""
     # The Report's table of stages has no row for kNN's own, so its reason names the search.
     chooser = "search" if stand_in == NEIGHBOUR_MODEL else "predictors stage"
     components = (" (the principal components of every Predictor)"
@@ -247,9 +262,10 @@ def _comparison_reason(stand_in: str, alternative: str, gain: float | None,
                 f"(every Predictor) with the {alternative} list{components}, which has the "
                 f"smallest loss.{why} The {chooser} took the {alternative} list on its "
                 f"loss alone.{no_table}")
-    measured = (f"The {alternative} list lowers the Validation loss by {number_text(gain)}, "
-                f"with a paired Validation interval from {number_text(interval[0])} to "
-                f"{number_text(interval[1])}")
+    measured = (f"The {alternative} list lowers the Validation loss (the {measure}) by "
+                f"{number_text(gain)}, from {number_text(losses[EVERY_PREDICTOR])} to "
+                f"{number_text(losses[alternative])}, with a paired Validation interval from "
+                f"{number_text(interval[0])} to {number_text(interval[1])}")
     if interval[0] > 0:
         return (f"For {stand_in}, the {alternative} list{components} was shown better than the "
                 f"full list (every Predictor), so the {chooser} took it. "
@@ -339,7 +355,8 @@ def run_search(
     if unpinned:
         explanatory = EXPLANATORY_ROWS[target_type]
         stage_fits = _StageFits(training=_stage_rows_of(training, seed), validation=validation,
-                                fit=fit_stage, compare=compare_lists)
+                                measure=_loss_name_of(target_type), fit=fit_stage,
+                                compare=compare_lists)
         stages, choices, earlier = _choose_stages(
             explanatory, options, stage_fits, saved, fingerprint, stage_inputs, spent,
         )
@@ -542,13 +559,14 @@ def _list_comparisons(
     fingerprint: str, spent: _FitSeconds,
 ) -> list[StageComparison]:
     """Every Predictor compared with each stand-in's `best` list, where that is another."""
-    scored = {trial.stand_in for trial in trials if trial.option == EVERY_PREDICTOR}
     comparisons = []
     for stand_in, option in best.items():
         if option == EVERY_PREDICTOR:
             continue
+        losses = {trial.option: trial.validation_score for trial in trials
+                  if trial.stand_in == stand_in}
         fields = partial(stage_fits.comparison_fields, stand_in, option, choices[stand_in],
-                         stand_ins[stand_in], full_scored=stand_in in scored)
+                         stand_ins[stand_in], losses=losses)
         saved_fields = _saved_fit(saved, ("stage", PREDICTORS_STAGE, stand_in, "comparison"),
                                   fingerprint, fields, spent)
         comparisons.append(_comparison_from(saved_fields["comparison"]))

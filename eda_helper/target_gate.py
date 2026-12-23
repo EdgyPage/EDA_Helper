@@ -19,6 +19,10 @@ fit's solved design and the table of nearest rows again and refits nothing. The 
 scored a block at a time and the classes one at a time, so neither count grows the memory.
 
 The check never reads the Confirmation part, and it says when it can't run.
+
+k-nearest neighbours has the same check of its own, on the nearest rows alone in the space it
+would read (`target_gate_of` with `neighbours_alone`), which refuses that one model for the
+Target.
 """
 
 from __future__ import annotations
@@ -57,10 +61,10 @@ _TOO_FEW_SHUFFLES = (f"fewer than {round(1 / shuffle_test.ALPHA)} different shuf
 
 @dataclass(frozen=True, kw_only=True)
 class TargetGate:
-    """What the check found for one `target`: the `measure` its scores are in (lower is
-    better), the Validation scores of the `baseline`, the `linear` fit and the nearest
-    `neighbours`, how many of the `copies` (the shuffles) did `at_least_as_good` as the real
-    rows, their `p`, and the `seed` they were drawn from.
+    """What the check found for one `target`: the `measure` its scores are in (lower is better),
+    the Validation scores of the `baseline`, the `linear` fit (None where the check reads the
+    nearest rows alone) and the nearest `neighbours`, how many of the `copies` (the shuffles)
+    did `at_least_as_good` as the real rows, their `p`, and the `seed` they were drawn from.
 
     `by_unit` is whether the rows share Units. `at_least_as_good` and `p` are then for whole
     Units swapped. `at_least_as_good_within` and `p_within` are for as many shuffles of the
@@ -99,48 +103,43 @@ class TargetGate:
 
     @property
     def refused(self) -> bool:
-        """Whether the search should stop for this Target: the check ran and every p it gave
-        is above alpha."""
+        """Whether the check ran and every p it gave is above alpha."""
         return self.ran and all(p is None or p > shuffle_test.ALPHA
                                 for p in (self.p, self.p_within))
 
     @property
-    def sentences(self) -> str:
-        """The decision and its evidence, as the Report and the Run summary say them."""
-        if not self.ran:
-            return " ".join(filter(None, [
-                f"The Target gate could not check {self.target}.", self._sample_sentences,
-                self.why_not, self.why_not_within,
-                "The search goes ahead without this check."]))
-        in_unit = f" in {self.unit}" if self.unit else ""
-        brier_gloss = ("" if self.measure == NUMBER_MEASURE else
-                       " The Brier score here is the squared miss of the predicted chances, "
-                       "summed over the classes.")
-        gain = self.baseline - min(self.linear, self.neighbours)
-        evidence = " ".join(filter(None, [
-            self._sample_sentences,
-            f"The {self.measure}{in_unit} on Validation (lower is better, 0 is perfect) was "
-            f"{number_text(self.baseline)} for the baseline (which uses no Predictor), "
-            f"{number_text(self.linear)} for the linear fit and "
-            f"{number_text(self.neighbours)} for the nearest-neighbour fit (which reads "
-            f"the {KNN_NEIGHBOURS} most similar Training rows).{brier_gloss} The gain is the "
-            f"baseline's score less the better fit's, here {number_text(gain)}.",
-            self._shuffle_sentences]))
+    def gain(self) -> float:
+        """The baseline's score less the best model's, above 0 where a model is better."""
+        return self.baseline - min(score for score in (self.linear, self.neighbours)
+                                   if score is not None)
+
+    @property
+    def _threshold(self) -> str:
+        """The p a relation must reach, as a sentence ends on it."""
         threshold = number_text(shuffle_test.ALPHA, pastable=True)
         if self.p is not None and self.p_within is not None:
             threshold += " for either kind of shuffle"
-        if self.refused:
-            return (f"The search stopped for {self.target}. Two simple models did not show "
-                    f"clear predictive evidence on these rows. {evidence} The search goes "
-                    f"ahead only where p is at most {threshold}. The Target still gets its "
-                    "plain fits and any model `suite.pin` names. This check can miss a weak "
-                    "relation, or one that neither model can use. To search anyway, set "
-                    "`rounds` to `off` in the Run file's `suite`. That skips this check for "
-                    "every Target in the run.")
-        return (f"The search goes ahead for {self.target}. The better of two simple models "
-                f"showed predictive evidence on these rows, a gain of {number_text(gain)} over "
-                f"the baseline's score. {evidence} The search goes ahead where p is at most "
-                f"{threshold}. {self._chance_pass_sentence}")
+        return threshold
+
+    def _evidence(self, models: str, whose: str) -> str:
+        """The rows, scores and shuffles behind the decision. `models` gives each model's
+        score after the baseline's, and `whose` says which score the gain is worked out
+        from."""
+        in_unit = f" in {self.unit}" if self.unit else ""
+        measure = (f"{self.measure} (the median miss)" if self.measure == NUMBER_MEASURE else
+                   self.measure)
+        worse = (" A gain below 0 means a worse score than the baseline's."
+                 if self.gain < 0 else "")
+        brier_gloss = ("" if self.measure == NUMBER_MEASURE else
+                       " The Brier score here is the squared miss of the predicted chances, "
+                       "summed over the classes.")
+        return " ".join(filter(None, [
+            self._sample_sentences,
+            f"The {measure}{in_unit} on Validation (lower is better, 0 is perfect) was "
+            f"{number_text(self.baseline)} for the baseline (which uses no Predictor){models} "
+            f"(which reads the {KNN_NEIGHBOURS} most similar Training rows).{brier_gloss} The "
+            f"gain is the baseline's score less {whose}, here {number_text(self.gain)}.{worse}",
+            self._shuffle_sentences]))
 
     @property
     def _sample_sentences(self) -> str:
@@ -200,10 +199,54 @@ class TargetGate:
         tries = 2 if both_can_run else 1
         one_in = f"1 Target in {round(1 / (tries * shuffle_test.ALPHA))}"
         if not self.by_unit:
-            return (f"About {one_in} with no relation to its Predictors also passes, by "
+            return (f"About {one_in} with no relation to its Predictors passes this check by "
                     "chance.")
-        return (f"Up to about {one_in} with no relation to its Predictors also passes, by "
-                "chance, and more often where a Unit's rows follow each other in time.")
+        return (f"Up to about {one_in} with no relation to its Predictors passes this check "
+                "by chance, and more often where a Unit's rows follow each other in time.")
+
+
+    @property
+    def sentences(self) -> str:
+        """The Target gate's decision and its evidence, as the Report and the Run summary say
+        them. Where it is `refused`, the search stops for the Target."""
+        if not self.ran:
+            return " ".join(filter(None, [
+                f"The Target gate could not check {self.target}.", self._sample_sentences,
+                self.why_not, self.why_not_within,
+                "The search goes ahead without this check."]))
+        evidence = self._evidence(
+            f", {number_text(self.linear)} for the linear fit and "
+            f"{number_text(self.neighbours)} for the nearest-neighbour fit",
+            "the better fit's")
+        if self.refused:
+            return (f"The search stopped for {self.target}. Two simple models did not show "
+                    f"clear predictive evidence on these rows. {evidence} The search goes "
+                    f"ahead only where p is at most {self._threshold}. The Target still gets "
+                    "its plain fits and any model `suite.pin` names. This check can miss a "
+                    "weak relation, or one that neither model can use. To search anyway, set "
+                    "`rounds` to `off` in the Run file's `suite`. That skips this check for "
+                    "every Target in the run.")
+        return (f"The search goes ahead for {self.target}. The better of two simple models "
+                f"showed predictive evidence on these rows, a gain of "
+                f"{number_text(self.gain)} over the baseline's score. {evidence} The search "
+                f"goes ahead where p is at most {self._threshold}. "
+                f"{self._chance_pass_sentence}")
+
+
+    @property
+    def neighbour_refusal(self) -> str:
+        """Why k-nearest neighbours' own check refuses that model for the Target, as its Model
+        card and the leaderboard say it; empty where the model is kept."""
+        if not self.refused:
+            return ""
+        evidence = self._evidence(
+            f" and {number_text(self.neighbours)} for k-nearest neighbours",
+            "that model's")
+        return (f"The search refused k-nearest neighbours for {self.target}: a row's nearest "
+                "Training rows did not show clear predictive evidence on these rows. "
+                f"{evidence} The model is kept only where p is at most {self._threshold}. "
+                f"{self._chance_pass_sentence} This check can miss a weak relation. To rank "
+                "the model anyway, add `\"knn\": {}` to `pin` in the Run file's `suite`.")
 
 
 def stopped_searches_text(artifacts: Sequence[ArtifactData]) -> str:
@@ -223,29 +266,32 @@ def target_gate_of(target: str, target_type: str, *, training_design: np.ndarray
                    validation_values: np.ndarray, seed: int,
                    units: np.ndarray | None = None, unit: str = "",
                    training_offered: int | None = None,
-                   validation_offered: int | None = None) -> TargetGate:
-    """The Target gate's result for `target`. `target_type` is "numeric" or "integer" for a
-    Target of numbers, and "boolean", "categorical" or "ordinal" for one of classes.
-    `training_design` and `validation_design` hold the Predictors as numbers, with no cell
-    missing, on any scale and without an intercept column. `training_values` and
+                   validation_offered: int | None = None,
+                   neighbours_alone: bool = False) -> TargetGate:
+    """The Target gate's result for `target`. With `neighbours_alone` it is k-nearest
+    neighbours' own check: no linear fit, and the nearest rows by the distances between the
+    designs as they are, which are then the space that model reads. `target_type` is "numeric"
+    or "integer" for a Target of numbers, and "boolean", "categorical" or "ordinal" for one of
+    classes. `training_design` and `validation_design` hold the Predictors as numbers, with no
+    cell missing, on any scale and without an intercept column. `training_values` and
     `validation_values` hold the Target's numbers, or each row's class. The copies, which are
-    shuffles of the Training Target, are drawn from `seed` and the Target's name. Where
-    `units` gives each Training row's Unit they swap whole Units, then, where that shows
-    nothing, shuffle the rows inside each. `unit` is what a number Target is measured in.
-    Where these rows are a sample, `training_offered` and `validation_offered` count the rows
-    it was taken from, for the sentences."""
+    shuffles of the Training Target, are drawn from `seed` and the Target's name. Where `units`
+    gives each Training row's Unit they swap whole Units, then, where that shows nothing,
+    shuffle the rows inside each. `unit` is what a number Target is measured in. Where these
+    rows are a sample, `training_offered` and `validation_offered` count the rows it was taken
+    from, for the sentences."""
     is_number = target_type in NUMBER_TYPES
     measure = NUMBER_MEASURE if is_number else "Brier score"
     unit = unit if is_number else ""
     training_rows, validation_rows = len(training_design), len(validation_design)
     by_unit = units is not None and _is_by_unit(units)
-    gate = TargetGate(target=target, measure=measure, copies=shuffle_test.DEFAULT_COPIES,
-                      seed=seed, training_rows=training_rows, validation_rows=validation_rows,
-                      training_offered=(training_rows if training_offered is None
-                                        else training_offered),
-                      validation_offered=(validation_rows if validation_offered is None
-                                          else validation_offered),
-                      by_unit=by_unit, unit=unit)
+    gate = TargetGate(
+        target=target, measure=measure, copies=shuffle_test.DEFAULT_COPIES, seed=seed,
+        training_rows=training_rows, validation_rows=validation_rows,
+        training_offered=training_rows if training_offered is None else training_offered,
+        validation_offered=(validation_rows if validation_offered is None
+                            else validation_offered),
+        by_unit=by_unit, unit=unit)
     why_not = _why_not(training_design, training_values, validation_design)
     if why_not:
         return replace(gate, why_not=why_not)
@@ -254,7 +300,10 @@ def target_gate_of(target: str, target_type: str, *, training_design: np.ndarray
     gate = replace(gate, why_not=why_no_swap, why_not_within=why_no_shuffle_within)
     if why_no_swap and why_no_shuffle_within:
         return gate
-    models = _models_of(training_design, validation_design)
+    if neighbours_alone:
+        models = _Models(nearest=_nearest_rows_of(training_design, validation_design))
+    else:
+        models = _both_models_of(training_design, validation_design)
     scoring = _scoring_of(models, training_values, validation_values, is_number=is_number)
 
     def gains_of(copies: np.ndarray) -> np.ndarray:
@@ -263,9 +312,10 @@ def target_gate_of(target: str, target_type: str, *, training_design: np.ndarray
         # Two orders can give one score by sums in another order. Rounded, they tie.
         return np.round(gains / scoring.smallest_step) * scoring.smallest_step
 
-    linear, neighbours = scoring.scores_of(scoring.training[None])[:, 0]
-    gate = replace(gate, baseline=scoring.baseline, linear=float(linear),
-                   neighbours=float(neighbours))
+    real_scores = scoring.scores_of(scoring.training[None])[:, 0]
+    gate = replace(gate, baseline=scoring.baseline, neighbours=float(real_scores[0]))
+    if not neighbours_alone:
+        gate = replace(gate, linear=float(real_scores[1]))
     if not why_no_swap:
         swapped = shuffle_test.run(gains_of, scoring.training, seed=seed, name=target,
                                    units=units)
@@ -328,19 +378,23 @@ def _why_no_shuffle_within(training_values: np.ndarray, units: np.ndarray) -> st
 
 @dataclass(frozen=True, kw_only=True)
 class _Models:
-    """The two models' fixed parts, which no shuffle changes. The linear fit's are the scaled
-    Training design (`training`) and, for each Validation row, its `weights` on the design's
-    products with a Target; the neighbour fit's is `nearest`, each Validation row's nearest
-    Training rows."""
+    """The models' fixed parts, which no shuffle changes: for the neighbour fit, each
+    Validation row's `nearest` Training rows; for the linear fit, the scaled Training design
+    (`training`) and, for each Validation row, its `weights` on the design's products with a
+    Target, both None where the check reads the nearest rows alone."""
 
-    training: np.ndarray
-    weights: np.ndarray
     nearest: np.ndarray
+    training: np.ndarray | None = None
+    weights: np.ndarray | None = None
 
-    def linear(self, targets: np.ndarray, mean: float) -> np.ndarray:
-        """The linear fit's Validation predictions, one row for each of `targets`, which are
-        shuffles of one Target and so share its `mean`."""
-        return mean + ((targets - mean) @ self.training) @ self.weights
+    def predictions(self, targets: np.ndarray, mean: float) -> list[np.ndarray]:
+        """The neighbour fit's Validation predictions, then the linear fit's where there is
+        one, each with one row for each of `targets`, which are shuffles of one Target and so
+        share its `mean`."""
+        predictions = [self.neighbours(targets)]
+        if self.weights is not None:
+            predictions.append(mean + ((targets - mean) @ self.training) @ self.weights)
+        return predictions
 
     def neighbours(self, targets: np.ndarray) -> np.ndarray:
         """The neighbour fit's Validation predictions, one row for each of `targets`: a sum
@@ -351,7 +405,7 @@ class _Models:
         return total / self.nearest.shape[1]
 
 
-def _models_of(training_design: np.ndarray, validation_design: np.ndarray) -> _Models:
+def _both_models_of(training_design: np.ndarray, validation_design: np.ndarray) -> _Models:
     """The two models' fixed parts: one solve and one search for the nearest rows."""
     scaler = StandardScaler().fit(training_design)
     training = scaler.transform(training_design)
@@ -359,17 +413,22 @@ def _models_of(training_design: np.ndarray, validation_design: np.ndarray) -> _M
     # Solved through the columns' products, which stay small as the rows grow. A repeated or
     # constant column adds a direction with no variance, which is left out.
     solved = scipy.linalg.pinvh(training.T @ training, rtol=_REPEATED_DIRECTION)
+    return _Models(training=training, weights=solved @ validation.T,
+                   nearest=_nearest_rows_of(training, validation))
+
+
+def _nearest_rows_of(training: np.ndarray, validation: np.ndarray) -> np.ndarray:
+    """Each `validation` row's nearest `training` rows, by one search."""
     with config_context(working_memory=KNN_WORKING_MEGABYTES):
-        nearest = NearestNeighbors(n_neighbors=KNN_NEIGHBOURS).fit(training).kneighbors(
+        return NearestNeighbors(n_neighbors=KNN_NEIGHBOURS).fit(training).kneighbors(
             validation, return_distance=False)
-    return _Models(training=training, weights=solved @ validation.T, nearest=nearest)
 
 
 @dataclass(frozen=True, kw_only=True)
 class _Scoring:
     """How one Target is scored: its `training` values as the copies hold them (numbers, or
     class codes), the `baseline`'s score, the `smallest_step` below which two scores differ by
-    rounding alone, and `scores_of`, which scores the two models on copies of those values."""
+    rounding alone, and `scores_of`, which scores each model on copies of those values."""
 
     training: np.ndarray
     baseline: float
@@ -377,8 +436,8 @@ class _Scoring:
     scores_of: Callable[[np.ndarray], np.ndarray]
 
 
-def _scoring_of(models: _Models, training_values: np.ndarray, validation_values: np.ndarray, *,
-                is_number: bool) -> _Scoring:
+def _scoring_of(models: _Models, training_values: np.ndarray, validation_values: np.ndarray,
+                *, is_number: bool) -> _Scoring:
     """How the Target is scored on these Validation rows, as numbers or as classes."""
     if is_number:
         training = np.asarray(training_values, dtype=float)
@@ -409,22 +468,21 @@ def _scores_in_blocks(scores_of: Callable[[np.ndarray], np.ndarray], copies: np.
 
 def _median_absolute_errors(models: _Models, copies: np.ndarray, truth: np.ndarray
                             ) -> np.ndarray:
-    """The linear fit's row and the neighbour fit's row of median absolute errors, one column
-    for each of `copies`."""
+    """Each of the `models`' row of median absolute errors, one column for each of
+    `copies`."""
     mean = float(copies[0].mean())
     return np.stack([np.median(np.abs(truth - predicted), axis=1)
-                     for predicted in (models.linear(copies, mean), models.neighbours(copies))])
+                     for predicted in models.predictions(copies, mean)])
 
 
-def _brier_scores(models: _Models, copies: np.ndarray, truth: np.ndarray, shares: np.ndarray
-                  ) -> np.ndarray:
-    """The linear fit's row and the neighbour fit's row of Brier scores, one column for each of
-    `copies` (class codes), summed over the classes, whose Training `shares` are given."""
-    scores = np.zeros((2, len(copies)))
+def _brier_scores(models: _Models, copies: np.ndarray, truth: np.ndarray,
+                  shares: np.ndarray) -> np.ndarray:
+    """Each of the `models`' row of Brier scores, one column for each of `copies` (class
+    codes), summed over the classes, whose Training `shares` are given."""
+    scores_by_class = []
     for code, share in enumerate(shares):
         is_class = (copies == code).astype(float)
         came = truth == code
-        for model, chances in enumerate((models.linear(is_class, share).clip(0, 1),
-                                         models.neighbours(is_class))):
-            scores[model] += ((came - chances) ** 2).mean(axis=1)
-    return scores
+        scores_by_class.append([((came - chances.clip(0, 1)) ** 2).mean(axis=1)
+                                for chances in models.predictions(is_class, share)])
+    return np.sum(scores_by_class, axis=0)

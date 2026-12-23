@@ -86,11 +86,17 @@ comes first. The version is the one `eda_helper/version.txt` names.
   by four screens (one-Predictor tests, mutual information, ReliefF and stability selection),
   each with a stated chance of keeping noise. A list is used only where it is shown better on
   rows the models haven't seen.
-- **kNN reads fewer columns where the data allows.** Before fitting k-nearest neighbours,
-  explore measures how many dimensions the rows really span. On wide data, kNN is offered
-  that many principal components in place of every column. It keeps them only where its
-  Validation score is clearly better. The Model card describes the space used. kNN's
-  scores and pick can differ from 0.4's.
+- **kNN reads fewer columns where the data allows.** Where k-nearest neighbours would read more
+  than 15 columns, explore estimates how many directions the rows spread in. The search then
+  also offers kNN about that many principal components in place of the columns, or fewer where
+  90% of the variance needs fewer. It uses them only where they are shown better on Validation.
+  The Model card describes the space used. kNN's scores can move a little from 0.4's on any
+  data, where rows tie on distance, and the list and settings the search picks for it
+  can differ.
+- **kNN is left out where its nearest rows show nothing.** For each Target it searches, explore
+  now checks whether kNN's nearest rows predict Validation better than they do on 99 shuffles
+  of the Training Target. Where they don't, kNN has no rank, and the leaderboard and Model card
+  say why. A kNN you name under `suite.pin` is still fitted and ranked.
 - **Effects.** A Unit's part of the Split now comes from the same event as its Target value.
   Before, where a Unit had several events at the Target's Node and one had no time, a
   Confirmation outcome could be counted in Training.
