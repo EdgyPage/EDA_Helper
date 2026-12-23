@@ -93,7 +93,11 @@ change (D07): more candidates, so picks and the search's path move.
   Files: the two guide entries (3).
 - Finish phase. Two commits, as the maintainer asked: the refactor (`round_charges` without
   its `if`, checked against the base's own Search plan and halving tests), then the behaviour
-  change. The byte check runs on the commits; its result follows in a commit of its own.
+  change. The byte check passes: 0 of 1,930 files
+  differ ([8e998b8 against 58cd12d](../../byte-check/8e998b8-58cd12d.md)). Its explore run has
+  `suite.search` off, so it shows that nothing outside the search moved, and it can't list what
+  moves in a searched run. The tests hold that: the candidates tried, the Search plan's fits
+  and the fits made in a repeated round. No searched run was compared before and after.
 
 ### Rows for the one-function table
 
