@@ -14,12 +14,13 @@ from . import page, report, search
 from .report_figures import (
     add_figure, drawn_from, figure_drawn_from, register_drawing, table_or_collapsed_html,
 )
-from .artifacts import artifact_id_of
+from .artifacts import artifact_id_of, packet_path_of
 from .charts_distributions import Chart
 from .charts_models import search_path_chart
 from .charts_winner import PREDICTIONS_PREFIX, WINNER_PREFIXES, charts_from_tables
 from .collinearity import PRUNE_VIF
 from .halving import RUNG_TRAINING_ROWS
+from .paths import PACKET_FOLDER
 from .records import ArtifactData, SearchPath, StepInputs
 from .report_claims import ranked_text
 from .report_explore_settings import _with_setting_links
@@ -39,11 +40,21 @@ from .wording import count_of, joined_as_list, level_words
 LIST_MEANINGS = (
     "The lists are full: every Predictor; pruned: those your pruning Decisions keep; "
     "elastic_net: those an elastic net keeps; grid: those the one-Predictor tests keep; "
-    "mutual_information: those that tell something of the Target when read alone; relief: "
-    "those ReliefF keeps; and stability: those stability selection keeps. The last four leave "
-    f"out Predictors that repeat others (VIF pruning, cutoff {PRUNE_VIF}).")
+    "mutual_information: those that tell something of the Target when read alone, by a curve "
+    "as well as a straight line; relief: those that differ more between two similar rows when "
+    "their Target values differ than when they are the same (ReliefF); and stability: those a "
+    "lasso keeps choosing on random halves of the rows (stability selection). The last four "
+    f"leave out Predictors that repeat others (VIF pruning, cutoff {PRUNE_VIF}).")
 LIST_ENTRIES = ("vif-pruning", "elastic-net", "benjamini-hochberg", "mutual-information",
                 "relieff", "stability-selection")
+# How many Predictors of each list the page names; the Data packet's table names them all.
+LISTED_PREDICTORS = 20
+# What a list without the rote features is, where a model's choices leave them out.
+ROTE_FEATURES_LEFT_OUT = (
+    "Where the rote features column says left out, the model's choice at that stage turned "
+    "them off (they are Predictors made from a column, such as a category's frequency). Each "
+    "of its lists is then without them, full too. A list of rote features alone would then be "
+    "empty, so the model reads every other Predictor in its place.")
 # The guide's entries on the lists k-nearest neighbours compares for itself.
 NEIGHBOUR_ENTRIES = ("k-nearest-neighbours", "principal-component-analysis",
                      "intrinsic-dimension")
@@ -115,8 +126,9 @@ def _target_gate_html(links: report.ReportLinks, target: str) -> str:
 def _stage_tables(stages: ArtifactData, profile: dict[str, object],
                   links: report.ReportLinks, *, skipped: bool) -> list[str]:
     """Each stage's table of trials. Below a table of Predictor lists come the reason for each
-    choice, from the search's `profile`, and what to know of the lists: how many the choice was
-    made from, those with no row, and how the screens ran."""
+    choice, from the search's `profile`, what to know of the lists (how many the choice was
+    made from, those that score alike, those with no row, and how the screens ran), and each
+    list's Predictors, collapsed."""
     neighbour_reason = profile.get(NEIGHBOUR_REASON)
     reasons = [reason for reason in profile.get("comparisons", [])
                if reason != neighbour_reason]
@@ -126,9 +138,11 @@ def _stage_tables(stages: ArtifactData, profile: dict[str, object],
         if stage == search.NEIGHBOUR_STAGE:
             shown.append(table_or_collapsed_html(replace(
                 stages, title="k-nearest neighbours' own Predictor lists",
-                data=_stage_as_shown(rows), caption=_neighbour_caption(skipped=skipped))))
+                data=_stage_as_shown(rows),
+                caption=_with_rote_features_text(_neighbour_caption(skipped=skipped), rows))))
             own_reasons = [] if neighbour_reason is None else [neighbour_reason]
-            shown += _paragraphs([*own_reasons, _best_of_lists_text(rows)])
+            shown += _paragraphs([*own_reasons, *_list_choice_notes(rows)])
+            shown.append(_listed_predictors_html(stages, rows))
             shown.append(f"<p>{report.guide_links(NEIGHBOUR_ENTRIES, links)}</p>")
             continue
         name = str(stage).replace("_", " ")
@@ -144,10 +158,12 @@ def _stage_tables(stages: ArtifactData, profile: dict[str, object],
                        "model reads from the list, after its choices at the stages before. A "
                        "list that comes to the same Predictors as another has no row of its "
                        "own: the other's row names it, in the column \"same list as\".")
+            caption = _with_rote_features_text(caption, rows)
         shown.append(table_or_collapsed_html(replace(
             stages, title=f"The {name} stage", data=_stage_as_shown(rows), caption=caption)))
         if stage == search.PREDICTORS_STAGE:
-            shown += _paragraphs([*reasons, _best_of_lists_text(rows), *notes])
+            shown += _paragraphs([*reasons, *_list_choice_notes(rows), *notes])
+            shown.append(_listed_predictors_html(stages, rows))
             shown.append(f"<p>{report.guide_links(LIST_ENTRIES, links)}</p>")
     if notes and not (stages.data["stage"] == search.PREDICTORS_STAGE).any():
         shown += _paragraphs(["The predictors stage has no table: every list it had was the "
@@ -167,23 +183,83 @@ def _neighbour_caption(*, skipped: bool) -> str:
             "Validation score, with its interval, in place of a stand-in's choice; its choice "
             "is marked (frozen). The names mean what they do at the predictors stage, and "
             "reduced is every Predictor read through a few principal components (combined "
-            "scores) in place of the columns; its row counts the Predictors, not the "
-            "components.")
+            "scores) in place of the columns; the components column counts those.")
 
 
-def _best_of_lists_text(rows: pd.DataFrame) -> str:
-    """The sentence on choosing the best of the several Predictor lists in `rows`, a stage's
-    trials; "" where no model had more than one."""
-    counts = rows.groupby("stand_in", sort=False).size()
-    if counts.max() < 2:
+def _with_rote_features_text(caption: str, rows: pd.DataFrame) -> str:
+    """The `caption` of a table of lists, saying what a list without the rote features is where
+    any of its `rows` is one."""
+    if not rows["rote_features_left_out"].any():
+        return caption
+    return f"{caption} {ROTE_FEATURES_LEFT_OUT}"
+
+
+def _list_choice_notes(rows: pd.DataFrame) -> list[str]:
+    """What to know of each model's choice among the Predictor lists in `rows`, a stage's
+    trials: which lists score alike, who kept every Predictor for its smallest score, and that
+    the best of several flatters itself, where a shorter list was taken."""
+    notes = []
+    took: dict[str, int] = {}
+    for model, tried in rows.groupby("stand_in", sort=False):
+        notes += _alike_scores_notes(str(model), tried)
+        chosen = tried[tried["chosen"].astype(bool)]
+        if len(tried) < 2 or chosen.empty:
+            continue
+        if chosen["option"].iloc[0] != search.EVERY_PREDICTOR:
+            took[str(model)] = len(tried)
+        elif chosen["validation_score"].iloc[0] == tried["validation_score"].min():
+            notes.append(f"{model} kept the full list (every Predictor), which had the "
+                         "smallest Validation score.")
+    return [*notes, _best_of_lists_text(took)]
+
+
+def _alike_scores_notes(model: str, tried: pd.DataFrame) -> list[str]:
+    """A sentence for each score, as the table shows it, that several of the lists `model`
+    `tried` share. The reduced list is left out: it holds the full list's Predictors."""
+    lists = tried[tried["option"] != search.REDUCED_LIST]
+    names_by_score: dict[str, list[str]] = {}
+    for option, score in zip(lists["option"], lists["validation_score"], strict=True):
+        names_by_score.setdefault(number_text(score), []).append(str(option))
+    return [f"For {model}, the lists {joined_as_list(names)} score the same but hold "
+            "different Predictors." for names in names_by_score.values() if len(names) > 1]
+
+
+def _listed_predictors_html(stages: ArtifactData, rows: pd.DataFrame) -> str:
+    """The Predictors of each list in `rows`, one stage's trials of `stages`, behind a line
+    that opens them: the first LISTED_PREDICTORS of each, with a link to the Data packet's
+    file, which names them all."""
+    items = []
+    # A stage's table holds one row a trial, a count the search's budget bounds.
+    for trial in rows.to_dict("records"):
+        names = str(trial["predictors"]).split(", ")
+        shown = ", ".join(names[:LISTED_PREDICTORS])
+        if len(names) > LISTED_PREDICTORS:
+            shown = f"{shown} and more"
+        items.append(f"<li>{page.escaped_text(trial['stand_in'])}, "
+                     f"<code>{page.escaped_text(trial['option'])}</code>: "
+                     f"{page.escaped_text(shown)}</li>")
+    data_file = packet_path_of(stages, PACKET_FOLDER)[0]
+    return page.collapsed(
+        "The Predictors of each list: open to read",
+        f"<p>Up to {number_text(LISTED_PREDICTORS)} are named for each list. The predictors "
+        f"column of {page.packet_link(data_file)}, in the Data packet, names them all.</p>"
+        f"<ul>{''.join(items)}</ul>")
+
+
+def _best_of_lists_text(took: dict[str, int]) -> str:
+    """The sentence on choosing the best of several Predictor lists, for the models that `took`
+    another list than every Predictor, each with how many it tried; "" where none did."""
+    if not took:
         return ""
-    tried = f"{number_text(int(counts.iloc[0]))} different lists"
-    if counts.nunique() > 1:
-        each = joined_as_list([f"{number_text(int(count))} for {stand_in}"
-                               for stand_in, count in counts.items()])
+    counts = list(took.values())
+    tried = f"{number_text(counts[0])} different lists"
+    if len(set(counts)) > 1:
+        each = joined_as_list([f"{number_text(count)} for {model}"
+                               for model, count in took.items()])
         tried = f"several different lists ({each})"
-    return (f"Each choice was made from {tried}, and the best of several looks better than it "
-            "is on the rows that chose it, so the score on Confirmation is the check.")
+    return (f"The list {joined_as_list(list(took))} took was chosen from {tried}, and the best "
+            "of several looks better than it is on the rows that chose it, so the score on "
+            "Confirmation is the check.")
 
 
 def _search_description(links: report.ReportLinks, target: str, skipped: bool,
@@ -232,7 +308,8 @@ def _search_description(links: report.ReportLinks, target: str, skipped: bool,
 
 def _stage_as_shown(rows: pd.DataFrame) -> pd.DataFrame:
     """One stage's trials as its table shows them, each stand-in's choice marked "(frozen)",
-    and for a stage of Predictor lists how many Predictors each holds and its other names."""
+    and for a stage of Predictor lists how many Predictors each holds, the components kNN reads
+    them through, whether the rote features are left out of it, and its other names."""
     options = rows["option"].astype(str)
     # A stage's table holds one row a trial, a count the search's budget bounds.
     frozen = options.str.cat(others=[" (frozen)"] * len(options))
@@ -247,6 +324,12 @@ def _stage_as_shown(rows: pd.DataFrame) -> pd.DataFrame:
                           "interval high": rows["validation_high"].to_numpy()})
     if rows["predictor_count"].notna().all():
         table["Predictors"] = rows["predictor_count"].astype(int).to_numpy()
+        if rows["components"].notna().any():
+            table["components"] = ["" if np.isnan(count) else number_text(count)
+                                   for count in rows["components"].astype(float)]
+        if rows["rote_features_left_out"].any():
+            table["rote features"] = np.where(rows["rote_features_left_out"].astype(bool),
+                                              "left out", "")
         table["same list as"] = rows["same_list_as"].to_numpy()
     return table
 

@@ -25,14 +25,17 @@ Split; it runs its checks before it reads any effect. forecast reads every row o
 Clean dataset and cuts its own Split from the weeks.
 
 A step reads a key rather than its whole section where a change to the rest of the section
-must not run it again: explore reads the models' choices (`suite.only`, `suite.settings`,
-`suite.leaderboard`) and `columns.fills` from its models step on, so a change to them keeps
-every step before. explore reads the Decisions on its Run plan's `leave_out:` Proposals
-(`decisions.leave_out:`) from its second step on, so a Predictor left out is never read, and a
-later Decision, such as on pruning, keeps every step before it. Graph requests (`graphs`) and
-`compare_with` are read by no step, only by the Report (every Workflow's Report can compare
-with an earlier run of its Workflow; prepare draws no Graph requests), and every step that
-judges an interval or a test reads the confidence level, `objective.confidence`.
+must not run it again: explore reads the models' settings, pins and leaderboard size
+(`suite.settings`, `suite.pin`, `suite.leaderboard`) and `columns.fills` from its models step
+on, so a change to them keeps every step before. Which models it fits (`suite.add`,
+`suite.only`) and the search's budget are read by the Run plan too, which counts their fits, so
+a change to those runs every step again. explore reads the Decisions on its Run plan's
+`leave_out:` Proposals (`decisions.leave_out:`) from its second step on, so a Predictor left
+out is never read, and a later Decision, such as on pruning, keeps every step before it. Graph
+requests (`graphs`) and `compare_with` are read by no step, only by the Report (every
+Workflow's Report can compare with an earlier run of its Workflow; prepare draws no Graph
+requests), and every step that judges an interval or a test reads the confidence level,
+`objective.confidence`.
 `run_file_sections` gives a step what its reads name.
 """
 
@@ -209,7 +212,7 @@ EXPLORE = Workflow(
         Step(function=steps_explore_run_plan.run_plan_proposal,
              title=RUN_PLAN_TITLE,
              reads=(*RUN_PLAN_READS, "columns.features", "suite.search", "suite.rounds",
-                    "suite.budget", "suite.interaction_models"),
+                    "suite.budget", "suite.interaction_models", "suite.add", "suite.only"),
              decision=True),
         Step(function=steps_explore_dataset.clean_dataset_and_objective,
              title="Read the Clean dataset and the Objective",

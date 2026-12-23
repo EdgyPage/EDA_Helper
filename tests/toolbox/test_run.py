@@ -1260,12 +1260,12 @@ def test_every_section_a_workflow_s_step_or_report_reads_is_a_run_file_section()
         assert sections <= set(run_file.SECTIONS), workflow.name
 
 
-def test_a_change_to_the_models_chosen_runs_explore_again_from_its_models_step(
+def test_a_change_to_the_models_settings_runs_explore_again_from_its_models_step(
         tmp_path: Path) -> None:
     eh.new_study(tmp_path)
     before = run_module.step_fingerprints_of(tmp_path, run_file.starting_run_file("explore"))
     chosen = run_file.starting_run_file("explore")
-    chosen["suite"]["only"] = ["ols"]
+    chosen["suite"]["settings"] = {"lasso": {"penalty": 1.0}}
     chosen["suite"]["leaderboard"] = 20
     chosen["columns"]["fills"] = {"price": "median"}
     after = run_module.step_fingerprints_of(tmp_path, chosen)
@@ -1275,6 +1275,17 @@ def test_a_change_to_the_models_chosen_runs_explore_again_from_its_models_step(
         assert after[name] == before[name], name
     for name in steps[first_changed:]:
         assert after[name] != before[name], name
+
+
+@pytest.mark.parametrize(("key", "models"), [("only", ["ols"]), ("add", ["knn"])])
+def test_a_change_to_the_models_chosen_makes_the_run_plan_that_counts_them_again(
+        tmp_path: Path, key: str, models: list[str]) -> None:
+    eh.new_study(tmp_path)
+    before = run_module.step_fingerprints_of(tmp_path, run_file.starting_run_file("explore"))
+    chosen = run_file.starting_run_file("explore")
+    chosen["suite"][key] = models
+    after = run_module.step_fingerprints_of(tmp_path, chosen)
+    assert after["run_plan_proposal"] != before["run_plan_proposal"]
 
 
 def test_a_describe_run_starts_with_no_target_and_asks_for_its_clean_dataset(

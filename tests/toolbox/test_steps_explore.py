@@ -1506,12 +1506,12 @@ def test_a_best_run_against_an_earlier_run_of_other_targets_is_refused_naming_th
     assert explored.run_folder.name in str(refused.value), "the earlier run, by its folder"
 
 
-def test_changing_suite_only_reruns_from_the_models_step_on(explored: Explored,
-                                                           tmp_path: Path) -> None:
+def test_changing_suite_leaderboard_reruns_from_the_models_step_on(
+        explored: Explored, tmp_path: Path) -> None:
     folder = tmp_path / "study"
     shutil.copytree(explored.study_folder, folder)
     run = opened_run(folder, "first-look-explore")
-    edit_run_file(run._folder, lambda content: content["suite"].update(only=NARROWED))
+    edit_run_file(run._folder, lambda content: content["suite"].update(leaderboard=11))
     # The rerun reaches the Confirmation part again, which warns that it was opened twice.
     with stub_report_in_place([]), fewer_resamples(), warnings.catch_warnings():
         warnings.filterwarnings("ignore", "The Confirmation part has now been opened",

@@ -367,6 +367,7 @@ def test_explore_s_run_plan_reads_the_search_its_rounds_and_its_budget() -> None
     first = workflows.WORKFLOWS["explore"].steps[0]
     assert first.function.__name__ == "run_plan_proposal"
     assert {"suite.search", "suite.rounds", "suite.budget"} <= set(first.reads)
+    assert {"suite.add", "suite.only"} <= set(first.reads), "the models it counts"
     assert "suite" not in first.reads
 
 

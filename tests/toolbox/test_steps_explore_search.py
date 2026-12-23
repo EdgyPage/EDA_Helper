@@ -31,6 +31,7 @@ from eda_helper.clean_dataset import PARTS, open_clean_dataset
 from eda_helper.guide import entries_of
 from eda_helper.model_cards import card_id_of
 from eda_helper.records import (
+    ArtifactData,
     ModelToWrite,
     SearchCandidate,
     SearchStageResult,
@@ -1966,6 +1967,10 @@ def test_each_stand_in_fits_once_the_lists_its_rote_features_choice_makes_alike(
         fitted = [frozenset(listed) for (model, _), listed in lists.items()
                   if model == stand_in]
         assert len(set(fitted)) == len(fitted), "no two rows are the same fit"
+    assert dict(zip(shown_lists["stand_in"], shown_lists["rote_features_left_out"])) == {
+        "ols": False, search.TREE_STAND_IN: True}
+    assert {(row.stand_in, row.option): row.predictors.split(", ")
+            for row in shown_lists.itertuples()} == lists
     counts = {(row.stand_in, row.option): row.predictor_count
               for row in shown_lists.itertuples()}
     assert counts == {asked: len(listed) for asked, listed in lists.items()}
@@ -2077,6 +2082,55 @@ def test_a_pinned_screen_s_list_that_can_t_be_fitted_is_refused_with_the_reason(
     assert re.search(reason, said), said
 
 
+def with_blanket(inputs: StepInputs, found: list[str], unavailable: str | None = None
+                 ) -> StepInputs:
+    """`inputs` with a Run plan whose Markov blanket for the Target is `found`."""
+    inputs.earlier["run_plan_proposal"] = StepResult(artifacts=[ArtifactData(
+        id=artifact_id_of(run_plan.BLANKET_SOURCE, "value"), kind="test result",
+        title="Source of the Markov blanket", caption="Columns offered.", n=200,
+        data={"selected_predictors": found, "why_not_searched": unavailable})])
+    return inputs
+
+
+def test_a_model_pinned_to_the_blanket_is_fitted_on_the_one_the_run_plan_found(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {})
+    # A Predictor a leave-out Decision dropped since is no longer offered.
+    inputs = with_blanket(yes_no_list_study(tmp_path), ["signal_0", "signal_2", "left_out"])
+    result = searched(pinned_to(inputs, "logit", "blanket"))
+    board = board_in(result)
+    (model,) = board.loc[board["predictors"] == "blanket", "model"]
+    card = card_json_of(result, "value", str(model))
+    assert {entry["name"] for entry in card["predictors"]} == {"signal_0", "signal_2"}
+    assert "can't fit" not in model_warnings_of(result)
+
+
+@pytest.mark.parametrize(("found", "unavailable", "reason"), [
+    ([], None, "holds none of the Predictors offered"),
+    ([], "The blanket needs the saved Unit groups.", "saved Unit groups"),
+    (None, None, "holds no Markov blanket")])
+def test_a_pinned_blanket_the_run_plan_didn_t_find_is_refused_with_the_reason(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, found: list[str] | None,
+        unavailable: str | None, reason: str) -> None:
+    planted_screens(monkeypatch, {})
+    inputs = yes_no_list_study(tmp_path)
+    if found is not None:
+        inputs = with_blanket(inputs, found, unavailable)
+    said = model_warnings_of(searched(pinned_to(inputs, "logit", "blanket")))
+    assert "pinned to blanket" in said and reason in said
+
+
+def test_a_pinned_blanket_is_no_list_another_model_s_search_tries(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {"relief": ["signal_0"]})
+    recorded = recorded_search(monkeypatch)
+    inputs = with_blanket(yes_no_list_study(tmp_path), ["signal_1"])
+    inputs.run_file["suite"].update(only=["logit", "shallow_tree"],
+                                    pin={"logit": {"predictors": "blanket"}})
+    searched(inputs)
+    assert predictors_stage_of(recorded).options == ["full", "relief"]
+
+
 def test_knn_pinned_to_its_reduced_list_is_fitted_on_the_principal_components(
         tmp_path: Path) -> None:
     result = searched(pinned_to(mixed_study(tmp_path), "knn", "reduced"))
@@ -2148,6 +2202,24 @@ def test_knn_compares_its_reduced_space_with_the_screens_lists(tmp_path: Path) -
         steps_explore_models.NEIGHBOUR_LISTS]
     assert {"full", "reduced"} < set(lists)
     assert set(lists) & set(SCREEN_NAMES)
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_the_stages_table_counts_the_components_of_the_reduced_fit_already_made(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    count_components = steps_explore_models._component_count_of
+    counts = []
+
+    def counted_without_a_fit(*args: object) -> int | None:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(steps_explore_models, "_fitted_choice", None)
+            counts.append(count_components(*args))
+        return counts[-1]
+
+    monkeypatch.setattr(steps_explore_models, "_component_count_of", counted_without_a_fit)
+    searched(mixed_study(tmp_path))
+    (count,) = counts
+    assert 2 <= count <= 4, "three planted dimensions"
 
 
 @pytest.mark.usefixtures("without_screens")

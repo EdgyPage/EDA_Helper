@@ -64,8 +64,7 @@ child gets a warning, so its Decision needs a reason.
 each Target, the best of each family of models in the top `suite.leaderboard` slots (that
 run's own) of each of its leaderboards in the latest finished explore run in the Study
 (`best_of_latest_run`, which the models step reads too). The plan says which run and which
-models only when handed the whole Run file: a run hands step 1 no `suite`, so there the
-Report's opening names them. It refuses where the Study has no finished explore run, or
+models. It refuses where the Study has no finished explore run, or
 where that run read other Targets, or other Predictors of a Target, naming each difference.
 
 **Each fit's memory.** Where the plan is handed the Run file's `suite`, it works out each
@@ -167,9 +166,7 @@ LEAKAGE_ARTIFACT_ID = "table:run-plan-leakage"
 SEARCH_OFF = "off"
 # The Search plan's row for successive halving over the models, after the stages.
 MODELS_STAGE = "models"
-# The Predictor list a pin may name that no stage of the search makes yet, and elastic net's,
-# which only a number Target has.
-UNMADE_LIST = "blanket"
+# Elastic net's Predictor list, which only a number Target has.
 ELASTIC_NET_LIST = "elastic_net"
 # The four Predictor screens the search runs once for each Target: the stated cost of each, by
 # the name its list has at the predictors stage.
@@ -337,11 +334,10 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
     if workflow in LEAKAGE_REFUSAL_WORKFLOWS:
         leakage_refusals = _leakage_refusals(inputs.run_file, inputs.study_folder, roles,
                                              datasets)
-    # The runner hands the plan only the Run file's sections it reads, never suite.only or
-    # suite.settings (a change to either reruns from the models step, not from here): the plan
-    # warns of each fit's memory and names the earlier run's models where it is given the
-    # whole Run file. It reads suite.interaction_models, so its estimate and Proposal say how
-    # many models are fitted with interactions.
+    # The runner hands the plan only the Run file's keys it reads: suite.add and suite.only,
+    # which say the models it counts, never suite.settings or suite.pin (a change to either
+    # reruns from the models step, not from here). It reads suite.interaction_models, so its
+    # estimate and Proposal say how many models are fitted with interactions.
     memory_warnings = []
     if workflow in SUITE_WORKFLOWS and "suite" in inputs.run_file:
         memory_warnings = memory_warnings_of(
@@ -353,10 +349,13 @@ def _plan_with_estimates(inputs: StepInputs, workflow: str, roles: _Roles) -> St
     if workflow == "explore":
         _add_feature_plan(result, inputs, roles, datasets)
     suite = inputs.run_file.get("suite", {})
-    if workflow in SUITE_WORKFLOWS and len(suite) > 0 and suite.get("search") != SEARCH_OFF:
-        _add_search_plan(result, suite, sizes, roles, datasets, inputs.study_folder, workflow)
+    best = None
     if workflow in BEST_WORKFLOWS and suite.get("only") == BEST:
         best = best_of_latest_run(inputs.run_file, inputs.study_folder)
+    if workflow in SUITE_WORKFLOWS and len(suite) > 0 and suite.get("search") != SEARCH_OFF:
+        _add_search_plan(result, suite, sizes, roles, datasets, inputs.study_folder, workflow,
+                         best_models=None if best is None else best.models)
+    if best is not None:
         plan = result.proposals[0]
         result.proposals[0] = dataclasses.replace(
             plan, evidence=f"{plan.evidence} {_best_sentence(best)}")
@@ -1142,7 +1141,7 @@ def _measured(history: list[EarlierRun]) -> list[tuple[EarlierRun, dict[str, obj
 
 def _add_search_plan(result: StepResult, suite: dict[str, object], sizes: dict[str, float],
                      roles: _Roles, datasets: list[_Dataset], study_folder: Path,
-                     workflow: str) -> None:
+                     workflow: str, *, best_models: dict[str, list[str]] | None) -> None:
     """Add the Search plan (`search_plan_artifact`) to the plan `result`, named in its
     Proposal's evidence."""
     counted = artifact_of(result, FEATURE_COUNTS_ID, missing_ok=True)
@@ -1152,7 +1151,7 @@ def _add_search_plan(result: StepResult, suite: dict[str, object], sizes: dict[s
                                     strict=True))
     artifact = search_plan_artifact(
         suite, sizes, roles, datasets, _latest_step_rate(study_folder, workflow),
-        planned_features=planned_features,
+        planned_features=planned_features, best_models=best_models,
         shuffles_units=any(dataset.unit_keys for dataset in datasets))
     result.artifacts.append(artifact)
     plan = result.proposals[0]
@@ -1187,8 +1186,8 @@ class _SearchWork:
 
     def add(self, stage: str, options: list[str], *, fits: int, operations: float) -> None:
         """Add one Target's work at `stage`, or, for the halving, every Target's."""
-        held = self.options.setdefault(stage, [])
-        held += [option for option in options if option not in held]
+        stage_options = self.options.setdefault(stage, [])
+        stage_options += [option for option in options if option not in stage_options]
         self.fits[stage] = self.fits.get(stage, 0) + fits
         self.operations[stage] = self.operations.get(stage, 0.0) + operations
 
@@ -1204,6 +1203,7 @@ class _SearchWork:
 def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], roles: _Roles,
                          datasets: list[_Dataset], seconds_per_operation: float | None, *,
                          planned_features: dict[str, int] | None = None,
+                         best_models: dict[str, list[str]] | None = None,
                          shuffles_units: bool = False) -> ArtifactData:
     """The Search plan, before anything runs: a row for each stage the search can try (its
     options over every Target, two stand-in fits each, or kNN's own fit of each of its lists)
@@ -1213,8 +1213,9 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
     (`search.allowance_of`) is spent as operations at `seconds_per_operation`, the latest
     finished run's, or, with none, read as fits; the stages' fits are fixed, and halving gets
     what is left, at least one fit per model and Target. `planned_features` counts the
-    Predictors each Target's rote features add, none where it isn't given, and
-    `shuffles_units` says whether a shuffle test moves whole Units."""
+    Predictors each Target's rote features add, none where it isn't given; `best_models`
+    names, where `suite.only` is "best", the models it fits for each Target beside those added;
+    and `shuffles_units` says whether a shuffle test moves whole Units."""
     allowance = search.allowance_of(suite.get("budget"), seconds_per_operation)
     pinned = suite.get("pin", {})
     models = [name for name in models_fitted_by(suite.get("add", []), suite.get("only"))
@@ -1230,7 +1231,9 @@ def search_plan_artifact(suite: dict[str, object], sizes: dict[str, float], role
         target_type = holding[0].types[target]
         target_sizes = sizes | _target_model_sizes(holding[0].columns, holding[0].types,
                                                   target, predictors)
-        fitted = [name for name in models if target_type in model_row(name).target_types]
+        fitted = [name for name in models if target_type in model_row(name).target_types
+                  and (best_models is None or name in best_models[target]
+                       or name in suite.get("add", []))]
         types = [holding[0].types.get(name) for name in predictors]
         if fitted:
             made_features = (planned_features or {}).get(target, 0)
@@ -1266,18 +1269,30 @@ def _search_plan_caption(suite: dict[str, object], work: _SearchWork, minutes: f
                          spent: str, charges: tuple[float, ...]) -> str:
     """The Search plan's caption: its budget of `minutes` and how it was read (`spent`), what
     the rows of `work` are, and how halving's rounds are charged (`charges`)."""
+    at_most = "at most " if work.fits.get(search.PREDICTORS_STAGE) else ""
     return (f"The search's budget is {search.budget_text(minutes)}. {spent} "
             "One row for each stage the search can try, whose options two stand-in models "
             "try for each Target (the Target's explanatory model and a gradient "
             "boosting model), then one for successive halving over the models. Each "
             "row gives its options, its fits and its relative cost: its share of the "
             f"planned operations, as the stated costs count them. {_lists_text(work)}In "
-            f"all, the plan makes {number_text(sum(work.fits.values()))} model fits. Halving "
-            "tries as many settings of the models as the budget leaves after the stages, "
-            f"at least each model's default. {_rounds_text(charges)} "
+            f"all, the plan makes {at_most}{number_text(sum(work.fits.values()))} model fits. "
+            "Halving tries as many settings of the models as the budget leaves after the "
+            f"stages, at least each model's default. {_rounds_text(charges)} "
             "The Statistics guide's \"The search budget\" "
             "entry says how the budget is read and what happens past it."
-            f"{_target_gate_note(suite)}")
+            f"{_later_keys_note(suite)}{_target_gate_note(suite)}")
+
+
+def _later_keys_note(suite: dict[str, object]) -> str:
+    """The Search plan's sentence on the keys an explore run gives only its models step, so
+    that changing one keeps every step before; "" where `suite` holds them."""
+    if "pin" in suite and "interactions" in suite:
+        return ""
+    return (" The plan doesn't read suite.pin or suite.interactions, so that a change to "
+            "either reruns explore from its models step only. It counts a pinned model as "
+            f"searched, and plans for the default of {number_text(DEFAULT_INTERACTIONS)} "
+            "interactions.")
 
 
 def _target_gate_note(suite: dict[str, object]) -> str:
@@ -1299,14 +1314,14 @@ def _lists_text(work: _SearchWork) -> str:
     if not work.fits[search.PREDICTORS_STAGE]:
         return ("Every model is pinned, so no stage compares Predictor lists: the predictors "
                 "row is the work of the screens whose lists the pins name. ")
-    own = ""
+    neighbour_sentence = ""
     if search.NEIGHBOUR_STAGE in work.options:
-        own = (f" The {search.NEIGHBOUR_STAGE} row is k-nearest neighbours' own comparison of "
-               "the lists, one fit each.")
+        neighbour_sentence = (f" The {search.NEIGHBOUR_STAGE} row is k-nearest neighbours' own "
+                              "comparison of the lists, not the stand-ins', one fit each.")
     return ("The plan counts as if no two Predictor lists came out the same, each for the "
             "Targets it applies to. The run makes fewer fits where a list turns out empty or "
             "the same as another. The predictors row's cost also "
-            f"holds the work of the four screens that make lists.{own} ")
+            f"holds the work of the four screens that make lists.{neighbour_sentence} ")
 
 
 def interaction_options_of(count: int) -> list[str]:
@@ -1333,7 +1348,7 @@ def _stage_options_of(suite: dict[str, object], target_type: str, values: pd.Ser
     `predictor_count` Predictors, `made_features` rote features beside them: two or more, as
     far as `suite` and the data say before the run. The missing values stage has none yet."""
     listed = [name for name in search.stage_options_of(target_type)[search.PREDICTORS_STAGE]
-              if name != UNMADE_LIST
+              if name != search.PINNED_LIST
               and (name != ELASTIC_NET_LIST or target_type in NUMBER_TYPES)]
     kept = int(suite.get("interactions", DEFAULT_INTERACTIONS))
     options = {}

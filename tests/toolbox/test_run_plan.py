@@ -1424,6 +1424,33 @@ def test_a_best_plan_names_the_earlier_run_and_each_family_s_best_in_its_top_10(
             f"{name}: a family's second best, or a family's best past the top 10")
 
 
+def test_a_best_plan_s_search_counts_only_the_models_the_run_fits(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    plant_earlier_explore_run(tmp_path, 1)
+    plan = artifacts.artifact_of(best_plan(tmp_path), run_plan.SEARCH_PLAN_ID)
+    models = set(plan.data.set_index("stage").at["models", "options"].split(", "))
+    assert models == set(BEST_IN_TOP_10)
+    assert "knn_predictors" not in set(plan.data["stage"]), "knn isn't fitted"
+
+
+def test_the_plan_a_run_makes_counts_the_models_suite_only_and_suite_add_name(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    content = explore_run_file(targets=BEST_TARGETS, grouping=[], periods=[],
+                               clean_datasets=[CLEAN])
+    content["suite"].update(only=["ols"], add=["knn"])
+    reads = workflows.EXPLORE.steps[0].reads
+    given = StepInputs(columns={}, run_file=workflows.run_file_sections(reads, content),
+                       earlier={}, study_folder=tmp_path)
+    plan = artifacts.artifact_of(run_plan.run_plan_result(given, "explore"),
+                                 run_plan.SEARCH_PLAN_ID)
+    options = plan.data.set_index("stage")["options"]
+    assert set(options["models"].split(", ")) == {"ols", "knn"}
+    assert "knn_predictors" in options.index
+    assert "the plan makes at most" in plan.caption
+    assert "counts a pinned model as searched" in plan.caption, "the run gives it no pin"
+
+
 def test_a_best_plan_reads_the_top_slots_the_earlier_run_s_leaderboard_names(
         tmp_path: Path) -> None:
     write_clean_dataset(tmp_path, orders_table(), TYPES)

@@ -65,13 +65,20 @@ tries these lists, each under the name the Report uses:
 - `stability`: those a lasso keeps choosing on random halves of the rows (see "Stability
   selection").
 
-The last four are screens. VIF pruning, with its cutoff of 10, then drops the Predictors
-of each that repeat others. A list that keeps nothing isn't tried. Where two lists give a
-stand-in the same Predictors, it is fitted on them once, and the Report names both.
+`suite.pin` can also name `blanket`, the Markov blanket the Run plan found for the Target
+(see "Markov blanket"). No stage tries it: only a pinned model reads it.
 
-The search scores every list, then
-compares the one with the smallest loss with the full list. The two are scored on the same Validation rows, and the paired interval is
-for the difference between their losses, not for either loss. The search keeps every
+The `grid`, `mutual_information`, `relief` and `stability` lists come from screens. VIF
+pruning, with its cutoff of 10, then drops the Predictors of each that repeat others. A list that keeps nothing isn't tried. Where two lists give a
+stand-in the same Predictors, it is fitted on them once, and the Report names both.
+A stand-in that turned off the Predictors made by standard transformations, such as a
+category's frequency, reads every list without them, `full` too, and the Report's table
+says so. A list of those alone would then be empty, so the stand-in reads every other
+Predictor in its place. Below the table, a line opens to each list's Predictors.
+
+The search scores every list, then compares the one with the smallest loss with the full
+list. The two are scored on the same Validation rows, and the paired interval is for the
+difference between their losses, not for either loss. The search keeps every
 Predictor unless the whole paired interval for the reduction in loss is above 0. For
 example, a pruned list that lowers the loss by 0.03 with an interval from -0.01 to 0.07
 was not shown better, so the search keeps every Predictor.
@@ -84,7 +91,7 @@ One model doesn't take its stand-in's list. k-nearest neighbours compares the li
 own Validation scores, with the same rule, `reduced` among them where its design has more
 than 15 columns. The `reduced` list is every Predictor, read through a few principal
 components in place of the columns (see "Principal component analysis (PCA)" and "kNN: k
-nearest neighbours"). The Report shows this comparison in a table of its own.
+nearest neighbours"). The Report shows how many components. The Report shows this comparison in a table of its own.
 
 After successive halving, the search takes one candidate per model that still
 has an eligible score. A refusal for missing chances rules out that candidate

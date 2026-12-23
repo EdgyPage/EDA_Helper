@@ -50,7 +50,7 @@ from eda_helper import (intervals, model_cards, page, report, report_claims, rep
 from eda_helper.report_overview import Finding, WrittenFinding
 from eda_helper.report_results import OPENINGS_ID, RUN_RECORD, claims_of
 from eda_helper import report_publish, workflows
-from eda_helper.artifacts import artifact_id_of
+from eda_helper.artifacts import artifact_id_of, packet_path_of
 from eda_helper.charts_distributions import Chart
 from eda_helper.paths import PACKET_FOLDER
 from eda_helper.records import (ArtifactData, Claim, LedgerEntry, StepInputs,
@@ -1213,7 +1213,8 @@ def path_artifacts(target: str, past_budget: str | None) -> list[ArtifactData]:
     trials = [{"stage": stage, "option": option, "stand_in": stand_in,
                "validation_score": 10.0 - place, "validation_low": 9.0 - place,
                "validation_high": 11.0 - place, "chosen": choices[stand_in] == option,
-               "same_list_as": "",
+               "same_list_as": "", "predictors": "amount, site",
+               "rote_features_left_out": False, "components": None,
                "predictor_count": 5 - place if stage == "predictors" else None}
               for stage, (options, choices) in PLANTED_STAGES.items()
               for stand_in in choices for place, option in enumerate(options)]
@@ -1349,6 +1350,7 @@ def test_the_predictors_table_says_what_each_list_is_holds_and_shares(
     assert "43" in rows["full"]
     assert "3" in rows["mutual_information"] and "relief" in rows["mutual_information"]
     assert "1" in rows["stability"]
+    assert "<code>stability</code>: signal_2" in part, "each list's Predictors, to open"
     assert "relief" not in rows, "one fit, one row"
     for entry in ("mutual-information", "relieff", "stability-selection"):
         assert f'href="#guide-{entry}"' in part, entry
@@ -1363,6 +1365,38 @@ def test_the_predictors_table_says_what_each_list_is_holds_and_shares(
     assert_says_best_of(part, 3)
 
 
+def list_trials(tries: list[tuple[str, str, float, bool]]) -> pd.DataFrame:
+    """A predictors stage's trials: each stand-in, option, Validation score and choice."""
+    return pd.DataFrame([{"stand_in": stand_in, "option": option, "validation_score": score,
+                          "chosen": chosen} for stand_in, option, score, chosen in tries])
+
+
+def test_a_long_list_s_predictors_are_named_up_to_a_bound_beside_the_file_with_them_all(
+        ) -> None:
+    stages = path_artifacts("order_value", None)[0]
+    names = [f"measure_{place:02}" for place in range(21)]
+    rows = stages.data.iloc[:1].assign(predictors=", ".join(names))
+    listed = report_explore_leaderboards._listed_predictors_html(stages, rows)
+    assert "measure_19 and more" in listed and "measure_20" not in listed
+    assert packet_path_of(stages, "packet")[0] in listed
+
+
+def test_the_notes_on_a_list_s_choice_say_what_each_model_s_choice_rests_on() -> None:
+    notes = " ".join(report_explore_leaderboards._list_choice_notes(list_trials([
+        ("ols", "full", 1.0, True), ("ols", "relief", 2.0, False),
+        ("gradient_boosting", "full", 3.0, False), ("gradient_boosting", "relief", 2.0, True),
+        ("gradient_boosting", "stability", 2.0, False)])))
+    assert "ols kept the full list (every Predictor)" in notes
+    assert "For gradient_boosting, the lists relief and stability score the same" in notes
+    assert "The list gradient_boosting took was chosen from 3 different lists" in notes
+
+
+def test_the_best_of_several_isn_t_said_where_every_model_kept_every_predictor() -> None:
+    notes = " ".join(report_explore_leaderboards._list_choice_notes(list_trials([
+        ("ols", "full", 1.0, True), ("ols", "relief", 2.0, False)])))
+    assert "kept the full list" in notes and "different lists" not in notes
+
+
 def test_the_path_shows_knn_s_own_lists_in_a_table_with_its_reason_under_it(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     planted_screens(monkeypatch, {})
@@ -1375,6 +1409,9 @@ def test_the_path_shows_knn_s_own_lists_in_a_table_with_its_reason_under_it(
     for trial in stage.trials:
         assert text.number_text(trial.validation_score) in rows[trial.option], trial.option
     assert "reduced (frozen)" in shown(table)
+    assert "components" in rows_of(table)[0]
+    kept = rows["reduced"][rows_of(table)[0].index("components")]
+    assert 2 <= int(kept) <= 4, "three planted dimensions"
     (comparison,) = stage.comparisons
     before, under = part.split(table)
     assert comparison.reason in flat_text_of(under)

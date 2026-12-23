@@ -431,7 +431,8 @@ SUITE_MODEL_FIELDS = [
           'Allowed choices by stage: '
           + '; '.join(f"{stage} ({', '.join(map(json.dumps, choices))})"
                       for stage, choices in run_file.ALLOWED_VALUES["pin"].items())
-          + f'. One model alone may also take: {_own_pin_choices_text()}.'),
+          + f'. One model alone may also take: {_own_pin_choices_text()}. '
+          'The Predictors "blanket" are the Markov blanket the Run plan found for the Target.'),
     field("budget", "Search budget", "budget",
           'Type 90 minutes and clear the field for the default. The search spends this '
           'allowance on work to try. The amount sets no clock deadline.'),

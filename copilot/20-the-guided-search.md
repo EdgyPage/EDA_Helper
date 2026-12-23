@@ -40,9 +40,9 @@ the models themselves, load `08-choosing-models.md` beside it.
   `"missing_level"`, `"iterative"`); `features` (`"off"`, `"on"`); `interactions` (0, 10,
   25); `predictors` (`"full"`, `"pruned"`, `"elastic_net"`, `"grid"`,
   `"mutual_information"`, `"relief"`, `"stability"`, `"blanket"`, and for `knn` alone
-  `"reduced"`); `reduction` (`"none"`, `"cluster_means"`, `"pca"`, `"famd"`, `"pls"`,
-  `"lda"`); `encoding` (`"none"`, 50, 10); `weights` (`"none"`, `"balanced"`,
+  `"reduced"`); `reduction` (`"none"`, `"cluster_means"`, `"pca"`, `"famd"`, `"pls"`, `"lda"`); `encoding` (`"none"`, 50, 10); `weights` (`"none"`, `"balanced"`,
   `"rare_class_sample"`, `"random_oversampling"`, `"smote"`, `"smote_nc"`).
+  `"blanket"` is the Run plan's Markov blanket, which only a pin reads.
 - **R3** Reading the search's path in a Report: file `08-choosing-models.md`'s R13, or
   `18-a-report-s-model-and-data-parts.md` for the rest of the Report.
 - **R4** Copy `suite` whole, every key in `run.json` kept unless asked; a budget is in
@@ -82,7 +82,8 @@ Person: "skip the search; just fit the plain fits."
 
 1. **What changes**: one or two sentences.
 2. **The Run file**: one ```json block, last, holding `suite` whole.
-3. **Next**: "Run `run.go()`"; a change to `suite` reruns explore from its models step.
+3. **Next**: "Run `run.go()`"; a change to `suite.pin` or `suite.settings` reruns explore from
+   its models step, and one to the budget, `suite.only` or `suite.add` from its first.
 
 ## Self-check
 

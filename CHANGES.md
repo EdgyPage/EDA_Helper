@@ -90,7 +90,11 @@ comes first. The version is the one `eda_helper/version.txt` names.
   how many Predictors it holds and which lists came out the same. The best of several lists
   looks better than it is on the rows that chose it, so Confirmation is the check. The Run
   plan counts the new lists' fits and the screens' work, and `suite.pin` can fix a model to
-  a screen's list, or kNN to its `reduced` list.
+  a screen's list, or kNN to its `reduced` list. Pinning a model to `blanket` now fits it on
+  the Markov blanket the Run plan found. Before, the search warned that it couldn't.
+- **The Run plan counts the models you chose.** Explore's Run plan now reads `suite.only` and
+  `suite.add`, so its search and memory warnings cover the models the run fits. A change to
+  `suite.only` therefore runs explore again from its first step, not from its models step.
 - **kNN reads fewer columns where the data allows.** Where k-nearest neighbours would read more
   than 15 columns, explore estimates how many directions the rows spread in. The search then
   also offers kNN about that many principal components in place of the columns, or fewer where

@@ -1,7 +1,7 @@
 # 73: The screens' lists in the Report, the Run plan and the Run file
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 52
 
 ## What to build
@@ -155,3 +155,76 @@ stage. Its Files left out where a user meets them. Its builder and
     with what to write instead, and say so in `CHANGES.md`.
   - "Shown better" keeps its stated rule and gives the interval beside it. The Run plan says "at
     most" where lists may turn out alike.
+- Implement phase, second pass. `run_search` and `stage_fit_losses` take `distinct_lists`, so a
+  list that comes to the same Predictors asks for no fit, spends no budget and is never the
+  runner-up; both tests that were blocked pass. The stages table has the new columns `predictors`,
+  `rote_features_left_out` and `components`, and the Report shows each: a "rote features" column,
+  a line that opens to each list's Predictors, and `reduced`'s components. Those come from one
+  more kNN fit, not scored, since a stage read from its Checkpoint keeps none. `_neighbour_lists_of`
+  and the pin share `_reduced_refusal_of`. The best-of-several sentence names only the models that
+  took a shorter list. A model that kept `full` for its smallest score says so.
+- `blanket` (stop 11): explore has the list, the Markov blanket the Run plan finds on Training for
+  each Target, so a pin is now fitted on it, without any Predictor left out since. It is refused
+  with why where the plan found none. Choice: only a pin reads it, and no stage tries it, as the
+  tests phase's counts of the stages' lists have no `blanket`.
+- `suite.only` (stop 4): the Run plan reads `suite.only` and `suite.add`, which together say the
+  models fitted; for "best", each Target's own. Consequence for the maintainer: a step's fingerprint
+  enters every later one's, so a change to either now runs explore again from step 1, as a change
+  to the budget does, where `suite.only` kept steps 1 to 6 before. Keeping them needs a way in
+  `run.py` for a step to read a key that later steps don't inherit. The plan still isn't given
+  `suite.pin`, `suite.settings` or `suite.interactions`, so in a run it counts pinned models as
+  searched.
+- Edits outside Files: `eda_helper/workflows.py` (the Run plan's two keys and its docstring);
+  `docs/workflows.md`, `eda_helper/guide.html` and `eda_helper/dashboard.html`, regenerated;
+  `eda_helper/dashboard.py` (the pin's help on `blanket`); `tests/toolbox/test_run.py` and
+  `test_steps_explore.py`, whose tests that `suite.only` reruns from the models step now change
+  the settings and the leaderboard's size; `test_workflows.py`, the Run plan's keys.
+- Two of the screens' scaling tests, matched by a broad `-k`, failed at 2.59 and 2.74 times
+  against 2.5; the ticket doesn't change `screens.py`. Not run:
+  `test_changing_suite_leaderboard_reruns_from_the_models_step_on`, which needs the explore walk.
+  `_with_search` was over the standard's length since the merge with 54: two helpers came out.
+- Review fixes, second pass. Fixed: `reduced`'s components come from the stage's own fit
+  (`_SearchRows.component_counts`), and a fit is made again only where the stage was read from its
+  Checkpoint, as `_list_gain` does; the Report names at most 20 Predictors of each list and links
+  the stages table's file in the Data packet, which names them all; the Search plan's caption says
+  it doesn't read `suite.pin` or `suite.interactions`, counts a pinned model as searched and plans
+  for the default interactions; Copilot files 08 and 16 say which `suite` keys rerun explore from
+  its first step; a named `_ReducedRefusal` replaces the tuple, `other_names_of` is gone, and
+  `held`, `own` and `_names_by_list` have names that say what they hold.
+- `test_changing_suite_leaderboard_reruns_from_the_models_step_on` was run and passes.
+- Edits outside Files: `copilot/08-choosing-models.md` and `copilot/16-a-model-warning.md`, A3,
+  which the ticket's change to what `suite.only` reruns made untrue.
+- Review findings declined or left, second pass:
+  - Giving the Run plan `suite.pin` and `suite.interactions`: left to the maintainer, since a change
+    to either would then rerun explore from step 1, and `test_workflows.py` holds that it reruns
+    from the models step. `search_plan_artifact` still counts by both where its caller gives them,
+    as it did for pins before this ticket.
+  - `suite.only` rerunning explore from step 1: the maintainer asked for its cause (stop 4), and
+    `CHANGES.md` says so. Whether the cost is right is the user's.
+  - `distinct_lists` as a middle man: it is the function `search.py` takes, which wants the names
+    alone.
+  - A list's name in several places: each holds something different of it (its cost, its reason,
+    its meaning, its guide entry), and the first pass's answers on `_screen_lists_of` and
+    `LIST_MEANINGS` stand.
+  - The byte check: the finish phase's, once this pass is committed, since it compares `HEAD`,
+    which holds only the first part of the ticket.
+
+- Wording phase, second pass: the second reader's report is
+  [reports/73-beginner-reader.md](../reports/73-beginner-reader.md), verbatim, in place of the
+  first reader's, which commit `0e9b1bd` holds and the first pass's stop numbers mean. Fixed: 3,
+  12, 13, 14 and 15; in 1, how the caption and "Guided search" say what an emptied list becomes;
+  in 2, the circular meanings of `relief`, `stability` and `mutual_information`; in 6, that kNN's
+  row isn't the stand-ins'. Left for the user: the rest of 1, 2 and 6, all of 4 (a test holds its
+  words), 5, 7, 8, 9, 10 and 11, and the sentences said to claim more than their numbers show.
+  `eda_helper/guide.html` regenerated.
+- Fix phase, second pass. kNN's and the stand-ins' reason says "the paired Validation interval for
+  that difference" again, the predictors stage's rule's own words, which the wording phase had
+  shortened. The Report's lists of Predictors step over the stage's trials as records.
+
+### Rows for the one-function table
+
+| Task | The one function |
+|---|---|
+| Name the interactions stage's options, for the Run plan and the search | `run_plan.interaction_options_of` (0.5's 73) |
+| Say whether a Target's smallest class is rare enough for class balance to be tried | `run_plan.has_rare_class` (0.5's 73) |
+| Take the Training rows the search's stages fit on | `search.stage_rows_of` (0.5's 73) |
