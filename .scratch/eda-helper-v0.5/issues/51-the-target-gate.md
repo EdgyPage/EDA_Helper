@@ -1,7 +1,7 @@
 # 51: The Target gate: a Target with no relation to its Predictors is said so, not modelled
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 27, 50, 70
 
 ## What to build
@@ -187,3 +187,13 @@ relationship. Do not claim to have ruled out every possible model.
 - 2026-12-23, fix phase, a routine edit outside Files: `test_steps_explore.py`'s test of each
   sitting's fit and search lines sets `rounds` to "off". The example draws `priority` at random, so
   the gate rightly stops its search.
+- 2026-12-23, finish phase. The build is `87a0238`. The byte check of `12b7e4a` against `87a0238`
+  ([result](../../byte-check/12b7e4a-87a0238.md)) differs in 194 of 3044 files, as a result change
+  should. One Target was refused: `priority`, in the searched explore run, which the example draws
+  at random. Every file of one Target's results that differs is `priority`'s. `late` and
+  `order_value` pass, and gain only their `target-gate` record. The run's shared files (the Report
+  pages, overview, Run summary, notebook and records) also differ; the check shows only each file's
+  first difference. The other Workflows, and explore with the search off, differ only in the new
+  `rounds` setting: `run.json`, the Dashboard's copy of it and, for explore, the notebook's line.
+- 2026-12-23, open, outside Files: `tools/byte_check.py check` wrote its result, then stopped with
+  a `UnicodeEncodeError` printing a minus sign to a cp1252 output, so its exit code was no verdict.
