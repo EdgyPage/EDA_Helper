@@ -104,3 +104,8 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   with 64's merge: stops 2 and 3, and "up to about" in `CHANGES.md`. Left here: say in the
   Report which case this Target is in and why (stop 1), name the free rounds in the Search plan's
   caption (stop 4), and rename "Fits spent", which also counts scores read again (stop 7).
+
+- 2026-12-23, maintainer, from 51's reader ([its report](../reports/51-beginner-reader.md)). A
+  stopped Target's heading shouldn't be "The search's path" (stop 8), and the Run summary's
+  caption names the stopped Targets and points to the evidence (stop 10). 72 does the rest. The
+  Copilot files that explain the Run file should know `rounds` (stop 14).

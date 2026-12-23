@@ -121,3 +121,7 @@ the Run plan. Keep `shrink` available when shorter lists matter more to the anal
   chosen model is marked noise, redundant (with its near-copy), interaction-only (with its
   partner) or uncertain, with the evidence. Importance intervals are computed only for
   models that beat the median, which saves most of their time.
+
+- 2026-12-23, maintainer. 51's reader took the Run file's `rounds` for successive halving's rounds.
+  When this ticket gives the rule its four values, say in the Dashboard, the Run plan and the
+  guide that it is the search's rounds, and name halving's "halving rounds" beside it.
