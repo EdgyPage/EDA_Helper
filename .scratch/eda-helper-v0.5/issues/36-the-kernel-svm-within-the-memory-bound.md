@@ -1,7 +1,7 @@
 # 36: The kernel SVM's drawn settings within the memory bound
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 35
 
 ## What to build
@@ -132,3 +132,8 @@ the dropped pairs to have been drawn (D07): state it in `CHANGES.md` beside 35's
   halving tried settings for each model (stop 4); `CHANGES.md`'s "only where a Study is large
   enough", with sizes and classes (stop 6). The guide's three passages (stop 3) are outside
   Files.
+
+- Finish phase: the general planner is its own commit, `bda74df`, whose planner tests pass
+  without the limit, and the limit is `c25f778`. The byte check of `18ebc06` against `c25f778`
+  passes, 1,930 files the same
+  ([18ebc06-c25f778.md](../../byte-check/18ebc06-c25f778.md)).
