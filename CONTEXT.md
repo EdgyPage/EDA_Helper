@@ -370,20 +370,21 @@ _Avoid_: filter method
 
 **Predictor record**:
 What a run found of every Predictor offered for one Target, a row each, whether or not the chosen
-model reads it: its relation with the Target on its own, whether adding it to the others improved
-prediction, and which fitted models relied on it. Each Predictor the chosen list leaves out is
-classed as noise, a redundant Predictor, interaction-only or uncertain, with the evidence.
+model reads it: its relation to the Target on its own, whether adding it to the others improved
+prediction, and which fitted models relied on it. The chosen list is the list of Predictors the
+chosen model reads. Each Predictor it leaves out is classed as noise, a redundant Predictor,
+interaction-only or uncertain, with the evidence.
 
 **Redundant Predictor**:
-A Predictor that relates to the Target on its own, left out of the chosen list, which holds a
+A Predictor that showed a relation to the Target on its own, left out of the chosen list, which holds a
 near-copy of it: a Predictor associated with it at 0.8 or more, or at -0.8 or less.
 
 **Interaction-only**:
-Said of a Predictor that doesn't show a relation with the Target on its own but does together with
+Said of a Predictor that doesn't show a relation to the Target on its own but does together with
 another Predictor, its partner, by a shuffle test of their interaction information.
 
 **Interaction information**:
-How much two Predictors tell about the Target together, beyond what the two tell apart.
+How much two Predictors tell about the Target together, beyond the sum of what each tells alone.
 
 **Shift and spread reading**:
 Each level's place on two measures side by side, whether it is best (or tied) and whether it is

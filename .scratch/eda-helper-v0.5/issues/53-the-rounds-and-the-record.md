@@ -99,9 +99,6 @@ the Run plan. Keep `shrink` available when shorter lists matter more to the anal
   whose importance this ticket means to judge by: one that read a Predictor with no measured
   importance makes that Predictor uncertain, never noise. Round 3's dropped models get no
   importance intervals, so leave them out.
-- A bound on the interaction test's cost, before a run calls it: its time grows with the rows and up
-  to the cube of the Predictors. 76 extrapolated, not measured, some 11 hours at 1,000,000 rows with
-  40 of 50 Predictors left out. A stated sample of Training rows is one such bound.
 - The Run file's `rounds` rule and its check, Run plan, Dashboard and generated settings,
   the Model selection section, its table and links, and their tests. Coordinate the rule
   with 51 so a single setting controls the gate.
@@ -139,3 +136,9 @@ the Run plan. Keep `shrink` available when shorter lists matter more to the anal
 - 2026-12-23, maintainer: the default byte check's searched run is at `one` once this lands. Also run
   it at `rounds: off` and `gate` against the base, as Done when asks. `gate` keeps kNN's check (54);
   `off` skips it.
+- 2026-12-23, from 76: the interaction test's cost is bounded in 76's module, so nothing is left to
+  bound here. It reads at most 20,000 Training rows (a stated sample, whole Units kept together),
+  and one matrix product counts a block of copies against every partner. With 40 of 50 number
+  Predictors left out (799 copies each) it took 118 to 129 s on one core at the sample's size,
+  measured once at 20,000 and once at 1,000,000 Training rows. The record's `most_information` is
+  the scale to show beside each interaction information.

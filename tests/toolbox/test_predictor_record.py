@@ -18,7 +18,9 @@ Each test goes through the module's one public function:
 
 The frozen `PredictorRecord` holds `target`; `rows`, a tuple with one `PredictorRow` for each
 Predictor, in the order offered; `copies`, the interaction test's shuffles; and `shuffle`, the
-sentence on what they moved ("" where no test ran). A `PredictorRow` holds:
+sentences on what they moved and which rows were read ("" where no test ran), and
+`most_information`, the largest interaction information the Target allows. A `PredictorRow`
+holds:
 
 - `predictor`; `in_pick`; `kind`, None in the pick's list or else "noise", "redundant",
   "interaction-only" or "uncertain"; `evidence`, the sentence on that class; and `partner`;
@@ -37,6 +39,7 @@ import math
 import re
 import time
 from collections.abc import Callable
+from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -285,8 +288,64 @@ def test_an_interaction_only_pair_is_found_among_eight_with_its_partner() -> Non
         assert row.adjusted_p_value <= 0.05
         assert partner in row.evidence
         assert "interaction information" in row.evidence
-    noise = [found[f"noise_{number}"].kind for number in range(1, 6)]
-    assert noise.count("noise") >= 4
+
+
+def test_noise_beside_a_real_pair_is_called_an_interaction_no_more_than_measured() -> None:
+    """Research 27 measured 0.044 of the noise Predictors left out."""
+    samples, noise_each = 60, 5
+    found = 0
+    for seed in range(samples):
+        record = _record(_pair_beside_noise(size=160, seed=seed), ["noise_0"],
+                         associated={"noise_0"})
+        kinds = [row.kind for row in record.rows
+                 if row.predictor.startswith("noise_") and not row.in_pick]
+        assert set(kinds) <= {"noise", "interaction-only"}
+        found += kinds.count("interaction-only")
+    low, _ = proportion_confint(found, samples * noise_each, method="wilson")
+    assert low <= 0.044
+
+
+def test_the_interaction_information_is_given_beside_the_largest_the_target_allows() -> None:
+    record = _record(_pair_beside_noise(), ["noise_0"], associated={"noise_0"})
+
+    # Four bins of equal count hold log 4.
+    assert record.most_information == pytest.approx(math.log(4))
+    for name in ("left", "noise_1"):
+        assert "largest possible for this Target is 1.386" in _by_name(record)[name].evidence
+
+
+def test_the_interaction_information_is_right_beside_many_bins_and_classes() -> None:
+    """More cells than a one-byte number counts, though each column's own bins fit in one."""
+    rng = np.random.default_rng(7)
+    size = 2_402
+    site, kind = rng.integers(0, 12, size), rng.integers(0, 8, size)
+    target = (site + kind) % 9
+    rows = _rows_of({"site": pd.Categorical.from_codes(site, list("ABCDEFGHIJKL")),
+                     "kind": pd.Categorical.from_codes(kind, list("abcdefgh"))}
+                    | _noise(rng, size, 6),
+                    pd.Categorical.from_codes(target, list("123456789")), "categorical")
+
+    row = _by_name(_record(rows, ["noise_0"]))["site"]
+
+    # The models' own codes, in case they pool a level.
+    site, kind = (rows.predictors[name][:-HELD_OUT].astype(int) for name in ("site", "kind"))
+    target = rows.values[:-HELD_OUT]
+    assert row.partner == "kind"
+    assert row.interaction_information == pytest.approx(
+        mutual_info_score(site * 8 + kind, target) - mutual_info_score(site, target)
+        - mutual_info_score(kind, target), abs=1e-9)
+
+
+def test_the_size_of_a_block_of_counts_moves_no_number(monkeypatch: pytest.MonkeyPatch) -> None:
+    rng = np.random.default_rng(4)
+    site = pd.Categorical.from_codes(rng.integers(0, 6, 602), list("ABCDEF"))
+    rows = _rows_of({"site": site} | _noise(rng, 602, 4), rng.normal(size=602))
+    whole = _record(rows, ["noise_0"])
+
+    # One copy at a time.
+    monkeypatch.setattr(predictor_record, "_COUNT_BYTES", 1)
+
+    assert _record(rows, ["noise_0"]) == whole
 
 
 def test_a_pair_of_categories_is_interaction_only_for_a_target_of_classes() -> None:
@@ -333,6 +392,48 @@ def test_a_predictor_a_model_relied_on_is_not_noise() -> None:
 
     assert row.kind == "uncertain"
     assert "forest" in row.evidence
+
+
+def test_a_predictor_whose_addition_alone_improved_validation_is_not_noise() -> None:
+    rows = _lead_and_noise()
+
+    def row_with(before: list[str], after: list[str], **asked: object
+                 ) -> predictor_record.PredictorRow:
+        record = _record(rows, ["lead"], associated={"lead"},
+                         comparisons=[_compared(before, after, **asked)])
+        return _by_name(record)["noise_0"]
+
+    added = row_with(["lead"], ["lead", "noise_0"])
+    assert added.kind == "uncertain"
+    assert "improved the Validation score" in added.evidence
+    removed = row_with(["lead", "noise_0"], ["lead"], gain=-0.4, interval=(-0.6, -0.2))
+    assert removed.kind == "uncertain"
+    # A gain left open, or one shared with another Predictor, isn't shown to be its own.
+    assert row_with(["lead"], ["lead", "noise_0"], interval=(-0.1, 0.9)).kind == "noise"
+    assert row_with(["lead"], ["lead", "noise_0", "noise_1"]).kind == "noise"
+
+
+def test_noise_says_that_no_relation_was_found_and_what_an_open_interval_leaves() -> None:
+    def evidence_with(fall: tuple[float, float, float]) -> str:
+        row = _by_name(_record(_lead_and_noise(), ["lead"], associated={"lead"},
+                               reliance=[_fit({"noise_0": fall}, model="forest")]))["noise_0"]
+        assert row.kind == "noise"
+        assert "No relation was found" in row.evidence
+        assert "doesn't mean there is none" in row.evidence
+        assert "no fitted model was shown to rely on it" in row.evidence
+        return row.evidence
+
+    assert "forest" in evidence_with((0.0, -0.1, 0.1))
+    assert "forest" not in evidence_with((-0.2, -0.3, -0.1))
+
+
+def test_a_relation_on_its_own_is_told_with_its_p_and_what_is_uncertain() -> None:
+    row = _by_name(_record(_lead_and_noise(), ["noise_1"], associated={"lead"}))["lead"]
+
+    assert row.kind == "uncertain"
+    assert "showed a relation to the Target on its own" in row.evidence
+    assert "adjusted p = 0.001" in row.evidence
+    assert "why the chosen list does without it is uncertain" in row.evidence
 
 
 @pytest.mark.parametrize("in_units", [False, True])
@@ -424,6 +525,83 @@ def test_units_that_cannot_trade_places_leave_the_interaction_unavailable() -> N
         assert row.kind == "uncertain"
         assert "unavailable" in row.evidence
         assert "Unit" in row.evidence
+
+
+@pytest.mark.parametrize(("in_units", "read"), [(False, 100), (True, 98)])
+def test_more_rows_than_the_test_reads_are_a_stated_sample_of_whole_units(
+    in_units: bool, read: int, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(predictor_record, "INTERACTION_ROWS", 100)
+    rng = np.random.default_rng(2)
+    # Units of seven rows: 14 of them are the most that fit in 100.
+    units = np.arange(352) // 7 if in_units else None
+    rows = _rows_of(_noise(rng, 352, 3), rng.normal(size=352), units=units)
+
+    record = _record(rows, ["noise_0"])
+
+    said = f"a sample of {read} of the 350 Training rows"
+    assert said in record.shuffle
+    assert ("whole Units kept together" in record.shuffle) == in_units
+    assert said in _by_name(record)["noise_1"].evidence
+    assert _record(rows, ["noise_0"]) == record
+
+
+def test_a_unit_that_does_not_fit_the_sample_is_passed_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(predictor_record, "INTERACTION_ROWS", 100)
+    rng = np.random.default_rng(2)
+    # Two Units of 95 rows beside ten of 2: whichever is drawn first, one of the 95 and two of
+    # the 2 fit, or all ten of the 2.
+    unit = np.concatenate([np.repeat([0, 1], 95), np.repeat(np.arange(2, 12), 2), [12, 13]])
+
+    def rows_read(seed: int) -> int:
+        rows = _rows_of(_noise(rng, len(unit), 3), rng.normal(size=len(unit)), units=unit,
+                        seed=seed)
+        said = re.search(r"a sample of (\d+) of the 210", _record(rows, ["noise_0"]).shuffle)
+        return int(said.group(1))
+
+    read = {rows_read(seed) for seed in range(12)}
+
+    # Stopping at the first that doesn't fit would read anything from 2 rows up.
+    assert read <= {20, 99}
+    assert 99 in read
+
+
+def test_an_uncertain_predictor_says_the_interaction_found_and_the_sample_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(predictor_record, "INTERACTION_ROWS", 300)
+    said = "a sample of 300 of the 400 Training rows"
+    rows = _pair_beside_noise()
+
+    left = _by_name(_record(rows, ["noise_0"], associated={"noise_0"}, grid=None))["left"]
+
+    assert left.kind == "uncertain"
+    assert left.adjusted_p_value <= 0.05
+    assert "Together with the Predictor right" in left.evidence
+    assert "interaction information" in left.evidence
+    assert "the result of the test grid" in left.evidence
+    assert said in left.evidence
+    # One whose test found nothing, but which a model relied on, rests on the sample too.
+    relied = _by_name(_record(rows, ["noise_0"], associated={"noise_0"},
+                              reliance=[_fit({"noise_1": (0.3, 0.1, 0.5)})]))["noise_1"]
+    assert relied.kind == "uncertain"
+    assert "Together with" not in relied.evidence
+    assert said in relied.evidence
+
+
+def test_units_too_large_for_the_sample_leave_the_interaction_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(predictor_record, "INTERACTION_ROWS", 5)
+    rng = np.random.default_rng(2)
+    rows = _rows_of(_noise(rng, 202, 3), rng.normal(size=202), units=np.arange(202) // 10)
+
+    row = _by_name(_record(rows, ["noise_0"]))["noise_1"]
+
+    assert row.kind == "uncertain"
+    assert "every Unit has more than the 5 Training rows" in row.evidence
 
 
 def test_a_seeded_run_repeats_exactly_and_reads_only_the_training_rows() -> None:
@@ -583,6 +761,33 @@ def _job(size: int, width: int, *, in_units: bool = False
     rows = _rows_of(_noise(rng, size + HELD_OUT, width), rng.normal(size=size + HELD_OUT),
                     units=units)
     return lambda: _record(rows, ["noise_0"])
+
+
+def _related_job(size: int, chosen: int) -> Callable[[], predictor_record.PredictorRecord]:
+    """The record of a chosen list of `chosen` Predictors beside four left out that relate to
+    the Target on their own, so each is compared with every Predictor chosen."""
+    rng = np.random.default_rng(17)
+    rows = _rows_of(_noise(rng, size + HELD_OUT, chosen + 4), rng.normal(size=size + HELD_OUT))
+    offered = rows.predictor_sets["full"]
+    return lambda: _record(rows, offered[4:], associated=set(offered))
+
+
+@pytest.mark.scaling
+def test_the_search_for_a_near_copy_grows_no_faster_than_the_chosen_list() -> None:
+    size, chosen = ROWS[0], (8, 16)
+    check_time_scales(partial(_related_job, size), chosen)
+    # Each Predictor chosen is one column of 8-byte numbers, held once, with the test's bins.
+    check_peak_grows_at_most(partial(_related_job, size), chosen, 2 * 8 * size)
+
+
+@pytest.mark.scaling
+@pytest.mark.parametrize("in_units", [False, True])
+def test_the_records_time_grows_no_faster_than_the_rows_the_interaction_test_reads(
+    in_units: bool,
+) -> None:
+    """Up to `INTERACTION_ROWS` every row more is read; past it, the test below."""
+    most = predictor_record.INTERACTION_ROWS
+    check_time_scales(partial(_job, width=4, in_units=in_units), (most // 2, most))
 
 
 @pytest.mark.scaling

@@ -1,7 +1,7 @@
 # 76: The record of every Predictor, one module
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 50, 69
 
 ## What to build
@@ -43,6 +43,7 @@ The research code is `research/27/discovery.py` and `interaction_probe.py` on
   with its partner named, an interaction-only pair interaction-only with its partner on more than
   five Predictors, noise is noise, every Predictor offered has a row, missing evidence is never
   noise, a seeded run repeats exactly), and its scaling test.
+- `eda_helper/screens.py`: its Training positions and category column helpers, made public.
 - The Statistics guide entries "interaction information" and "redundant Predictor", and the rebuilt
   guide.
 - `CONTEXT.md` if a word is new, 53's text (what is left there), and this ticket.
@@ -154,3 +155,59 @@ The research code is `research/27/discovery.py` and `interaction_probe.py` on
     so a reader has a scale. An uncertain sentence names what is uncertain.
   - **Shared helpers.** `eda_helper/screens.py` is in Files for this: make its Training positions and
     category column helpers public and read them here.
+- 2026-12-23, implement phase, the maintainer's answers built:
+  - **The failing test** keeps its planted-pair assertions at seed 3. The noise count is
+    `test_noise_beside_a_real_pair_is_called_an_interaction_no_more_than_measured`: seeds 0 to 59 at
+    160 Training rows, 6 of 300 noise Predictors interaction-only (0.020), against 53's 0.044.
+  - **Cost.** At most `INTERACTION_ROWS` (20,000) Training rows are read. The product is sparse:
+    a dense one took about 3 times as long in a trial at 20,000 rows and 49 partners. Measured once
+    each at 20,000 rows, with all Predictors but one left out: 8 Predictors 2.35 s, 16 11.6 s, 32
+    64.6 s (4.9 and 5.6 times a doubling, against 9.9 and 8.8 times the work). 40 of 50 left out:
+    129 s, and 118 s at 1,000,000 rows. Scaling tests: 1.03 times (1.12 in Units) from 250,000 to
+    500,000 rows, with the traced peak flat near 41 MB; 5.38 times from 8 to 16 Predictors at 2,000
+    rows (bound 12.35).
+  - **Sampling choice.** `halving`'s Unit sampler is private and outside Files, so the module draws
+    whole Units itself. It leaves out a Unit larger than the sample and stops at the first drawn Unit
+    that doesn't fit, where `halving` skips it and goes on. Where every Unit is larger, the test is
+    unavailable and the Predictor uncertain.
+  - **Classes and words** as answered. The record has a new field, `most_information`: the entropy
+    of the Target's bins on the rows read. The guide, `CONTEXT.md` and 53's text follow, and
+    `eda_helper/guide.html` is regenerated. The beginner reader's report predates these sentences.
+  - **Shared helpers.** `screens.training_positions_of` and `screens.predictor_column_of` are public
+    and read here.
+  - New tests, written in this phase: the gain that rules out noise, noise's words, the p and what is
+    uncertain, the scale, a pair with many bins, block size, the sample, and Units too large for it.
+- 2026-12-23, second review's fixes:
+  - The sample passes over a drawn Unit that doesn't fit and goes on, `halving.round_samples`' rule.
+    This replaces "Sampling choice" above; a Unit larger than the whole sample is still never read.
+  - An uncertain Predictor's evidence now tells an interaction that was found (partner, value, p)
+    where a screen was unavailable, and names the sample wherever its test read one.
+  - The search for a near-copy holds the chosen list's columns once, for every Predictor left out,
+    and each left-out one's once: 8 bytes a Training row for each Predictor chosen.
+  - `wording.sentence_start` starts the sentences; `shown` is `relations` and `relations_text`, and
+    `_why_not_within` is `_why_not_shuffled_inside_units`.
+  - Tests: noise beside the planted pair is classed noise wherever it isn't interaction-only; the
+    Unit passed over; the uncertain evidence. Two scaling tests are new. The chosen list from 8 to 16
+    with four related Predictors left out: 1.53 times, peak 43 to 49 MB. Training rows from 10,000 to
+    20,000, below the sample's size: 1.86 times (1.85 in Units).
+    Reproduce: `tools/run_tests.py scaling -n 0 -rP -k predictor_record`.
+- 2026-12-23, second review's findings declined or left:
+  - Doubling the Predictors takes more than 2.5 times as long (4.78 times now, 8 to 16): the ticket asks
+    for every pair, and `copies_for_family` draws more copies for a larger family, so the work itself
+    grows 9.88 times. The test holds the time to the work's growth, and the row sample bounds the rest.
+  - The Unit sampler stays apart from `halving`'s, which is private and in a file outside Files. Sharing
+    it means a public function there, for the maintainer; it has no one-function row until then.
+  - The byte check compares two commits, so it runs once this work is committed. No Workflow imports the
+    module; `screens.py`'s two renamed helpers are the only Workflow code changed.
+  - The beginner reader's report still predates the sentences: it needs a new read, which this phase
+    doesn't run.
+- 2026-12-23, second wording phase: the beginner reader's second report replaces the first at
+  [reports/76-beginner-reader.md](../reports/76-beginner-reader.md), verbatim but for its worktree
+  path, written `<user folder>`. Fixed: stops 4, 7, 8 and 9 and 5's opening in the sentences; 10's
+  `ModelRows`, 11 to 14 in the docstrings; 15, 16, 17, 19 and 20 in the guide; 21 in `CONTEXT.md`.
+  Regenerated `eda_helper/guide.html`.
+- 2026-12-23, second wording phase, left: 10's example (it needs five built inputs), 5's size and 6's
+  score name (not in the inputs), and 18, which ends when 53 calls the module. Stops 1, 2 and 3 and the
+  report's "claim more than their numbers show" list would change a claim or a class: the user's.
+- 2026-12-23, finish phase: the suite passed, so this is committed and resolved. The byte check
+  hasn't run: it compares commits, so it runs on this one, and its result is still to be recorded here.

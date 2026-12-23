@@ -18,9 +18,11 @@ because something else carries it" from "left out because it showed nothing".
 `predictor_record.predictor_record_of` gives a class to each Predictor that a chosen model's list
 leaves out. It calls one redundant when both of these hold on the Training rows:
 
-- It shows a relation with the Target on its own, by the test grid or by mutual information, at an
+- It shows a relation to the Target on its own, by the test grid or by mutual information, at an
   adjusted p-value of 0.05 or less.
 - A Predictor in the chosen list is associated with it at 0.8 or more, or at -0.8 or less.
+
+So a near-copy that didn't show a relation to the Target on its own isn't called redundant.
 
 There is no Decision to make, and nothing is dropped by it. VIF pruning, which can propose
 dropping a Predictor, is a separate step (see "Pruning Predictors by VIF").
@@ -41,7 +43,7 @@ dropping a Predictor, is a separate step (see "Pruning Predictors by VIF").
 
 Read the association with the near-copy. For example, "the chosen list holds a near-copy of it,
 temp_c: Pearson r = 0.97" means the two rise and fall together almost in step. A value near -1 is
-as much a copy: one falls as the other rises. Its relation with the Target is given apart from
+as much a copy: one falls as the other rises. Its relation to the Target is given apart from
 this, with that relation's own evidence.
 
 ## What it can't tell you
@@ -58,9 +60,11 @@ this, with that relation's own evidence.
 
 A correlation r between two numbers means that a straight line through one accounts for r squared
 of the other's variance: 0.64 at 0.8, and 0.94 at 0.97. So at the 0.8 line about a third of the
-second Predictor's variance is still its own, and it may hold something the first doesn't.
+second Predictor's variance is still its own, and it may hold something the first doesn't. The
+correlation ratio's square is a share of variance too, so its 0.8 reads much the same way. Cramér's
+V isn't one, so its 0.8 says only that the two categories go together closely.
 
-A redundant Predictor isn't an irrelevant one. An irrelevant one shows no relation with the Target
+A redundant Predictor isn't an irrelevant one. An irrelevant one shows no relation to the Target
 wherever you put it; a redundant one would be useful if its near-copy were missing.
 
 ## Sources
