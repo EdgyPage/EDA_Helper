@@ -116,7 +116,8 @@ def _search_description(links: report.ReportLinks, target: str, skipped: bool) -
             "with the smallest score before the next stage, even where the intervals "
             "overlap. Successive halving then tried settings for each model on a small "
             "Training sample. In each round, the best third of the candidates, rounded up, "
-            "went on to be refitted on more Training rows.")
+            "went on to the next round, refitted on more Training rows where the Target "
+            "had more to give.")
 
 
 def _stage_as_shown(rows: pd.DataFrame) -> pd.DataFrame:
