@@ -327,6 +327,9 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Whether a Proposal is open (no Decision, or a stale one) | `lineage.is_open` (0.5's 77) |
 | The few-Units warning in an estimate's saved sentences | `effects_models.nearly_alike_warning_in` (0.5's 77) |
 | What a run found of every Predictor offered for a Target, the class of each one left out, and the partner of one that tells about the Target only with another | `predictor_record.predictor_record_of` (0.5's 76) |
+| Name the interactions stage's options, for the Run plan and the search | `run_plan.interaction_options_of` (0.5's 73) |
+| Say whether a Target's smallest class is rare enough for class balance to be tried | `run_plan.has_rare_class` (0.5's 73) |
+| Take the Training rows the search's stages fit on | `search.stage_rows_of` (0.5's 73) |
 | Whether two simple models show a Target can be predicted, checked before a search | `target_gate.target_gate_of` (0.5's 70) |
 | Whether a row's nearest rows show a Target can be predicted, in the space kNN reads, checked before kNN's settings are searched | `target_gate.target_gate_of(neighbours_alone=True)` (0.5's 54) |
 | Why kNN is refused for a Target, in words | `target_gate.TargetGate.neighbour_refusal` (0.5's 54) |

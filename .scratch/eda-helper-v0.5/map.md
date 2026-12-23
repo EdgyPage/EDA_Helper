@@ -121,6 +121,7 @@ profile and 05's profiling run explore with every model named.
   [71 kNN's reduced space](issues/71-the-reduced-neighbour-space.md).
   From 51: [72 the gate stops only what it can test](issues/72-the-gate-stops-only-what-it-can-test.md).
   From 52: [73 the screens' lists where a user meets them](issues/73-the-screens-lists-where-a-user-meets-them.md).
+  From 73: [78 the Run plan made again alone](issues/78-the-run-plan-remade-alone.md).
   From the user's answers of 2026-12-23 (D37, D38): [74 a Node's events in an effects run](issues/74-a-nodes-events-as-exposures.md),
   [75 long histories score fewer models](issues/75-long-histories-score-fewer-models.md).
   Split from 53: [76 the Predictor record module](issues/76-the-predictor-record-module.md).

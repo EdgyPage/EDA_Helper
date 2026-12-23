@@ -966,7 +966,7 @@ def test_the_search_plan_shows_each_stage_s_options_fits_and_relative_cost(
     assert plan is not None
     table = plan.data
     assert {"stage", "options", "fits", "relative_cost"} <= set(table.columns)
-    assert set(table["stage"]) <= {*search.STAGES, "models"}
+    assert set(table["stage"]) <= {*search.STAGES, search.NEIGHBOUR_STAGE, "models"}
     assert "models" in set(table["stage"]) and "interactions" in set(table["stage"])
     assert (table["fits"] >= 0).all()
     assert table["relative_cost"].sum() == pytest.approx(1)
@@ -1005,17 +1005,23 @@ def test_with_a_finished_run_the_search_plan_spends_a_planted_budget_as_operatio
     assert f"{search.FIRST_RUN_FITS} fits" not in plan.caption
 
 
-def search_plan_at(training_rows: int, validation_rows: int) -> ArtifactData:
-    """The Search plan of ols alone over nine number Targets, the sizes given as counts. Its
+def search_plan_at(training_rows: int, validation_rows: int, *, target_type: str = "numeric",
+                   model: str = "ols", pin: dict[str, object] | None = None
+                   ) -> ArtifactData:
+    """The Search plan of `model` alone, fixed at `pin` where given, over nine Targets of
+    `target_type`, the sizes given as counts. Its
     rate is so slow that the budget buys only the halving's one default per Target."""
     values = pd.Series(np.arange(10, dtype=float))
     predictors = [f"measure_{index}" for index in range(4)]
     names = [f"target_{index}" for index in range(9)]
     columns = dict.fromkeys([*predictors, *names], values)
-    dataset = SimpleNamespace(columns=columns, types=dict.fromkeys(columns, "numeric"))
+    types = dict.fromkeys(predictors, "numeric") | dict.fromkeys(names, target_type)
+    dataset = SimpleNamespace(columns=columns, types=types)
     content = explore_run_file(targets=dict.fromkeys(names, predictors), grouping=[],
                                periods=[], clean_datasets=[CLEAN])
-    content["suite"]["only"] = ["ols"]
+    content["suite"]["only"] = [model]
+    if pin is not None:
+        content["suite"]["pin"] = {model: pin}
     sizes = {"n": float(training_rows + validation_rows), "n_tr": float(training_rows),
              "n_v": float(validation_rows)}
     return run_plan.search_plan_artifact(content["suite"], sizes, run_plan._roles_of(content),
@@ -1030,6 +1036,41 @@ def test_the_search_plan_counts_no_fit_for_a_halving_round_that_repeats_its_rows
     # Nine defaults: a third reach round two and a ninth round three.
     table = search_plan_at(training_rows, validation_rows).data.set_index("stage")
     assert table.at["models", "fits"] == expected
+
+
+@pytest.mark.parametrize(("target_type", "model", "lists"), [
+    ("numeric", "ols", {"full", "pruned", "elastic_net", "grid", "mutual_information",
+                        "relief", "stability"}),
+    # Elastic net's list is a number Target's only.
+    ("boolean", "logit", {"full", "pruned", "grid", "mutual_information", "relief",
+                          "stability"}),
+])
+def test_the_search_plan_counts_two_fits_a_target_for_each_list_its_search_can_try(
+        target_type: str, model: str, lists: set[str]) -> None:
+    plan = search_plan_at(25_000, 50_000, target_type=target_type, model=model)
+    table = plan.data.set_index("stage")
+    assert set(table.at["predictors", "options"].split(", ")) == lists
+    assert table.at["predictors", "fits"] == 9 * 2 * len(lists)
+
+
+def test_the_search_plan_s_predictors_stage_costs_the_screens_work_beside_its_fits() -> None:
+    table = search_plan_at(25_000, 50_000).data.set_index("stage")
+    a_fit = table["relative_cost"] / table["fits"]
+    assert a_fit["predictors"] > 1.001 * a_fit["interactions"], "the same stand-ins' fits"
+
+
+def test_the_search_plan_counts_the_screen_a_pin_names_where_every_model_is_pinned() -> None:
+    plan = search_plan_at(25_000, 50_000, pin={"predictors": "relief"})
+    table = plan.data.set_index("stage")
+    assert table.at["predictors", "options"] == "relief"
+    assert table.at["predictors", "fits"] == 0
+    assert table.at["predictors", "relative_cost"] > 0
+    assert "the screens whose lists the pins name" in plan.caption
+
+
+def test_the_search_plan_has_no_predictors_row_where_every_pin_names_no_screen() -> None:
+    plan = search_plan_at(25_000, 50_000, pin={"predictors": "pruned"})
+    assert "predictors" not in set(plan.data["stage"])
 
 
 def test_the_search_plan_s_relative_cost_prices_only_the_first_round_where_rows_repeat(
@@ -1381,6 +1422,33 @@ def test_a_best_plan_names_the_earlier_run_and_each_family_s_best_in_its_top_10(
     for name in ("log_ols", "knn"):
         assert not names_model(proposal.evidence, name), (
             f"{name}: a family's second best, or a family's best past the top 10")
+
+
+def test_a_best_plan_s_search_counts_only_the_models_the_run_fits(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    plant_earlier_explore_run(tmp_path, 1)
+    plan = artifacts.artifact_of(best_plan(tmp_path), run_plan.SEARCH_PLAN_ID)
+    models = set(plan.data.set_index("stage").at["models", "options"].split(", "))
+    assert models == set(BEST_IN_TOP_10)
+    assert "knn_predictors" not in set(plan.data["stage"]), "knn isn't fitted"
+
+
+def test_the_plan_a_run_makes_counts_the_models_suite_only_and_suite_add_name(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    content = explore_run_file(targets=BEST_TARGETS, grouping=[], periods=[],
+                               clean_datasets=[CLEAN])
+    content["suite"].update(only=["ols"], add=["knn"])
+    reads = workflows.EXPLORE.steps[0].reads
+    given = StepInputs(columns={}, run_file=workflows.run_file_sections(reads, content),
+                       earlier={}, study_folder=tmp_path)
+    plan = artifacts.artifact_of(run_plan.run_plan_result(given, "explore"),
+                                 run_plan.SEARCH_PLAN_ID)
+    options = plan.data.set_index("stage")["options"]
+    assert set(options["models"].split(", ")) == {"ols", "knn"}
+    assert "knn_predictors" in options.index
+    assert "the plan makes at most" in plan.caption
+    assert "counts a pinned model as searched" in plan.caption, "the run gives it no pin"
 
 
 def test_a_best_plan_reads_the_top_slots_the_earlier_run_s_leaderboard_names(

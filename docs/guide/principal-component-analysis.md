@@ -20,6 +20,11 @@ factor (VIF) exceeds 10 or the number of model terms exceeds 100. VIF measures h
 a Predictor overlaps with the other Predictors. Compare the variant with the plain fit
 on Validation. For mixed Predictors, FAMD uses the same eligibility rules.
 
+The guided search's `reduced` list for k-nearest neighbours has a rule of its own. It is
+offered where that model's design has more than 15 columns, a category's 0/1 columns among
+them. The count of components is the rows' intrinsic dimension rounded up (see "Intrinsic
+dimension (TwoNN)"), or the count that captures 90% of the variance if that is fewer.
+
 ## What it assumes, and how the Toolbox checks
 
 PCA needs complete numeric fitting rows and some variation among the Predictors. It centers
@@ -29,7 +34,8 @@ and weights. A missing or infinite number in a later row gives missing component
 
 ## Its effect size, and how to read it
 
-The Toolbox keeps the fewest components that capture at least 90% of Training variance.
+Outside the `reduced` list, the Toolbox keeps the fewest components that capture
+at least 90% of Training variance.
 For example, if the first component accounts for 92% of the variance in standardized
 temperature and pressure, the fit keeps one component. Its loading for each Predictor is
 the weight on one Training standard deviation of that Predictor in the component score.

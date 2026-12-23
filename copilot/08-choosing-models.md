@@ -110,8 +110,9 @@ settings, each with its default and range.
   `notes`; `columns` holds `grouping_columns`, `period_columns`, `kinds`, `fills` and
   `notes`, with any others `run.json` shows.
 - **A2** Never write `workflow`, `proposals` or `decisions`: the Toolbox and the person do.
-- **A3** Tell the person that a change to `suite.only`, `suite.settings`, `suite.leaderboard`
-  or any other `suite` key reruns explore from its models step.
+- **A3** Tell the person where explore reruns from: its first step after a change to
+  `suite.only`, `add`, `search`, `rounds`, `budget` or `interaction_models`; its models
+  step after one to any other `suite` key.
 
 ## Worked patterns
 

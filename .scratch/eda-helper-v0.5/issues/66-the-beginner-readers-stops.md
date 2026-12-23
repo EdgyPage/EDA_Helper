@@ -175,3 +175,8 @@ in `eda_helper/run.py` and the guide entries in the Comments below.
   row where adding a Predictor helped but no fitted model leaned on it says that the two can differ,
   and why (2). A row says why a shared fall in score rules out noise and a shared gain doesn't (3).
   Give both evidence sentences their sizes, and soften the five guide sentences.
+
+- 2026-12-23, maintainer, from 73's second reader ([its report](../reports/73-beginner-reader.md)). A list
+  emptied by leaving out rote features isn't another name for `full`: say it held only those (stop
+  1, the costliest). Then the rest of 2 and 6, and 4, 5 and 7 to 11, with its over-claims. A pinned
+  model alone reads the Markov blanket; no stage tries it.

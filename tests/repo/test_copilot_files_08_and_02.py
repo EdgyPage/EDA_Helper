@@ -91,6 +91,13 @@ def test_choosing_models_names_each_stage_a_pin_fixes() -> None:
         assert f'"{stage}"' in text or f"`{stage}`" in text, stage
 
 
+@pytest.mark.parametrize("listed", ["full", "pruned", "elastic_net", "grid",
+                                    "mutual_information", "relief", "stability", "reduced"])
+def test_the_guided_search_names_each_predictor_list_a_pin_takes(listed: str) -> None:
+    (named,) = re.findall(r"`predictors` \(([^)]*)\)", text_of(GUIDED_SEARCH))
+    assert f'`"{listed}"`' in named, listed
+
+
 def test_choosing_models_writes_a_budget_in_minutes_and_never_overnight() -> None:
     text = text_of(CHOOSING_MODELS) + text_of(GUIDED_SEARCH)
     assert re.search(r'"\d+ minutes"', text)

@@ -54,7 +54,8 @@ refusal that `run.json` isn't a valid Run file, even one naming a model, is fixe
 
 - **A1** Copy each section you change whole, every key in `run.json` kept unless asked.
 - **A2** Never write `workflow`, `proposals` or `decisions`.
-- **A3** Say that a change to `suite` reruns explore from its models step.
+- **A3** Say where explore reruns from: its first step after a change to `suite.only` or
+  `suite.add`, its models step after one to `suite.settings`.
 
 ## Worked patterns
 

@@ -15,7 +15,7 @@ accounts for other Predictors.
 ## When the Toolbox runs or proposes it
 
 The method searches for the Target's blanket on Training and measures each member again
-on Validation. Predictor search can try the blanket as a Predictor list. Given a drawn Causal
+on Validation. A model pinned to the blanket in the Run file reads it as its Predictor list. Given a drawn Causal
 graph, the method can also compare the two blankets. The drawn blanket covers the Target
 Node's parents, its children, and the other parents of its children. The comparison gives
 the columns in both blankets, only in the graph, and only in the Training blanket.

@@ -383,6 +383,10 @@
      "full",
      "pruned",
      "elastic_net",
+     "grid",
+     "mutual_information",
+     "relief",
+     "stability",
      "blanket"
     ],
     "reduction": [
@@ -406,6 +410,13 @@
      "smote",
      "smote_nc"
     ]
+   },
+   "pin_by_model": {
+    "knn": {
+     "predictors": [
+      "reduced"
+     ]
+    }
    },
    "named_techniques": [
     "smote",
@@ -1195,6 +1206,17 @@
      "knn_rows"
     ]
    },
+   "neighbour_distance_rows": {
+    "meaning": "the most rows k-nearest neighbours' space is measured on",
+    "default": 5000
+   },
+   "m_space": {
+    "meaning": "rows k-nearest neighbours' space is measured on",
+    "least_of": [
+     "m_k",
+     "neighbour_distance_rows"
+    ]
+   },
    "kernel_rows": {
     "meaning": "the most Training rows the approximate kernel SVM reads",
     "default": 50000
@@ -1821,6 +1843,55 @@
      "search_stage_rows"
     ]
    },
+   "information_copies": {
+    "meaning": "shuffled copies of the Target in each null of mutual information",
+    "default": 1999
+   },
+   "information_nulls": {
+    "meaning": "nulls the mutual information screen draws: one for each set of bin sizes among the Predictors, or one for each Predictor where whole Units move"
+   },
+   "relief_rows": {
+    "meaning": "the most Training rows ReliefF finds the neighbours of",
+    "default": 500
+   },
+   "m_relief": {
+    "meaning": "Training rows ReliefF finds the neighbours of",
+    "least_of": [
+     "n_tr",
+     "relief_rows"
+    ]
+   },
+   "relief_neighbours": {
+    "meaning": "neighbours ReliefF reads for each of those rows",
+    "default": 10
+   },
+   "relief_copies": {
+    "meaning": "shuffled copies of the Target ReliefF scores",
+    "default": 999
+   },
+   "stability_rows": {
+    "meaning": "the most Training rows stability selection reads",
+    "default": 50000
+   },
+   "m_stability": {
+    "meaning": "Training rows stability selection reads",
+    "least_of": [
+     "n_tr",
+     "stability_rows"
+    ]
+   },
+   "stability_halves": {
+    "meaning": "halves of those rows stability selection fits",
+    "default": 50
+   },
+   "stability_penalties": {
+    "meaning": "penalties stability selection tries on each half",
+    "default": 12
+   },
+   "logistic_passes": {
+    "meaning": "the passes over its rows an estimate counts for an L1 logistic fit of stability selection",
+    "default": 10
+   },
    "search_stand_in_trees": {
     "meaning": "trees in the guided-search histogram boosting stand-in",
     "default": 100
@@ -2121,6 +2192,10 @@
    },
    "search_stage_gradient_boosting_calls": {
     "meaning": "times the step runs search stage gradient boosting",
+    "default": 0
+   },
+   "predictor_screen_calls": {
+    "meaning": "times the guided search runs the four Predictor screens",
     "default": 0
    },
    "halving_rung_1_calls": {
@@ -3056,7 +3131,7 @@
     "source": "as LDA, one SVD for each class"
    },
    "knn": {
-    "big_o": "O(m_k·q) to fit + O(n_v·m_k·q) to predict, by brute force",
+    "big_o": "O(m_k·q) to fit + O(m_space²·q) to measure its space + O(m_k·q²) to reduce it + O(n_v·m_k·q) to predict, by brute force",
     "time": [
      {
       "coefficient": 1,
@@ -3071,6 +3146,20 @@
        "n_v": 1,
        "m_k": 1,
        "q": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "m_space": 2,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "m_k": 1,
+       "q": 2
       }
      }
     ],
@@ -3087,7 +3176,7 @@
       "powers": {}
      }
     ],
-    "source": "scikit-learn 1.5 user guide, Nearest neighbours: brute force is O(D·N) a query, under 64 MB of distances at a time"
+    "source": "scikit-learn 1.5 user guide, Nearest neighbours: brute force is O(D·N) a query, under 64 MB of distances at a time; the distances among the rows its space is measured on, and the products of its columns the principal components are read from: own count"
    },
    "linear_svm": {
     "big_o": "O(3·K·svm_iterations·m·q)",
@@ -6536,6 +6625,182 @@
     ],
     "source": "The guided-search stand-in decision fits gradient boosting on the fixed Training sample and scores the full Validation part with an interval. The fit uses the same leading terms as that model's fit."
    },
+   "grid_screen": {
+    "big_o": "O(n_tr·q²) + O(2·p·q³) + O(p²)",
+    "time": [
+     {
+      "from_method": "vif_pruning",
+      "sizes": {
+       "n_selected": "n_tr"
+      }
+     }
+    ],
+    "memory": [
+     {
+      "from_method": "vif_pruning",
+      "sizes": {
+       "n_selected": "n_tr"
+      }
+     }
+    ],
+    "source": "the VIF pruning of the Predictors it keeps, at most every one; it reads the test grid's own p-values; own count"
+   },
+   "mutual_information_screen": {
+    "big_o": "O(information_copies·information_nulls·n_tr) + O(p·n_tr·log n_tr) + O(n_tr·q²) + O(2·p·q³) + O(p²)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "information_copies": 1,
+       "information_nulls": 1,
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "p": 1,
+       "n_tr": 1
+      },
+      "log": "n_tr"
+     },
+     {
+      "from_method": "vif_pruning",
+      "sizes": {
+       "n_selected": "n_tr"
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "from_method": "vif_pruning",
+      "sizes": {
+       "n_selected": "n_tr"
+      }
+     }
+    ],
+    "source": "one shuffle and one count of the rows for each copy, and each Predictor cut into its bins once; own count"
+   },
+   "relief_screen": {
+    "big_o": "O(m_relief·n_tr·p) + O(relief_copies·n_tr) + O(relief_copies·m_relief·relief_neighbours·p) + O(n_tr·q²) + O(2·p·q³) + O(p²)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "m_relief": 1,
+       "n_tr": 1,
+       "p": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "relief_copies": 1,
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "relief_copies": 1,
+       "m_relief": 1,
+       "relief_neighbours": 1,
+       "p": 1
+      }
+     },
+     {
+      "from_method": "vif_pruning",
+      "sizes": {
+       "n_selected": "n_tr"
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_tr": 1,
+       "p": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_relief": 1,
+       "relief_neighbours": 1,
+       "p": 1
+      }
+     },
+     {
+      "from_method": "vif_pruning",
+      "sizes": {
+       "n_selected": "n_tr"
+      }
+     }
+    ],
+    "source": "the distances from each row it samples to every other, found once, then one score a copy; own count"
+   },
+   "stability_screen": {
+    "big_o": "O(stability_halves·m_stability·q²/2) + O(stability_halves·stability_penalties·coordinate_sweeps·q²) + O(K·stability_halves·stability_penalties·logistic_passes·m_stability·q/2) + O(n_tr·q²) + O(2·p·q³) + O(p²)",
+    "time": [
+     {
+      "coefficient": 0.5,
+      "powers": {
+       "stability_halves": 1,
+       "m_stability": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "stability_halves": 1,
+       "stability_penalties": 1,
+       "coordinate_sweeps": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 0.5,
+      "powers": {
+       "K": 1,
+       "stability_halves": 1,
+       "stability_penalties": 1,
+       "logistic_passes": 1,
+       "m_stability": 1,
+       "q": 1
+      }
+     },
+     {
+      "from_method": "vif_pruning",
+      "sizes": {
+       "n_selected": "n_tr"
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "m_stability": 1,
+       "q": 1
+      }
+     },
+     {
+      "from_method": "vif_pruning",
+      "sizes": {
+       "n_selected": "n_tr"
+      }
+     }
+    ],
+    "source": "coordinate descent on each half's cross-products for a number Target, and passes over its rows for each class of any other, both counted, so this is a bound; own count"
+   },
    "halving_rung_1": {
     "big_o": "O(m_halving_1·q + halving_fit_1_operations + m_halving_validation·(prediction_operations+K·B+log m_halving_validation))",
     "time": [
@@ -8122,6 +8387,34 @@
       "coefficient": 1,
       "powers": {
        "search_stage_gradient_boosting_calls": 1
+      }
+     },
+     {
+      "method": "grid_screen",
+      "coefficient": 1,
+      "powers": {
+       "predictor_screen_calls": 1
+      }
+     },
+     {
+      "method": "mutual_information_screen",
+      "coefficient": 1,
+      "powers": {
+       "predictor_screen_calls": 1
+      }
+     },
+     {
+      "method": "relief_screen",
+      "coefficient": 1,
+      "powers": {
+       "predictor_screen_calls": 1
+      }
+     },
+     {
+      "method": "stability_screen",
+      "coefficient": 1,
+      "powers": {
+       "predictor_screen_calls": 1
       }
      },
      {

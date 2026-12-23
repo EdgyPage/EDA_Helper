@@ -829,6 +829,17 @@ def test_every_predictor_is_kept_unless_the_best_list_s_paired_gain_is_wholly_ab
     assert [other.comparisons for other in others] == [[], []]
 
 
+@pytest.mark.parametrize(("interval", "said"), [
+    ((0.0004, 5.5), "from above 0 but below 0.001 to 5.5, wholly above 0"),
+    ((-0.0004, 5.5), "from below 0 but above \u22120.001 to 5.5, not wholly above 0")])
+def test_an_end_of_the_interval_too_small_to_show_keeps_its_side_of_0(
+    interval: tuple[float, float], said: str,
+) -> None:
+    stages, _ = list_search((3.0, interval))()
+    (comparison,) = predictors_stage(stages).comparisons
+    assert said in comparison.reason
+
+
 @pytest.mark.parametrize("comparison", [
     None, (3.0, (float("nan"), 6.0)), (float("nan"), (0.5, 6.0)),
     ScoreRefusal(reason="A chance is missing."),

@@ -91,9 +91,18 @@ comes first. The version is the one `eda_helper/version.txt` names.
   Before, it took whichever list scored lower, even by less than the noise. So the lists it
   chooses change less from one run to the next.
 - **Four more Predictor lists are tried.** Explore's search now also tries the Predictors kept
-  by four screens (one-Predictor tests, mutual information, ReliefF and stability selection),
-  each with a stated chance of keeping noise. A list is used only where it is shown better on
-  rows the models haven't seen.
+  by four screens (one-Predictor tests, mutual information, ReliefF and stability selection).
+  Each screen limits the noise it keeps by a rule its guide entry states. A list replaces
+  every Predictor where it is shown better on the Validation rows. Where the two can't be
+  compared, the search takes the lower score and warns. The Report says what each list is,
+  how many Predictors it holds and which lists came out the same. The best of several lists
+  looks better than it is on the rows that chose it, so Confirmation is the check. The Run
+  plan counts the new lists' fits and the screens' work, and `suite.pin` can fix a model to
+  a screen's list, or kNN to its `reduced` list. Pinning a model to `blanket` now fits it on
+  the Markov blanket the Run plan found. Before, the search warned that it couldn't.
+- **The Run plan counts the models you chose.** Explore's Run plan now reads `suite.only` and
+  `suite.add`, so its search and memory warnings cover the models the run fits. A change to
+  `suite.only` therefore runs explore again from its first step, not from its models step.
 - **kNN reads fewer columns where the data allows.** Where k-nearest neighbours would read more
   than 15 columns, explore estimates how many directions the rows spread in. The search then
   also offers kNN about that many principal components in place of the columns, or fewer where

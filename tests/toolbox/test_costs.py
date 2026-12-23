@@ -35,10 +35,12 @@ from eda_helper import (
     outliers,
     period_search,
     period_tests,
+    reduction,
     rules,
     run_file,
     run_plan,
     run_summary,
+    screens,
     search,
     segments,
     split,
@@ -818,6 +820,14 @@ CODE_SIZES = {
     "tfidf_components": text_features.TFIDF_COMPONENTS,
     "most_location_clusters": locations.MOST_CLUSTERS,
     "horizon_weeks": forecasting.HORIZON_WEEKS,
+    "neighbour_distance_rows": reduction.NEIGHBOUR_SAMPLE_ROWS,
+    "information_copies": screens.MUTUAL_INFORMATION_COPIES,
+    "relief_rows": screens.RELIEF_ROWS,
+    "relief_neighbours": screens.RELIEF_NEIGHBOURS,
+    "relief_copies": screens.RELIEF_COPIES,
+    "stability_rows": screens.STABILITY_ROWS,
+    "stability_halves": 2 * screens.HALF_PAIRS,
+    "stability_penalties": screens.PENALTIES,
 }
 
 
@@ -860,6 +870,19 @@ def test_gradient_boosting_s_iterations_and_leaves_fill_its_trees_and_their_dept
     assert cost == costs.method_cost_of("gradient_boosting", {
         **AT_A_MILLION_ROWS, "boosting_iterations": 300,
         "boosting_depth": math.ceil(math.log2(127))})
+
+
+def test_knn_s_cost_counts_measuring_its_space_and_reducing_it() -> None:
+    # Beside the fit and its predictions: the distances of at most 5,000 of the rows it keeps,
+    # and the products of its columns that its principal components are read from.
+    def operations(rows: int, columns: int) -> float:
+        sizes = {**AT_A_MILLION_ROWS, "n_tr": rows, "n_v": 1, "q": columns}
+        return costs.model_cost_of("knn", sizes, {"knn": {"rows": rows}}).operations
+
+    # With one row to predict, the fit and its prediction take 2 operations a row and column.
+    assert operations(5_000, 40) >= 5_000 ** 2 * 40 + 5_000 * 40 ** 2
+    assert operations(50_000, 40) >= 5_000 ** 2 * 40 + 50_000 * 40 ** 2
+    assert operations(50_000, 40) < 50_000 ** 2 * 40, "the distances' rows are capped"
 
 
 def test_knn_s_rows_fill_the_rows_it_keeps_and_its_neighbours_cost_nothing() -> None:

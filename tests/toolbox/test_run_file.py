@@ -158,6 +158,24 @@ def test_explore_accepts_named_techniques_feature_requests_and_costs() -> None:
     assert run_file.problems_in_run_file(written) == []
 
 
+@pytest.mark.parametrize("listed", ["grid", "mutual_information", "relief", "stability"])
+def test_a_model_can_be_pinned_to_a_predictor_screen_s_list(listed: str) -> None:
+    written = a_run_file()
+    written["suite"]["pin"] = {"logit": {"predictors": listed}, "knn": {"predictors": listed}}
+    assert run_file.problems_in_run_file(written) == run_file.problems_in_run_file(a_run_file())
+
+
+def test_only_knn_can_be_pinned_to_the_reduced_list() -> None:
+    written = a_run_file()
+    before = run_file.problems_in_run_file(written)
+    written["suite"]["pin"] = {"knn": {"predictors": "reduced"}}
+    assert run_file.problems_in_run_file(written) == before
+    written["suite"]["pin"]["logit"] = {"predictors": "reduced"}
+    (problem,) = [found for found in run_file.problems_in_run_file(written)
+                  if found not in before]
+    assert "suite.pin.logit.predictors" in problem and '"reduced"' in problem
+
+
 @pytest.mark.parametrize(("section", "key", "value", "label", "allowed"), [
     ("suite", "search", "overnight", "suite.search", "default"),
     ("suite", "rounds", "twice", "suite.rounds", "gate"),

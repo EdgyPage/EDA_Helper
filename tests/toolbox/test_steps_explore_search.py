@@ -21,8 +21,8 @@ from sklearn.tree import DecisionTreeClassifier
 
 import eda_helper as eh
 from eda_helper import (costs, halving, model_cards, reduction, report, report_explore,
-                        run_file, run_summary, screens, search, shuffle_test, target_gate,
-                        workflows)
+                        run_file, run_plan, run_summary, screens, search, shuffle_test,
+                        target_gate, workflows)
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_grid, steps_explore_models, steps_explore_pruning,
                         suite_models)
@@ -31,6 +31,7 @@ from eda_helper.clean_dataset import PARTS, open_clean_dataset
 from eda_helper.guide import entries_of
 from eda_helper.model_cards import card_id_of
 from eda_helper.records import (
+    ArtifactData,
     ModelToWrite,
     SearchCandidate,
     SearchStageResult,
@@ -48,6 +49,7 @@ from explore_walks import ACCEPTED, fewer_resamples
 from test_comparing import shown
 from test_model_cards import lists_in, shown_card
 from test_run import stub_report
+from test_run_plan import plan_of
 from test_steps_explore import (_rote_feature_inputs, _rote_feature_rows, interaction_study,
                                 SEARCH_GAIN, through_segments)
 from test_steps_explore_features import STAFF_BY_SITE
@@ -1920,6 +1922,232 @@ def test_the_path_counts_stability_selection_s_fits_that_did_not_converge(
     assert ("converge" in text) == (unconverged_fits > 0)
 
 
+# --- The lists each stand-in would really fit, the Run plan's count of them, and their pins ---
+
+
+def rote_list_study(folder: Path) -> StepInputs:
+    """A Target linear in three signals, beside noise and a many-level vendor, whose frequency
+    is the one rote feature. OLS keeps the rote features "on" and the trees turn them "off",
+    each by a little, so the two would fit some Predictor lists differently."""
+    table = _rote_feature_rows(200, 0)
+    rng = np.random.default_rng(5)
+    signals = rng.normal(size=(len(table), 3))
+    predictors = {f"signal_{place}": signals[:, place] for place in range(3)}
+    predictors |= {f"noise_{place}": rng.normal(size=len(table)) for place in range(4)}
+    table = table.assign(**predictors)
+    table["value"] = signals @ np.array([3.0, 2.0, 1.0]) + rng.normal(size=len(table))
+    inputs = _rote_feature_inputs(folder, table, [*predictors, "vendor"], split_date=None)
+    inputs.run_file["suite"].update(rounds="off", interactions=0)
+    return inputs
+
+
+def test_each_stand_in_fits_once_the_lists_its_rote_features_choice_makes_alike(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {"mutual_information": ["vendor_frequency"],
+                                  "relief": ["signal_0", "vendor_frequency"],
+                                  "stability": ["signal_0"]})
+    lists = recorded_stage_lists(monkeypatch)
+    with stage_fits_counted() as counted:
+        result = searched(rote_list_study(tmp_path))
+    table = path_item(result, STAGES_TABLE)
+    rote = table[(table["stage"] == "rote_features") & table["chosen"].astype(bool)]
+    assert dict(zip(rote["stand_in"], rote["option"])) == {
+        "ols": "on", search.TREE_STAND_IN: "off"}
+    # Without the rote feature, relief's list is stability's. The list of the rote feature
+    # alone becomes every other Predictor, as the full list does. Elastic net keeps them all.
+    shown_lists = predictors_table(result)
+    named = {(row.stand_in, row.option): row.same_list_as for row in shown_lists.itertuples()}
+    assert named == {
+        ("ols", "full"): "elastic_net", ("ols", "mutual_information"): "",
+        ("ols", "relief"): "", ("ols", "stability"): "",
+        (search.TREE_STAND_IN, "full"): "elastic_net, mutual_information",
+        (search.TREE_STAND_IN, "relief"): "stability"}
+    assert set(lists) == set(named), "a list is asked for only where it has a row"
+    for stand_in in ("ols", search.TREE_STAND_IN):
+        fitted = [frozenset(listed) for (model, _), listed in lists.items()
+                  if model == stand_in]
+        assert len(set(fitted)) == len(fitted), "no two rows are the same fit"
+    assert dict(zip(shown_lists["stand_in"], shown_lists["rote_features_left_out"])) == {
+        "ols": False, search.TREE_STAND_IN: True}
+    assert {(row.stand_in, row.option): row.predictors.split(", ")
+            for row in shown_lists.itertuples()} == lists
+    counts = {(row.stand_in, row.option): row.predictor_count
+              for row in shown_lists.itertuples()}
+    assert counts == {asked: len(listed) for asked, listed in lists.items()}
+    assert counted.made == 2 * 2 + 4 + 2, "the rote features stage, then each one's lists"
+    # The path counts the fits made, and none for a list left out as another's.
+    halved = path_item(result, RUNGS_TABLE)["entered"].sum()
+    assert path_item(result, PATH_TABLE)["fits_spent"].max() == counted.made + halved
+
+
+def seven_lists_study(folder: Path) -> StepInputs:
+    """`predictor_list_study` with no rote feature and no interaction, whose accepted pruning
+    drops the copies and whose elastic net drops some of the noise."""
+    inputs = with_pruning_accepted(
+        predictor_list_study(folder, rows_per_part=240, copies=3, noise=20, seed=3))
+    inputs.run_file["suite"].update(rounds="off", interactions=0)
+    return inputs
+
+
+@pytest.mark.parametrize(("only", "stage_fits"), [
+    # Seven lists by two stand-ins; then kNN's own comparison of them and its reduced list.
+    (["ols"], 14), (["ols", "knn"], 14 + 8)])
+def test_the_run_plan_counts_the_stage_fits_a_small_search_makes(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, only: list[str], stage_fits: int
+        ) -> None:
+    planted_screens(monkeypatch, {
+        "grid": ["signal_0", "signal_1"], "mutual_information": ["signal_0", "signal_2"],
+        "relief": ["signal_0"], "stability": ["signal_1"]})
+    inputs = with_test_grid(seven_lists_study(tmp_path))
+    inputs.run_file["suite"].update(only=only, search="default", budget=SMALL_BUDGET)
+    planned = artifact_of(plan_of(tmp_path, inputs.run_file), run_plan.SEARCH_PLAN_ID).data
+    with stage_fits_counted() as counted:
+        searched(inputs)
+    assert counted.made == stage_fits, "every list different, and no other stage"
+    fits = planned.set_index("stage")["fits"]
+    assert fits["predictors"] == 14
+    assert fits.drop("models").sum() == counted.made
+
+
+def model_warnings_of(result: StepResult) -> str:
+    """The models step's warnings on its Target, as one text."""
+    found = artifact_of(result, artifact_id_of("table:model-warnings", "value"),
+                        missing_ok=True)
+    return "" if found is None else " ".join(found.data["warning"])
+
+
+def pinned_to(inputs: StepInputs, model: str, listed: str) -> StepInputs:
+    """`inputs` fitting `model` alone, pinned to the Predictor list named `listed`."""
+    inputs.run_file["suite"].update(only=[model], rounds="off",
+                                    pin={model: {"predictors": listed}})
+    return inputs
+
+
+def test_a_model_pinned_to_a_screen_s_list_runs_that_screen_alone_and_is_fitted_on_it(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {"relief": ["signal_0", "signal_1"]})
+    given = recorded_screens(monkeypatch)
+    result = searched(pinned_to(yes_no_list_study(tmp_path), "logit", "relief"))
+    assert [screen.name for screen in given] == ["relief"]
+    board = board_in(result)
+    (model,) = board.loc[board["predictors"] == "relief", "model"]
+    card = card_json_of(result, "value", str(model))
+    assert {entry["name"] for entry in card["predictors"]} == {"signal_0", "signal_1"}
+    assert "can't fit" not in model_warnings_of(result)
+
+
+def test_a_pinned_screen_s_list_survives_a_stopped_and_resumed_run(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {"relief": ["signal_0", "signal_1"]})
+    run, _ = searching_run(tmp_path, monkeypatch,
+                           lambda folder: pinned_to(yes_no_list_study(folder), "logit",
+                                                    "relief"))
+    run_search = search.run_search
+    pinned_fits = []
+    sittings = []
+
+    def stopped_once(*args: object, fit_pinned: Callable[..., object], **options: object
+                     ) -> object:
+        def fit_and_keep(*fit_args: object) -> object:
+            pinned_fits.append(fit_args)
+            return fit_pinned(*fit_args)
+        stages, candidates = run_search(*args, fit_pinned=fit_and_keep, **options)
+        sittings.append(candidates)
+        if len(sittings) == 1:
+            raise StoppedSearch("stopped once the pinned fit was saved")
+        return stages, candidates
+
+    monkeypatch.setattr(search, "run_search", stopped_once)
+    with fewer_resamples():
+        with pytest.raises(StoppedSearch):
+            run.go()
+        run.go()
+    assert len(pinned_fits) == 1, "the fit made before the stop, kept"
+    stopped, resumed = sittings
+    assert resumed == stopped
+    (candidate,) = resumed
+    assert candidate.stage_choices["predictors"] == "relief"
+
+
+@pytest.mark.parametrize(("listed", "reason"), [
+    ("relief", r"\b(kept|keeps) no\b"),
+    # These inputs hold no result of the test grid's step.
+    ("grid", r"one-Predictor tests|test grid")])
+def test_a_pinned_screen_s_list_that_can_t_be_fitted_is_refused_with_the_reason(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, listed: str, reason: str) -> None:
+    planted_screens(monkeypatch, {})
+    result = searched(pinned_to(yes_no_list_study(tmp_path), "logit", listed))
+    said = model_warnings_of(result)
+    assert f"pinned to {listed}" in said
+    assert re.search(reason, said), said
+
+
+def with_blanket(inputs: StepInputs, found: list[str], unavailable: str | None = None
+                 ) -> StepInputs:
+    """`inputs` with a Run plan whose Markov blanket for the Target is `found`."""
+    inputs.earlier["run_plan_proposal"] = StepResult(artifacts=[ArtifactData(
+        id=artifact_id_of(run_plan.BLANKET_SOURCE, "value"), kind="test result",
+        title="Source of the Markov blanket", caption="Columns offered.", n=200,
+        data={"selected_predictors": found, "why_not_searched": unavailable})])
+    return inputs
+
+
+def test_a_model_pinned_to_the_blanket_is_fitted_on_the_one_the_run_plan_found(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {})
+    # A Predictor a leave-out Decision dropped since is no longer offered.
+    inputs = with_blanket(yes_no_list_study(tmp_path), ["signal_0", "signal_2", "left_out"])
+    result = searched(pinned_to(inputs, "logit", "blanket"))
+    board = board_in(result)
+    (model,) = board.loc[board["predictors"] == "blanket", "model"]
+    card = card_json_of(result, "value", str(model))
+    assert {entry["name"] for entry in card["predictors"]} == {"signal_0", "signal_2"}
+    assert "can't fit" not in model_warnings_of(result)
+
+
+@pytest.mark.parametrize(("found", "unavailable", "reason"), [
+    ([], None, "holds none of the Predictors offered"),
+    ([], "The blanket needs the saved Unit groups.", "saved Unit groups"),
+    (None, None, "holds no Markov blanket")])
+def test_a_pinned_blanket_the_run_plan_didn_t_find_is_refused_with_the_reason(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, found: list[str] | None,
+        unavailable: str | None, reason: str) -> None:
+    planted_screens(monkeypatch, {})
+    inputs = yes_no_list_study(tmp_path)
+    if found is not None:
+        inputs = with_blanket(inputs, found, unavailable)
+    said = model_warnings_of(searched(pinned_to(inputs, "logit", "blanket")))
+    assert "pinned to blanket" in said and reason in said
+
+
+def test_a_pinned_blanket_is_no_list_another_model_s_search_tries(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {"relief": ["signal_0"]})
+    recorded = recorded_search(monkeypatch)
+    inputs = with_blanket(yes_no_list_study(tmp_path), ["signal_1"])
+    inputs.run_file["suite"].update(only=["logit", "shallow_tree"],
+                                    pin={"logit": {"predictors": "blanket"}})
+    searched(inputs)
+    assert predictors_stage_of(recorded).options == ["full", "relief"]
+
+
+def test_knn_pinned_to_its_reduced_list_is_fitted_on_the_principal_components(
+        tmp_path: Path) -> None:
+    result = searched(pinned_to(mixed_study(tmp_path), "knn", "reduced"))
+    fit = searched_knn_of(result)
+    assert board_in(result).set_index("model").loc[fit.name, "predictors"] == "reduced"
+    measured = card_json_of(result, "value", fit.name)["neighbour_space"]
+    assert measured["kept_components"] is not None
+
+
+def test_knn_pinned_to_a_reduced_list_of_a_narrow_design_is_told_why_it_has_none(
+        tmp_path: Path) -> None:
+    result = searched(pinned_to(few_columns_study(tmp_path), "knn", "reduced"))
+    said = model_warnings_of(result)
+    assert "pinned to reduced" in said
+    assert re.search(r"\bcolumns\b", said), said
+
+
 # --- kNN's own Predictor lists: the reduced space beside the full design -----
 
 
@@ -1974,6 +2202,24 @@ def test_knn_compares_its_reduced_space_with_the_screens_lists(tmp_path: Path) -
         steps_explore_models.NEIGHBOUR_LISTS]
     assert {"full", "reduced"} < set(lists)
     assert set(lists) & set(SCREEN_NAMES)
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_the_stages_table_counts_the_components_of_the_reduced_fit_already_made(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    count_components = steps_explore_models._component_count_of
+    counts = []
+
+    def counted_without_a_fit(*args: object) -> int | None:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(steps_explore_models, "_fitted_choice", None)
+            counts.append(count_components(*args))
+        return counts[-1]
+
+    monkeypatch.setattr(steps_explore_models, "_component_count_of", counted_without_a_fit)
+    searched(mixed_study(tmp_path))
+    (count,) = counts
+    assert 2 <= count <= 4, "three planted dimensions"
 
 
 @pytest.mark.usefixtures("without_screens")

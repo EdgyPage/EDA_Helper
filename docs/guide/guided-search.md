@@ -33,10 +33,11 @@ Changing the data or a setting shared by all stages starts it from the beginning
 ## What it assumes, and how the Toolbox checks
 
 Two stand-ins compare how to prepare the columns before the last stage fits the models
-under consideration. For models such as nearest neighbors, the stand-in is the
-explanatory model for the Target type, such as OLS for a number Target or Poisson
-for a count. For tree models, it is histogram gradient boosting with 100 trees of
-maximum depth 6. Both use the same sample of up to 50,000 Training rows and all
+under consideration: one for tree models and one for the rest. For tree models, it is
+histogram gradient boosting with 100 trees of maximum depth 6. For the others, it is the
+explanatory model for the Target type, such as OLS for a number Target or Poisson for a
+count. k-nearest neighbours takes that one's choices too, but picks its own Predictor list
+(see the next section). Both use the same sample of up to 50,000 Training rows and all
 Validation rows. Each stand-in picks options for its own group of models.
 
 ## Its effect size, and how to read it
@@ -49,15 +50,48 @@ the mean fill, the search carries the median fill forward for tree models. The s
 warns and skips an option it cannot score. If none can be scored, the stage adds no
 choice for that stand-in.
 
-The Predictor list stage asks for more evidence. The search scores every list, then
-compares the one with the smallest loss with the full list, which holds every
-Predictor. The two are scored on the same Validation rows, and the paired interval is
-for the difference between their losses, not for either loss. The search keeps every
-Predictor unless the whole paired interval for the reduction in loss is above 0. For example, a pruned list that lowers the loss by 0.03 with an
-interval from -0.01 to 0.07 was not shown better, so the search keeps every Predictor.
+The predictors stage chooses the list of Predictors, and asks for more evidence. It
+tries these lists, each under the name the Report uses:
+
+- `full`: every Predictor offered.
+- `pruned`: those your pruning Decisions keep (see "Pruning Predictors by VIF").
+- `elastic_net`: those an elastic net keeps, for a number Target only (see "Elastic net").
+- `grid`: those whose one-Predictor test in the test grid has an adjusted p-value of
+  0.05 or less (see "The Benjamini-Hochberg adjustment").
+- `mutual_information`: those that tell something about the Target when read alone,
+  by a curve as well as a straight line (see "Mutual information").
+- `relief`: those that differ more between two similar rows when their Target values
+  differ than when they are the same (see "ReliefF").
+- `stability`: those a lasso keeps choosing on random halves of the rows (see "Stability
+  selection").
+
+`suite.pin` can also name `blanket`, the Markov blanket the Run plan found for the Target
+(see "Markov blanket"). No stage tries it: only a pinned model reads it.
+
+The `grid`, `mutual_information`, `relief` and `stability` lists come from screens. VIF
+pruning, with its cutoff of 10, then drops the Predictors of each that repeat others. A list that keeps nothing isn't tried. Where two lists give a
+stand-in the same Predictors, it is fitted on them once, and the Report names both.
+A stand-in that turned off the Predictors made by standard transformations, such as a
+category's frequency, reads every list without them, `full` too, and the Report's table
+says so. A list of those alone would then be empty, so the stand-in reads every other
+Predictor in its place. Below the table, a line opens to each list's Predictors.
+
+The search scores every list, then compares the one with the smallest loss with the full
+list. The two are scored on the same Validation rows, and the paired interval is for the
+difference between their losses, not for either loss. The search keeps every
+Predictor unless the whole paired interval for the reduction in loss is above 0. For
+example, a pruned list that lowers the loss by 0.03 with an interval from -0.01 to 0.07
+was not shown better, so the search keeps every Predictor.
 With an interval from 0.01 to 0.05 it takes the pruned list. If the two cannot be
 compared, the search takes the smallest loss and warns. The Report says which list
-each stand-in kept and why.
+each stand-in kept and why. The best of several lists looks better than it is on the
+Validation rows that chose it, so read the Confirmation score as the check.
+
+One model doesn't take its stand-in's list. k-nearest neighbours compares the lists by its
+own Validation scores, with the same rule, `reduced` among them where its design has more
+than 15 columns. The `reduced` list is every Predictor, read through a few principal
+components in place of the columns (see "Principal component analysis (PCA)" and "kNN: k
+nearest neighbours"). The Report shows how many components. The Report shows this comparison in a table of its own.
 
 After successive halving, the search takes one candidate per model that still
 has an eligible score. A refusal for missing chances rules out that candidate
