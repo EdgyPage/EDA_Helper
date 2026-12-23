@@ -14,6 +14,17 @@ change** ([D07](../decisions.md#d07---a-speed-up-should-move-no-number)): kNN's
 Predictors, scores and pick can move, so it is stated where the result is read and in
 `CHANGES.md`, and it opens the version item for 0.5.0 (D01).
 
+Steps 1 to 3 are built by [71](71-the-reduced-neighbour-space.md):
+`reduction.fit_neighbour_space` fits the space and holds d, both contrasts, q and k. This ticket
+builds step 4, the saved fit's use of the space, and what the card says.
+
+`fit_knn` builds the same design its own way (`_design_of(..., constant=False)`, then
+`StandardScaler`). Make `fit_neighbour_space` the one maker of what kNN reads, the full design
+included, or say in this ticket why both stay. The space takes row positions in pandas columns,
+while `ModelRows` holds level codes. A design past the fit memory limit (over about 1,448
+columns) is refused by `fit_neighbour_space`: catch that before the search, so kNN still
+has its full list.
+
 On each Target, before kNN is fitted, on the design kNN reads (standardized, one-hot, q
 columns), fitted on the Training rows only:
 
@@ -37,23 +48,20 @@ didn't test; or a decision about whether kNN beats chance.
 
 ## Files
 
-- `eda_helper/reduction.py` (TwoNN, the relative contrast, the reduced list and its
-  replay), or a new module beside it if the registry's import rules want one
-  (`tools/toolbox_registry.py`).
+- `eda_helper/reduction.py`, only where offering `fit_neighbour_space`'s space needs it.
 - `eda_helper/steps_explore_models.py` and `eda_helper/search.py`: kNN's reduced list
   and the comparison in step 4.
 - `eda_helper/suite_models.py`, only where kNN's fit reads the reduced scores.
 - The Model card and Run summary writers that state the result change.
-- `tests/toolbox/test_reduction.py`, `test_steps_explore_search.py`, and a test of the
-  procedure on small planted data like 15's (a 3-dimensional sheet in 40 columns gets k
-  within 3 ± 1; noise is never refused on geometry alone; 12 columns are left as is).
-  Check that Validation and prediction on new rows reproduce the Training transformation.
-- `CHANGES.md` (the line below), the Statistics guide entry for kNN if it names its
-  Predictors, and this ticket.
+- `tests/toolbox/test_steps_explore_search.py` (71's `test_reduction.py` holds the
+  procedure's own tests on planted data). Check that Validation and prediction on new rows reproduce the Training transformation.
+- The Statistics guide: entries for the intrinsic dimension (TwoNN) and the relative contrast,
+  which 71 added and this ticket first shows a user, and kNN's entry if it names its Predictors.
+- `CHANGES.md` (the line below) and this ticket.
 
 ## Done when
 
-- The procedure's tests pass on planted data like 15's scenarios (a) to (d), at a few
+- The search's tests pass on planted data like 15's scenarios (a) to (d), at a few
   thousand rows.
 - The byte check runs against this ticket's base. Every Workflow without kNN in its search
   is byte-equal. Each difference is in kNN's Predictor choices, scores, pick or evidence, and the
