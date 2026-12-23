@@ -406,6 +406,7 @@ def main() -> int:
     comparing.add_argument("before", type=Path)
     comparing.add_argument("after", type=Path)
     args = parser.parse_args()
+    sys.stdout.reconfigure(errors="replace")
     if args.command == "check":
         comparison, result = write_byte_check(args.before, args.after)
         print(result.read_text(encoding="utf-8"))

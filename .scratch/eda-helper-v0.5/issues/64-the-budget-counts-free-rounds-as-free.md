@@ -104,3 +104,10 @@ change (D07): more candidates, so picks and the search's path move.
 | Task | The one function |
 |---|---|
 | The fits a budget pays for one successive halving candidate, by round | `halving.round_charges` (0.5's 64) |
+
+- 2026-12-22, maintainer. The byte check now includes an explore run with the guided search on.
+  `25eac0b` against `fbf11b7`, before and after this ticket
+  ([result](../../byte-check/25eac0b-fbf11b7.md)), finds 208 of 3,039 files different, all in that
+  run. The larger number of candidates gave gradient boosting other settings on `late` and
+  `priority`, and its scores, its place on the leaderboards, the Segments, the Confirmation
+  models and the Report's pages follow from that.

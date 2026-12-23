@@ -80,3 +80,13 @@ shuffle as its null, it may return as an option; that is new research.
 ## Comments
 
 - 2026-12-22, maintainer: [69](69-the-screens-module.md) builds `screens.py`, its tests and its guide entries. This ticket keeps the rest: `screens.grid(rows, ranking)`, `mutual_information(rows)`, `relief(rows)` and `stability(rows)` each give a `Screen`, whose `kept` and `pruned` lists it offers.
+
+- 2026-12-22, maintainer, from 69 ([its reader](../reports/69-beginner-reader.md)). Settled:
+  stability selection reads a stated sample of at most 50,000 Training rows, as the elastic net
+  does, and says so where the list is shown. A Target of three or more classes is read one class
+  against the rest, and a half chooses a Predictor when any class's fit does. Still to write in
+  the guide entries, now that a user meets them: how to read a ReliefF score for a number, and a
+  negative one (stop 2); how few Predictors and how many rows make ReliefF miss one (3); what
+  fits that didn't settle mean (9); that a screen's list is shown before and after VIF pruning
+  with nothing to decide (14); and that the search tries every list and chooses by Validation (20).
+- The byte check now includes an explore run with the guided search on.
