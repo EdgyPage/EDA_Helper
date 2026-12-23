@@ -27,11 +27,11 @@ from eda_helper.report_figures import add_figure
 from eda_helper.charts_distributions import MOST_POINTS, Chart, DrawnFor
 from eda_helper.refusals import Refused
 import test_registry
+from report_checks import links
 from test_chart_contract import (
     chart_function_names_in,
     chart_functions_not_drawn,
     contract_problems_of,
-    links,
 )
 from test_charts_distributions import bars_drawn_by_bar_row
 from test_charts_place import GRAPHS as PLACE_GRAPHS
