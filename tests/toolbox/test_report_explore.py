@@ -71,10 +71,12 @@ from explore_walks import (
     TARGETS,
     fewer_resamples,
 )
-from test_steps_explore_search import (PATH_TABLE, RUNGS_TABLE, SEARCH_PROFILE,
-                                       STAGES_TABLE, class_study, gate_study, mixed_study,
-                                       planted_screens, recorded_search,
-                                       searched, with_test_grid, yes_no_list_study)
+from test_steps_explore_search import (PATH_TABLE, RULED_OUT, RUNGS_TABLE, SEARCH_PROFILE,
+                                       PREDICTOR_RECORD, STAGES_TABLE, board_in, class_study,
+                                       gate_study, mixed_study, near_copies_study, path_item,
+                                       planted_screens, product_study, record_of,
+                                       recorded_search, searched, with_test_grid,
+                                       yes_no_list_study)
 from test_steps_explore import (
     LEADERBOARD_VIEWS,
     MISSINGNESS_FOUND,
@@ -1455,9 +1457,131 @@ def test_a_search_that_goes_ahead_says_what_the_gate_found_beside_its_path(
     assert 'href="#guide-target-gate"' in "".join(findings)
 
 
+def ruled_out_section(inputs: StepInputs) -> tuple[str, str]:
+    """The section "What explore ruled out" of Model selection after the models step of
+    `inputs`, as HTML and as the text it shows."""
+    inputs.earlier["models"] = searched(inputs)
+    predictors = inputs.run_file["objective"]["targets"][0]["predictors"]
+    sections = report_explore.model_selection(inputs, report.links_of(inputs, predictors))
+    (found,) = [section for section in sections if section.label == "What explore ruled out"]
+    markup = "".join([found.finding, found.graph, found.how_we_know, found.detail])
+    return markup, flat_text_of(markup)
+
+
+def test_the_report_gives_every_predictor_s_class_evidence_and_the_lists_tried(
+        tmp_path: Path) -> None:
+    inputs = near_copies_study(tmp_path)
+    markup, text = ruled_out_section(inputs)
+    models = inputs.earlier["models"]
+    record = record_of(models)
+    (table,) = [table for table in tables_in(markup) if "noise_39" in shown(table)
+                and "signal_0" in shown(table) and "redundant" in shown(table)]
+    rows = {cells[0]: cells for cells in rows_of(table)}
+    for name, row in record.iterrows():
+        cells = " ".join(rows[name])
+        if not row["in_pick"]:
+            assert row["kind"] in cells, name
+        if pd.notna(row["partner"]):
+            assert row["partner"] in cells, name
+    for question in ("association", "contribution", "reliance"):
+        assert any(question in cell for cell in " ".join(rows_of(table)[0]).lower().split()), (
+            question)
+    # 46 rows are more than a long table shows: it is folded under a sentence of its counts.
+    before = markup[:markup.index(table)]
+    assert before.count("<details") > before.count("</details>")
+    counts = record["kind"].value_counts()
+    opening = flat_text_of(before)
+    assert re.search(rf"\b{counts['noise']}\b[^.]*\bnoise\b", opening), opening
+    assert re.search(rf"\b{counts['redundant']}\b[^.]*\bredundant\b", opening), opening
+    # The gate's p, then each list with its size.
+    assert "p = " in text or "p < " in text
+    (cycle,) = path_item(models, RULED_OUT)["cycles"]
+    listed = [cells for table in tables_in(markup) for cells in rows_of(table)]
+    for name, predictors in cycle["lists"].items():
+        assert any(name in cells and str(len(predictors)) in cells for cells in listed), name
+    for entry in ("redundant-predictor", "interaction-information"):
+        assert f'href="#guide-{entry}"' in markup, entry
+    # Where each answer's evidence is: the Training associations and the pick's Model card.
+    # The associations are on another Topic's page, so they are cited: a link to a Target's
+    # section must be to one of this page's own, or publishing refuses the Report.
+    assert 'data-artifact="table:tests-ranked-value"' in markup
+    assert "#target-" not in markup
+    pick = board_in(models).iloc[0]["model"]
+    assert f'href="#card:{card_id_of("value", pick)}"' in markup
+    assert "0.5" in text, "the change in how a result is chosen, stated where it is read"
+
+
+def test_the_report_names_each_dropped_model_with_its_interval(tmp_path: Path) -> None:
+    inputs = product_study(tmp_path)
+    inputs.run_file["suite"]["rounds"] = "one"
+    markup, said = ruled_out_section(inputs)
+    (ols,) = [row for row in path_item(inputs.earlier["models"], RULED_OUT)["models"]
+              if row["dropped"]]
+    assert ols["model"] == "ols"
+    for value in (ols["fit"], *(text.number_text(ols[name])
+                                for name in ("gain", "gain_low", "gain_high"))):
+        assert value in said, value
+    # Each kept model's importance is evidence for the record, so its card is linked.
+    for kept in path_item(inputs.earlier["models"], RULED_OUT)["models"]:
+        link = f'href="#card:{card_id_of("value", kept["fit"])}"'
+        assert (link in markup) is not kept["dropped"], kept["fit"]
+    assert not re.search(r"\bround [34]\b", said, re.IGNORECASE), "no numbered round"
+    # Each Data packet file the section links is one the step's Artifacts are saved as.
+    linked = set(re.findall(rf'href="({PACKET_FOLDER}/[^"]+)"', markup))
+    saved = {file for step in inputs.earlier.values() for artifact in step.artifacts
+             for file in packet_path_of(artifact, PACKET_FOLDER)}
+    assert f"{PACKET_FOLDER}/profile/ruled-out-value.json" in linked
+    assert linked <= saved
+
+
+def test_a_report_with_what_the_rounds_ruled_out_publishes(example: Written,
+                                                           tmp_path: Path) -> None:
+    """Publishing checks each link the section makes. The small walks run with the search off,
+    so what a small search's rounds made is planted in the example's models step."""
+    study = product_study(tmp_path)
+    study.run_file["suite"]["rounds"] = "one"
+    made = searched(study)
+    planted = copy.deepcopy(example.inputs)
+    models = planted.earlier["models"]
+    ruled_out = copy.deepcopy(path_item(made, RULED_OUT))
+    best = board_in(models, "order_value").iloc[0]["model"]
+    for compared in ruled_out["models"]:
+        compared["fit"] = best
+    added = [dataclasses.replace(item, id=artifact_id_of(RULED_OUT, "order_value"),
+                                 data=ruled_out)
+             if item.id == artifact_id_of(RULED_OUT, "value") else
+             dataclasses.replace(item, id=artifact_id_of(PREDICTOR_RECORD, "order_value"))
+             for item in made.artifacts
+             if item.id in (artifact_id_of(RULED_OUT, "value"),
+                            artifact_id_of(PREDICTOR_RECORD, "value"))]
+    planted.earlier["models"] = dataclasses.replace(models,
+                                                    artifacts=[*models.artifacts, *added])
+    written = publish_example(example, planted, tmp_path / "published")
+    assert "What explore ruled out" in written.text
+    assert "packet/profile/ruled-out-order_value.json" in written.text
+
+
+def test_a_stopped_target_s_section_gives_the_gate_s_p_and_every_predictor(
+        tmp_path: Path) -> None:
+    inputs = gate_study(tmp_path)
+    inputs.run_file["suite"]["rounds"] = "one"
+    _, text = ruled_out_section(inputs)
+    assert "p = " in text
+    assert "staff" in text and "load" in text
+
+
+def test_the_report_has_nothing_ruled_out_where_the_rounds_are_off(tmp_path: Path) -> None:
+    inputs = gate_study(tmp_path, signal=2.0)
+    inputs.run_file["suite"]["rounds"] = "off"
+    inputs.earlier["models"] = searched(inputs)
+    sections = report_explore.model_selection(inputs, report.links_of(inputs,
+                                                                      ["staff", "load"]))
+    assert "What explore ruled out" not in [section.label for section in sections]
+
+
 def test_a_refused_fit_is_explained_in_the_comparison_search_and_card(tmp_path: Path) -> None:
     inputs = class_study(tmp_path, noise=0.0)
-    inputs.run_file["suite"]["only"] = ["multinomial_logit", "shallow_tree"]
+    inputs.run_file["suite"].update(only=["multinomial_logit", "shallow_tree"], rounds="off")
     inputs.earlier["models"] = searched(inputs)
     links = report.links_of(inputs, ["staff", "site"])
     comparison, path = report_explore.model_selection(inputs, links)

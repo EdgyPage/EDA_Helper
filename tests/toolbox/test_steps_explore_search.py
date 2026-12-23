@@ -6,8 +6,11 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import gc
+import itertools
 import json
 import re
+import weakref
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,9 +23,9 @@ from sklearn.neighbors._base import KNeighborsMixin
 from sklearn.tree import DecisionTreeClassifier
 
 import eda_helper as eh
-from eda_helper import (costs, halving, model_cards, reduction, report, report_explore,
-                        run_file, run_plan, run_summary, screens, search, shuffle_test,
-                        target_gate, workflows)
+from eda_helper import (costs, halving, model_cards, predictor_record, reduction, report,
+                        report_explore, run_file, run_plan, run_summary, screens, search,
+                        shuffle_test, target_gate, understanding, workflows)
 from eda_helper import (steps_explore, steps_explore_confirmation, steps_explore_dataset,
                         steps_explore_grid, steps_explore_models, steps_explore_pruning,
                         suite_models)
@@ -45,7 +48,7 @@ from eda_helper.text import number_text
 from eda_helper.workflows import Step, Workflow
 
 import scaling
-from explore_walks import ACCEPTED, fewer_resamples
+from explore_walks import ACCEPTED, RESAMPLES, fewer_resamples
 from test_comparing import shown
 from test_model_cards import lists_in, shown_card
 from test_run import stub_report
@@ -738,7 +741,7 @@ def test_the_path_says_how_its_fits_spent_differ_from_the_fits_the_budget_pays_f
     inputs, result = budgeted_search(tmp_path, monkeypatch, fits=5, training_limit=300,
                                      validation_limit=300)
     inputs.earlier["models"] = result
-    _, path = report_explore.model_selection(inputs, report.links_of(inputs, ["amount"]))
+    _, path, _ = report_explore.model_selection(inputs, report.links_of(inputs, ["amount"]))
     said = " ".join(path.finding.split())
     assert "Fits spent counts every Validation score the search asked for" in said
     sentences = re.split(r"(?<=[.])\s+", said)
@@ -1307,7 +1310,9 @@ def test_a_noise_target_gets_only_its_plain_fits_and_keeps_its_evidence(
         tmp_path: Path, kind: str) -> None:
     (tmp_path / "gated").mkdir()
     (tmp_path / "unsearched").mkdir()
-    result = searched(gate_study(tmp_path / "gated", kind=kind))
+    inputs = gate_study(tmp_path / "gated", kind=kind)
+    inputs.run_file["suite"]["rounds"] = "gate"
+    result = searched(inputs)
     record = gate_record(result)
     assert record is not None, "the Target stays in the record"
     assert record["p"] > shuffle_test.ALPHA
@@ -1538,9 +1543,11 @@ SCREEN_NAMES = ("grid", "mutual_information", "relief", "stability")
 
 
 def screen_giving(name: str, listed: list[str], unconverged_fits: int = 0) -> screens.Screen:
-    """A screen's result that offers `listed`, one more Predictor kept before VIF pruning."""
+    """A screen's result that offers `listed`, one more Predictor kept before VIF pruning. Its
+    evidence judges no Predictor."""
     return screens.Screen(name=name, kept=(*listed, "noise_39"), pruned=tuple(listed),
-                          evidence=pd.DataFrame(), unconverged_fits=unconverged_fits)
+                          evidence=pd.DataFrame(columns=["predictor", "adjusted p-value"]),
+                          unconverged_fits=unconverged_fits)
 
 
 def planted_screens(monkeypatch: pytest.MonkeyPatch, lists: dict[str, list[str]],
@@ -1723,7 +1730,7 @@ def test_the_report_says_which_list_was_kept_and_whether_another_was_shown_bette
     assert "was shown better" in reasons[0] and "was not shown better" in reasons[1]
     predictors = inputs.run_file["objective"]["targets"][0]["predictors"]
     links = report.links_of(inputs, predictors)
-    _, path = report_explore.model_selection(inputs, links)
+    _, path, _ = report_explore.model_selection(inputs, links)
     text = " ".join(shown(path.finding).split())
     for reason in reasons:
         assert reason in text
@@ -2727,3 +2734,438 @@ def test_a_knn_card_says_class_balancing_added_rows_only_where_it_ran(tmp_path: 
     for name, balanced in ((fit.name, True), (PLAIN_KNN, False)):
         _, words = shown_card(artifact_of(result, card_id_of("value", name)), tmp_path)
         assert ("class balancing added" in words) == balanced, name
+
+
+# --- The search's rounds, which only remove, and the record of every Predictor -------------
+
+
+# What the rounds ruled out, one for each searched Target (and each the gate stopped), its data:
+# - `rounds`, the Run file's level;
+# - `models`, one for each model compared with the baseline (none at "gate"): its `model`, its
+#   best fit's name `fit`, the paired Validation `gain` (the baseline's loss less that fit's)
+#   from `gain_low` to `gain_high`, and `dropped`;
+# - `cycles`, one for each time the search fitted its lists (none where the gate stopped it):
+#   its `lists`, each different list's Predictors by its first name, and `removed`, the
+#   Predictors that left every list before the next cycle, so none in the last.
+# A run at "off", and one with no search, has neither this nor the record.
+RULED_OUT = "profile:ruled-out"
+# The record of every Predictor: one row each, with the fields of
+# `predictor_record.PredictorRow` as its columns; `reliance` holds its readings' sentences.
+PREDICTOR_RECORD = "table:predictor-record"
+FOUR_CLASSES = {predictor_record.NOISE, predictor_record.REDUNDANT,
+                predictor_record.INTERACTION_ONLY, predictor_record.UNCERTAIN}
+NOISE_NAMES = [f"noise_{place}" for place in range(6)]
+
+
+def at_level(inputs: StepInputs, level: str) -> StepInputs:
+    """`inputs` with the Run file's `suite.rounds` at `level`."""
+    inputs.run_file["suite"]["rounds"] = level
+    return inputs
+
+
+def ruled_out_of(result: StepResult, target: str = "value") -> dict[str, object]:
+    """What the rounds ruled out for `target`."""
+    return path_item(result, RULED_OUT, target)
+
+
+def record_of(result: StepResult, target: str = "value") -> pd.DataFrame:
+    """The record of every Predictor of `target`, by its name."""
+    table = path_item(result, PREDICTOR_RECORD, target)
+    assert table["predictor"].is_unique
+    return table.set_index("predictor")
+
+
+def product_study(folder: Path) -> StepInputs:
+    """`neighbourhood_study` with OLS beside kNN: the nearest rows see the product of two
+    columns, and a straight line does no better than the median."""
+    inputs = neighbourhood_study(folder)
+    inputs.run_file["suite"]["only"] = ["ols", "knn"]
+    return inputs
+
+
+def shrinking_study(folder: Path) -> StepInputs:
+    """OLS on three clear signals and six Predictors the Target never reads."""
+    inputs = predictor_list_study(folder, rows_per_part=240, copies=0, noise=6, seed=3)
+    inputs.run_file["suite"]["interactions"] = 0
+    return at_level(inputs, "shrink")
+
+
+def near_copies_study(folder: Path) -> StepInputs:
+    """Three signals, a near copy of each and 40 noise Predictors on 60 Training rows, with the
+    test grid run: OLS is clearly best on a screen's short list, which has one of each pair."""
+    return at_level(with_test_grid(predictor_list_study(
+        folder, rows_per_part=60, copies=3, noise=40, seed=5)), "one")
+
+
+def importance_measured_for(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record the fits whose permutation importance the models step measures with intervals."""
+    measured = []
+    measure = understanding.permutation_importances_of
+
+    def recording(fit: suite_models.FittedModel, *args: object, **options: object
+                  ) -> understanding.Importances:
+        if options.get("resamples") != 0:
+            measured.append(fit.name)
+        return measure(fit, *args, **options)
+
+    monkeypatch.setattr(understanding, "permutation_importances_of", recording)
+    monkeypatch.setattr(model_cards, "permutation_importances_of", recording)
+    return measured
+
+
+def planted_importance(monkeypatch: pytest.MonkeyPatch,
+                       holds_zero: Callable[[list[str]], list[str]]) -> None:
+    """Every importance interval lies above 0 but those of the Predictors `holds_zero` picks
+    from a fit's own."""
+    measure = understanding.permutation_importances_of
+
+    def planted(fit: suite_models.FittedModel, *args: object, **options: object
+                ) -> understanding.Importances:
+        measured = measure(fit, *args, **(options | {"resamples": 0}))
+        unclear = set(holds_zero(list(fit.predictors)))
+        table = measured.table.assign(importance=0.5, interval_high=1.0)
+        table["interval_low"] = [-0.5 if unclear & set(names) else 0.1
+                                 for names in table["predictors"]]
+        return dataclasses.replace(measured, table=table, resamples=RESAMPLES)
+
+    monkeypatch.setattr(understanding, "permutation_importances_of", planted)
+
+
+def assert_only_removes(cycles: list[dict[str, object]]) -> None:
+    """Each cycle's lists hold just what the cycle before kept, and the last removed none."""
+    for cycle in cycles:
+        lists = [frozenset(listed) for listed in cycle["lists"].values()]
+        assert len(lists) == len(set(lists)), "each different list once"
+    for before, after in itertools.pairwise(cycles):
+        assert before["removed"], "a round that removes nothing is the last"
+        assert set(after["lists"]["full"]) == (set(before["lists"]["full"])
+                                               - set(before["removed"]))
+        for listed in after["lists"].values():
+            assert not set(listed) & set(before["removed"])
+    assert cycles[-1]["removed"] == []
+
+
+def test_a_run_file_without_the_rounds_runs_one_cycle(tmp_path: Path) -> None:
+    result = searched(gate_study(tmp_path, signal=2.0))
+    found = ruled_out_of(result)
+    assert found["rounds"] == "one"
+    assert len(found["cycles"]) == 1
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_a_model_no_better_than_the_baseline_keeps_its_score_but_loses_its_rank(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    measured = importance_measured_for(monkeypatch)
+    result = searched(at_level(product_study(tmp_path), "one"))
+    compared = {row["model"]: row for row in ruled_out_of(result)["models"]}
+    assert set(compared) == {"ols", "knn"}, "the baseline isn't compared with itself"
+    assert compared["ols"]["dropped"] and not compared["knn"]["dropped"]
+    board = board_in(result).set_index("model")
+    for row in compared.values():
+        assert row["dropped"] == (not row["gain_low"] > 0)
+        assert row["gain_low"] <= row["gain"] <= row["gain_high"]
+        paired = board.loc["baseline (full)", "median_error"] - board.loc[row["fit"],
+                                                                          "median_error"]
+        assert row["gain"] == pytest.approx(paired)
+        fits = board[board.index.str.startswith(row["model"])]
+        assert board.loc[row["fit"], "median_error"] == fits["median_error"].min(), "its best"
+    dropped = board[board.index.str.startswith("ols")]
+    assert dropped["slot"].isna().all(), "no slot and no pick"
+    assert np.isfinite(dropped["median_error"].astype(float)).all(), "its score, still shown"
+    assert dropped["refusal"].str.contains("baseline").all(), "with the reason"
+    assert number_text(compared["ols"]["gain_low"]) in dropped["refusal"].iloc[0]
+    kept = board[~board.index.str.startswith("ols")]
+    assert kept["slot"].notna().all() and kept["refusal"].eq("").all()
+    assert not [name for name in measured if name.startswith("ols")]
+    assert [name for name in measured if name.startswith("knn")]
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_a_dropped_model_s_card_says_why_its_importance_was_not_measured(
+        tmp_path: Path) -> None:
+    result = searched(at_level(product_study(tmp_path), "one"))
+    card = card_json_of(result, "value", "ols (full)")
+    assert card["importances"]["table"] == []
+    assert "baseline" in " ".join(card["importances"]["sentences"])
+    assert card["predictors"], "the rest of the card, as before"
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_a_dropped_model_has_no_segment_table(tmp_path: Path) -> None:
+    inputs = at_level(product_study(tmp_path), "one")
+    inputs.run_file["suite"].update(search="default", budget=SMALL_BUDGET)
+    segments_step = through_segments(inputs)["segments_and_leads"]
+    # Each compared model has a table of its own, named in its id, and a best model's name is
+    # in the table of the best.
+    texts = [f"{artifact.id} {artifact.data.to_csv()}" for artifact in segments_step.artifacts
+             if isinstance(artifact.data, pd.DataFrame)]
+    assert any("knn" in text for text in texts), "the surviving model's Segments"
+    assert not any(re.search(r"\bols\b", text) for text in texts)
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_the_gate_level_drops_no_model_and_searches_as_off_does(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    measured = importance_measured_for(monkeypatch)
+    boards = {}
+    for level in ("off", "gate"):
+        (tmp_path / level).mkdir()
+        result = searched(at_level(product_study(tmp_path / level), level))
+        boards[level] = board_in(result)
+    pd.testing.assert_frame_equal(boards["off"], boards["gate"])
+    assert "ols (full)" in measured
+    assert ruled_out_of(result)["models"] == []
+
+
+@pytest.mark.usefixtures("gate_passed")
+def test_the_baseline_is_the_pick_where_no_model_beats_it(tmp_path: Path) -> None:
+    result = searched(at_level(gate_study(tmp_path), "one"))
+    (ols,) = ruled_out_of(result)["models"]
+    assert ols["model"] == "ols" and ols["dropped"]
+    board = board_in(result)
+    assert board.loc[board["slot"].notna(), "model"].tolist() == ["baseline (full)"]
+    assert not record_of(result)["in_pick"].any(), "the baseline reads no Predictor"
+
+
+def test_a_target_the_gate_stopped_still_drops_its_plain_fits_no_better_than_the_baseline(
+        tmp_path: Path) -> None:
+    result = searched(at_level(gate_study(tmp_path), "one"))
+    assert not was_searched(result)
+    found = ruled_out_of(result)
+    assert [row["model"] for row in found["models"] if row["dropped"]] == ["ols"]
+    assert found["cycles"] == []
+    ranked = board_in(result).dropna(subset="slot")
+    assert ranked["model"].tolist() == ["baseline (full)"]
+
+
+@pytest.mark.parametrize("signal", [0.0, 2.0])
+@pytest.mark.parametrize("level", ["gate", "one", "shrink"])
+def test_every_predictor_is_in_the_record_at_every_level(
+        tmp_path: Path, level: str, signal: float) -> None:
+    # A signal of 0 stops at the gate, so no list was tried.
+    result = searched(at_level(gate_study(tmp_path, signal=signal), level))
+    record = record_of(result)
+    assert {"staff", "load"} <= set(record.index)
+    pick = str(board_in(result).dropna(subset="slot").iloc[0]["model"])
+    read = {entry["name"] for entry in card_json_of(result, "value", pick)["predictors"]}
+    for name in ("staff", "load"):
+        assert record.loc[name, "in_pick"] == (name in read), name
+    left_out = record[~record["in_pick"].astype(bool)]
+    assert set(left_out["kind"]) <= FOUR_CLASSES
+    assert left_out["evidence"].str.len().gt(0).all()
+
+
+@pytest.mark.parametrize(("level", "setting"), [("off", "default"), ("one", "off")])
+def test_the_rounds_add_nothing_where_they_are_off_or_there_is_no_search(
+        tmp_path: Path, level: str, setting: str) -> None:
+    result = searched(at_level(gate_study(tmp_path, signal=2.0), level), setting)
+    for prefix in (RULED_OUT, PREDICTOR_RECORD):
+        assert artifact_of(result, artifact_id_of(prefix, "value"), missing_ok=True) is None
+    assert "refusal" not in board_in(result), "no model dropped"
+
+
+def test_the_record_classes_what_the_pick_leaves_out_and_names_its_near_copy(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(near_copies_study(tmp_path))
+    record = record_of(result)
+    assert len(record) == 46, "every Predictor offered"
+    in_pick = set(record.index[record["in_pick"].astype(bool)])
+    pick = str(board_in(result).iloc[0]["model"])
+    assert in_pick == {entry["name"] for entry in
+                       card_json_of(result, "value", pick)["predictors"]}
+    # `signal_n` and `copy_n` are near copies of each other.
+    pairs = {f"{kind}_{place}": f"{other}_{place}" for place in range(3)
+             for kind, other in (("signal", "copy"), ("copy", "signal"))}
+    repeats = [name for name, copy in pairs.items() if copy in in_pick and name not in in_pick]
+    assert repeats, "the pick reads one of a pair"
+    for name in repeats:
+        assert record.loc[name, "kind"] == predictor_record.REDUNDANT, name
+        assert record.loc[name, "partner"] == pairs[name]
+        assert abs(record.loc[name, "correlation"]) >= predictor_record.NEAR_COPY
+        # The two lists compared differ in many Predictors, so no gain is this one's own.
+        assert "not isolated" in record.loc[name, "contribution"]
+    noise = record[record.index.str.startswith("noise")]
+    assert (noise["kind"] == predictor_record.NOISE).mean() > 0.8
+    (cycle,) = ruled_out_of(result)["cycles"]
+    assert set(cycle["lists"]) == set(predictors_stage_of(recorded).options)
+    assert len(cycle["lists"]["full"]) == 46
+    assert_only_removes([cycle])
+
+
+def test_a_missing_measurement_leaves_a_predictor_uncertain_never_noise(
+        tmp_path: Path) -> None:
+    # The test grid's result isn't there, so no Predictor has its own association measured.
+    inputs = near_copies_study(tmp_path)
+    del inputs.earlier[GRID_STEP]
+    record = record_of(searched(inputs))
+    noise = record[record.index.str.startswith("noise") & ~record["in_pick"].astype(bool)]
+    assert len(noise)
+    assert not (record["kind"] == predictor_record.NOISE).any()
+    assert noise["association"].str.contains("unavailable").all()
+
+
+@pytest.mark.usefixtures("without_screens")
+def test_only_surviving_models_say_whether_they_relied_on_a_predictor(tmp_path: Path) -> None:
+    record = record_of(searched(at_level(product_study(tmp_path), "one")))
+    for name in ("first", "second"):
+        reliance = record.loc[name, "reliance"]
+        assert re.search(r"\bknn\b[^.]* relied on it", reliance), reliance
+        assert not re.search(r"\bols\b", reliance), reliance
+
+
+def test_round_four_removes_what_no_model_needs_unless_a_screen_kept_it(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {})
+    # ReliefF kept `noise_0`, though its VIF pruning then left it out. Elastic net's list and
+    # the pruned one aren't screens, and protect nothing.
+    relief = dataclasses.replace(screen_giving("relief", ["signal_0"]),
+                                 kept=("signal_0", "noise_0"))
+    monkeypatch.setattr(screens, "relief", lambda *_, **__: relief)
+    planted_importance(monkeypatch, lambda read: [name for name in read
+                                                  if name.startswith("noise")])
+    result = searched(shrinking_study(tmp_path))
+    cycles = ruled_out_of(result)["cycles"]
+    assert_only_removes(cycles)
+    assert len(cycles) == 2
+    assert sorted(cycles[0]["removed"]) == NOISE_NAMES[1:]
+    record = record_of(result)
+    assert {*NOISE_NAMES, "signal_0", "signal_1", "signal_2"} <= set(record.index), (
+        "a removed Predictor never leaves the record")
+
+
+def test_the_shrinking_stops_after_three_cycles(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Each cycle's own fits show one more Predictor they don't need, six times if let.
+    planted_screens(monkeypatch, {})
+    planted_importance(monkeypatch, lambda read: [name for name in read
+                                                  if name.startswith("noise")][-1:])
+    cycles = ruled_out_of(searched(shrinking_study(tmp_path)))["cycles"]
+    assert_only_removes(cycles)
+    assert [len(cycle["removed"]) for cycle in cycles] == [1, 1, 0]
+
+
+def test_a_cycle_searched_again_lets_its_fits_go(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {})
+    planted_importance(monkeypatch, lambda read: [name for name in read
+                                                  if name.startswith("noise")][-1:])
+    search_cycle = steps_explore_models._search_cycle_of
+    fitted = []
+    held = []
+
+    def recording(*args: object) -> object:
+        gc.collect()
+        held.append(sum(fit() is not None for fit in fitted))
+        cycle = search_cycle(*args)
+        fitted.extend(weakref.ref(fit) for fit in cycle.fits)
+        return cycle
+
+    monkeypatch.setattr(steps_explore_models, "_search_cycle_of", recording)
+    searched(shrinking_study(tmp_path))
+    assert len(held) == 3 and fitted, "each cycle searched, and fits made"
+    assert held == [0, 0, 0], "the searched fits still held when each cycle starts"
+
+
+def test_shrinking_that_removes_nothing_is_one_cycle_s_search(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {})
+    planted_importance(monkeypatch, lambda read: [])
+    found = {}
+    for level in ("one", "shrink"):
+        (tmp_path / level).mkdir()
+        found[level] = searched(at_level(shrinking_study(tmp_path / level), level))
+        assert len(ruled_out_of(found[level])["cycles"]) == 1
+    pd.testing.assert_frame_equal(board_in(found["one"]), board_in(found["shrink"]))
+
+
+def judged_models_job(monkeypatch: pytest.MonkeyPatch, validation_rows: int, models: int
+                      ) -> Callable[[], object]:
+    """The rounds' comparison of `models` models with the baseline on `validation_rows` rows,
+    each model's predictions made as it is read."""
+    rows = few_directions_rows(100, 4, validation_rows=validation_rows)
+
+    def predicted(fit: SimpleNamespace, rows: suite_models.ModelRows, positions: np.ndarray
+                  ) -> np.ndarray:
+        if fit.row == steps_explore_models.BASELINE_ROW:
+            return np.zeros(len(positions))
+        return rows.values[positions] * 0.5
+
+    monkeypatch.setattr(steps_explore_models, "predictions_of", predicted)
+    names = [steps_explore_models.BASELINE_ROW, *(f"model {place}" for place in range(models))]
+    fits = [SimpleNamespace(row=name, name=name) for name in names]
+
+    def judge() -> None:
+        with fewer_resamples():
+            judged = steps_explore_models._judged_models_of(rows, fits, "one")
+        assert len(judged) == models and not any(model.reason for model in judged)
+
+    return judge
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_comparing_the_models_with_the_baseline_scales_with_the_models(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    scaling.check_time_scales(lambda models: judged_models_job(monkeypatch, 50_000, models),
+                              (4, 8))
+    scaling.check_peak_flat(lambda models: judged_models_job(monkeypatch, 50_000, models),
+                            (4, 8))
+
+
+def test_the_record_of_a_target_of_classes_names_the_class_its_model_is_chosen_for(
+        tmp_path: Path) -> None:
+    inputs = class_study(tmp_path)
+    inputs.run_file["suite"]["only"] = ["multinomial_logit"]
+    result = searched(inputs)
+    caption = artifact_of(result, artifact_id_of(PREDICTOR_RECORD, "value")).caption
+    first = artifact_of(result, artifact_id_of("table:model-scores", "value")).data["class"]
+    named = next(label for label in first if label)
+    assert f"the chosen model for value = {named}" in caption
+    assert "Another class can have another chosen model" in caption
+
+
+def test_one_cycle_removes_no_predictor_whatever_the_importance(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    planted_screens(monkeypatch, {})
+    planted_importance(monkeypatch, lambda read: read)
+    (cycle,) = ruled_out_of(searched(at_level(shrinking_study(tmp_path), "one")))["cycles"]
+    assert cycle["removed"] == []
+
+
+@pytest.mark.parametrize("level", ["one", "shrink"])
+def test_a_run_repeats_exactly_from_its_seed_at_every_level(
+        tmp_path: Path, level: str) -> None:
+    results = []
+    for name in ("first", "second"):
+        (tmp_path / name).mkdir()
+        results.append(searched(at_level(shrinking_study(tmp_path / name), level)))
+    first, second = results
+    assert ruled_out_of(first) == ruled_out_of(second)
+    pd.testing.assert_frame_equal(board_in(first), board_in(second))
+    pd.testing.assert_frame_equal(record_of(first), record_of(second))
+
+
+def test_no_confirmation_value_changes_what_the_rounds_rule_out(tmp_path: Path) -> None:
+    found = []
+    for name, confirmation_signal in (("same", 2.0), ("reversed", -2.0)):
+        (tmp_path / name).mkdir()
+        found.append(searched(at_level(gate_study(
+            tmp_path / name, signal=2.0, confirmation_signal=confirmation_signal), "shrink")))
+    assert ruled_out_of(found[0]) == ruled_out_of(found[1])
+    pd.testing.assert_frame_equal(record_of(found[0]), record_of(found[1]))
+
+
+@pytest.mark.usefixtures("gate_passed")
+def test_the_later_steps_read_a_target_whose_every_model_was_dropped(tmp_path: Path) -> None:
+    earlier = through_confirmation(at_level(gate_study(tmp_path), "one"))
+    confirmed = artifact_of(earlier["confirmation"],
+                            artifact_id_of("table:confirmation-scores", "value")).data
+    assert set(confirmed["model"]) == {"baseline (full)"}
+
+
+def test_the_guide_tells_the_search_s_rounds_from_halving_s() -> None:
+    (entry,) = entries_of(["guided-search"])
+    for level in ("off", "gate", "one", "shrink"):
+        assert re.search(rf'"{level}"|&quot;{level}&quot;', entry), level
+    assert "halving rounds" in entry

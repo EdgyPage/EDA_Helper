@@ -48,6 +48,8 @@ from .model_cards import (
     FittedWith, conformal_of, cox_card_of, decisions_of, design_record_of, feature_recipes_of,
     fitted_on_list, model_card_of, replay_rote_feature, with_interaction_columns,
 )
+from .predictor_record import (ListComparison, ModelReliance, PredictorRow,
+                               predictor_record_of)
 from .reduction import (NEIGHBOUR_COLUMNS_AS_IS, NEIGHBOUR_LISTS_CHANGE,
                         exceeds_neighbour_memory, fit_neighbour_space)
 from .records import (
@@ -55,14 +57,15 @@ from .records import (
     SearchStageResult, StepInputs, StepResult,
 )
 from .refusals import Refused, refuse
-from .run_file import FILLS, OUT, SETTINGS, target_units_of
+from .run_file import FILLS, OUT, SETTINGS, SHRINK_CYCLES, target_units_of
 from .run_plan import (BASELINE_ROW, BEST, BLANKET_SOURCE, SCREEN_METHODS, add_result,
                        best_of_latest_run, column_types_of, has_rare_class,
                        interaction_options_of)
 from .run_summary import NEIGHBOUR_LISTS, SEARCH_PROFILE, model_sizes_of
 from .segments import leaderboard_of, leaderboard_slots_of, ranking_measures_of, ranking_rule_of
 from .steps_explore import (
-    MODELS_PROFILE, NOT_COMPARED_ROWS, SEARCH_PATH, SEARCH_RUNGS, SEARCH_STAGES, SEED,
+    MODELS_PROFILE, NOT_COMPARED_ROWS, PREDICTOR_RECORD, RULED_OUT, SEARCH_PATH,
+    SEARCH_RUNGS, SEARCH_STAGES, SEED,
     TIME_TO_EVENT_TYPE,
     WITH_INTERACTIONS, _check_suite_names, _opened_columns, _every_predictor_in, _interval_of,
     _predictor_sets_of, _profile_of,
@@ -73,7 +76,8 @@ from .steps_explore_features import (
 )
 from .steps_explore_interactions import (
     _check_plain_alongside, _kept_interaction_fits_again, _read_interaction_sources,
-    _replayed_interactions, _with_interaction_fits, tried_with_interactions_sentence,
+    _replayed_interactions, _with_interaction_fits, _without,
+    tried_with_interactions_sentence,
 )
 from .steps_explore_model_rows import (
     DesignFingerprints, FitCheckpoints, TargetFits, _ExploreNetwork, _explore_network_of,
@@ -99,6 +103,7 @@ from .suite_models import (
 )
 from .target_gate import TARGET_GATE, TargetGate, target_gate_of
 from .text import number_text, percent_text
+from .wording import level_words
 
 
 PRUNING_STEP = "collinearity_and_pruning"
@@ -246,15 +251,16 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
     records = TargetFits(saved)
     rows, plain = _with_interaction_fits(
         inputs, profile, columns, rows, setup, result, network, records)
-    rows, fits, path = _with_search(inputs, rows, plain, setup, result.proposals, columns,
-                                    saved)
+    clusters = [proposal.columns for proposal in pruning]
+    rows, fits, path, rounds = _with_search(inputs, rows, plain, setup, result.proposals,
+                                            columns, saved, clusters)
     result.artifacts.extend(path)
     result.sizes.update(model_sizes_of(rows, fits.fits))
     result.sizes.update(network.sizes)
     if rows.graph_rows is not None:
         setup["causal_graph"] = network.version
-    scored = _scored_models_of(inputs, profile, rows, (plain, fits), setup, result, pruning,
-                               fill_proposal, filled_by, network)
+    scored = _scored_models_of(inputs, profile, rows, (plain, fits), setup, result, clusters,
+                               fill_proposal, filled_by, network, rounds)
     _keep_final_fits(records, scored, rows, setup, network)
     return scored
 
@@ -279,12 +285,15 @@ def _keep_final_fits(records: TargetFits, result: StepResult, rows: ModelRows,
 
 def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
                       plain_and_every: tuple[ModelFits, ModelFits], setup: dict[str, object],
-                      result: StepResult, pruning: list[Proposal],
+                      result: StepResult, clusters: list[list[str]],
                       fill_proposal: _FillProposal | None, filled_by: str | None,
-                      network: _ExploreNetwork) -> StepResult:
+                      network: _ExploreNetwork, rounds: _Rounds | None) -> StepResult:
     """Score the surviving fits, the plain fit's and the search's together, and save the
     evidence and settings later steps replay. The coefficients, trees and learning curves are
-    the plain fit's. A fit the search refused (`setup["refusals"]`) isn't scored."""
+    the plain fit's. A fit the search refused (`setup["refusals"]`) isn't scored. One its
+    `rounds` ruled out (`setup["ruled_out"]`) is scored and shown, but has no rank and no
+    importance, isn't saved and is left out of the later steps. Where the search ran with its
+    rounds, what they ruled out and the record of every Predictor are saved too."""
     target = rows.target
     plain, fits = plain_and_every
     to_score = _without_refusals(fits, setup.get("refusals", {})).fits
@@ -301,16 +310,10 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
             path.data.setdefault("skipped", []).extend(skipped)
     scored = _without_refusals(fits, refusals)
     scored_plain = _without_refusals(plain, refusals)
-    leaderboards = _leaderboard_artifacts(leaderboard_slots_of(inputs.run_file), rows, scores,
-                                          setup["search"]["choices"])
-    if setup.get("interaction_models"):
-        leaderboards = [_check_plain_alongside(board, setup["interaction_models"])
-                        for board in leaderboards]
-    if setup.get("not_tried_with_interactions"):
-        tried = tried_with_interactions_sentence(setup)
-        leaderboards = [replace(board, caption=f"{board.caption} {tried}")
-                        for board in leaderboards]
-    _add_refused_rows(leaderboards, plain, refusals, setup["search"]["choices"])
+    ruled_out = {} if rounds is None else rounds.ruled_out
+    if ruled_out:
+        setup["ruled_out"] = ruled_out
+    leaderboards = _leaderboards_of(inputs, rows, plain, scores, setup)
     setup["ranking_draws"] = _saved_ranking_draws(scores, _mapped_model_names_of(
         scores, [artifact.data for artifact in leaderboards]))
     ends, unfit = _fitted_quantile_ends(rows, float(inputs.run_file["suite"]["coverage"]))
@@ -325,16 +328,44 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
     add_result(result, _fills_result(rows, fill_proposal, filled_by))
     calibrated = _prediction_intervals_of(inputs, profile, rows, scored, scores, ends, unfit)
     result.artifacts.append(calibrated)
+    importances = {} if rounds is None else rounds.importances
+    if rounds is not None:
+        pick = str(leaderboards[0].data["model"].iloc[0])
+        result.artifacts.extend(_ruled_out_artifacts(
+            inputs, rows, rounds, scored, scores, clusters, pick=pick))
     result.artifacts.extend(_model_evidence_of(
-        inputs, profile, rows, fits, refusals=refusals, chosen=setup["only"],
+        inputs, profile, rows, fits, refusals=ruled_out | refusals, chosen=setup["only"],
         entries=result.lineage_entries,
-        leaderboard=leaderboards[0], clusters=[proposal.columns for proposal in pruning],
+        leaderboard=leaderboards[0], clusters=clusters, importances=importances,
         fitted_with=_fitted_with_of(profile, setup, decided, calibrated),
         searched={item["name"]: item["settings"] for item in setup["search"]["candidates"]},
         network=network))
     result.artifacts.extend(_learning_evidence_of(inputs, profile, rows, scored_plain, network))
-    result.study_items.extend(ModelToWrite(target=target, fit=fit) for fit in scored.fits)
+    result.study_items.extend(ModelToWrite(target=target, fit=fit)
+                              for fit in _without_refusals(scored, ruled_out).fits)
     return result
+
+
+def _leaderboards_of(inputs: StepInputs, rows: ModelRows, plain: ModelFits,
+                     scores: ModelScores, setup: dict[str, object]) -> list[ArtifactData]:
+    """Each view's leaderboard: the ranked models, with what the interactions added to which
+    are checked, then the fits with no rank, those the search's rounds ruled out and those of
+    the `plain` fits refused."""
+    ruled_out = setup.get("ruled_out", {})
+    choices = setup["search"]["choices"]
+    candidates = _leaderboard_candidates_of(rows, scores, choices)
+    leaderboards = _leaderboard_artifacts(leaderboard_slots_of(inputs.run_file), rows, scores,
+                                          candidates, ruled_out)
+    if setup.get("interaction_models"):
+        leaderboards = [_check_plain_alongside(board, setup["interaction_models"])
+                        for board in leaderboards]
+    if setup.get("not_tried_with_interactions"):
+        tried = tried_with_interactions_sentence(setup)
+        leaderboards = [replace(board, caption=f"{board.caption} {tried}")
+                        for board in leaderboards]
+    _add_unranked_rows(leaderboards, list(candidates.values()), ruled_out,
+                       _refused_rows_of(plain, setup.get("refusals", {}), choices))
+    return leaderboards
 
 
 def _without_refusals(fits: ModelFits, refusals: dict[str, str]) -> ModelFits:
@@ -561,9 +592,11 @@ def _model_evidence_of(inputs: StepInputs, profile: dict[str, object], rows: Mod
                        fits: ModelFits, *, refusals: dict[str, str], chosen: list[str] | None,
                        entries: list[LineageEntry], leaderboard: ArtifactData,
                        clusters: list[list[str]], fitted_with: dict[str, FittedWith],
-                       searched: dict[str, dict[str, object]],
-                       network: _ExploreNetwork) -> list[ArtifactData]:
-    """Build the cards and best model's curves, reading one model's importance at a time.
+                       searched: dict[str, dict[str, object]], network: _ExploreNetwork,
+                       importances: dict[str, understanding.Importances] | None = None
+                       ) -> list[ArtifactData]:
+    """Build the cards and best model's curves, reading one model's importance at a time, or
+    from `importances`, by the fit's name, where the search's rounds measured it.
     Each card records what `fitted_with` holds for its fit, and a searched candidate's card
     its own settings, `searched` by its name."""
     lineage = [*read_lineage(inputs.study_folder / str(profile["dataset"]))[0], *entries]
@@ -583,8 +616,8 @@ def _model_evidence_of(inputs: StepInputs, profile: dict[str, object], rows: Mod
             steps[name] = [entry.reason for entry in lineage_of(lineage, name)
                            if entry.artifact_id != excluded]
         refusal = refusals.get(fit.name)
-        importance = None
-        if refusal is None:
+        importance = None if importances is None else importances.get(fit.name)
+        if refusal is None and importance is None:
             importance = understanding.permutation_importances_of(
                 fit, fitted_rows, clusters=clusters)
         card_rows = fitted_rows
@@ -834,14 +867,12 @@ def _fills_result(rows: ModelRows, proposal: _FillProposal | None,
     return result
 
 
-def _leaderboard_artifacts(size: int, rows: ModelRows, scores: ModelScores,
-                           choices: dict[str, dict[str, object]]) -> list[ArtifactData]:
-    """Each view's leaderboard (`segments.leaderboard_of`): every model the Validation
-    `scores` compare, best first, over the rows they read, with its family, its measures and
-    their intervals, and which of them the Confirmation part checks, the top `size` slots
-    deciding how far down a family's best is checked; and each model's `plain_fit` mark and
-    choice at each stage of the search, by its name in `choices`. Its caption says how many
-    of those rows hold a filled value, where any does."""
+def _leaderboard_candidates_of(rows: ModelRows, scores: ModelScores,
+                               choices: dict[str, dict[str, object]]
+                               ) -> dict[str, pd.DataFrame]:
+    """The models the Validation `scores` compare in each view, by the view's label: each with
+    its family, its measures and their intervals, and its `plain_fit` mark and choice at each
+    stage of the search, by its name in `choices`."""
     yes_no = rows.target_type not in NUMBER_TYPES
     measures = []
     for name in ranking_measures_of(yes_no):
@@ -852,8 +883,7 @@ def _leaderboard_artifacts(size: int, rows: ModelRows, scores: ModelScores,
     labels = [label for label in dict.fromkeys(classes) if label]
     if not labels:
         labels = [""]
-    filled_sentence = _filled_n_sentence_of(rows, scores)
-    artifacts = []
+    views = {}
     for label in labels:
         view = compared[classes[compared.index] == label]
         candidates = pd.DataFrame({"model": view["model"].to_numpy(),
@@ -862,7 +892,23 @@ def _leaderboard_artifacts(size: int, rows: ModelRows, scores: ModelScores,
         chosen = pd.DataFrame([choices[name] for name in candidates["model"]])
         candidates[chosen.columns] = chosen.to_numpy()
         candidates["plain_fit"] = candidates["plain_fit"].astype(bool)
-        board = leaderboard_of(candidates, size=size, yes_no=yes_no)
+        views[label] = candidates
+    return views
+
+
+def _leaderboard_artifacts(size: int, rows: ModelRows, scores: ModelScores,
+                           candidates: dict[str, pd.DataFrame],
+                           ruled_out: dict[str, str]) -> list[ArtifactData]:
+    """Each view's leaderboard (`segments.leaderboard_of`): its `candidates`
+    (`_leaderboard_candidates_of`) but those `ruled_out`, best first, over the rows the
+    `scores` read, and which of them the Confirmation part checks, the top `size` slots
+    deciding how far down a family's best is checked. Its caption says how many of those rows
+    hold a filled value, where any does."""
+    yes_no = rows.target_type not in NUMBER_TYPES
+    filled_sentence = _filled_n_sentence_of(rows, scores)
+    artifacts = []
+    for label, view in candidates.items():
+        board = leaderboard_of(view[~view["model"].isin(ruled_out)], size=size, yes_no=yes_no)
         caption = (f"Every model compared on the Validation part, best first by "
                    f"{ranking_rule_of(yes_no)}, each with its "
                    f"{intervals.level_text(rows.level)} interval and its family. "
@@ -883,22 +929,30 @@ def _leaderboard_artifacts(size: int, rows: ModelRows, scores: ModelScores,
     return artifacts
 
 
-def _add_refused_rows(boards: list[ArtifactData], plain: ModelFits,
-                      refusals: dict[str, str], choices: dict[str, dict[str, object]]) -> None:
-    """Show refused plain fits below the ranked models without taking a slot or a pick."""
-    refused = []
-    for fit in plain.fits:
-        if fit.name in refusals and fit.row not in NOT_COMPARED_ROWS:
-            refused.append({"model": fit.name, "family": model_row(fit.row).family,
-                            **choices[fit.name], "tied_with_winner": False,
-                            "family_best": False, "checked_on_confirmation": False,
-                            "refusal": refusals[fit.name]})
-    if not refused:
-        return
-    for index, board in enumerate(boards):
+def _refused_rows_of(plain: ModelFits, refusals: dict[str, str],
+                     choices: dict[str, dict[str, object]]) -> pd.DataFrame:
+    """The leaderboard's rows of the plain fits in `refusals`, which have no score."""
+    return pd.DataFrame([
+        {"model": fit.name, "family": model_row(fit.row).family, **choices[fit.name],
+         "refusal": refusals[fit.name]}
+        for fit in plain.fits if fit.name in refusals and fit.row not in NOT_COMPARED_ROWS])
+
+
+def _add_unranked_rows(boards: list[ArtifactData], candidates: list[pd.DataFrame],
+                       ruled_out: dict[str, str], refused: pd.DataFrame) -> None:
+    """Show below each board's ranked models, without a slot or a pick, those of its view's
+    `candidates` that are `ruled_out`, with their scores, then the `refused` fits; `refusal`
+    says why."""
+    for index, (board, view) in enumerate(zip(boards, candidates, strict=True)):
+        scored = view[view["model"].isin(ruled_out)]
+        scored = scored.assign(refusal=scored["model"].map(ruled_out))
+        unranked = [rows.assign(tied_with_winner=False, family_best=False,
+                                checked_on_confirmation=False)
+                    for rows in (scored, refused) if len(rows)]
+        if not unranked:
+            continue
         ranked = board.data.astype({"slot": "Int64"}).assign(refusal="")
-        table = pd.concat([ranked, pd.DataFrame(refused)], ignore_index=True)
-        boards[index] = replace(board, data=table)
+        boards[index] = replace(board, data=pd.concat([ranked, *unranked], ignore_index=True))
 
 
 def _score_details_of(rows: ModelRows, scores: ModelScores) -> list[ArtifactData]:
@@ -1483,19 +1537,26 @@ def _fitted_again(rows: ModelRows, columns: dict[str, pd.Series], setup: dict[st
                   ) -> tuple[ModelRows, ModelFits]:
     """Recover the models step's fits on `rows` from their designs and files, fitting
     them again or using `quantile_coefficients` when a check fails."""
+    left_out = _left_out_of(setup)
     # Set aside the interaction list until the eligible plain fits are ready. The lists are
     # the rows' own, which carry each fill's indicator where it varies, as the fits read.
     sets = rows.predictor_sets
     plain = {name: listed for name, listed in sets.items() if name != WITH_INTERACTIONS}
     plain_rows, fits = _fit_model_rows(replace(rows, predictor_sets=plain), setup["added"],
                                        setup["only"], quantile_coefficients, network, reader,
-                                       refused=frozenset(setup.get("refusals", ())))
+                                       refused=frozenset(left_out))
     rows = replace(plain_rows, predictor_sets=sets)
     augmented = _kept_interaction_fits_again(rows, setup, quantile_coefficients, reader)
     fits = merged_fits(fits, augmented)
     rows, searched = _searched_again(rows, columns, setup, reader=reader)
     fits = replace(fits, fits=[*fits.fits, *searched])
-    return rows, _without_refusals(fits, setup.get("refusals", {}))
+    return rows, _without_refusals(fits, left_out)
+
+
+def _left_out_of(setup: dict[str, object]) -> dict[str, str]:
+    """Why the later steps leave each fit out, by its name, from the models step's `setup`:
+    the search refused it or couldn't score it, or its rounds ruled it out."""
+    return setup.get("refusals", {}) | setup.get("ruled_out", {})
 
 
 def _quantile_coefficients_of(models_result: StepResult, target: str,
@@ -1629,7 +1690,10 @@ class _SearchRows:
     the plain fits the search can read, by what they were fitted on; `fits_to_compare`, at
     most two of each stand-in's stage fits with their losses, those its comparison of Predictor
     lists may read (`_keep_to_compare`), until the halving begins; and `component_counts`, how
-    many principal components each of kNN's stage fits read, None for one on its columns."""
+    many principal components each of kNN's stage fits read, None for one on its columns;
+    `screened`, what each Predictor screen that ran found; `interaction_sources`, the columns
+    each interaction's column is made from, by its name; and `cycle`, which of the search's
+    cycles this is, from 1."""
 
     rows: ModelRows
     plain: dict[str, str]
@@ -1659,6 +1723,9 @@ class _SearchRows:
     fits_to_compare: dict[str, dict[tuple[object, ...], tuple[float, FittedModel]]] = field(
         default_factory=dict)
     component_counts: dict[tuple[object, ...], int | None] = field(default_factory=dict)
+    screened: dict[str, screens.Screen] = field(default_factory=dict)
+    interaction_sources: dict[str, list[str]] = field(default_factory=dict)
+    cycle: int = 1
 
     def balanced_rows(self, training: np.ndarray, balance: str) -> int:
         """A fit's Training rows, including any added by class balance. Halving samples
@@ -1743,11 +1810,13 @@ def _with_duplicates_grouped(lists: dict[str, list[str]]) -> dict[str, list[str]
 
 def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
                  setup: dict[str, object], proposals: list[Proposal],
-                 columns: dict[str, pd.Series], saved: FitCheckpoints
-                 ) -> tuple[ModelRows, ModelFits, list[ArtifactData]]:
+                 columns: dict[str, pd.Series], saved: FitCheckpoints,
+                 clusters: list[list[str]]
+                 ) -> tuple[ModelRows, ModelFits, list[ArtifactData], _Rounds | None]:
     """The plain fit's `fits` with the guided search's candidates beside them, on `rows` with
-    each candidate's list of Predictors, and the search's path (`_search_path_artifacts`):
-    none where the Run file's `suite.search` is "off". Unless `suite.rounds` is "off", the
+    each candidate's list of Predictors, the search's path (`_search_path_artifacts`), and
+    what its rounds found (`_Rounds`): no path or rounds where the Run file's `suite.search`
+    is "off", and no rounds where `suite.rounds` is. Unless `suite.rounds` is "off", the
     Target gate (`_target_gate_of`) comes first, its record beside the path. For a Target it
     refuses only the pinned models are fitted, with no path. Where every model is pinned there
     is no search to stop, so it doesn't look.
@@ -1759,29 +1828,30 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
     nearest rows on its list show nothing (`_neighbour_check_of`), and its plain fits then
     join `setup["refusals"]`. A
     pinned model (`suite.pin`) skips the stages, its omitted choices the plain fit's, and is
-    fitted whether or not `suite.only` names it. The
+    fitted whether or not `suite.only` names it. At "shrink" the search repeats on shorter
+    lists (`_search_cycles_of`; `clusters` are the Predictors importance also shuffles
+    together). The
     choices are saved in `setup["search"]`, which the later steps replay. The stages,
     runner-up checks and pinned fits read the fits saved in `saved` under the same design
     (`_SearchRows.design`) and save those they make."""
     suite = inputs.run_file["suite"]
+    level = suite["rounds"]
     plain = _plain_choices_of(rows, setup)
-    choices = {fit.name: {**plain, "predictors": _plain_list_of(fit.predictor_set),
-                          "interactions": _plain_interactions_of(fit, setup),
-                          "plain_fit": True} for fit in fits.fits}
-    setup["search"] = {"interactions": [], "lists": {}, "candidates": [], "choices": choices}
+    setup["search"] = _unsearched_record_of(fits, plain, setup)
     if suite["search"] == "off":
-        return rows, fits, []
+        return rows, fits, [], None
     not_searched = (BASELINE_ROW, *NOT_COMPARED_ROWS, bayesian_network.MODEL)
     searched = [fit.row for fit in fits.fits if fit.row not in not_searched]
     search_artifacts = []
     refused = False
     all_pinned = bool(searched) and set(searched) <= set(suite["pin"])
-    if suite["rounds"] != "off" and not all_pinned:
+    if level != "off" and not all_pinned:
         gate = _target_gate_of(inputs, rows)
         search_artifacts.append(_target_gate_artifact(rows, gate))
         refused = gate.refused
     if refused and not suite["pin"]:
-        return rows, fits, search_artifacts
+        judged = _judged_models_of(rows, fits.fits, level)
+        return rows, fits, search_artifacts, _rounds_of(level, fits.fits, [judged], [])
     if refused:
         # Only the pinned models, added below, are left to fit.
         searched = []
@@ -1791,27 +1861,38 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
         inputs, rows, setup, proposals, columns, plain,
         listed_by_pins=None if tries_lists else [suite["pin"][model].get("predictors")
                                                  for model in fitted_at_pins])
-    _seed_plain_losses(found, fits.fits)
     searched += fitted_at_pins
     models = {model: model_row(model).family for model in dict.fromkeys(searched)}
-    pinned = {model: found.pin[model] for model in models if model in found.pin}
-    stages, candidates, past_budget = _searched_with_budget(inputs, found, models, pinned,
-                                                            saved)
-    found.lines.end_stage()
-    searched, fit_warnings = _searched_fits_of(found, _best_of_each_model(candidates),
-                                               fits.fits, setup)
-    _add_list_choices(setup, found, stages, pinned)
-    _add_neighbour_refusals(setup, found, fits.fits)
-    warnings += fit_warnings
+    importances = {}
+    cycles = _search_cycles_of(
+        inputs, found, fits.fits, models, saved, clusters=clusters, importances=importances,
+        most=SHRINK_CYCLES if level == "shrink" and tries_lists else 1)
+    last = cycles[-1]
+    kept = _keep_last_fits(setup["search"], cycles)
+    _add_neighbour_refusals(setup, last.found, fits.fits)
+    warnings += chain.from_iterable(cycle.warnings for cycle in cycles)
     if refused:
         # There is no path to name a skipped pinned model, so the warnings do.
-        warnings += found.skipped
+        warnings += last.found.skipped
     else:
-        search_artifacts += _search_path_artifacts(found, stages, past_budget,
-                                                   tried_lists=tries_lists)
-    return (_with_lists(found.rows, setup),
-            ModelFits(fits=[*fits.fits, *searched], warnings=[*fits.warnings, *warnings]),
-            search_artifacts)
+        search_artifacts += _search_path_artifacts(cycles, tried_lists=tries_lists)
+    fits = ModelFits(fits=[*fits.fits, *kept], warnings=[*fits.warnings, *warnings])
+    rounds = None
+    if level != "off":
+        usable = _without_refusals(fits, setup.get("refusals", {})).fits
+        rounds = _rounds_of(level, usable, [cycle.judged for cycle in cycles], cycles,
+                            importances, stopped=refused)
+    return _with_lists(last.found.rows, setup), fits, search_artifacts, rounds
+
+
+def _unsearched_record_of(fits: ModelFits, plain: dict[str, str], setup: dict[str, object]
+                          ) -> dict[str, object]:
+    """The search's saved record (`setup["search"]`) before it adds a candidate: the plain
+    `fits`' choices, `plain` but for the list and interactions each reads."""
+    choices = {fit.name: {**plain, "predictors": _plain_list_of(fit.predictor_set),
+                          "interactions": _plain_interactions_of(fit, setup),
+                          "plain_fit": True} for fit in fits.fits}
+    return {"interactions": [], "lists": {}, "candidates": [], "choices": choices}
 
 
 def _models_at_pins(pin: dict[str, object], target_type: str) -> list[str]:
@@ -1890,22 +1971,22 @@ def _target_gate_artifact(rows: ModelRows, gate: TargetGate) -> ArtifactData:
         n=gate.validation_rows, data=asdict(gate))
 
 
-def _add_list_choices(setup: dict[str, object], found: _SearchRows,
+def _add_list_choices(record: dict[str, object], found: _SearchRows,
                       stages: list[SearchStageResult],
                       pinned: dict[str, dict[str, str]]) -> None:
-    """Save in `setup["search"]` how the predictors stage chose each searched candidate's list,
-    for its Model card, where the stage compared lists for its stand-in, or kNN its own. A
-    pinned model skips the stages."""
+    """Save in the search's `record` how the predictors stage chose each searched candidate's
+    list, for its Model card, where the stage compared lists for its stand-in, or kNN its own.
+    A pinned model skips the stages."""
     reasons = _comparison_reasons_of(stages)
     knn_compared_lists = any(stage.stage == search.NEIGHBOUR_STAGE for stage in stages)
     changes = search.PREDICTOR_LIST_CHANGE
     if not found.lists.keys().isdisjoint(SCREEN_LISTS):
         changes = f"{changes} {SCREENS_CHANGE}"
     list_choices = {}
-    for candidate in setup["search"]["candidates"]:
+    for candidate in record["candidates"]:
         model = candidate["model"]
         without_rote = ""
-        if (found.features and setup["search"]["choices"][candidate["name"]].get(
+        if (found.features and record["choices"][candidate["name"]].get(
                 "rote_features") == "off"):
             without_rote = (" The search turned the rote features (Predictors made from a "
                             "column, such as a category's frequency) off for this model, so "
@@ -1925,7 +2006,7 @@ def _add_list_choices(setup: dict[str, object], found: _SearchRows,
                 f"list. {reasons[stand_in]}{without_rote} {search.PREDICTOR_LIST_RULE} "
                 f"{changes}")
     if list_choices:
-        setup["search"]["list_choices"] = list_choices
+        record["list_choices"] = list_choices
 
 
 def _comparison_reasons_of(stages: list[SearchStageResult]) -> dict[str, str]:
@@ -1955,7 +2036,7 @@ def _searched_with_budget(inputs: StepInputs, found: _SearchRows, models: dict[s
             check_runner_up=partial(_runner_up, found),
             pinned=pinned, fit_pinned=partial(_pinned_candidate, found), seed=SEED,
             run_folder=saved.run_folder, input_fingerprint=found.design(),
-            checkpoint_scope=found.rows.target, model_inputs=found.model_inputs,
+            checkpoint_scope=_checkpoint_scope_of(found), model_inputs=found.model_inputs,
             neighbour_lists=partial(_neighbour_lists_of, found),
             distinct_lists=found.distinct_lists,
             budget_minutes=search.budget_minutes_of(inputs.run_file["suite"]["budget"]))
@@ -1972,13 +2053,20 @@ def _searched_with_budget(inputs: StepInputs, found: _SearchRows, models: dict[s
     return stages, candidates, past_budget
 
 
+def _checkpoint_scope_of(found: _SearchRows) -> str:
+    """The name of the search's Checkpoints: the Target's, each cycle after the first with its
+    own, so none replaces an earlier cycle's."""
+    if found.cycle == 1:
+        return found.rows.target
+    return f"{found.rows.target} cycle {found.cycle}"
+
+
 # The past-budget warning's sentences after its first, which tell it apart: taken from
 # `search.past_budget_warning` itself, so its wording is written in one place.
 _PAST_BUDGET = search.past_budget_warning(0.0, 1.0).partition(". ")[2]
 
 
-def _search_path_artifacts(found: _SearchRows, stages: list[SearchStageResult],
-                           past_budget: str | None, *, tried_lists: bool
+def _search_path_artifacts(cycles: list[_SearchCycle], *, tried_lists: bool
                            ) -> list[ArtifactData]:
     """The search's path for its Report: its stages (`_search_stages_table`), the halving's
     rounds (`_search_rungs_table`), the best Validation score so far by fits spent
@@ -1987,13 +2075,26 @@ def _search_path_artifacts(found: _SearchRows, stages: list[SearchStageResult],
     left settings out, what to know of how the screens ran, the reason for each comparison of
     Predictor lists the search made, the lists kNN compared by its own scores and the reason
     for its choice, and, where a stand-in `tried_lists`, why the search lacked the others
-    (SEARCH_PROFILE)."""
+    (SEARCH_PROFILE). The stages and the halving's rounds are the last of the search's
+    `cycles`; the scores by fits spent, the candidates and the skipped fits are all of them,
+    their count under "cycles" where there are several."""
+    found, stages = cycles[-1].found, cycles[-1].stages
     target = found.rows.target
     # Only the first round a model enters can introduce candidates.
-    tried = sum(max(rounds.values()) for rounds in found.entered.values())
-    profile = {"candidates": tried, "past_budget": past_budget}
-    if found.skipped:
-        profile["skipped"] = found.skipped
+    entered = chain.from_iterable(cycle.found.entered.values() for cycle in cycles)
+    tried = sum(max(rounds.values()) for rounds in entered)
+    past_budget = [cycle.past_budget if len(cycles) == 1 else
+                   f"Cycle {number}: {cycle.past_budget}"
+                   for number, cycle in enumerate(cycles, start=1)
+                   if cycle.past_budget is not None]
+    profile = {"candidates": tried, "past_budget": " ".join(past_budget) or None}
+    skipped = found.skipped
+    if len(cycles) > 1:
+        profile["cycles"] = len(cycles)
+        skipped = list(dict.fromkeys(chain.from_iterable(cycle.found.skipped
+                                                         for cycle in cycles)))
+    if skipped:
+        profile["skipped"] = skipped
     if found.memory_notes:
         profile["memory_limit"] = found.memory_notes[0]
     if found.screen_notes:
@@ -2011,7 +2112,8 @@ def _search_path_artifacts(found: _SearchRows, stages: list[SearchStageResult],
     return [
         _search_stages_table(found, stages),
         _search_rungs_table(target, found.entered),
-        _search_path_table(target, found.path_losses),
+        _search_path_table(target, list(chain.from_iterable(cycle.found.path_losses
+                                                            for cycle in cycles))),
         ArtifactData(id=artifact_id_of(SEARCH_PROFILE, target), kind="test result",
                      title=f"The search of {target}",
                      caption="How many candidates the halving tried, and the warning where the "
@@ -2027,13 +2129,7 @@ def _search_stages_table(found: _SearchRows, stages: list[SearchStageResult]) ->
     same as an earlier one having no row of its own (SEARCH_STAGES)."""
     target = found.rows.target
     trials = []
-    choices_so_far: dict[str, dict[str, str]] = {}
-    for stage in stages:
-        if stage.stage == search.NEIGHBOUR_STAGE:
-            # kNN starts from its stand-in's choices.
-            stand_in = search.stand_in_of(model_row(search.NEIGHBOUR_MODEL).family,
-                                          found.rows.target_type)
-            choices_so_far[search.NEIGHBOUR_MODEL] = choices_so_far.get(stand_in, {})
+    for stage, choices_so_far in _stages_with_choices(found, stages):
         for trial in stage.trials:
             other_names, listed, count, components, left_out = [], [], None, None, False
             if stage.stage in (search.PREDICTORS_STAGE, search.NEIGHBOUR_STAGE):
@@ -2058,8 +2154,6 @@ def _search_stages_table(found: _SearchRows, stages: list[SearchStageResult]) ->
                            "predictors": ", ".join(listed),
                            "rote_features_left_out": left_out, "components": components,
                            "same_list_as": ", ".join(other_names)})
-        for stand_in, option in stage.choices.items():
-            choices_so_far.setdefault(stand_in, {})[stage.stage] = option
     table = pd.DataFrame(trials, columns=["stage", "option", "stand_in", "validation_score",
                                           "validation_low", "validation_high", "chosen",
                                           "predictor_count", "predictors",
@@ -2068,6 +2162,21 @@ def _search_stages_table(found: _SearchRows, stages: list[SearchStageResult]) ->
     return _table_artifact(
         artifact_id_of(SEARCH_STAGES, target), f"The search's stages for {target}", table,
         _search_stages_caption(found, stages, table))
+
+
+def _stages_with_choices(found: _SearchRows, stages: list[SearchStageResult]
+                         ) -> Iterator[tuple[SearchStageResult, dict[str, dict[str, str]]]]:
+    """Each of `stages` with the choices each stand-in, and kNN, had made before it."""
+    choices_so_far: dict[str, dict[str, str]] = {}
+    for stage in stages:
+        if stage.stage == search.NEIGHBOUR_STAGE:
+            # kNN starts from its stand-in's choices.
+            stand_in = search.stand_in_of(model_row(search.NEIGHBOUR_MODEL).family,
+                                          found.rows.target_type)
+            choices_so_far[search.NEIGHBOUR_MODEL] = choices_so_far.get(stand_in, {})
+        yield stage, choices_so_far
+        for stand_in, option in stage.choices.items():
+            choices_so_far.setdefault(stand_in, {})[stage.stage] = option
 
 
 def _component_count_of(found: _SearchRows, choices: dict[str, str]) -> int | None:
@@ -2190,21 +2299,21 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
         if proposal.id.startswith("interaction:") and (decision is None or stands(decision)):
             items.append(saved_interaction_of(asdict(proposal)))
     rows, interactions, kept = with_interaction_columns(rows, columns, items)
+    sources = {}
+    for names, item in zip(interactions, kept, strict=True):
+        sources.update(dict.fromkeys(names, list(item["columns"])))
     setup["search"]["interactions"] = kept
     features = frozenset(_saved_feature_names(setup["features"]))
     lists = _predictor_lists_of(rows)
     screens_to_run = set(SCREEN_LISTS)
     if listed_by_pins is not None:
         screens_to_run.intersection_update(listed_by_pins)
-    screen_notes = []
+    screened, screen_notes = {}, []
     if screens_to_run:
-        screen_lists, screen_notes = _screen_lists_of(inputs, rows, screens_to_run)
-        lists |= screen_lists
-    # Rote features "off" is offered where a Predictor is left without them.
-    unmade = set(rows.predictor_sets["full"]) - features
-    options = {"rote_features": ["off", "on"] if features and unmade else [],
-               "interactions": interaction_options_of(len(interactions)),
-               search.PREDICTORS_STAGE: list(_with_duplicates_grouped(lists))}
+        screened, screen_notes = _screen_lists_of(inputs, rows, screens_to_run)
+        lists |= {name: list(screen.pruned) for name, screen in screened.items()
+                  if screen.pruned}
+    options = _list_options_of(lists, features, interactions)
     if CLASS_BALANCE in plain and _has_rare_class(rows):
         options[CLASS_BALANCE] = ["none", *(method for method in OVERSAMPLING
                                             if method in inputs.run_file["suite"]["add"])]
@@ -2219,10 +2328,9 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
     # A pin may name a list by any of its names.
     pinnable = options | {search.PREDICTORS_STAGE: list(lists)}
     options = {stage: listed for stage, listed in options.items() if len(listed) > 1}
-    parts = [*(stage for stage in search.STAGES if stage in options), HALVING_PART]
     found = _SearchRows(
-        rows=rows, plain=plain, options=options,
-        lines=_SearchLines(target=rows.target, parts=parts),
+        rows=rows, plain=plain, options=options, lines=_search_lines_of(rows.target, options),
+        screened=screened, interaction_sources=sources,
         features=features, interactions=interactions, lists=lists,
         missing_lists=missing_lists,
         screen_notes=screen_notes, pin={},
@@ -2230,6 +2338,24 @@ def _search_rows_of(inputs: StepInputs, rows: ModelRows, setup: dict[str, object
         validation=np.flatnonzero(rows.part == PARTS.index(VALIDATION)))
     pin, warnings = _pinned_choices_of(found, inputs.run_file["suite"]["pin"], pinnable)
     return replace(found, pin=pin), warnings
+
+
+def _list_options_of(lists: dict[str, list[str]], features: frozenset[str],
+                     interactions: list[list[str]]) -> dict[str, list[str]]:
+    """The options of each stage that chooses Predictors, from the `lists` it has, the rote
+    `features` among them and the `interactions`."""
+    offered = set(lists[search.EVERY_PREDICTOR])
+    # Rote features "off" is offered where a Predictor is left without them.
+    has_both = bool(offered & features) and bool(offered - features)
+    return {"rote_features": ["off", "on"] if has_both else [],
+            "interactions": interaction_options_of(len(interactions)),
+            search.PREDICTORS_STAGE: list(_with_duplicates_grouped(lists))}
+
+
+def _search_lines_of(target: str, options: dict[str, list[str]]) -> _SearchLines:
+    """The lines of a search of `target` that tries the stages in `options`."""
+    parts = [*(stage for stage in search.STAGES if stage in options), HALVING_PART]
+    return _SearchLines(target=target, parts=parts)
 
 
 def _predictor_lists_of(rows: ModelRows) -> dict[str, list[str]]:
@@ -2279,25 +2405,23 @@ def _blanket_list_of(inputs: StepInputs, rows: ModelRows) -> tuple[list[str], st
 
 
 def _screen_lists_of(inputs: StepInputs, rows: ModelRows, screens_to_run: set[str]
-                     ) -> tuple[dict[str, list[str]], list[str]]:
-    """The list after VIF pruning of each Predictor screen among `screens_to_run`, by the
-    screen's name, where it keeps any, and what to know of how stability selection ran: the
-    sample it read, and its fits that didn't converge."""
-    screen_results = []
+                     ) -> tuple[dict[str, screens.Screen], list[str]]:
+    """What each Predictor screen among `screens_to_run` found, by its name (its `pruned` is
+    the search's list), and what to know of how stability selection ran: the sample it read,
+    and its fits that didn't converge."""
+    found = {}
     ranking = _grid_ranking_of(inputs, rows.target)
     if "grid" in screens_to_run and ranking is not None:
-        screen_results.append(screens.grid(rows, ranking))
+        found["grid"] = screens.grid(rows, ranking)
     if "mutual_information" in screens_to_run:
-        screen_results.append(screens.mutual_information(rows))
+        found["mutual_information"] = screens.mutual_information(rows)
     if "relief" in screens_to_run:
-        screen_results.append(screens.relief(rows))
+        found["relief"] = screens.relief(rows)
     notes = []
     if "stability" in screens_to_run:
-        stability = screens.stability(rows)
-        screen_results.append(stability)
-        notes = _stability_notes_of(rows, stability)
-    return {screen.name: list(screen.pruned) for screen in screen_results
-            if screen.pruned}, notes
+        found["stability"] = screens.stability(rows)
+        notes = _stability_notes_of(rows, found["stability"])
+    return found, notes
 
 
 def _stability_notes_of(rows: ModelRows, stability: screens.Screen) -> list[str]:
@@ -2496,12 +2620,20 @@ def _loss_of(rows: ModelRows, positions: np.ndarray, fits: list[FittedModel]
             return {"loss": measured["0"]}
         return {"loss": measured["0"] - measured["1"]}
     units = positions if rows.units is None else rows.units[positions]
-    every_unit = np.ones((1, len(np.unique(units))), dtype=np.int32)
-    point = float(loss(every_unit)["loss"][0])
+    point = _loss_on_every_unit(rows, positions, loss, "loss")
     low, high = intervals.unit_resampled_intervals_of(loss, units, SEED, rows.level)["loss"]
     if not all(np.isfinite([point, low, high])):
         return None
     return point, (low, high)
+
+
+def _loss_on_every_unit(rows: ModelRows, positions: np.ndarray,
+                        keys: Callable[[np.ndarray], dict[str, np.ndarray]], name: str = "0"
+                        ) -> float:
+    """The key `name` of `keys` on the rows at `positions`, every Unit counted once."""
+    units = positions if rows.units is None else rows.units[positions]
+    every_unit = np.ones((1, len(np.unique(units))), dtype=np.int32)
+    return float(keys(every_unit)[name][0])
 
 
 def _stage_loss(found: _SearchRows, stage: str, stand_in: str, choices: dict[str, str],
@@ -2872,13 +3004,13 @@ def _best_of_each_model(candidates: list[SearchCandidate]) -> list[SearchCandida
 
 
 def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
-                      plain: list[FittedModel], setup: dict[str, object]
+                      plain: list[FittedModel], record: dict[str, object]
                       ) -> tuple[list[FittedModel], list[str]]:
     """Each model's best candidate fitted on every Training row, its list of Predictors
-    named "searched 1" and on, saved in `setup["search"]` for the later steps; an unpinned
+    named "searched 1" and on, saved in the search's `record` for the later steps; an unpinned
     candidate the plain fit already is (its list, read column by column, default settings and
     no class balance) adds nothing."""
-    lists = setup["search"]["lists"]
+    lists = record["lists"]
     warnings = []
     fitted = []
     plain_lists = {(fit.row, tuple(fit.predictors)) for fit in plain}
@@ -2916,8 +3048,8 @@ def _searched_fits_of(found: _SearchRows, best: list[SearchCandidate],
             saved["coefficients"] = {
                 "term": fit.coefficients["term"].tolist(),
                 "coefficient": [float(value) for value in fit.coefficients["coefficient"]]}
-        setup["search"]["candidates"].append(saved)
-        setup["search"]["choices"][fit.name] = {**choices, "plain_fit": False}
+        record["candidates"].append(saved)
+        record["choices"][fit.name] = {**choices, "plain_fit": False}
         fitted.append(fit)
     return fitted, warnings
 
@@ -2944,7 +3076,10 @@ def _searched_again(rows: ModelRows, columns: dict[str, pd.Series], setup: dict[
         return rows, []
     training = None
     fitted = []
+    left_out = _left_out_of(setup)
     for item in saved["candidates"]:
+        if item["name"] in left_out:
+            continue
         read_back = reader.read(model_row(item["model"]), rows, item["set"], candidate=item)
         if read_back is not None and read_back[0] is not None:
             fitted.append(read_back[0])
@@ -2965,6 +3100,405 @@ def _searched_again(rows: ModelRows, columns: dict[str, pd.Series], setup: dict[
         if again is not None:
             fitted.append(again)
     return rows, fitted
+
+
+# --- The search's rounds ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class _JudgedModel:
+    """One `model`'s best fit on Validation, `best`, and round 3's answer: the paired `gain` of
+    the baseline's loss less its own, with its `interval`, both None where the two weren't or
+    couldn't be compared, and the `reason` it was dropped, empty where it wasn't."""
+
+    model: str
+    best: FittedModel
+    gain: float | None = None
+    interval: tuple[float, float] | None = None
+    reason: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class _SearchCycle:
+    """One time the search fitted its lists: what it `found`, its `stages`, the `models` it
+    searched, their `fits` with their saved records in `saved` (`setup["search"]`'s fields),
+    each compared model `judged`, the `warnings` it gave, its past-budget warning or None, and
+    the Predictors round 4 `removed` after it. Once a later cycle runs, only the fits and
+    judged models that cycle doesn't replace are left (`_without_replaced_fits`)."""
+
+    found: _SearchRows
+    stages: list[SearchStageResult]
+    models: dict[str, str]
+    fits: list[FittedModel]
+    saved: dict[str, object]
+    judged: list[_JudgedModel]
+    warnings: list[str]
+    past_budget: str | None
+    removed: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Rounds:
+    """What a Target's rounds found at the Run file's `level`: each model `compared` with the
+    baseline (none at "gate"), `cycles`, the lists each cycle tried and the Predictors it
+    `removed`, `ruled_out`, why each fit has no rank, by its name, and what the record of every
+    Predictor reads: `best_fits`, each surviving model's best, with the `importances` measured
+    so far by the fit's name, what the screens found (`screened`), the paired `comparisons` of
+    lists, and the columns each interaction is made from (`interaction_sources`)."""
+
+    level: str
+    compared: list[_JudgedModel]
+    cycles: list[dict[str, object]]
+    ruled_out: dict[str, str]
+    best_fits: list[FittedModel]
+    importances: dict[str, understanding.Importances] = field(default_factory=dict)
+    screened: dict[str, screens.Screen] = field(default_factory=dict)
+    comparisons: list[ListComparison] = field(default_factory=list)
+    interaction_sources: dict[str, list[str]] = field(default_factory=dict)
+
+
+def _search_cycles_of(inputs: StepInputs, found: _SearchRows, plain: list[FittedModel],
+                      models: dict[str, str], saved: FitCheckpoints, *,
+                      clusters: list[list[str]],
+                      importances: dict[str, understanding.Importances],
+                      most: int) -> list[_SearchCycle]:
+    """The search of `models` on the lists `found` holds, repeated up to `most` times. After
+    each cycle but the last, round 4 takes out of every list the Predictors no surviving model
+    needs (`_unneeded_predictors_of`), and the surviving models are searched again on what is
+    left, a pinned model's list shortened too. It stops where nothing is left out. The
+    importance it reads is kept in `importances`."""
+    cycles: list[_SearchCycle] = []
+    lists: dict[str, list[str]] = {}
+    removed: set[str] = set()
+    while True:
+        # No local name holds a cycle, so `_without_replaced_fits` lets its fits go.
+        cycles.append(_search_cycle_of(inputs, found, plain, models, saved, lists, removed))
+        if len(cycles) == most:
+            return cycles
+        models, unneeded = _survivors_of(cycles[-1], clusters, importances)
+        if not unneeded:
+            return cycles
+        cycles[-1] = _without_replaced_fits(cycles[-1], models, unneeded)
+        removed.update(unneeded)
+        found = _shortened(found, removed)
+
+
+def _search_cycle_of(inputs: StepInputs, found: _SearchRows, plain: list[FittedModel],
+                     models: dict[str, str], saved: FitCheckpoints,
+                     lists: dict[str, list[str]], removed: set[str]) -> _SearchCycle:
+    """One search of `models` on `found`'s lists, with each compared model judged unless the
+    rounds are off: a fit that reads a Predictor `removed` in an earlier cycle isn't. `lists`
+    holds every cycle's searched lists by name, so no two cycles give one name to different
+    lists."""
+    _seed_plain_losses(found, plain)
+    pinned = {model: found.pin[model] for model in models if model in found.pin}
+    stages, candidates, past_budget = _searched_with_budget(inputs, found, models, pinned,
+                                                            saved)
+    found.lines.end_stage()
+    record = {"lists": lists, "candidates": [], "choices": {}}
+    fits, fit_warnings = _searched_fits_of(found, _best_of_each_model(candidates), plain,
+                                           record)
+    _add_list_choices(record, found, stages, pinned)
+    level = inputs.run_file["suite"]["rounds"]
+    judged = []
+    if level != "off":
+        refused = {search.NEIGHBOUR_MODEL} if found.neighbour_refusals else set()
+        eligible = [fit for fit in [*plain, *fits] if fit.row not in refused
+                    and not removed & _columns_read_by(fit, found.interaction_sources)]
+        judged = _judged_models_of(found.rows, eligible, level)
+    return _SearchCycle(found=found, stages=stages, models=models, fits=fits, saved=record,
+                        judged=judged, warnings=fit_warnings, past_budget=past_budget)
+
+
+def _survivors_of(cycle: _SearchCycle, clusters: list[list[str]],
+                  importances: dict[str, understanding.Importances]
+                  ) -> tuple[dict[str, str], list[str]]:
+    """The models `cycle` searched that weren't dropped, each with its family, and the
+    Predictors none of the surviving models needs (`_unneeded_predictors_of`): none where no
+    searched model is left. The importance it reads is kept in `importances`."""
+    best = {judged.model: judged.best for judged in cycle.judged if not judged.reason}
+    models = {model: family for model, family in cycle.models.items() if model in best}
+    if not models:
+        return models, []
+    for fit in best.values():
+        _measure_importance(fit, cycle.found.rows, clusters, importances)
+    return models, _unneeded_predictors_of(cycle.found, list(best.values()), importances)
+
+
+def _without_replaced_fits(cycle: _SearchCycle, models: dict[str, str], removed: list[str]
+                           ) -> _SearchCycle:
+    """`cycle` with the Predictors `removed` after it, and without the fits of the `models` the
+    next cycle searches again, so the rounds hold one searched fit of each model however many
+    cycles they run."""
+    cycle.found.best_fits.clear()
+    cycle.found.current.clear()
+    kept = [(candidate, fit) for candidate, fit in zip(cycle.saved["candidates"], cycle.fits,
+                                                       strict=True) if fit.row not in models]
+    return replace(
+        cycle, removed=removed, fits=[fit for _, fit in kept],
+        saved=cycle.saved | {"candidates": [candidate for candidate, _ in kept]},
+        judged=[judged for judged in cycle.judged if judged.reason])
+
+
+def _keep_last_fits(saved: dict[str, object], cycles: list[_SearchCycle]
+                    ) -> list[FittedModel]:
+    """Each searched model's fit from the last of `cycles` that searched it, the only one
+    `_without_replaced_fits` leaves, its records put in `saved` (`setup["search"]`)."""
+    kept = []
+    list_choices = {}
+    for cycle in cycles:
+        for candidate, fit in zip(cycle.saved["candidates"], cycle.fits, strict=True):
+            kept.append(fit)
+            saved["candidates"].append(candidate)
+            saved["choices"][fit.name] = cycle.saved["choices"][fit.name]
+            saved["lists"][candidate["set"]] = cycle.saved["lists"][candidate["set"]]
+            if fit.name in cycle.saved.get("list_choices", {}):
+                list_choices[fit.name] = cycle.saved["list_choices"][fit.name]
+    if list_choices:
+        saved["list_choices"] = list_choices
+    return kept
+
+
+def _judged_models_of(rows: ModelRows, fits: list[FittedModel], level: str
+                      ) -> list[_JudgedModel]:
+    """Each compared model's best of `fits` on Validation. At a `level` past "gate" this is
+    round 3 too: a model is dropped unless the interval of its best fit's gain over the
+    baseline, paired on the same rows, lies wholly above 0. A fit with no usable chances isn't
+    compared."""
+    positions = np.flatnonzero(rows.part == PARTS.index(VALIDATION))
+    best: dict[str, tuple[float, FittedModel]] = {}
+    for fit in fits:
+        if fit.row in (BASELINE_ROW, *NOT_COMPARED_ROWS):
+            continue
+        keys = _validation_keys(rows, positions, [fit])
+        if isinstance(keys, ScoreRefusal):
+            continue
+        # A score that isn't finite is the worst, and round 3 can't compare it.
+        loss = float(np.nan_to_num(_loss_on_every_unit(rows, positions, keys), nan=np.inf))
+        if fit.row not in best or loss < best[fit.row][0]:
+            best[fit.row] = loss, fit
+    if level == "gate":
+        return [_JudgedModel(model=model, best=fit) for model, (_, fit) in best.items()]
+    baseline = next(fit for fit in fits if fit.row == BASELINE_ROW)
+    judged = []
+    for model, (_, fit) in best.items():
+        measured = _loss_of(rows, positions, [baseline, fit])
+        if not isinstance(measured, tuple):
+            judged.append(_JudgedModel(model=model, best=fit, reason=(
+                f"The search dropped {model}: its best fit, {fit.name}, couldn't be "
+                "compared with the baseline on Validation. It has no importance intervals "
+                "and no Segment tables.")))
+            continue
+        gain, (low, high) = measured
+        reason = ""
+        if not low > 0:
+            reason = (
+                f"The search dropped {model}: its best fit, {fit.name}, wasn't "
+                "shown to beat the baseline, which reads no Predictor. Its gain on Validation "
+                f"was {number_text(gain)} ({level_words(rows.level, 'interval')} "
+                f"{number_text(low)} to {number_text(high)}), and a model stays only where the "
+                "whole interval is above 0. It has no importance intervals and no Segment "
+                "tables.")
+        judged.append(_JudgedModel(model=model, best=fit, gain=gain, interval=(low, high),
+                                   reason=reason))
+    return judged
+
+
+def _measure_importance(fit: FittedModel, rows: ModelRows, clusters: list[list[str]],
+                        importances: dict[str, understanding.Importances]) -> None:
+    """Put `fit`'s permutation importance in `importances`, by its name, where it isn't yet."""
+    if fit.name in importances:
+        return
+    fitted_rows = rows.graph_rows if fit.row == bayesian_network.MODEL else rows
+    importances[fit.name] = understanding.permutation_importances_of(fit, fitted_rows,
+                                                                     clusters=clusters)
+
+
+def _columns_read_by(fit: FittedModel, sources: dict[str, list[str]]) -> set[str]:
+    """The Predictors `fit` reads, those only through an interaction (`sources`) too."""
+    return set(fit.predictors).union(*(sources.get(name, ()) for name in fit.predictors))
+
+
+def _unneeded_predictors_of(found: _SearchRows, fits: list[FittedModel],
+                            importances: dict[str, understanding.Importances]) -> list[str]:
+    """Round 4: the Predictors of the full list that no screen kept and none of `fits`, each
+    surviving model's best, needs. A fit needs a Predictor, or one its interaction is made
+    from, unless the interval of its importance reaches 0 or below. A Predictor and its missing
+    indicator are one. None where that would leave no Predictor."""
+    column_of = {fill.indicator: fill.column for fill in found.rows.fills}
+    needed = set(chain.from_iterable(screen.kept for screen in found.screened.values()))
+    for fit in fits:
+        table = importances[fit.name].table
+        for names, low in zip(table["predictors"], table["interval_low"], strict=True):
+            # An interval that couldn't be measured doesn't show a Predictor isn't needed.
+            if len(names) == 1 and not low <= 0:
+                needed.update(names, found.interaction_sources.get(names[0], ()))
+    needed = {column_of.get(name, name) for name in needed}
+    offered = found.lists[search.EVERY_PREDICTOR]
+    unneeded = [name for name in offered if column_of.get(name, name) not in needed]
+    return [] if len(unneeded) == len(offered) else unneeded
+
+
+def _shortened(found: _SearchRows, removed: set[str]) -> _SearchRows:
+    """What the next cycle reads: `found` with every Predictor `removed` out of its lists, and
+    each interaction made from one out too. The losses measured so far are kept."""
+    lists = {name: _without(listed, removed) for name, listed in found.lists.items()}
+    emptied = {name: f"{name} isn't tried again: the search removed every Predictor in it."
+               for name, listed in lists.items() if not listed}
+    lists = {name: listed for name, listed in lists.items() if listed}
+    # An interaction's columns are all made from the same Predictors.
+    interactions = [names for names in found.interactions
+                    if not removed.intersection(found.interaction_sources[names[0]])]
+    stage_lists = {name: listed for name, listed in lists.items() if name != search.PINNED_LIST}
+    options = found.options | _list_options_of(stage_lists, found.features, interactions)
+    options = {stage: listed for stage, listed in options.items() if len(listed) > 1}
+    # A model pinned to a list with nothing left reads the full one.
+    pin = {}
+    for model, choices in found.pin.items():
+        pin[model] = dict(choices)
+        if choices.get(search.PREDICTORS_STAGE) in emptied:
+            del pin[model][search.PREDICTORS_STAGE]
+    return replace(
+        found, lists=lists, missing_lists=found.missing_lists | emptied,
+        interactions=interactions, options=options, pin=pin, cycle=found.cycle + 1,
+        lines=_search_lines_of(found.rows.target, options), current={}, best_fits={},
+        path_losses=[], entered={}, skipped=[], memory_notes=[], fits_to_compare={},
+        component_counts={})
+
+
+def _rounds_of(level: str, fits: list[FittedModel], judged_by_cycle: list[list[_JudgedModel]],
+               cycles: list[_SearchCycle],
+               importances: dict[str, understanding.Importances] | None = None, *,
+               stopped: bool = False) -> _Rounds:
+    """What the rounds found of `fits`, every fit the search didn't refuse, from the models
+    judged in each cycle and the `cycles` themselves, none where the Target gate `stopped` the
+    search and only its pinned models were fitted. A dropped model's every fit is ruled out, as
+    is each fit that reads a Predictor round 4 removed: the shorter lists replaced it."""
+    last = judged_by_cycle[-1]
+    dropped = {judged.model: judged for judged in chain.from_iterable(judged_by_cycle)
+               if judged.reason}
+    judged_by_model = {judged.model: judged for judged in last} | dropped
+    sources = {} if not cycles else cycles[0].found.interaction_sources
+    removed = set(chain.from_iterable(cycle.removed for cycle in cycles))
+    ruled_out = {}
+    for fit in fits:
+        if fit.row in (BASELINE_ROW, *NOT_COMPARED_ROWS):
+            continue
+        if fit.row in dropped:
+            ruled_out[fit.name] = dropped[fit.row].reason
+        elif removed & _columns_read_by(fit, sources):
+            ruled_out[fit.name] = (
+                "It reads Predictors the search removed from every list, so "
+                "fits on the shorter lists are ranked in its place.")
+    return _Rounds(
+        level=level, compared=[] if level == "gate" else list(judged_by_model.values()),
+        cycles=[] if stopped else [{"lists": _different_lists_of(cycle.found),
+                                    "removed": cycle.removed} for cycle in cycles],
+        ruled_out=ruled_out, best_fits=[judged.best for judged in last if not judged.reason],
+        importances={} if importances is None else importances,
+        screened={} if not cycles else cycles[0].found.screened,
+        comparisons=list(chain.from_iterable(_list_comparisons_of(cycle.found, cycle.stages)
+                                             for cycle in cycles)),
+        interaction_sources=sources)
+
+
+def _different_lists_of(found: _SearchRows) -> dict[str, list[str]]:
+    """Each different Predictor list a stage can try, by its first name."""
+    tried = {name: listed for name, listed in found.lists.items()
+             if name != search.PINNED_LIST}
+    return {name: tried[name] for name in _with_duplicates_grouped(tried)}
+
+
+def _list_comparisons_of(found: _SearchRows, stages: list[SearchStageResult]
+                         ) -> Iterator[ListComparison]:
+    """Each paired comparison of two Predictor lists in `stages`, with the Predictors the
+    model read from each."""
+    for stage, choices_so_far in _stages_with_choices(found, stages):
+        for made in stage.comparisons:
+            if made.gain is None or made.interval is None:
+                continue
+            before, after = (tuple(found.listed(choices_so_far.get(made.stand_in, {})
+                                                | {search.PREDICTORS_STAGE: option}))
+                             for option in (made.current, made.alternative))
+            yield ListComparison(model=made.stand_in, before=before, after=after,
+                                 gain=made.gain, interval=made.interval)
+
+
+def _ruled_out_artifacts(inputs: StepInputs, rows: ModelRows, rounds: _Rounds,
+                         fits: ModelFits, scores: ModelScores, clusters: list[list[str]],
+                         *, pick: str) -> list[ArtifactData]:
+    """What the Target's `rounds` ruled out (RULED_OUT), and the record of every Predictor
+    beside the list the chosen model `pick` reads, one of `fits` (PREDICTOR_RECORD). `pick` is
+    chosen for the Target, or for the first of the several classes its `scores` name. Each
+    surviving model's importance not measured yet is put in `rounds.importances`."""
+    target = rows.target
+    classes = [label for label in scores.table["class"].fillna("").astype(str) if label]
+    whose = _whose_of(target, classes[0] if classes else "")
+    for fit in rounds.best_fits:
+        _measure_importance(fit, rows, clusters, rounds.importances)
+    models = []
+    for judged in rounds.compared:
+        low, high = (None, None) if judged.interval is None else judged.interval
+        models.append({"model": judged.model, "fit": judged.best.name, "gain": judged.gain,
+                       "gain_low": low, "gain_high": high, "dropped": bool(judged.reason)})
+    chosen = next(fit for fit in fits.fits if fit.name == pick)
+    grid, mutual_information = _association_screens_of(inputs, rows, rounds.screened)
+    record = predictor_record_of(
+        rows, offered=rows.predictor_sets["full"],
+        pick=sorted(_columns_read_by(chosen, rounds.interaction_sources)),
+        grid=grid, mutual_information=mutual_information, comparisons=rounds.comparisons,
+        reliance=[ModelReliance(model=fit.name, predictors=tuple(fit.predictors),
+                                importances=rounds.importances[fit.name].table)
+                  for fit in rounds.best_fits])
+    table = pd.DataFrame([asdict(row) for row in record.rows])
+    table["reliance"] = [_reliance_text(row) for row in record.rows]
+    caption = (f"Every Predictor offered for {target}, whether {pick}, the chosen model for "
+               f"{whose}, reads it (in_pick in the Data packet), and for each it leaves out "
+               "one class (kind in the Data packet) with its evidence.")
+    if whose != target:
+        caption = (f"{caption} Another class can have another chosen model. Association, "
+                   f"contribution and reliance are measured on the whole of {target}, its "
+                   "classes together.")
+    if record.copies:
+        caption = (f"{caption} {record.shuffle} The largest interaction information possible "
+                   f"for the Target {target} is {number_text(record.most_information)}.")
+    return [
+        ArtifactData(
+            id=artifact_id_of(RULED_OUT, target), kind="test result",
+            title=f"What the search's rounds ruled out for {target}",
+            caption=("Each model compared with the baseline on Validation, its best fit's gain "
+                     f"with its {level_words(rows.level, 'interval')}, and whether the search "
+                     "dropped it; then the lists of each cycle, one pass of the search over "
+                     "its lists, and the Predictors it removed after that cycle."),
+            n=int((rows.part == PARTS.index(VALIDATION)).sum()),
+            data={"rounds": rounds.level, "models": models, "cycles": rounds.cycles}),
+        ArtifactData(
+            id=artifact_id_of(PREDICTOR_RECORD, target), kind="table",
+            title=f"The record of every Predictor of {target}", caption=caption,
+            n=int((rows.part == PARTS.index(TRAINING)).sum()), data=table)]
+
+
+def _reliance_text(row: PredictorRow) -> str:
+    """The sentences of a Predictor's record on whether each model relied on it."""
+    return " ".join(reading.sentence for reading in row.reliance)
+
+
+def _association_screens_of(inputs: StepInputs, rows: ModelRows,
+                            screened: dict[str, screens.Screen]
+                            ) -> tuple[screens.Screen | None, screens.Screen | None]:
+    """What the test grid and mutual information found of each Predictor on its own: from
+    `screened`, or run here where the search didn't run them. The grid's is None where the
+    run holds no test of the Target."""
+    missing = {"grid", "mutual_information"} - screened.keys()
+    if missing:
+        ranking = _grid_ranking_of(inputs, rows.target)
+        screened = dict(screened)
+        if "grid" in missing and ranking is not None:
+            screened["grid"] = screens.grid(rows, ranking)
+        if "mutual_information" in missing:
+            screened["mutual_information"] = screens.mutual_information(rows)
+    return screened.get("grid"), screened.get("mutual_information")
+
 
 # --- Prediction intervals ---------------------------------------------------------------------
 

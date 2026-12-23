@@ -37,7 +37,7 @@ from .report_explore_leaderboards import (
 )
 from .report_explore_models import _checks_html, _design_html, _evaluation_html, _models_html
 from .report_explore_opening import _opening_html, _run_plan_html
-from .report_explore_pruning import _collinearity_html, _overlap_html
+from .report_explore_pruning import _collinearity_html, _overlap_html, _ruled_out_html
 from .report_explore_read import _eligible_html, _read_html
 from .report_explore_segments import _lead_findings, _leads_html, _segments_html
 from .report_explore_settings import _interaction_guide
@@ -330,6 +330,7 @@ def model_selection(inputs: StepInputs, links: report.ReportLinks) -> list[Secti
     profiles = _profiles_of(inputs)
     lineage = _read_and_steps_lineage(inputs, profiles)
     parts = []
+    ruled_out = []
     for profile in profiles:
         target = str(profile["target"])
         views = _views_of(links, profile)
@@ -340,6 +341,10 @@ def model_selection(inputs: StepInputs, links: report.ReportLinks) -> list[Secti
         search = _target_gate_html(links, target) + _search_path_html(links, target)
         if search:
             parts.append(_part(target, "search", "The search's path", search))
+        ruled_out.append(_ruled_out_html(links, target, views[0]))
+    if any(ruled_out):
+        parts.append(Part(key="ruled-out", heading="What explore ruled out",
+                          body="\n".join(filter(None, ruled_out))))
     return report_shared_topics.model_selection(parts)
 
 

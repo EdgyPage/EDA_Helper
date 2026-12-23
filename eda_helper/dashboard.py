@@ -419,10 +419,15 @@ SUITE_MODEL_FIELDS = [
           '"default" asks for a search that tries and scores model choices on the Validation '
           'part. "off" asks for only the plain fit, using the Run file and accepted Proposals.',
           allowed="search"),
-    field("rounds", "Check before the search", "one_of",
-          '"gate" compares two simple models with a baseline before each Target\'s search, '
-          'and skips the search where they show no clear evidence. It can miss a weak '
-          'relation. "off" searches every Target without the check.',
+    field("rounds", "Rounds of the search", "one_of",
+          'How much the guided search rules out, in rounds that only remove. "gate" compares '
+          'two simple models with a baseline before each Target\'s search, and skips the '
+          'search where they show no clear evidence. It can miss a weak relation. "one" also '
+          'drops each model not shown to beat the baseline. "shrink" also takes the Predictors '
+          'no model needs out of the lists and searches again, up to '
+          f'{run_file.SHRINK_CYCLES} cycles, for a shorter list. "off" does none of these. '
+          'These aren\'t the halving rounds, in which successive halving fits models again on '
+          'larger samples.',
           allowed="rounds"),
     field("pin", "Fixed choices by model", "json",
           'A pinned model skips the search and uses the plain fit\'s choices for anything '

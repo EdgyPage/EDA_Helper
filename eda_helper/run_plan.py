@@ -131,8 +131,8 @@ from .rules import RULES, sentence_of
 from .costs import method_cost_of, model_cost_of, settings_to_lower
 from .halving import RUNG_TRAINING_ROWS, round_charges
 from .interactions import DEFAULT_INTERACTIONS, EXPANDED_INTERACTIONS
-from .run_file import (OUT, RUN_PLAN_ID, fits_models, is_time_to_event, models_fitted_by,
-                       read_run_file, target_name)
+from .run_file import (LATER_KEYS, OUT, RUN_PLAN_ID, SHRINK_CYCLES, fits_models,
+                       is_time_to_event, models_fitted_by, read_run_file, target_name)
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, RATES_FROM,
                           REFERENCE_MACHINE, STUDY_RUNS, EarlierRun, component_estimate,
@@ -1281,7 +1281,7 @@ def _search_plan_caption(suite: dict[str, object], work: _SearchWork, minutes: f
             f"stages, at least each model's default. {_rounds_text(charges)} "
             "The Statistics guide's \"The search budget\" "
             "entry says how the budget is read and what happens past it."
-            f"{_later_keys_note(suite)}{_target_gate_note(suite)}")
+            f"{_later_keys_note(suite)}{_search_rounds_note(suite)}")
 
 
 def _later_keys_note(suite: dict[str, object]) -> str:
@@ -1295,14 +1295,27 @@ def _later_keys_note(suite: dict[str, object]) -> str:
             "interactions.")
 
 
-def _target_gate_note(suite: dict[str, object]) -> str:
-    """The Search plan's sentences on the Target gate, empty where `suite.rounds` is "off"."""
-    if suite.get("rounds") == "off":
-        return ""
-    return (" Before each Target's search, the Target gate checks whether two simple models "
-            "show evidence of predicting it. Where they don't, the search stops for that "
-            "Target and the fits planned here for its search aren't made. Set suite.rounds "
-            "to \"off\" to search without this check.")
+def _search_rounds_note(suite: dict[str, object]) -> str:
+    """The Search plan's sentences on what the search's rounds do at the Run file's
+    `suite.rounds`."""
+    level = suite.get("rounds", LATER_KEYS["section_keys"]["suite"]["rounds"])
+    note = (f' suite.rounds is "{level}". It sets how much the search rules out, and is apart '
+            "from successive halving's halving rounds.")
+    if level == "off":
+        return f"{note} Nothing is ruled out before or after the fits planned here."
+    note = (f"{note} Before each Target's search, the Target gate checks whether two simple "
+            "models show evidence of predicting it. Where they don't, the search stops for "
+            "that Target and the fits planned here for its search aren't made.")
+    if level != "gate":
+        note = (f"{note} After the fits, each model not shown to beat the baseline is dropped: "
+                "it keeps its score but has no rank and no importance intervals.")
+    if level == "shrink":
+        note = (f"{note} The Predictors no screen kept and no surviving model needs then leave "
+                f"the lists, and the search runs again, up to {SHRINK_CYCLES} cycles in all, "
+                f"so it can make up to {SHRINK_CYCLES} times the fits planned here. Each cycle "
+                "has the whole suite.budget as its allowance, so 90 minutes can become up to "
+                f"{SHRINK_CYCLES} allowances of 90 minutes.")
+    return f'{note} Set suite.rounds to "off" to search without these rounds.'
 
 
 def _lists_text(work: _SearchWork) -> str:

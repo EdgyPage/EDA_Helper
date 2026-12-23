@@ -79,6 +79,11 @@ def _search_path_html(links: report.ReportLinks, target: str) -> str:
                if message not in compared]
     shown = [f"<p>{_search_description(links, target, bool(skipped), bool(compared))} "
              f"{report.guide_links(('guided-search', 'successive-halving'), links)}</p>"]
+    if "cycles" in searched.data:
+        count = number_text(searched.data["cycles"])
+        shown.append(f"<p>The search fitted its lists {count} times, on shorter lists each "
+                     "time. The stages and the halving's rounds below are the last time's; the "
+                     "fits spent count all of them.</p>")
     shown += _stage_tables(stages, searched.data, links, skipped=bool(skipped))
     rungs = links.artifacts[artifact_id_of(SEARCH_RUNGS, target)]
     shown.append(table_or_collapsed_html(replace(rungs, data=rungs.data.rename(columns={

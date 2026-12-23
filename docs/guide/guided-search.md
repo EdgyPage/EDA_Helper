@@ -19,9 +19,28 @@ The explore Workflow runs the search where `suite.search` is `"default"`.
 Set it to `"off"` for the plain fit. A model listed in `suite.pin` is fitted once
 with its pinned choices and skips the search stages.
 
-Before a Target's search, the Target gate checks whether two simple models show evidence of
-predicting it. Where they don't, the search stops for that Target. Set `suite.rounds` to
-`"off"` to search without the check.
+The search works in rounds that only remove, and `suite.rounds` says how much it rules
+out:
+
+- `"off"`: none. Every Target is searched, and every model is ranked.
+- `"gate"`: the Target gate alone. It checks whether two simple models show evidence of
+  predicting a Target, and stops that Target's search where they don't (see "Target gate").
+- `"one"`, the default: the gate, then one search. A model is then dropped unless its best
+  fit is shown to beat the baseline: the whole paired interval of its gain on Validation
+  must be above 0. A dropped model keeps its score but has no rank, no importance intervals
+  and no Segment tables.
+- `"shrink"`: all of that, then shorter lists. A Predictor leaves every list where no screen
+  kept it and no remaining model's importance interval lies above 0 for it. The search then
+  runs again on what is left, up to 3 cycles in all. A fit that read a removed Predictor
+  has no rank. It can make up to 3 times the fits. Choose this when a shorter list matters
+  more to you than the time.
+
+These aren't the halving rounds, in which successive halving fits promising candidates again
+on larger samples.
+
+No Predictor leaves the Report. Its part "What explore ruled out" gives each one the chosen
+model leaves out a class, with the evidence: noise, redundant (see "Redundant Predictor"),
+interaction-only (see "Interaction information") or uncertain.
 
 The search saves each fit of a stage, a runner-up check or a pinned model in a
 Checkpoint. After an interruption, it keeps those fits and restarts at the first
@@ -53,7 +72,8 @@ choice for that stand-in.
 The predictors stage chooses the list of Predictors, and asks for more evidence. It
 tries these lists, each under the name the Report uses:
 
-- `full`: every Predictor offered.
+- `full`: every Predictor offered. When `"shrink"` searches again, it is every Predictor
+  still in the lists.
 - `pruned`: those your pruning Decisions keep (see "Pruning Predictors by VIF").
 - `elastic_net`: those an elastic net keeps, for a number Target only (see "Elastic net").
 - `grid`: those whose one-Predictor test in the test grid has an adjusted p-value of
