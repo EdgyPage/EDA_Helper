@@ -105,3 +105,10 @@ relationship. Do not claim to have ruled out every possible model.
 - 2026-12-22, from 70's review: the guide entry `target-gate` already says the search stops and that `rounds: off` skips the check, which is true only once this ticket lands. Export no `main` that holds 70 without this ticket.
 - 2026-12-22, from 70's review: past 15 design columns scikit-learn's neighbour search compares every Validation row with every Training row, so its time grows with the square of the rows. 70's Comments hold the timings. 27 measured the gate on every row up to 20,000 and no cap is set; weigh one here if large runs need it, since a cap changes the statistic.
 - 2026-12-22, from 70's beginner reader: when the gate is wired in, say in the stopped sentence and the guide entry what else `rounds: off` changes; open the entry's "When the Toolbox runs or proposes it" with the Workflow and the step; link the entry where the sentences are shown; and give a number Target's unit beside its median absolute error.
+
+- 2026-12-22, maintainer, from 70 ([its reader](../reports/70-beginner-reader.md)). The passed
+  sentence says that about 1 Target in 20 with no relation also passes. The guide entry says the
+  two tries earn no advantage only where the rows, or their Units, can be swapped, which rows
+  that follow their neighbours in time can't be. No `main` is exported with 70 and without 51.
+- The byte check now includes an explore run with the guided search on, so it shows what the gate
+  changes there.

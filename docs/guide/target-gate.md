@@ -39,8 +39,7 @@ Read three Validation scores side by side: the baseline's, the linear fit's and 
 nearest-neighbour fit's. Lower is better. A number Target is scored by the median absolute error,
 in the Target's own unit: half of the Validation rows are missed by no more than this. A Target of
 classes is scored by the Brier score, the squared distance between the predicted chances and what
-happened, summed over the classes, then the mean over the rows. It is 0 for a perfect prediction and
-2 at worst.
+happened, summed over the classes, then the mean over the rows. It is 0 for a perfect prediction.
 
 The gain is the baseline's score less the better model's. It is measured again on 99 shuffles.
 p = (1 + shuffles that did at least as well) / 100, so the smallest p is 0.01. The search goes

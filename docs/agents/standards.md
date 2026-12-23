@@ -312,6 +312,8 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Fingerprinting row positions or Unit codes | `checkpoints.rows_fingerprint` (0.3's 23) |
 | Reading and writing a Target's nested Models Checkpoints | `checkpoints.ModelsCheckpoints` (0.3's 23) |
 | A seeded row order whose prefixes give nested samples | `cache.nested_sample_positions` (0.3's 23) |
+| Whether two simple models show a Target can be predicted, checked before a search | `target_gate.target_gate_of` (0.5's 70) |
+| The Target gate's decision and evidence in words | `target_gate.TargetGate.sentences` (0.5's 70) |
 | Which reduction variants a model can try | `reduction.reduction_choices` (0.3's 24) |
 | Fitting a Predictor reduction on given Training rows | `reduction.fit_reduction` (0.3's 24) |
 | Fitting supervised Predictor reductions in Training Unit folds | `reduction.reduction_folds_of` (0.3's 24) |

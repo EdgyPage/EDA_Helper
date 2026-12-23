@@ -51,14 +51,20 @@ Statistic = Callable[[np.ndarray], np.ndarray]
 @dataclass(frozen=True, kw_only=True)
 class ShuffleTest:
     """One shuffle test's result: the shuffled thing's `name`, the `seed` and number of
-    `copies` drawn, the real rows' `statistic`, its `p` and the `alpha` it is judged at."""
+    `copies` drawn, the real rows' `statistic`, how many copies did `at_least_as_good`, ties
+    included, and the `alpha` its p is judged at."""
 
     name: str
     seed: int
     copies: int
     alpha: float
     statistic: float
-    p: float
+    at_least_as_good: int
+
+    @property
+    def p(self) -> float:
+        """One plus the copies at least as good as the real rows, over the copies plus one."""
+        return (1 + self.at_least_as_good) / (self.copies + 1)
 
     @property
     def kept(self) -> bool:
@@ -86,7 +92,11 @@ class ShuffleTest:
 def p_value(real: float, copies: np.ndarray) -> float:
     """The shuffle test's p: one plus the `copies` at least as good as the `real` statistic,
     ties included, over the copies plus one."""
-    return (1 + int((np.asarray(copies) >= real).sum())) / (len(copies) + 1)
+    return (1 + _at_least_as_good(real, copies)) / (len(copies) + 1)
+
+
+def _at_least_as_good(real: float, copies: np.ndarray) -> int:
+    return int((np.asarray(copies) >= real).sum())
 
 
 def run(statistic: Statistic, values: np.ndarray, *, seed: int, name: str,
@@ -98,7 +108,7 @@ def run(statistic: Statistic, values: np.ndarray, *, seed: int, name: str,
     shuffled = shuffled_statistics(statistic, values, seed=seed, name=name, copies=copies,
                                    units=units)
     return ShuffleTest(name=name, seed=seed, copies=copies, alpha=alpha, statistic=real,
-                       p=p_value(real, shuffled))
+                       at_least_as_good=_at_least_as_good(real, shuffled))
 
 
 def shuffled_statistics(statistic: Statistic, values: np.ndarray, *, seed: int, name: str,
@@ -144,6 +154,18 @@ def copies_for_family(size: int, alpha: float = ALPHA) -> int:
     """The copies a screen of `size` tests draws, so that p's floor, 1 / (copies + 1), sits at
     or below alpha / size: at least `DEFAULT_COPIES`."""
     return max(DEFAULT_COPIES, math.ceil(round(size / alpha, 6)) - 1)
+
+
+def can_reach_alpha(units: np.ndarray, alpha: float = ALPHA) -> bool:
+    """Whether shuffles of whole `units` have enough different orders for p to be expected to
+    reach `alpha`. A Unit swaps only with Units of as many rows, and about one copy in as many
+    as there are orders is the real order again."""
+    fewest = round(1 / alpha)
+    units_of_size = np.bincount(np.bincount(unit_codes_of(np.asarray(units))))
+    # `fewest` Units have more orders than `fewest`, so counting more changes nothing and
+    # would multiply into very large numbers.
+    counted = np.minimum(units_of_size, fewest).tolist()
+    return math.prod(math.factorial(count) for count in counted) >= fewest
 
 
 def kept_in_family(p_values: list[float], alpha: float = ALPHA) -> list[bool]:

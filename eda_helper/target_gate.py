@@ -18,7 +18,6 @@ The check never reads the Confirmation part, and it says when it can't run.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -29,13 +28,9 @@ from sklearn.neighbors import NearestNeighbors
 from sklearn.preprocessing import StandardScaler
 
 from . import shuffle_test
-from .intervals import unit_codes_of
 from .suite_models import KNN_NEIGHBOURS, KNN_WORKING_MEGABYTES, NUMBER_TYPES
 from .text import number_text, p_value_text
 
-# The fewest orders whole Units may have for a shuffle to test anything. About one copy in
-# that many is the real order again, so with fewer, p can't be expected to reach alpha.
-_FEWEST_ORDERS = round(1 / shuffle_test.ALPHA)
 # The most bytes one block of copies' shuffled Targets or predictions holds.
 _BLOCK_BYTES = 16 * 2**20
 # The share of the design's largest variance below which a direction is a repeat of others.
@@ -151,7 +146,7 @@ def target_gate_of(target: str, target_type: str, *, training_design: np.ndarray
     return TargetGate(
         target=target, measure=measure, copies=result.copies, seed=seed, baseline=baseline,
         linear=float(linear), neighbours=float(neighbours), p=result.p,
-        at_least_as_good=round(result.p * (result.copies + 1)) - 1)
+        at_least_as_good=result.at_least_as_good)
 
 
 def _why_not(training_design: np.ndarray, training_values: np.ndarray,
@@ -167,19 +162,10 @@ def _why_not(training_design: np.ndarray, training_values: np.ndarray,
         return "There are no Validation rows to score on."
     if (training_values == training_values[0]).all():
         return "Every Training row has the same value, so a shuffle changes nothing."
-    if units is not None and _has_few_orders(units):
+    if units is not None and not shuffle_test.can_reach_alpha(units):
         return ("Only Units with the same number of rows can be swapped, and these Units "
-                f"allow fewer than {_FEWEST_ORDERS} different shuffles.")
+                f"allow fewer than {round(1 / shuffle_test.ALPHA)} different shuffles.")
     return ""
-
-
-def _has_few_orders(units: np.ndarray) -> bool:
-    """Whether swapping whole `units` of one size gives fewer than `_FEWEST_ORDERS` orders."""
-    units_of_size = np.bincount(np.bincount(unit_codes_of(units)))
-    # As many Units as `_FEWEST_ORDERS` have more orders than that, so counting more changes
-    # nothing and would multiply into very large numbers.
-    counted = np.minimum(units_of_size, _FEWEST_ORDERS).tolist()
-    return math.prod(math.factorial(count) for count in counted) < _FEWEST_ORDERS
 
 
 @dataclass(frozen=True, kw_only=True)

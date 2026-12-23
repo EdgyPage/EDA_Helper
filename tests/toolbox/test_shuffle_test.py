@@ -262,7 +262,8 @@ def test_the_sentence_says_what_was_shuffled_the_copies_the_seed_p_and_what_it_m
 def test_the_sentence_distinguishes_equal_scores_from_p_at_the_threshold(
         p: float, alpha: float, verdict: str) -> None:
     result = shuffle_test.ShuffleTest(name="Yield", seed=SEED, copies=9999, alpha=alpha,
-                                      statistic=1.0, p=p)
+                                      statistic=1.0,
+                                      at_least_as_good=round(p * 10_000) - 1)
     sentence = result.sentence("the Training rows of Yield")
     assert verdict in sentence
     assert "shuffled scores equal to the real score" in sentence
