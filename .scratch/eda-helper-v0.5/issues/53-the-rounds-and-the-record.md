@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 27, 51, 52
+Blocked by: 27, 51, 52, 73, 76
 
 ## What to build
 
@@ -122,6 +122,15 @@ the Run plan. Keep `shrink` available when shorter lists matter more to the anal
   partner) or uncertain, with the evidence. Importance intervals are computed only for
   models that beat the median, which saves most of their time.
 
+## Comments
+
 - 2026-12-23, maintainer. 51's reader took the Run file's `rounds` for successive halving's rounds.
   When this ticket gives the rule its four values, say in the Dashboard, the Run plan and the
   guide that it is the search's rounds, and name halving's "halving rounds" beside it.
+
+- 2026-12-23, maintainer: [76](76-the-predictor-record-module.md) builds `predictor_record.py`, its
+  tests and its guide entries. This ticket keeps the rounds, the Run file's rule and the Report's
+  section and table.
+- 2026-12-23, maintainer: the default byte check's searched run is at `one` once this lands. Also run
+  it at `rounds: off` and `gate` against the base, as Done when asks. `gate` keeps kNN's check (54);
+  `off` skips it.

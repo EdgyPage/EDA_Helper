@@ -32,9 +32,8 @@ the nightly after it failed. The causes are fixed on dev and wait for a push to 
 - two Describe tests, run only by the nightly, published results without a Run summary;
 - the tutorial said `late` has no Leads. Since 63 it has two small ones.
 
-Left for the user: whether effects should offer the event counts and durations its code holds but
-no run reaches (v1-21 Q69), and whether runs with three or more years of history should stop
-scoring every compared model on Confirmation.
+The user settled the two questions this raised on 2026-12-23: effects keeps its event counts and
+74 connects them (D37), and 75 has long histories score fewer models on Confirmation (D38).
 
 ## Start here
 

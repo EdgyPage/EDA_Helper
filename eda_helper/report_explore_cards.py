@@ -10,6 +10,7 @@ import pandas as pd
 
 from . import intervals, page, report
 from .artifacts import artifact_id_of, packet_path_of
+from .augmentation import OVERSAMPLING
 from .model_cards import card_id_of, cox_terms_text_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Sample, StepInputs
@@ -107,7 +108,9 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     if "list_choice" in data:
         parts.append(f"<p>{page.escaped_text(data['list_choice'])}</p>")
     if "neighbour_space" in data:
-        parts.append(_neighbour_space_html(data["neighbour_space"], links))
+        balance = data.get("weights", {}).get("class_balance", "none")
+        parts.append(_neighbour_space_html(data["neighbour_space"], links,
+                                           balanced=balance in OVERSAMPLING))
     settings = [f"{SETTINGS[data['model']][each['setting']].shown_as(each['value'])} (default "
                 f"{SETTINGS[data['model']][each['setting']].default_text})"
                 for each in data["settings"]]
@@ -126,22 +129,24 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
     return f'<div class="model-card">{"".join(parts)}</div>'
 
 
-def _neighbour_space_html(space: dict[str, object], links: report.ReportLinks) -> str:
+def _neighbour_space_html(space: dict[str, object], links: report.ReportLinks, *,
+                          balanced: bool) -> str:
     """What k-nearest neighbours reads of each row, and the two measures of the distances
-    between the rows it keeps, which only describe them."""
+    between the rows it keeps, which only describe them. `balanced` is whether class balancing
+    added some of those rows."""
     columns, kept = space["design_columns"], space["kept_components"]
     counted = ("Each number Predictor is one column, and a category is one 0/1 column for "
                "each level after the first, all scaled to the same spread.")
     read = f"This model reads its {count_of(columns, 'column')} as is. {counted}"
     if kept is not None:
         read = (f"This model reads {count_of(kept, 'principal component')} (combined scores "
-                "that hold the rows' main patterns) in place of "
+                "worked out from its columns) in place of "
                 f"{count_of(columns, 'column')}. {counted}")
     measures = []
     if space["intrinsic_dimension"] is not None:
         measures.append(
-            f"The intrinsic dimension is {number_text(space['intrinsic_dimension'])}: about "
-            "how many separate directions the rows spread in.")
+            f"The intrinsic dimension is {number_text(space['intrinsic_dimension'])}: an "
+            "estimate of how many separate directions the rows spread in.")
     if space["contrast"] is not None:
         on_components = ""
         if space["reduced_contrast"] is not None:
@@ -149,14 +154,16 @@ def _neighbour_space_html(space: dict[str, object], links: report.ReportLinks) -
                              "components")
         measures.append(
             f"The relative contrast is {number_text(space['contrast'])} on the columns"
-            f"{on_components}: how much farther away the farthest row is than the nearest, "
-            "as a multiple of the nearest distance, at the median over a sample of up to "
-            f"{number_text(CONTRAST_ROWS)} rows. Near 0, every row is about equally far away, "
-            "so the nearest rows say little.")
+            f"{on_components}. For one row, it is how much farther away the farthest row is "
+            "than the nearest, as a multiple of the nearest distance: at 1, the farthest row "
+            "is twice as far as the nearest. The number given is the median over a sample of "
+            f"up to {number_text(CONTRAST_ROWS)} rows. Near 0, every row is about equally far "
+            "away. No value is good or bad by itself.")
     if measures:
-        measures.append("These numbers only describe the rows this model keeps (its Training "
-                        "rows and, for a class Target, any that class balancing added), and "
-                        "neither rules the model out.")
+        added = " and those class balancing added" if balanced else ""
+        measures.append("These measures of distance only describe the rows this model "
+                        f"keeps (its Training rows{added}), and neither is a reason to "
+                        "leave the model out.")
     return (f"<p>{page.escaped_text(' '.join([read, *measures]))} "
             f"{report.guide_links(NEIGHBOUR_ENTRIES, links)}</p>")
 

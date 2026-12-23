@@ -28,6 +28,13 @@ every column unless another list is shown better on the same Validation rows. Th
 reads every column. The Model card says which it read, with the intrinsic dimension and the
 relative contrast. Neither number rules the model out.
 
+Before the search tries kNN's settings, it checks that the nearest rows say anything about the
+Target: do they predict the Validation rows better than on at least 95 of 99 shuffles of the
+Training Target? Where they don't, kNN is left out for that Target, with no rank, and its Model card
+says why. With a Unit key it is left out only where two kinds of shuffle both find nothing, as the
+Target gate does. A kNN pinned in the Run file is never left out, and `rounds` set to `off` skips
+the check. A Target with no relation can still pass by chance.
+
 Its settings, which the Run file's `suite.settings` may change under `"knn"`, are `neighbours` 25
 (from 5 to 200), the rows each prediction reads: more smooth each prediction over a wider crowd
 and miss local detail, and fewer follow the nearest few rows, noise among them; and `rows` 20,000

@@ -135,3 +135,23 @@ stage. Its Files left out where a user meets them. Its builder and
 - Finish phase. Not committed: the two tests the fix phase names still fail, for the same cause in
   `eda_helper/search.py`. The byte check hasn't run, since it compares commits and the ticket has
   none: run it, and record its result here, once `search.py` is settled and the ticket committed.
+
+- 2026-12-23, maintainer, answering the block. `eda_helper/search.py` is in Files: the maintainer
+  left it out. Make the `distinct_lists` change, so a list that comes to the same Predictors asks
+  for no fit, spends no budget and is never the runner-up, and drop the kNN reason's untrue
+  sentence. dev, with 54, is merged into this branch: share the width check that
+  `_reduced_refusal_of` repeats.
+- 2026-12-23, maintainer, on the open stops. Do these here:
+  - 1: the table says that a list leaves out the rote features where the stand-in turned them off.
+  - 3: a list's Predictors can be read from the table (a collapsed row or a link), and two lists that
+    score alike with different Predictors say so in a few words.
+  - 4: the Run plan is given `suite.only`, so it counts the models that will be fitted. Test it.
+  - 7: an interval's end too small to show keeps its sign ("above 0 but below 0.001").
+  - 8: the best-of-several sentence appears only where a list other than `full` was taken, or says
+    plainly that `full` was kept.
+  - 10: `reduced` shows how many components it uses.
+  - 11: find what `blanket` was meant to pin. If explore has a Markov blanket list to fit, fit it. If
+    it has none, take the value out of the rules, the Dashboard and the Copilot file, refuse it
+    with what to write instead, and say so in `CHANGES.md`.
+  - "Shown better" keeps its stated rule and gives the interval beside it. The Run plan says "at
+    most" where lists may turn out alike.

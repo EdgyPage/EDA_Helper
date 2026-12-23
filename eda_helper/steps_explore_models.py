@@ -49,7 +49,7 @@ from .model_cards import (
     fitted_on_list, model_card_of, replay_rote_feature, with_interaction_columns,
 )
 from .reduction import (NEIGHBOUR_COLUMNS_AS_IS, NEIGHBOUR_LISTS_CHANGE,
-                        exceeds_neighbour_memory)
+                        exceeds_neighbour_memory, fit_neighbour_space)
 from .records import (
     ArtifactData, Claim, LineageEntry, ModelToWrite, Proposal, Sample, SearchCandidate,
     SearchStageResult, StepInputs, StepResult,
@@ -84,7 +84,8 @@ from .steps_explore_model_rows import (
 from .suite_models import (
     CHANCE_TYPES, EXPLANATORY_ROWS, KERNEL_SVM, MODEL_PROPOSAL_PREFIX, MODELS, NUMBER_TYPES,
     QUANTILE_ROWS, TIME_TO_EVENT, FittedModel, ModelFits, ModelRows, ModelScores, ScoreRefusal,
-    SkippedFitWarning, TimeToEventScores, _design_of, _terms_of, chance_refusal_of,
+    SkippedFitWarning, TimeToEventScores, _design_of, _neighbour_columns_of, _terms_of,
+    chance_refusal_of,
     complete_follow_up_of,
     complete_rows_sentence, cox_pooled_levels_of,
     elastic_net_inference_of, fill_lineage_of, fill_training_rows_of, fills_table_of,
@@ -281,21 +282,23 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
                       network: _ExploreNetwork) -> StepResult:
     """Score the surviving fits, the plain fit's and the search's together, and save the
     evidence and settings later steps replay. The coefficients, trees and learning curves are
-    the plain fit's."""
+    the plain fit's. A fit the search refused (`setup["refusals"]`) isn't scored."""
     target = rows.target
     plain, fits = plain_and_every
-    scores = validation_scores_of(fits.fits, rows, SEED, keep_ranking_draws=True)
-    if scores.refusals:
-        setup["refusals"] = scores.refusals
-        skipped = _drop_refused_candidates(setup["search"], scores.refusals)
+    to_score = _without_refusals(fits, setup.get("refusals", {})).fits
+    scores = validation_scores_of(to_score, rows, SEED, keep_ranking_draws=True)
+    refusals = setup.get("refusals", {}) | scores.refusals
+    if refusals:
+        setup["refusals"] = refusals
+        skipped = _drop_refused_candidates(setup["search"], refusals)
         path = artifact_of(result, artifact_id_of(SEARCH_PROFILE, target), missing_ok=True)
         if path is None:
             # A pinned model of a Target whose search the Target gate stopped has no path.
             fits = replace(fits, warnings=[*fits.warnings, *skipped])
         elif skipped:
             path.data.setdefault("skipped", []).extend(skipped)
-    scored = _without_refusals(fits, scores.refusals)
-    scored_plain = _without_refusals(plain, scores.refusals)
+    scored = _without_refusals(fits, refusals)
+    scored_plain = _without_refusals(plain, refusals)
     leaderboards = _leaderboard_artifacts(leaderboard_slots_of(inputs.run_file), rows, scores,
                                           setup["search"]["choices"])
     if setup.get("interaction_models"):
@@ -305,16 +308,15 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
         tried = tried_with_interactions_sentence(setup)
         leaderboards = [replace(board, caption=f"{board.caption} {tried}")
                         for board in leaderboards]
-    if scores.refusals:
-        _add_refused_rows(leaderboards, plain, scores.refusals, setup["search"]["choices"])
-    mapped = _mapped_model_names_of(scores, [artifact.data for artifact in leaderboards])
-    setup["ranking_draws"] = _saved_ranking_draws(scores, mapped)
+    _add_refused_rows(leaderboards, plain, refusals, setup["search"]["choices"])
+    setup["ranking_draws"] = _saved_ranking_draws(scores, _mapped_model_names_of(
+        scores, [artifact.data for artifact in leaderboards]))
     ends, unfit = _fitted_quantile_ends(rows, float(inputs.run_file["suite"]["coverage"]))
     setup["quantile_ends"] = _quantile_ends_record(ends)
-    result.artifacts.append(_model_setup_artifact(rows, setup))
-    result.artifacts.append(_model_score_table_of(target, rows, scores, rows.predictor_sets))
-    result.artifacts.extend(_score_details_of(rows, scores))
-    result.artifacts.extend(leaderboards)
+    result.artifacts.extend([
+        _model_setup_artifact(rows, setup),
+        _model_score_table_of(target, rows, scores, rows.predictor_sets),
+        *_score_details_of(rows, scores), *leaderboards])
     add_result(result, _model_details_of(inputs.run_file, rows, scored, scores, scored_plain))
     decided = _cost_decision_result(inputs, profile, rows, scores, leaderboards)
     add_result(result, decided)
@@ -322,7 +324,7 @@ def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: Mode
     calibrated = _prediction_intervals_of(inputs, profile, rows, scored, scores, ends, unfit)
     result.artifacts.append(calibrated)
     result.artifacts.extend(_model_evidence_of(
-        inputs, profile, rows, fits, refusals=scores.refusals, chosen=setup["only"],
+        inputs, profile, rows, fits, refusals=refusals, chosen=setup["only"],
         entries=result.lineage_entries,
         leaderboard=leaderboards[0], clusters=[proposal.columns for proposal in pruning],
         fitted_with=_fitted_with_of(profile, setup, decided, calibrated),
@@ -1612,18 +1614,19 @@ class _SearchRows:
     `validation`, their rows' positions; and `losses`, each Validation loss measured, by
     what it was fitted on (`_score_on_validation`), so a fit the search asks for again, as
     halving's rounds do when every Training row fits under their row limits, is fitted once;
-    `current`, the one candidate whose runner-up choices are being checked, fitted once for
-    all its checks; and `best_fits`, each model's best fit on every Training row so far,
-    with what tells it apart and its loss, so the search's winner of each model isn't fitted
-    again: one fit for each model, however many candidates the budget buys; `path_losses`,
-    each Validation loss the stages and the halving asked for, in order (None where it had
-    none), and `entered`, how many candidates tried each round by model; `skipped`, the fits
-    without scores and why; `lines`, the search's lines inside the models step; `balanced`,
-    each sample's row count after class balance; `memory_notes`, the sentence on the
-    settings the memory limit left out of the kernel SVM's draw, or none; `plain_fits`, the
-    plain fits the search can read, by what they were fitted on; and `fits_to_compare`, at
-    most two of each stand-in's stage fits with their losses, those its comparison of
-    Predictor lists may read (`_keep_to_compare`), until the halving begins."""
+    `neighbour_refusals`, why the search refused kNN (`_neighbour_check_of`), or none;
+    `current`, the one candidate whose runner-up choices are being
+    checked, fitted once for all its checks; and `best_fits`, each model's best fit on every
+    Training row so far, with what tells it apart and its loss, so the search's winner of each
+    model isn't fitted again: one fit for each model, however many candidates the budget buys;
+    `path_losses`, each Validation loss the stages and the halving asked for, in order (None
+    where it had none), and `entered`, how many candidates tried each round by model;
+    `skipped`, the fits without scores and why; `lines`, the search's lines inside the models
+    step; `balanced`, each sample's row count after class balance; `memory_notes`, the sentence
+    on the settings the memory limit left out of the kernel SVM's draw, or none; `plain_fits`,
+    the plain fits the search can read, by what they were fitted on; and `fits_to_compare`, at
+    most two of each stand-in's stage fits with their losses, those its comparison of Predictor
+    lists may read (`_keep_to_compare`), until the halving begins."""
 
     rows: ModelRows
     plain: dict[str, str]
@@ -1640,6 +1643,7 @@ class _SearchRows:
     losses: dict[tuple[object, ...],
                  tuple[float, tuple[float, float]] | ScoreRefusal | None] = field(
         default_factory=dict)
+    neighbour_refusals: list[str] = field(default_factory=list)
     current: dict[tuple[object, ...], FittedModel | None] = field(default_factory=dict)
     best_fits: dict[str, tuple[tuple[object, ...], float, FittedModel]] = field(
         default_factory=dict)
@@ -1749,7 +1753,9 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
     interactions, Predictor list, rote features and class balance on the Validation part, two
     stand-in models trying each option and kNN its own lists (`_neighbour_lists_of`), then
     successive halving tries its settings within the `suite.budget`, and the best candidate of
-    each model is fitted on every Training row. A
+    each model is fitted on every Training row. kNN is refused before the halving where the
+    nearest rows on its list show nothing (`_neighbour_check_of`), and its plain fits then
+    join `setup["refusals"]`. A
     pinned model (`suite.pin`) skips the stages, its omitted choices the plain fit's, and is
     fitted whether or not `suite.only` names it. The
     choices are saved in `setup["search"]`, which the later steps replay. The stages,
@@ -1789,12 +1795,16 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
     searched += fitted_at_pins
     models = {model: model_row(model).family for model in dict.fromkeys(searched)}
     pinned = {model: found.pin[model] for model in models if model in found.pin}
-    stages, candidates, past_budget = _searched_with_budget(found, suite, models, pinned, saved)
+    stages, candidates, past_budget = _searched_with_budget(inputs, found, models, pinned,
+                                                            saved)
     found.lines.end_stage()
     found.path_losses[:0] = search.stage_fit_losses(found.rows.target_type, stages)
     searched, fit_warnings = _searched_fits_of(found, _best_of_each_model(candidates),
                                                fits.fits, setup)
     _add_list_choices(setup, found, stages, pinned)
+    for refusal in found.neighbour_refusals:
+        setup["refusals"] = {fit.name: refusal for fit in fits.fits
+                             if fit.row == search.NEIGHBOUR_MODEL}
     warnings += fit_warnings
     if refused:
         # There is no path to name a skipped pinned model, so the warnings do.
@@ -1809,21 +1819,52 @@ def _with_search(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
 
 def _target_gate_of(inputs: StepInputs, rows: ModelRows) -> TargetGate:
     """The Target gate's check of the Target of `rows`, on the plain fit's design of every
-    Predictor offered, each missing cell filled: the Training and Validation rows the search's
-    first round of successive halving reads (`halving.round_samples`), and none of the
-    Confirmation part."""
+    Predictor offered, each missing cell filled."""
+    predictors = rows.predictor_sets["full"]
+
+    def designs(training: np.ndarray, validation: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        return (_design_of(rows, predictors, training, constant=False),
+                _design_of(rows, predictors, validation, constant=False))
+    return _shuffle_check_of(inputs, rows, designs)
+
+
+def _neighbour_check_of(inputs: StepInputs, found: _SearchRows, choices: dict[str, str]
+                        ) -> TargetGate:
+    """kNN's check on the space it would read at its stage `choices`: every column of its
+    Predictor list, or their principal components."""
+    predictors = found.listed(choices)
+
+    def designs(training: np.ndarray, validation: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        columns = _neighbour_columns_of(found.rows, predictors,
+                                        np.concatenate([training, validation]))
+        # `columns` holds the Training rows first, then the Validation rows.
+        in_training = np.arange(len(training))
+        in_validation = len(training) + np.arange(len(validation))
+        space = fit_neighbour_space(columns, in_training, seed=SEED,
+                                    reduce=search.reads_reduced(choices))
+        return (space.transform(columns, in_training).to_numpy(),
+                space.transform(columns, in_validation).to_numpy())
+    return _shuffle_check_of(inputs, found.rows, designs, neighbours_alone=True)
+
+
+def _shuffle_check_of(inputs: StepInputs, rows: ModelRows,
+                      designs_of: Callable[[np.ndarray, np.ndarray],
+                                           tuple[np.ndarray, np.ndarray]], *,
+                      neighbours_alone: bool = False) -> TargetGate:
+    """The Target of `rows` checked by its shuffles (`target_gate_of`), on the Training
+    and Validation rows the search's first round of successive halving reads
+    (`halving.round_samples`), and none of the Confirmation part. `designs_of` gives both
+    parts' designs at their positions."""
     training_offered, validation_offered = [
         np.flatnonzero(rows.part == PARTS.index(part)) for part in (TRAINING, VALIDATION)]
     training, validation = next(round_samples(training_offered, validation_offered,
                                               rows.units, SEED))
-    predictors = rows.predictor_sets["full"]
+    training_design, validation_design = designs_of(training, validation)
     return target_gate_of(
-        rows.target, rows.target_type,
-        training_design=_design_of(rows, predictors, training, constant=False),
-        training_values=rows.values[training],
-        validation_design=_design_of(rows, predictors, validation, constant=False),
-        validation_values=rows.values[validation], seed=SEED,
-        units=None if rows.units is None else rows.units[training],
+        rows.target, rows.target_type, neighbours_alone=neighbours_alone,
+        training_design=training_design, training_values=rows.values[training],
+        validation_design=validation_design, validation_values=rows.values[validation],
+        seed=SEED, units=None if rows.units is None else rows.units[training],
         unit=target_units_of(inputs.run_file["objective"]).get(rows.target, ""),
         training_offered=len(training_offered), validation_offered=len(validation_offered))
 
@@ -1851,10 +1892,16 @@ def _add_list_choices(setup: dict[str, object], found: _SearchRows,
     list_choices = {}
     for candidate in setup["search"]["candidates"]:
         model = candidate["model"]
+        without_rote = ""
+        if (found.features and setup["search"]["choices"][candidate["name"]].get(
+                "rote_features") == "off"):
+            without_rote = (" The search turned the rote features (Predictors made from a "
+                            "column, such as a category's frequency) off for this model, so "
+                            "here every Predictor means every one but those.")
         if model == search.NEIGHBOUR_MODEL and knn_compared_lists:
             if model not in pinned and model in reasons:
                 list_choices[candidate["name"]] = (
-                    f"{reasons[model]} {search.PREDICTOR_LIST_RULE} "
+                    f"{reasons[model]}{without_rote} {search.PREDICTOR_LIST_RULE} "
                     f"{NEIGHBOUR_LISTS_CHANGE} A later check of runner-up choices can change "
                     "the model's list.")
             continue
@@ -1863,7 +1910,8 @@ def _add_list_choices(setup: dict[str, object], found: _SearchRows,
             list_choices[candidate["name"]] = (
                 f"This model starts from the Predictor list chosen with {stand_in} as the "
                 "stand-in model, though a later check of runner-up choices can change its "
-                f"list. {reasons[stand_in]} {search.PREDICTOR_LIST_RULE} {changes}")
+                f"list. {reasons[stand_in]}{without_rote} {search.PREDICTOR_LIST_RULE} "
+                f"{changes}")
     if list_choices:
         setup["search"]["list_choices"] = list_choices
 
@@ -1876,7 +1924,7 @@ def _comparison_reasons_of(stages: list[SearchStageResult]) -> dict[str, str]:
     return reasons
 
 
-def _searched_with_budget(found: _SearchRows, suite: dict[str, object], models: dict[str, str],
+def _searched_with_budget(inputs: StepInputs, found: _SearchRows, models: dict[str, str],
                           pinned: dict[str, dict[str, str]], saved: FitCheckpoints
                           ) -> tuple[list[SearchStageResult], list[SearchCandidate],
                                      str | None]:
@@ -1891,13 +1939,13 @@ def _searched_with_budget(found: _SearchRows, suite: dict[str, object], models: 
         stages, candidates = search.run_search(
             found.rows.target_type, found.options, found.training, found.validation,
             models=models, fit_stage=partial(_stage_loss, found),
-            compare_lists=partial(_list_gain, found), halve=partial(_halve, found, suite),
+            compare_lists=partial(_list_gain, found), halve=partial(_halve, inputs, found),
             check_runner_up=partial(_runner_up, found),
             pinned=pinned, fit_pinned=partial(_pinned_candidate, found), seed=SEED,
             run_folder=saved.run_folder, input_fingerprint=found.design(),
             checkpoint_scope=found.rows.target, model_inputs=found.model_inputs,
             neighbour_lists=partial(_neighbour_lists_of, found),
-            budget_minutes=search.budget_minutes_of(suite["budget"]))
+            budget_minutes=search.budget_minutes_of(inputs.run_file["suite"]["budget"]))
     past_budget = None
     for given in caught:
         if isinstance(given.message, SkippedFitWarning):
@@ -2441,15 +2489,16 @@ def _list_gain(found: _SearchRows, stand_in: str, current: dict[str, str],
     return found.lines.fitted(search.list_stage_of(stand_in), fits_on_both)
 
 
-def _halve(found: _SearchRows, suite: dict[str, object],
-            choices: dict[str, dict[str, str]]) -> list[SearchCandidate]:
+def _halve(inputs: StepInputs, found: _SearchRows,
+           choices: dict[str, dict[str, str]]) -> list[SearchCandidate]:
     """Successive halving over the settings of each model the stages gave `choices`, as many
     as the `suite.budget` buys (`_candidates_bought`). The kernel SVM's settings stay
-    within the memory limit, and `found.memory_notes` says what that left out. Counts every
+    within the memory limit, and `found.memory_notes` says what that left out. kNN is checked
+    first (`_neighbour_check_of`), and one refused is never tried. Counts every
     attempt for the path and returns eligible scores."""
     found.fits_to_compare.clear()
     models = {model: model_row(model).family for model in choices}
-    candidates = _candidates_bought(found, suite["budget"], len(models))
+    candidates = _candidates_bought(found, inputs.run_file["suite"]["budget"], len(models))
     first = min(len(found.training), RUNG_TRAINING_ROWS[0])
     ranges = {}
     defaults = {}
@@ -2485,6 +2534,9 @@ def _halve(found: _SearchRows, suite: dict[str, object],
                             memory_limited=memory_limited)
     if KERNEL_SVM in memory_limited:
         found.memory_notes.append(_memory_limit_sentence(fit_memory, planned))
+    if search.NEIGHBOUR_MODEL in choices:
+        # Dropped after the draw, so every other model's candidates are as they were.
+        planned = _without_refused_neighbours(inputs, found, choices, planned)
     # Every planned candidate may reach every round: the allowance the rounds spend within.
     most = sum(_fit_cost(found, candidate.model, candidate.settings,
                          len(found.training)).operations for candidate in planned)
@@ -2494,6 +2546,21 @@ def _halve(found: _SearchRows, suite: dict[str, object],
             fit=partial(_settings_loss, found), fit_cost=partial(_rung_operations, found),
             allowance=most * len(RUNG_TRAINING_ROWS), units=found.rows.units, seed=SEED,
             entered=found.entered, samples=samples)
+
+
+def _without_refused_neighbours(inputs: StepInputs, found: _SearchRows,
+                                choices: dict[str, dict[str, str]],
+                                planned: list[HalvingCandidate]) -> list[HalvingCandidate]:
+    """The `planned` candidates, without kNN's where its check at its stage `choices` refuses
+    it, which `found.neighbour_refusals` then says. Where `suite.rounds` is "off", nothing is
+    checked before the search."""
+    if inputs.run_file["suite"]["rounds"] == "off":
+        return planned
+    check = _neighbour_check_of(inputs, found, choices[search.NEIGHBOUR_MODEL])
+    if not check.refused:
+        return planned
+    found.neighbour_refusals.append(check.neighbour_refusal)
+    return [candidate for candidate in planned if candidate.model != search.NEIGHBOUR_MODEL]
 
 
 def _candidates_bought(found: _SearchRows, budget: str | None, model_count: int) -> float:

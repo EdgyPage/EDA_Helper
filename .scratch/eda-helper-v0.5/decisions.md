@@ -315,3 +315,17 @@ for every offered Predictor, including those the chosen fit does without. Show s
 
 The same evidence supplies the class and partner where D27 calls for them. No additional
 fits just to populate a cell. Leave the details in their existing Topics and Data packet.
+
+## D37 - Effects keeps the event counts, and a run can read them
+
+The user, 2026-12-23: "keep the event counts". v1-21's Q69 decided that a Node's events are offered
+as Predictors: whether one happened, how many, and how long they lasted where the data has start
+and end times. The code has built them since, and no effects run reads them. They stay, and
+[74](issues/74-a-nodes-events-as-exposures.md) connects them.
+
+## D38 - A long history scores only the models it needs on Confirmation
+
+The user, 2026-12-23, agreed to the maintainer's recommendation. With three or more years of
+history, Confirmation scores the models chosen on Validation and those with Segment tables, which
+the Leads' persistence reads, in place of every compared model. The Confirmation table gets
+shorter. [75](issues/75-long-histories-score-fewer-models.md) makes the change.
