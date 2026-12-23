@@ -6,7 +6,9 @@ Data packet holds, and the one a Report's section shows in plain words. It holds
 Every card holds the Predictors in the model's order, each with its Lineage, its transform's
 setting (such as a Box–Cox λ), the levels pooled into "Other" for the models and its fill; every
 setting the Run file may set for its model, with its default beside it, the seed, the stated
-sample of real Training rows and whether the Run file's `suite.only` chose it. Beyond that:
+sample of real Training rows and whether the Run file's `suite.only` chose it. A model that
+fits by iterating also has `convergence`: how each of its fits ended, its iterations where the
+library counts them, and its limit. Beyond that:
 
 - **a closed-form model** (CLOSED_FORMS) holds its formula written out, its link function
   and every coefficient with its interval at the run's confidence level, with each category
@@ -42,7 +44,7 @@ paired difference between runs read.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -257,7 +259,7 @@ def _estimator_json(fit: FittedModel, settings: dict[str, int | float | str]
             note = ("Each kernel column needs a different sampled row. The sample had "
                     f"only {count_of(columns, 'row')}.")
         else:
-            note = ("To help the solver settle, the fit limits kernel columns to one per "
+            note = ("To help the solver converge, the fit limits kernel columns to one per "
                     "four rows used to fit each calibration fold. The limit is at least "
                     f"{number_text(KERNEL_COLUMN_FLOOR)}.")
         evidence["kernel_column_note"] = note
@@ -355,11 +357,15 @@ def _card_head_of(fit: FittedModel, *, target: str, seed: int, level: float,
                   chosen_by_only: bool, settings: list[dict[str, object]],
                   predictors: list[dict[str, object]]) -> dict[str, object]:
     """What every card holds first: its Target, model, list, seed, confidence level, sample,
-    whether `suite.only` chose it, its `settings` beside their defaults, and its
-    Predictors in order (`_predictor_json`)."""
-    return {"target": target, "model": fit.row, "predictor_set": fit.predictor_set,
+    whether `suite.only` chose it, its `settings` beside their defaults, its Predictors in
+    order (`_predictor_json`), and for a model that fits by iterating how each of its fits
+    ended (`suite_models.SolverStop`)."""
+    head = {"target": target, "model": fit.row, "predictor_set": fit.predictor_set,
             "seed": seed, "level": level, "sample": _sample_json(fit.sample),
             "chosen_by_only": chosen_by_only, "settings": settings, "predictors": predictors}
+    if fit.convergence:
+        head["convergence"] = [asdict(stop) for stop in fit.convergence]
+    return head
 
 
 def _predictor_json(name: str, lineage: dict[str, list[str]],

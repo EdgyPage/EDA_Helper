@@ -46,10 +46,11 @@ from sklearn.tree import DecisionTreeRegressor
 from statsmodels.miscmodels.ordinal_model import OrderedModel
 from statsmodels.regression.quantile_regression import QuantReg, QuantRegResults
 from statsmodels.tools.numdiff import approx_fprime
+from statsmodels.tools.sm_exceptions import ConvergenceWarning as StatsmodelsConvergenceWarning
 
 from eda_helper import cache as column_cache
 from eda_helper import (costs, halving, intervals, missing_data, predictions, rules, run_file,
-                        segments, steps_explore_model_rows, suite_models, suite_tests,
+                        segments, steps_explore_model_rows, suite_models, suite_tests, survival,
                         understanding)
 from eda_helper.clean_dataset import PARTS
 from eda_helper.refusals import Refused
@@ -645,7 +646,7 @@ def test_the_ordered_logit_is_statsmodels_fit_to_its_tolerance() -> None:
     results = fit_named("ordinal", "ordered_logit").estimator
     model = results.model
     direct = OrderedModel(model.endog, model.exog, distr="logit").fit(
-        method="bfgs", disp=False, maxiter=suite_models.MOST_ITERATIONS)
+        method="bfgs", disp=False, maxiter=suite_models.ORDERED_LOGIT_ITERATIONS)
     np.testing.assert_allclose(results.params, direct.params, rtol=1e-4, atol=1e-5)
     np.testing.assert_allclose(results.bse, direct.bse, rtol=1e-3)
     np.testing.assert_allclose(model.predict(results.params),
@@ -1945,7 +1946,8 @@ def quietly_fitted(estimator: Pipeline, design: np.ndarray, target: np.ndarray) 
 def direct_linear_svr(seed: int) -> Pipeline:
     """The linear SVR as scikit-learn fits it: each design column scaled to the same spread,
     then C 1 and epsilon 0."""
-    return make_pipeline(StandardScaler(), LinearSVR(C=1.0, epsilon=0.0, random_state=seed))
+    return make_pipeline(StandardScaler(), LinearSVR(
+        C=1.0, epsilon=0.0, random_state=seed, max_iter=suite_models.LIBLINEAR_ITERATIONS))
 
 
 def direct_linear_svm(seed: int) -> Pipeline:
@@ -2203,6 +2205,146 @@ def test_the_largest_kernel_pair_the_search_may_draw_fits_within_its_memory_limi
 NUMBER_SETS = {"full": ["x1", "x2"]}
 
 
+# Every model that fits by iterating, with a Target type it reads, the limit it stops at and
+# one too low for its planted rows. A GLM is left out: one that doesn't settle is refused.
+ITERATING = [
+    ("linear_svm", "boolean", "LIBLINEAR_ITERATIONS", 1),
+    ("linear_svr", "numeric", "LIBLINEAR_ITERATIONS", 2),
+    ("approximate_kernel_svm", "boolean", "LIBLINEAR_ITERATIONS", 2),
+    ("approximate_kernel_svm", "numeric", "LIBLINEAR_ITERATIONS", 2),
+    ("elastic_net", "numeric", "ELASTIC_NET_ITERATIONS", 2),
+    ("quantile_median", "numeric", "QUANTILE_ITERATIONS", 2),
+    ("quantile_p90", "numeric", "QUANTILE_ITERATIONS", 2),
+    ("multinomial_logit", "categorical", "MOST_ITERATIONS", 1),
+    ("ordered_logit", "ordinal", "ORDERED_LOGIT_ITERATIONS", 2),
+    ("robust_regression", "numeric", "MOST_ITERATIONS", 2),
+    ("cox", suite_models.TIME_TO_EVENT, "COX_ITERATIONS", 1),
+]
+# The fits whose library doesn't say how many iterations a converged one took.
+UNCOUNTED = ("tuning folds", "ordered_logit", "cox")
+CALIBRATION_FITS = ["calibration fold 1", "calibration fold 2", "calibration fold 3"]
+
+
+def solver_fits_of(row: str, kind: str) -> list[str]:
+    """The solver's fits one fit of `row` makes on a Target of `kind`, by name in order."""
+    if row == "elastic_net":
+        return ["tuning folds", "final"]
+    if row in ("linear_svm", "approximate_kernel_svm") and kind == "boolean":
+        return CALIBRATION_FITS
+    return ["final"]
+
+
+def planted_cox() -> tuple[suite_models.FittedModel, list[str]]:
+    """Cox on 600 Units whose hazard rises with `x1`, with the warnings its fit gave."""
+    rng = np.random.default_rng(29)
+    x1 = pd.Series(rng.normal(size=600), name="x1")
+    table = pd.DataFrame({"days": np.ceil(rng.exponential(300 * np.exp(-1.5 * x1))),
+                          "ended": rng.random(600) < 0.7})
+    durations = survival.durations_of(table, {"duration": "days", "event": "ended"})
+    made, warned = suite_models.time_to_event_fits_of(
+        durations, {"x1": x1}, {"full": ["x1"]}, {"x1": "numeric"},
+        np.ones(600, dtype=bool), level=0.95)
+    (fit,) = [each.saved for each in made if each.saved is not None]
+    return fit, warned
+
+
+def iterating_fit(row: str, kind: str) -> tuple[suite_models.FittedModel, list[str]]:
+    """The model of `row` on `kind`'s planted Target, with the warnings its fit gave."""
+    if row == "cox":
+        return planted_cox()
+    return suite_models.fit_with_warnings(suite_models.model_row(row), model_rows(kind), "full")
+
+
+@pytest.mark.parametrize(("row", "kind", "limit_name", "_low"), ITERATING)
+def test_a_fit_ends_by_converging_below_its_limit(row: str, kind: str, limit_name: str,
+                                                  _low: int) -> None:
+    fit, warned = iterating_fit(row, kind)
+    limit = getattr(suite_models, limit_name)
+
+    assert [each.fit for each in fit.convergence] == solver_fits_of(row, kind)
+    for each in fit.convergence:
+        assert (each.stop, each.limit) == ("converged", limit)
+        if each.fit not in UNCOUNTED and row not in UNCOUNTED:
+            assert 0 < each.iterations < limit
+    assert not warned
+
+
+@pytest.mark.parametrize(("row", "kind", "limit_name", "low"), ITERATING)
+def test_a_fit_that_can_t_converge_stops_at_its_limit_and_records_it(
+        monkeypatch: pytest.MonkeyPatch, row: str, kind: str, limit_name: str,
+        low: int) -> None:
+    monkeypatch.setattr(suite_models, limit_name, low)
+    fit, warned = iterating_fit(row, kind)
+
+    assert [each.fit for each in fit.convergence] == solver_fits_of(row, kind)
+    for each in fit.convergence:
+        assert (each.stop, each.limit) == ("limit", low)
+        if each.fit != "tuning folds":
+            assert each.iterations == low
+    if row != "robust_regression":  # The suite's own loop, whose library has no warning.
+        assert any(suite_models.model_row(row).title in sentence for sentence in warned)
+
+
+def test_elastic_net_s_tuning_folds_are_recorded_apart_from_its_final_fit(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # Two near copies and a faint signal: the penalty chosen settles in about 150 passes, and
+    # the weakest penalties tried on the folds take more than 1,000.
+    columns = planted_columns("numeric")
+    x1 = columns["x1"].to_numpy()
+    noise = np.random.default_rng(3).normal(size=len(x1))
+    columns["x2"] = pd.Series(x1 + 0.01 * columns["x2"].to_numpy(), name="x2")
+    columns["target"] = pd.Series(noise + 0.1 * x1, name="target")
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, unit_key="unit",
+                                      seed=7, level=0.95)
+    monkeypatch.setattr(suite_models, "ELASTIC_NET_ITERATIONS", 400)
+    fit, warned = suite_models.fit_with_warnings(suite_models.model_row("elastic_net"), rows,
+                                                 "full")
+
+    assert [(each.fit, each.stop) for each in fit.convergence] == [
+        ("tuning folds", "limit"), ("final", "converged")]
+    assert warned
+
+
+def test_the_kernel_svm_s_folds_converge_on_a_sample_of_75_rows() -> None:
+    # At liblinear's own limit of 1,000 all three folds stopped short (35's reader).
+    model = "approximate_kernel_svm"
+    rows = rows_with_settings("boolean", {model: {"rows": 75, "components": 165}})
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="n_components > n_samples")
+        fit = quiet_fit(model, rows)
+
+    assert [(each.fit, each.stop) for each in fit.convergence] == [
+        (name, "converged") for name in CALIBRATION_FITS]
+    assert [each.iterations for each in fit.convergence] == list(fit.estimator.fold_iterations)
+
+
+def stopped_by_its_solver(monkeypatch: pytest.MonkeyPatch, row: str) -> None:
+    """Make the library of `row` report a stop of its own, far below its iteration limit:
+    BFGS's loss of precision, or quantile regression's repeating cycle."""
+    library = OrderedModel if row == "ordered_logit" else QuantReg
+    fit = library.fit
+
+    def stopped(model: OrderedModel | QuantReg, *args: object, **kwargs: object) -> object:
+        results = fit(model, *args, **kwargs)
+        if row == "ordered_logit":
+            results.mle_retvals.update(converged=False, warnflag=2)
+        warnings.warn("The solver stopped.", StatsmodelsConvergenceWarning, stacklevel=2)
+        return results
+
+    monkeypatch.setattr(library, "fit", stopped)
+
+
+@pytest.mark.parametrize(("row", "kind"), [("ordered_logit", "ordinal"),
+                                           ("quantile_median", "numeric")])
+def test_a_solver_s_own_early_stop_is_not_put_down_to_the_limit(
+        monkeypatch: pytest.MonkeyPatch, row: str, kind: str) -> None:
+    stopped_by_its_solver(monkeypatch, row)
+    fit, warned = iterating_fit(row, kind)
+
+    assert [(each.fit, each.stop) for each in fit.convergence] == [("final", "solver")]
+    assert warned
+
+
 def rows_with_settings(target_type: str, settings: dict[str, object],
                        sets: dict[str, list[str]] = SETS) -> suite_models.ModelRows:
     """The planted columns of `target_type` as the models read them, with `settings`."""
@@ -2329,7 +2471,9 @@ def test_the_linear_svr_fits_as_scikit_learn_does_at_its_c_and_epsilon() -> None
     fit = quiet_fit("linear_svr", rows)
     positions = training_rows(columns)[rows.sample.rows]
     direct = quietly_fitted(
-        make_pipeline(StandardScaler(), LinearSVR(C=5.0, epsilon=0.5, random_state=7)),
+        make_pipeline(StandardScaler(), LinearSVR(
+            C=5.0, epsilon=0.5, random_state=7,
+            max_iter=suite_models.LIBLINEAR_ITERATIONS)),
         design_of(columns, positions, constant=False), rows.values[positions])
     validation = validation_rows(rows)
     np.testing.assert_allclose(suite_models.predictions_of(fit, rows, validation),

@@ -26,7 +26,7 @@ At 50,000 rows and 300 columns they take 120 MB, at 8 bytes per value.
 For a yes/no, category or ordered-category Target, the linear SVM uses the new columns.
 To turn its distances into chances, it splits the sample into three parts, called folds.
 It fits on two parts and calibrates on the third, taking each part in turn. With too few
-rows per column the solver can take many iterations to settle. The Toolbox limits the
+rows per column the solver can take many iterations to converge. The Toolbox limits the
 columns to a quarter of the rows in the smallest of these fits, rounded down. The limit
 is at least 100. The search draws only up to the limit.
 
@@ -67,7 +67,11 @@ settings in the Run file. The Run plan warns when the new columns would pass 600
   bends, at more memory and time.
 - Every class with rows in the sample, or the model isn't fitted, and a warning proposes merging the
   class with one like it; the run goes on.
-- A fit that stops before it settles gives scikit-learn's warning, shown with the model.
+- A fit stops when it converges, which means more passes over the rows would barely change it.
+  The Model card calls these passes iterations. A fit that reaches the limit of 1,000,000 passes
+  first gives scikit-learn's warning, shown with the model, and its Model card says it stopped
+  without converging.
+  For classes, the card names each calibration fold whose fit stopped there.
 
 ## Its effect size, and how to read it
 

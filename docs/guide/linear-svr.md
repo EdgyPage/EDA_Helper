@@ -32,7 +32,10 @@ setting changed.
 
 - A straight line through the Target, as OLS's: gradient boosting, beside it, shows whether a bent
   one does better.
-- A fit that stops before it settles gives scikit-learn's warning, shown with the model.
+- A fit stops when it converges, which means more passes over the rows would barely change it.
+  The Model card calls these passes iterations. A fit that reaches the limit of 1,000,000 passes
+  first gives scikit-learn's warning, shown with the model, and its Model card says it stopped
+  without converging.
 
 ## Its effect size, and how to read it
 

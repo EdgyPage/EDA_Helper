@@ -34,7 +34,10 @@ it when it is changed.
   whether a bent one does better.
 - Every class with rows in the sample, or the fit is refused with a warning proposing to merge the
   class with one like it.
-- A fit that stops before it settles gives scikit-learn's warning, shown with the model.
+- A fit stops when it converges, which means more passes over the rows would barely change it.
+  The Model card calls these passes iterations. A fit that reaches the limit of 1,000,000 passes
+  first gives scikit-learn's warning, shown with the model, and its Model card says it stopped
+  without converging. The card names each of the three folds whose fit stopped there.
 
 ## Its effect size, and how to read it
 

@@ -780,7 +780,6 @@ CODE_SIZES = {
     "predict_rows": suite_models.PREDICT_ROWS,
     "glm_passes": streamed_fits.MOST_PASSES,
     "newton_iterations": suite_models.MOST_ITERATIONS,
-    "bfgs_iterations": suite_models.MOST_ITERATIONS,
     "huber_iterations": suite_models.MOST_ITERATIONS,
     "largest_count": suite_distributions.LARGEST_COUNT,
     "trees": suite_models.FOREST_TREES,
