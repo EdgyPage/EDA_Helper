@@ -19,10 +19,11 @@ of at most 20,000 Training rows, since every prediction searches all the rows it
 states that sample's size, how many rows it was drawn from, and its seed.
 
 On each Target, the guided search compares kNN's Predictor lists by kNN's own Validation scores.
-kNN reads a scaled design: one column for each number Predictor and one 0/1 column for each level
-of a category after the first, all scaled to the same spread. Where that has more than 15 columns,
-one of the lists is the reduced list: every Predictor, read through a few principal components in
-place of the columns. It keeps as many components as the
+kNN reads one column for each number Predictor and one 0/1 column for each level of a category after
+the first, all scaled to the same spread: its scaled design. Where that has more than 15 columns, one
+of the lists is the reduced list: every Predictor, read through a few principal components in place
+of the columns. The Toolbox chose 15 as a cut-off, since reducing a design of few columns made kNN
+worse on some of the data it was tried on. The reduced list keeps as many components as the
 rows' intrinsic dimension rounded up, or as hold 90% of the variance if that is fewer. kNN keeps
 every column unless another list is shown better on the same Validation rows. The plain fit always
 reads every column. The Model card says which it read, with the intrinsic dimension and the

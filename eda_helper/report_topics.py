@@ -85,6 +85,14 @@ TOPICS = {topic.key: topic for topic in (
           name="Graph checks",
           question="Does the observed evidence contradict the proposed graph's assumptions?",
           sections=("contradictions", "checks")),
+    Topic(key="experimental_design",
+          name="Experimental design",
+          question="What was the experiment designed to establish?",
+          sections=("factors", "assignment_plan")),
+    Topic(key="design_integrity",
+          name="Design integrity",
+          question="How closely did assignment, balance and compliance follow the plan?",
+          sections=("assignment", "balance", "compliance")),
     Topic(key="effect_estimation",
           name="Effect estimation",
           question="How large were the effects and how precise were the estimates?",
@@ -114,14 +122,6 @@ TOPICS = {topic.key: topic for topic in (
           name="Recurrence",
           question="Did the patterns recur in later observations?",
           sections=("recurrence", "later_observations")),
-    Topic(key="experimental_design",
-          name="Experimental design",
-          question="What was the experiment designed to establish?",
-          sections=("factors", "assignment_plan")),
-    Topic(key="design_integrity",
-          name="Design integrity",
-          question="How closely did assignment, balance and compliance follow the plan?",
-          sections=("assignment", "balance", "compliance")),
     Topic(key="hypothesis_testing",
           name="Hypothesis tests",
           question="What did the tests of the declared hypotheses show?",
@@ -218,13 +218,14 @@ def planned_topics(contributions: tuple[Contribution, ...], evidence: Mapping[st
 # the Reporting scope left it out, or the evidence couldn't be made. Each says what would
 # fill it.
 def elsewhere_reason(workflows: Sequence[str]) -> str:
-    """A Topic this Workflow never fills: the `workflows` that do, by name."""
+    """A Topic this Workflow never fills: the `workflows` that can, by name. Whether one
+    does can depend on its settings."""
     if not workflows:
         return "No Workflow covers it yet."
     names = workflows[-1]
     if len(workflows) > 1:
         names = f"{', '.join(workflows[:-1])} or {names}"
-    return f"Another Workflow covers it: the {names} Workflow."
+    return f"Another Workflow can cover it: the {names} Workflow."
 
 
 def setting_reason(why: str, setting: str, change: str) -> str:
@@ -246,4 +247,4 @@ def scope_reason(key: str) -> str:
 
 def unmade_reason(what: str) -> str:
     """A Topic whose evidence couldn't be made: `what` is missing."""
-    return f"{what} The run's warnings say why."
+    return f"{what} The warnings in the run's notebook may say why."

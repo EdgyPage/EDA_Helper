@@ -201,9 +201,7 @@ def run_lineage_of(results: dict[str, StepResult], decisions: dict[str, dict[str
             add_lineage_entry(lineage, lineage_entry_of(record, step, decision))
         for proposal in result.proposals:
             decision = decision_in(decisions, proposal.id)
-            is_rejected = (decision is not None and not decision.stale
-                           and decision.answer == "reject")
-            if is_rejected and proposal.id not in changing_no_column:
+            if stands(decision, ("reject",)) and proposal.id not in changing_no_column:
                 for entry in left_as_it_was_entries(proposal, decision):
                     add_lineage_entry(lineage, entry)
         for entry in result.lineage_entries:
@@ -220,11 +218,17 @@ def decision_in(decisions: dict[str, dict[str, object]], proposal_id: str) -> De
     return Decision(proposal_id=proposal_id, **decisions[proposal_id])
 
 
+def is_open(decision: Decision | None) -> bool:
+    """Whether a Proposal with `decision` still waits for one: it has none, or a stale one.
+    The one test of an open Proposal."""
+    return decision is None or decision.stale
+
+
 def stands(decision: Decision | None, answers: tuple[str, ...] = GOING_AHEAD) -> bool:
     """Whether `decision` lets its Proposal's change go ahead: there is one, it isn't stale,
     and its answer is one of `answers`, "accept" or "change" unless named. The one test of a
     Decision going ahead."""
-    return decision is not None and not decision.stale and decision.answer in answers
+    return not is_open(decision) and decision.answer in answers
 
 
 def standing_ids_under(decisions: dict[str, dict[str, object]], prefix: str,

@@ -37,7 +37,6 @@ from dataclasses import dataclass
 import numpy as np
 
 from .intervals import benjamini_hochberg_adjusted, unit_codes_of
-from .text import number_text, p_value_text, percent_text
 
 # The copies a shuffle test draws by default: p's floor is then 1 / 100.
 DEFAULT_COPIES = 99
@@ -71,23 +70,6 @@ class ShuffleTest:
     def kept(self) -> bool:
         """Whether the relation is kept: p at most alpha."""
         return self.p <= self.alpha
-
-    def sentence(self, what: str) -> str:
-        """The Report's sentence on this test, `what` naming what was shuffled."""
-        verdict = "kept" if self.kept else "not kept"
-        threshold = number_text(self.alpha, pastable=True)
-        if math.isfinite(self.alpha) and float(threshold) != self.alpha:
-            threshold = f"about {threshold}"
-        # A percentage with one decimal place could round the upper bound down to zero.
-        bound = (percent_text(self.alpha, whole_bare=True) if self.alpha == round(self.alpha, 3)
-                 else "the chosen threshold")
-        return (f"A shuffle test shuffled {what} {number_text(self.copies)} times from seed "
-                f"{self.seed}: {p_value_text(self.p)}, {verdict} at {threshold}. "
-                "To calculate p, the test counts shuffled scores equal to the real score "
-                "as well as higher scores. It keeps the relation if the unrounded p is at "
-                "or below the threshold. "
-                "If there is no relation and each allowed shuffle is as likely as the real "
-                f"order, the chance that this test alone keeps a relation is at most {bound}.")
 
 
 def p_value(real: float, copies: np.ndarray) -> float:

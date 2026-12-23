@@ -27,7 +27,8 @@ Segment:
   estimate: where that interval holds 0.
 - **An exposure made from a Node's events** (`graph.event_columns_of`) moves by one visit or
   one hour, a count most Units share included, and its claim says so in plain words: "each
-  further visit to Inspection", "having been to Rework", "each further hour at Picking".
+  further visit to Inspection", "having been to Rework", "each further hour from first
+  start to last end at Picking".
 - **A category exposure** has no contrast: its levels are each compared with the best level
   in the direction the Objective names as better (`better_of`), or with the level with the
   most rows where it names none, by `best_level.comparison_with_best` (Hsu's MCB), on the
@@ -94,7 +95,9 @@ from .refusals import Refused, refuse
 from .streamed_fits import StreamedFit, design_chunks, glm_fit, ols_fit
 from .suite_transforms import is_yes_no
 from .units import REACHED_THE_END
-from .wording import graph_conditional_sentence, joined_as_list, level_against_best_text
+from .wording import (
+    count_of, graph_conditional_sentence, joined_as_list, level_against_best_text,
+)
 
 # The percentiles a numeric exposure moves between, and how a claim names them.
 CONTRAST_PERCENTILES = [0.25, 0.75]
@@ -107,8 +110,11 @@ EVENT_CONTRASTS_TEXT = ("Where an exposure is made from a Node's events, a count
                         "more visit, a duration by one more hour, and whether it happened from "
                         "no to yes.")
 # The least share of Units that had been to a Node, and that hadn't, below which the Report
-# warns that nearly every Unit is alike.
+# warns that nearly every Unit is alike, and that warning, `few` saying how many weren't.
 LEAST_SHARE_ON_EACH_SIDE = 0.05
+NEARLY_ALIKE_WARNING = ("Whether a Unit had been to {node} is the same for nearly every Unit "
+                        "here ({few}), so there is little to compare: the estimate rests on "
+                        "those few.")
 # Below this many days, standard errors clustered by day run too small (Cameron and Miller
 # 2015).
 FEWEST_DAYS = 30
@@ -479,7 +485,7 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
     model = _model_of(table, target, exposure, adjustment.columns, day_column, contrast,
                       level, claim_wording.drawn)
     if exposure in model.levels:
-        return _level_comparison_of(model, adjustment, rows=len(table), graph=graph,
+        return _level_comparison_of(model, adjustment, table=table, graph=graph,
                                     target=target, is_yes_no_target=is_yes_no_target,
                                     units=units, better=better,
                                     dropped_out_share=dropped_out_share, segment=segment,
@@ -507,12 +513,14 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
         minimal_estimate=minimal.estimate, minimal_interval=minimal.interval,
         sensitivity_measure=sensitivity_measure, sensitivity=found.sensitivity,
         interval_sensitivity=found.interval_sensitivity,
-        reaches_target=claim_wording.reaches_target, 
+        reaches_target=claim_wording.reaches_target,
         is_from_events=claim_wording.event_column is not None)
     return replace(effect, claim=_claim_of(effect, model, claim_wording),
                    sentences=(_sensitivity_sentences(effect, level, graph=claim_wording.drawn)
                               + _warning_sentences(effect, level, graph=claim_wording.drawn)
-                              + _event_sentences(effect, model, claim_wording.event_column)
+                              + _nearly_alike_sentences(effect, model,
+                                                        claim_wording.event_column)
+                              + _never_there_sentences(table, effect, claim_wording.drawn)
                               + _dropped_out_sentences(target, dropped_out_share)
                               + adjustment.notes))
 
@@ -685,15 +693,15 @@ def _refuse_one_level(model: _Model, target: str) -> None:
                f"{model.exposure} can differ from another on it.")
 
 
-def _level_comparison_of(model: _Model, adjustment: AdjustmentSet, *, rows: int, graph: str,
-                         target: str, is_yes_no_target: bool, units: str, better: str | None,
-                         dropped_out_share: float, segment: str,
+def _level_comparison_of(model: _Model, adjustment: AdjustmentSet, *, table: pd.DataFrame,
+                         graph: str, target: str, is_yes_no_target: bool, units: str,
+                         better: str | None, dropped_out_share: float, segment: str,
                          claim_wording: _Wording) -> NodeEffect:
-    """A category exposure's effect on `target`, from `rows` Units: each level against the
-    best level in the direction `better` (or, with None, the level with the most rows), by
-    Hsu's MCB on the Target with what the adjustment set explains taken out, each level's own
-    part left in. A yes/no Target is read as a share, adjusted by least squares, and its
-    differences given in percentage points; its spread can't be read from its rows."""
+    """A category exposure's effect on `target`, from the Units of `table`: each level
+    against the best level in the direction `better` (or, with None, the level with the most
+    rows), by Hsu's MCB on the Target with what the adjustment set explains taken out, each
+    level's own part left in. A yes/no Target is read as a share, adjusted by least squares,
+    and its differences given in percentage points; its spread can't be read from its rows."""
     codes = model.predictors[model.exposure]
     levels = model.levels[model.exposure]
     _refuse_one_level(model, target)
@@ -706,9 +714,9 @@ def _level_comparison_of(model: _Model, adjustment: AdjustmentSet, *, rows: int,
         comparison = _rate_comparison_of(comparison)
         units = YES_NO_UNITS
         scale = 100.0
-    table = comparison.table
+    levels_table = comparison.table
     # Each level against the reference, its difference and interval in the Target's units.
-    compared = table[table["level"] != comparison.reference].copy()
+    compared = levels_table[levels_table["level"] != comparison.reference].copy()
     compared[["difference", "low", "high"]] *= scale
     named = compared[compared["level"] != OTHER_LEVEL]
     if len(named) == 0:
@@ -722,7 +730,7 @@ def _level_comparison_of(model: _Model, adjustment: AdjustmentSet, *, rows: int,
         estimate=float(compared.at[furthest, "difference"]),
         interval=(float(compared.at[furthest, "low"]), float(compared.at[furthest, "high"])),
         units=units, p_value=comparison.overall_p, standard_error_kind="classical",
-        n=len(model.target), rows_left_out=rows - len(model.target),
+        n=len(model.target), rows_left_out=len(table) - len(model.target),
         adjustment=list(adjustment.columns),
         minimal_adjustment=list(adjustment.minimal_columns),
         reaches_target=claim_wording.reaches_target, comparison=comparison)
@@ -738,6 +746,7 @@ def _level_comparison_of(model: _Model, adjustment: AdjustmentSet, *, rows: int,
     return replace(effect, claim=claim,
                    sentences=(level_sentences
                               + _comparison_sentences(effect, comparison, target_words)
+                              + _never_there_sentences(table, effect, claim_wording.drawn)
                               + _dropped_out_sentences(target, dropped_out_share)
                               + adjustment.notes))
 
@@ -1204,18 +1213,12 @@ def _warning_sentences(effect: NodeEffect, level: float, *, graph: CausalGraph) 
     return sentences
 
 
-def _event_sentences(effect: NodeEffect, model: _Model,
-                     event_column: EventColumn | None) -> list[str]:
-    """What to know of an exposure made from a Node's events: that nearly every Unit is alike
-    in whether any happened, or that a Unit never there has no hours to read. None for a
-    measured one."""
-    if event_column is None or event_column.holds == COUNT:
+def _nearly_alike_sentences(effect: NodeEffect, model: _Model,
+                            event_column: EventColumn | None) -> list[str]:
+    """That nearly every Unit is alike in whether any of the exposure's events happened; none
+    where they aren't, or for any other exposure."""
+    if event_column is None or event_column.holds != HAPPENED:
         return []
-    if event_column.holds == DURATION:
-        if effect.rows_left_out == 0:
-            return []
-        return [f"A Unit that was never at {event_column.node} has no hours there, so it isn't "
-                "in this estimate."]
     there = int(model.predictors[model.exposure].sum())
     never = effect.n - there
     if min(there, never) >= LEAST_SHARE_ON_EACH_SIDE * effect.n:
@@ -1223,8 +1226,39 @@ def _event_sentences(effect: NodeEffect, model: _Model,
     few = f"only {number_text(there)} of the {number_text(effect.n)} had been there"
     if never < there:
         few = f"only {number_text(never)} of the {number_text(effect.n)} had not been there"
-    return [f"Whether a Unit had been to {event_column.node} is the same for nearly every Unit "
-            f"here ({few}), so there is little to compare: the estimate rests on those few."]
+    return [NEARLY_ALIKE_WARNING.format(node=event_column.node, few=few)]
+
+
+def nearly_alike_warning_in(sentences: str, node: str) -> str:
+    """`NEARLY_ALIKE_WARNING` on `node` as an estimate's saved `sentences` hold it, "" where
+    they don't, so a Report shows it wherever it shows the claim."""
+    opening, closing = NEARLY_ALIKE_WARNING.replace("{node}", node).split("{few}")
+    _, found, after = sentences.partition(opening)
+    if not found:
+        return ""
+    return f"{opening}{after.partition(closing)[0]}{closing}"
+
+
+def _never_there_sentences(table: pd.DataFrame, effect: NodeEffect,
+                           graph: CausalGraph) -> list[str]:
+    """For each duration the estimate moves or holds fixed, how many Units of `table` it
+    leaves out for having none; nothing where every Unit has one."""
+    sentences = []
+    for column in dict.fromkeys([effect.exposure, *effect.adjustment]):
+        event_column = event_column_named(graph, column)
+        if event_column is None or event_column.holds != DURATION:
+            continue
+        missing = int(table[column].isna().sum())
+        if missing == 0:
+            continue
+        were, they, are = "were", "they have", "aren't"
+        if missing == 1:
+            were, they, are = "was", "it has", "isn't"
+        sentences.append(
+            f"{count_of(missing, 'Unit')} {were} never at {event_column.node}, or had no visit "
+            f"there the run could use, so {they} no hours there and {are} in this estimate, "
+            "which uses those hours.")
+    return sentences
 
 
 def _dropped_out_sentences(target: str, dropped_out_share: float) -> list[str]:

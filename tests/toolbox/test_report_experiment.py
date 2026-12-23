@@ -31,10 +31,10 @@ import pytest
 
 import offline_policy
 import report_checks
-from test_report_overview import published_index_problems, row_of
+from test_report_overview import index_rows, published_index_problems, row_of
 from test_report_run import how_this_run_ran_problems
 from eda_helper import (page, report, report_claims, report_experiment, report_history,
-                        report_overview, steps_experiment, wording, workflows)
+                        report_overview, report_topics, steps_experiment, wording, workflows)
 from eda_helper.report_overview import Finding, WrittenFinding
 from eda_helper.report_results import claims_of, ledger_entries_of
 from test_report_describe import (headlines_not_drawn_in, sections_of,
@@ -223,6 +223,8 @@ def test_aliases_follow_the_interactions_they_limit(aliased: Experimented) -> No
 def test_one_factor_leaves_no_interactions_page(troubled: Experimented) -> None:
     overview = report_checks.report_path(troubled.run_folder).read_text(encoding="utf-8")
     assert "Inapplicable" in overview and "only one Factor" in overview
+    # 10's beginner reader: naming a Factor after the run doesn't make it an assigned one.
+    assert "Name a second Factor in experiment.factors to cover it" not in shown_text(overview)
     assert not report_checks.topic_path(troubled.run_folder, "interactions").exists()
 
 
@@ -359,8 +361,15 @@ def test_the_declared_hypotheses_are_adjusted_by_holm_and_the_rest_marked_explor
 
 
 def test_the_checks_come_before_any_effect(factorial: Experimented) -> None:
-    # The index lists every Topic in `TOPICS`' one order (D11); the Workflow's reading
-    # order, checks first, is its plan's, which publication.json records.
+    # Both the reading order publication.json records and the index a reader follows.
+    index = index_rows(report_checks.tree_of(overview_of(factorial)))
+    named = [report_checks.text_of(row).strip() for row in index]
+    places = {key: next(place for place, name in enumerate(named)
+                        if name.startswith(report_topics.TOPICS[key].name))
+              for key in ("experimental_design", "design_integrity", "hypothesis_testing",
+                          "effect_estimation", "interactions")}
+    assert max(places["experimental_design"], places["design_integrity"]) < min(
+        places["hypothesis_testing"], places["effect_estimation"], places["interactions"])
     folder = report_checks.publication_folder(factorial.run_folder)
     order = list(report_history.publication_of(folder)["overview"]["questions"])
     checks = order.index("design_integrity")

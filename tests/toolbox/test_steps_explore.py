@@ -67,6 +67,7 @@ from eda_helper.records import (
 )
 from eda_helper.refusals import Refused
 from eda_helper.run import Run, step_fingerprints_of
+from eda_helper.text import number_text
 
 import report_checks
 import scaling
@@ -2066,6 +2067,20 @@ def test_a_long_history_s_confirmation_table_says_why_each_model_is_there(
     assert "compared on Validation only" in shown and "for the Leads" in shown
 
 
+def test_the_confirmation_caption_opens_shortly_and_counts_confirmation_rows(
+        long_history: ConfirmedStudy) -> None:
+    # 75's beginner reader, stops 9 and 10.
+    scores = artifact_of(long_history.result, "table:confirmation-scores-value")
+    opening = scores.caption.split(". ")[0]
+    assert len(opening.split()) <= 35, opening
+    for name in long_history.chosen:
+        assert name in scores.caption, name
+    rows = long_history.calls[0][1]
+    counts = rows.counts.set_index("part").loc["confirmation"]
+    assert (f"{number_text(counts['complete'])} of {number_text(counts['rows'])} "
+            "Confirmation rows") in scores.caption
+
+
 def test_a_long_history_that_leaves_no_model_out_does_not_say_it_did(tmp_path: Path) -> None:
     inputs = segment_study(tmp_path, three_years=True, few=True)
     with fewer_resamples():
@@ -2103,6 +2118,38 @@ def test_a_network_left_out_of_a_long_history_s_scores_still_limits_their_rows(
     (named, rows), = study.calls
     assert network not in named, "it has no Segment table and wasn't chosen"
     assert np.array_equal(rows.part == confirmation_part, shared[0])
+    # 75's beginner reader, stop 8: the table has fewer rows for a model it doesn't list.
+    caption = artifact_of(study.result, "table:confirmation-scores-value").caption
+    counts = rows.counts.set_index("part").loc["confirmation"]
+    assert "Bayesian network" in caption
+    assert (f"{number_text(counts['complete'])} of {number_text(counts['rows'])} "
+            "Confirmation rows") in caption
+
+
+def test_a_network_that_shares_no_row_is_not_said_to_miss_a_score_no_one_needs(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 75's beginner reader, stop 7: the network was neither picked nor given a Segment table,
+    # so its score isn't missing, and the Leads are still checked.
+    inputs = segment_study(tmp_path, three_years=True, few=True)
+    again = steps_explore_confirmation._rows_and_fits_again_of
+    confirmation_part = clean_dataset.PARTS.index("confirmation")
+
+    def with_network(*args: object) -> tuple[suite_models.ModelRows, suite_models.ModelFits]:
+        rows, fits = again(*args)
+        part = np.where(rows.part == confirmation_part, -1, rows.part)
+        ols, = [fit for fit in fits.fits if fit.name == "ols (full)"]
+        fit = suite_models.fit_bayesian_network(
+            dataclasses.replace(rows, part=part, graph_regression=ols), "full")
+        return (dataclasses.replace(rows, graph_rows=dataclasses.replace(rows, part=part)),
+                dataclasses.replace(fits, fits=[*fits.fits, fit]))
+
+    monkeypatch.setattr(steps_explore_confirmation, "_rows_and_fits_again_of", with_network)
+    with fewer_resamples():
+        result = steps_explore_confirmation.confirmation(inputs)
+    caption = artifact_of(result, "table:confirmation-scores-value").caption
+    assert "Bayesian network" in caption
+    assert "score is unavailable" not in caption
+    assert "gap shows again" in caption
 
 
 def test_each_class_names_its_models_once_above_its_leads(tmp_path: Path) -> None:

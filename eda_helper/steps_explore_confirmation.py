@@ -56,9 +56,8 @@ from .steps_explore_segments import (
     _views_from_predictions_of,
 )
 from .suite_models import (
-    CLASS_TYPES, NUMBER_TYPES, ModelRows, ModelScores, complete_rows_sentence,
-    ModelFits, confirmation_scores_of, confusion_matrix_of, model_name_of, predictions_of,
-    search_gain_of,
+    CLASS_TYPES, NUMBER_TYPES, ModelRows, ModelScores, ModelFits, confirmation_scores_of,
+    confusion_matrix_of, model_name_of, predictions_of, search_gain_of,
 )
 from .text import number_text
 from .winner_checks import PartPredictions, checks_of
@@ -77,11 +76,11 @@ OPENINGS_SENTENCE = ("The Confirmation part is meant to be opened once, after ev
 # Which rows are compared for first place: the table also holds models scored only as a
 # Segment's best or for the Leads, some with smaller errors.
 RANKED_SENTENCE = ("The compared_for_first column marks the models compared for first place "
-                   "on each part: each leaderboard's winner, the best of each other family in "
-                   "its top slots, the best plain fit where a guided search ran, and the "
-                   "baseline. Where the two parts' winners differ, the sentence saying which "
-                   "comes first ranks these. A model scored here for another reason, such as a "
-                   "Segment's best, is not compared for first place.")
+                   "on each part: each leaderboard's winner, the best of each other kind of "
+                   "model (family) in its top slots, the best plain fit where a guided search "
+                   "ran, and the baseline. Where the two parts' winners differ, the sentence "
+                   "saying which comes first ranks these. A model scored here for another "
+                   "reason, such as a Segment's best, is not compared for first place.")
 # Why each model of a long history is scored, in the table's why_scored column.
 CHOSEN, FOR_LEADS, BASELINE = "chosen", "for the Leads", "baseline"
 WHY_SCORED_SENTENCE = ("The why_scored column says why each model is scored here: "
@@ -89,6 +88,8 @@ WHY_SCORED_SENTENCE = ("The why_scored column says why each model is scored here
                        "compared for first place or as a Segment's best; "
                        f"\"{FOR_LEADS}\" for a model not picked that has a Segment table; and "
                        f"\"{BASELINE}\" for the baseline where it is neither.")
+# The Bayesian network's name among the fits.
+NETWORK = model_name_of(bayesian_network.MODEL, "full")
 # The Statistics guide entries of a Confirmation score's claim.
 CONFIRMATION_ENTRIES = ["skill-against-baseline", "unit-resampled-interval"]
 
@@ -167,7 +168,8 @@ def _confirmation_of(inputs: StepInputs, target: str, *, saved: FitCheckpoints |
     scores = confirmation_scores_of(fits.fits, scored, held_out, SEED, keep_ranking_draws=True)
     result = _confirmation_scores_result(target, held_out, scores, candidates,
                                           ranked=_mapped_model_names_of(scores, boards),
-                                          unavailable=unavailable)
+                                          unavailable=unavailable,
+                                          rows_before_network=rows)
     result.artifacts.extend(_search_gain_artifacts(held_out, scores, boards))
     met = [{"chosen_fits": len(scored), "K": max(1, len(rows.classes))}]
     segment_profile, parts = _segment_parts_of(inputs, profile, rows, held_out)
@@ -321,17 +323,16 @@ def _confirmation_scope(rows: ModelRows, fits: ModelFits, candidates: _Candidate
     the network limits every model to the rows it can predict too. A long history treats a
     fitted network the same way even where the network itself isn't scored, so leaving it out
     changes no other model's result."""
-    name = model_name_of(bayesian_network.MODEL, "full")
     scored = candidates.scored
-    network_limits_rows = name in scored
+    network_limits_rows = NETWORK in scored
     if candidates.tests_persistence:
-        network_limits_rows = name in {fit.name for fit in fits.fits}
+        network_limits_rows = NETWORK in {fit.name for fit in fits.fits}
     if rows.graph_rows is None or not network_limits_rows:
         return rows, scored, False
     shared = _shared_scoring_rows(rows, rows.graph_rows, CONFIRMATION)
     if shared is not None:
         return shared, scored, False
-    return rows, [model for model in scored if model != name], True
+    return rows, [model for model in scored if model != NETWORK], True
 
 
 def _confirmation_candidates_of(inputs: StepInputs, rows: ModelRows, fits: ModelFits,
@@ -508,38 +509,33 @@ def _later_views_of(rows: ModelRows, scores: ModelScores) -> list[_View]:
 
 def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScores,
                                 candidates: _Candidates, *, ranked: set[str],
-                                unavailable: bool = False) -> StepResult:
+                                unavailable: bool = False,
+                                rows_before_network: ModelRows | None = None) -> StepResult:
     """The Confirmation part's scores as an Artifact, its calibration curves, its confusion
     matrices or error distributions, and a claim for each chosen model, marked as checked on
     the Confirmation part: exploratory, never primary, since the run chose the model itself.
     With three or more years of history the models with Segment tables are scored too, for
     the Leads' persistence, and the table's `why_scored` column says why each model is there.
     Its `compared_for_first` column marks the `ranked` models, those compared for first place
-    on each part, where any model was checked."""
+    on each part, where any model was checked. The caption says what the Bayesian network did
+    to the rows: how many of `rows_before_network` `rows` leaves out, or, where
+    `unavailable`, that it shares none."""
     chosen = candidates.chosen
     scores_id = artifact_id_of("table:confirmation-scores", target)
     checked = [name for name in chosen if name in scores.predictions]
-    scoring = f"The models checked from the Validation part ({', '.join(checked)}): each "
-    scoring += (
-                 "leaderboard's winner and the best of each other family in its top slots, "
-                 "and the best model of each Segment, scored together on the Confirmation "
-                 "part, on one set of resamples, with the baseline for their skill and "
-                 f"{intervals.level_text(rows.level)} intervals resampling whole Units (seed "
-                 f"{SEED}).")
-    if not checked:
-        scoring = "The baseline was scored on the Confirmation part."
-    sentences = [scoring, complete_rows_sentence(rows), _filled_n_sentence_of(rows, scores),
-                 _weights_sentence_of(rows), OPENINGS_SENTENCE]
-    if unavailable:
-        sentences.append("The Bayesian network shares no complete Confirmation rows with the "
-                         "other models, so its Confirmation score is unavailable.")
+    is_score_missing = unavailable and NETWORK in candidates.scored
+    sentences = [_scored_models_text_of(checked, rows.level), _scored_rows_sentence_of(rows),
+                 _network_rows_sentence_of(rows, rows_before_network, unavailable,
+                                           is_score_missing),
+                 _filled_n_sentence_of(rows, scores), _weights_sentence_of(rows),
+                 OPENINGS_SENTENCE]
     table = scores.table.copy()
     if checked:
         sentences.append(RANKED_SENTENCE)
         table.insert(1, "compared_for_first", table["model"].isin(ranked))
     if candidates.tests_persistence:
         sentences.append(WHY_SCORED_SENTENCE)
-        if not unavailable:
+        if not is_score_missing:
             sentences.append("Where at least two models have Segment tables, Confirmation "
                              "checks whether each Lead's gap shows again for those same "
                              "models, picked or not.")
@@ -566,6 +562,49 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
         if row["model"] in chosen:
             result.claims.append(_confirmation_claim(target, row, scores_id, rows.level))
     return result
+
+
+def _scored_models_text_of(checked: list[str], level: float) -> str:
+    """Which models the Confirmation table scores: those `checked`, how each was picked, and
+    what their intervals at confidence `level` resample."""
+    if not checked:
+        return "The baseline was scored on the Confirmation part."
+    return ("This table scores, on the Confirmation part, the models picked on the Validation "
+            f"part, beside the baseline. The models picked are {joined_as_list(checked)}: each "
+            "leaderboard's winner, the best of each other kind of model (family) in its top "
+            "slots, the best plain fit where a guided search ran, and the best model of each "
+            f"Segment. The {intervals.level_text(level)} intervals resample whole Units, the "
+            f"same resamples for every model (seed {SEED}).")
+
+
+def _scored_rows_sentence_of(rows: ModelRows) -> str:
+    """How many of the Confirmation part's rows every model is scored on, and which."""
+    counts = rows.counts.set_index("part").loc[CONFIRMATION]
+    present = "present or filled" if rows.fills else "present"
+    return (f"Every model is scored on the same {number_text(counts['complete'])} of "
+            f"{number_text(counts['rows'])} Confirmation rows: those the Split didn't leave "
+            f"out, with {rows.target} and the Unit key present and every Predictor on any of "
+            f"the models' Predictor lists {present}.")
+
+
+def _network_rows_sentence_of(rows: ModelRows, rows_before_network: ModelRows | None,
+                              shares_no_row: bool, is_score_missing: bool) -> str:
+    """What the Bayesian network did to `rows`, the ones every model is scored on: how many of
+    `rows_before_network` they leave out for it, or, where it `shares_no_row`, that it limits
+    none; "" where it changed nothing."""
+    if is_score_missing:
+        return ("The Bayesian network shares no complete Confirmation rows with the other "
+                "models, so its Confirmation score is unavailable.")
+    if shares_no_row:
+        return ("The Bayesian network shares no complete Confirmation rows with these models, "
+                "so it is set aside and doesn't limit the rows they are scored on.")
+    if rows_before_network is None or rows_before_network is rows:
+        return ""
+    before, after = [int(part.counts.set_index("part").at[CONFIRMATION, "complete"])
+                     for part in (rows_before_network, rows)]
+    return (f"The {number_text(after)} also leave out {count_of(before - after, 'row')} "
+            "meeting those conditions that the Bayesian network can't predict, whether or not "
+            "this table lists the network.")
 
 
 def _search_gain_artifacts(rows: ModelRows, scores: ModelScores,

@@ -32,7 +32,7 @@ import pytest
 import build_guide
 import eda_helper as eh
 import report_checks
-from test_report_overview import published_index_problems
+from test_report_overview import published_index_problems, row_of
 from test_report_run import how_this_run_ran_problems
 from test_chart_contract import report_contract_problems_in
 from test_refusals import worded_in_rules
@@ -231,6 +231,8 @@ def test_no_requested_scenario_is_explained(finished_at_99: Finished) -> None:
     overview = report_checks.report_path(finished_at_99.run_folder).read_text(encoding="utf-8")
     assert re.search(r"no (?:what-if )?(?:settings|scenarios|questions) (?:were )?requested",
                      shown_text(overview), re.IGNORECASE)
+    # 10's beginner reader, stop 7: the other unfilled rows name the setting that fills them.
+    assert "effects.what_if" in report_checks.text_of(row_of(overview, "what_if_analysis"))
 
 
 def test_only_drawn_graphs_have_scenarios_in_a_mixed_run(tmp_path: Path) -> None:
@@ -471,7 +473,7 @@ def test_the_report_names_a_node_s_events_in_plain_words(
     section = shown_text(target_section(
         finished_with_events, "effect_estimation", "delivery_days"))
     for words in ("each further visit to Inspection", "having been to Rework",
-                  "each further hour at Picking"):
+                  "each further hour from first start to last end at Picking"):
         assert words in section
     findings = findings_of(finished_with_events)
     assert findings
@@ -488,6 +490,18 @@ def test_the_report_warns_where_nearly_every_unit_had_been_to_a_node(
         finished_with_events, "effect_estimation", "delivery_days"))
     # All but 1 order in 200 was audited.
     assert "nearly every Unit" in section
+
+
+def test_the_few_units_warning_shows_wherever_the_claim_does(
+        finished_with_events: Finished) -> None:
+    # 74's beginner reader, stop 5: the overview and Confirmation gave the claim without it.
+    finding, = [finding for finding in findings_of(finished_with_events)
+                if "having been to Audit" in finding.text]
+    assert "nearly every Unit" in " ".join(finding.warnings)
+    assert "nearly every Unit" in shown_text(findings_section_of(
+        overview_of(finished_with_events)))
+    assert "nearly every Unit" in shown_text(target_section(
+        finished_with_events, "confirmation", "delivery_days"))
 
 
 def test_the_report_on_a_node_s_events_passes_the_report_s_checks(

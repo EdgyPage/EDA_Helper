@@ -96,7 +96,7 @@ DURATION = "duration"
 EVENT_COLUMNS = GRAPH_RULES["event_columns"]
 # How a claim says such a column moves, and how a sentence names it.
 EVENT_STEPS = {COUNT: "each further visit to {node}", HAPPENED: "having been to {node}",
-               DURATION: "each further hour at {node}"}
+               DURATION: "each further hour from first start to last end at {node}"}
 EVENT_WORDS = {COUNT: "the number of visits to {node}",
                HAPPENED: "whether the Unit had been to {node}",
                DURATION: "the hours at {node}"}

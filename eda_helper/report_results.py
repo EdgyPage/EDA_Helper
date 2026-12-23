@@ -117,8 +117,3 @@ def decision_of(proposal_id: str, inputs: StepInputs) -> Decision | None:
     """The Decision the Run file holds for the Proposal `proposal_id`, or None while it has
     none."""
     return decision_in(inputs.run_file.get("decisions", {}), proposal_id)
-
-
-def is_open(decision: Decision | None) -> bool:
-    """Whether a Proposal with `decision` waits for one: it has none, or a stale one."""
-    return decision is None or decision.stale

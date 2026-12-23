@@ -558,7 +558,8 @@ def _add_node_columns(parts: _UnitTableParts, node: _KeyedNode, counted: np.ndar
     units_count = len(outcomes.followed)
     from_events = event_columns_among(name, events.columns)
     before = _before_outcome_text(outcomes)
-    left_out_text = _left_out_text(name, left_out, node.end_times is not None, outcomes)
+    left_out_text = _left_out_text(name, left_out, node.end_times is not None, outcomes,
+                                   "came" if events.end_column is None else "ended")
     raw = [column for column in (events.unit_key, events.time_column, events.end_column)
            if column is not None]
     rows, codes = _last_event_rows(node.codes, node.times, counted)
@@ -780,8 +781,8 @@ def _artifacts_of(node_rows: list[dict[str, object]], edge_orders: list[_EdgeOrd
     nodes = ArtifactData(
         id=NODES_ARTIFACT_ID, kind="table", title="Each Node's events, by Unit",
         caption="For each Node whose dataset names Units: its events, those naming no Unit, "
-                "those left out for ending after their Unit's outcome time (blank where no "
-                "outcome time is named), and the Units with an event counted.",
+                "those left out for coming or ending after their Unit's outcome time (blank "
+                "where no outcome time is named), and the Units with an event counted.",
         n=units_count, data=pd.DataFrame(node_rows))
     edge_table = pd.DataFrame({
         "from": [edge.from_node for edge in edge_orders],
@@ -827,9 +828,11 @@ def _before_outcome_text(outcomes: _Outcomes) -> str:
     return f" before its {outcomes.outcome_time_column}"
 
 
-def _left_out_text(name: str, left_out: int, has_times: bool, outcomes: _Outcomes) -> str:
+def _left_out_text(name: str, left_out: int, has_times: bool, outcomes: _Outcomes,
+                   came_or_ended: str) -> str:
     """The Lineage's sentence on the events of the Node `name` left out by time: `left_out`
-    of them, where `has_times` says the Node's events could be checked."""
+    of them, where `has_times` says the Node's events could be checked. `came_or_ended` is
+    "came" for events with one time, "ended" for those with a start and an end."""
     not_checked = f"{name}'s events weren't checked against each Unit's outcome"
     if outcomes.outcome_time_column is None:
         return f"{not_checked}: no outcome time is named."
@@ -839,11 +842,11 @@ def _left_out_text(name: str, left_out: int, has_times: bool, outcomes: _Outcome
     if outcomes.follow_up_days is not None:
         limit = f"outcome or its {count_of(outcomes.follow_up_days, 'follow-up day')}"
     if left_out == 0:
-        return f"No {name} event ended after its Unit's {limit}."
+        return f"No {name} event {came_or_ended} after its Unit's {limit}."
     if left_out == 1:
-        return f"1 {name} event that ended after its Unit's {limit} is left out."
-    return (f"{number_text(left_out)} {name} events that ended after their Unit's {limit} "
-            "are left out.")
+        return f"1 {name} event that {came_or_ended} after its Unit's {limit} is left out."
+    return (f"{number_text(left_out)} {name} events that {came_or_ended} after their Unit's "
+            f"{limit} are left out.")
 
 
 def _on_the_day_text(lag_days: int, into: str) -> str:

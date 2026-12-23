@@ -59,6 +59,13 @@ faster with distance and follows the Training rows more closely, and a smaller o
 smoother fit. A value outside its range gives a warning. The same column limit applies to
 settings in the Run file. The Run plan warns when the new columns would pass 600 MB or 1 GB.
 
+The guided search leaves out settings whose fit it estimates would need more than 1 GB of memory,
+so it may not try the most `rows` with the most `components`. The plain fit, the one made at the
+settings above or those in `suite.settings`, has no such limit. Where memory is short, lower `rows`
+or `components` in `suite.settings`. To keep the model out of the search as well, pin it with no
+choices of its own: `"pin": {"approximate_kernel_svm": {}}` under `suite` (`suite.pin`). It is then
+fitted once, at those settings.
+
 ## What it assumes, and how the Toolbox checks
 
 - That nearness on the scaled Predictors means likeness on the Target, as kNN's does. A category is
@@ -79,7 +86,10 @@ No coefficients with intervals: its new columns stand for no one Predictor. Read
 scores beside gradient boosting's, which also bends, and the straight-line models': AUC, calibration
 and skill against the baseline for classes; the mean absolute error, the root mean squared error and
 skill against the baseline for a number; each with its interval at the run's confidence level. A
-score above the linear SVM's or the linear SVR's says the bends help.
+lower error is better, and so are a higher AUC and a higher skill. Calibration is better the closer
+the predicted chances are to the shares that turn out so. A better score than the linear SVM's or
+the linear SVR's is a reason to look for bends. It doesn't show that bends are why: the two models
+also differ in other ways, and where their intervals overlap the gap may be chance.
 
 ## What it can't tell you
 

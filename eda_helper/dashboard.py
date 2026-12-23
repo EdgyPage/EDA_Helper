@@ -5064,6 +5064,28 @@ function eventColumnsRefusal(node, version, isLast) {
   return '';
 }
 
+// Why an effects run would refuse a Node of `graph` that names its duration without exactly
+// two date columns attached; '' where it wouldn't, or where the dataset's columns.json isn't
+// read, so its dates aren't known. graph.py still opens such a graph.
+function durationRefusal(graph) {
+  for (const node of graph.nodes) {
+    const duration = eventColumnsOf(node.name).duration;
+    const columns = columnsOf(node);
+    const read = cleanDatasets.get(node.datasets[0]?.dataset);
+    if (read === undefined || !columns.includes(duration)) {
+      continue;
+    }
+    const dates = columns.filter(name => read.some(column => column.name === name
+      && GRAPH_REQUESTS.menu_types[column.type] === 'date'));
+    if (dates.length !== 2) {
+      return filledSentence(DATA.graph, 'duration_dates',
+        {name: node.name, duration: duration, held: dates.join(', ') || 'none'},
+        'Causal graph');
+    }
+  }
+  return '';
+}
+
 // Why graph.py would refuse `graph` for a loop, naming the loop as graph.py walks it; '' where
 // it has none.
 function loopRefusal(graph, version) {
@@ -5887,6 +5909,11 @@ function refreshGraph() {
   let message = `Nothing to fix: ready to save as ${graphFileName(version.number)}.`;
   if (refusal !== '') {
     message = 'The Toolbox would refuse to save this graph: ' + refusal;
+  } else {
+    refusal = durationRefusal(drawing.graph);
+    if (refusal !== '') {
+      message = 'An effects run would refuse this graph: ' + refusal;
+    }
   }
   document.getElementById('graph-check').textContent = message;
   document.getElementById('save-graph').disabled = refusal !== '';
@@ -6365,13 +6392,14 @@ function eventColumnParts(offered, boxOf) {
     return [];
   }
   return [make('p', {className: 'help'}, ['An effects run can also read each Unit\'s events '
-    + 'here, up to its outcome: how many there were (count), whether there were any '
+    + 'here: how many there were (count), whether there were any '
     + '(happened), or the hours from the first start to the last end, the time between events '
-    + 'included (duration). Tick count or happened, not both. To estimate the influence of the '
-    + 'one you tick here, tick it below too, under Columns to estimate the influence of.']),
+    + 'included (duration). Where the Run file names an outcome time, only events before the '
+    + 'Unit\'s outcome count. Tick count or happened, not both. To estimate the influence of '
+    + 'the one you tick here, tick it below too, under Columns to estimate the influence of.']),
   make('p', {className: 'help'}, ['For the duration, also tick the start and the end above, '
-    + 'and no other date. Every column of this Node then leaves out an event that had not '
-    + 'ended by the outcome.']),
+    + 'and no other date. Where an outcome time is also named, every column of this Node '
+    + 'leaves out an event that started before the outcome and ended after it.']),
   ...offered.map(boxOf)];
 }
 
@@ -6553,7 +6581,7 @@ function openGraphs(opened) {
 function saveGraph() {
   const version = versionToSave();
   if (version.problem !== '' || graphRefusal(drawing.graph,
-    graphVersionOf(version.number)) !== '') {
+    graphVersionOf(version.number)) !== '' || durationRefusal(drawing.graph) !== '') {
     return;
   }
   const message = document.getElementById('graph-save-message');
@@ -6713,10 +6741,12 @@ def dashboard_data() -> dict[str, object]:
 
 def graph_data() -> dict[str, object]:
     """What the Causal graph's panel embeds from `steps_effects.py`, beyond the graph rules
-    `rules.json` holds: the graph search's step, whose Proposal the panel draws to save, and
-    how a searched graph's notes open, which a later effects run knows it by."""
+    `rules.json` holds: the graph search's step, whose Proposal the panel draws to save, how a
+    searched graph's notes open, which a later effects run knows it by, and why a run refuses
+    a duration without its two dates."""
     return {"search_step": steps_effects.graph_search.__name__,
-            "searched_notes": steps_effects.SEARCHED_GRAPH_NOTES}
+            "searched_notes": steps_effects.SEARCHED_GRAPH_NOTES,
+            "duration_dates": steps_effects.DURATION_DATES}
 
 
 def clean_dataset_data() -> dict[str, object]:

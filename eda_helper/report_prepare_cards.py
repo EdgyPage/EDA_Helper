@@ -12,12 +12,12 @@ import pandas as pd
 
 from . import page, report
 from .report_figures import add_figure, artifact_table_html, drawn_from
-from .report_results import decision_of, is_open
+from .report_results import decision_of
 from .report_statements import proposal_html
 from .charts_distributions import Chart
 from .charts_quality import missing_shares_chart
 from .column_types import sample_sentence
-from .lineage import stands
+from .lineage import is_open, stands
 from .records import ArtifactData, Proposal, StepInputs
 from .report_prepare_distributions import _distribution_html
 from .report_prepare_shared import _is_dropped, _profiles, _result, _summary_rows
