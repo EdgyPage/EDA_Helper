@@ -70,6 +70,11 @@ comes first. The version is the one `eda_helper/version.txt` names.
   0.4's. Above 25,000 Training rows the budget is spent as before. The
   Search plan counts its fits the same way, and the Report says how the fits spent differ
   from the fits the budget pays for.
+- **The search changes its Predictor list only on evidence.** Explore still tries every
+  Predictor list on each model's stand-in. It now keeps every Predictor unless another list
+  is clearly better on Validation, by the same paired interval the runner-up check uses.
+  Before, it took whichever list scored lower, even by less than the noise. So the lists it
+  chooses change less from one run to the next.
 - **Effects.** A Unit's part of the Split now comes from the same event as its Target value.
   Before, where a Unit had several events at the Target's Node and one had no time, a
   Confirmation outcome could be counted in Training.

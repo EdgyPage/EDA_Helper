@@ -22,8 +22,9 @@ from .records import ArtifactData, SearchPath, StepInputs
 from .report_claims import ranked_text
 from .report_explore_settings import _with_setting_links
 from .report_explore_shared import CLASS_TYPES, YES_NO_TYPES, _View
+from .run_summary import SEARCH_PROFILE
 from .segments import leaderboard_slots_of, ranked_rows_of, ranking_rule_of
-from .steps_explore import PROFILE, SEARCH_PATH, SEARCH_PROFILE, SEARCH_RUNGS, SEARCH_STAGES
+from .steps_explore import PROFILE, SEARCH_PATH, SEARCH_RUNGS, SEARCH_STAGES
 from .text import number_text
 from .winner_checks import WarningFacts, warnings_of
 from .wording import count_of, joined_as_list, level_words
@@ -44,20 +45,13 @@ def _search_path_html(links: report.ReportLinks, target: str) -> str:
     if searched is None:
         return ""
     stages = links.artifacts[artifact_id_of(SEARCH_STAGES, target)]
-    skipped = searched.data.get("skipped", [])
-    shown = [f"<p>{_search_description(links, target, bool(skipped))} "
+    compared = searched.data.get("comparisons", [])
+    # A comparison that couldn't be made is said once, below its stage's table.
+    skipped = [message for message in searched.data.get("skipped", [])
+               if message not in compared]
+    shown = [f"<p>{_search_description(links, target, bool(skipped), bool(compared))} "
              f"{report.guide_links(('guided-search', 'successive-halving'), links)}</p>"]
-    for stage, rows in stages.data.groupby("stage", sort=False):
-        name = str(stage).replace("_", " ")
-        caption = (f"Each {name} option's Validation score and interval for each stand-in "
-                   "model; the option each chose is marked (frozen) and kept for the "
-                   "stages after it.")
-        if skipped:
-            caption = (f"Validation scores and intervals for the {name} options each "
-                       "stand-in model could score. The option it chose for later stages "
-                       "is marked (frozen).")
-        shown.append(table_or_collapsed_html(replace(
-            stages, title=f"The {name} stage", data=_stage_as_shown(rows), caption=caption)))
+    shown += _stage_tables(stages, skipped=bool(skipped), compared=compared)
     rungs = links.artifacts[artifact_id_of(SEARCH_RUNGS, target)]
     shown.append(table_or_collapsed_html(replace(rungs, data=rungs.data.rename(columns={
         "rung": "round", "entered": "candidates entered", "went_on": "went on"}))))
@@ -91,9 +85,37 @@ def _search_path_html(links: report.ReportLinks, target: str) -> str:
     return "\n".join(shown)
 
 
-def _search_description(links: report.ReportLinks, target: str, skipped: bool) -> str:
-    """How the search compared options, including what the tables leave out."""
+def _stage_tables(stages: ArtifactData, *, skipped: bool, compared: list[str]) -> list[str]:
+    """Each stage's table of trials, the reason for each choice of Predictor list the search
+    `compared` below the predictors stage's."""
+    shown = []
+    for stage, rows in stages.data.groupby("stage", sort=False):
+        name = str(stage).replace("_", " ")
+        caption = (f"Each {name} option's Validation score and interval for each stand-in "
+                   "model; the option each chose is marked (frozen) and kept for the "
+                   "stages after it.")
+        if skipped:
+            caption = (f"Validation scores and intervals for the {name} options each "
+                       "stand-in model could score. The option it chose for later stages "
+                       "is marked (frozen).")
+        shown.append(table_or_collapsed_html(replace(
+            stages, title=f"The {name} stage", data=_stage_as_shown(rows), caption=caption)))
+        if stage == search.PREDICTORS_STAGE:
+            shown += [f"<p>{page.escaped_text(reason)}</p>" for reason in compared]
+    return shown
+
+
+def _search_description(links: report.ReportLinks, target: str, skipped: bool,
+                        compared: bool) -> str:
+    """How the search compared options, including what the tables leave out and, where it
+    `compared` Predictor lists, the predictors stage's own rule."""
+    exception = ""
+    if compared:
+        exception = (f"{search.PREDICTOR_LIST_RULE} The loss is the Validation score the "
+                     "stage's table shows. A later check of runner-up choices can still "
+                     "change a model's list. ")
     if skipped:
+        but_predictors = ", except at the predictors stage" if compared else ""
         target_type = links.artifacts[artifact_id_of(PROFILE, target)].data["target_type"]
         measure = "The search score is the median miss."
         if target_type in CLASS_TYPES:
@@ -105,17 +127,24 @@ def _search_description(links: report.ReportLinks, target: str, skipped: bool) -
         return ("The search uses two stand-in models to compare a stage's options. "
                 "The stage tables show only options each stand-in could score on Validation. "
                 f"{measure} If a stand-in scores any options, it keeps the one with the "
-                "lowest score for later stages. "
+                f"lowest score for later stages{but_predictors}. {exception}"
                 "Even if the search skips a fit, the model's plain fit can still rank on "
                 "its own Validation score. "
                 "The successive halving counts include candidates without a score. Only "
                 "the best third of those scored in a round, rounded up, could go on.")
+    freezing_text = (
+        "froze each stand-in's option with the smallest score before the next stage, "
+        "even where the intervals overlap. ")
+    if compared:
+        freezing_text = (
+            "froze one option for each stand-in before the next stage. At every "
+            "stage but the predictors stage, that is the one with the smallest score, even "
+            f"where the intervals overlap. {exception}")
     return ("The search tried each stage's options with two stand-in models. It scored "
             "each option on the Validation part by the measure the leaderboard ranks first, "
-            "counted so that a smaller score is better, and froze each stand-in's option "
-            "with the smallest score before the next stage, even where the intervals "
-            "overlap. Successive halving then tried settings for each model on a small "
-            "Training sample. In each round, the best third of the candidates, rounded up, "
+            f"counted so that a smaller score is better, and {freezing_text}"
+            "Successive halving then tried settings for each model on a small Training sample. "
+            "In each round, the best third of the candidates, rounded up, "
             "went on to the next round, refitted on more Training rows where the Target "
             "had more to give.")
 

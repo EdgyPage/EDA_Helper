@@ -150,7 +150,6 @@ MODELS_PROFILE = "profile:models"
 SEARCH_STAGES = "table:search-stages"
 SEARCH_RUNGS = "table:search-rungs"
 SEARCH_PATH = "table:search-path"
-SEARCH_PROFILE = "profile:search"
 # A Target's Grouping columns, which segments_and_leads writes for confirmation.
 SEGMENTS_PROFILE = "profile:segments"
 BOX_QUANTILES = [0.0, 0.25, 0.5, 0.75, 1.0]

@@ -14,6 +14,7 @@ import pytest
 
 from eda_helper import checkpoints, search
 from eda_helper.records import SearchCandidate, SearchStageResult, StageTrial, StepResult
+from eda_helper.suite_models import ScoreRefusal, SkippedFitWarning
 from tests.toolbox import scaling
 
 STAGES = ["missing_values", "rote_features", "interactions", "predictors", "class_balance"]
@@ -728,3 +729,197 @@ def test_time_already_spent_counts_against_the_budget_on_resume(
     assert "interactions" not in attempts
     assert [stage.stage for stage in stages] == STAGES
     assert budget_warnings(second) == [search.past_budget_warning(5, 360.0)]
+
+
+# --- The predictors stage keeps every Predictor unless another list is shown better -----
+
+
+# Each stand-in's loss with each list: "pruned" is the best for logit, "full" for the trees.
+LIST_LOSSES = {"logit": {"full": 4.0, "pruned": 1.0, "elastic_net": 2.0},
+               "gradient_boosting": {"full": 0.0, "pruned": 4.0, "elastic_net": 9.0}}
+# What `compare_lists` gives: how much the alternative lowers the loss, and its interval.
+Comparison = tuple[float, tuple[float, float]] | ScoreRefusal | None
+
+
+def list_search(comparison: Comparison, *, full_scored: bool = True, folder: Path | None = None,
+                fits: list[tuple[str, str]] | None = None,
+                compared: list[tuple[str, dict[str, str], dict[str, str]]] | None = None,
+                stop_comparing: bool = False,
+                halved: list[dict[str, dict[str, str]]] | None = None) -> partial:
+    """A search of a fill, the Predictor lists and class balance, whose comparison of logit's
+    "full" with its best list gives `comparison`, or is interrupted."""
+    options = {stage: OPTIONS[stage] for stage in ("missing_values", "predictors",
+                                                   "class_balance")}
+
+    def fit(stage: str, stand_in: str, choices: dict[str, str], settings: dict[str, int],
+            training: np.ndarray, validation: np.ndarray
+            ) -> tuple[float, tuple[float, float]] | None:
+        if fits is not None:
+            fits.append((stand_in, choices[stage]))
+        losses = LIST_LOSSES if stage == "predictors" else SCORES
+        if stage == "predictors" and choices[stage] == "full" and not full_scored:
+            return None
+        loss = losses[stand_in][choices[stage]]
+        return loss, (loss - 0.25, loss + 0.25)
+
+    def compare(stand_in: str, current: dict[str, str], alternative: dict[str, str],
+                settings: dict[str, int], training: np.ndarray, validation: np.ndarray
+                ) -> Comparison:
+        if stop_comparing:
+            raise SearchInterrupted
+        assert settings == ({} if stand_in == "logit" else {"trees": 100, "depth": 6})
+        np.testing.assert_array_equal(training, FIT_TRAINING)
+        np.testing.assert_array_equal(validation, FIT_VALIDATION)
+        if compared is not None:
+            compared.append((stand_in, current, alternative))
+        return comparison
+
+    def halve(choices: dict[str, dict[str, str]]) -> list[SearchCandidate]:
+        if halved is not None:
+            halved.append(choices)
+        return [candidate("logit", MODELS["logit"], choices["logit"], 1.0)]
+
+    return partial(search.run_search, "boolean", options, FIT_TRAINING, FIT_VALIDATION,
+                   models=MODELS, fit_stage=fit, compare_lists=compare, halve=halve,
+                   run_folder=folder, input_fingerprint="this target and split")
+
+
+def predictors_stage(stages: list[SearchStageResult]) -> SearchStageResult:
+    (found,) = [stage for stage in stages if stage.stage == "predictors"]
+    return found
+
+
+@pytest.mark.parametrize(("interval", "kept", "said"), [
+    ((0.5, 5.5), "pruned", "was shown better"),
+    ((-0.5, 6.5), "full", "was not shown better"),
+    ((0.0, 6.0), "full", "was not shown better"),
+    ((-6.0, -0.5), "full", "was not shown better"),
+])
+def test_every_predictor_is_kept_unless_the_best_list_s_paired_gain_is_wholly_above_0(
+    interval: tuple[float, float], kept: str, said: str,
+) -> None:
+    compared: list[tuple[str, dict[str, str], dict[str, str]]] = []
+    halved: list[dict[str, dict[str, str]]] = []
+
+    stages, _ = list_search((3.0, interval), compared=compared, halved=halved)()
+
+    # One comparison: the trees' best list is already "full".
+    fill = {"missing_values": "mean"}
+    assert compared == [("logit", {**fill, "predictors": "full"},
+                         {**fill, "predictors": "pruned"})]
+    stage = predictors_stage(stages)
+    assert stage.choices == {"logit": kept, "gradient_boosting": "full"}
+    scores = {(trial.stand_in, trial.option): trial.validation_score for trial in stage.trials}
+    assert scores == {(stand_in, option): loss for stand_in, losses in LIST_LOSSES.items()
+                      for option, loss in losses.items()}, "every list's score stays"
+    (comparison,) = stage.comparisons
+    assert (comparison.stand_in, comparison.current, comparison.alternative) == (
+        "logit", "full", "pruned")
+    assert (comparison.gain, comparison.interval) == (3.0, interval)
+    assert said in comparison.reason
+    assert "logit" in comparison.reason and "pruned" in comparison.reason
+    assert halved == [{
+        "logit": {**fill, "predictors": kept, "class_balance": "none"},
+        "random_forest": {"missing_values": "median", "predictors": "full",
+                          "class_balance": "weights"}}]
+    others = [other for other in stages if other.stage != "predictors"]
+    assert [other.choices for other in others] == [
+        {"logit": "mean", "gradient_boosting": "median"},
+        {"logit": "none", "gradient_boosting": "weights"}], "the smallest loss, as before"
+    assert [other.comparisons for other in others] == [[], []]
+
+
+@pytest.mark.parametrize("comparison", [
+    None, (3.0, (float("nan"), 6.0)), (float("nan"), (0.5, 6.0)),
+    ScoreRefusal(reason="A chance is missing."),
+])
+def test_without_a_paired_interval_the_smallest_loss_wins_with_a_warning(
+    tmp_path: Path, comparison: Comparison,
+) -> None:
+    job = list_search(comparison, folder=tmp_path)
+    with pytest.warns(SkippedFitWarning, match="no paired Validation interval") as caught:
+        stages, _ = job()
+
+    stage = predictors_stage(stages)
+    assert stage.choices == {"logit": "pruned", "gradient_boosting": "full"}
+    (made,) = stage.comparisons
+    assert (made.current, made.alternative) == ("full", "pruned")
+    assert made.gain is None and made.interval is None
+    assert "no paired Validation interval" in made.reason
+    assert "shown better" not in made.reason, "missing evidence is not a tie"
+    refused = isinstance(comparison, ScoreRefusal)
+    assert ("A chance is missing." in made.reason) == refused
+    messages = [str(warning.message) for warning in caught]
+    assert any("A chance is missing." in message for message in messages) == refused
+
+    with pytest.warns(SkippedFitWarning) as again:
+        assert job()[0] == stages
+    assert [str(warning.message) for warning in again] == messages, "said again on resume"
+
+
+def test_where_every_predictor_has_no_score_the_smallest_loss_wins_with_a_warning() -> None:
+    compared: list[tuple[str, dict[str, str], dict[str, str]]] = []
+    with pytest.warns(SkippedFitWarning, match="no paired Validation interval"):
+        stages, _ = list_search((3.0, (0.5, 5.5)), full_scored=False, compared=compared)()
+
+    stage = predictors_stage(stages)
+    assert compared == [], "nothing to pair with"
+    assert stage.choices == {"logit": "pruned", "gradient_boosting": "pruned"}
+    assert [(made.stand_in, made.gain, made.interval) for made in stage.comparisons] == [
+        ("logit", None, None), ("gradient_boosting", None, None)]
+
+
+def test_a_search_stopped_at_the_comparison_resumes_to_the_same_choice_and_reason(
+    tmp_path: Path,
+) -> None:
+    result = (3.0, (-0.5, 6.5))
+    whole_fits: list[tuple[str, str]] = []
+    whole = list_search(result, folder=tmp_path / "whole", fits=whole_fits)()
+    stopped = tmp_path / "stopped"
+    before: list[tuple[str, str]] = []
+    with pytest.raises(SearchInterrupted):
+        list_search(result, folder=stopped, fits=before, stop_comparing=True)()
+
+    after: list[tuple[str, str]] = []
+    compared: list[tuple[str, dict[str, str], dict[str, str]]] = []
+    resumed = list_search(result, folder=stopped, fits=after, compared=compared)()
+
+    assert resumed == whole
+    assert predictors_stage(resumed[0]).choices["logit"] == "full"
+    assert Counter(before + after) == Counter(whole_fits), "no option is scored again"
+    assert len(compared) == 1
+    replayed = list_search(result, folder=stopped, stop_comparing=True)()
+    assert replayed == whole, "the finished comparison is read back"
+
+
+def test_a_choice_saved_without_the_paired_rule_is_made_again_under_it(
+    tmp_path: Path,
+) -> None:
+    result = (3.0, (-0.5, 6.5))
+    by_loss, _ = list_search(result, folder=tmp_path)(compare_lists=None)
+    assert predictors_stage(by_loss).choices["logit"] == "pruned"
+
+    fits: list[tuple[str, str]] = []
+    paired, _ = list_search(result, folder=tmp_path, fits=fits)()
+
+    assert predictors_stage(paired).choices["logit"] == "full"
+    assert ("logit", "full") in fits and ("logit", "pruned") in fits
+    assert ("logit", "mean") not in fits, "the stage before it is read back"
+
+
+def test_the_runner_up_check_can_still_take_the_list_the_stage_left() -> None:
+    tried: list[dict[str, str]] = []
+
+    def check(baseline: SearchCandidate, alternative: dict[str, str]
+              ) -> tuple[SearchCandidate, tuple[float, float]]:
+        assert baseline.stage_choices["predictors"] == "full"
+        tried.append(alternative)
+        return replace(baseline, stage_choices=alternative), (0.1, 0.9)
+
+    stages, (found,) = list_search((3.0, (-0.5, 6.5)))(check_runner_up=check)
+
+    assert [alternative["predictors"] for alternative in tried] == ["pruned"]
+    assert found.stage_choices["predictors"] == "pruned"
+    stage = predictors_stage(stages)
+    assert stage.choices["logit"] == "full", "the stage's own decision stands beside it"
+    assert "was not shown better" in stage.comparisons[0].reason

@@ -18,9 +18,9 @@ from sklearn.tree import DecisionTreeClassifier
 
 import eda_helper as eh
 from eda_helper import (costs, halving, model_cards, report, report_explore, run_file,
-                        search, workflows)
+                        run_summary, search, workflows)
 from eda_helper import (steps_explore_confirmation, steps_explore_dataset, steps_explore_models,
-                        suite_models)
+                        steps_explore_pruning, suite_models)
 from eda_helper.artifacts import artifact_id_of, artifact_of
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.model_cards import card_id_of
@@ -31,11 +31,13 @@ from eda_helper.records import (
     StepInputs,
     StepResult,
 )
+from eda_helper.report_results import RUN_RECORD
 from eda_helper.run import Run
 from eda_helper.workflows import Step, Workflow
 
 import scaling
-from explore_walks import fewer_resamples
+from explore_walks import ACCEPTED, fewer_resamples
+from test_comparing import shown
 from test_model_cards import lists_in
 from test_run import stub_report
 from test_steps_explore import (_rote_feature_inputs, _rote_feature_rows, interaction_study,
@@ -1064,14 +1066,16 @@ def stage_fits_counted(stop_after: int | None = None) -> Iterator[StageFits]:
         yield counted
 
 
-def searching_run(folder: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Run, Path]:
-    """A new explore run in a new Study at `folder`, on the interaction study's Clean dataset:
+def searching_run(folder: Path, monkeypatch: pytest.MonkeyPatch,
+                  make_study: Callable[[Path], StepInputs] = interaction_study
+                  ) -> tuple[Run, Path]:
+    """A new explore run in a new Study at `folder`, on `make_study`'s Clean dataset:
     a Workflow of explore's read step, a pruning step that prunes nothing and explore's models
     step, which searches within SMALL_BUDGET and stops for no Decision. Its run folder too."""
     study = eh.new_study(folder)
     run = study.new_run("explore", "search")
     run_folder = folder / "run-explore-search-1"
-    made = interaction_study(folder).run_file
+    made = make_study(folder).run_file
     content = run_file.read_run_file(run_folder / "run.json")
     for section in ("objective", "inputs", "columns", "suite"):
         content[section] = made[section]
@@ -1148,3 +1152,227 @@ def test_an_input_changed_back_reads_back_every_stage_fit_made_before_its_change
             run.go()
     assert first.made > 0
     assert changed_back.made == 0, "each stage fit of the first budget, read back"
+
+
+# --- The predictors stage: every Predictor unless another list is shown better -----
+
+
+def predictor_list_study(folder: Path, *, rows_per_part: int, copies: int, noise: int,
+                         seed: int) -> StepInputs:
+    """A Target linear in three signals, among `copies` near copies of them and `noise`
+    Predictors it never reads."""
+    table = _rote_feature_rows(rows_per_part, 0)
+    rng = np.random.default_rng(seed)
+    signals = rng.normal(size=(len(table), 3))
+    predictors = {f"signal_{place}": signals[:, place] for place in range(3)}
+    for place in range(copies):
+        predictors[f"copy_{place}"] = (signals[:, place % 3]
+                                       + rng.normal(scale=0.05, size=len(table)))
+    for place in range(noise):
+        predictors[f"noise_{place}"] = rng.normal(size=len(table))
+    table = table.assign(**predictors)
+    table["value"] = signals @ np.array([3.0, 2.0, 1.0]) + rng.normal(size=len(table))
+    return _rote_feature_inputs(folder, table, list(predictors), split_date=None)
+
+
+def with_pruning_accepted(inputs: StepInputs) -> StepInputs:
+    """`inputs` with the pruning step run and each of its Proposals accepted."""
+    pruning = steps_explore_pruning.collinearity_and_pruning(inputs)
+    inputs.earlier[steps_explore_models.PRUNING_STEP] = pruning
+    inputs.run_file["decisions"] = {proposal.id: dict(ACCEPTED) for proposal in
+                                    pruning.proposals}
+    return inputs
+
+
+def tied_lists_study(folder: Path) -> StepInputs:
+    """OLS scores a little better on the pruned list, by less than the noise: the copies the
+    accepted pruning drops carry nothing new."""
+    return with_pruning_accepted(
+        predictor_list_study(folder, rows_per_part=240, copies=6, noise=3, seed=3))
+
+
+def clear_list_study(folder: Path) -> StepInputs:
+    """43 Predictors on 60 Training rows: OLS is clearly better on elastic net's list. The
+    trees score a little better on it too, by less than the noise."""
+    return predictor_list_study(folder, rows_per_part=60, copies=0, noise=40, seed=5)
+
+
+def predictors_stage_of(recorded: Recorded) -> SearchStageResult:
+    """The one predictors stage a recorded search gave."""
+    (found,) = [stage for stage in recorded.stages if stage.stage == "predictors"]
+    return found
+
+
+def assert_paired_gains(stage: SearchStageResult) -> None:
+    """Each comparison's gain is the "full" list's loss less the alternative's, inside its
+    interval, and the alternative is the list with the smallest loss."""
+    for made in stage.comparisons:
+        losses = {trial.option: trial.validation_score for trial in stage.trials
+                  if trial.stand_in == made.stand_in}
+        assert made.current == "full"
+        assert losses[made.alternative] == min(losses.values())
+        assert made.gain == pytest.approx(losses["full"] - losses[made.alternative])
+        assert made.gain > 0
+
+
+def test_a_pruned_list_better_by_less_than_the_noise_is_not_chosen(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(tied_lists_study(tmp_path))
+    stage = predictors_stage_of(recorded)
+    assert stage.options == ["full", "pruned", "elastic_net"]
+    assert stage.choices == {"ols": "full", search.TREE_STAND_IN: "full"}
+    (made,) = stage.comparisons
+    assert (made.stand_in, made.alternative) == ("ols", "pruned")
+    assert_paired_gains(stage)
+    assert made.interval[0] <= 0 < made.interval[1]
+    table = trials_of(result, "ols")
+    lists = table[table["stage"] == "predictors"].set_index("option")
+    assert set(lists.index) == set(stage.options), "every list's score, still shown"
+    assert lists["validation_score"].idxmin() == "pruned"
+    assert lists.index[lists["chosen"].astype(bool)].tolist() == ["full"]
+
+
+def test_a_list_clearly_better_on_paired_validation_rows_is_chosen(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = recorded_search(monkeypatch)
+    result = searched(clear_list_study(tmp_path))
+    stage = predictors_stage_of(recorded)
+    assert stage.choices == {"ols": "elastic_net", search.TREE_STAND_IN: "full"}
+    assert_paired_gains(stage)
+    ols, trees = stage.comparisons
+    assert (ols.stand_in, trees.stand_in) == ("ols", search.TREE_STAND_IN)
+    assert ols.interval[0] > 0
+    assert trees.interval[0] <= 0 < trees.interval[1]
+    assert path_item(result, SEARCH_PROFILE)["comparisons"] == [ols.reason, trees.reason]
+
+
+def test_a_search_whose_best_list_is_every_predictor_says_nothing_new(tmp_path: Path) -> None:
+    # Its Artifacts stay byte for byte as they were.
+    result = searched(interaction_study(tmp_path))
+    table = path_item(result, STAGES_TABLE)
+    chosen = table[(table["stage"] == "predictors") & table["chosen"].astype(bool)]
+    assert set(chosen["option"]) == {"full"}
+    assert "comparisons" not in path_item(result, SEARCH_PROFILE)
+
+
+def test_the_paired_comparison_makes_no_fit_of_its_own(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fitted_on_list = steps_explore_models.fitted_on_list
+    run_halving = steps_explore_models.run_halving
+    made = []
+    at_halving = []
+
+    def counted(rows: suite_models.ModelRows, model: str, set_name: str, listed: list[str],
+                *args: object) -> object:
+        made.append((model, tuple(listed)))
+        return fitted_on_list(rows, model, set_name, listed, *args)
+
+    def halve(*args: object, **options: object) -> object:
+        at_halving.append(len(made))
+        return run_halving(*args, **options)
+
+    monkeypatch.setattr(steps_explore_models, "fitted_on_list", counted)
+    monkeypatch.setattr(steps_explore_models, "run_halving", halve)
+    recorded = recorded_search(monkeypatch)
+    searched(clear_list_study(tmp_path))
+    assert len(predictors_stage_of(recorded).comparisons) == 2
+    # OLS on every Predictor is the plain fit, its loss already kept.
+    stage_fits = made[:at_halving[0]]
+    assert sorted((model, len(listed) == 43) for model, listed in stage_fits) == [
+        (search.TREE_STAND_IN, False), (search.TREE_STAND_IN, True), ("ols", False)]
+
+
+def test_the_search_holds_at_most_two_fits_a_stand_in_to_compare_and_none_in_halving(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    keep_to_compare = steps_explore_models._keep_to_compare
+    run_halving = steps_explore_models.run_halving
+    searches = []
+    lists = set()
+    counts = []
+    counts_at_halving = []
+
+    def counted(found: object, stand_in: str, full_key: tuple[object, ...],
+                key: tuple[object, ...], fit: object) -> None:
+        keep_to_compare(found, stand_in, full_key, key, fit)
+        searches.append(found)
+        lists.add((stand_in, key[1]))
+        counts.append(len(found.fits_to_compare[stand_in]))
+
+    def halve(*args: object, **options: object) -> object:
+        counts_at_halving.append(len(searches[-1].fits_to_compare))
+        return run_halving(*args, **options)
+
+    monkeypatch.setattr(steps_explore_models, "_keep_to_compare", counted)
+    monkeypatch.setattr(steps_explore_models, "run_halving", halve)
+    searched(with_pruning_accepted(
+        predictor_list_study(tmp_path, rows_per_part=60, copies=6, noise=40, seed=5)))
+    assert len(lists) == 6, "three different lists by two stand-ins"
+    assert max(counts) == 2
+    assert set(counts_at_halving) == {0}
+
+
+@pytest.mark.parametrize("stop_after", [1, 2, 3])
+def test_a_search_stopped_within_the_predictors_stage_resumes_to_the_same_comparison(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop_after: int) -> None:
+    recorded = recorded_search(monkeypatch)
+    unstopped, _ = searching_run(tmp_path / "unstopped", monkeypatch, clear_list_study)
+    with fewer_resamples(), stage_fits_counted() as whole:
+        unstopped.go()
+    expected = predictors_stage_of(recorded)
+    assert len(expected.comparisons) == 2
+    assert whole.made == 4, "two lists by two stand-ins, the only stage"
+    recorded.stages.clear()
+    run, _ = searching_run(tmp_path / "stopped", monkeypatch, clear_list_study)
+    with fewer_resamples():
+        with stage_fits_counted(stop_after=stop_after), pytest.raises(StoppedSearch):
+            run.go()
+        with stage_fits_counted() as after:
+            run.go()
+    assert after.made == whole.made - stop_after
+    assert predictors_stage_of(recorded) == expected
+
+
+def test_the_run_summary_says_how_the_search_chose_its_predictor_list(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run, _ = searching_run(tmp_path, monkeypatch, clear_list_study)
+    records = []
+
+    def kept_report(inputs: StepInputs) -> report.ReportPlan:
+        records.append(inputs.earlier[RUN_RECORD])
+        return stub_report(inputs)
+
+    monkeypatch.setitem(workflows.WORKFLOWS, "explore", dataclasses.replace(
+        workflows.WORKFLOWS["explore"], report=kept_report))
+    with fewer_resamples():
+        run.go()
+    caption = artifact_of(records[-1], run_summary.ARTIFACT_ID).caption
+    assert "every Predictor unless" in caption
+    assert "paired Validation interval" in caption
+
+
+def test_a_searched_model_s_card_says_how_the_search_chose_its_predictor_list(
+        tmp_path: Path) -> None:
+    result = searched(clear_list_study(tmp_path))
+    board = board_in(result)
+    model = str(board.loc[~plain_rows(board), "model"].iloc[0])
+    card = json.dumps(card_json_of(result, "value", model))
+    assert "every Predictor unless" in card and "paired Validation interval" in card
+    assert search.PREDICTOR_LIST_CHANGE in card
+
+
+def test_the_report_says_which_list_was_kept_and_whether_another_was_shown_better(
+        tmp_path: Path) -> None:
+    inputs = clear_list_study(tmp_path)
+    inputs.earlier["models"] = searched(inputs)
+    reasons = path_item(inputs.earlier["models"], SEARCH_PROFILE)["comparisons"]
+    assert "was shown better" in reasons[0] and "was not shown better" in reasons[1]
+    predictors = inputs.run_file["objective"]["targets"][0]["predictors"]
+    links = report.links_of(inputs, predictors)
+    _, path = report_explore.model_selection(inputs, links)
+    text = " ".join(shown(path.finding).split())
+    for reason in reasons:
+        assert reason in text
+    assert "elastic_net (frozen)" in text and "full (frozen)" in text
+    assert "froze each stand-in's option with the smallest score" not in text
+    assert "every Predictor unless" in text

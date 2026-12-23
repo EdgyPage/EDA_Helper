@@ -38,11 +38,22 @@ Validation rows. Each stand-in picks options for its own group of models.
 ## Its effect size, and how to read it
 
 A scored option has a Validation loss and an interval for that loss. A smaller loss
-means better predictions by the measure used for the Target. The smaller estimate
-wins the stage even when the intervals overlap. For example, if the tree stand-in
-has losses of 0.82 with the median fill and 0.91 with the mean fill, the search
-carries the median fill forward for tree models. The search warns and skips an
-option it cannot score. If none can be scored, the stage adds no choice for that stand-in.
+means better predictions by the measure used for the Target. In every stage but the
+Predictor list's, the smaller estimate wins even when the intervals overlap. For
+example, if the tree stand-in has losses of 0.82 with the median fill and 0.91 with
+the mean fill, the search carries the median fill forward for tree models. The search
+warns and skips an option it cannot score. If none can be scored, the stage adds no
+choice for that stand-in.
+
+The Predictor list stage asks for more evidence. The search scores every list, then
+compares the one with the smallest loss with the full list, which holds every
+Predictor. The two are scored on the same Validation rows, and the paired interval is
+for the difference between their losses, not for either loss. The search keeps every
+Predictor unless the whole paired interval for the reduction in loss is above 0. For example, a pruned list that lowers the loss by 0.03 with an
+interval from -0.01 to 0.07 was not shown better, so the search keeps every Predictor.
+With an interval from 0.01 to 0.05 it takes the pruned list. If the two cannot be
+compared, the search takes the smallest loss and warns. The Report says which list
+each stand-in kept and why.
 
 After successive halving, the search takes one candidate per model that still
 has an eligible score. A refusal for missing chances rules out that candidate

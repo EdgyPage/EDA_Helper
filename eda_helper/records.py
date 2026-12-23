@@ -487,16 +487,35 @@ class StageTrial:
 
 
 @dataclass(frozen=True, kw_only=True)
+class StageComparison:
+    """One stand-in model's `current` option against the `alternative` with the smallest loss.
+
+    `gain` is how much the alternative lowers the Validation loss, and `interval` its paired
+    interval on the same rows. Both are None where the two couldn't be compared. `reason` says
+    which option the stage took and why.
+    """
+
+    stand_in: str
+    current: str
+    alternative: str
+    gain: float | None
+    interval: tuple[float, float] | None
+    reason: str
+
+
+@dataclass(frozen=True, kw_only=True)
 class SearchStageResult:
     """One stage's options and trials, with the option each stand-in model chose.
 
-    `choices` maps each stand-in model's name to its chosen option.
+    `choices` maps each stand-in model's name to its chosen option. `comparisons` holds the
+    paired comparisons that decided a choice, where the stage made any.
     """
 
     stage: str
     options: list[str]
     trials: list[StageTrial]
     choices: dict[str, str]
+    comparisons: list[StageComparison] = field(default_factory=list)
 
 
 @dataclass(frozen=True, kw_only=True)

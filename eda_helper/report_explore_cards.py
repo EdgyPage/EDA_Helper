@@ -77,9 +77,10 @@ def _baseline_prediction(target_type: str | None) -> str:
 
 def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | None) -> str:
     """One Model card: its model, its JSON copy's link, whether `suite.only` chose it (or, for
-    the baseline, what it predicts), its Predictors, settings, seed and sample, any fit that
-    stopped without converging, the decision from your stated costs where it uses this model,
-    then its formula or rules and its permutation importances."""
+    the baseline, what it predicts), its Predictors, how the search chose their list where it
+    compared lists, its settings, seed and sample, any fit that stopped without converging,
+    the decision from your stated costs where it uses this model, then its formula or rules
+    and its permutation importances."""
     data = card.data
     data_file = packet_path_of(card, PACKET_FOLDER)[0]
     name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
@@ -100,6 +101,8 @@ def card_html(card: ArtifactData, links: report.ReportLinks, target_type: str | 
                      f"{report.guide_links(('baseline-model',), links)}</p>")
     compact = data["predictor_set"] == WITH_INTERACTIONS
     parts.append(_card_predictors_html(data["predictors"], links, compact=compact))
+    if "list_choice" in data:
+        parts.append(f"<p>{page.escaped_text(data['list_choice'])}</p>")
     settings = [f"{SETTINGS[data['model']][each['setting']].shown_as(each['value'])} (default "
                 f"{SETTINGS[data['model']][each['setting']].default_text})"
                 for each in data["settings"]]

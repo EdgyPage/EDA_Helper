@@ -111,14 +111,16 @@ class FittedWith:
     dataset's folder name; `design`, the record every model of the Target was fitted on
     (`design_record_of`); `choices`, the model's choice at each search stage, whose key
     `plain_fit` says it is the plain fit's rather than a searched candidate's; `decision`,
-    its decision rule from the stated costs, or None; and `conformal`, its calibrated
-    interval or set at each level of each Grouping column, or None."""
+    its decision rule from the stated costs, or None; `conformal`, its calibrated interval or
+    set at each level of each Grouping column, or None; and `list_choice`, how the search's
+    predictors stage chose its list, empty where the stage compared none."""
 
     dataset: str
     design: dict[str, object]
     choices: dict[str, object]
     decision: dict[str, object] | None = None
     conformal: dict[str, object] | None = None
+    list_choice: str = ""
 
 
 def card_id_of(target: str, model: str = "") -> str:
@@ -270,13 +272,14 @@ def _fitted_with_json(fit: FittedModel, rows: ModelRows,
                       fitted_with: FittedWith) -> dict[str, object]:
     """The card's record of what `fit` was fitted with: its Clean dataset, weights, rows
     left out, loadings, interactions, rote features, choices, decision rule, calibrated
-    intervals and the Target's design."""
+    intervals, the Target's design and, where the search compared lists, how it chose this
+    model's."""
     design = fitted_with.design
     reads = set(fit.predictors)
     made = [item for item in design["features"] if reads.intersection(item["names"])]
     loadings = {item["sources"][0]: item["parameters"]["loadings"] for item in made
                 if item["kind"] == features.TFIDF and "loadings" in item["parameters"]}
-    return {
+    record = {
         "dataset": fitted_with.dataset,
         "weights": {"column": design["weights"],
                     "class_balance": fitted_with.choices.get(CLASS_BALANCE_STAGE, "none")},
@@ -287,6 +290,9 @@ def _fitted_with_json(fit: FittedModel, rows: ModelRows,
         "interactions": _interactions_read(fit, design),
         "features": made, "choices": fitted_with.choices, "decision": fitted_with.decision,
         "conformal": fitted_with.conformal, "design": design}
+    if fitted_with.list_choice:
+        record["list_choice"] = fitted_with.list_choice
+    return record
 
 
 def _interactions_read(fit: FittedModel, design: dict[str, object]) -> list[dict[str, object]]:
